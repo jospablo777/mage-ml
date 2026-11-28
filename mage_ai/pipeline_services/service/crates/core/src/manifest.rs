@@ -552,6 +552,9 @@ pub enum Language {
     /// A stream's lookup block: each message enriched with a table's matching row, looked
     /// up in batches and cached by the engine.
     Lookup,
+    /// A stream's pattern block: a sequence of events per key within a time limit, matched
+    /// by the engine over event time.
+    Pattern,
 }
 
 impl Language {
@@ -563,6 +566,7 @@ impl Language {
             Language::Sql => "sql",
             Language::Window => "window",
             Language::Lookup => "lookup",
+            Language::Pattern => "pattern",
         }
     }
 }
@@ -616,6 +620,9 @@ pub struct Block {
     /// A lookup block's connection, query and cache (service/src/stream_lookup.rs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lookup: Option<Value>,
+    /// A pattern block's steps and limit (mage_stream_core::pattern::PatternSpec).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<Value>,
     /// The Python worker (an alias of the manifest's `python_workers`) a Python block runs
     /// in; None for the image's own Python.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -937,6 +944,7 @@ impl Manifest {
                 let (kind, settings) = match block.language {
                     Language::Window => ("window", block.window.is_some()),
                     Language::Lookup => ("lookup", block.lookup.is_some()),
+                    Language::Pattern => ("pattern", block.pattern.is_some()),
                     _ => continue,
                 };
                 if pipeline.stream.is_none() {
@@ -1089,10 +1097,11 @@ impl Pipeline {
                     | Language::Sql
                     | Language::Window
                     | Language::Lookup
+                    | Language::Pattern
             ) {
                 problems.push(format!(
                     "Pipeline {name}: block {} is in {:?}; stream blocks run in Python, Rust, R or \
-                     SQL, or are windows or lookups.",
+                     SQL, or are windows, lookups or patterns.",
                     block.uuid, block.language
                 ));
             }

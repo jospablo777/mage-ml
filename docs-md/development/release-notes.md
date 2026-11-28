@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Event patterns
+
+- A YAML transformer with `pattern:` finds a sequence of events per key within a time
+  limit: steps in order, a step taken several times (`times`), a `without` event that
+  drops matches in progress, and an absent last step for what did not happen in time.
+  The engine matches over event time and saves the matches with the positions they hold,
+  so they come back after a restart, exactly-once delivery included.
+- `mage-service validate` (and so an exported service's image build) checks window and
+  pattern settings, which were read only when the stream started.
+
 ### Streams on Spark
 
 - `mage spark-stream` runs a streaming pipeline on Spark Structured Streaming over Spark

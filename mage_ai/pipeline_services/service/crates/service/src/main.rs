@@ -44,6 +44,7 @@ mod state_files;
 mod stream;
 mod stream_chain;
 mod stream_lookup;
+mod stream_pattern;
 mod stream_python;
 mod stream_rust;
 #[cfg(feature = "sql")]
@@ -426,6 +427,31 @@ fn validate(common: &Common) -> Result<(), String> {
                     pipeline.uuid, block.uuid
                 ));
             }
+            // Window and pattern settings are read when the stream starts; checked here, the
+            // image build fails instead.
+            let checked = match block.language {
+                Language::Window => serde_json::from_value::<mage_stream_core::window::WindowSpec>(
+                    block.window.clone().unwrap_or_default(),
+                )
+                .map_err(|e| e.to_string())
+                .and_then(|spec| spec.check()),
+                Language::Pattern => {
+                    serde_json::from_value::<mage_stream_core::pattern::PatternSpec>(
+                        block.pattern.clone().unwrap_or_default(),
+                    )
+                    .map_err(|e| e.to_string())
+                    .and_then(|spec| spec.check())
+                }
+                _ => Ok(()),
+            };
+            checked.map_err(|e| {
+                format!(
+                    "Pipeline {}: {} block {}: {e}",
+                    pipeline.uuid,
+                    block.language.as_str(),
+                    block.uuid
+                )
+            })?;
         }
     }
     println!(
@@ -466,6 +492,7 @@ fn info(common: &Common) -> Result<(), String> {
                 Language::Sql => "sql",
                 Language::Window => "window",
                 Language::Lookup => "lookup",
+                Language::Pattern => "pattern",
             };
             let upstream = if block.upstream.is_empty() {
                 String::new()

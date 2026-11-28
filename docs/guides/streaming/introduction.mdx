@@ -256,6 +256,75 @@ that gets a partition reads its state. Credentials come from the environment as 
 object storage sink (`AWS_ENDPOINT_URL` for MinIO and other S3-compatible stores). Windows
 run on the engine, in exported services and in the Run tab, not in MageML's own streaming.
 
+## Event patterns
+
+A transformer written in YAML with `pattern:` finds a sequence of events per key within a
+time limit, without code: "a small payment then a large one within ten minutes",
+"three failed logins then a success", "a payment started and not completed". The engine
+matches it over event time and emits one message per match:
+
+```yaml
+pattern:
+  key: card_id                    # optional: matches per value of this field
+  within_seconds: 600             # from the first step's event to the last step
+  steps:
+    - name: small
+      where: {amount: {lt: 1}}
+    - name: large
+      where: {amount: {gt: 500}, currency: EUR}
+  without: {type: card_reset}     # optional: drops the key's matches in progress
+```
+
+```json
+{"key": "c-17", "pattern_start": "2026-10-21T10:00:00.000Z",
+ "pattern_end": "2026-10-21T10:04:12.000Z",
+ "small": {"card_id": "c-17", "amount": 0.5, "currency": "EUR"},
+ "large": {"card_id": "c-17", "amount": 900, "currency": "EUR"}}
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `where` | Tests of the event's fields (`a.b` for a nested one), all met. A value is equality; a mapping takes `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `in` (a list) and `exists` (true or false). Numbers compare by value, other text by its characters. Without `where`, every event meets the step |
+| `times: 3` | The step takes three events; the result holds them in a list |
+| `absent: true` | On the last step: met when no event meets it until `within_seconds` after the first event |
+| `key_as` | The result's field for the key (`key` by default) |
+
+How events are matched:
+
+- Other events may come between two steps.
+- Every event that meets the first step starts a match of its own; the earliest match
+  that ends is emitted, and the key's other matches in progress are dropped, so one
+  occurrence gives one message.
+- The limit is inclusive: a last step `within_seconds` after the first event still ends
+  the match.
+- Events are matched in event-time order. Each waits until its partition's watermark
+  passes it, so set `lateness_seconds` on the source for messages that arrive out of
+  order. A message older than the watermark matching has reached is counted late.
+
+An absent last step finds what did not happen:
+
+```yaml
+pattern:
+  key: payment_id
+  within_seconds: 600
+  steps:
+    - name: started
+      where: {status: started}
+    - name: completed
+      where: {status: completed}
+      absent: true
+```
+
+The match is emitted when the watermark passes ten minutes after `started`, with
+`completed` as null and `pattern_end` at that deadline. The watermark moves with the
+partition's messages, so a partition that receives nothing emits nothing until its next
+message.
+
+A key keeps at most 1,000 matches in progress; past that the oldest is dropped. The
+matches are saved with the positions they hold and come back after a restart, as
+[windows](#windows) are, exactly-once delivery included. Patterns run on the engine, in
+exported services and in the Run tab, not in MageML's own streaming or on Spark.
+
 ## SQL blocks
 
 A SQL transformer runs a query on each batch of messages. The batch is the table `messages`

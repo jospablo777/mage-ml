@@ -13,6 +13,7 @@
 //! to this one through events and effects.
 
 mod ids;
+pub mod pattern;
 mod runner;
 mod time;
 mod tracker;

@@ -184,7 +184,7 @@ pub fn lookup<'a>(event: &'a Value, path: &str) -> Option<&'a Value> {
         .try_fold(event, |value, part| value.get(part))
 }
 
-fn number(value: &Value) -> Option<f64> {
+pub(crate) fn number(value: &Value) -> Option<f64> {
     match value {
         Value::Number(n) => n.as_f64(),
         Value::String(text) => text.trim().parse().ok(),

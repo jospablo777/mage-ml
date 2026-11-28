@@ -797,6 +797,120 @@ class WindowExportTest(StreamExportTestCase):
         self.assertIn('aggregate p90 is count, or one of sum, min, max, avg, distinct', problems)
 
 
+class PatternExportTest(StreamExportTestCase):
+    PATTERN = '''
+        pattern:
+          key: card_id
+          within_seconds: 600
+          steps:
+            - name: small
+              where: {amount: {lt: 1}}
+            - name: large
+              where: {amount: {gt: 500, le: 10000}, currency: EUR}
+            - name: refunded
+              where: {type: refund}
+              absent: true
+          without: {type: {in: [card_reset, card_blocked]}}
+    '''
+
+    def patterned(self, pattern_yaml):
+        source = self.add('source', 'data_loader', SOURCE, language='yaml')
+        pattern = self.add('pattern', 'transformer', pattern_yaml, upstream=[source],
+                           language='yaml')
+        self.add('alerts', 'data_exporter', SINK, upstream=[pattern], language='yaml')
+        return pattern
+
+    def test_a_yaml_transformer_with_pattern_becomes_a_pattern_block(self):
+        pattern = self.patterned(self.PATTERN)
+
+        pipeline = export.capture(self.repo_path, [self.pipeline.uuid]).manifest['pipelines'][0]
+
+        [entry] = [b for b in pipeline['blocks'] if b['uuid'] == pattern.uuid]
+        self.assertEqual(entry['language'], 'pattern')
+        self.assertEqual(entry['upstream'], [])
+        self.assertEqual(entry['pattern'], dict(
+            key='card_id',
+            within_ms=600000,
+            steps=[
+                dict(name='small', when=[dict(field='amount', op='lt', value=1)], times=1,
+                     absent=False),
+                dict(name='large', when=[
+                    dict(field='amount', op='gt', value=500),
+                    dict(field='amount', op='le', value=10000),
+                    dict(field='currency', op='eq', value='EUR'),
+                ], times=1, absent=False),
+                dict(name='refunded', when=[dict(field='type', op='eq', value='refund')],
+                     times=1, absent=True),
+            ],
+            without=[dict(field='type', op='in', value=['card_reset', 'card_blocked'])],
+        ))
+
+    def test_an_export_with_a_pattern_is_written(self):
+        pattern = self.patterned(self.PATTERN)
+        out = Path(self.repo_path, 'exported_pattern')
+
+        export.write(export.capture(self.repo_path, [self.pipeline.uuid]), str(out), force=True)
+
+        self.assertRegex((out / 'report.txt').read_text(),
+                         rf'pattern +transformer +{pattern.uuid}')
+
+    def test_the_engine_accepts_the_exported_pattern(self):
+        if not SERVICE_BINARY.is_file():
+            self.skipTest('needs the mage-service binary (cargo build)')
+        self.patterned(self.PATTERN)
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out, True)
+        export.write(export.capture(self.repo_path, [self.pipeline.uuid]), str(out), force=True)
+
+        result = subprocess.run(
+            [str(SERVICE_BINARY), 'validate'], capture_output=True, text=True, timeout=60,
+            env=dict(os.environ, MAGE_SERVICE_DIR=str(out)),
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        # A spec the engine refuses fails the validation (and so the image build).
+        manifest = json.loads((out / 'service.json').read_text())
+        [block] = [b for b in manifest['pipelines'][0]['blocks'] if b['language'] == 'pattern']
+        block['pattern']['within_ms'] = 0
+        (out / 'service.json').write_text(json.dumps(manifest))
+        result = subprocess.run(
+            [str(SERVICE_BINARY), 'validate'], capture_output=True, text=True, timeout=60,
+            env=dict(os.environ, MAGE_SERVICE_DIR=str(out)),
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("a pattern's within is above 0", result.stdout + result.stderr)
+
+    def test_a_pattern_says_what_to_fix(self):
+        self.patterned('''
+            pattern:
+              within_seconds: 0
+              steps: []
+        ''')
+        self.assertIn('pattern within_seconds is a number of seconds above 0', self.problems())
+
+    def test_each_pattern_mistake_is_named(self):
+        cases = {
+            'steps: [{name: a, absent: true}, {name: b}]': 'only the last step can be',
+            'steps: [{name: a}, {name: a}]': 'two steps are named a',
+            'steps: [{name: pattern_end}]': 'pattern_end is a field of every pattern result',
+            'steps: [{name: a, times: 0}]': 'step a times is a whole number above 0',
+            'steps: [{name: a, where: {n: {between: [1, 2]}}}]': 'not between',
+            'steps: [{name: a, where: {n: {in: 3}}}]': 'in on n takes a list of values',
+            'steps: [{name: a, where: {n: {gt: [1]}}}]': 'gt on n takes a number or a text',
+            'steps: [{name: a, absent: true}]': 'absent step a follows another step',
+            'steps: [{name: a}]\n  then: b': 'not then',
+        }
+        for steps, expected in cases.items():
+            with self.subTest(steps=steps):
+                self.pipeline.delete()
+                self.pipeline = Pipeline.create(
+                    f'{self._testMethodName}_stream', pipeline_type=PipelineType.STREAMING,
+                    repo_path=self.repo_path,
+                )
+                self.patterned(f'pattern:\n  within_seconds: 60\n  {steps}\n')
+                self.assertIn(expected, self.problems())
+
+
 class RabbitmqExportTest(StreamExportTestCase):
     SOURCE = '''
         connector_type: rabbitmq

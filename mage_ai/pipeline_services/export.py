@@ -2058,6 +2058,8 @@ def _stream_pipeline_entry(pipeline, project: Path, repo_config, capture_: Captu
         if language == 'yaml':
             if _is_lookup(pipeline, block):
                 entry = _lookup_entry(pipeline, block, project, prefix, capture_, problems)
+            elif _is_pattern(pipeline, block):
+                entry = _pattern_entry(pipeline, block, project, prefix, capture_, problems)
             else:
                 entry = _window_entry(pipeline, block, project, prefix, capture_, problems)
             if entry is not None:
@@ -2611,7 +2613,8 @@ def _window_entry(pipeline, block, project: Path, prefix: str, capture_: Capture
     window = config.get('window')
     if not isinstance(window, dict):
         problems.append(f'{where} is a YAML transformer without window:; YAML transformers in '
-                        'a stream are windows, and the others are written in Python, Rust or R.')
+                        'a stream are windows, lookups or patterns, and the others are written '
+                        'in Python, Rust or R.')
         return None
     spec = _window_spec(window, where, problems)
     if spec is None:
@@ -2682,6 +2685,172 @@ def _window_spec(window: Dict, where: str, problems: List[str]) -> Optional[Dict
     spec = dict(key=window.get('key'), kind=spec_kind, aggregates=aggregates)
     if key_as:
         spec['key_as'] = key_as
+    return spec
+
+
+def _is_pattern(pipeline, block) -> bool:
+    try:
+        config = compile_stream_config(Path(block.file_path).read_text(),
+                                       getattr(pipeline, 'variables', None))
+    except (OSError, ValueError):
+        return False
+    return isinstance(config, dict) and 'pattern' in config
+
+
+PATTERN_SETTINGS = {'key', 'key_as', 'within_seconds', 'steps', 'without'}
+PATTERN_STEP_SETTINGS = {'name', 'where', 'times', 'absent'}
+PATTERN_OPS = ('eq', 'ne', 'lt', 'le', 'gt', 'ge', 'in', 'exists')
+PATTERN_FIELDS = ('pattern_start', 'pattern_end')
+
+
+def _pattern_entry(pipeline, block, project: Path, prefix: str, capture_: Capture,
+                   problems: List[str]) -> Optional[Dict]:
+    """
+    A YAML transformer with `pattern:`, which the engine matches over event time
+    (mage_stream_core::pattern): per key, steps that happen in order within a limit.
+
+        pattern:
+          key: card_id                  # optional: matches per value of this field
+          within_seconds: 600           # from the first step's event to the last step
+          steps:
+            - name: small
+              where: {amount: {lt: 1}}
+            - name: large
+              where: {amount: {gt: 500}, currency: EUR}
+          without: {type: card_reset}   # optional: drops the key's matches in progress
+
+    A step's `where` tests fields (`a.b` for a nested one): a value is equality, a mapping
+    takes eq, ne, lt, le, gt, ge, in (a list) or exists (true or false). `times: 3` takes
+    three events; `absent: true` on the last step is met when no event meets it within the
+    limit.
+    """
+    where = f'{prefix}, block {block.uuid}'
+    path = Path(block.file_path).resolve()
+    try:
+        config = compile_stream_config(path.read_text(), getattr(pipeline, 'variables', None))
+    except (OSError, ValueError) as error:
+        problems.append(f'{where}: {error}')
+        return None
+    spec = _pattern_spec(config.get('pattern'), where, problems)
+    if spec is None:
+        return None
+    capture_.files.add(path)
+    return dict(
+        uuid=block.uuid,
+        type='transformer',
+        language='pattern',
+        file=str(path.relative_to(project)),
+        sha256=_digest(path),
+        upstream=list(block.upstream_block_uuids or []),
+        pattern=spec,
+    )
+
+
+def _pattern_condition(tests, where: str, problems: List[str]) -> Optional[List[Dict]]:
+    """A `where:` mapping as the engine's tests; None with the problems said."""
+    if tests is None:
+        return []
+    if not isinstance(tests, dict):
+        problems.append(f'{where} is a mapping of fields to values or tests, such as '
+                        '{amount: {gt: 500}}.')
+        return None
+    found = []
+    for name, test in tests.items():
+        if not isinstance(test, dict):
+            found.append(dict(field=str(name), op='eq', value=test))
+            continue
+        for op, value in test.items():
+            if op not in PATTERN_OPS:
+                problems.append(f'{where}: {name} takes {", ".join(PATTERN_OPS)}, not {op}.')
+                return None
+            if op == 'in' and not isinstance(value, list):
+                problems.append(f'{where}: in on {name} takes a list of values.')
+                return None
+            if op == 'exists' and not isinstance(value, bool):
+                problems.append(f'{where}: exists on {name} is true or false.')
+                return None
+            if op in ('lt', 'le', 'gt', 'ge') and (
+                    isinstance(value, bool) or not isinstance(value, (int, float, str))):
+                problems.append(f'{where}: {op} on {name} takes a number or a text.')
+                return None
+            found.append(dict(field=str(name), op=op, value=value))
+    return found
+
+
+def _pattern_spec(pattern, where: str, problems: List[str]) -> Optional[Dict]:
+    """The engine's pattern spec of a YAML pattern; None with the problems said."""
+    if not isinstance(pattern, dict):
+        problems.append(f'{where}: pattern is a mapping with steps and within_seconds.')
+        return None
+    extra = sorted(set(pattern) - PATTERN_SETTINGS)
+    if extra:
+        problems.append(f'{where}: pattern takes {", ".join(sorted(PATTERN_SETTINGS))}, not '
+                        f'{", ".join(extra)}.')
+        return None
+    within = pattern.get('within_seconds')
+    if isinstance(within, bool) or not isinstance(within, (int, float)) or within <= 0:
+        problems.append(f'{where}: pattern within_seconds is a number of seconds above 0.')
+        return None
+    key_as = pattern.get('key_as')
+    if key_as is not None and (not isinstance(key_as, str) or not key_as
+                               or key_as in PATTERN_FIELDS):
+        problems.append(f'{where}: key_as names the result\'s field for the key, other than '
+                        'pattern_start and pattern_end.')
+        return None
+    reserved = {key_as or 'key', *PATTERN_FIELDS}
+    raw_steps = pattern.get('steps')
+    if not isinstance(raw_steps, list) or not raw_steps:
+        problems.append(f'{where}: pattern steps is a list, such as [{{name: small, where: '
+                        '{amount: {lt: 1}}}, {name: large, where: {amount: {gt: 500}}}].')
+        return None
+    steps, names = [], set()
+    for index, step in enumerate(raw_steps, start=1):
+        if not isinstance(step, dict) or not isinstance(step.get('name'), str) or \
+                not step['name']:
+            problems.append(f'{where}: pattern step {index} is a mapping with a name.')
+            return None
+        name = step['name']
+        extra = sorted(set(step) - PATTERN_STEP_SETTINGS)
+        if extra:
+            problems.append(f'{where}: step {name} takes '
+                            f'{", ".join(sorted(PATTERN_STEP_SETTINGS))}, not '
+                            f'{", ".join(extra)}.')
+            return None
+        if name in names:
+            problems.append(f'{where}: two steps are named {name}.')
+            return None
+        if name in reserved:
+            problems.append(f'{where}: {name} is a field of every pattern result; name the '
+                            'step otherwise.')
+            return None
+        names.add(name)
+        times = step.get('times', 1)
+        if isinstance(times, bool) or not isinstance(times, int) or times < 1:
+            problems.append(f'{where}: step {name} times is a whole number above 0.')
+            return None
+        absent = step.get('absent', False)
+        if not isinstance(absent, bool):
+            problems.append(f'{where}: step {name} absent is true or false.')
+            return None
+        if absent and index != len(raw_steps):
+            problems.append(f'{where}: step {name} is absent; only the last step can be.')
+            return None
+        if absent and (index == 1 or times != 1):
+            problems.append(f'{where}: absent step {name} follows another step and takes no '
+                            'times.')
+            return None
+        tests = _pattern_condition(step.get('where'), f'{where}: step {name} where', problems)
+        if tests is None:
+            return None
+        steps.append(dict(name=name, when=tests, times=times, absent=absent))
+    spec = dict(key=pattern.get('key'), within_ms=int(within * 1000), steps=steps)
+    if key_as:
+        spec['key_as'] = key_as
+    if pattern.get('without') is not None:
+        without = _pattern_condition(pattern['without'], f'{where}: pattern without', problems)
+        if without is None:
+            return None
+        spec['without'] = without
     return spec
 
 

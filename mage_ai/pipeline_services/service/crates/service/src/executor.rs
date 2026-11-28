@@ -391,8 +391,9 @@ fn chain_kind(block: &Block) -> Option<ChainKind> {
         Language::Rust if block.entry.is_some() => Some(ChainKind::Rust),
         Language::Rust => None,
         Language::Python | Language::R | Language::Sql => Some(ChainKind::Worker),
-        // Window and lookup blocks are stream blocks; the manifest check keeps them out of runs.
-        Language::Window | Language::Lookup => None,
+        // Window, lookup and pattern blocks are stream blocks; the manifest check keeps them
+        // out of runs.
+        Language::Window | Language::Lookup | Language::Pattern => None,
     }
 }
 
@@ -451,7 +452,7 @@ fn service_facts(block: &Block) -> mage_service_core::plan::BlockFacts {
             Language::R => PlanLanguage::R,
             Language::Rust => PlanLanguage::Rust,
             Language::Sql => PlanLanguage::Sql,
-            Language::Window | Language::Lookup => PlanLanguage::Other,
+            Language::Window | Language::Lookup | Language::Pattern => PlanLanguage::Other,
         }),
         upstream: block.upstream.clone(),
         worker: block.python_worker.clone(),
@@ -723,10 +724,12 @@ impl BlockTask {
                 self.run_python(pool()?, timeout, false, traceparent.as_deref())
                     .await
             }
-            Language::Window | Language::Lookup => Err(BlockFailure::fatal(format!(
-                "a {} block runs in a stream, not in a pipeline run",
-                self.block.language.as_str()
-            ))),
+            Language::Window | Language::Lookup | Language::Pattern => {
+                Err(BlockFailure::fatal(format!(
+                    "a {} block runs in a stream, not in a pipeline run",
+                    self.block.language.as_str()
+                )))
+            }
             Language::Rust => {
                 if !self.block.conditions.is_empty()
                     && let Ran::Skipped(reason) = self

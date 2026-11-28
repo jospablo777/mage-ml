@@ -1,6 +1,7 @@
 //! A stream's window block as a [`TransformSession`]: the engine keeps each partition's open
 //! windows (mage_stream_core::window) and emits a message for each window its partition's
-//! watermark closes, with the key, the window's start and end and the aggregates.
+//! watermark closes, with the key, the window's start and end and the aggregates. Pattern
+//! blocks (stream_pattern.rs) run in the same session over their own matching.
 //!
 //! State is saved with the positions it reflects. After each batch the session keeps a
 //! snapshot of the partition's windows as of the batch's last position; before the source
@@ -25,50 +26,166 @@ use mage_stream_ports::{
     BoxFuture, Commit, Envelope, EnvelopeBuilder, PartitionId, Position, RecordBatch,
     TransformError, TransformOutput, TransformSession, read_envelope,
 };
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct PartitionState {
-    /// The last position whose message the windows hold.
+/// What a block keeps per partition over event time and emits as the watermark moves:
+/// windows, or patterns.
+pub trait Logic: Send + 'static {
+    type State: Clone + Default + Serialize + DeserializeOwned + Send;
+    /// The state's field in the saved file, and its name in messages: "windows".
+    const WHAT: &'static str;
+    /// Takes an event at `time`; false when it is late. `watermark` is the partition's
+    /// before the event.
+    fn add(
+        &self,
+        state: &mut Self::State,
+        event: &Value,
+        time: i64,
+        watermark: Option<i64>,
+    ) -> bool;
+    /// What the watermark's move gives, in order.
+    fn advance(&self, state: &mut Self::State, watermark: i64) -> Vec<Emitted>;
+    /// The parts of the state still open (windows, matches in progress).
+    #[cfg(test)]
+    fn open(&self, state: &Self::State) -> usize;
+}
+
+/// A message the block emits: its key, its value and its event time.
+pub struct Emitted {
+    pub key: Option<String>,
+    pub value: Map<String, Value>,
+    pub timestamp: i64,
+}
+
+#[derive(Debug, Clone, Default)]
+struct PartitionState<S> {
+    /// The last position whose message the state holds.
     applied: Option<i64>,
     /// The latest event time seen.
     latest: Option<i64>,
-    windows: Windows,
-    /// Exactly-once: the windows as of the last committed transaction.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    committed: Option<Box<PartitionState>>,
+    state: S,
+    /// Exactly-once: the state as of the last committed transaction.
+    committed: Option<Box<PartitionState<S>>>,
 }
 
-impl PartitionState {
-    fn alone(&self) -> PartitionState {
+/// A partition's saved file: the state under its logic's field (`windows`, `patterns`).
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    applied: Option<i64>,
+    latest: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    committed: Option<Box<Saved>>,
+    #[serde(flatten)]
+    state: Map<String, Value>,
+}
+
+impl<S: Clone + Default + Serialize + DeserializeOwned> PartitionState<S> {
+    fn alone(&self) -> PartitionState<S> {
         PartitionState {
+            applied: self.applied,
+            latest: self.latest,
+            state: self.state.clone(),
             committed: None,
-            ..self.clone()
         }
+    }
+
+    fn saved(&self, field: &str) -> Result<Saved, String> {
+        let state = serde_json::to_value(&self.state).map_err(|e| e.to_string())?;
+        Ok(Saved {
+            applied: self.applied,
+            latest: self.latest,
+            committed: match &self.committed {
+                Some(committed) => Some(Box::new(committed.saved(field)?)),
+                None => None,
+            },
+            state: Map::from_iter([(field.to_string(), state)]),
+        })
+    }
+
+    fn from_saved(mut saved: Saved, field: &str) -> Result<PartitionState<S>, String> {
+        let state = match saved.state.remove(field) {
+            Some(value) => serde_json::from_value(value).map_err(|e| e.to_string())?,
+            None => S::default(),
+        };
+        Ok(PartitionState {
+            applied: saved.applied,
+            latest: saved.latest,
+            state,
+            committed: match saved.committed {
+                Some(committed) => Some(Box::new(Self::from_saved(*committed, field)?)),
+                None => None,
+            },
+        })
     }
 }
 
-pub struct WindowSession {
+/// The windows of a window block.
+pub struct WindowLogic(WindowSpec);
+
+impl Logic for WindowLogic {
+    type State = Windows;
+    const WHAT: &'static str = "windows";
+
+    fn add(&self, windows: &mut Windows, event: &Value, time: i64, watermark: Option<i64>) -> bool {
+        let key = key_of(event, self.0.key.as_deref());
+        windows.add(&self.0, &key, time, event, watermark)
+    }
+
+    fn advance(&self, windows: &mut Windows, watermark: i64) -> Vec<Emitted> {
+        let spec = &self.0;
+        windows
+            .close(spec, watermark)
+            .into_iter()
+            .map(|closed| {
+                let mut value = Map::new();
+                if spec.key.is_some() {
+                    value.insert(spec.key_field().into(), Value::String(closed.key.clone()));
+                }
+                value.insert("window_start".into(), Value::String(iso(closed.start)));
+                value.insert("window_end".into(), Value::String(iso(closed.end)));
+                value.extend(closed.fields);
+                Emitted {
+                    key: spec.key.as_ref().map(|_| closed.key),
+                    value,
+                    timestamp: closed.end,
+                }
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
+    fn open(&self, windows: &Windows) -> usize {
+        windows.len()
+    }
+}
+
+/// A partition's state as of a position.
+type Snapshot<S> = (i64, PartitionState<S>);
+
+pub struct EventSession<L: Logic> {
     block: String,
-    spec: WindowSpec,
+    logic: L,
     time: EventTime,
     files: crate::state_files::StateFiles,
     /// Whether positions stay the same across restarts (offsets), so seen ones can be skipped.
     stable_positions: bool,
-    partitions: BTreeMap<u32, PartitionState>,
+    partitions: BTreeMap<u32, PartitionState<L::State>>,
     /// Per partition: snapshots as of batch ends, oldest first, until a commit saves one.
-    pending: BTreeMap<u32, Vec<(i64, PartitionState)>>,
-    /// Events for windows already closed, and events without a time.
+    pending: BTreeMap<u32, Vec<Snapshot<L::State>>>,
+    /// Late events (for windows: of windows already closed), and events without a time.
     pub late: u64,
     pub untimed: u64,
     exactly_once: bool,
-    /// Exactly-once, per partition: the windows of the last committed transaction, the
-    /// windows last saved, and whether the first message since the load was looked at.
-    committed: BTreeMap<u32, PartitionState>,
-    last_saved: BTreeMap<u32, PartitionState>,
+    /// Exactly-once, per partition: the state of the last committed transaction, the state
+    /// last saved, and whether the first message since the load was looked at.
+    committed: BTreeMap<u32, PartitionState<L::State>>,
+    last_saved: BTreeMap<u32, PartitionState<L::State>>,
     reconciled: std::collections::BTreeSet<u32>,
 }
+
+pub type WindowSession = EventSession<WindowLogic>;
 
 fn position_number(position: &Position) -> Option<i64> {
     match position {
@@ -79,7 +196,7 @@ fn position_number(position: &Position) -> Option<i64> {
     }
 }
 
-fn iso(millis: i64) -> String {
+pub(crate) fn iso(millis: i64) -> String {
     chrono::DateTime::from_timestamp_millis(millis)
         .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
         .unwrap_or_else(|| millis.to_string())
@@ -94,9 +211,33 @@ impl WindowSession {
         stable_positions: bool,
     ) -> Result<WindowSession, String> {
         spec.check()?;
-        Ok(WindowSession {
+        Ok(EventSession::with_logic(
+            block,
+            WindowLogic(spec),
+            time,
+            files,
+            stable_positions,
+        ))
+    }
+
+    /// Open windows, over the partitions.
+    #[cfg(test)]
+    pub fn open_windows(&self) -> usize {
+        self.open()
+    }
+}
+
+impl<L: Logic> EventSession<L> {
+    pub fn with_logic(
+        block: &str,
+        logic: L,
+        time: Option<EventTime>,
+        files: impl Into<crate::state_files::StateFiles>,
+        stable_positions: bool,
+    ) -> EventSession<L> {
+        EventSession {
             block: block.to_string(),
-            spec,
+            logic,
             time: time.unwrap_or(EventTime {
                 field: None,
                 format: Default::default(),
@@ -113,18 +254,27 @@ impl WindowSession {
             committed: BTreeMap::new(),
             last_saved: BTreeMap::new(),
             reconciled: Default::default(),
-        })
+        }
     }
 
-    /// Exactly-once delivery: saved windows fall back to the last committed ones (module
+    /// Exactly-once delivery: saved state falls back to the last committed one (module
     /// docs).
-    pub fn exactly_once(mut self, on: bool) -> WindowSession {
+    pub fn exactly_once(mut self, on: bool) -> EventSession<L> {
         self.exactly_once = on;
         self
     }
 
-    /// Exactly-once, at the partition's first message since the load: windows that already
-    /// hold it were saved for a transaction that did not commit, so the committed ones stand.
+    /// What is open, over the partitions.
+    #[cfg(test)]
+    pub fn open(&self) -> usize {
+        self.partitions
+            .values()
+            .map(|s| self.logic.open(&s.state))
+            .sum()
+    }
+
+    /// Exactly-once, at the partition's first message since the load: state that already
+    /// holds it was saved for a transaction that did not commit, so the committed one stands.
     fn reconcile(&mut self, partition: u32, first: i64) -> Result<(), String> {
         if !self.exactly_once || !self.reconciled.insert(partition) {
             return Ok(());
@@ -140,8 +290,8 @@ impl WindowSession {
         Ok(())
     }
 
-    /// Exactly-once: the transaction with these positions committed; the windows saved for
-    /// them are the committed ones now.
+    /// Exactly-once: the transaction with these positions committed; the state saved for
+    /// them is the committed one now.
     fn transaction_committed(&mut self, commits: &[Commit]) {
         for commit in commits {
             if let Some(saved) = self.last_saved.get(&commit.partition.0) {
@@ -155,16 +305,20 @@ impl WindowSession {
     }
 
     /// The partition's state: in memory, else as saved, else empty.
-    fn state(&mut self, partition: u32) -> Result<&mut PartitionState, String> {
+    fn state(&mut self, partition: u32) -> Result<&mut PartitionState<L::State>, String> {
         if !self.partitions.contains_key(&partition) {
             let file = Self::file(partition);
             let state = match self.files.read(&file)? {
-                Some(bytes) => serde_json::from_slice(&bytes).map_err(|e| {
-                    format!(
-                        "the saved windows in {} are unreadable: {e}",
-                        self.files.describe(&file)
-                    )
-                })?,
+                Some(bytes) => serde_json::from_slice(&bytes)
+                    .map_err(|e| e.to_string())
+                    .and_then(|saved| PartitionState::from_saved(saved, L::WHAT))
+                    .map_err(|e| {
+                        format!(
+                            "the saved {} in {} are unreadable: {e}",
+                            L::WHAT,
+                            self.files.describe(&file)
+                        )
+                    })?,
                 None => PartitionState::default(),
             };
             self.partitions.insert(partition, state);
@@ -178,7 +332,6 @@ impl WindowSession {
         let lateness = self.time.lateness_ms as i64;
         let time_settings = self.time.clone();
         let stable = self.stable_positions;
-        let spec = self.spec.clone();
         let mut touched = Vec::new();
         if let Some(first) = messages.iter().find_map(|m| m.position) {
             let partition = messages[0].partition;
@@ -190,7 +343,7 @@ impl WindowSession {
                 && let (Some(position), Some(applied)) = (message.position, state.applied)
                 && position <= applied
             {
-                // Already in the saved windows: read again after a restart.
+                // Already in the saved state: read again after a restart.
                 continue;
             }
             let event: Value = serde_json::from_slice(&message.value).unwrap_or(Value::Null);
@@ -202,13 +355,14 @@ impl WindowSession {
                 self.untimed += 1;
                 continue;
             };
-            let state = self.state(message.partition)?;
-            let watermark = state.latest.map(|l| l - lateness);
-            let key = key_of(&event, spec.key.as_deref());
-            let added = state.windows.add(&spec, &key, time, &event, watermark);
-            state.latest = Some(state.latest.map_or(time, |l| l.max(time)));
+            let partition = self.partitions.get_mut(&message.partition).expect("read");
+            let watermark = partition.latest.map(|l| l - lateness);
+            let added = self
+                .logic
+                .add(&mut partition.state, &event, time, watermark);
+            partition.latest = Some(partition.latest.map_or(time, |l| l.max(time)));
             if let Some(position) = message.position {
-                state.applied = Some(state.applied.map_or(position, |a| a.max(position)));
+                partition.applied = Some(partition.applied.map_or(position, |a| a.max(position)));
             }
             if !added {
                 self.late += 1;
@@ -218,23 +372,16 @@ impl WindowSession {
             }
         }
         for partition in touched {
-            let state = self.state(partition)?;
+            let state = self.partitions.get_mut(&partition).expect("touched");
             let Some(latest) = state.latest else { continue };
-            for closed in state.windows.close(&spec, latest - lateness) {
-                let mut value = Map::new();
-                if spec.key.is_some() {
-                    value.insert(spec.key_field().into(), Value::String(closed.key.clone()));
-                }
-                value.insert("window_start".into(), Value::String(iso(closed.start)));
-                value.insert("window_end".into(), Value::String(iso(closed.end)));
-                value.extend(closed.fields);
+            for emitted in self.logic.advance(&mut state.state, latest - lateness) {
                 out.push(&Envelope {
-                    key: spec.key.as_ref().map(|_| closed.key.clone().into_bytes()),
-                    value: serde_json::to_vec(&Value::Object(value)).unwrap_or_default(),
+                    key: emitted.key.map(String::into_bytes),
+                    value: serde_json::to_vec(&Value::Object(emitted.value)).unwrap_or_default(),
                     headers: vec![],
                     partition,
                     position: None,
-                    timestamp: Some(closed.end),
+                    timestamp: Some(emitted.timestamp),
                 });
             }
             let snapshot = state.clone();
@@ -248,7 +395,7 @@ impl WindowSession {
         out.finish().map_err(|e| e.to_string())
     }
 
-    /// Saves each committed partition's windows as of its committed position.
+    /// Saves each committed partition's state as of its committed position.
     fn save(&mut self, commits: &[Commit]) -> Result<(), String> {
         for commit in commits {
             let partition = commit.partition.0;
@@ -267,23 +414,17 @@ impl WindowSession {
             if self.exactly_once {
                 snapshot = snapshot.alone();
                 self.last_saved.insert(partition, snapshot.clone());
-                // Written with the new windows: the transaction may not commit.
+                // Written with the new state: the transaction may not commit.
                 snapshot.committed = self.committed.get(&partition).cloned().map(Box::new);
             }
-            let bytes = serde_json::to_vec(&snapshot).map_err(|e| e.to_string())?;
+            let bytes = serde_json::to_vec(&snapshot.saved(L::WHAT)?).map_err(|e| e.to_string())?;
             self.files.write(&Self::file(partition), &bytes)?;
         }
         Ok(())
     }
-
-    /// Open windows, over the partitions.
-    #[cfg(test)]
-    pub fn open_windows(&self) -> usize {
-        self.partitions.values().map(|s| s.windows.len()).sum()
-    }
 }
 
-impl TransformSession for WindowSession {
+impl<L: Logic> TransformSession for EventSession<L> {
     fn transform(
         &mut self,
         batch: RecordBatch,
@@ -291,15 +432,15 @@ impl TransformSession for WindowSession {
         Box::pin(async move {
             let started = std::time::Instant::now();
             let rows_in = batch.num_rows() as u64;
-            let closed = self.apply(&batch).map_err(TransformError::Crash)?;
+            let emitted = self.apply(&batch).map_err(TransformError::Crash)?;
             let mut output = TransformOutput::default();
             output.blocks.push(mage_stream_ports::BlockStats {
                 block: self.block.clone(),
                 messages_in: rows_in,
-                messages_out: closed.num_rows() as u64,
+                messages_out: emitted.num_rows() as u64,
                 micros: started.elapsed().as_micros() as u64,
             });
-            output.outputs.insert(self.block.clone(), closed);
+            output.outputs.insert(self.block.clone(), emitted);
             Ok(output)
         })
     }
@@ -313,7 +454,7 @@ impl TransformSession for WindowSession {
     }
 
     fn transaction_committed(&mut self, commits: &[Commit]) {
-        WindowSession::transaction_committed(self, commits);
+        EventSession::transaction_committed(self, commits);
     }
 
     fn revoked(&mut self, partition: PartitionId) {
@@ -543,6 +684,25 @@ mod tests {
             .unwrap();
         assert!(results(&next).is_empty());
         assert_eq!(restarted.open_windows(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_file_saved_before_patterns_existed_still_loads() {
+        // As 0.4 wrote it: the windows under `windows`, starts as text keys.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("partition-0.json"),
+            r#"{"applied":0,"latest":0,"windows":{"open":{"a":{"0":[60000,{"count":1,
+            "seen":[0,1],"sum":[0.0,1.0],"min":[null,1.0],"max":[null,1.0],
+            "distinct":[[],[]]}]}}}}"#,
+        )
+        .unwrap();
+        let mut windows = session(dir.path());
+        let output = windows
+            .transform(batch(&[(1, 70, "a", 2.0)]))
+            .await
+            .unwrap();
+        assert_eq!(results(&output)[0]["total"], 1.0, "the saved window closes");
     }
 
     #[tokio::test]

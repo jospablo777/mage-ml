@@ -966,11 +966,12 @@ fn transform_session(
                 | Language::Sql
                 | Language::Window
                 | Language::Lookup
+                | Language::Pattern
         )
     }) {
         return Err(format!(
             "stream block {} is in {:?}; stream blocks run in Python, Rust, R or SQL, or are \
-             windows or lookups",
+             windows, lookups or patterns",
             block.uuid, block.language
         ));
     }
@@ -1061,7 +1062,7 @@ fn regions(order: &[Block]) -> Vec<Vec<Block>> {
                 if region[0].language == block.language
                     && !matches!(
                         block.language,
-                        Language::Window | Language::Lookup | Language::Sql
+                        Language::Window | Language::Lookup | Language::Pattern | Language::Sql
                     )
                     && region[0].python_worker == block.python_worker
                     && region[0].language_environment() == block.language_environment() =>
@@ -1135,6 +1136,26 @@ fn region_session(
                 stable,
             )
             .map_err(|e| format!("window block {}: {e}", block.uuid))?
+            .exactly_once(crate::stream_python::exactly_once(pipeline)),
+        ));
+    }
+    if blocks[0].language == Language::Pattern {
+        let block = &blocks[0];
+        let named = |e: String| format!("pattern block {}: {e}", block.uuid);
+        let spec: mage_stream_core::pattern::PatternSpec =
+            serde_json::from_value(block.pattern.clone().unwrap_or(Value::Null))
+                .map_err(|e| named(e.to_string()))?;
+        let stream = pipeline.stream.as_ref().expect("a stream");
+        let dir = state_dir.child(&crate::executor::sanitize(&block.uuid));
+        return Ok(Box::new(
+            crate::stream_pattern::PatternSession::new(
+                &block.uuid,
+                spec,
+                stream.time.clone(),
+                dir,
+                stable_positions,
+            )
+            .map_err(named)?
             .exactly_once(crate::stream_python::exactly_once(pipeline)),
         ));
     }

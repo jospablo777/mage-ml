@@ -1731,6 +1731,123 @@ fn a_window_block_emits_each_window_once_and_keeps_its_windows_over_a_restart() 
     );
 }
 
+fn pattern_manifest() -> Value {
+    let mut manifest = window_manifest();
+    manifest["service"]["name"] = json!("patterns");
+    manifest["pipelines"][0]["blocks"] = json!([{
+        "uuid": "small_then_large", "type": "transformer", "language": "pattern",
+        "file": "transformers/small_then_large.yaml", "sha256": "0", "upstream": [],
+        "pattern": {
+            "key": "card", "within_ms": 600000,
+            "steps": [
+                {"name": "small", "when": [{"field": "amount", "op": "lt", "value": 1}]},
+                {"name": "large", "when": [{"field": "amount", "op": "gt", "value": 500}]}
+            ],
+            "without": [{"field": "type", "op": "eq", "value": "reset"}]
+        }
+    }]);
+    manifest["pipelines"][0]["stream"]["sinks"][0]["after"] = json!("small_then_large");
+    manifest
+}
+
+#[test]
+fn a_pattern_block_emits_each_match_once_and_keeps_its_matches_over_a_restart() {
+    let mut service = Service::with_manifest(
+        &pattern_manifest(),
+        &[("transformers/small_then_large.yaml", "pattern: {}\n")],
+    );
+    let env = [("MAGE_SERVICE_INGEST_TOKEN", "ingest-secret")];
+    service.start(&env);
+    wait_for_stream(&service, "spend");
+    let send = |service: &Service, key: &str, body: &str| {
+        let (status, reply) = service
+            .request_with(
+                "POST",
+                "/v1/streams/spend/messages",
+                Some("ingest-secret"),
+                body,
+                &[("Idempotency-Key", key)],
+            )
+            .unwrap();
+        assert_eq!(status, 200, "{reply}");
+    };
+    let found = |service: &Service| -> Vec<Value> {
+        std::fs::read_to_string(service.dir.path().join("service.log"))
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains("pattern_start"))
+            .filter_map(|l| serde_json::from_str::<Value>(&l[l.find('{').unwrap()..]).ok())
+            .map(|r| r.get("value").cloned().unwrap_or(r))
+            .collect()
+    };
+    let wait = |service: &Service, count: usize| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while found(service).len() < count && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        found(service)
+    };
+    // Card a: a small payment, another, then a large one. Card b: reset in between.
+    send(
+        &service,
+        "1",
+        r#"[{"card": "a", "at": 0, "amount": 0.5}, {"card": "b", "at": 1, "amount": 0.2},
+            {"card": "a", "at": 10, "amount": 20}, {"card": "b", "at": 2, "type": "reset"}]"#,
+    );
+    send(
+        &service,
+        "2",
+        r#"[{"card": "a", "at": 60, "amount": 900}, {"card": "b", "at": 61, "amount": 900},
+            {"card": "c", "at": 62, "amount": 0.1}]"#,
+    );
+    let [matched] = &wait(&service, 1)[..] else {
+        panic!("{:?}", found(&service))
+    };
+    assert_eq!(
+        (
+            matched["key"].clone(),
+            matched["pattern_start"].clone(),
+            matched["pattern_end"].clone(),
+            matched["small"]["amount"].clone(),
+            matched["large"]["amount"].clone(),
+        ),
+        (
+            json!("a"),
+            json!("1970-01-01T00:00:00.000Z"),
+            json!("1970-01-01T00:01:00.000Z"),
+            json!(0.5),
+            json!(900),
+        ),
+        "{matched}"
+    );
+    assert!(
+        service
+            .dir
+            .path()
+            .join("data/state/spend/small_then_large/partition-0.json")
+            .is_file()
+    );
+
+    // Restarted, card c's small payment at 62 is still waiting for its large one.
+    service.signal("-TERM");
+    std::fs::write(service.dir.path().join("service.log"), "").unwrap();
+    service.start(&env);
+    wait_for_stream(&service, "spend");
+    send(
+        &service,
+        "3",
+        r#"[{"card": "c", "at": 300, "amount": 700}]"#,
+    );
+    let [after] = &wait(&service, 1)[..] else {
+        panic!("{:?}", found(&service))
+    };
+    assert_eq!(
+        (after["key"].clone(), after["small"]["at"].clone()),
+        (json!("c"), json!(62)),
+        "{after}"
+    );
+}
+
 const COUNT_BLOCK: &str = "@transformer\ndef count(messages, *args, **kwargs):\n    state = kwargs['state']\n    out = []\n    for m in messages:\n        state[m['card']] = state.get(m['card'], 0) + 1\n        out.append(dict(m, seen=state[m['card']]))\n    return out\n";
 
 #[test]

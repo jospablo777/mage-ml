@@ -1,0 +1,239 @@
+//! A stream's pattern block as a [`TransformSession`]: the engine matches each partition's
+//! events against the pattern (mage_stream_core::pattern) and emits a message for each match,
+//! with the key, the match's start and end and each step's event. Its state is saved and
+//! restored as a window block's is (stream_window.rs), exactly-once included.
+
+use mage_service_core::manifest::EventTime;
+use mage_stream_core::pattern::{PatternSpec, Patterns};
+use mage_stream_core::window::key_of;
+use serde_json::{Map, Value};
+
+use crate::stream_window::{Emitted, EventSession, Logic, iso};
+
+pub struct PatternLogic(PatternSpec);
+
+pub type PatternSession = EventSession<PatternLogic>;
+
+impl Logic for PatternLogic {
+    type State = Patterns;
+    const WHAT: &'static str = "patterns";
+
+    fn add(&self, state: &mut Patterns, event: &Value, time: i64, _: Option<i64>) -> bool {
+        state.add(&key_of(event, self.0.key.as_deref()), time, event)
+    }
+
+    fn advance(&self, state: &mut Patterns, watermark: i64) -> Vec<Emitted> {
+        let spec = &self.0;
+        state
+            .advance(spec, watermark)
+            .into_iter()
+            .map(|matched| {
+                let mut value = Map::new();
+                if spec.key.is_some() {
+                    value.insert(spec.key_field().into(), Value::String(matched.key.clone()));
+                }
+                value.insert("pattern_start".into(), Value::String(iso(matched.start)));
+                value.insert("pattern_end".into(), Value::String(iso(matched.end)));
+                value.extend(matched.fields);
+                Emitted {
+                    key: spec.key.as_ref().map(|_| matched.key),
+                    value,
+                    timestamp: matched.end,
+                }
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
+    fn open(&self, state: &Patterns) -> usize {
+        state.in_progress()
+    }
+}
+
+impl PatternSession {
+    pub fn new(
+        block: &str,
+        spec: PatternSpec,
+        time: Option<EventTime>,
+        files: impl Into<crate::state_files::StateFiles>,
+        stable_positions: bool,
+    ) -> Result<PatternSession, String> {
+        spec.check()?;
+        Ok(EventSession::with_logic(
+            block,
+            PatternLogic(spec),
+            time,
+            files,
+            stable_positions,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mage_service_core::manifest::{LatePolicy, TimeFormat};
+    use mage_stream_core::pattern::{Condition, Op, Step, Test};
+    use mage_stream_ports::{
+        AssignmentEpoch, Commit, Envelope, EnvelopeBuilder, PartitionId, Position, RecordBatch,
+        TransformOutput, TransformSession, read_envelope,
+    };
+    use serde_json::json;
+
+    use super::*;
+
+    fn spec() -> PatternSpec {
+        let test = |op, value| Test {
+            field: "amount".into(),
+            op,
+            value,
+        };
+        PatternSpec {
+            key: Some("card".into()),
+            key_as: None,
+            within_ms: 600_000,
+            steps: vec![
+                Step {
+                    name: "small".into(),
+                    when: Condition(vec![test(Op::Lt, json!(1))]),
+                    times: 1,
+                    absent: false,
+                },
+                Step {
+                    name: "large".into(),
+                    when: Condition(vec![test(Op::Gt, json!(500))]),
+                    times: 1,
+                    absent: false,
+                },
+            ],
+            without: None,
+        }
+    }
+
+    fn session(dir: &std::path::Path, lateness_ms: u64) -> PatternSession {
+        PatternSession::new(
+            "small_then_large",
+            spec(),
+            Some(EventTime {
+                field: Some("at".into()),
+                format: TimeFormat::EpochS,
+                lateness_ms,
+                on_late: LatePolicy::Pass,
+            }),
+            dir.to_path_buf(),
+            true,
+        )
+        .unwrap()
+    }
+
+    fn batch(events: &[(i64, i64, &str, f64)]) -> RecordBatch {
+        let mut builder = EnvelopeBuilder::new();
+        for (position, at, card, amount) in events {
+            builder.push(&Envelope {
+                key: None,
+                value: serde_json::to_vec(&json!({"at": at, "card": card, "amount": amount}))
+                    .unwrap(),
+                headers: vec![],
+                partition: 0,
+                position: Some(*position),
+                timestamp: None,
+            });
+        }
+        builder.finish().unwrap()
+    }
+
+    fn results(output: &TransformOutput) -> Vec<Value> {
+        read_envelope(&output.outputs["small_then_large"])
+            .unwrap()
+            .iter()
+            .map(|m| serde_json::from_slice(&m.value).unwrap())
+            .collect()
+    }
+
+    fn commit(position: i64) -> Commit {
+        Commit {
+            partition: PartitionId(0),
+            epoch: AssignmentEpoch(1),
+            position: Position::Offset(position),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_match_spans_batches_and_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut patterns = session(dir.path(), 0);
+        let first = patterns
+            .transform(batch(&[(0, 0, "c1", 0.5), (1, 10, "c2", 0.2)]))
+            .await
+            .unwrap();
+        assert!(results(&first).is_empty());
+        patterns.committed(&[commit(1)]).await.unwrap();
+
+        // Restarted: position 1 read again is skipped, and c1's match goes on.
+        let mut restarted = session(dir.path(), 0);
+        let output = restarted
+            .transform(batch(&[(1, 10, "c2", 0.2), (2, 60, "c1", 900.0)]))
+            .await
+            .unwrap();
+        assert_eq!(
+            results(&output),
+            [json!({
+                "key": "c1",
+                "pattern_start": "1970-01-01T00:00:00.000Z",
+                "pattern_end": "1970-01-01T00:01:00.000Z",
+                "small": {"at": 0, "card": "c1", "amount": 0.5},
+                "large": {"at": 60, "card": "c1", "amount": 900.0},
+            })]
+        );
+        let emitted = read_envelope(&output.outputs["small_then_large"]).unwrap();
+        assert_eq!(emitted[0].key.as_deref(), Some(&b"c1"[..]));
+        assert_eq!(emitted[0].timestamp, Some(60_000));
+        assert_eq!(restarted.open(), 1, "c2's match is still in progress");
+    }
+
+    #[tokio::test]
+    async fn events_out_of_order_within_the_lateness_match_and_older_ones_are_late() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut patterns = session(dir.path(), 30_000);
+        // The large payment arrives first; the small one 20 s earlier comes after it.
+        let output = patterns
+            .transform(batch(&[(0, 100, "c1", 900.0), (1, 80, "c1", 0.5)]))
+            .await
+            .unwrap();
+        assert!(results(&output).is_empty(), "waiting for the watermark");
+        let output = patterns
+            .transform(batch(&[(2, 140, "c9", 20.0), (3, 50, "c1", 0.5)]))
+            .await
+            .unwrap();
+        assert_eq!(results(&output).len(), 1);
+        assert_eq!(
+            patterns.late, 1,
+            "the event at 50 s is before the 70 s matching reached"
+        );
+    }
+
+    #[tokio::test]
+    async fn exactly_once_a_match_of_a_transaction_that_did_not_commit_is_found_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut patterns = session(dir.path(), 0).exactly_once(true);
+        patterns
+            .transform(batch(&[(0, 0, "c1", 0.5)]))
+            .await
+            .unwrap();
+        patterns.committed(&[commit(0)]).await.unwrap();
+        TransformSession::transaction_committed(&mut patterns, &[commit(0)]);
+        let found = patterns
+            .transform(batch(&[(1, 60, "c1", 900.0)]))
+            .await
+            .unwrap();
+        assert_eq!(results(&found).len(), 1);
+        // Saved for a transaction that never commits.
+        patterns.committed(&[commit(1)]).await.unwrap();
+
+        let mut restarted = session(dir.path(), 0).exactly_once(true);
+        let again = restarted
+            .transform(batch(&[(1, 60, "c1", 900.0)]))
+            .await
+            .unwrap();
+        assert_eq!(results(&again).len(), 1, "the match is not lost");
+    }
+}
