@@ -86,16 +86,31 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(_canonical(value)).hexdigest()
 
 
+# Each run start hashed every source file of the project again: on 1,000 block files, 100
+# ms a run, and a scheduler starting 200 runs stalled for 20 s (I-610). A file's digest is
+# kept until its modification time or size changes, as git decides a file changed.
+_digests: Dict[str, Tuple[int, int, str]] = {}
+_digests_lock = threading.Lock()
+
+
 def _file_digest(path: str) -> str:
+    stat = os.stat(path)
+    with _digests_lock:
+        kept = _digests.get(path)
+    if kept and kept[0] == stat.st_mtime_ns and kept[1] == stat.st_size:
+        return kept[2]
     with open(path, 'rb') as file:
-        return hashlib.file_digest(file, 'sha256').hexdigest()
+        digest = hashlib.file_digest(file, 'sha256').hexdigest()
+    with _digests_lock:
+        _digests[path] = (stat.st_mtime_ns, stat.st_size, digest)
+    return digest
 
 
 # ---- code -------------------------------------------------------------------------
 
 
 def _pipeline_files(pipeline) -> Iterable[str]:
-    for root, folders, files in os.walk(pipeline.dir_path):
+    for root, folders, files in os.walk(os.path.realpath(pipeline.dir_path)):
         folders[:] = [f for f in folders if not f.startswith('.') and f != '__pycache__']
         for name in files:
             yield os.path.join(root, name)
@@ -105,7 +120,7 @@ def _pipeline_files(pipeline) -> Iterable[str]:
     for block in blocks:
         path = getattr(block, 'file_path', None)
         if path and os.path.isfile(path):
-            yield path
+            yield os.path.realpath(path)
 
 
 def _project_files(repo_path: str) -> Iterable[str]:
@@ -123,14 +138,18 @@ def _project_files(repo_path: str) -> Iterable[str]:
 def source_files(pipeline) -> Tuple[Dict[str, str], bool]:
     """{path relative to the project: absolute path}, and whether the caps cut it short."""
     repo_path = os.path.realpath(pipeline.repo_path)
+    prefix = repo_path.rstrip(os.sep) + os.sep
     found: Dict[str, str] = {}
     total = 0
     truncated = False
     for path in list(_pipeline_files(pipeline)) + list(_project_files(repo_path)):
-        real = os.path.realpath(path)
-        if os.path.commonpath([repo_path, real]) != repo_path:
+        # Folders are walked from their real paths (os.walk does not enter linked ones) and
+        # block files come resolved, so only a linked file needs resolving; real paths are
+        # normalized, so being in the project is starting with its folder.
+        real = os.path.realpath(path) if os.path.islink(path) else path
+        if not real.startswith(prefix):
             continue
-        relative = os.path.relpath(real, repo_path)
+        relative = real[len(prefix):]
         if relative in found:
             continue
         try:
@@ -272,7 +291,22 @@ def _pipeline_environment(pipeline) -> Dict[str, Any]:
 # ---- git --------------------------------------------------------------------------
 
 
+# The git state of each project, for a moment: a scheduler starting many runs at once ran
+# git three times for each.
+_GIT_TTL_SECONDS = 2
+_git_cache: Dict[str, Tuple[float, Optional[Dict[str, Any]]]] = {}
+
+
 def _git(repo_path: str) -> Optional[Dict[str, Any]]:
+    kept = _git_cache.get(repo_path)
+    if kept and time.monotonic() - kept[0] < _GIT_TTL_SECONDS:
+        return kept[1]
+    state = _git_state(repo_path)
+    _git_cache[repo_path] = (time.monotonic(), state)
+    return state
+
+
+def _git_state(repo_path: str) -> Optional[Dict[str, Any]]:
     def run(*args: str) -> Optional[str]:
         try:
             result = subprocess.run(
@@ -309,11 +343,12 @@ def _manifest_dir(pipeline, run_id: int) -> str:
 
 
 def _write_once(pipeline, path: str, data: Any) -> None:
+    """Writes data (or what a callable makes) unless the file is there."""
     storage = _storage(pipeline)
     if storage.path_exists(path):
         return
     storage.makedirs(os.path.dirname(path), exist_ok=True)
-    storage.write_json_file(path, data)
+    storage.write_json_file(path, data() if callable(data) else data)
 
 
 def code_digest(pipeline) -> str:
@@ -335,7 +370,8 @@ def prepare(pipeline, variables: Dict[str, Any]) -> Dict[str, Any]:
     env_digest = _digest(env)
     root = _root(pipeline)
     if not truncated:
-        _write_once(pipeline, os.path.join(root, 'code', f'{code_digest}.json'), _snapshot(files))
+        _write_once(pipeline, os.path.join(root, 'code', f'{code_digest}.json'),
+                    lambda: _snapshot(files))
     _write_once(pipeline, os.path.join(root, 'environments', f'{env_digest}.json'), env)
     return dict(
         version=MANIFEST_VERSION,

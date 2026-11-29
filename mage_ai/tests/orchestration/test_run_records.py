@@ -48,7 +48,7 @@ def transform(frame, *args, **kwargs):
 '''
 
 
-class RunRecordsTest(DBTestCase):
+class RunRecordsCase(DBTestCase):
     def setUp(self):
         super().setUp()
         self.project = Path(self.repo_path)
@@ -80,6 +80,8 @@ class RunRecordsTest(DBTestCase):
             self.pipeline.uuid, block_uuid, 'output_0', partition=run.execution_partition,
         )
 
+
+class RunRecordsTest(RunRecordsCase):
     def test_a_run_records_its_code_environment_variables_and_outputs(self):
         run = self.run_pipeline(rows=4)
         self.assertEqual(run.status, PipelineRun.PipelineRunStatus.COMPLETED)
@@ -167,3 +169,57 @@ class RunRecordsTest(DBTestCase):
         with self.assertRaises(run_records.RunRecordError) as caught:
             run_records.manifest(self.pipeline, run.id + 1000)
         self.assertIn('has no run record', str(caught.exception))
+
+
+class RunRecordCostTest(RunRecordsCase):
+    """What a run start reads, as a scheduler starting many runs at once pays it (I-610)."""
+
+    def test_a_files_digest_is_kept_until_it_changes(self):
+        import hashlib
+        import os
+        from unittest.mock import patch
+
+        shared = str(self.project / 'run_records_shared.py')
+        with patch.object(hashlib, 'file_digest', wraps=hashlib.file_digest) as hashed:
+            first = run_records._file_digest(shared)
+            self.assertEqual(run_records._file_digest(shared), first)
+            self.assertEqual(hashed.call_count, 1)
+            Path(shared).write_text('FACTOR = 11\n')
+            os.utime(shared, ns=(1, 1))
+            changed = run_records._file_digest(shared)
+        self.assertNotEqual(changed, first)
+        self.assertEqual(hashed.call_count, 2)
+        self.assertEqual(changed, hashlib.sha256(b'FACTOR = 11\n').hexdigest())
+
+    def test_the_code_is_read_whole_only_when_it_is_new_and_git_once_a_moment(self):
+        from unittest.mock import patch
+
+        run_records._git_cache.clear()
+        with patch.object(run_records, '_snapshot', wraps=run_records._snapshot) as snapshot, \
+                patch.object(run_records, '_git_state', return_value=None) as git:
+            first = run_records.prepare(self.pipeline, {})
+            again = run_records.prepare(self.pipeline, {})
+            self.assertEqual(first['code'], again['code'])
+            self.assertEqual(snapshot.call_count, 1)
+            self.assertEqual(git.call_count, 1)
+            self.set_multiplier(3)
+            run_records.prepare(self.pipeline, {})
+        self.assertEqual(snapshot.call_count, 2)
+
+    def test_linked_files_are_recorded_where_they_point_inside_the_project_only(self):
+        import os
+        import tempfile
+
+        outside = Path(tempfile.mkdtemp()) / 'secret.py'
+        outside.write_text('KEY = 1\n')
+        os.symlink(outside, self.project / 'linked_out.py')
+        os.symlink(self.project / 'run_records_shared.py', self.project / 'linked_in.py')
+        self.addCleanup((self.project / 'linked_out.py').unlink)
+        self.addCleanup((self.project / 'linked_in.py').unlink)
+
+        files, _ = run_records.source_files(self.pipeline)
+
+        self.assertIn('run_records_shared.py', files)
+        self.assertNotIn('linked_out.py', files)
+        self.assertNotIn('linked_in.py', files)
+        self.assertFalse(any('secret' in path for path in files.values()))
