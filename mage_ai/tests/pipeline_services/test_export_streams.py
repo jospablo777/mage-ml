@@ -788,7 +788,8 @@ class StreamSqlExportTest(StreamExportTestCase):
             self.skipTest('needs the mage-service binary (cargo build)')
         self.picked(self.PATTERN_QUERY.replace(
             'MATCH_ROWTIME() AS matched_at',
-            'MATCH_ROWTIME() AS matched_at, COUNT(S.*) AS smalls, AVG(L.amount) AS mean'))
+            'MATCH_ROWTIME() AS matched_at, COUNT(S.*) AS smalls, AVG(L.amount) AS mean'
+        ).replace('PATTERN (S L)', 'PATTERN (S+ L)'))
         out = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, out, True)
         export.write(export.capture(self.repo_path, [self.pipeline.uuid]), str(out), force=True)
@@ -800,8 +801,8 @@ class StreamSqlExportTest(StreamExportTestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_a_pattern_query_the_engine_cannot_run_is_refused_at_export(self):
-        self.picked(self.PATTERN_QUERY.replace('PATTERN (S L)', 'PATTERN (S+ L)'))
-        self.assertIn('the engine\'s steps take a fixed number of events', self.problems())
+        self.picked(self.PATTERN_QUERY.replace('PATTERN (S L)', 'PATTERN (S* L)'))
+        self.assertIn('*, ?, {n,m}, alternatives and groups are not', self.problems())
 
     JOIN_QUERY = """
         SELECT o.order_id, p.price, p.name AS product
@@ -1032,6 +1033,17 @@ class PatternExportTest(StreamExportTestCase):
             without=[dict(field='type', op='in', value=['card_reset', 'card_blocked'])],
         ))
 
+    def test_a_step_with_more_goes_to_the_engine(self):
+        pattern = self.patterned(self.PATTERN.replace(
+            '- name: small\n', '- name: small\n              times: 2\n              more: true\n'))
+
+        pipeline = export.capture(self.repo_path, [self.pipeline.uuid]).manifest['pipelines'][0]
+
+        [entry] = [b for b in pipeline['blocks'] if b['uuid'] == pattern.uuid]
+        self.assertEqual(entry['pattern']['steps'][0]['times'], 2)
+        self.assertIs(entry['pattern']['steps'][0]['more'], True)
+        self.assertNotIn('more', entry['pattern']['steps'][1])
+
     def test_measures_take_the_place_of_the_steps_events(self):
         pattern = self.patterned('''
             pattern:
@@ -1107,6 +1119,10 @@ class PatternExportTest(StreamExportTestCase):
             'steps: [{name: a}, {name: a}]': 'two steps are named a',
             'steps: [{name: pattern_end}]': 'pattern_end is a field of every pattern result',
             'steps: [{name: a, times: 0}]': 'step a times is a whole number above 0',
+            'steps: [{name: a, more: yes please}, {name: b}]': 'step a more is true or false',
+            'steps: [{name: a}, {name: b, more: true}]': 'taking more of it would never end',
+            'steps: [{name: a}, {name: b, absent: true, more: true}]':
+                'taking more of it would never end',
             'steps: [{name: a, where: {n: {between: [1, 2]}}}]': 'not between',
             'steps: [{name: a, where: {n: {in: 3}}}]': 'in on n takes a list of values',
             'steps: [{name: a, where: {n: {gt: [1]}}}]': 'gt on n takes a number or a text',

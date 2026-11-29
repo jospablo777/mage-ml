@@ -192,6 +192,17 @@ class PatternSqlTest(unittest.TestCase):
             ),
         ))
 
+    def test_one_or_more_takes_every_further_event_until_the_next_variable(self):
+        steps = sql.pattern_of(
+            "SELECT * FROM messages MATCH_RECOGNIZE (PARTITION BY k ORDER BY t "
+            "MEASURES COUNT(S.*) AS n, L.x AS l PATTERN (S+ M{2,} L) "
+            "WITHIN INTERVAL '1' MINUTE DEFINE S AS x < 1, M AS x < 5, L AS x > 9)"
+        )['pattern']['steps']
+        self.assertEqual(
+            [(s['name'], s.get('times', 1), s.get('more', False)) for s in steps],
+            [('S', 1, True), ('M', 2, True), ('L', 1, False)],
+        )
+
     def test_without_partition_or_definitions_every_event_meets_a_step(self):
         self.assertEqual(
             sql.pattern_of("SELECT a FROM messages MATCH_RECOGNIZE (ORDER BY t "
@@ -213,8 +224,10 @@ class PatternSqlTest(unittest.TestCase):
 
         for text, message in (
             (query(within=''), 'WITHIN'),
-            (query(pattern='(A+ B)'), 'fixed number of events'),
-            (query(pattern='(A B | C)'), 'fixed number of events'),
+            (query(pattern='(A* B)'), 'alternatives and groups are not'),
+            (query(pattern='(A{1,3} B)'), 'alternatives and groups are not'),
+            (query(pattern='(A B | C)'), 'alternatives and groups are not'),
+            (query(pattern='(A B+)'), 'B is the last variable: taking more of it'),
             (query(pattern='(A B A)'), 'A comes twice'),
             (query(define='A AS x > 1 OR y = 2'), 'not a test the engine runs'),
             (query(define='A AS x > B.x'), 'not a test the engine runs'),

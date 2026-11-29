@@ -347,7 +347,10 @@ WITHIN = re.compile(
     r'(\bPATTERN\s*\((?:[^()]|\([^()]*\))*\))\s*WITHIN\s+(INTERVAL\s+\'[^\']*\'(?:\s+[A-Za-z]+)?)',
     re.I,
 )
-PATTERN_TERM = re.compile(r'\s*([A-Za-z_][A-Za-z0-9_]*)(?:\{\s*(\d+)\s*\})?\s*')
+# A variable, n times ({n}), or one or n or more (+, {n,}).
+PATTERN_TERM = re.compile(
+    r'\s*([A-Za-z_][A-Za-z0-9_]*)(?:\{\s*(\d+)\s*(,)?\s*\}|(\+))?\s*'
+)
 COMPARISONS = {'EQ': 'eq', 'NEQ': 'ne', 'LT': 'lt', 'LTE': 'le', 'GT': 'gt', 'GTE': 'ge'}
 FLIPPED = {'eq': 'eq', 'ne': 'ne', 'lt': 'gt', 'le': 'ge', 'gt': 'lt', 'ge': 'le'}
 MEASURE_FUNCTIONS = {
@@ -483,7 +486,8 @@ def pattern_of(text: str) -> Optional[Dict]:
           DEFINE S AS amount < 1, L AS amount > 500
         )
 
-    The engine's pattern steps: each variable once in order, or n times (S{3}), other events
+    The engine's pattern steps: each variable once in order, n times (S{3}), or one or more
+    (S+, S{3,}: every further event that meets it, until the next variable's), other events
     allowed between them; definitions joined by AND; a variable without one meets every
     event. Matches in progress are kept for WITHIN, which a query names.
     """
@@ -550,15 +554,21 @@ def pattern_of(text: str) -> Optional[Dict]:
         if term is None or term.end() == at:
             raise StreamSqlError(
                 f'PATTERN ({text_of}) is not built: a pattern names each variable once, in '
-                'order, or n times with {n}, such as PATTERN (S{3} L); the engine\'s steps '
-                'take a fixed number of events'
+                'order, n times with {n}, or one or more with + or {n,}, such as PATTERN '
+                '(S{3,} L); *, ?, {n,m}, alternatives and groups are not'
             )
-        terms.append((term.group(1), int(term.group(2) or 1)))
+        terms.append((term.group(1), int(term.group(2) or 1),
+                      bool(term.group(3) or term.group(4))))
         at = term.end()
     if not terms:
         raise StreamSqlError('a pattern names its variables, such as PATTERN (S L)')
     variables: Dict[str, str] = {}
-    for name, times in terms:
+    if terms[-1][2]:
+        raise StreamSqlError(
+            f'{terms[-1][0]} is the last variable: taking more of it would never end a match; '
+            'follow it with another, such as PATTERN (S+ L)'
+        )
+    for name, times, _ in terms:
         if name.upper() in variables:
             raise StreamSqlError(
                 f'{name} comes twice in the pattern: name each step once, or use {name}{{n}}'
@@ -574,12 +584,14 @@ def pattern_of(text: str) -> Optional[Dict]:
             raise StreamSqlError(f'{name} is defined and not in the pattern')
         defined[name.upper()] = _define(item.this, variables[name.upper()], variables)
     steps = []
-    for name, times in terms:
+    for name, times, more in terms:
         step = dict(name=name)
         if defined.get(name.upper()):
             step['where'] = defined[name.upper()]
         if times != 1:
             step['times'] = times
+        if more:
+            step['more'] = True
         steps.append(step)
 
     measures: Dict = {}

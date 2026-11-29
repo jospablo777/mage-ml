@@ -8,7 +8,10 @@
 //!
 //! - Events are matched in event-time order: they wait until the partition's watermark
 //!   passes them, and an event older than the watermark matching has reached is late.
-//! - Other events may come between two steps. A step with `times: n` takes n events.
+//! - Other events may come between two steps. A step with `times: n` takes n events; with
+//!   `more` too, n or more (SQL's `B+`, `B{3,}`): once it has n, an event that meets it is
+//!   taken by it (greedy) and the next step's event moves the match on. Only a step before
+//!   another, or before an absent last step, repeats: a last one would never end.
 //! - Every event that meets the first step starts a match of its own; a match ends when its
 //!   last step is met no later than `within` after its first event.
 //! - An event that meets `without` drops the key's matches in progress. A step's own
@@ -151,6 +154,9 @@ pub struct Step {
     pub when: Condition,
     #[serde(default = "one")]
     pub times: u32,
+    /// `times` is the least: every further event that meets the step is taken too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
     /// The last step only: met when no event meets it within the limit.
     #[serde(default)]
     pub absent: bool,
@@ -287,8 +293,15 @@ impl PatternSpec {
                     step.name
                 ));
             }
-            if step.absent && step.times != 1 {
+            if step.absent && (step.times != 1 || step.more) {
                 return Err(format!("absent step {} takes no times", step.name));
+            }
+            if step.more && index + 1 == self.steps.len() {
+                return Err(format!(
+                    "step {} is the last: taking more of it would never end a match; follow it \
+                     with a step, or end with an absent one",
+                    step.name
+                ));
             }
             for test in &step.when.0 {
                 test.check()?;
@@ -351,7 +364,8 @@ impl PatternSpec {
         Ok(())
     }
 
-    /// The step each event of a match meets, in order; the absent step is not among them.
+    /// The step each event of a match meets, in order, when no step takes more; the absent
+    /// step is not among them. Fills in the steps of matches a snapshot kept without them.
     fn slots(&self) -> Vec<usize> {
         self.steps
             .iter()
@@ -359,6 +373,42 @@ impl PatternSpec {
             .filter(|(_, s)| !s.absent)
             .flat_map(|(index, s)| std::iter::repeat_n(index, s.times as usize))
             .collect()
+    }
+
+    /// The index of the last step an event meets (the one before an absent last step).
+    fn last_met(&self) -> usize {
+        self.steps.len() - 1 - usize::from(self.absent().is_some())
+    }
+
+    /// The steps a match's next event may meet, in the order tried: its current step while
+    /// it takes more, then the next one.
+    fn next_steps(&self, run: &Run) -> (Option<usize>, Option<usize>) {
+        let Some(&current) = run.steps.last() else {
+            return (Some(0), None);
+        };
+        let count = run
+            .steps
+            .iter()
+            .rev()
+            .take_while(|&&s| s == current)
+            .count() as u32;
+        let step = &self.steps[current];
+        let next = (current < self.last_met()).then_some(current + 1);
+        if count < step.times {
+            (Some(current), None)
+        } else if step.more {
+            (Some(current), next)
+        } else {
+            (next, None)
+        }
+    }
+
+    /// Whether a match met every step it must: the last one its least number of times.
+    fn complete(&self, run: &Run) -> bool {
+        let last = self.last_met();
+        run.steps.last() == Some(&last)
+            && run.steps.iter().rev().take_while(|&&s| s == last).count() as u32
+                >= self.steps[last].times
     }
 
     fn absent(&self) -> Option<&Step> {
@@ -387,11 +437,14 @@ struct Waiting {
     event: Value,
 }
 
-/// A match in progress: the events it met, in order.
+/// A match in progress: the events it met, in order, and the step each met.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Run {
     start: i64,
     events: Vec<Value>,
+    /// Empty in a snapshot from before steps took more: read from the spec's slots.
+    #[serde(default)]
+    steps: Vec<usize>,
 }
 
 /// The matching of one partition.
@@ -440,15 +493,20 @@ impl Patterns {
         self.waiting = waiting;
         ready.sort_by_key(|w| (w.time, w.seq));
         let slots = spec.slots();
+        for run in self.runs.values_mut().flatten() {
+            if run.steps.len() < run.events.len() {
+                run.steps = slots[..run.events.len().min(slots.len())].to_vec();
+            }
+        }
         let mut out = Vec::new();
         for event in ready {
-            self.step(spec, &slots, event, &mut out);
+            self.step(spec, event, &mut out);
         }
         self.done = Some(watermark);
         let keys: Vec<String> = self.runs.keys().cloned().collect();
         for key in keys {
             let runs = self.runs.get_mut(&key).expect("present");
-            expire(spec, &slots, &key, runs, watermark, &mut out);
+            expire(spec, &key, runs, watermark, &mut out);
             if runs.is_empty() {
                 self.runs.remove(&key);
             }
@@ -457,28 +515,23 @@ impl Patterns {
         out
     }
 
-    fn step(
-        &mut self,
-        spec: &PatternSpec,
-        slots: &[usize],
-        waiting: Waiting,
-        out: &mut Vec<Matched>,
-    ) {
+    fn step(&mut self, spec: &PatternSpec, waiting: Waiting, out: &mut Vec<Matched>) {
         let Waiting {
             time, key, event, ..
         } = waiting;
         let runs = self.runs.entry(key.clone()).or_default();
-        expire(spec, slots, &key, runs, time, out);
+        expire(spec, &key, runs, time, out);
         if spec.without.as_ref().is_some_and(|c| c.matches(&event)) {
             runs.clear();
         }
         // A match that met a step with `without` and waits for the next one ends here.
         runs.retain(|run| {
-            let met = run.events.len();
-            let Some(&last) = met.checked_sub(1).and_then(|i| slots.get(i)) else {
+            let Some(&last) = run.steps.last() else {
                 return true;
             };
-            let waits_for_next = slots.get(met).is_none_or(|next| *next != last);
+            // Past the step's least number of events: after it, before the next.
+            let count = run.steps.iter().rev().take_while(|&&s| s == last).count() as u32;
+            let waits_for_next = count >= spec.steps[last].times;
             !(waits_for_next
                 && spec.steps[last]
                     .without
@@ -487,14 +540,19 @@ impl Patterns {
         });
         let absent = spec.absent();
         if absent.is_some_and(|step| step.when.matches(&event)) {
-            runs.retain(|run| run.events.len() < slots.len());
+            runs.retain(|run| !spec.complete(run));
         }
         let mut found = None;
         for (index, run) in runs.iter_mut().enumerate() {
-            let next = run.events.len();
-            if next < slots.len() && spec.steps[slots[next]].when.matches(&event) {
+            let (first, second) = spec.next_steps(run);
+            let met = [first, second]
+                .into_iter()
+                .flatten()
+                .find(|&s| spec.steps[s].when.matches(&event));
+            if let Some(met) = met {
                 run.events.push(event.clone());
-                if run.events.len() == slots.len() && absent.is_none() {
+                run.steps.push(met);
+                if absent.is_none() && spec.complete(run) && !spec.steps[met].more {
                     found = Some(index);
                     break;
                 }
@@ -502,15 +560,16 @@ impl Patterns {
         }
         if let Some(index) = found {
             let run = runs.swap_remove(index);
-            out.push(result(spec, slots, &key, run, time));
+            out.push(result(spec, &key, run, time));
             runs.clear();
-        } else if spec.steps[slots[0]].when.matches(&event) {
+        } else if spec.steps[0].when.matches(&event) {
             let run = Run {
                 start: time,
                 events: vec![event],
+                steps: vec![0],
             };
-            if slots.len() == 1 && absent.is_none() {
-                out.push(result(spec, slots, &key, run, time));
+            if absent.is_none() && spec.complete(&run) && !spec.steps[0].more {
+                out.push(result(spec, &key, run, time));
                 runs.clear();
             } else {
                 runs.push(run);
@@ -528,14 +587,7 @@ impl Patterns {
 
 /// Ends the key's matches whose limit is before `now`: one waiting on an absent last step is
 /// found (and drops the others), the rest are dropped.
-fn expire(
-    spec: &PatternSpec,
-    slots: &[usize],
-    key: &str,
-    runs: &mut Vec<Run>,
-    now: i64,
-    out: &mut Vec<Matched>,
-) {
+fn expire(spec: &PatternSpec, key: &str, runs: &mut Vec<Run>, now: i64, out: &mut Vec<Matched>) {
     let absent = spec.absent().is_some();
     let mut index = 0;
     while index < runs.len() {
@@ -545,25 +597,25 @@ fn expire(
             continue;
         }
         let run = runs.remove(index);
-        if absent && run.events.len() == slots.len() {
-            out.push(result(spec, slots, key, run, deadline));
+        if absent && spec.complete(&run) {
+            out.push(result(spec, key, run, deadline));
             runs.clear();
             return;
         }
     }
 }
 
-fn result(spec: &PatternSpec, slots: &[usize], key: &str, run: Run, end: i64) -> Matched {
+fn result(spec: &PatternSpec, key: &str, run: Run, end: i64) -> Matched {
     let mut by_step: Vec<Vec<Value>> = vec![Vec::new(); spec.steps.len()];
-    for (slot, event) in slots.iter().zip(run.events) {
-        by_step[*slot].push(event);
+    for (step, event) in run.steps.iter().zip(run.events) {
+        by_step[*step].push(event);
     }
     let mut fields = Map::new();
     if spec.measures.is_empty() {
         for (step, mut events) in spec.steps.iter().zip(by_step) {
             let value = if step.absent {
                 Value::Null
-            } else if step.times == 1 {
+            } else if step.times == 1 && !step.more {
                 events.pop().unwrap_or(Value::Null)
             } else {
                 Value::Array(events)
@@ -610,6 +662,7 @@ mod tests {
             name: name.into(),
             when: Condition(when),
             times: 1,
+            more: false,
             absent: false,
             without: None,
         }
@@ -1053,18 +1106,177 @@ mod tests {
         assert_eq!(restored.advance(&spec, 50).len(), 1);
     }
 
+    fn amounts(found: &Matched, step: &str) -> Vec<f64> {
+        found.fields[step]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["amount"].as_f64().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_step_that_takes_more_takes_every_event_that_meets_it_until_the_next_step() {
+        // S+ L: small payments, then a large one.
+        let mut spec = small_then_large();
+        spec.steps[0].more = true;
+        let pay = |amount: f64| json!({"card": "c1", "amount": amount});
+        let found = run(
+            &spec,
+            &[
+                (0, "c1", pay(0.5)),
+                (10, "c1", pay(20.0)),
+                (20, "c1", pay(0.25)),
+                (30, "c1", pay(0.75)),
+                (40, "c1", pay(900.0)),
+                (50, "c1", pay(0.1)),
+            ],
+        );
+        // The oldest match took every small payment; the others were dropped with it.
+        assert_eq!(found.len(), 1);
+        assert_eq!(amounts(&found[0], "small"), [0.5, 0.25, 0.75]);
+        assert_eq!(found[0].fields["large"]["amount"], 900.0);
+        assert_eq!((found[0].start, found[0].end), (0, 40));
+
+        // F{3,} S: three or more failures, then a success; two are not enough.
+        let mut spec = small_then_large();
+        spec.steps[0].times = 3;
+        spec.steps[0].more = true;
+        let found = run(
+            &spec,
+            &[
+                (0, "c1", pay(0.5)),
+                (10, "c1", pay(0.5)),
+                (20, "c1", pay(900.0)),
+            ],
+        );
+        assert!(found.is_empty());
+        let found = run(
+            &spec,
+            &[
+                (0, "c1", pay(0.5)),
+                (10, "c1", pay(0.5)),
+                (20, "c1", pay(0.5)),
+                (30, "c1", pay(0.5)),
+                (40, "c1", pay(900.0)),
+            ],
+        );
+        assert_eq!(amounts(&found[0], "small"), [0.5, 0.5, 0.5, 0.5]);
+
+        // Measures over the repeated step: count and sum of all its events.
+        let mut spec = small_then_large();
+        spec.steps[0].more = true;
+        spec.measures = vec![
+            measure("smalls", How::Count, Some("small"), None),
+            measure("total", How::Sum, Some("small"), Some("amount")),
+        ];
+        let found = run(
+            &spec,
+            &[
+                (0, "c1", pay(0.5)),
+                (10, "c1", pay(0.25)),
+                (20, "c1", pay(900.0)),
+            ],
+        );
+        assert_eq!(found[0].fields["smalls"], 2);
+        assert_eq!(found[0].fields["total"], 0.75);
+    }
+
+    #[test]
+    fn a_step_that_takes_more_before_an_absent_one_ends_at_the_limit() {
+        // Started, then one or more progress events, then no completion within the limit.
+        let spec = PatternSpec {
+            key: None,
+            key_as: None,
+            within_ms: 100,
+            measures: Vec::new(),
+            without: None,
+            steps: vec![
+                step("started", vec![test("type", Op::Eq, json!("start"))]),
+                Step {
+                    more: true,
+                    without: Some(Condition(vec![test("type", Op::Eq, json!("cancel"))])),
+                    ..step("progress", vec![test("type", Op::Eq, json!("progress"))])
+                },
+                Step {
+                    absent: true,
+                    ..step("completed", vec![test("type", Op::Eq, json!("done"))])
+                },
+            ],
+        };
+        let event = |kind: &str| json!({"type": kind});
+        let found = run(
+            &spec,
+            &[
+                (0, "k", event("start")),
+                (10, "k", event("progress")),
+                (20, "k", event("progress")),
+                (200, "k", event("other")),
+            ],
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].fields["progress"].as_array().unwrap().len(), 2);
+        assert_eq!(found[0].end, 100);
+        // A completion, or the step's without while it takes more, ends the match.
+        for last in ["done", "cancel"] {
+            let found = run(
+                &spec,
+                &[
+                    (0, "k", event("start")),
+                    (10, "k", event("progress")),
+                    (20, "k", event(last)),
+                    (200, "k", event("other")),
+                ],
+            );
+            assert!(found.is_empty(), "{last}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_last_step_cannot_take_more() {
+        let mut spec = small_then_large();
+        spec.steps[1].more = true;
+        let error = spec.check().unwrap_err();
+        assert!(error.contains("would never end a match"), "{error}");
+        let mut spec = small_then_large();
+        spec.steps[1].absent = true;
+        spec.steps[1].more = true;
+        assert!(
+            spec.check()
+                .unwrap_err()
+                .contains("absent step large takes no times")
+        );
+    }
+
+    #[test]
+    fn a_snapshot_from_before_steps_took_more_resumes() {
+        // Matches in progress were kept as their events alone.
+        let spec = small_then_large();
+        let saved = json!({
+            "waiting": [], "seq": 1, "done": 10,
+            "runs": {"c1": [{"start": 0, "events": [{"amount": 0.5}]}]},
+        });
+        let mut patterns: Patterns = serde_json::from_value(saved).unwrap();
+        patterns.add("c1", 50, &json!({"amount": 900}));
+        let found = patterns.advance(&spec, 50);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].fields["small"]["amount"], 0.5);
+    }
+
     proptest! {
         /// Events out of order by no more than the lateness give the same matches as the
         /// same events in order, however the watermark moves.
         #[test]
         fn disorder_within_the_lateness_changes_nothing(
             events in prop::collection::vec((0i64..2_000, 0u8..3, 0u8..4, 0i64..500), 1..60),
+            more in any::<bool>(),
         ) {
-            let spec = PatternSpec {
+            let mut spec = PatternSpec {
                 within_ms: 300 * 64,
                 measures: Vec::new(),
                 ..small_then_large()
             };
+            spec.steps[0].more = more;
             let lateness = 500 * 64;
             let value = |kind: u8| match kind {
                 0 => json!({"amount": 0.5}),
