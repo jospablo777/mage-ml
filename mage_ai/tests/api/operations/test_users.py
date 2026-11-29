@@ -116,7 +116,7 @@ class UserOperationTests(BaseApiTestCase):
 
     async def test_execute_update(self):
         user = create_user()
-        new_username = self.faker.name()
+        new_username = self.faker.unique.name()
 
         await self.base_test_execute_update(
             user.id,

@@ -120,18 +120,11 @@ def usage(repo_path: str, language: str) -> Dict[str, List[Dict]]:
     default}]}, default when the pipeline's own setting chose it. A name that is not valid
     is listed as it is written, so the page can show the blocks it breaks.
     """
-    import yaml
+    from mage_ai.shared.yaml import pipeline_configs
 
     language = _language(language)
     found: Dict[str, List[Dict]] = {}
-    root = Path(repo_path) / 'pipelines'
-    if not root.is_dir():
-        return found
-    for metadata in sorted(root.glob('*/metadata.yaml')):
-        try:
-            config = yaml.safe_load(metadata.read_text()) or {}
-        except (OSError, yaml.YAMLError):
-            continue
+    for folder, config in pipeline_configs(repo_path):
         environment = config.get('environment')
         environment = environment if isinstance(environment, dict) else None
         by_environment: Dict[str, List[str]] = {}
@@ -147,8 +140,8 @@ def usage(repo_path: str, language: str) -> Dict[str, List[Dict]]:
         pipeline_default = (environment or {}).get(language)
         for name, blocks in by_environment.items():
             found.setdefault(name, []).append(dict(
-                pipeline=metadata.parent.name,
-                name=config.get('name') or metadata.parent.name,
+                pipeline=folder,
+                name=config.get('name') or folder,
                 blocks=blocks,
                 default=bool(pipeline_default) and str(pipeline_default).strip().lower() == name,
             ))

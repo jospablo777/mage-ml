@@ -119,17 +119,10 @@ def usage(repo_path: str) -> Dict[str, List[Dict]]:
     are not loaded): {alias: [{pipeline, name, blocks, default}]}, default when the
     pipeline's own setting chose it.
     """
-    import yaml
+    from mage_ai.shared.yaml import pipeline_configs
 
     found: Dict[str, List[Dict]] = {}
-    root = Path(repo_path) / 'pipelines'
-    if not root.is_dir():
-        return found
-    for metadata in sorted(root.glob('*/metadata.yaml')):
-        try:
-            config = yaml.safe_load(metadata.read_text()) or {}
-        except (OSError, yaml.YAMLError):
-            continue
+    for folder, config in pipeline_configs(repo_path):
         default = ((config.get('environment') or {}).get('worker')
                    if isinstance(config.get('environment'), dict) else None)
         by_worker: Dict[str, List[str]] = {}
@@ -148,8 +141,8 @@ def usage(repo_path: str) -> Dict[str, List[Dict]]:
             by_worker.setdefault(alias, []).append(block.get('uuid'))
         for alias, blocks in by_worker.items():
             found.setdefault(alias, []).append(dict(
-                pipeline=metadata.parent.name,
-                name=config.get('name') or metadata.parent.name,
+                pipeline=folder,
+                name=config.get('name') or folder,
                 blocks=blocks,
                 default=bool(default) and environments._folder_alias(
                     repo_path, environments.normalized_alias(default)) == alias,

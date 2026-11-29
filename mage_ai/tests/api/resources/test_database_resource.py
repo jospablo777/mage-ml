@@ -147,7 +147,7 @@ class DatabaseResourceTest(BaseApiTestCase):
 
         self.assertEqual(len(User.query.all()), len(self.users))
 
-        username = self.faker.name()
+        username = self.faker.unique.name()
         resource = UserResource.create(dict(username=username), None)
 
         self.assertEqual(resource.model.username, username)
@@ -205,7 +205,7 @@ class DatabaseResourceTest(BaseApiTestCase):
     async def test_process_update(self):
         self.bootstrap()
 
-        username_new = self.faker.name()
+        username_new = self.faker.unique.name()
 
         with patch.object(GenericObject, 'on_callback') as mock_on_callback:
             resource = UserResource(self.user, None)
@@ -239,7 +239,7 @@ class DatabaseResourceTest(BaseApiTestCase):
     def test_update(self):
         self.bootstrap()
 
-        username_new = self.faker.name()
+        username_new = self.faker.unique.name()
         first_name = self.faker.name()
         last_name = self.faker.name()
 
