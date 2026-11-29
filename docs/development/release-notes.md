@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Faster on large projects
+
+Measured on 200 pipelines, 20,000 runs (development/gateway.md, The server at scale):
+
+- The pipelines list reads a user's roles once per request instead of once per row: 222 to
+  52 ms for 200 pipelines, 39 to 12 ms for the page of 30. The Pipelines page no longer
+  reads every pipeline before its first page.
+- The Workers page and the R and Rust block chips read each pipeline's settings once until
+  they change: 1.4 s to 28 ms.
+- Each resource's names and classes are looked up once: lists of many items are faster
+  (1,433 files 179 to 106 ms).
+- A run start records its code without reading the whole project again: a scheduler pass
+  starting 200 runs on 1,000 block files 25 s to 7.8 s.
+
 ### Quiet partitions
 
 - `event_time` takes `idle_seconds`: a partition with no message for that long moves its

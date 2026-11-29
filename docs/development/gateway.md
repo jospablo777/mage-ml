@@ -158,6 +158,32 @@ with the gateway and checks:
 | `MAGE_GATEWAY_AUTHZ_SHADOW=1`: every recorded `GET /api` read, and pipeline and backfill writes (one with an attribute an editor may not write on create), as the owner, an editor, a viewer, a user with no role and a caller without a session | Every decision as the server's |
 | The Playwright suite with `MAGE_GATEWAY_AUTHZ_SHADOW=1` and six routes served | 41 passed, 4 skipped; 877 requests over 68 resources and actions (writes included) decided, all as the server's, none uncounted |
 
+### The server at scale
+
+Measured 2026-11-29 on a Mac (M-series) against `mage start`, signed in as the owner, on a
+project of 200 pipelines of 5 blocks with 200 hourly triggers, 20,000 runs and 100,000
+block runs (SQLite). Each figure is the p50 of 20 requests, or of 5 for the route sweep.
+
+| Read | Before | After |
+| --- | --- | --- |
+| `GET /api/pipelines` with schedules, every pipeline | 222 ms | 52 ms |
+| The same, the page's 30 rows | 39 ms | 12 ms |
+| The Pipelines page's first visit | reads every pipeline, then 30 | reads 30 |
+| `GET /api/language_environments` (Workers page) | 1,370 ms | 28 ms |
+| `GET /api/python_workers` (every page's navigation) | 341 ms | under 30 ms |
+| `GET /api/browser_items`, 1,433 files, in process | 179 ms | 106 ms |
+| The scheduler's pass that starts 200 runs, under the profiler | 25 s | 7.8 s |
+| The runs, triggers, overview, incidents and monitors pages' reads | not measured | every one under 60 ms |
+| A 100-block pipeline in the editor | not measured | 40 ms |
+
+The causes were in Python, not in the web server: authorization asked a user's roles for
+each row (I-602), every pipeline's `metadata.yaml` parsed again for each scan (I-603), name
+and module lookups per resource (I-607), a first read the page dropped (I-601), and each run
+start hashing every file of the project (I-610). With them fixed, a route served by the
+gateway would save at most the 12 ms of the pipelines page, so the pipelines list stays in
+Python. What remains of the scheduler's pass is creating 200 runs and 1,000 block runs one
+commit at a time, the run engine's part.
+
 ## Next
 
 Route families move into the gateway behind a flag each, starting with runs, block runs
