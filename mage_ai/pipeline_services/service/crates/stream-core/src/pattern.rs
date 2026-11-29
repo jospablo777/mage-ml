@@ -12,7 +12,8 @@
 //!   `more` too, n or more (SQL's `B+`, `B{3,}`): once it has n, an event that meets it is
 //!   taken by it (greedy) and the next step's event moves the match on. `times: 0` makes a
 //!   step optional: at most one event (SQL's `B?`), or any number with `more` (`B*`); a
-//!   match may pass it, and one may start at it or past it. Only a step before another, or
+//!   match may pass it, and one may start at it or past it. `at_most: m` bounds a step's
+//!   events (SQL's `{n,m}`). Only a step before another, or
 //!   before an absent last step, is optional or repeats: a last one would never end.
 //! - Every event that meets the first step starts a match of its own; a match ends when its
 //!   last step is met no later than `within` after its first event.
@@ -164,6 +165,9 @@ pub struct Step {
     /// `times` is the least: every further event that meets the step is taken too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more: bool,
+    /// With `times` its least, the most events the step takes (SQL's `{n,m}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_most: Option<u32>,
     /// The last step only: met when no event meets it within the limit.
     #[serde(default)]
     pub absent: bool,
@@ -303,7 +307,18 @@ impl PatternSpec {
             if step.absent && (step.times != 1 || step.more) {
                 return Err(format!("absent step {} takes no times", step.name));
             }
-            if (step.more || step.times == 0) && index + 1 == self.steps.len() {
+            if let Some(most) = step.at_most
+                && (step.more || step.absent || most == 0 || most < step.times)
+            {
+                return Err(format!(
+                    "step {} takes at most {most}: at least times ({}), above 0, and not with \
+                     more",
+                    step.name, step.times
+                ));
+            }
+            let varies =
+                step.more || step.times == 0 || step.at_most.is_some_and(|m| m > step.times);
+            if varies && index + 1 == self.steps.len() {
                 return Err(format!(
                     "step {} is the last: an optional step or one that takes more would never \
                      end a match; follow it with a step, or end with an absent one",
@@ -394,10 +409,10 @@ impl PatternSpec {
     /// optional step (`times: 0`, SQL's `S?`).
     fn most(&self, step: usize) -> u32 {
         let step = &self.steps[step];
-        if step.more {
-            u32::MAX
-        } else {
-            step.times.max(1)
+        match step.at_most {
+            Some(most) => most,
+            None if step.more => u32::MAX,
+            None => step.times.max(1),
         }
     }
 
@@ -647,10 +662,10 @@ fn result(spec: &PatternSpec, key: &str, run: Run, end: i64) -> Matched {
     }
     let mut fields = Map::new();
     if spec.measures.is_empty() {
-        for (step, mut events) in spec.steps.iter().zip(by_step) {
+        for (index, (step, mut events)) in spec.steps.iter().zip(by_step).enumerate() {
             let value = if step.absent {
                 Value::Null
-            } else if step.times <= 1 && !step.more {
+            } else if spec.most(index) == 1 {
                 events.pop().unwrap_or(Value::Null)
             } else {
                 Value::Array(events)
@@ -698,6 +713,7 @@ mod tests {
             when: Condition(when),
             times: 1,
             more: false,
+            at_most: None,
             absent: false,
             without: None,
         }
@@ -1230,6 +1246,7 @@ mod tests {
                 step("started", vec![test("type", Op::Eq, json!("start"))]),
                 Step {
                     more: true,
+                    at_most: None,
                     without: Some(Condition(vec![test("type", Op::Eq, json!("cancel"))])),
                     ..step("progress", vec![test("type", Op::Eq, json!("progress"))])
                 },
@@ -1319,6 +1336,7 @@ mod tests {
             Step {
                 times: 0,
                 more: true,
+                at_most: None,
                 ..step("b", vec![])
             },
             false,
@@ -1352,6 +1370,61 @@ mod tests {
         let found = feed(&leading, "abc");
         assert_eq!(letters(&found[0], "a"), "a");
         assert_eq!(found[0].start, 0);
+    }
+
+    #[test]
+    fn a_step_takes_at_most_its_bound() {
+        // A B{1,2} C: two Bs at most, in a list; a third is another event between the steps.
+        let bounded = abc(
+            Step {
+                at_most: Some(2),
+                ..step("b", vec![])
+            },
+            false,
+        );
+        bounded.check().unwrap();
+        let found = feed(&bounded, "abbbc");
+        assert_eq!(letters(&found[0], "b"), json!(["b", "b"]));
+        let found = feed(&bounded, "abc");
+        assert_eq!(letters(&found[0], "b"), json!(["b"]));
+        assert!(feed(&bounded, "ac").is_empty());
+        // B{0,3}: none to three.
+        let none_to_three = abc(
+            Step {
+                times: 0,
+                at_most: Some(3),
+                ..step("b", vec![])
+            },
+            false,
+        );
+        assert_eq!(letters(&feed(&none_to_three, "ac")[0], "b"), json!([]));
+
+        let refused = |step: Step| abc(step, false).check().unwrap_err();
+        for wrong in [
+            Step {
+                at_most: Some(0),
+                ..step("b", vec![])
+            },
+            Step {
+                times: 3,
+                at_most: Some(2),
+                ..step("b", vec![])
+            },
+            Step {
+                more: true,
+                at_most: Some(2),
+                ..step("b", vec![])
+            },
+        ] {
+            assert!(refused(wrong).contains("takes at most"));
+        }
+        let mut last = small_then_large();
+        last.steps[1].at_most = Some(2);
+        assert!(
+            last.check()
+                .unwrap_err()
+                .contains("would never end a match")
+        );
     }
 
     #[test]

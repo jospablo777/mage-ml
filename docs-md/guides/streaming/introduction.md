@@ -305,6 +305,7 @@ pattern:
 | `times: 3` | The step takes three events; the result holds them in a list |
 | `more: true` | With `times`, its least: the step takes every further event that meets it, until an event meets the next step instead (greedy). Not on the last step, unless an absent step follows |
 | `times: 0` | The step is optional: at most one event, or any number with `more`. A match may pass it, or start at the step after it. Not on the last step, unless an absent step follows |
+| `at_most: 5` | With `times` its least, the most events the step takes; the result holds them in a list. Not on the last step, unless an absent step follows |
 | `absent: true` | On the last step: met when no event meets it until `within_seconds` after the first event |
 | `without` (on a step) | Tests like `where`: an event that meets them after the step's events and before the next step's drops the match. Not on the last step |
 | `key_as` | The result's field for the key (`key` by default) |
@@ -494,12 +495,13 @@ measures.
 | `PATTERN (S{3} L)` | The steps in order, each once or `{n}` times; other messages may come between them |
 | `PATTERN (S+ L)`, `(S{3,} L)` | `S` one or more times, or three or more: every small payment until the large one. Not on the last variable |
 | `PATTERN (A B* C)`, `(A B? C)` | `B` any number of times, or at most once (`{0,1}` too); a match may have none. Not on the last variable |
+| `PATTERN (A B{2,4} C)` | `B` two to four times, the most it can |
 | `WITHIN INTERVAL '10' MINUTE` | From the first step's event to the last step; required |
 | `DEFINE S AS amount < 1 AND shop IN ('a', 'b')` | Tests joined by `AND`: `=`, `<>`, `<`, `<=`, `>`, `>=` with a value, `IN` (values), `IS NULL`, `IS NOT NULL`. A variable without a definition meets every message |
 | `L.amount`, `FIRST(S.amount)`, `LAST`, `SUM`, `MIN`, `MAX`, `AVG`, `COUNT(S.*)`, `COUNT(S.f)`, `MATCH_ROWTIME()` | The measures, each named with `AS`; `L.amount` is the last `L` event's |
 
-Not built, and refused at export with the reason: `{n,m}` other than `{0,1}`, `+`, `*` or `?`
-on the last variable, alternatives and groups in `PATTERN`, `OR` and tests that compare two
+Not built, and refused at export with the reason: a last variable with `+`, `*`, `?` or
+`{n,m}`, alternatives and groups in `PATTERN`, `OR` and tests that compare two
 messages in `DEFINE`, `ALL ROWS PER MATCH`, and skips other than `SKIP PAST LAST ROW`. For
 an absent last step or a step's `without`, write the pattern in YAML. Pattern queries run
 where patterns run, in exported services and the Run tab.

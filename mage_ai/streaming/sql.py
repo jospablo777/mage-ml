@@ -555,36 +555,39 @@ def pattern_of(text: str) -> Optional[Dict]:
         if term is None or term.end() == at:
             raise StreamSqlError(
                 f'PATTERN ({text_of}) is not built: a pattern names each variable once, in '
-                'order, with {n}, {n,}, +, * or ?, such as PATTERN (S{3,} L); {n,m}, '
+                'order, with {n}, {n,}, {n,m}, +, * or ?, such as PATTERN (S{3,} L); '
                 'alternatives and groups are not'
             )
         name, low, comma, high, sign = term.groups()
+        most = None
         if sign:
             times, more = {'+': (1, True), '*': (0, True), '?': (0, False)}[sign]
         elif low is None:
             times, more = 1, False
         elif high is not None:
-            if (int(low), int(high)) != (0, 1):
+            times, more, most = int(low), False, int(high)
+            if most < max(times, 1):
                 raise StreamSqlError(
-                    f'{name}{{{low},{high}}} is not built: a step takes n events ({{n}}), n or '
-                    'more ({n,}), or at most one (? or {0,1})'
+                    f'{name}{{{low},{high}}} takes at most fewer than at least: write {{n,m}} '
+                    'with m at least n and above 0'
                 )
-            times, more = 0, False
+            if (times, most) == (0, 1) or most == times:
+                most = None
         else:
             times, more = int(low), bool(comma)
             if times == 0 and not more:
                 raise StreamSqlError(f'{name}{{0}} takes no event: write {name}? or {name}*')
-        terms.append((name, times, more))
+        terms.append((name, times, more, most))
         at = term.end()
     if not terms:
         raise StreamSqlError('a pattern names its variables, such as PATTERN (S L)')
     variables: Dict[str, str] = {}
-    if terms[-1][2] or terms[-1][1] == 0:
+    if terms[-1][2] or terms[-1][1] == 0 or terms[-1][3] is not None:
         raise StreamSqlError(
             f'{terms[-1][0]} is the last variable: an optional one, or one that takes more, '
             'would never end a match; follow it with another, such as PATTERN (S+ L)'
         )
-    for name, _, _ in terms:
+    for name, _, _, _ in terms:
         if name.upper() in variables:
             raise StreamSqlError(
                 f'{name} comes twice in the pattern: name each step once, or use {name}{{n}}'
@@ -598,7 +601,7 @@ def pattern_of(text: str) -> Optional[Dict]:
             raise StreamSqlError(f'{name} is defined and not in the pattern')
         defined[name.upper()] = _define(item.this, variables[name.upper()], variables)
     steps = []
-    for name, times, more in terms:
+    for name, times, more, most in terms:
         step = dict(name=name)
         if defined.get(name.upper()):
             step['where'] = defined[name.upper()]
@@ -606,6 +609,8 @@ def pattern_of(text: str) -> Optional[Dict]:
             step['times'] = times
         if more:
             step['more'] = True
+        if most is not None:
+            step['at_most'] = most
         steps.append(step)
 
     measures: Dict = {}

@@ -2813,7 +2813,7 @@ def _is_pattern(pipeline, block) -> bool:
 
 PATTERN_SETTINGS = {'key', 'key_as', 'within_seconds', 'steps', 'without', 'measures'}
 PATTERN_MEASURES = ('first', 'last', 'sum', 'min', 'max', 'avg', 'count')
-PATTERN_STEP_SETTINGS = {'name', 'where', 'times', 'more', 'absent', 'without'}
+PATTERN_STEP_SETTINGS = {'name', 'where', 'times', 'more', 'at_most', 'absent', 'without'}
 PATTERN_OPS = ('eq', 'ne', 'lt', 'le', 'gt', 'ge', 'in', 'exists')
 PATTERN_FIELDS = ('pattern_start', 'pattern_end')
 
@@ -2842,10 +2842,11 @@ def _pattern_entry(pipeline, block, project: Path, prefix: str, capture_: Captur
     takes eq, ne, lt, le, gt, ge, in (a list) or exists (true or false). `times: 3` takes
     three events, and with `more: true` three or more (every further event that meets it,
     until the next step's); `times: 0` makes a step optional: at most one event, or any
-    number with `more`; `absent: true` on the last step is met when no event meets it
-    within the limit. A measure is pattern_start, pattern_end, or first, last, sum, min, max, avg or
-    count of `step.field` (count of `step` counts its events). A SQL block's MATCH_RECOGNIZE
-    query compiles to these settings (streaming/sql.py pattern_of).
+    number with `more`; `at_most: 5` bounds a step's events; `absent: true` on the last
+    step is met when no event meets it within the limit. A measure is pattern_start,
+    pattern_end, or first, last, sum, min, max, avg or count of `step.field` (count of
+    `step` counts its events). A SQL block's MATCH_RECOGNIZE query compiles to these
+    settings (streaming/sql.py pattern_of).
     """
     where = f'{prefix}, block {block.uuid}'
     path = Path(block.file_path).resolve()
@@ -2967,7 +2968,14 @@ def _pattern_spec(pattern, where: str, problems: List[str]) -> Optional[Dict]:
         if not isinstance(more, bool):
             problems.append(f'{where}: step {name} more is true or false.')
             return None
-        if (more or times == 0) and (absent or index == len(raw_steps)):
+        at_most = step.get('at_most')
+        if at_most is not None and (isinstance(at_most, bool) or not isinstance(at_most, int)
+                                    or at_most < max(times, 1) or more or absent):
+            problems.append(f'{where}: step {name} at_most is a whole number, at least times '
+                            'and above 0, and not with more.')
+            return None
+        varies = more or times == 0 or (at_most is not None and at_most > times)
+        if varies and (absent or index == len(raw_steps)):
             problems.append(
                 f'{where}: step {name} is the last: an optional step or one that takes more '
                 'would never end a match; follow it with a step, or end with an absent one.'
@@ -2979,6 +2987,8 @@ def _pattern_spec(pattern, where: str, problems: List[str]) -> Optional[Dict]:
         entry = dict(name=name, when=tests, times=times, absent=absent)
         if more:
             entry['more'] = True
+        if at_most is not None:
+            entry['at_most'] = at_most
         if step.get('without') is not None:
             if index == len(raw_steps):
                 problems.append(f'{where}: step {name} is the last: its without has no step '

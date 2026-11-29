@@ -802,7 +802,7 @@ class StreamSqlExportTest(StreamExportTestCase):
 
     def test_a_pattern_query_the_engine_cannot_run_is_refused_at_export(self):
         self.picked(self.PATTERN_QUERY.replace('PATTERN (S L)', 'PATTERN (S L | S)'))
-        self.assertIn('{n,m}, alternatives and groups are not', self.problems())
+        self.assertIn('alternatives and groups are not', self.problems())
 
     JOIN_QUERY = """
         SELECT o.order_id, p.price, p.name AS product
@@ -1120,6 +1120,8 @@ class PatternExportTest(StreamExportTestCase):
             'steps: [{name: pattern_end}]': 'pattern_end is a field of every pattern result',
             'steps: [{name: a, times: -1}, {name: b}]': 'step a times is a whole number',
             'steps: [{name: a}, {name: b, times: 0}]': 'an optional step or one that takes more',
+            'steps: [{name: a, times: 3, at_most: 2}, {name: b}]': 'at_most is a whole number',
+            'steps: [{name: a}, {name: b, at_most: 2}]': 'would never end a match',
             'steps: [{name: a, more: yes please}, {name: b}]': 'step a more is true or false',
             'steps: [{name: a}, {name: b, more: true}]': 'would never end a match',
             'steps: [{name: a}, {name: b, absent: true, more: true}]':
