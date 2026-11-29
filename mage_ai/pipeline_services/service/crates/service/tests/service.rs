@@ -1731,6 +1731,48 @@ fn a_window_block_emits_each_window_once_and_keeps_its_windows_over_a_restart() 
     );
 }
 
+#[test]
+fn a_quiet_partition_closes_its_last_window_after_the_idle_limit_without_a_next_message() {
+    let mut manifest = window_manifest();
+    manifest["pipelines"][0]["stream"]["time"]["idle_ms"] = json!(2000);
+    let mut service =
+        Service::with_manifest(&manifest, &[("transformers/per_card.yaml", "window: {}\n")]);
+    service.start(&[("MAGE_SERVICE_INGEST_TOKEN", "ingest-secret")]);
+    wait_for_stream(&service, "spend");
+    let (status, reply) = service
+        .request_with(
+            "POST",
+            "/v1/streams/spend/messages",
+            Some("ingest-secret"),
+            r#"[{"card": "a", "at": 0, "amount": 5}, {"card": "a", "at": 59, "amount": 7}]"#,
+            &[("Idempotency-Key", "1")],
+        )
+        .unwrap();
+    assert_eq!(status, 200, "{reply}");
+    // No message follows: 2 s of quiet move event time from 59 s past the minute's end.
+    let closed = || -> Vec<Value> {
+        std::fs::read_to_string(service.dir.path().join("service.log"))
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains("window_start"))
+            .filter_map(|l| serde_json::from_str::<Value>(&l[l.find('{').unwrap()..]).ok())
+            .collect()
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while closed().is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let [window] = &closed()[..] else {
+        panic!("{:?}", closed())
+    };
+    let value = window.get("value").unwrap_or(window);
+    assert_eq!(
+        (value["payments"].clone(), value["total"].clone()),
+        (json!(2), json!(12.0)),
+        "{window}"
+    );
+}
+
 fn pattern_manifest() -> Value {
     let mut manifest = window_manifest();
     manifest["service"]["name"] = json!("patterns");

@@ -2188,6 +2188,8 @@ def _event_time(source_block, pipeline, prefix: str, has_dead_letter: bool,
           format: rfc3339       # epoch_ms (default), epoch_s or rfc3339
           lateness_seconds: 30  # how late an event may arrive and be on time
           on_late: dead_letter  # or pass: keep late messages and count them
+          idle_seconds: 60      # a partition quiet this long moves its event time on
+                                # with the clock
     """
     try:
         config = compile_stream_config(Path(source_block.file_path).read_text(),
@@ -2215,6 +2217,12 @@ def _event_time(source_block, pipeline, prefix: str, has_dead_letter: bool,
         problems.append(f'{where}: lateness_seconds is a number of seconds, 0 or more.')
     else:
         time['lateness_ms'] = int(lateness * 1000)
+    idle = value.get('idle_seconds')
+    if idle is not None:
+        if isinstance(idle, bool) or not isinstance(idle, (int, float)) or idle <= 0:
+            problems.append(f'{where}: idle_seconds is a number of seconds, more than 0.')
+        else:
+            time['idle_ms'] = int(idle * 1000)
     if time['on_late'] == 'dead_letter' and not has_dead_letter:
         problems.append(
             f'{where}: late messages go to the dead-letter sink, and the stream has none. Add '

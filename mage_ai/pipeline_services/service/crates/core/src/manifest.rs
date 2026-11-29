@@ -323,6 +323,10 @@ pub struct EventTime {
     pub lateness_ms: u64,
     #[serde(default)]
     pub on_late: LatePolicy,
+    /// After how long without a message a partition's event time moves on with the clock,
+    /// so its last windows, patterns and timers are not held until its next message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -1149,6 +1153,18 @@ impl Pipeline {
         {
             problems.push(format!("Pipeline {name}: {problem}"));
         }
+        if stream.delivery == Delivery::ExactlyOnce
+            && stream.time.as_ref().is_some_and(|t| t.idle_ms.is_some())
+        {
+            // A quiet partition's windows close by the clock, with no position to commit
+            // them with: one transaction can commit them while the partition's state is not
+            // saved, so a restart would emit them again.
+            problems.push(format!(
+                "Pipeline {name}: event_time idle_seconds closes a quiet partition's windows \
+                 by the clock, which exactly-once delivery cannot commit with a position: \
+                 remove idle_seconds, or use at-least-once delivery."
+            ));
+        }
         let batch = &stream.batch;
         if batch.max_records == 0 || batch.max_bytes < 1024 {
             problems.push(format!(
@@ -1603,6 +1619,23 @@ mod tests {
             crate::io_config::variables(password),
             vec!["KAFKA_PASSWORD"]
         );
+    }
+
+    #[test]
+    fn an_idle_limit_on_event_time_is_kept_and_refused_with_exactly_once() {
+        let mut stream = kafka_to_http();
+        stream["sinks"][0]["kind"] = json!("kafka");
+        stream["time"] = json!({"field": "at", "on_late": "pass", "idle_ms": 60_000});
+        let manifest = stream_manifest(json!([block("score", &[])]), stream.clone());
+        assert_eq!(manifest.validate(None), Vec::<String>::new());
+        let time = manifest.pipelines[0].stream.as_ref().unwrap().time.clone();
+        assert_eq!(time.unwrap().idle_ms, Some(60_000));
+
+        stream["delivery"] = json!("exactly_once");
+        let problems = stream_manifest(json!([block("score", &[])]), stream)
+            .validate(None)
+            .join("\n");
+        assert!(problems.contains("remove idle_seconds"), "{problems}");
     }
 
     #[test]

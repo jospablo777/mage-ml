@@ -213,6 +213,25 @@ watermark, and `/metrics` has `mage_service_stream_late_total` and
 instance that reads it, and starts again when a partition moves or the service restarts.
 MageML's own streaming takes messages as they come and ignores `event_time`.
 
+A watermark moves with its partition's messages, so a partition that goes quiet holds its
+last windows, patterns and event-time timers until its next message. With `idle_seconds`,
+a partition that has had no message for that long moves its event time on with the clock:
+
+```yaml
+event_time:
+  field: at
+  lateness_seconds: 30
+  idle_seconds: 60       # quiet for 60 s: event time follows the clock from the last message
+```
+
+After 60 quiet seconds, the partition's latest event time is the one of its last message
+plus the time since it arrived, and a message older than the watermark that gives is late.
+The clock counts from the last message, or from the start after a restart. Results that
+close this way depend on when messages arrive, not only on their event times, so a replay
+of the same messages can close windows at other points. `idle_seconds` needs at-least-once
+delivery: with exactly-once, a window closed by the clock has no source position to commit
+with, and the service refuses it.
+
 ## Windows
 
 A transformer written in YAML with `window:` aggregates the messages of a window of event
@@ -318,7 +337,8 @@ pattern:
 The match is emitted when the watermark passes ten minutes after `started`, with
 `completed` as null and `pattern_end` at that deadline. The watermark moves with the
 partition's messages, so a partition that receives nothing emits nothing until its next
-message.
+message, unless the source's `event_time` sets
+[`idle_seconds`](#event-time-and-late-messages).
 
 A key keeps at most 1,000 matches in progress; past that the oldest is dropped. The
 matches are saved with the positions they hold and come back after a restart, as

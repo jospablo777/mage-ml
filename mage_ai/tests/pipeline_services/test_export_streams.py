@@ -517,6 +517,20 @@ class EventTimeExportTest(StreamExportTestCase):
             'pipelines'][0]['stream']
         self.assertEqual(stream['time'], dict(format='epoch_ms', on_late='pass', lateness_ms=0))
 
+    def test_idle_seconds_moves_a_quiet_partitions_event_time_on(self):
+        self.stream(source=self.source_with('''
+            event_time: {on_late: pass, idle_seconds: 90}
+        '''))
+        stream = export.capture(self.repo_path, [self.pipeline.uuid]).manifest[
+            'pipelines'][0]['stream']
+        self.assertEqual(stream['time']['idle_ms'], 90000)
+
+    def test_idle_seconds_is_more_than_0(self):
+        self.stream(source=self.source_with('''
+            event_time: {on_late: pass, idle_seconds: 0}
+        '''))
+        self.assertIn('idle_seconds is a number of seconds, more than 0', self.problems())
+
 
 class LookupExportTest(StreamExportTestCase):
     LOOKUP = '''

@@ -169,7 +169,7 @@ class DifferencesTest(TestCase):
                 sinks=[dict(name='out', kind='postgres', config={})],
                 errors=dict(dead_letter=dict(name='dead', kind='http', config={})),
                 delivery='exactly_once',
-                time=dict(field='at'),
+                time=dict(field='at', idle_ms=60000),
             ),
             blocks=[
                 dict(uuid='totals', language='window', type='transformer'),
@@ -186,6 +186,7 @@ class DifferencesTest(TestCase):
             'Delivery exactly_once',
             'Late messages go to the dead-letter sink (on_late: dead_letter)',
             'A dead-letter sink next to window totals',
+            'event_time idle_seconds runs on the engine only',
             'Block score uses state_key',
         ]:
             self.assertIn(expected, found)

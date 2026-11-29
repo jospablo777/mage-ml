@@ -17,6 +17,11 @@
 //! commit; skipping their messages would lose the outputs the transaction discarded. The file
 //! then also keeps the windows of the last committed transaction, and the first message read
 //! in a partition after a load picks which stand, as keyed state does (keyed_state.rs).
+//!
+//! With `idle_ms` on the event time, a partition quiet that long moves its event time on with
+//! the clock at the engine's timer batches (mage_stream_core::idle_latest), so its last
+//! windows close and absent pattern steps are found without a next message. The clock counts
+//! from the last message, or from the load after a restart.
 
 use std::collections::BTreeMap;
 
@@ -65,6 +70,8 @@ struct PartitionState<S> {
     applied: Option<i64>,
     /// The latest event time seen.
     latest: Option<i64>,
+    /// With an idle limit: the clock time of the last message, and `latest` then. Not saved.
+    arrived: Option<(i64, i64)>,
     state: S,
     /// Exactly-once: the state as of the last committed transaction.
     committed: Option<Box<PartitionState<S>>>,
@@ -86,6 +93,7 @@ impl<S: Clone + Default + Serialize + DeserializeOwned> PartitionState<S> {
         PartitionState {
             applied: self.applied,
             latest: self.latest,
+            arrived: self.arrived,
             state: self.state.clone(),
             committed: None,
         }
@@ -112,6 +120,7 @@ impl<S: Clone + Default + Serialize + DeserializeOwned> PartitionState<S> {
         Ok(PartitionState {
             applied: saved.applied,
             latest: saved.latest,
+            arrived: None,
             state,
             committed: match saved.committed {
                 Some(committed) => Some(Box::new(Self::from_saved(*committed, field)?)),
@@ -183,6 +192,8 @@ pub struct EventSession<L: Logic> {
     committed: BTreeMap<u32, PartitionState<L::State>>,
     last_saved: BTreeMap<u32, PartitionState<L::State>>,
     reconciled: std::collections::BTreeSet<u32>,
+    /// The clock, in milliseconds since the Unix epoch.
+    now: Box<dyn Fn() -> i64 + Send>,
 }
 
 pub type WindowSession = EventSession<WindowLogic>;
@@ -243,6 +254,7 @@ impl<L: Logic> EventSession<L> {
                 format: Default::default(),
                 lateness_ms: 0,
                 on_late: mage_service_core::manifest::LatePolicy::Pass,
+                idle_ms: None,
             }),
             files: files.into(),
             stable_positions,
@@ -254,7 +266,14 @@ impl<L: Logic> EventSession<L> {
             committed: BTreeMap::new(),
             last_saved: BTreeMap::new(),
             reconciled: Default::default(),
+            now: Box::new(crate::stream_time::now_ms),
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_clock(mut self, now: impl Fn() -> i64 + Send + 'static) -> EventSession<L> {
+        self.now = Box::new(now);
+        self
     }
 
     /// Exactly-once delivery: saved state falls back to the last committed one (module
@@ -331,14 +350,34 @@ impl<L: Logic> EventSession<L> {
         let mut out = EnvelopeBuilder::new();
         let lateness = self.time.lateness_ms as i64;
         let time_settings = self.time.clone();
+        let idle = time_settings.idle_ms.map(|i| i.min(i64::MAX as u64) as i64);
+        let now = (self.now)();
         let stable = self.stable_positions;
         let mut touched = Vec::new();
-        if let Some(first) = messages.iter().find_map(|m| m.position) {
+        // Partitions of timer batches: an engine tick, never a message.
+        let mut ticked = Vec::new();
+        if let Some(first) = messages
+            .iter()
+            .filter(|m| !mage_stream_ports::is_timer_tick(m))
+            .find_map(|m| m.position)
+        {
             let partition = messages[0].partition;
             self.reconcile(partition, first)?;
         }
         for message in &messages {
+            if mage_stream_ports::is_timer_tick(message) {
+                if !ticked.contains(&message.partition) {
+                    ticked.push(message.partition);
+                }
+                continue;
+            }
             let state = self.state(message.partition)?;
+            if !touched.contains(&message.partition) {
+                // A partition quiet past the idle limit moves on first, so its messages are
+                // judged against the time it moved to.
+                move_on(state, idle, now);
+                touched.push(message.partition);
+            }
             if stable
                 && let (Some(position), Some(applied)) = (message.position, state.applied)
                 && position <= applied
@@ -367,29 +406,47 @@ impl<L: Logic> EventSession<L> {
             if !added {
                 self.late += 1;
             }
-            if !touched.contains(&message.partition) {
-                touched.push(message.partition);
-            }
         }
         for partition in touched {
             let state = self.partitions.get_mut(&partition).expect("touched");
             let Some(latest) = state.latest else { continue };
-            for emitted in self.logic.advance(&mut state.state, latest - lateness) {
-                out.push(&Envelope {
-                    key: emitted.key.map(String::into_bytes),
-                    value: serde_json::to_vec(&Value::Object(emitted.value)).unwrap_or_default(),
-                    headers: vec![],
-                    partition,
-                    position: None,
-                    timestamp: Some(emitted.timestamp),
-                });
+            if idle.is_some() {
+                state.arrived = Some((now, latest));
             }
+            emit(
+                &mut out,
+                partition,
+                self.logic.advance(&mut state.state, latest - lateness),
+            );
             let snapshot = state.clone();
             if let Some(applied) = snapshot.applied {
                 self.pending
                     .entry(partition)
                     .or_default()
                     .push((applied, snapshot));
+            }
+        }
+        if idle.is_some() {
+            for partition in ticked {
+                self.state(partition)?;
+                let state = self.partitions.get_mut(&partition).expect("read");
+                if !move_on(state, idle, now) {
+                    continue;
+                }
+                let latest = state.latest.expect("moved on");
+                let emitted = self.logic.advance(&mut state.state, latest - lateness);
+                if emitted.is_empty() {
+                    // Saved with the next change; a restart counts the quiet time again.
+                    continue;
+                }
+                emit(&mut out, partition, emitted);
+                let snapshot = state.clone();
+                if let Some(applied) = snapshot.applied {
+                    self.pending
+                        .entry(partition)
+                        .or_default()
+                        .push((applied, snapshot));
+                }
             }
         }
         out.finish().map_err(|e| e.to_string())
@@ -421,6 +478,31 @@ impl<L: Logic> EventSession<L> {
             self.files.write(&Self::file(partition), &bytes)?;
         }
         Ok(())
+    }
+}
+
+/// Moves a partition's latest event time on with the clock when it has been quiet for the
+/// idle limit; true when it moved. The clock counts from the load when no message came since.
+fn move_on<S>(state: &mut PartitionState<S>, idle_ms: Option<i64>, now: i64) -> bool {
+    let (Some(idle_ms), Some(latest)) = (idle_ms, state.latest) else {
+        return false;
+    };
+    let arrived = *state.arrived.get_or_insert((now, latest));
+    let moved = mage_stream_core::idle_latest(latest, arrived, now, idle_ms);
+    state.latest = Some(moved);
+    moved != latest
+}
+
+fn emit(out: &mut EnvelopeBuilder, partition: u32, emitted: Vec<Emitted>) {
+    for emitted in emitted {
+        out.push(&Envelope {
+            key: emitted.key.map(String::into_bytes),
+            value: serde_json::to_vec(&Value::Object(emitted.value)).unwrap_or_default(),
+            headers: vec![],
+            partition,
+            position: None,
+            timestamp: Some(emitted.timestamp),
+        });
     }
 }
 
@@ -496,6 +578,7 @@ mod tests {
                 format: TimeFormat::EpochS,
                 lateness_ms: 0,
                 on_late: LatePolicy::Pass,
+                idle_ms: None,
             }),
             dir.to_path_buf(),
             true,
@@ -573,6 +656,85 @@ mod tests {
         assert_eq!(restarted.open_windows(), 1);
     }
 
+    fn tick() -> RecordBatch {
+        let mut builder = EnvelopeBuilder::new();
+        builder.push(&mage_stream_ports::timer_tick(0));
+        builder.finish().unwrap()
+    }
+
+    /// A session whose partitions move on after `idle_ms` of quiet, on a clock the test sets.
+    fn idle_session(
+        dir: &std::path::Path,
+        idle_ms: u64,
+        clock: &std::sync::Arc<std::sync::atomic::AtomicI64>,
+    ) -> WindowSession {
+        let mut windows = session(dir);
+        windows.time.idle_ms = Some(idle_ms);
+        let clock = clock.clone();
+        windows.with_clock(move || clock.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    #[tokio::test]
+    async fn a_quiet_partition_closes_its_last_window_by_the_clock_after_the_idle_limit() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let dir = tempfile::tempdir().unwrap();
+        let clock = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(1_000_000));
+        let mut windows = idle_session(dir.path(), 60_000, &clock);
+        let first = windows
+            .transform(batch(&[(0, 0, "a", 1.0), (1, 59, "a", 2.0)]))
+            .await
+            .unwrap();
+        assert!(results(&first).is_empty());
+        clock.store(1_059_999, SeqCst);
+        assert!(results(&windows.transform(tick()).await.unwrap()).is_empty());
+        // Quiet for 60 s: event time is 59 s plus 60 s, past the window's end.
+        clock.store(1_060_000, SeqCst);
+        let closed = windows.transform(tick()).await.unwrap();
+        assert_eq!(
+            results(&closed),
+            [
+                json!({"key": "a", "window_start": "1970-01-01T00:00:00.000Z",
+                    "window_end": "1970-01-01T00:01:00.000Z", "n": 2, "total": 3.0})
+            ]
+        );
+        assert_eq!(windows.untimed, 0, "a tick is not a message");
+        // The engine saves the state the ticks changed at the last position.
+        windows.committed(&[commit(1)]).await.unwrap();
+
+        // Restarted: the window stays closed, and the time it moved to stands.
+        clock.store(2_000_000, SeqCst);
+        let mut restarted = idle_session(dir.path(), 60_000, &clock);
+        let output = restarted
+            .transform(batch(&[
+                (1, 59, "a", 2.0),
+                (2, 100, "a", 4.0),
+                (3, 30, "a", 8.0),
+            ]))
+            .await
+            .unwrap();
+        assert!(results(&output).is_empty());
+        assert_eq!(restarted.late, 1, "30 s is in the window the clock closed");
+        assert_eq!(restarted.open_windows(), 1);
+        // After a restart the quiet time counts from the load.
+        clock.store(2_059_999, SeqCst);
+        assert!(results(&restarted.transform(tick()).await.unwrap()).is_empty());
+        clock.store(2_060_000, SeqCst);
+        assert_eq!(
+            results(&restarted.transform(tick()).await.unwrap()).len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn without_an_idle_limit_a_tick_moves_nothing_and_is_not_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut windows = session(dir.path());
+        windows.transform(batch(&[(0, 0, "a", 1.0)])).await.unwrap();
+        let output = windows.transform(tick()).await.unwrap();
+        assert!(results(&output).is_empty());
+        assert_eq!((windows.untimed, windows.open_windows()), (0, 1));
+    }
+
     #[tokio::test]
     async fn the_key_field_takes_the_name_a_sql_window_gives_it() {
         let dir = tempfile::tempdir().unwrap();
@@ -590,6 +752,7 @@ mod tests {
                 format: TimeFormat::EpochS,
                 lateness_ms: 0,
                 on_late: LatePolicy::Pass,
+                idle_ms: None,
             }),
             dir.path().to_path_buf(),
             true,

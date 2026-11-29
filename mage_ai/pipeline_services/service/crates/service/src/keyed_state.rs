@@ -419,7 +419,7 @@ impl BlockStates {
             })
             .collect();
         let time = time.map(|settings| {
-            let clock = EventClock::new(settings.lateness_ms as i64);
+            let clock = crate::stream_time::clock_of(&settings);
             (settings, clock)
         });
         BlockStates {
@@ -497,7 +497,7 @@ impl BlockStates {
         if let Some((settings, clock)) = &mut self.time {
             let time =
                 crate::stream_time::event_time_of(settings, &envelope.value, envelope.timestamp);
-            clock.observe(PartitionId(envelope.partition), &[time]);
+            clock.observe_at(PartitionId(envelope.partition), &[time], now_ms());
         }
     }
 
@@ -507,8 +507,11 @@ impl BlockStates {
         if self.blocks.is_empty() {
             return Ok(());
         }
-        batch.watermark = match &self.time {
-            Some((_, clock)) => clock.watermark(PartitionId(partition)),
+        batch.watermark = match &mut self.time {
+            Some((_, clock)) => {
+                clock.idle(PartitionId(partition), now_ms());
+                clock.watermark(PartitionId(partition))
+            }
             None => Some(now_ms()),
         };
         let Some(watermark) = batch.watermark else {

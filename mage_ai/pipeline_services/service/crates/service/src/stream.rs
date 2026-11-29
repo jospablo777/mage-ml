@@ -470,6 +470,20 @@ fn dead_letter_batch(
 const IDLE_WARNING_AFTER: Duration = Duration::from_secs(60);
 
 /// Runs the stream until it finishes (a finite source, a shutdown) or stops on an error.
+fn show_watermarks(status: &SharedStatus, lateness: &crate::stream_time::Lateness) {
+    let watermarks = lateness.watermarks();
+    count(status, |s| {
+        for (partition, watermark) in watermarks {
+            s.watermarks.insert(
+                partition,
+                chrono::DateTime::from_timestamp_millis(watermark)
+                    .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+                    .unwrap_or_default(),
+            );
+        }
+    });
+}
+
 pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: CancellationToken) {
     let tapping = parts.tap;
     count(&status, |s| s.tap_enabled = tapping);
@@ -747,6 +761,11 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
             },
             _ = ticker.tick() => {
                 events.push(Event::Tick);
+                // Quiet partitions' watermarks move on with the clock (event_time idle_ms).
+                if let Some(lateness) = time.as_mut() {
+                    lateness.idle();
+                    show_watermarks(&status, lateness);
+                }
                 // Keyed state's timers fire on idle partitions too: each partition with
                 // nothing in flight gets a timer batch, which the session answers at once
                 // when no timer is due (arrival-time timers; event time waits for events).
@@ -859,24 +878,11 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
                     if let Some(lateness) = time.as_mut() {
                         match lateness.split(&batch) {
                             Ok(split) => {
-                                let watermarks = lateness.watermarks();
                                 count(&status, |s| {
                                     s.late += split.late;
                                     s.untimed += split.untimed;
-                                    for (partition, watermark) in watermarks {
-                                        s.watermarks.insert(
-                                            partition,
-                                            chrono::DateTime::from_timestamp_millis(watermark)
-                                                .map(|t| {
-                                                    t.to_rfc3339_opts(
-                                                        chrono::SecondsFormat::Millis,
-                                                        true,
-                                                    )
-                                                })
-                                                .unwrap_or_default(),
-                                        );
-                                    }
                                 });
+                                show_watermarks(&status, lateness);
                                 if let Some(kept) = split.on_time {
                                     on_time.insert(meta.id, (kept, split.kept, split.errors));
                                 }
@@ -1448,6 +1454,7 @@ mod tests {
                     format: mage_service_core::manifest::TimeFormat::EpochS,
                     lateness_ms: 1_000,
                     on_late: mage_service_core::manifest::LatePolicy::DeadLetter,
+                    idle_ms: None,
                 },
             )),
             transaction: None,

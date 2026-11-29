@@ -114,6 +114,9 @@ def _window_differences(stream: Dict[str, Any], blocks: List[Dict[str, Any]],
         found.append('Late messages go to the dead-letter sink (on_late: dead_letter), which '
                      'runs on the engine only; with on_late: pass Spark drops and counts them, '
                      'as the engine does.')
+    if time.get('idle_ms') is not None:
+        found.append('event_time idle_seconds runs on the engine only: Spark moves its '
+                     'watermark with events alone.')
     if (stream.get('errors') or {}).get('dead_letter'):
         found.append(f'A dead-letter sink next to window {name} runs on the engine only for '
                      'now.')

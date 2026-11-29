@@ -30,8 +30,13 @@ pub struct Split {
 
 impl Lateness {
     pub fn new(settings: EventTime) -> Lateness {
-        let clock = EventClock::new(settings.lateness_ms as i64);
+        let clock = clock_of(&settings);
         Lateness { settings, clock }
+    }
+
+    /// Quiet partitions' event time moves on with the clock (`idle_ms`).
+    pub fn idle(&mut self) {
+        self.clock.idle_all(now_ms());
     }
 
     pub fn forget(&mut self, partition: PartitionId) {
@@ -67,9 +72,10 @@ impl Lateness {
             let rows: Vec<usize> = (0..messages.len())
                 .filter(|&i| messages[i].partition == partition)
                 .collect();
-            let judged = self.clock.observe(
+            let judged = self.clock.observe_at(
                 PartitionId(partition),
                 &rows.iter().map(|&i| times[i]).collect::<Vec<_>>(),
+                now_ms(),
             );
             for (row, judged) in rows.into_iter().zip(judged) {
                 late[row] = judged;
@@ -117,6 +123,18 @@ impl Lateness {
         );
         Ok(split)
     }
+}
+
+/// The settings' clock: their lateness, and their idle limit.
+pub fn clock_of(settings: &EventTime) -> EventClock {
+    EventClock::new(settings.lateness_ms as i64)
+        .with_idle(settings.idle_ms.map(|i| i.min(i64::MAX as u64) as i64))
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 /// A message's event time, as the settings read it: its field, or the source's timestamp.
@@ -187,6 +205,7 @@ mod tests {
             format,
             lateness_ms: 1_000,
             on_late,
+            idle_ms: None,
         }
     }
 

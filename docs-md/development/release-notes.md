@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Quiet partitions
+
+- `event_time` takes `idle_seconds`: a partition with no message for that long moves its
+  event time on with the clock, so its last windows close, absent pattern steps are found
+  and event-time timers fire without waiting for a next message. The Run tab's watermarks
+  move with it. It needs at-least-once delivery, and runs on the engine only, not on Spark.
+
 ### Event patterns
 
 - A YAML transformer with `pattern:` finds a sequence of events per key within a time

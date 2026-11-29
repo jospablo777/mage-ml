@@ -118,6 +118,7 @@ mod tests {
                 format: TimeFormat::EpochS,
                 lateness_ms,
                 on_late: LatePolicy::Pass,
+                idle_ms: None,
             }),
             dir.to_path_buf(),
             true,
@@ -208,6 +209,51 @@ mod tests {
         assert_eq!(
             patterns.late, 1,
             "the event at 50 s is before the 70 s matching reached"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_absent_last_step_is_found_on_a_quiet_partition_after_the_idle_limit() {
+        use std::sync::atomic::{AtomicI64, Ordering::SeqCst};
+        let dir = tempfile::tempdir().unwrap();
+        let mut spec = spec();
+        spec.steps[1].absent = true;
+        let patterns = PatternSession::new(
+            "small_then_large",
+            spec,
+            Some(EventTime {
+                field: Some("at".into()),
+                format: TimeFormat::EpochS,
+                lateness_ms: 0,
+                on_late: LatePolicy::Pass,
+                idle_ms: Some(60_000),
+            }),
+            dir.path().to_path_buf(),
+            true,
+        )
+        .unwrap();
+        let clock = std::sync::Arc::new(AtomicI64::new(5_000_000));
+        let now = clock.clone();
+        let mut patterns = patterns.with_clock(move || now.load(SeqCst));
+        let tick = || {
+            let mut builder = EnvelopeBuilder::new();
+            builder.push(&mage_stream_ports::timer_tick(0));
+            builder.finish().unwrap()
+        };
+        patterns
+            .transform(batch(&[(0, 0, "c1", 0.5)]))
+            .await
+            .unwrap();
+        // The limit is 600 s: the clock must pass it, not only the idle limit.
+        clock.store(5_300_000, SeqCst);
+        assert!(results(&patterns.transform(tick()).await.unwrap()).is_empty());
+        clock.store(5_600_001, SeqCst);
+        let found = results(&patterns.transform(tick()).await.unwrap());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0]["key"], "c1");
+        assert_eq!(
+            found[0]["small"],
+            json!({"at": 0, "card": "c1", "amount": 0.5})
         );
     }
 

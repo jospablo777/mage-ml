@@ -24,5 +24,5 @@ pub use runner::{
     Effect, Event, FailureKind, Operation, PoisonPolicy, RetryPolicy, RunnerConfig, RunnerMachine,
     StopReason,
 };
-pub use time::EventClock;
+pub use time::{EventClock, idle_latest};
 pub use tracker::{AckTracker, Admission, Commit, ReceiptOutcome, StaleAssignment, TrackerConfig};
