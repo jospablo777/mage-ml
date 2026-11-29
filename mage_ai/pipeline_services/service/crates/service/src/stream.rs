@@ -1235,6 +1235,14 @@ fn crash_after_state_save() {
     };
     if SAVES.fetch_add(1, Ordering::SeqCst) + 1 == limit {
         eprintln!("MAGE_SERVICE_FAULT_STATE_SAVES: ending after state save {limit}");
+        // Killed, as a crash from outside is: abort() hands the process to macOS's crash
+        // reporter, which held it unfinished for good on a Mac without a session's window
+        // server, and the test waited out its timeout (I-617).
+        #[cfg(unix)]
+        // SAFETY: getpid and kill have no preconditions.
+        unsafe {
+            libc::kill(libc::getpid(), libc::SIGKILL);
+        }
         std::process::abort();
     }
 }
