@@ -1963,6 +1963,30 @@ mod tests {
         assert_eq!(source.commit(&commits).await, CommitOutcome::Committed);
     }
 
+    /// Drops a test's slot once its walsender has let it go: a closed source's walsender ends
+    /// a moment after, and dropping an active slot fails.
+    async fn drop_slot(admin: &tokio_postgres::Client, slot: &str) {
+        let until = Instant::now() + Duration::from_secs(15);
+        loop {
+            let active: Option<bool> = admin
+                .query_opt(
+                    "SELECT active FROM pg_replication_slots WHERE slot_name = $1",
+                    &[&slot],
+                )
+                .await
+                .unwrap()
+                .map(|row| row.get(0));
+            if active != Some(true) || Instant::now() > until {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        admin
+            .execute("SELECT pg_drop_replication_slot($1)", &[&slot])
+            .await
+            .unwrap();
+    }
+
     #[derive(Default)]
     struct Copied(std::sync::Mutex<Option<Vec<String>>>);
 
@@ -2142,10 +2166,10 @@ mod tests {
             "{}",
             error.message
         );
+        drop_slot(&admin, &slot).await;
         admin
             .batch_execute(&format!(
-                "SELECT pg_drop_replication_slot('{slot}'); DROP PUBLICATION {slot}; \
-                 DROP TABLE {first}, {added}, {other}"
+                "DROP PUBLICATION {slot}; DROP TABLE {first}, {added}, {other}"
             ))
             .await
             .unwrap();
@@ -2216,11 +2240,9 @@ mod tests {
             "{}",
             error.message
         );
+        drop_slot(&admin, &slot).await;
         admin
-            .batch_execute(&format!(
-                "SELECT pg_drop_replication_slot('{slot}'); DROP PUBLICATION {slot}; \
-                 DROP TABLE {moved}"
-            ))
+            .batch_execute(&format!("DROP PUBLICATION {slot}; DROP TABLE {moved}"))
             .await
             .unwrap();
     }
@@ -2332,10 +2354,10 @@ mod tests {
         );
 
         source.close().await;
+        drop_slot(&admin, &format!("cdc_copy_lag_{id}")).await;
         admin
             .batch_execute(&format!(
-                "SELECT pg_drop_replication_slot('cdc_copy_lag_{id}'); \
-                 DROP PUBLICATION cdc_copy_lag_{id}; DROP TABLE {table}, {second}"
+                "DROP PUBLICATION cdc_copy_lag_{id}; DROP TABLE {table}, {second}"
             ))
             .await
             .unwrap();
