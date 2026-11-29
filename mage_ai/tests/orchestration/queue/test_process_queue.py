@@ -6,7 +6,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mage_ai.orchestration.queue.config import QueueConfig
-from mage_ai.orchestration.queue.process_queue import JobStatus, ProcessQueue
+from mage_ai.orchestration.queue.process_queue import (
+    JobStatus,
+    ProcessQueue,
+    QueueStatus,
+)
 from mage_ai.tests.base_test import TestCase
 
 
@@ -42,6 +46,17 @@ class ProcessQueueTests(TestCase):
 
     def test_init(self):
         self.assertEqual(self.queue.size, 100)
+
+    def test_stop_after_the_job_lists_manager_stopped(self):
+        # A signal to the whole process group (Ctrl+C) stops the manager before the server's
+        # own shutdown stops the queue: stop() raised ConnectionRefusedError and the server
+        # exited with a traceback and code 1.
+        self.queue.job_dict['job_1'] = 123456
+        self.queue.mp_manager.shutdown()
+
+        self.queue.stop()
+
+        self.assertEqual(self.queue.status, QueueStatus.INACTIVE)
 
     @patch.object(ProcessQueue, '_ProcessQueue__is_process_alive')
     def test_clean_up_jobs(self, mock_pid_exists):

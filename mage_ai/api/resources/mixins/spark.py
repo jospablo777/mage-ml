@@ -12,6 +12,16 @@ class SparkApplicationChild:
         return API.build()
 
     @classmethod
+    def parent_of(self, kwargs: Dict, parent: str, resource: str):
+        """The parent a resource is read under; asked without one, an error that says so."""
+        parent_model = kwargs.get('parent_model')
+        if parent_model is None:
+            error = ApiError(ApiError.RESOURCE_INVALID)
+            error.message = f'{resource} are read under a {parent}: /api/{parent}s/<id>/{resource}.'
+            raise error
+        return parent_model
+
+    @classmethod
     async def get_application_id(self, **kwargs) -> str:
         application_id = None
         parent_model = kwargs.get('parent_model')

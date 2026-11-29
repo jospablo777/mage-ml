@@ -5,7 +5,7 @@ from mage_ai.api.resources.mixins.spark import SparkApplicationChild
 class SparkStageAttemptResource(GenericResource, SparkApplicationChild):
     @classmethod
     async def collection(self, _query, _meta, user, **kwargs):
-        parent_model = kwargs.get('parent_model')
+        parent_model = self.parent_of(kwargs, 'spark_stage', 'spark_stage_attempts')
 
         return self.build_result_set(
             await self.build_api().stage_attempts(
@@ -17,7 +17,7 @@ class SparkStageAttemptResource(GenericResource, SparkApplicationChild):
 
     @classmethod
     async def member(self, pk, user, **kwargs):
-        parent_model = kwargs.get('parent_model')
+        parent_model = self.parent_of(kwargs, 'spark_stage', 'spark_stage_attempts')
 
         return self(
             await self.build_api().stage_attempt(

@@ -277,17 +277,23 @@ class ProcessQueue(Queue):
         if self.redis_client:
             # Other processes see at once that this one's jobs stopped.
             self.redis_client.delete(self.client_id)
-        while not self.queue.empty():
-            try:
-                self.queue.get_nowait()
-            except self.queue.Empty:
-                break
-        job_ids = self.job_dict.keys()
-        for job_id in job_ids:
-            if job_id in self.job_dict:
-                if isinstance(self.job_dict.get(job_id), int):
-                    self.kill_job(job_id)
-                del self.job_dict[job_id]
+        try:
+            while not self.queue.empty():
+                try:
+                    self.queue.get_nowait()
+                except self.queue.Empty:
+                    break
+            job_ids = self.job_dict.keys()
+            for job_id in job_ids:
+                if job_id in self.job_dict:
+                    if isinstance(self.job_dict.get(job_id), int):
+                        self.kill_job(job_id)
+                    del self.job_dict[job_id]
+        except (OSError, EOFError):
+            # The manager that holds the queue and the job list stopped first, as when a
+            # signal reaches the whole process group (Ctrl+C): its jobs got that signal too.
+            # Stopping went on to a traceback and exit code 1.
+            self._print('The job queue had stopped already; its jobs stop with it.')
 
     def is_worker_pool_alive(self) -> bool:
         """
