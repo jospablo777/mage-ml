@@ -166,3 +166,69 @@ def test_a_sql_query_grouped_by_a_window_runs_as_the_engines_window(
         if service and service.process and service.process.poll() is None:
             service.stop()
         pipeline.delete()
+
+
+MATCHED = '''
+SELECT * FROM {{ df_1 }} MATCH_RECOGNIZE (
+  PARTITION BY card_id
+  ORDER BY at
+  MEASURES FIRST(S.at) AS first_small_at, SUM(S.amount) AS small_total,
+           COUNT(S.*) AS smalls, L.amount AS large_amount, MATCH_ROWTIME() AS matched_at
+  ONE ROW PER MATCH
+  AFTER MATCH SKIP PAST LAST ROW
+  PATTERN (S{3} L) WITHIN INTERVAL '10' MINUTE
+  DEFINE S AS amount < 1, L AS amount > 500
+)
+'''
+
+
+def test_a_match_recognize_query_runs_as_the_engines_pattern(
+    kafka_bootstrap, mage_project, tmp_path,
+):
+    """200 payments over ten cards, one a second: each card pays three small amounts then a
+    large one, five times over, so each card matches five times, each match once."""
+    from kafka import KafkaProducer
+
+    topics = [f'it_sqlp_in_{uuid.uuid4().hex[:8]}', f'it_sqlp_out_{uuid.uuid4().hex[:8]}']
+    admin = KafkaAdminClient(bootstrap_servers=kafka_bootstrap)
+    admin.create_topics([NewTopic(t, num_partitions=1, replication_factor=1) for t in topics])
+    admin.close()
+    pipeline = make_pipeline(mage_project, topics, f'g_{uuid.uuid4().hex[:8]}',
+                             query=MATCHED, event_time=True)
+    service = None
+    try:
+        directory = export_service(mage_project, pipeline.uuid, tmp_path)
+        manifest = json.loads((directory / 'service.json').read_text())
+        [stream] = [p for p in manifest['pipelines'] if p.get('stream')]
+        assert [b['language'] for b in stream['blocks']] == ['pattern']
+
+        producer = KafkaProducer(bootstrap_servers=kafka_bootstrap,
+                                 value_serializer=lambda v: json.dumps(v).encode())
+        for i in range(200):
+            large = (i // 10) % 4 == 3
+            producer.send(topics[0], dict(card_id=f'c{i % 10}', at=i,
+                                          amount=900 if large else 0.5))
+        producer.flush()
+        producer.close()
+
+        service = RunningService(stream_service_binary(), directory, tmp_path / 'data',
+                                 KAFKA_BOOTSTRAP=kafka_bootstrap)
+        service.start()
+        wait_for(lambda: finished_stream(service), timeout=180)
+        service.stop()
+
+        matches = read_committed(kafka_bootstrap, topics[1])
+        assert len(matches) == 50, matches[:3]
+        c3 = [m for m in matches if m['card_id'] == 'c3']
+        assert len(c3) == 5
+        assert c3[0] == dict(card_id='c3', first_small_at=3, small_total=1.5, smalls=3,
+                             large_amount=900, matched_at='1970-01-01T00:00:33.000Z')
+        assert [m['first_small_at'] for m in c3] == [3, 43, 83, 123, 163]
+    except AssertionError:
+        if service and service.log.is_file():
+            print(service.log.read_text()[-6000:])
+        raise
+    finally:
+        if service and service.process and service.process.poll() is None:
+            service.stop()
+        pipeline.delete()

@@ -18,6 +18,12 @@
   so they come back after a restart, exactly-once delivery included.
 - A pattern step takes `without`: an event that meets it after the step and before the
   next drops the match, such as a cancel between a payment's start and its completion.
+- A pattern takes `measures`: the result's fields from the steps' events (first, last,
+  sum, min, max, avg, count, the match's start and end) in place of the whole events.
+- A SQL block's `MATCH_RECOGNIZE` query is a pattern: `PARTITION BY`, `ORDER BY` the event
+  time, `PATTERN` with `{n}`, `WITHIN`, `DEFINE` with `AND` tests and `MEASURES`. What the
+  engine's steps do not do (`+`, `*`, alternatives, `ALL ROWS PER MATCH`) is refused at
+  export with the reason.
 - `mage-service validate` (and so an exported service's image build) checks window and
   pattern settings, which were read only when the stream started.
 

@@ -2163,6 +2163,24 @@ def _stream_pipeline_entry(pipeline, project: Path, repo_config, capture_: Captu
     time = _event_time(source_block, pipeline, prefix, bool(dead_letters), problems)
     if time is not None:
         stream['time'] = time
+    for entry in blocks:
+        # A MATCH_RECOGNIZE block's ORDER BY: the engine matches in event-time order.
+        order_by = entry.pop('order_by', None)
+        field = (time or {}).get('field')
+        if order_by is None:
+            continue
+        if field is None:
+            capture_.notes.append(
+                f'{prefix}, block {entry["uuid"]}: ORDER BY {order_by}; the stream\'s event '
+                'time is the source\'s timestamp, so matches follow that. Set event_time '
+                f'field: {order_by} on the source to order by the field.'
+            )
+        elif order_by != field:
+            problems.append(
+                f'{prefix}, block {entry["uuid"]} orders by {order_by}, and the stream\'s '
+                f'event time is {field}: a pattern matches in event-time order, so ORDER BY '
+                f'{field}.'
+            )
     return dict(
         uuid=pipeline.uuid,
         name=pipeline.name or pipeline.uuid,
@@ -2423,6 +2441,7 @@ def _stream_sql_entry(pipeline, block, project: Path, prefix: str, capture_: Cap
     try:
         stream_sql.query_of(text)
         window = stream_sql.window_of(text)
+        pattern = stream_sql.pattern_of(text)
     except stream_sql.StreamSqlError as error:
         problems.append(f'{where}: {error}.')
         return None
@@ -2444,6 +2463,23 @@ def _stream_sql_entry(pipeline, block, project: Path, prefix: str, capture_: Cap
             sha256=_digest(path),
             upstream=list(block.upstream_block_uuids or []),
             window=spec,
+        )
+    if pattern is not None:
+        # MATCH_RECOGNIZE: the engine's pattern block. The column it orders by is checked
+        # against the stream's event time once that is read (_stream_entry).
+        spec = _pattern_spec(pattern['pattern'], where, problems)
+        if spec is None:
+            return None
+        capture_.files.add(path)
+        return dict(
+            uuid=block.uuid,
+            type='transformer',
+            language='pattern',
+            file=str(path.relative_to(project)),
+            sha256=_digest(path),
+            upstream=list(block.upstream_block_uuids or []),
+            pattern=spec,
+            order_by=pattern['order_by'],
         )
     try:
         columns = stream_sql.columns_of(block.configuration)
@@ -2705,7 +2741,8 @@ def _is_pattern(pipeline, block) -> bool:
     return isinstance(config, dict) and 'pattern' in config
 
 
-PATTERN_SETTINGS = {'key', 'key_as', 'within_seconds', 'steps', 'without'}
+PATTERN_SETTINGS = {'key', 'key_as', 'within_seconds', 'steps', 'without', 'measures'}
+PATTERN_MEASURES = ('first', 'last', 'sum', 'min', 'max', 'avg', 'count')
 PATTERN_STEP_SETTINGS = {'name', 'where', 'times', 'absent', 'without'}
 PATTERN_OPS = ('eq', 'ne', 'lt', 'le', 'gt', 'ge', 'in', 'exists')
 PATTERN_FIELDS = ('pattern_start', 'pattern_end')
@@ -2726,11 +2763,17 @@ def _pattern_entry(pipeline, block, project: Path, prefix: str, capture_: Captur
             - name: large
               where: {amount: {gt: 500}, currency: EUR}
           without: {type: card_reset}   # optional: drops the key's matches in progress
+          measures:                     # optional: the result's fields in place of the
+            small_amount: {first: small.amount}   # steps' events
+            large_amount: {last: large.amount}
+            matched_at: pattern_end
 
     A step's `where` tests fields (`a.b` for a nested one): a value is equality, a mapping
     takes eq, ne, lt, le, gt, ge, in (a list) or exists (true or false). `times: 3` takes
     three events; `absent: true` on the last step is met when no event meets it within the
-    limit.
+    limit. A measure is pattern_start, pattern_end, or first, last, sum, min, max, avg or
+    count of `step.field` (count of `step` counts its events). A SQL block's MATCH_RECOGNIZE
+    query compiles to these settings (streaming/sql.py pattern_of).
     """
     where = f'{prefix}, block {block.uuid}'
     path = Path(block.file_path).resolve()
@@ -2865,12 +2908,62 @@ def _pattern_spec(pattern, where: str, problems: List[str]) -> Optional[Dict]:
     spec = dict(key=pattern.get('key'), within_ms=int(within * 1000), steps=steps)
     if key_as:
         spec['key_as'] = key_as
+    if pattern.get('measures') is not None:
+        measures = _pattern_measures(pattern['measures'], steps, key_as or 'key', where,
+                                     problems)
+        if measures is None:
+            return None
+        spec['measures'] = measures
     if pattern.get('without') is not None:
         without = _pattern_condition(pattern['without'], f'{where}: pattern without', problems)
         if without is None:
             return None
         spec['without'] = without
     return spec
+
+
+def _pattern_measures(measures, steps: List[Dict], key_field: str, where: str,
+                      problems: List[str]) -> Optional[List[Dict]]:
+    """A pattern's `measures:` as the engine's measures; None with the problems said."""
+    if not isinstance(measures, dict) or not measures:
+        problems.append(f'{where}: pattern measures maps each result field to what it takes, '
+                        'such as {large_amount: {last: large.amount}}.')
+        return None
+    by_name = {step['name']: step for step in steps}
+    found = []
+    for name, value in measures.items():
+        name = str(name)
+        if name == key_field:
+            problems.append(f'{where}: measure {name} is the key\'s field; name it otherwise.')
+            return None
+        if value in PATTERN_FIELDS:
+            found.append(dict(name=name, how='start' if value == 'pattern_start' else 'end'))
+            continue
+        how, of = next(iter(value.items())) if isinstance(value, dict) and len(value) == 1 \
+            else (None, None)
+        if how not in PATTERN_MEASURES or not isinstance(of, str) or not of:
+            problems.append(
+                f'{where}: measure {name} is pattern_start, pattern_end, or one of '
+                f'{", ".join(PATTERN_MEASURES)} of step.field, such as {{sum: small.amount}}.')
+            return None
+        step, _, field = of.partition('.')
+        if step not in by_name:
+            problems.append(f'{where}: measure {name} reads {of}, and {step} is not a step '
+                            f'({", ".join(by_name)}).')
+            return None
+        if by_name[step]['absent']:
+            problems.append(f'{where}: measure {name} reads step {step}, which is absent: it '
+                            'has no event.')
+            return None
+        if not field and how != 'count':
+            problems.append(f'{where}: measure {name} names a field of {step}, such as '
+                            f'{{{how}: {step}.amount}}.')
+            return None
+        entry = dict(name=name, how=how, step=step)
+        if field:
+            entry['field'] = field
+        found.append(entry)
+    return found
 
 
 def _conditional_entry(conditional, project: Path, prefix: str,

@@ -357,6 +357,37 @@ pattern:
 
 The pattern's own `without` drops a key's matches in progress at any step.
 
+`measures` names the result's fields in place of the steps' events, so a match is a small
+message of what it found:
+
+```yaml
+pattern:
+  key: card_id
+  key_as: card_id
+  within_seconds: 600
+  steps:
+    - name: small
+      where: {amount: {lt: 1}}
+      times: 3
+    - name: large
+      where: {amount: {gt: 500}}
+  measures:
+    first_small_at: {first: small.created_at}
+    small_total: {sum: small.amount}
+    large_amount: {last: large.amount}
+    matched_at: pattern_end
+```
+
+```json
+{"card_id": "c-17", "first_small_at": "2026-10-21T10:00:00Z", "small_total": 1.5,
+ "large_amount": 900, "matched_at": "2026-10-21T10:04:12.000Z"}
+```
+
+A measure is `pattern_start`, `pattern_end`, or `first`, `last`, `sum`, `min`, `max`,
+`avg` or `count` of `step.field`; `{count: small}` counts the step's events. Sums and
+averages read numbers as [windows](#windows) do. With measures, a result holds the key and
+the measures only.
+
 A key keeps at most 1,000 matches in progress; past that the oldest is dropped. The
 matches are saved with the positions they hold and come back after a restart, as
 [windows](#windows) are, exactly-once delivery included. Patterns run on the engine, in
@@ -384,7 +415,7 @@ Polars, reading the batch the same way.
 | --- | --- |
 | `SELECT`, `WHERE`, expressions and functions, `CASE`, `GROUP BY` within a batch, `ORDER BY`, `UNION`, `CROSS JOIN broadcast` | Scalar subqueries in comparisons (`> (SELECT ...)`): use `CROSS JOIN broadcast` |
 | One upstream block (`messages`) | Other tables and `{{ df_2 }}`: enrich with a [lookup](#lookups) first |
-| Each batch on its own, or [a window](#windowed-sql) | Other state across batches: use [keyed state](#keyed-state) |
+| Each batch on its own, [a window](#windowed-sql), or [a pattern](#patterns-in-sql) | Other state across batches: use [keyed state](#keyed-state) |
 
 ### Windowed SQL
 
@@ -432,6 +463,42 @@ that does not fit the type, such as `"x"` for a float. A column
 is Boolean, a 64-bit integer, a float or text by its values; a field with mixed types, an
 object or an array is its JSON text. A message that is not a JSON object fails on its own,
 to the dead-letter sink when the stream has one.
+
+### Patterns in SQL
+
+A `MATCH_RECOGNIZE` query is an [event pattern](#event-patterns): the engine compiles it to
+the pattern's steps and matches it over event time, as a YAML pattern.
+
+```sql
+SELECT * FROM messages MATCH_RECOGNIZE (
+  PARTITION BY card_id
+  ORDER BY created_at
+  MEASURES FIRST(S.created_at) AS first_small_at, SUM(S.amount) AS small_total,
+           L.amount AS large_amount, MATCH_ROWTIME() AS matched_at
+  ONE ROW PER MATCH
+  AFTER MATCH SKIP PAST LAST ROW
+  PATTERN (S{3} L) WITHIN INTERVAL '10' MINUTE
+  DEFINE S AS amount < 1, L AS amount > 500
+)
+```
+
+The result is the one in [measures](#event-patterns) above: the `PARTITION BY` field and the
+measures.
+
+| In the query | Means |
+| --- | --- |
+| `PARTITION BY card_id` | Matches per value of the field (at most one); without it, over all messages |
+| `ORDER BY created_at` | The source's `event_time` field, ascending: events are matched in event-time order |
+| `PATTERN (S{3} L)` | The steps in order, each once or `{n}` times; other messages may come between them |
+| `WITHIN INTERVAL '10' MINUTE` | From the first step's event to the last step; required |
+| `DEFINE S AS amount < 1 AND shop IN ('a', 'b')` | Tests joined by `AND`: `=`, `<>`, `<`, `<=`, `>`, `>=` with a value, `IN` (values), `IS NULL`, `IS NOT NULL`. A variable without a definition meets every message |
+| `L.amount`, `FIRST(S.amount)`, `LAST`, `SUM`, `MIN`, `MAX`, `AVG`, `COUNT(S.*)`, `COUNT(S.f)`, `MATCH_ROWTIME()` | The measures, each named with `AS`; `L.amount` is the last `L` event's |
+
+Not built, and refused at export with the reason: quantifiers other than `{n}` (`+`, `*`,
+`?`, `{n,m}`), alternatives and groups in `PATTERN`, `OR` and tests that compare two
+messages in `DEFINE`, `ALL ROWS PER MATCH`, and skips other than `SKIP PAST LAST ROW`. For
+an absent last step or a step's `without`, write the pattern in YAML. Pattern queries run
+where patterns run, in exported services and the Run tab.
 
 ## Lookups
 

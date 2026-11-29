@@ -1,10 +1,11 @@
 //! A stream's pattern block as a [`TransformSession`]: the engine matches each partition's
 //! events against the pattern (mage_stream_core::pattern) and emits a message for each match,
-//! with the key, the match's start and end and each step's event. Its state is saved and
-//! restored as a window block's is (stream_window.rs), exactly-once included.
+//! with the key, the match's start and end and each step's event, or the key and the
+//! pattern's measures. Its state is saved and restored as a window block's is
+//! (stream_window.rs), exactly-once included.
 
 use mage_service_core::manifest::EventTime;
-use mage_stream_core::pattern::{PatternSpec, Patterns};
+use mage_stream_core::pattern::{How, PatternSpec, Patterns};
 use mage_stream_core::window::key_of;
 use serde_json::{Map, Value};
 
@@ -32,8 +33,18 @@ impl Logic for PatternLogic {
                 if spec.key.is_some() {
                     value.insert(spec.key_field().into(), Value::String(matched.key.clone()));
                 }
-                value.insert("pattern_start".into(), Value::String(iso(matched.start)));
-                value.insert("pattern_end".into(), Value::String(iso(matched.end)));
+                if spec.measures.is_empty() {
+                    value.insert("pattern_start".into(), Value::String(iso(matched.start)));
+                    value.insert("pattern_end".into(), Value::String(iso(matched.end)));
+                }
+                for measure in &spec.measures {
+                    let time = match measure.how {
+                        How::Start => matched.start,
+                        How::End => matched.end,
+                        _ => continue,
+                    };
+                    value.insert(measure.name.clone(), Value::String(iso(time)));
+                }
                 value.extend(matched.fields);
                 Emitted {
                     key: spec.key.as_ref().map(|_| matched.key),
@@ -91,6 +102,7 @@ mod tests {
             key: Some("card".into()),
             key_as: None,
             within_ms: 600_000,
+            measures: Vec::new(),
             steps: vec![
                 Step {
                     name: "small".into(),
@@ -191,6 +203,54 @@ mod tests {
         assert_eq!(emitted[0].key.as_deref(), Some(&b"c1"[..]));
         assert_eq!(emitted[0].timestamp, Some(60_000));
         assert_eq!(restarted.open(), 1, "c2's match is still in progress");
+    }
+
+    #[tokio::test]
+    async fn with_measures_a_result_has_the_key_and_the_measures_with_times_as_times() {
+        use mage_stream_core::pattern::Measure;
+        let dir = tempfile::tempdir().unwrap();
+        let measure = |name: &str, how, step: Option<&str>| Measure {
+            name: name.into(),
+            how,
+            step: step.map(Into::into),
+            field: step.map(|_| "amount".into()),
+        };
+        let mut spec = spec();
+        spec.key_as = Some("card".into());
+        spec.measures = vec![
+            measure("small_amount", How::First, Some("small")),
+            measure("large_amount", How::Last, Some("large")),
+            measure("started", How::Start, None),
+            measure("ended", How::End, None),
+        ];
+        let mut patterns = PatternSession::new(
+            "small_then_large",
+            spec,
+            Some(EventTime {
+                field: Some("at".into()),
+                format: TimeFormat::EpochS,
+                lateness_ms: 0,
+                on_late: LatePolicy::Pass,
+                idle_ms: None,
+            }),
+            dir.path().to_path_buf(),
+            true,
+        )
+        .unwrap();
+        let output = patterns
+            .transform(batch(&[(0, 0, "c1", 0.5), (1, 60, "c1", 900.0)]))
+            .await
+            .unwrap();
+        assert_eq!(
+            results(&output),
+            [json!({
+                "card": "c1",
+                "small_amount": 0.5,
+                "large_amount": 900.0,
+                "started": "1970-01-01T00:00:00.000Z",
+                "ended": "1970-01-01T00:01:00.000Z",
+            })]
+        );
     }
 
     #[tokio::test]

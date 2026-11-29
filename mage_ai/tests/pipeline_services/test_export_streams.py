@@ -691,8 +691,8 @@ class StreamSqlExportTest(StreamExportTestCase):
         FROM {{ df_1 }} CROSS JOIN broadcast;
     """
 
-    def picked(self, query, configuration=None):
-        source = self.add('source', 'data_loader', SOURCE, language='yaml')
+    def picked(self, query, configuration=None, source=SOURCE):
+        source = self.add('source', 'data_loader', source, language='yaml')
         pick = self.add('pick', 'transformer', query, upstream=[source], language='sql',
                         configuration=configuration)
         self.add('out', 'data_exporter', SINK, upstream=[pick], language='yaml')
@@ -728,6 +728,80 @@ class StreamSqlExportTest(StreamExportTestCase):
             aggregates=[['payments', 'count'], ['total', {'sum': 'amount'}]],
         ))
         self.assertNotIn('sql', capture_.engine_features, 'windows need no SQL engine')
+
+    PATTERN_QUERY = """
+        SELECT * FROM {{ df_1 }} MATCH_RECOGNIZE (
+          PARTITION BY card_id
+          ORDER BY created_at
+          MEASURES S.amount AS small_amount, L.amount AS large_amount,
+                   MATCH_ROWTIME() AS matched_at
+          PATTERN (S L) WITHIN INTERVAL '10' MINUTE
+          DEFINE S AS amount < 1, L AS amount > 500
+        )
+    """
+
+    def test_a_match_recognize_query_becomes_the_engines_pattern_block(self):
+        pick = self.picked(self.PATTERN_QUERY)
+
+        capture_ = export.capture(self.repo_path, [self.pipeline.uuid])
+
+        [entry] = [b for b in capture_.manifest['pipelines'][0]['blocks']
+                   if b['uuid'] == pick.uuid]
+        self.assertEqual(entry['language'], 'pattern')
+        self.assertNotIn('order_by', entry)
+        self.assertEqual(entry['pattern'], dict(
+            key='card_id', key_as='card_id', within_ms=600000,
+            steps=[
+                dict(name='S', when=[dict(field='amount', op='lt', value=1)], times=1,
+                     absent=False),
+                dict(name='L', when=[dict(field='amount', op='gt', value=500)], times=1,
+                     absent=False),
+            ],
+            measures=[
+                dict(name='small_amount', how='last', step='S', field='amount'),
+                dict(name='large_amount', how='last', step='L', field='amount'),
+                dict(name='matched_at', how='end'),
+            ],
+        ))
+        self.assertNotIn('sql', capture_.engine_features, 'patterns need no SQL engine')
+        self.assertIn("ORDER BY created_at; the stream's event time is the source's timestamp",
+                      '\n'.join(capture_.notes))
+
+    def test_a_pattern_query_orders_by_the_streams_event_time(self):
+        with_time = (textwrap.dedent(SOURCE).strip()
+                     + '\nevent_time:\n  field: at\n  on_late: pass\n')
+        self.picked(self.PATTERN_QUERY, source=with_time)
+        self.assertIn("orders by created_at, and the stream's event time is at",
+                      self.problems())
+
+        self.pipeline.delete()
+        self.pipeline = Pipeline.create(
+            f'{self._testMethodName}_stream', pipeline_type=PipelineType.STREAMING,
+            repo_path=self.repo_path,
+        )
+        self.picked(self.PATTERN_QUERY.replace('ORDER BY created_at', 'ORDER BY at'),
+                    source=with_time)
+        export.capture(self.repo_path, [self.pipeline.uuid])
+
+    def test_the_engine_accepts_the_exported_pattern_query(self):
+        if not SERVICE_BINARY.is_file():
+            self.skipTest('needs the mage-service binary (cargo build)')
+        self.picked(self.PATTERN_QUERY.replace(
+            'MATCH_ROWTIME() AS matched_at',
+            'MATCH_ROWTIME() AS matched_at, COUNT(S.*) AS smalls, AVG(L.amount) AS mean'))
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out, True)
+        export.write(export.capture(self.repo_path, [self.pipeline.uuid]), str(out), force=True)
+
+        result = subprocess.run(
+            [str(SERVICE_BINARY), 'validate'], capture_output=True, text=True, timeout=60,
+            env=dict(os.environ, MAGE_SERVICE_DIR=str(out)),
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_pattern_query_the_engine_cannot_run_is_refused_at_export(self):
+        self.picked(self.PATTERN_QUERY.replace('PATTERN (S L)', 'PATTERN (S+ L)'))
+        self.assertIn('the engine\'s steps take a fixed number of events', self.problems())
 
     def test_declared_columns_go_to_the_engine(self):
         pick = self.picked('SELECT card, amount FROM messages',
@@ -861,6 +935,32 @@ class PatternExportTest(StreamExportTestCase):
             without=[dict(field='type', op='in', value=['card_reset', 'card_blocked'])],
         ))
 
+    def test_measures_take_the_place_of_the_steps_events(self):
+        pattern = self.patterned('''
+            pattern:
+              key: card_id
+              key_as: card
+              within_seconds: 60
+              steps:
+                - {name: small, times: 2}
+                - {name: large}
+              measures:
+                first_small: {first: small.amount}
+                smalls: {count: small}
+                shop: {last: large.shop.id}
+                started: pattern_start
+        ''')
+
+        pipeline = export.capture(self.repo_path, [self.pipeline.uuid]).manifest['pipelines'][0]
+
+        [entry] = [b for b in pipeline['blocks'] if b['uuid'] == pattern.uuid]
+        self.assertEqual(entry['pattern']['measures'], [
+            dict(name='first_small', how='first', step='small', field='amount'),
+            dict(name='smalls', how='count', step='small'),
+            dict(name='shop', how='last', step='large', field='shop.id'),
+            dict(name='started', how='start'),
+        ])
+
     def test_an_export_with_a_pattern_is_written(self):
         pattern = self.patterned(self.PATTERN)
         out = Path(self.repo_path, 'exported_pattern')
@@ -917,6 +1017,13 @@ class PatternExportTest(StreamExportTestCase):
             'steps: [{name: a}]\n  then: b': 'not then',
             'steps: [{name: a}, {name: b, without: {n: 1}}]': 'its without has no step after',
             'steps: [{name: a, without: {n: {in: 1}}}, {name: b}]': 'step a without',
+            'steps: [{name: a}]\n  measures: {n: {median: a.x}}': 'measure n is pattern_start',
+            'steps: [{name: a}]\n  measures: {n: {last: b.x}}': 'b is not a step',
+            'steps: [{name: a}]\n  measures: {n: {last: a}}': 'names a field of a',
+            'steps: [{name: a}, {name: b, absent: true}]\n  measures: {n: {count: b}}':
+                'which is absent',
+            'steps: [{name: a}]\n  measures: {key: {count: a}}': "the key's field",
+            'steps: [{name: a}]\n  measures: []': 'pattern measures maps',
         }
         for steps, expected in cases.items():
             with self.subTest(steps=steps):

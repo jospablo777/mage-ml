@@ -148,3 +148,98 @@ class WindowedSqlTest(unittest.TestCase):
         with self.assertRaisesRegex(sql.StreamSqlError, 'Run tab'):
             sql.run("SELECT count(*) AS n FROM messages GROUP BY TUMBLE(INTERVAL '1 minute')",
                     [dict(a=1)])
+
+
+class PatternSqlTest(unittest.TestCase):
+    """A MATCH_RECOGNIZE query is the engine's pattern block (pattern_of)."""
+
+    QUERY = """
+        SELECT * FROM {{ df_1 }} MATCH_RECOGNIZE (
+          PARTITION BY card_id
+          ORDER BY created_at
+          MEASURES FIRST(S.amount) AS first_small, L.amount AS large_amount,
+                   FINAL SUM(S.amount) AS smalls_total, COUNT(S.*) AS smalls,
+                   COUNT(S.shop) AS with_shop, MATCH_ROWTIME() AS matched_at
+          ONE ROW PER MATCH
+          AFTER MATCH SKIP PAST LAST ROW
+          PATTERN (S{3} L) WITHIN INTERVAL '10' MINUTE
+          DEFINE S AS S.amount < 1 AND 0 < amount AND user.id IS NOT NULL AND note IS NULL,
+                 L AS amount >= 500 AND currency IN ('EUR', 'USD') AND refund = FALSE
+                    AND delta <> -2.5
+        );
+    """
+
+    def test_steps_definitions_and_measures_become_a_pattern(self):
+        self.assertEqual(sql.pattern_of(self.QUERY), dict(
+            order_by='created_at',
+            pattern=dict(
+                key='card_id', key_as='card_id', within_seconds=600.0,
+                steps=[
+                    dict(name='S', times=3, where={
+                        'amount': dict(lt=1, gt=0), 'user.id': dict(exists=True),
+                        'note': dict(exists=False),
+                    }),
+                    dict(name='L', where=dict(
+                        amount=dict(ge=500), currency={'in': ['EUR', 'USD']},
+                        refund=dict(eq=False), delta=dict(ne=-2.5),
+                    )),
+                ],
+                measures=dict(
+                    first_small=dict(first='S.amount'), large_amount=dict(last='L.amount'),
+                    smalls_total=dict(sum='S.amount'), smalls=dict(count='S'),
+                    with_shop=dict(count='S.shop'), matched_at='pattern_end',
+                ),
+            ),
+        ))
+
+    def test_without_partition_or_definitions_every_event_meets_a_step(self):
+        self.assertEqual(
+            sql.pattern_of("SELECT a FROM messages MATCH_RECOGNIZE (ORDER BY t "
+                           "MEASURES A.x AS a, B.x AS b PATTERN (A B) "
+                           "WITHIN INTERVAL '30 seconds')"),
+            dict(order_by='t', pattern=dict(
+                within_seconds=30.0, steps=[dict(name='A'), dict(name='B')],
+                measures=dict(a=dict(last='A.x')),
+            )),
+        )
+        self.assertIsNone(sql.pattern_of('SELECT * FROM messages'))
+
+    def test_what_a_pattern_cannot_do_is_explained(self):
+        def query(pattern='(A B)', define='A AS x > 1', measures='B.x AS b',
+                  within=" WITHIN INTERVAL '1' MINUTE", rest='', select='*'):
+            return (f'SELECT {select} FROM messages MATCH_RECOGNIZE (PARTITION BY k '
+                    f'ORDER BY t MEASURES {measures} {rest} PATTERN {pattern}{within} '
+                    f'DEFINE {define})')
+
+        for text, message in (
+            (query(within=''), 'WITHIN'),
+            (query(pattern='(A+ B)'), 'fixed number of events'),
+            (query(pattern='(A B | C)'), 'fixed number of events'),
+            (query(pattern='(A B A)'), 'A comes twice'),
+            (query(define='A AS x > 1 OR y = 2'), 'not a test the engine runs'),
+            (query(define='A AS x > B.x'), 'not a test the engine runs'),
+            (query(define='A AS B.x > 1'), "another variable's row"),
+            (query(define='A AS x = NULL'), 'IS NULL'),
+            (query(define='A AS x NOT IN (1, 2)'), 'not a test the engine runs'),
+            (query(define='C AS x > 1'), 'C is defined and not in the pattern'),
+            (query(measures='B.x'), 'does not parse'),
+            (query(measures='x AS b'), 'not a measure'),
+            (query(measures='COUNT(*) AS n'), 'not a measure'),
+            (query(measures='MEDIAN(B.x) AS m'), 'not a measure'),
+            (query(rest='ALL ROWS PER MATCH'), 'ONE ROW PER MATCH'),
+            (query(rest='AFTER MATCH SKIP TO NEXT ROW'), 'SKIP PAST LAST ROW'),
+            (query(select='b'), 'select k'),
+            (query(select='k, c'), 'not a column of the matches'),
+            ('SELECT * FROM messages MATCH_RECOGNIZE (ORDER BY t DESC MEASURES A.x AS a '
+             "PATTERN (A) WITHIN INTERVAL '1' MINUTE)", 'ascending'),
+            ('SELECT * FROM messages MATCH_RECOGNIZE (PARTITION BY a, b ORDER BY t '
+             "MEASURES A.x AS a PATTERN (A) WITHIN INTERVAL '1' MINUTE)", 'at most one'),
+            ('SELECT * FROM broadcast MATCH_RECOGNIZE (ORDER BY t MEASURES A.x AS a '
+             "PATTERN (A) WITHIN INTERVAL '1' MINUTE)", 'reads messages'),
+        ):
+            with self.subTest(text=text):
+                with self.assertRaisesRegex(sql.StreamSqlError, message):
+                    sql.pattern_of(text)
+        # The editor's own streaming does not run patterns; it says where they run.
+        with self.assertRaisesRegex(sql.StreamSqlError, 'Run tab'):
+            sql.run(query(), [dict(k=1)])

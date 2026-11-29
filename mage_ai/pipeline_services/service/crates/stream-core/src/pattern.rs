@@ -18,6 +18,9 @@
 //!   event: the match ends when the watermark passes that deadline.
 //! - A match found drops the key's other matches in progress (Flink's skip past last
 //!   event), so one occurrence gives one result.
+//! - A result holds each step's events, or with `measures` the fields taken from them
+//!   (SQL's MEASURES: first, last, sum, min, max, avg, count). A MATCH_RECOGNIZE query
+//!   compiles to this spec at export (mage_ai/streaming/sql.py pattern_of).
 //!
 //! Times are milliseconds since the Unix epoch.
 
@@ -156,6 +159,77 @@ pub struct Step {
     pub without: Option<Condition>,
 }
 
+/// What a measure takes from a match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum How {
+    First,
+    Last,
+    Sum,
+    Min,
+    Max,
+    Avg,
+    Count,
+    /// The match's first event's time, written by the engine as a time.
+    Start,
+    /// The match's end (pattern_end), written by the engine as a time.
+    End,
+}
+
+/// A field of a match's result taken from a step's events (SQL's MEASURES): the first or
+/// last event's field, or sum, min, max, avg or count of the field over the step's events.
+/// Numbers are read as a window's aggregates read them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Measure {
+    pub name: String,
+    pub how: How,
+    /// The step whose events it reads; none for start and end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// The events' field; count without one counts the step's events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+}
+
+impl Measure {
+    fn value(&self, events: &[Value]) -> Value {
+        let found = |event: &&Value| {
+            self.field
+                .as_deref()
+                .and_then(|field| lookup(event, field))
+                .filter(|v| !v.is_null())
+                .cloned()
+        };
+        let numbers = || {
+            events
+                .iter()
+                .filter_map(|event| found(&event))
+                .filter_map(|v| number(&v))
+        };
+        match self.how {
+            How::First => events
+                .first()
+                .and_then(|e| found(&e))
+                .unwrap_or(Value::Null),
+            How::Last => events.last().and_then(|e| found(&e)).unwrap_or(Value::Null),
+            How::Count if self.field.is_none() => Value::from(events.len()),
+            How::Count => Value::from(events.iter().filter_map(|e| found(&e)).count()),
+            How::Sum => Value::from(numbers().sum::<f64>()),
+            How::Min => numbers().reduce(f64::min).map_or(Value::Null, Value::from),
+            How::Max => numbers().reduce(f64::max).map_or(Value::Null, Value::from),
+            How::Avg => {
+                let (sum, seen) = numbers().fold((0.0, 0usize), |(s, n), x| (s + x, n + 1));
+                if seen == 0 {
+                    Value::Null
+                } else {
+                    Value::from(sum / seen as f64)
+                }
+            }
+            How::Start | How::End => Value::Null,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PatternSpec {
     /// The field that keys the matches (`a.b` for a nested one); none matches over all
@@ -171,6 +245,10 @@ pub struct PatternSpec {
     /// An event that meets it drops the key's matches in progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub without: Option<Condition>,
+    /// With measures, a result has the key and these fields instead of the start, the end
+    /// and each step's events.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub measures: Vec<Measure>,
 }
 
 impl PatternSpec {
@@ -233,6 +311,43 @@ impl PatternSpec {
         for test in self.without.iter().flat_map(|c| &c.0) {
             test.check()?;
         }
+        let mut measured = BTreeSet::new();
+        for measure in &self.measures {
+            if measure.name.is_empty() || measure.name == self.key_field() {
+                return Err(format!(
+                    "a measure is named, other than the key's field {}",
+                    self.key_field()
+                ));
+            }
+            if !measured.insert(measure.name.as_str()) {
+                return Err(format!("two measures are named {}", measure.name));
+            }
+            if matches!(measure.how, How::Start | How::End) {
+                if measure.step.is_some() || measure.field.is_some() {
+                    return Err(format!(
+                        "measure {} is the match's start or end: it takes no step or field",
+                        measure.name
+                    ));
+                }
+                continue;
+            }
+            let Some(step) = measure
+                .step
+                .as_deref()
+                .and_then(|name| self.steps.iter().find(|s| s.name == name))
+            else {
+                return Err(format!("measure {} names one of the steps", measure.name));
+            };
+            if step.absent {
+                return Err(format!(
+                    "measure {} reads step {}, which is absent: it has no event",
+                    measure.name, step.name
+                ));
+            }
+            if measure.field.as_deref().is_none_or(str::is_empty) && measure.how != How::Count {
+                return Err(format!("measure {} names a field", measure.name));
+            }
+        }
         Ok(())
     }
 
@@ -260,6 +375,7 @@ pub struct Matched {
     /// The last event's time, or the deadline of an absent last step.
     pub end: i64,
     /// Each step's event, or list of events, by the step's name; null for an absent step.
+    /// With measures, the measures instead (start and end are the engine's to write).
     pub fields: Map<String, Value>,
 }
 
@@ -438,22 +554,33 @@ fn expire(
 }
 
 fn result(spec: &PatternSpec, slots: &[usize], key: &str, run: Run, end: i64) -> Matched {
+    let mut by_step: Vec<Vec<Value>> = vec![Vec::new(); spec.steps.len()];
+    for (slot, event) in slots.iter().zip(run.events) {
+        by_step[*slot].push(event);
+    }
     let mut fields = Map::new();
-    let mut events = run.events.into_iter();
-    for (index, step) in spec.steps.iter().enumerate() {
-        let value = if step.absent {
-            Value::Null
-        } else if step.times == 1 {
-            events.next().unwrap_or(Value::Null)
-        } else {
-            Value::Array(
-                events
-                    .by_ref()
-                    .take(slots.iter().filter(|s| **s == index).count())
-                    .collect(),
-            )
-        };
-        fields.insert(step.name.clone(), value);
+    if spec.measures.is_empty() {
+        for (step, mut events) in spec.steps.iter().zip(by_step) {
+            let value = if step.absent {
+                Value::Null
+            } else if step.times == 1 {
+                events.pop().unwrap_or(Value::Null)
+            } else {
+                Value::Array(events)
+            };
+            fields.insert(step.name.clone(), value);
+        }
+    } else {
+        for measure in &spec.measures {
+            let events = measure
+                .step
+                .as_deref()
+                .and_then(|name| spec.steps.iter().position(|s| s.name == name))
+                .map_or(&[][..], |index| &by_step[index][..]);
+            if !matches!(measure.how, How::Start | How::End) {
+                fields.insert(measure.name.clone(), measure.value(events));
+            }
+        }
     }
     Matched {
         key: key.to_string(),
@@ -493,6 +620,7 @@ mod tests {
             key: Some("card".into()),
             key_as: None,
             within_ms: 600_000,
+            measures: Vec::new(),
             steps: vec![
                 step("small", vec![test("amount", Op::Lt, json!(1))]),
                 step("large", vec![test("amount", Op::Gt, json!(500))]),
@@ -585,6 +713,7 @@ mod tests {
             key: Some("user".into()),
             key_as: Some("user".into()),
             within_ms: 300_000,
+            measures: Vec::new(),
             steps: vec![
                 Step {
                     times: 3,
@@ -622,6 +751,77 @@ mod tests {
         assert_eq!(matched.fields["success"], json!({"ok": true, "n": 7}));
     }
 
+    fn measure(name: &str, how: How, step: Option<&str>, field: Option<&str>) -> Measure {
+        Measure {
+            name: name.into(),
+            how,
+            step: step.map(Into::into),
+            field: field.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn measures_take_a_steps_first_last_and_aggregates_in_place_of_its_events() {
+        let mut spec = small_then_large();
+        spec.steps[0].times = 3;
+        spec.measures = vec![
+            measure("first_small", How::First, Some("small"), Some("amount")),
+            measure("last_small", How::Last, Some("small"), Some("amount")),
+            measure("smalls", How::Count, Some("small"), None),
+            measure("with_shop", How::Count, Some("small"), Some("shop")),
+            measure("total", How::Sum, Some("small"), Some("amount")),
+            measure("least", How::Min, Some("small"), Some("amount")),
+            measure("most", How::Max, Some("small"), Some("amount")),
+            measure("mean", How::Avg, Some("small"), Some("amount")),
+            measure("shop", How::Last, Some("large"), Some("shop.id")),
+            measure("missing", How::Avg, Some("large"), Some("nothing")),
+            measure("started", How::Start, None, None),
+        ];
+        assert_eq!(spec.check(), Ok(()));
+        let found = run(
+            &spec,
+            &[
+                (0, "c1", json!({"amount": 0.25, "shop": "a"})),
+                (10, "c1", json!({"amount": "0.5"})),
+                (20, "c1", json!({"amount": 0.75, "shop": null})),
+                (30, "c1", json!({"amount": 900, "shop": {"id": "s9"}})),
+            ],
+        );
+        let [matched] = &found[..] else {
+            panic!("{found:?}")
+        };
+        // Numbers in text count as numbers, as in windows; start is the engine's to write.
+        assert_eq!(
+            Value::Object(matched.fields.clone()),
+            json!({
+                "first_small": 0.25, "last_small": 0.75, "smalls": 3, "with_shop": 1,
+                "total": 1.5, "least": 0.25, "most": 0.75, "mean": 0.5, "shop": "s9",
+                "missing": null,
+            })
+        );
+    }
+
+    #[test]
+    fn measures_that_read_nothing_are_refused() {
+        let refused = |measures: Vec<Measure>, absent: bool| {
+            let mut spec = small_then_large();
+            spec.steps[1].absent = absent;
+            spec.measures = measures;
+            spec.check().unwrap_err()
+        };
+        let first = |step, field| measure("m", How::First, step, field);
+        assert!(refused(vec![first(Some("other"), Some("a"))], false).contains("names one"));
+        assert!(refused(vec![first(Some("small"), None)], false).contains("names a field"));
+        assert!(refused(vec![first(Some("large"), Some("a"))], true).contains("absent"));
+        assert!(refused(vec![first(Some("small"), Some("a")); 2], false).contains("two"));
+        assert!(
+            refused(vec![measure("key", How::Count, Some("small"), None)], false).contains("key")
+        );
+        assert!(
+            refused(vec![measure("m", How::End, Some("small"), None)], false).contains("no step")
+        );
+    }
+
     #[test]
     fn a_steps_without_drops_a_match_only_between_that_step_and_the_next() {
         let status = |s: &str| json!({"status": s});
@@ -631,6 +831,7 @@ mod tests {
             key: None,
             key_as: None,
             within_ms: 1_000,
+            measures: Vec::new(),
             steps: vec![
                 started,
                 step("paid", vec![test("status", Op::Eq, json!("paid"))]),
@@ -681,6 +882,7 @@ mod tests {
             key: Some("payment".into()),
             key_as: None,
             within_ms: 1_000,
+            measures: Vec::new(),
             steps: vec![
                 started,
                 Step {
@@ -708,6 +910,7 @@ mod tests {
             key: Some("payment".into()),
             key_as: None,
             within_ms: 1_000,
+            measures: Vec::new(),
             steps: vec![
                 step("started", vec![test("status", Op::Eq, json!("started"))]),
                 Step {
@@ -821,6 +1024,7 @@ mod tests {
             key: None,
             key_as: None,
             within_ms: i64::MAX / 2,
+            measures: Vec::new(),
             steps: vec![
                 step("any", vec![]),
                 step("never", vec![test("x", Op::Exists, Value::Null)]),
@@ -858,6 +1062,7 @@ mod tests {
         ) {
             let spec = PatternSpec {
                 within_ms: 300 * 64,
+                measures: Vec::new(),
                 ..small_then_large()
             };
             let lateness = 500 * 64;
