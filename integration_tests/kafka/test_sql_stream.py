@@ -292,3 +292,60 @@ def test_one_or_more_takes_each_rounds_small_payments(kafka_bootstrap, mage_proj
         if service and service.process and service.process.poll() is None:
             service.stop()
         pipeline.delete()
+
+
+def test_any_number_matches_rounds_without_small_payments_too(
+    kafka_bootstrap, mage_project, tmp_path,
+):
+    """PATTERN (S* L): each large payment is a match with the small ones before it in its
+    round, none included: zero smalls give a count of 0, no first time and a sum of 0."""
+    from kafka import KafkaProducer
+
+    topics = [f'it_sqlo_in_{uuid.uuid4().hex[:8]}', f'it_sqlo_out_{uuid.uuid4().hex[:8]}']
+    admin = KafkaAdminClient(bootstrap_servers=kafka_bootstrap)
+    admin.create_topics([NewTopic(t, num_partitions=1, replication_factor=1) for t in topics])
+    admin.close()
+    pipeline = make_pipeline(mage_project, topics, f'g_{uuid.uuid4().hex[:8]}',
+                             query=MATCHED.replace('PATTERN (S{3} L)', 'PATTERN (S* L)'),
+                             event_time=True)
+    payments, expected, at = [], {}, 0
+    for round_ in range(4):
+        for card in range(5):
+            smalls = (round_ + card) % 3
+            first = at if smalls else None
+            for _ in range(smalls):
+                payments.append(dict(card_id=f'c{card}', at=at, amount=0.5))
+                at += 1
+            payments.append(dict(card_id=f'c{card}', at=at, amount=900))
+            expected.setdefault(f'c{card}', []).append((first, smalls, smalls * 0.5))
+            at += 1
+    service = None
+    try:
+        directory = export_service(mage_project, pipeline.uuid, tmp_path)
+        producer = KafkaProducer(bootstrap_servers=kafka_bootstrap,
+                                 value_serializer=lambda v: json.dumps(v).encode())
+        for payment in payments:
+            producer.send(topics[0], payment)
+        producer.flush()
+        producer.close()
+
+        service = RunningService(stream_service_binary(), directory, tmp_path / 'data',
+                                 KAFKA_BOOTSTRAP=kafka_bootstrap)
+        service.start()
+        wait_for(lambda: finished_stream(service), timeout=180)
+        service.stop()
+
+        matches = read_committed(kafka_bootstrap, topics[1])
+        assert len(matches) == 20, matches[:3]
+        for card, rounds in expected.items():
+            got = [(m['first_small_at'], m['smalls'], m['small_total'])
+                   for m in matches if m['card_id'] == card]
+            assert got == rounds, (card, got)
+    except AssertionError:
+        if service and service.log.is_file():
+            print(service.log.read_text()[-6000:])
+        raise
+    finally:
+        if service and service.process and service.process.poll() is None:
+            service.stop()
+        pipeline.delete()
