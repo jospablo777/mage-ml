@@ -177,9 +177,13 @@ class RunRecordCostTest(RunRecordsCase):
     def test_a_files_digest_is_kept_until_it_changes(self):
         import hashlib
         import os
+        import time
         from unittest.mock import patch
 
         shared = str(self.project / 'run_records_shared.py')
+        # Written a minute ago: a file changed in the last moments is hashed each time.
+        old = time.time_ns() - 60_000_000_000
+        os.utime(shared, ns=(old, old))
         with patch.object(hashlib, 'file_digest', wraps=hashlib.file_digest) as hashed:
             first = run_records._file_digest(shared)
             self.assertEqual(run_records._file_digest(shared), first)

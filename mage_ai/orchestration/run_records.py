@@ -94,10 +94,12 @@ _digests_lock = threading.Lock()
 
 
 def _file_digest(path: str) -> str:
+    from mage_ai.shared.yaml import unchanged_since
+
     stat = os.stat(path)
     with _digests_lock:
         kept = _digests.get(path)
-    if kept and kept[0] == stat.st_mtime_ns and kept[1] == stat.st_size:
+    if unchanged_since(stat, kept):
         return kept[2]
     with open(path, 'rb') as file:
         digest = hashlib.file_digest(file, 'sha256').hexdigest()

@@ -1,7 +1,8 @@
 import os
 import threading
+import time
 from pathlib import Path
-from typing import Dict, List, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 import yaml
 
@@ -29,6 +30,17 @@ def load_yaml(data):
 # metadata.yaml of each pipeline as read last, by path: (mtime_ns, size, config).
 _PIPELINE_CONFIGS: Dict[str, Tuple[int, int, Dict]] = {}
 _PIPELINE_CONFIGS_LOCK = threading.Lock()
+# A file changed this recently is read again each time: on a file system that keeps times to
+# the second, a second write of the same size in that second keeps the time and the size
+# (git's racy entries).
+RECENT_NS = 2_000_000_000
+
+
+def unchanged_since(stat: os.stat_result, kept: Optional[Tuple]) -> bool:
+    """Whether a file kept with its (mtime_ns, size, ...) is as it was: same time and size,
+    and old enough that a write in the same tick cannot hide behind them."""
+    return bool(kept) and kept[0] == stat.st_mtime_ns and kept[1] == stat.st_size \
+        and time.time_ns() - stat.st_mtime_ns > RECENT_NS
 
 
 def pipeline_configs(repo_path: str) -> List[Tuple[str, Dict]]:
@@ -51,7 +63,7 @@ def pipeline_configs(repo_path: str) -> List[Tuple[str, Dict]]:
             continue
         with _PIPELINE_CONFIGS_LOCK:
             kept = _PIPELINE_CONFIGS.get(key)
-        if kept and kept[0] == stat.st_mtime_ns and kept[1] == stat.st_size:
+        if unchanged_since(stat, kept):
             config = kept[2]
         else:
             try:
