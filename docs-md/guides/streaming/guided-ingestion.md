@@ -89,6 +89,13 @@ copied again.
 By hand: add the table to the source block's `tables` and its key to the sink's
 `mirror.key` when keys are named by table, then restart.
 
+### Taking a table out
+
+Remove it from the source block's `tables` and restart. From then on its changes are not
+read; the destination's copy stays as it was. Named again later, the table is copied again
+as it is then, so the changes made while it was out are in the destination, and then
+followed.
+
 ## From MySQL
 
 Choose **MySQL** as the source's database. The pipeline's source reads the binary log

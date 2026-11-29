@@ -207,6 +207,8 @@ pub trait CopyRecord: Send + Sync {
     /// publication, or a copy done before the tables were kept).
     fn done(&self, slot: &str) -> Result<Option<Vec<String>>, ConnectorError>;
     fn mark_done(&self, slot: &str, tables: &[String]) -> Result<(), ConnectorError>;
+    /// Back to no copy done: the next start copies every table named.
+    fn forget(&self, slot: &str) -> Result<(), ConnectorError>;
 }
 
 /// The initial copy under way: a task on a connection of its own reads the tables in one
@@ -554,6 +556,50 @@ impl PgCdcSource {
         names
     }
 
+    /// What a finished copy records: the tables named, or with none named the tables it
+    /// read (the publication's), so a list named later knows which of them were copied.
+    fn recorded(&self) -> Vec<String> {
+        if !self.settings.tables.is_empty() {
+            return self.named();
+        }
+        let mut names: Vec<String> = self.copy_tables.iter().map(|t| t.table.clone()).collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// A table taken out of `tables` gets no changes from then on, so its copy no longer
+    /// holds: the record keeps the tables still named, and one named again is copied
+    /// again. Before, it counted as copied, and the changes made while it was out were
+    /// never in the destination (I-611).
+    fn forget_unnamed(&self) -> Result<(), ConnectorError> {
+        let Some(record) = &self.record else {
+            return Ok(());
+        };
+        if self.settings.tables.is_empty() {
+            return Ok(());
+        }
+        let Some(before) = record.done(&self.settings.slot)? else {
+            return Ok(());
+        };
+        let named = self.named();
+        let (kept, dropped): (Vec<String>, Vec<String>) =
+            before.into_iter().partition(|t| named.contains(t));
+        if dropped.is_empty() {
+            return Ok(());
+        }
+        eprintln!(
+            "PostgreSQL stream source on {}: {} no longer named; copied again if named again",
+            self.label(),
+            dropped.join(", ")
+        );
+        if kept.is_empty() {
+            record.forget(&self.settings.slot)
+        } else {
+            record.mark_done(&self.settings.slot, &kept)
+        }
+    }
+
     async fn connect(&mut self) -> Result<SourceEvent, ConnectorError> {
         let client = self.client().await?;
         if self.settings.create_slot {
@@ -561,6 +607,7 @@ impl PgCdcSource {
         }
         self.publish_named(&client).await?;
         self.named_ids = self.read_named_ids(&client).await?;
+        self.forget_unnamed()?;
         let tables = self.to_copy(&client).await?;
         let copy = !tables.is_empty();
         if copy {
@@ -713,7 +760,7 @@ impl PgCdcSource {
                     if self.committed < self.delivered {
                         self.copy_last = Some(self.delivered);
                     } else if let Some(record) = &self.record {
-                        record.mark_done(&self.settings.slot, &self.named())?;
+                        record.mark_done(&self.settings.slot, &self.recorded())?;
                     }
                     return Ok(self.take()?.unwrap_or(SourceEvent::Idle));
                 }
@@ -1625,7 +1672,7 @@ impl Source for PgCdcSource {
                 && self.committed >= last
             {
                 if let Some(record) = &self.record
-                    && let Err(error) = record.mark_done(&self.settings.slot, &self.named())
+                    && let Err(error) = record.mark_done(&self.settings.slot, &self.recorded())
                 {
                     return CommitOutcome::Failed(error);
                 }
@@ -2029,6 +2076,11 @@ mod tests {
             *self.0.lock().unwrap() = Some(tables.to_vec());
             Ok(())
         }
+
+        fn forget(&self, _slot: &str) -> Result<(), ConnectorError> {
+            *self.0.lock().unwrap() = None;
+            Ok(())
+        }
     }
 
     /// Messages as (operation, table, id, v), acknowledged, until `until` holds of them or 30
@@ -2200,6 +2252,112 @@ mod tests {
         admin
             .batch_execute(&format!(
                 "DROP PUBLICATION {slot}; DROP TABLE {first}, {added}, {other}"
+            ))
+            .await
+            .unwrap();
+    }
+
+    /// I-611: a table taken out of `tables` gets no changes, yet still counted as copied, so
+    /// naming it again never copied it and the changes made while it was out were lost.
+    #[tokio::test]
+    async fn a_table_taken_out_and_named_again_is_copied_again() {
+        let Some(mut config) = crate::history::tests::server() else {
+            eprintln!("MAGE_TEST_POSTGRES_URL is not set: skipped");
+            return;
+        };
+        let id = std::process::id();
+        let (kept, out) = (format!("cdc_kept_{id}"), format!("cdc_out_{id}"));
+        let slot = format!("cdc_out_{id}");
+        let both = serde_json::json!([format!("public.{kept}"), format!("public.{out}")]);
+        config["tables"] = both.clone();
+        config["replication_slot"] = slot.clone().into();
+        config["publication_name"] = slot.clone().into();
+        config["snapshot"] = "initial".into();
+        let admin = plain_client(&Settings::new(&config).unwrap(), "test")
+            .await
+            .unwrap();
+        let wal_level: String = admin.query_one("SHOW wal_level", &[]).await.unwrap().get(0);
+        if wal_level != "logical" {
+            eprintln!("the test server's wal_level is {wal_level}, not logical: skipped");
+            return;
+        }
+        admin
+            .batch_execute(&format!(
+                "DROP TABLE IF EXISTS {kept}, {out}; \
+                 CREATE TABLE {kept} (id integer PRIMARY KEY, v text); \
+                 CREATE TABLE {out} (id integer PRIMARY KEY, v text); \
+                 INSERT INTO {kept} VALUES (1, 'a'); INSERT INTO {out} VALUES (10, 'b')"
+            ))
+            .await
+            .unwrap();
+        let limits = BatchLimits {
+            max_records: 100,
+            max_bytes: 1 << 20,
+            max_wait: Duration::from_millis(200),
+        };
+        let record = Arc::new(Copied::default());
+        let start = |config: &Value| {
+            PgCdcSource::new(config, limits)
+                .unwrap()
+                .with_copy_record(record.clone())
+        };
+        let row = |op: &str, table: &str, id: i64, v: &str| {
+            (op.to_string(), table.to_string(), id, v.to_string())
+        };
+        let mut source = start(&config);
+        source.next_event().await.unwrap();
+        assert_eq!(read_until(&mut source, |f| f.len() >= 2).await.len(), 2);
+        admin
+            .batch_execute(&format!("INSERT INTO {kept} VALUES (2, 'c')"))
+            .await
+            .unwrap();
+        read_until(&mut source, |f| !f.is_empty()).await;
+        source.close().await;
+
+        // Taken out: the record keeps the other table, and its changes are not read.
+        config["tables"] = serde_json::json!([format!("public.{kept}")]);
+        let mut without = start(&config);
+        without.next_event().await.unwrap();
+        assert!(without.copy.is_none());
+        assert_eq!(
+            record.0.lock().unwrap().clone(),
+            Some(vec![format!("public.{kept}")])
+        );
+        admin
+            .batch_execute(&format!(
+                "UPDATE {out} SET v = 'while out' WHERE id = 10; INSERT INTO {kept} VALUES (3, 'd')"
+            ))
+            .await
+            .unwrap();
+        let found = read_until(&mut without, |f| !f.is_empty()).await;
+        assert_eq!(found, [row("insert", &kept, 3, "d")]);
+        without.close().await;
+
+        // Named again: copied again, as it is now.
+        config["tables"] = both;
+        let mut again = start(&config);
+        again.next_event().await.unwrap();
+        let copying: Vec<String> = again.copy_tables.iter().map(|t| t.table.clone()).collect();
+        assert_eq!(copying, [format!("public.{out}")]);
+        let copied = read_until(&mut again, |f| !f.is_empty()).await;
+        assert_eq!(copied, [row("snapshot", &out, 10, "while out")]);
+        again.close().await;
+
+        // Every table taken out: the record goes, and the next start copies what is named.
+        config["tables"] = serde_json::json!([]);
+        let all = start(&config);
+        all.forget_unnamed().unwrap();
+        config["tables"] = serde_json::json!([format!("public.{out}")]);
+        let only_out = start(&config);
+        *record.0.lock().unwrap() = Some(vec![format!("public.{kept}")]);
+        only_out.forget_unnamed().unwrap();
+        assert_eq!(record.0.lock().unwrap().clone(), None);
+        drop(all);
+        drop(only_out);
+        drop_slot(&admin, &slot).await;
+        admin
+            .batch_execute(&format!(
+                "DROP PUBLICATION {slot}; DROP TABLE {kept}, {out}"
             ))
             .await
             .unwrap();

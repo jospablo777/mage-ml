@@ -370,6 +370,12 @@ impl mage_connector_postgres::cdc::CopyRecord for CopyRecordFiles {
             .write(&Self::name(slot), text.as_bytes())
             .map_err(ConnectorError::retryable)
     }
+
+    fn forget(&self, slot: &str) -> Result<(), ConnectorError> {
+        self.0
+            .remove(&Self::name(slot))
+            .map_err(ConnectorError::retryable)
+    }
 }
 
 /// Where a MySQL change capture stream keeps its binary log position (ADR-0048): a file in

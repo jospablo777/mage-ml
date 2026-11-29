@@ -95,6 +95,9 @@
   after it started only after a restart, without the rows before.
 - Fixed: a table added to a PostgreSQL source's `tables` after its publication was made got
   no changes (the publication kept its first tables).
+- Fixed: a table taken out of a PostgreSQL source's `tables` and named again later was not
+  copied again, so the changes made while it was out never reached the destination. It is
+  copied again now.
 
 ### Streams
 
