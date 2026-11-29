@@ -66,6 +66,12 @@ pub trait Fetch: Send + Sync {
     fn covers<'a>(&'a self, _times: &'a [String]) -> BoxFuture<'a, Result<bool, ConnectorError>> {
         Box::pin(async { Ok(true) })
     }
+
+    /// A history table's columns and their PostgreSQL types, in order.
+    #[cfg_attr(not(feature = "sql"), allow(dead_code))]
+    fn columns(&self) -> BoxFuture<'_, Result<Vec<(String, String)>, ConnectorError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 impl Fetch for mage_connector_postgres::lookup::PgLookup {
@@ -90,6 +96,10 @@ impl Fetch for mage_connector_postgres::lookup::PgLookup {
         Box::pin(mage_connector_postgres::lookup::PgLookup::covers(
             self, times,
         ))
+    }
+
+    fn columns(&self) -> BoxFuture<'_, Result<Vec<(String, String)>, ConnectorError>> {
+        Box::pin(mage_connector_postgres::lookup::PgLookup::columns(self))
     }
 }
 
@@ -130,6 +140,55 @@ pub struct LookupSpec {
     pub cache_rows: usize,
     #[serde(default)]
     pub missing: Missing,
+}
+
+/// A SQL block's temporal joins as the export compiles them (stream_sql.rs): the query it
+/// runs, and the table each join reads, made each batch by a history lookup.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinsSpec {
+    pub query: String,
+    pub tables: Vec<JoinSpec>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinSpec {
+    /// The table's name in the query.
+    pub name: String,
+    pub lookup: LookupSpec,
+}
+
+impl JoinsSpec {
+    pub fn check(&self) -> Result<(), String> {
+        if self.query.trim().is_empty() {
+            return Err("joins needs the query".into());
+        }
+        if self.tables.is_empty() {
+            return Err("joins needs tables, a table for each temporal join".into());
+        }
+        for table in &self.tables {
+            if table.name.is_empty() || !self.query.contains(&table.name) {
+                return Err(format!(
+                    "the joined table {:?} is not in the query",
+                    table.name
+                ));
+            }
+            if table.lookup.history.is_none() {
+                return Err(format!(
+                    "the joined table {} reads a history table",
+                    table.name
+                ));
+            }
+            if table.lookup.into.is_some() || table.lookup.missing != Missing::Keep {
+                return Err(format!(
+                    "the joined table {} takes no into or missing: the query joins it",
+                    table.name
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 fn default_cache_seconds() -> f64 {
@@ -376,23 +435,69 @@ impl LookupSession {
         }
     }
 
+    /// A message's JSON object and its key.
+    fn read(&self, value: &[u8]) -> (Option<Object>, Option<String>) {
+        let object = serde_json::from_slice::<Object>(value).ok();
+        let key = object
+            .as_ref()
+            .and_then(|o| o.get(&self.spec.key))
+            .and_then(|v| mage_connector_postgres::lookup::key_text(v));
+        (object, key)
+    }
+
+    async fn rows(&mut self, messages: &[Parsed]) -> Result<Vec<Option<Row>>, TransformError> {
+        match self.spec.as_of.clone() {
+            Some(field) => self.rows_as_of(messages, &field).await,
+            None => self.rows_by_key(messages).await,
+        }
+    }
+
     async fn apply(&mut self, batch: &RecordBatch) -> Result<TransformOutput, TransformError> {
         let envelopes =
             read_envelope(batch).map_err(|e| TransformError::Protocol(e.to_string()))?;
-        let mut messages: Vec<Parsed> = Vec::with_capacity(envelopes.len());
-        for envelope in envelopes {
-            let object = serde_json::from_slice::<Object>(&envelope.value).ok();
-            let key = object
-                .as_ref()
-                .and_then(|o| o.get(&self.spec.key))
-                .and_then(|v| mage_connector_postgres::lookup::key_text(v));
-            messages.push((envelope, object, key));
-        }
-        let rows = match self.spec.as_of.clone() {
-            Some(field) => self.rows_as_of(&messages, &field).await?,
-            None => self.rows_by_key(&messages).await?,
-        };
+        let messages: Vec<Parsed> = envelopes
+            .into_iter()
+            .map(|envelope| {
+                let (object, key) = self.read(&envelope.value);
+                (envelope, object, key)
+            })
+            .collect();
+        let rows = self.rows(&messages).await?;
         self.emit(messages, rows)
+    }
+
+    /// The row of each message (a JSON object), found as a lookup block finds it: a SQL
+    /// block's temporal join reads them as a table (stream_sql.rs).
+    #[cfg_attr(not(feature = "sql"), allow(dead_code))]
+    pub async fn rows_of(&mut self, values: &[&[u8]]) -> Result<Vec<Option<Row>>, TransformError> {
+        let messages: Vec<Parsed> = values
+            .iter()
+            .map(|value| {
+                let (object, key) = self.read(value);
+                (Envelope::default(), object, key)
+            })
+            .collect();
+        self.rows(&messages).await
+    }
+
+    /// The history table it reads, if it reads one.
+    #[cfg_attr(not(feature = "sql"), allow(dead_code))]
+    pub fn history(&self) -> Option<&str> {
+        self.spec.history.as_deref()
+    }
+
+    /// The history table's columns and their PostgreSQL types, asked again while the
+    /// database cannot be reached.
+    #[cfg_attr(not(feature = "sql"), allow(dead_code))]
+    pub async fn columns(&mut self) -> Result<Vec<(String, String)>, TransformError> {
+        let (mut wait, mut attempt) = (RETRY_FIRST, 0u32);
+        loop {
+            self.queries += 1;
+            match self.fetch.columns().await {
+                Ok(columns) => return Ok(columns),
+                Err(error) => self.retry_after(error, &mut attempt, &mut wait).await?,
+            }
+        }
     }
 
     /// Each message's row by its key, from the cache or one query for the keys it misses.

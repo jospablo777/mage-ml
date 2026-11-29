@@ -1211,16 +1211,52 @@ fn region_session(
         let text = std::fs::read_to_string(&file)
             .map_err(|e| format!("SQL block {}: reading {}: {e}", block.uuid, file.display()))?;
         #[cfg(feature = "sql")]
-        return Ok(Box::new(
-            crate::stream_sql::SqlSession::new(
+        {
+            let named = |e: String| format!("SQL block {}: {e}", block.uuid);
+            let mut session = crate::stream_sql::SqlSession::new(
                 &block.uuid,
                 &text,
                 broadcast,
-                crate::stream_sql::columns_of(&block.configuration)
-                    .map_err(|e| format!("SQL block {}: {e}", block.uuid))?,
+                crate::stream_sql::columns_of(&block.configuration).map_err(named)?,
             )
-            .map_err(|e| format!("SQL block {}: {e}", block.uuid))?,
-        ));
+            .map_err(named)?;
+            if let Some(joins) = &block.joins {
+                // Temporal joins: each table a history lookup, its connection's env_var
+                // references filled in as a lookup block's are.
+                let spec: crate::stream_lookup::JoinsSpec =
+                    serde_json::from_value(joins.clone()).map_err(|e| named(e.to_string()))?;
+                spec.check().map_err(named)?;
+                let lookup = |name: &str| {
+                    service
+                        .extra_env
+                        .iter()
+                        .find(|(k, _)| k == name)
+                        .map(|(_, v)| v.clone())
+                        .or_else(|| std::env::var(name).ok())
+                };
+                let mut tables = Vec::with_capacity(spec.tables.len());
+                for table in spec.tables {
+                    let mut lookup_spec = table.lookup;
+                    lookup_spec.connection = io_config::render(&lookup_spec.connection, &lookup);
+                    let fetch = mage_connector_postgres::lookup::PgLookup::history(
+                        &lookup_spec.connection,
+                        lookup_spec.history.as_deref().unwrap_or_default(),
+                        &lookup_spec.match_column,
+                    )
+                    .map_err(|e| named(e.message))?;
+                    let session = crate::stream_lookup::LookupSession::new(
+                        &block.uuid,
+                        lookup_spec,
+                        Box::new(fetch),
+                        Some(log.clone()),
+                    )
+                    .map_err(named)?;
+                    tables.push(crate::stream_sql::Join::new(&table.name, session));
+                }
+                session = session.with_joins(&spec.query, tables).map_err(named)?;
+            }
+            return Ok(Box::new(session));
+        }
         #[cfg(not(feature = "sql"))]
         return Err(format!(
             "SQL block {}: this engine is built without SQL stream blocks (the sql feature); \

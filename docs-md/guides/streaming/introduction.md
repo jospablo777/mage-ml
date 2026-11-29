@@ -414,7 +414,7 @@ Polars, reading the batch the same way.
 | Works | Not in SQL blocks |
 | --- | --- |
 | `SELECT`, `WHERE`, expressions and functions, `CASE`, `GROUP BY` within a batch, `ORDER BY`, `UNION`, `CROSS JOIN broadcast` | Scalar subqueries in comparisons (`> (SELECT ...)`): use `CROSS JOIN broadcast` |
-| One upstream block (`messages`) | Other tables and `{{ df_2 }}`: enrich with a [lookup](#lookups) first |
+| One upstream block (`messages`), and [history tables](#temporal-joins-in-sql) with `FOR SYSTEM_TIME AS OF` | Other tables and `{{ df_2 }}`: enrich with a [lookup](#lookups) first |
 | Each batch on its own, [a window](#windowed-sql), or [a pattern](#patterns-in-sql) | Other state across batches: use [keyed state](#keyed-state) |
 
 ### Windowed SQL
@@ -596,6 +596,49 @@ lookup:
   wrote it, the history is through the source server's clock, less a second. A lookup after
   that does not wait for a change that is not coming.
 - Without `as_of`, a history lookup reads each key's current version, cached as a query's.
+- The sink cleans column names as Mage's exports do, so a reserved word gets a `_` before
+  it (`name` is kept as `_name`) unless the sink sets `allow_reserved_words: true`.
+
+### Temporal joins in SQL
+
+A SQL block joins a history table with `FOR SYSTEM_TIME AS OF`, as in Flink SQL. The export
+compiles it to the same history lookup, so the batch waits for the history in the same way:
+
+```sql
+SELECT o.order_id, o.amount, p.price, p.title AS product
+FROM {{ df_1 }} AS o
+LEFT JOIN shop.products_history FOR SYSTEM_TIME AS OF o.ordered_at AS p
+  ON o.product_id = p.id
+```
+
+The connection is the PostgreSQL profile picked in the block's header (its
+`data_provider_profile`, or `default`) from io_config.yaml, with `env_var()` kept for the
+service to fill in:
+
+```yaml
+history_db:
+  POSTGRES_HOST: "{{ env_var('PG_HOST') }}"
+  POSTGRES_DBNAME: shop
+  POSTGRES_USER: reader
+  POSTGRES_PASSWORD: "{{ env_var('PG_PASSWORD') }}"
+```
+
+| SQL | What it does |
+| --- | --- |
+| `JOIN h FOR SYSTEM_TIME AS OF o.ordered_at AS p` | Each message with its key's version at its time; one without a version is dropped |
+| `LEFT JOIN ...` | Messages without a version go on, with the history's columns null |
+| `AS OF PROCTIME()` | Each key's current version, cached as a lookup's |
+| `ON o.product_id = p.id` | The key: one field of the messages equal to one column of the history |
+| Several joins, `CROSS JOIN broadcast`, `WHERE`, `SELECT *` | As in any SQL block |
+
+- The joined table has every column of the history (`valid_from`, `valid_to` and
+  `_mage_deleted` too), even in a batch where no message has a version.
+- Not built, refused at export with the reason: `RIGHT` and `FULL` joins, `ON` with more
+  than the key (test other columns in `WHERE`), `AS OF` a constant or a column of the
+  history, and `FOR SYSTEM_TIME BETWEEN` or `FROM ... TO`.
+- A query that names a column the history does not have fails, and the error lists the
+  history's columns.
+- Temporal joins run where lookups run, in exported services and the Run tab.
 
 ## Keyed state
 

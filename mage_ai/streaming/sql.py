@@ -7,7 +7,8 @@ object; the stream's broadcast values, when there are any, the one-row table `br
 A query that groups by a window of event time (GROUP BY key, TUMBLE(INTERVAL '1 minute'))
 is a window block (window_of), and a MATCH_RECOGNIZE query a pattern block (pattern_of): the
 engine keeps their state across batches, and they run where windows run, in exported
-services and the Run tab.
+services and the Run tab. A temporal join (JOIN products_history FOR SYSTEM_TIME AS OF
+o.ordered_at AS p) reads a PostgreSQL history in the engine (temporal_of), there too.
 
 Frames are built and rows written by the engine's rules (stream_sql.rs): a column per field
 in the order fields first appear, typed by its values (Boolean, Int64, Float64, String;
@@ -180,6 +181,11 @@ def run(text: str, messages: List, broadcast: Optional[Dict] = None,
         raise StreamSqlError(
             'a MATCH_RECOGNIZE query runs in the engine, as pattern blocks do: in exported '
             'services and the Run tab, not in MageML\'s own streaming'
+        )
+    if temporal_of(text) is not None:
+        raise StreamSqlError(
+            'a temporal join reads its history in PostgreSQL, in the engine: it runs in '
+            'exported services and the Run tab, not in MageML\'s own streaming'
         )
     for message in messages:
         if not isinstance(message, dict):
@@ -611,3 +617,148 @@ def pattern_of(text: str) -> Optional[Dict]:
         measures = {name: value for name, value in measures.items() if name in names}
     settings['measures'] = measures
     return dict(pattern=settings, order_by=_field(ordered[0].this))
+
+
+SYSTEM_TIME = re.compile(r'\bFOR\s+SYSTEM_TIME\s+AS\s+OF\b', re.I)
+# The column that links a temporal join's rows to their messages (service stream_sql.rs).
+JOIN_ROW = '__mage_row'
+NAME_TOKENS = ('VAR', 'IDENTIFIER')
+JOINS_BUILT = (('', ''), ('', 'INNER'), ('LEFT', ''), ('LEFT', 'OUTER'))
+
+
+def _name_end(tokens, at: int) -> int:
+    """The last token of the name starting at `at`: name, or name.name."""
+    while at + 2 < len(tokens) and tokens[at + 1].token_type.name == 'DOT' and \
+            tokens[at + 2].token_type.name in NAME_TOKENS:
+        at += 2
+    return at
+
+
+def temporal_of(text: str) -> Optional[Dict]:
+    """
+    A query with temporal joins as the engine runs it; None for a query without one. Each
+    joins a history table (a PostgreSQL sink's `history` mode) for the version of the
+    message's key valid at its time, or with AS OF PROCTIME() the current version:
+
+        SELECT o.order_id, o.amount, p.price, p.name AS product
+        FROM messages AS o
+        LEFT JOIN products_history FOR SYSTEM_TIME AS OF o.ordered_at AS p
+          ON o.product_id = p.id
+
+    The query comes back reading `__mage_join_<n>` for each join, a table the engine makes
+    each batch from the history (a row for each message whose key had a version), linked by
+    `__mage_row` in place of the key test; `joins` has each table's history, key, match
+    column and as_of field. JOIN drops a message without a version, LEFT JOIN keeps it.
+    """
+    import sqlglot
+    from sqlglot import exp
+
+    query = query_of(text)
+    if not SYSTEM_TIME.search(query):
+        return None
+    try:
+        tree = sqlglot.parse_one(query, read='snowflake')
+    except sqlglot.errors.ParseError as error:
+        raise StreamSqlError(f'the query does not parse: {error}') from None
+    example = ('SELECT ... FROM messages AS o JOIN products_history FOR SYSTEM_TIME AS OF '
+               'o.ordered_at AS p ON o.product_id = p.id')
+    versioned = [t for t in tree.find_all(exp.Table) if t.args.get('version') is not None]
+    joins = [j for j in (tree.args.get('joins') or []) if j.this.args.get('version')]
+    if not isinstance(tree, exp.Select) or len(versioned) != len(joins):
+        raise StreamSqlError(f'a temporal join joins the query\'s own messages: {example}')
+    source = tree.args.get('from') or tree.args.get('from_')
+    if source is None or not isinstance(source.this, exp.Table) or \
+            source.this.name != 'messages':
+        raise StreamSqlError(f'a query with a temporal join reads messages in FROM: {example}')
+    messages = source.this.alias_or_name
+    alias = source.this.args.get('alias')
+    messages_sql = alias.this.sql() if alias is not None else 'messages'
+
+    found = []
+    for join in joins:
+        side = (join.args.get('side') or '').upper()
+        kind = (join.args.get('kind') or '').upper()
+        if (side, kind) not in JOINS_BUILT:
+            raise StreamSqlError(
+                f'{" ".join(filter(None, [side, kind]))} JOIN ... FOR SYSTEM_TIME is not built: '
+                'a temporal join is JOIN (a message whose key had no version then is dropped) '
+                'or LEFT JOIN (it goes on with nulls)'
+            )
+        table = join.this
+        if table.args.get('catalog'):
+            raise StreamSqlError(f'{table.sql()}: a history table is table or schema.table')
+        version = table.args['version']
+        if ' '.join((version.args.get('kind') or '').upper().split()) != 'AS OF':
+            raise StreamSqlError('FOR SYSTEM_TIME AS OF is built; BETWEEN, FROM ... TO and '
+                                 'CONTAINED IN are not')
+        at = version.expression
+        if isinstance(at, exp.Column) and at.table in ('', messages):
+            as_of = at.name
+        elif isinstance(at, exp.Anonymous) and at.name.upper() == 'PROCTIME' and \
+                not at.expressions:
+            as_of = None
+        else:
+            raise StreamSqlError(
+                f'AS OF {at.sql()} is not built: AS OF a field of the messages with their time '
+                f'(ISO 8601 text or Unix milliseconds), such as {messages}.ordered_at, or AS OF '
+                'PROCTIME() for each key\'s current version'
+            )
+        joined = table.alias_or_name
+        on = join.args.get('on')
+        columns = [on.this, on.expression] if isinstance(on, exp.EQ) else []
+        if join.args.get('using') or not all(isinstance(c, exp.Column) for c in columns) or \
+                not columns:
+            raise StreamSqlError(
+                f'a temporal join\'s ON is its key, {messages}.product_id = {joined}.id; '
+                'test other columns in WHERE'
+            )
+        mine, theirs = columns if columns[1].table == joined else columns[::-1]
+        if theirs.table != joined or mine.table not in ('', messages):
+            raise StreamSqlError(
+                f'ON {on.sql()}: name the key as {messages}.<field> = {joined}.<column>'
+            )
+        table_alias = table.args.get('alias')
+        found.append(dict(
+            history='.'.join(filter(None, [table.db, table.name])),
+            key=mine.name,
+            match=theirs.name,
+            as_of=as_of,
+            alias=table_alias is not None,
+            joined_sql=(table_alias.this if table_alias is not None else table.this).sql(),
+        ))
+
+    # The text rewritten by its tokens, so the rest of the query is the user's as written:
+    # `<table> FOR SYSTEM_TIME AS OF <time>` becomes the join's table, and its ON the link.
+    tokens = sqlglot.tokenize(query, read='snowflake')
+    starts = [
+        i for i in range(len(tokens) - 3)
+        if tokens[i].token_type.name == 'FOR' and tokens[i + 1].text.upper() == 'SYSTEM_TIME'
+        and tokens[i + 2].text.upper() == 'AS' and tokens[i + 3].text.upper() == 'OF'
+    ]
+    if len(starts) != len(found):
+        raise StreamSqlError(f'a temporal join joins the query\'s own messages: {example}')
+    edits = []
+    for n, (at, join) in enumerate(zip(starts, found)):
+        name = f'__mage_join_{n}'
+        first = at - 1
+        while first >= 2 and tokens[first - 1].token_type.name == 'DOT':
+            first -= 2
+        last = at + 4
+        if last + 1 < len(tokens) and tokens[last + 1].token_type.name == 'DOT':
+            last = _name_end(tokens, last)
+        elif last + 2 < len(tokens) and tokens[last + 1].token_type.name == 'L_PAREN':
+            last += 2
+        edits.append((tokens[first].start, tokens[last].end,
+                      name if join['alias'] else f'{name} AS {join["joined_sql"]}'))
+        on = next(i for i in range(last + 1, len(tokens)) if tokens[i].token_type.name == 'ON')
+        end = _name_end(tokens, _name_end(tokens, on + 1) + 2)
+        edits.append((tokens[on + 1].start, tokens[end].end,
+                      f'{messages_sql}.{JOIN_ROW} = {join["joined_sql"]}.{JOIN_ROW}'))
+        join['name'] = name
+    for start, end, replacement in sorted(edits, reverse=True):
+        query = query[:start] + replacement + query[end + 1:]
+    return dict(
+        query=query,
+        joins=[{k: join[k] for k in ('name', 'history', 'key', 'match', 'as_of')}
+               for join in found],
+    )

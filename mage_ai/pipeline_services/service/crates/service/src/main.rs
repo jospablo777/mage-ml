@@ -427,8 +427,8 @@ fn validate(common: &Common) -> Result<(), String> {
                     pipeline.uuid, block.uuid
                 ));
             }
-            // Window and pattern settings are read when the stream starts; checked here, the
-            // image build fails instead.
+            // Window, pattern and SQL join settings are read when the stream starts; checked
+            // here, the image build fails instead.
             let checked = match block.language {
                 Language::Window => serde_json::from_value::<mage_stream_core::window::WindowSpec>(
                     block.window.clone().unwrap_or_default(),
@@ -442,6 +442,14 @@ fn validate(common: &Common) -> Result<(), String> {
                     .map_err(|e| e.to_string())
                     .and_then(|spec| spec.check())
                 }
+                Language::Sql => match &block.joins {
+                    Some(joins) => {
+                        serde_json::from_value::<crate::stream_lookup::JoinsSpec>(joins.clone())
+                            .map_err(|e| e.to_string())
+                            .and_then(|spec| spec.check())
+                    }
+                    None => Ok(()),
+                },
                 _ => Ok(()),
             };
             checked.map_err(|e| {

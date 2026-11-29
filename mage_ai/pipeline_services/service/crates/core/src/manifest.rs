@@ -627,6 +627,10 @@ pub struct Block {
     /// A pattern block's steps and limit (mage_stream_core::pattern::PatternSpec).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<Value>,
+    /// A stream SQL block's temporal joins (service/src/stream_sql.rs): `query`, the block's
+    /// query as the export compiled it, and `tables`, each join's table and history lookup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joins: Option<Value>,
     /// The Python worker (an alias of the manifest's `python_workers`) a Python block runs
     /// in; None for the image's own Python.
     #[serde(default, skip_serializing_if = "Option::is_none")]

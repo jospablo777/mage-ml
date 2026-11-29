@@ -243,3 +243,70 @@ class PatternSqlTest(unittest.TestCase):
         # The editor's own streaming does not run patterns; it says where they run.
         with self.assertRaisesRegex(sql.StreamSqlError, 'Run tab'):
             sql.run(query(), [dict(k=1)])
+
+
+class TemporalJoinSqlTest(unittest.TestCase):
+    QUERY = """
+        SELECT o.order_id, p.price, p.name AS product
+        FROM {{ df_1 }} AS o
+        LEFT JOIN shop.products_history FOR SYSTEM_TIME AS OF o.ordered_at AS p
+          ON o.product_id = p.id
+        WHERE o.amount > 1
+    """
+
+    def test_a_temporal_join_reads_a_table_the_engine_makes_from_the_history(self):
+        temporal = sql.temporal_of(self.QUERY)
+        self.assertEqual(
+            ' '.join(temporal['query'].split()),
+            'SELECT o.order_id, p.price, p.name AS product FROM messages AS o '
+            'LEFT JOIN __mage_join_0 AS p ON o.__mage_row = p.__mage_row WHERE o.amount > 1',
+        )
+        self.assertEqual(temporal['joins'], [dict(
+            name='__mage_join_0', history='shop.products_history', key='product_id',
+            match='id', as_of='ordered_at',
+        )])
+        self.assertIsNone(sql.temporal_of('SELECT * FROM messages'))
+
+    def test_proctime_quoted_names_and_several_joins(self):
+        temporal = sql.temporal_of(
+            'SELECT * FROM messages JOIN "Products" FOR SYSTEM_TIME AS OF PROCTIME() '
+            'ON "Products".id = product_id '
+            'LEFT OUTER JOIN stores FOR SYSTEM_TIME AS OF messages.at s ON messages.store = s.id '
+            'CROSS JOIN broadcast'
+        )
+        self.assertEqual(
+            temporal['query'],
+            'SELECT * FROM messages JOIN __mage_join_0 AS "Products" '
+            'ON messages.__mage_row = "Products".__mage_row '
+            'LEFT OUTER JOIN __mage_join_1 s ON messages.__mage_row = s.__mage_row '
+            'CROSS JOIN broadcast',
+        )
+        self.assertEqual(
+            [(j['history'], j['key'], j['match'], j['as_of']) for j in temporal['joins']],
+            [('Products', 'product_id', 'id', None), ('stores', 'store', 'id', 'at')],
+        )
+
+    def test_what_is_not_built_is_refused_with_the_reason(self):
+        cases = [
+            (self.QUERY.replace('LEFT JOIN', 'FULL OUTER JOIN'),
+             'FULL OUTER JOIN ... FOR SYSTEM_TIME is not built'),
+            (self.QUERY.replace('o.ordered_at', 'p.valid_from'), 'AS OF p.valid_from'),
+            (self.QUERY.replace('o.product_id = p.id', 'o.product_id = p.id OR p.id = 1'),
+             "a temporal join's ON is its key"),
+            (self.QUERY.replace('o.product_id = p.id', 'o.product_id = q.id'),
+             'name the key as o.<field> = p.<column>'),
+            (self.QUERY.replace('{{ df_1 }} AS o', 'orders AS o'),
+             'reads messages in FROM'),
+            ('SELECT * FROM messages WHERE id IN (SELECT id FROM h FOR SYSTEM_TIME AS OF '
+             'PROCTIME())', "joins the query's own messages"),
+        ]
+        for query, expected in cases:
+            with self.subTest(expected):
+                with self.assertRaises(sql.StreamSqlError) as caught:
+                    sql.temporal_of(query)
+                self.assertIn(expected, str(caught.exception))
+
+    def test_the_editor_says_where_a_temporal_join_runs(self):
+        with self.assertRaises(sql.StreamSqlError) as caught:
+            sql.run(self.QUERY, [dict(order_id=1)])
+        self.assertIn('exported services and the Run tab', str(caught.exception))

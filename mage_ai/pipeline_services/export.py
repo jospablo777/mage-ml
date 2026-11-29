@@ -2442,6 +2442,7 @@ def _stream_sql_entry(pipeline, block, project: Path, prefix: str, capture_: Cap
         stream_sql.query_of(text)
         window = stream_sql.window_of(text)
         pattern = stream_sql.pattern_of(text)
+        temporal = stream_sql.temporal_of(text) if window is None and pattern is None else None
     except stream_sql.StreamSqlError as error:
         problems.append(f'{where}: {error}.')
         return None
@@ -2499,7 +2500,76 @@ def _stream_sql_entry(pipeline, block, project: Path, prefix: str, capture_: Cap
     if columns:
         # The engine reads the declared columns from the block's configuration.
         entry['configuration'] = dict(columns=_json_safe(block.configuration['columns']))
+    if temporal is not None:
+        # Temporal joins: the engine runs the compiled query, each joined table made per batch
+        # by a history lookup through the block's io_config.yaml profile.
+        connection = _join_connection(block, capture_, where, problems)
+        if connection is None:
+            return None
+        entry['joins'] = dict(query=temporal['query'], tables=[
+            dict(name=join['name'], lookup=dict(
+                connection=connection,
+                history=join['history'],
+                key=join['key'],
+                match=join['match'],
+                **({'as_of': join['as_of']} if join['as_of'] else {}),
+            ))
+            for join in temporal['joins']
+        ])
     return entry
+
+
+# io_config.yaml's PostgreSQL settings as a lookup's connection.
+JOIN_CONNECTION = dict(
+    host='POSTGRES_HOST', port='POSTGRES_PORT', database='POSTGRES_DBNAME',
+    username='POSTGRES_USER', password='POSTGRES_PASSWORD', schema='POSTGRES_SCHEMA',
+    sslmode='POSTGRES_SSLMODE', sslrootcert='POSTGRES_SSLROOTCERT',
+    connect_timeout='POSTGRES_CONNECT_TIMEOUT',
+)
+
+
+def _join_connection(block, capture_: Capture, where: str,
+                     problems: List[str]) -> Optional[Dict]:
+    """
+    The PostgreSQL connection a SQL block's temporal joins read their histories through:
+    the block's io_config.yaml profile (data_provider_profile, default `default`), its
+    env_var() references kept for the service to fill in.
+    """
+    configuration = block.configuration or {}
+    provider = configuration.get('data_provider')
+    if provider not in (None, '', 'postgres'):
+        problems.append(f'{where}: a temporal join reads a PostgreSQL history; the block\'s '
+                        f'data provider is {provider}.')
+        return None
+    profile = configuration.get('data_provider_profile') or 'default'
+    path = capture_.project / 'io_config.yaml'
+    try:
+        settings = compile_io_config(path.read_text(), profile) if path.is_file() else None
+    except ValueError as error:
+        problems.append(f'{where}: {error}')
+        return None
+    if settings is None:
+        problems.append(f'{where}: a temporal join reads its history through the block\'s '
+                        f'io_config.yaml profile, and there is no profile {profile}.')
+        return None
+    found = len(problems)
+    method = str(settings.get('POSTGRES_CONNECTION_METHOD') or 'direct').lower()
+    if method != 'direct':
+        problems.append(f'{where}: profile {profile} connects by {method}; services connect '
+                        'to PostgreSQL directly.')
+    for key in ('POSTGRES_HOST', 'POSTGRES_DBNAME', 'POSTGRES_USER'):
+        if not settings.get(key):
+            problems.append(f'{where}: profile {profile} has no {key}, which a temporal '
+                            'join needs.')
+    if _literal(settings.get('POSTGRES_PASSWORD')):
+        problems.append(
+            f"{where}: profile {profile} writes POSTGRES_PASSWORD in io_config.yaml; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    if len(problems) > found:
+        return None
+    return {name: settings[key] for name, key in JOIN_CONNECTION.items()
+            if settings.get(key) not in (None, '')}
 
 
 def _is_lookup(pipeline, block) -> bool:

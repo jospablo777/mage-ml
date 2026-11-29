@@ -217,6 +217,32 @@ impl PgLookup {
         }
     }
 
+    /// The history table's columns and their types (information_schema's data_type), in
+    /// order: the columns of a SQL block's temporal join, there in every batch.
+    pub async fn columns(&self) -> Result<Vec<(String, String)>, ConnectorError> {
+        let (_, label) = self.history_table()?;
+        let (schema, name) = label.split_once('.').unwrap_or(("public", label.as_str()));
+        let mut guard = self.connected().await?;
+        let (client, _) = guard.as_ref().expect("connected");
+        let result = client
+            .query(
+                "SELECT column_name::text, data_type::text FROM information_schema.columns \
+                 WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position",
+                &[&schema, &name],
+            )
+            .await;
+        match result {
+            Ok(rows) => Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect()),
+            Err(error) => {
+                let error = classify("reading the history's columns", error);
+                if error.retryable {
+                    *guard = None;
+                }
+                Err(error)
+            }
+        }
+    }
+
     /// The matching row of each key that has one, by key, as the JSON object PostgreSQL made.
     pub async fn rows(
         &self,

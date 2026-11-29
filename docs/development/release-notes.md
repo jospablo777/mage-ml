@@ -101,6 +101,9 @@
 - Temporal joins: the PostgreSQL sink keeps a table's history of versions (`history`), and
   a lookup reads the version of each key valid at a message's time (`as_of`). A history fed
   by PostgreSQL changes stays current while its table is idle.
+- A SQL block joins a history with `FOR SYSTEM_TIME AS OF o.ordered_at` (or
+  `PROCTIME()` for the current version), `JOIN` or `LEFT JOIN`, through the block's
+  io_config.yaml profile; the export compiles it to the history lookup.
 - Fixed: a stream started from the editor now has the project's secrets its settings read
   with `mage_secret_var()`; before, it stopped on the missing `MAGE_SECRET_*` variables.
 - Fixed: a stream without blocks counts the messages it hands its sinks as out; it showed

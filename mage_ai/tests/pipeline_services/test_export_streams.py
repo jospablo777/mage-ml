@@ -803,6 +803,103 @@ class StreamSqlExportTest(StreamExportTestCase):
         self.picked(self.PATTERN_QUERY.replace('PATTERN (S L)', 'PATTERN (S+ L)'))
         self.assertIn('the engine\'s steps take a fixed number of events', self.problems())
 
+    JOIN_QUERY = """
+        SELECT o.order_id, p.price, p.name AS product
+        FROM {{ df_1 }} AS o
+        LEFT JOIN shop.products_history FOR SYSTEM_TIME AS OF o.ordered_at AS p
+          ON o.product_id = p.id
+    """
+
+    def history_profile(self, profile='default', password="{{ env_var('PG_PASSWORD') }}",
+                        method='direct'):
+        (Path(self.repo_path) / 'io_config.yaml').write_text(textwrap.dedent(f'''
+            version: 0.1.1
+            {profile}:
+              POSTGRES_CONNECTION_METHOD: {method}
+              POSTGRES_HOST: "{{{{ env_var('PG_HOST') }}}}"
+              POSTGRES_PORT: 5432
+              POSTGRES_DBNAME: shop
+              POSTGRES_USER: reader
+              POSTGRES_PASSWORD: "{password}"
+        '''))
+
+    def test_a_temporal_join_reads_its_history_through_the_blocks_profile(self):
+        self.history_profile('history_db')
+        pick = self.picked(self.JOIN_QUERY,
+                           configuration=dict(data_provider_profile='history_db'))
+
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+
+        [entry] = [b for b in captured.manifest['pipelines'][0]['blocks']
+                   if b['uuid'] == pick.uuid]
+        self.assertEqual(entry['language'], 'sql')
+        self.assertIn('sql', captured.engine_features)
+        joins = entry['joins']
+        self.assertEqual(
+            ' '.join(joins['query'].split()),
+            'SELECT o.order_id, p.price, p.name AS product FROM messages AS o '
+            'LEFT JOIN __mage_join_0 AS p ON o.__mage_row = p.__mage_row',
+        )
+        self.assertEqual(joins['tables'], [dict(name='__mage_join_0', lookup=dict(
+            connection=dict(
+                host={'$parts': [{'env': 'PG_HOST'}]}, port=5432, database='shop',
+                username='reader', password={'$parts': [{'env': 'PG_PASSWORD'}]},
+            ),
+            history='shop.products_history', key='product_id', match='id', as_of='ordered_at',
+        ))])
+        password = next(v for v in captured.manifest['environment']
+                        if v['name'] == 'PG_PASSWORD')
+        self.assertTrue(password['secret'])
+
+    def test_the_engine_accepts_the_exported_temporal_join(self):
+        if not SERVICE_BINARY.is_file():
+            self.skipTest('needs the mage-service binary (cargo build)')
+        self.history_profile()
+        self.picked(self.JOIN_QUERY.replace('o.ordered_at', 'PROCTIME()'))
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out, True)
+        export.write(export.capture(self.repo_path, [self.pipeline.uuid]), str(out), force=True)
+
+        result = subprocess.run(
+            [str(SERVICE_BINARY), 'validate'], capture_output=True, text=True, timeout=60,
+            env=dict(os.environ, MAGE_SERVICE_DIR=str(out)),
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_temporal_join_says_what_to_fix(self):
+        cases = [
+            (self.JOIN_QUERY, None, 'there is no profile default'),
+            (self.JOIN_QUERY.replace('LEFT JOIN', 'RIGHT JOIN'), 'default',
+             'RIGHT JOIN ... FOR SYSTEM_TIME is not built'),
+            (self.JOIN_QUERY.replace('o.ordered_at', "'2026-11-01'"), 'default',
+             "AS OF '2026-11-01' is not built"),
+            (self.JOIN_QUERY.replace('o.product_id = p.id', 'o.product_id = p.id AND p.live'),
+             'default', "a temporal join's ON is its key"),
+            (self.JOIN_QUERY.replace('o.product_id = p.id', 'o.product_id = q.id'), 'default',
+             'name the key as o.<field> = p.<column>'),
+        ]
+        for query, profile, expected in cases:
+            with self.subTest(expected):
+                self.pipeline.delete()
+                self.pipeline = Pipeline.create(
+                    f'{self._testMethodName}_stream', pipeline_type=PipelineType.STREAMING,
+                    repo_path=self.repo_path,
+                )
+                io_config = Path(self.repo_path) / 'io_config.yaml'
+                if profile:
+                    self.history_profile(profile)
+                elif io_config.exists():
+                    io_config.unlink()
+                self.picked(query)
+                self.assertIn(expected, self.problems())
+
+    def test_a_profile_with_a_written_password_or_a_tunnel_is_refused(self):
+        self.history_profile(password='hunter2', method='ssh_tunnel')
+        self.picked(self.JOIN_QUERY)
+        problems = self.problems()
+        self.assertIn('writes POSTGRES_PASSWORD in io_config.yaml', problems)
+        self.assertIn('connects by ssh_tunnel', problems)
+
     def test_declared_columns_go_to_the_engine(self):
         pick = self.picked('SELECT card, amount FROM messages',
                            configuration=dict(columns=dict(amount='float', card='text')))

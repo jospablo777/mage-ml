@@ -536,6 +536,16 @@ pub(crate) mod tests {
 
         // Read back: current versions (2 is deleted), versions as of times, and coverage.
         let lookup = crate::lookup::PgLookup::history(&config, &table, "id").unwrap();
+        let columns = lookup.columns().await.unwrap();
+        let named = |name: &str| {
+            columns
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, t)| t.as_str())
+        };
+        assert_eq!(named("id"), Some("bigint"));
+        assert_eq!(named("valid_from"), Some("timestamp with time zone"));
+        assert_eq!(named("_mage_deleted"), Some("boolean"));
         let current = lookup.rows(&["1".into(), "2".into()]).await.unwrap();
         assert_eq!(current.len(), 1);
         assert!(

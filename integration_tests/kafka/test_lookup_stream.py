@@ -211,3 +211,128 @@ def test_each_order_gets_the_products_version_when_it_was_ordered(
         if service and service.process and service.process.poll() is None:
             service.stop()
         pipeline.delete()
+
+
+SQL_JOIN = '''
+SELECT o.order_id, p.price, p.title AS product, p.valid_to
+FROM {{{{ df_1 }}}} AS o
+LEFT JOIN {schema}.products_history FOR SYSTEM_TIME AS OF o.ordered_at AS p
+  ON o.product_id = p.id
+'''
+
+
+def test_a_sql_temporal_join_gives_each_order_its_products_version(
+    kafka_bootstrap, mage_project, postgres_settings, pg, schema, tmp_path,
+):
+    """The same history, joined by a SQL block's FOR SYSTEM_TIME AS OF: the export compiles
+    it to the engine's history lookup, through the block's io_config.yaml profile."""
+    from kafka import KafkaProducer
+
+    from mage_ai.data_preparation.models.block import Block
+    from mage_ai.data_preparation.models.constants import PipelineType
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+    from mage_ai.streaming.sinks.postgres import PostgresSink
+
+    history = PostgresSink(dict(
+        connector_type='postgres', host=postgres_settings['host'],
+        port=postgres_settings['port'], database=postgres_settings['dbname'],
+        username=postgres_settings['user'], password=postgres_settings['password'],
+        schema=schema, table='products_history', history=dict(key='id'),
+    ))
+    history.batch_write([
+        dict(id=1, title='tea', price=10, _mage_operation='insert',
+             _mage_commit_time='2026-11-01T00:00:00Z'),
+        dict(id=1, title='tea', price=12, _mage_operation='update',
+             _mage_commit_time='2026-11-03T00:00:00Z'),
+        dict(id=2, title='cake', price=3, _mage_operation='insert',
+             _mage_commit_time='2026-11-01T00:00:00Z'),
+        dict(id=2, title='cake', price=3, _mage_operation='delete',
+             _mage_commit_time='2026-11-04T00:00:00Z'),
+    ])
+    history.destroy()
+    profile = f'history_{uuid.uuid4().hex[:8]}'
+    io_config = Path(mage_project) / 'io_config.yaml'
+    io_config.write_text(io_config.read_text() + textwrap.dedent(f'''
+        {profile}:
+          POSTGRES_HOST: "{{{{ env_var('MAGE_TEST_POSTGRES_HOST') }}}}"
+          POSTGRES_PORT: "{{{{ env_var('MAGE_TEST_POSTGRES_PORT') }}}}"
+          POSTGRES_DBNAME: "{{{{ env_var('MAGE_TEST_POSTGRES_DBNAME') }}}}"
+          POSTGRES_USER: "{{{{ env_var('MAGE_TEST_POSTGRES_USER') }}}}"
+          POSTGRES_PASSWORD: "{{{{ env_var('MAGE_TEST_POSTGRES_PASSWORD') }}}}"
+          POSTGRES_SSLMODE: disable
+    '''))
+    topics = [f'it_orders_{uuid.uuid4().hex[:8]}', f'it_joined_{uuid.uuid4().hex[:8]}']
+    admin = KafkaAdminClient(bootstrap_servers=kafka_bootstrap)
+    admin.create_topics([NewTopic(t, num_partitions=1, replication_factor=1) for t in topics])
+    admin.close()
+
+    name = f'sql_join_{uuid.uuid4().hex[:8]}'
+    pipeline = Pipeline.create(name, pipeline_type=PipelineType.STREAMING,
+                               repo_path=mage_project)
+
+    def add(suffix, kind, code, language, upstream=(), **kwargs):
+        block = Block.create(f'{name}_{suffix}', kind, mage_project, language=language,
+                             **kwargs)
+        Path(block.file_path).write_text(textwrap.dedent(code))
+        pipeline.add_block(block, upstream_block_uuids=[b.uuid for b in upstream])
+        return block
+
+    source = add('source', 'data_loader', f'''
+        connector_type: kafka
+        bootstrap_server: "{{{{ env_var('KAFKA_BOOTSTRAP') }}}}"
+        topic: {topics[0]}
+        consumer_group: g_{name}
+        auto_offset_reset: earliest
+        batch_size: 100
+        timeout_ms: 200
+    ''', 'yaml')
+    joined = add('join', 'transformer', SQL_JOIN.format(schema=schema), 'sql', [source],
+                 configuration=dict(data_provider='postgres', data_provider_profile=profile))
+    add('out', 'data_exporter', f'''
+        connector_type: kafka
+        bootstrap_server: "{{{{ env_var('KAFKA_BOOTSTRAP') }}}}"
+        topic: {topics[1]}
+    ''', 'yaml', [joined])
+    orders = [
+        dict(order_id=0, product_id=1, ordered_at='2026-11-02T10:00:00Z'),
+        dict(order_id=1, product_id=1, ordered_at='2026-11-03T10:00:00Z'),
+        dict(order_id=2, product_id=2, ordered_at='2026-11-02T00:00:00Z'),
+        dict(order_id=3, product_id=2, ordered_at='2026-11-04T00:00:00Z'),
+        dict(order_id=4, product_id=1, ordered_at='2026-10-01T00:00:00Z'),
+    ]
+    service = None
+    try:
+        directory = export_service(mage_project, pipeline.uuid, tmp_path)
+        manifest = json.loads((directory / 'service.json').read_text())
+        [block] = manifest['pipelines'][0]['blocks']
+        assert block['joins']['tables'][0]['lookup']['as_of'] == 'ordered_at'
+        producer = KafkaProducer(bootstrap_servers=kafka_bootstrap,
+                                 value_serializer=lambda v: json.dumps(v).encode())
+        for order in orders:
+            producer.send(topics[0], order)
+        producer.flush()
+        producer.close()
+        service = RunningService(stream_service_binary(), directory, tmp_path / 'data',
+                                 KAFKA_BOOTSTRAP=kafka_bootstrap)
+        service.start()
+
+        def joined_orders():
+            assert service.process.poll() is None, service.log.read_text()[-4000:]
+            found = read_committed(kafka_bootstrap, topics[1])
+            return found if len(found) >= len(orders) else None
+
+        got = {o['order_id']: o for o in wait_for(joined_orders, timeout=180)}
+        assert {k: (v['price'], v['product']) for k, v in got.items()} == {
+            0: (10, 'tea'), 1: (12, 'tea'), 2: (3, 'cake'), 3: (None, None), 4: (None, None),
+        }, got
+        assert got[0]['valid_to'].startswith('2026-11-03')
+        assert got[1]['valid_to'] is None
+        assert set(got[0]) == {'order_id', 'price', 'product', 'valid_to'}
+    except AssertionError:
+        if service and service.log.is_file():
+            print(service.log.read_text()[-6000:])
+        raise
+    finally:
+        if service and service.process and service.process.poll() is None:
+            service.stop()
+        pipeline.delete()

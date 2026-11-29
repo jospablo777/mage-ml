@@ -19,6 +19,14 @@
 //! where a message has none or one that does not fit. A message that is not a JSON object fails
 //! on its own (to dead letters when the stream has a sink for them); a query that fails, such
 //! as one naming a column the batch does not have, fails the batch.
+//!
+//! A temporal join (`JOIN products_history FOR SYSTEM_TIME AS OF o.ordered_at AS p ON
+//! o.product_id = p.id`) reads a history table (the PostgreSQL sink's `history` mode). The
+//! export compiles it (streaming/sql.py temporal_of): the query joins a table this block
+//! makes each batch, the version of each message's key valid at its time, found by a history
+//! lookup (stream_lookup.rs, which waits for the history to reach the batch's times), and
+//! linked to its message by the column `__mage_row`. The table has every column of the
+//! history, typed by PostgreSQL's types, so a batch without versions has them too, null.
 
 use std::sync::Arc;
 
@@ -31,12 +39,54 @@ use polars::sql::SQLContext;
 use serde_json::Value;
 
 use crate::broadcast::{Broadcast, Snapshot};
+use crate::stream_lookup::LookupSession;
+
+/// The column that links a temporal join's rows to their messages, dropped from the output.
+const ROW: &str = "__mage_row";
 
 pub struct SqlSession {
     block: String,
     query: Arc<str>,
     broadcast: Arc<Broadcast>,
     columns: Arc<Vec<(String, Kind)>>,
+    joins: Vec<Join>,
+}
+
+/// A temporal join's table, as the export names it in the query, and the history lookup
+/// that finds its rows.
+pub struct Join {
+    table: String,
+    lookup: LookupSession,
+    /// The history's columns, asked once.
+    columns: Option<Vec<(String, Kind)>>,
+}
+
+impl Join {
+    pub fn new(table: &str, lookup: LookupSession) -> Join {
+        Join {
+            table: table.to_string(),
+            lookup,
+            columns: None,
+        }
+    }
+}
+
+/// A batch's table of a temporal join: its rows as JSON lines and its columns.
+pub struct Table {
+    name: String,
+    lines: Vec<u8>,
+    columns: Vec<(String, Kind)>,
+}
+
+/// A history column's type, from its PostgreSQL type as row_to_json writes its values.
+fn kind_of_type(data_type: &str) -> Kind {
+    match data_type {
+        "smallint" | "integer" | "bigint" => Kind::Int,
+        "real" | "double precision" | "numeric" => Kind::Float,
+        "boolean" => Kind::Bool,
+        "json" | "jsonb" | "ARRAY" => Kind::Json,
+        _ => Kind::Text,
+    }
 }
 
 /// The columns a SQL block declares (configuration `columns`, name to type), in order.
@@ -112,7 +162,80 @@ impl SqlSession {
             query: query_of(text)?.into(),
             broadcast,
             columns: Arc::new(columns),
+            joins: Vec::new(),
         })
+    }
+
+    /// The block with its temporal joins and the query the export compiled for them.
+    pub fn with_joins(mut self, query: &str, joins: Vec<Join>) -> Result<SqlSession, String> {
+        let query = query.trim().trim_end_matches(';').trim();
+        if query.is_empty() {
+            return Err("the SQL block's joins have no query".into());
+        }
+        self.query = query.into();
+        self.joins = joins;
+        Ok(self)
+    }
+
+    /// For a query that names a column a joined table lacks: each history's columns (a sink
+    /// may have renamed one, such as a reserved word).
+    fn named(&self, error: &str) -> String {
+        if !error.contains("no column named") {
+            return String::new();
+        }
+        self.joins
+            .iter()
+            .filter_map(|join| {
+                let columns = join.columns.as_ref()?;
+                let names: Vec<&str> = columns
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .filter(|name| *name != ROW)
+                    .collect();
+                Some(format!(
+                    "; {} has the columns {}",
+                    join.lookup.history().unwrap_or(&join.table),
+                    names.join(", ")
+                ))
+            })
+            .collect()
+    }
+
+    /// Each join's table for the batch's messages.
+    async fn tables(&mut self, messages: &[&[u8]]) -> Result<Vec<Table>, TransformError> {
+        let mut tables = Vec::with_capacity(self.joins.len());
+        for join in &mut self.joins {
+            if join.columns.is_none() {
+                let mut columns = vec![(ROW.to_string(), Kind::Int)];
+                for (name, data_type) in join.lookup.columns().await? {
+                    columns.push((name, kind_of_type(&data_type)));
+                }
+                join.columns = Some(columns);
+            }
+            let mut lines = Vec::new();
+            for (index, row) in join.lookup.rows_of(messages).await?.iter().enumerate() {
+                let Some(row) = row else {
+                    continue;
+                };
+                // {"__mage_row": index, ...the row's columns}
+                let text = row.get().trim();
+                lines.extend_from_slice(format!("{{\"{ROW}\":{index}").as_bytes());
+                match text.strip_prefix('{') {
+                    Some(rest) if rest.trim_start() != "}" => {
+                        lines.push(b',');
+                        lines.extend_from_slice(rest.as_bytes());
+                    }
+                    _ => lines.push(b'}'),
+                }
+                lines.push(b'\n');
+            }
+            tables.push(Table {
+                name: join.table.clone(),
+                lines,
+                columns: join.columns.clone().unwrap_or_default(),
+            });
+        }
+        Ok(tables)
     }
 }
 
@@ -320,20 +443,45 @@ fn rows(frame: &DataFrame) -> Result<Vec<Vec<u8>>, String> {
 
 /// Runs the query on the batch's messages (JSON objects, one per line) and the broadcast
 /// values; returns the rows as JSON objects.
+#[cfg(test)]
 pub fn run(
     query: &str,
     lines: &[u8],
     broadcast: Option<&Snapshot>,
     columns: &[(String, Kind)],
 ) -> Result<Vec<Vec<u8>>, String> {
+    run_with(query, lines, broadcast, columns, &[])
+}
+
+/// [`run`] with the batch's temporal join tables: the messages get `__mage_row`, their
+/// index, and the output loses it.
+pub fn run_with(
+    query: &str,
+    lines: &[u8],
+    broadcast: Option<&Snapshot>,
+    columns: &[(String, Kind)],
+    tables: &[Table],
+) -> Result<Vec<Vec<u8>>, String> {
     let mut context = SQLContext::new();
     let messages = objects(lines).map_err(|e| format!("reading the messages: {e}"))?;
-    context.register(
-        "messages",
-        frame(&messages, columns)
-            .map_err(|e| format!("reading the messages: {e}"))?
-            .lazy(),
-    );
+    let mut frame_of_messages =
+        frame(&messages, columns).map_err(|e| format!("reading the messages: {e}"))?;
+    if !tables.is_empty() {
+        let index: Vec<i64> = (0..messages.len() as i64).collect();
+        frame_of_messages
+            .with_column(Column::new(ROW.into(), index))
+            .map_err(|e| format!("reading the messages: {e}"))?;
+    }
+    context.register("messages", frame_of_messages.lazy());
+    for table in tables {
+        let rows = objects(&table.lines).map_err(|e| format!("reading {}: {e}", table.name))?;
+        context.register(
+            &table.name,
+            frame(&rows, &table.columns)
+                .map_err(|e| format!("reading {}: {e}", table.name))?
+                .lazy(),
+        );
+    }
     if let Some(snapshot) = broadcast {
         let values = objects(snapshot.values.get().as_bytes())
             .map_err(|e| format!("reading the broadcast values: {e}"))?;
@@ -344,10 +492,20 @@ pub fn run(
                 .lazy(),
         );
     }
-    let out = context
+    let mut out = context
         .execute(query)
         .and_then(LazyFrame::collect)
         .map_err(|e| e.to_string())?;
+    if !tables.is_empty() {
+        // The link, and its copies a SELECT * of several tables names `__mage_row:p`.
+        let links: Vec<PlSmallStr> = out
+            .get_column_names()
+            .into_iter()
+            .filter(|name| name.starts_with(ROW))
+            .cloned()
+            .collect();
+        out = out.drop_many(links);
+    }
     rows(&out)
 }
 
@@ -361,6 +519,7 @@ impl TransformSession for SqlSession {
                 read_envelope(&batch).map_err(|e| TransformError::Protocol(e.to_string()))?;
             let partition = envelopes.first().map_or(0, |e| e.partition);
             let mut lines = Vec::new();
+            let mut kept: Vec<&[u8]> = Vec::new();
             let mut row_errors = Vec::new();
             let mut count = 0;
             for (row, envelope) in envelopes.iter().enumerate() {
@@ -386,6 +545,9 @@ impl TransformSession for SqlSession {
                 }
                 lines.extend_from_slice(value);
                 lines.push(b'\n');
+                if !self.joins.is_empty() {
+                    kept.push(value);
+                }
                 count += 1;
             }
             let snapshot = self.broadcast.current();
@@ -394,20 +556,24 @@ impl TransformSession for SqlSession {
             let mut messages_out = 0;
             let started = std::time::Instant::now();
             if count > 0 {
+                let tables = self.tables(&kept).await?;
                 let query = self.query.clone();
                 let values = snapshot.clone();
                 let columns = self.columns.clone();
                 let rows = tokio::task::spawn_blocking(move || {
-                    run(
+                    run_with(
                         &query,
                         &lines,
                         with_values.then_some(values.as_ref()),
                         &columns,
+                        &tables,
                     )
                 })
                 .await
                 .map_err(|e| TransformError::Crash(e.to_string()))?
-                .map_err(|e| TransformError::User(format!("{}: {e}", self.block)))?;
+                .map_err(|e| {
+                    TransformError::User(format!("{}: {e}{}", self.block, self.named(&e)))
+                })?;
                 messages_out = rows.len() as u64;
                 let mut builder = EnvelopeBuilder::new();
                 for row in rows {
@@ -626,5 +792,278 @@ mod tests {
         assert_eq!(values, vec!["{\"b\":2}", "{\"b\":3}"]);
         assert_eq!(output.blocks[0].messages_in, 2);
         assert_eq!(output.broadcast, None);
+    }
+
+    /// Prices of product 1: 10 from 11-01, 12 from 11-03; product 2 has no version.
+    struct Prices;
+
+    impl crate::stream_lookup::Fetch for Prices {
+        fn rows<'a>(
+            &'a self,
+            keys: &'a [String],
+        ) -> BoxFuture<
+            'a,
+            Result<
+                std::collections::HashMap<String, Box<serde_json::value::RawValue>>,
+                mage_stream_ports::ConnectorError,
+            >,
+        > {
+            Box::pin(async move {
+                Ok(keys
+                    .iter()
+                    .filter(|k| *k == "1")
+                    .map(|k| {
+                        let row = r#"{"id":1,"price":12,"name":"tea","valid_from":"2026-11-03"}"#;
+                        (
+                            k.clone(),
+                            serde_json::value::RawValue::from_string(row.into()).unwrap(),
+                        )
+                    })
+                    .collect())
+            })
+        }
+
+        fn rows_as_of<'a>(
+            &'a self,
+            keys: &'a [String],
+            times: &'a [String],
+        ) -> BoxFuture<
+            'a,
+            Result<
+                Vec<Option<Box<serde_json::value::RawValue>>>,
+                mage_stream_ports::ConnectorError,
+            >,
+        > {
+            Box::pin(async move {
+                Ok(keys
+                    .iter()
+                    .zip(times)
+                    .map(|(key, time)| {
+                        let (price, from) = match (key.as_str(), time.as_str()) {
+                            ("1", t) if t >= "2026-11-03" => (12, "2026-11-03"),
+                            ("1", t) if t >= "2026-11-01" => (10, "2026-11-01"),
+                            _ => return None,
+                        };
+                        let row = format!(
+                            r#"{{"id":1,"price":{price},"name":"tea","valid_from":"{from}"}}"#
+                        );
+                        Some(serde_json::value::RawValue::from_string(row).unwrap())
+                    })
+                    .collect())
+            })
+        }
+
+        fn columns(
+            &self,
+        ) -> BoxFuture<'_, Result<Vec<(String, String)>, mage_stream_ports::ConnectorError>>
+        {
+            Box::pin(async {
+                Ok([
+                    ("id", "integer"),
+                    ("price", "numeric"),
+                    ("name", "text"),
+                    ("valid_from", "timestamp with time zone"),
+                ]
+                .map(|(n, t)| (n.to_string(), t.to_string()))
+                .to_vec())
+            })
+        }
+    }
+
+    fn joined(query: &str, as_of: Option<&str>) -> SqlSession {
+        let dir = tempfile::tempdir().unwrap();
+        let broadcast =
+            Arc::new(Broadcast::open(&StateFiles::Local(dir.path().to_path_buf())).unwrap());
+        let mut spec = serde_json::json!({"connection": {}, "history": "products_history",
+                                          "key": "product_id", "match": "id"});
+        if let Some(field) = as_of {
+            spec["as_of"] = field.into();
+        }
+        let lookup = LookupSession::new(
+            "orders",
+            serde_json::from_value(spec).unwrap(),
+            Box::new(Prices),
+            None,
+        )
+        .unwrap();
+        SqlSession::new("orders", "SELECT 1", broadcast, vec![])
+            .unwrap()
+            .with_joins(query, vec![Join::new("__mage_join_0", lookup)])
+            .unwrap()
+    }
+
+    async fn through(session: &mut SqlSession, values: &[serde_json::Value]) -> Vec<String> {
+        let mut builder = EnvelopeBuilder::new();
+        for value in values {
+            builder.push(&Envelope {
+                value: serde_json::to_vec(value).unwrap(),
+                ..Envelope::default()
+            });
+        }
+        let output = session.transform(builder.finish().unwrap()).await.unwrap();
+        match output.outputs.get("orders") {
+            Some(out) => read_envelope(out)
+                .unwrap()
+                .into_iter()
+                .map(|e| String::from_utf8(e.value).unwrap())
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_temporal_join_gives_each_message_its_keys_version_at_its_time() {
+        let orders = [
+            serde_json::json!({"order": 1, "product_id": 1, "at": "2026-11-02T10:00:00Z"}),
+            serde_json::json!({"order": 2, "product_id": 1, "at": "2026-11-04T00:00:00Z"}),
+            serde_json::json!({"order": 3, "product_id": 1, "at": "2026-10-01T00:00:00Z"}),
+            serde_json::json!({"order": 4, "product_id": 2, "at": "2026-11-04T00:00:00Z"}),
+        ];
+        // LEFT JOIN: every order, with null where its key had no version then.
+        let mut left = joined(
+            "SELECT o.order, p.price, p.name FROM messages AS o LEFT JOIN __mage_join_0 AS p \
+             ON o.__mage_row = p.__mage_row ORDER BY o.order",
+            Some("at"),
+        );
+        assert_eq!(
+            through(&mut left, &orders).await,
+            [
+                r#"{"order":1,"price":10.0,"name":"tea"}"#,
+                r#"{"order":2,"price":12.0,"name":"tea"}"#,
+                r#"{"order":3,"price":null,"name":null}"#,
+                r#"{"order":4,"price":null,"name":null}"#,
+            ]
+        );
+        // A batch with no version at all still has the history's columns, typed.
+        assert_eq!(
+            through(&mut left, &orders[2..3]).await,
+            [r#"{"order":3,"price":null,"name":null}"#]
+        );
+        // JOIN: orders without a version are not sent on; SELECT * has both tables' columns
+        // and not the link.
+        let mut inner = joined(
+            "SELECT * FROM messages AS o JOIN __mage_join_0 AS p ON o.__mage_row = p.__mage_row \
+             ORDER BY o.order",
+            Some("at"),
+        );
+        let out = through(&mut inner, &orders).await;
+        assert_eq!(out.len(), 2, "{out:?}");
+        let first: serde_json::Value = serde_json::from_str(&out[0]).unwrap();
+        assert_eq!(first["order"], 1);
+        assert_eq!(first["price"], 10.0);
+        assert_eq!(first["valid_from"], "2026-11-01");
+        assert!(!out[0].contains("__mage_row"), "{}", out[0]);
+        // Without as_of (AS OF PROCTIME()): each key's current version.
+        let mut current = joined(
+            "SELECT o.order, p.price FROM messages AS o LEFT JOIN __mage_join_0 AS p \
+             ON o.__mage_row = p.__mage_row ORDER BY o.order",
+            None,
+        );
+        assert_eq!(
+            through(&mut current, &orders[2..]).await,
+            [r#"{"order":3,"price":12.0}"#, r#"{"order":4,"price":null}"#]
+        );
+        // A column the history does not have: the error lists the ones it has.
+        let mut wrong = joined(
+            "SELECT o.order, p.title FROM messages AS o LEFT JOIN __mage_join_0 AS p \
+             ON o.__mage_row = p.__mage_row",
+            Some("at"),
+        );
+        let mut builder = EnvelopeBuilder::new();
+        builder.push(&Envelope {
+            value: serde_json::to_vec(&orders[0]).unwrap(),
+            ..Envelope::default()
+        });
+        let error = match wrong.transform(builder.finish().unwrap()).await {
+            Err(TransformError::User(error)) => error,
+            other => panic!("{:?}", other.map(|o| o.outputs.len())),
+        };
+        assert!(
+            error.contains("products_history has the columns id, price, name, valid_from"),
+            "{error}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn two_temporal_joins_and_broadcast_values_in_one_query() {
+        let lookup = |as_of: Option<&str>| {
+            let mut spec = serde_json::json!({"connection": {}, "history": "products_history",
+                                              "key": "product_id", "match": "id"});
+            if let Some(field) = as_of {
+                spec["as_of"] = field.into();
+            }
+            LookupSession::new(
+                "orders",
+                serde_json::from_value(spec).unwrap(),
+                Box::new(Prices),
+                None,
+            )
+            .unwrap()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let broadcast =
+            Arc::new(Broadcast::open(&StateFiles::Local(dir.path().to_path_buf())).unwrap());
+        let value = serde_json::value::RawValue::from_string("11".into()).unwrap();
+        broadcast.put("threshold", value, None, None).unwrap();
+        let mut session = SqlSession::new("orders", "SELECT 1", broadcast, vec![])
+            .unwrap()
+            .with_joins(
+                "SELECT o.order, then.price AS then, now.price AS now, then.price > threshold \
+                 AS high FROM messages AS o JOIN __mage_join_0 AS then \
+                 ON o.__mage_row = then.__mage_row LEFT JOIN __mage_join_1 AS now \
+                 ON o.__mage_row = now.__mage_row CROSS JOIN broadcast ORDER BY o.order",
+                vec![
+                    Join::new("__mage_join_0", lookup(Some("at"))),
+                    Join::new("__mage_join_1", lookup(None)),
+                ],
+            )
+            .unwrap();
+        let orders = [
+            serde_json::json!({"order": 1, "product_id": 1, "at": "2026-11-02T10:00:00Z"}),
+            serde_json::json!({"order": 2, "product_id": 2, "at": "2026-11-04T00:00:00Z"}),
+            serde_json::json!({"order": 3, "product_id": 1, "at": "2026-11-05T00:00:00Z"}),
+        ];
+        assert_eq!(
+            through(&mut session, &orders).await,
+            [
+                r#"{"order":1,"then":10.0,"now":12.0,"high":false}"#,
+                r#"{"order":3,"then":12.0,"now":12.0,"high":true}"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn joins_name_their_tables_in_the_query_and_read_histories() {
+        let spec = |value: serde_json::Value| {
+            serde_json::from_value::<crate::stream_lookup::JoinsSpec>(value)
+                .unwrap()
+                .check()
+        };
+        let lookup =
+            serde_json::json!({"connection": {}, "history": "h", "key": "k", "match": "id"});
+        assert!(
+            spec(
+                serde_json::json!({"query": "SELECT * FROM messages JOIN t ON 1",
+                                    "tables": [{"name": "t", "lookup": lookup}]})
+            )
+            .is_ok()
+        );
+        let error = spec(serde_json::json!({"query": "SELECT * FROM messages",
+                                            "tables": [{"name": "t", "lookup": lookup}]}))
+        .unwrap_err();
+        assert!(error.contains("not in the query"), "{error}");
+        let mut query = lookup.clone();
+        query.as_object_mut().unwrap().remove("history");
+        query["query"] = "SELECT * FROM t WHERE id::text = ANY($1)".into();
+        let error = spec(serde_json::json!({"query": "SELECT * FROM t",
+                                            "tables": [{"name": "t", "lookup": query}]}))
+        .unwrap_err();
+        assert!(error.contains("history"), "{error}");
+        let mut into = lookup.clone();
+        into["into"] = "p".into();
+        let error = spec(serde_json::json!({"query": "SELECT * FROM t",
+                                            "tables": [{"name": "t", "lookup": into}]}))
+        .unwrap_err();
+        assert!(error.contains("no into"), "{error}");
     }
 }
