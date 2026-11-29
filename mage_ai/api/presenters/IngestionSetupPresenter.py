@@ -10,6 +10,7 @@ class IngestionSetupPresenter(BasePresenter):
         'columns',
         'pipeline_uuid',
         'ready',
+        'removed',
         'review',
         'rows',
         'syncs',

@@ -80,7 +80,7 @@ the sink's mirror mode in detail.
 
 ### Adding a table later
 
-The Ingestion page lists the syncs made there under **Syncs made here**. **Add tables** lists
+The Ingestion page lists the syncs made there under **Syncs made here**. **Change tables** lists
 the source's tables, those synced already marked; choose more and add them. The source
 block gets the tables and the sink their keys. Then restart the sync (stop, start): the next
 start copies only the added tables, then follows their changes with the others'; from
@@ -92,7 +92,9 @@ By hand: add the table to the source block's `tables` and its key to the sink's
 
 ### Taking a table out
 
-Remove it from the source block's `tables` and restart. From then on its changes are not
+**Change tables** on a sync lists its tables; **Take out** on a synced one removes it from
+the source block's `tables` (and its key from the sink's), and a restart applies it. By
+hand: remove it from `tables` and restart. From then on its changes are not
 read; the destination's copy stays as it was. Named again later, the table is copied again
 as it is then, so the changes made while it was out are in the destination, and then
 followed.

@@ -170,6 +170,28 @@ def test_tables_are_added_to_a_sync_and_exported_with_their_keys(
         assert stream['sinks'][0]['config']['mirror'] == dict(
             key=dict(orders=['id'], lines=['order_id', 'line']), deletes='delete',
         )
+        # Taken out again: the source no longer names it and the sink drops its key.
+        for chosen, message in [
+            ([f'{schema}.notes'], 'is not a table of the sync'),
+            ([f'{schema}.orders', f'{schema}.lines'], 'keeps at least one table'),
+        ]:
+            try:
+                ingestion.remove_tables(mage_project, pipeline_uuid, chosen)
+                raise AssertionError(f'{chosen} was taken out')
+            except ingestion.IngestionError as error:
+                assert message in str(error), error
+        removed = ingestion.remove_tables(mage_project, pipeline_uuid, [f'{schema}.lines'])
+        assert removed['removed'] == [f'{schema}.lines']
+        assert 'copied again' in removed['review'][1]
+        stream = export.capture(mage_project, [pipeline_uuid]).manifest['pipelines'][0]['stream']
+        assert stream['source']['config']['tables'] == [f'{schema}.orders']
+        assert stream['sinks'][0]['config']['mirror'] == dict(
+            key=dict(orders=['id']), deletes='delete',
+        )
+        assert [s['tables'] for s in ingestion.syncs(mage_project)
+                if s['pipeline_uuid'] == pipeline_uuid] == [[f'{schema}.orders']]
+        ingestion.add_tables(mage_project, pipeline_uuid, [f'{schema}.lines'])
+
         # The password stays a secret's template in the block.
         source_file = open(pipeline.blocks_by_uuid[f'{pipeline_uuid}_source'].file_path).read()
         passwords = [line for line in source_file.splitlines() if line.startswith('password:')]

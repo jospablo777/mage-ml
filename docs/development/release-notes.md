@@ -95,6 +95,8 @@
   after it started only after a restart, without the rows before.
 - Fixed: a table added to a PostgreSQL source's `tables` after its publication was made got
   no changes (the publication kept its first tables).
+- The Ingestion page takes a table out of a sync (**Take out** under **Change tables**): its
+  changes are no longer read, and its copy in the destination stays as it was.
 - Fixed: a table taken out of a PostgreSQL source's `tables` and named again later was not
   copied again, so the changes made while it was out never reached the destination. It is
   copied again now.

@@ -37,7 +37,9 @@ class DatasetResourceTest(AsyncDBTestCase):
         await self.call(OperationType.CREATE, id='scores', pipeline=self.pipeline.uuid,
                         block='block2')
 
-        found = (await self.call(OperationType.LIST, query=dict(query=['ana'])))['datasets']
+        # By the owner's address: the pipeline's random name can hold 'ana' too.
+        found = (await self.call(OperationType.LIST,
+                                 query=dict(query=['ana@example'])))['datasets']
         self.assertEqual([d['id'] for d in found], ['orders'])
         self.assertEqual(found[0]['freshness']['reason'], 'The block has not completed a run.')
 

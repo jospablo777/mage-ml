@@ -607,3 +607,54 @@ def add_tables(repo_path: str, pipeline_uuid: str, tables: List[Any]) -> Dict[st
                 for b in (source_block, sink_block)],
         review=lines,
     )
+
+
+def remove_tables(repo_path: str, pipeline_uuid: str, tables: List[Any]) -> Dict[str, Any]:
+    """Takes tables out of a sync: from the next start their changes are not read, and their
+    copies in the destination stay as they are. Named again later, a table is copied again
+    as it is then (I-611)."""
+    pipeline, source_block, sink_block = _sync(repo_path, pipeline_uuid)
+    source, sink = _yaml(source_block), _yaml(sink_block)
+    synced = list(source['tables'])
+    names = [t['table'] if isinstance(t, dict) else str(t) for t in tables or []]
+    names = list(dict.fromkeys(names))
+    unknown = [n for n in names if n not in synced]
+    if unknown or not names:
+        raise IngestionError(
+            f"{', '.join(unknown) or 'Nothing'} is not a table of the sync; choose one of "
+            f"{', '.join(synced)}."
+        )
+    left = [t for t in synced if t not in names]
+    if not left:
+        # A source without tables reads every table its publication or database has.
+        raise IngestionError(
+            'A sync keeps at least one table; to stop syncing, stop the sync or delete its '
+            'pipeline.'
+        )
+    mirror = dict(sink['mirror'])
+    if isinstance(mirror.get('key'), dict):
+        taken = {n.split('.', 1)[1] for n in names}
+        mirror['key'] = {k: v for k, v in mirror['key'].items() if k not in taken}
+    Path(source_block.file_path).write_text(_set(source_block.content or '', 'tables', left))
+    Path(sink_block.file_path).write_text(_set(sink_block.content or '', 'mirror', mirror))
+    if len(names) == 1:
+        lines = [
+            f'Takes out {names[0]}: from the next start its changes are not read, and the '
+            'destination keeps it as it was.',
+            'Added again later, it is copied again as it is then, so the destination misses '
+            'nothing.',
+        ]
+    else:
+        lines = [
+            f"Takes out {', '.join(names)}: from the next start their changes are not read, "
+            'and the destination keeps them as they were.',
+            'Added again later, each is copied again as it is then, so the destination misses '
+            'nothing.',
+        ]
+    return dict(
+        pipeline_uuid=pipeline_uuid,
+        removed=names,
+        blocks=[dict(uuid=b.uuid, type=getattr(b.type, 'value', b.type))
+                for b in (source_block, sink_block)],
+        review=lines,
+    )

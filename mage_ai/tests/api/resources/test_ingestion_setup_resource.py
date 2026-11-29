@@ -90,6 +90,14 @@ class IngestionSetupResourceTest(AsyncDBTestCase):
         self.assertEqual(adding.call_args.args[1:], ('sync_shop', ['public.lines']))
         self.assertEqual((found['added'], found['blocks']), (added['added'], added['blocks']))
 
+        removed = dict(pipeline_uuid='sync_shop', removed=['public.lines'], review=['Takes'],
+                       blocks=added['blocks'])
+        with patch.object(ingestion, 'remove_tables', return_value=removed) as removing:
+            found = (await self.call(action='remove_tables', pipeline_uuid='sync_shop',
+                                     tables=['public.lines']))['ingestion_setup']
+        self.assertEqual(removing.call_args.args[1:], ('sync_shop', ['public.lines']))
+        self.assertEqual((found['action'], found['removed']), ('remove_tables', ['public.lines']))
+
     async def test_a_user_who_is_no_editor_cannot_set_ingestion_up(self):
         refused = await self.call(user=create_user(), action='check_source', source=SOURCE)
         self.assertEqual(refused['error']['code'], 403)

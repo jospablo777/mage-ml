@@ -29,14 +29,15 @@ type SyncTableType = {
 
 const NAMES = { clickhouse: 'ClickHouse', mysql: 'MySQL', postgres: 'PostgreSQL' };
 
-// The syncs made on this page, and tables added to one: the next start copies them, then
-// follows them with the others.
+// The syncs made on this page, and tables added to one (the next start copies them, then
+// follows them with the others) or taken out of it (no longer read; copied again if added
+// again).
 function AddTables() {
   const [syncs, setSyncs] = useState<SyncType[]>(null);
   const [open, setOpen] = useState<{ pipeline_uuid: string; tables: SyncTableType[] }>(null);
   const [chosen, setChosen] = useState<{ [table: string]: boolean }>({});
-  const [added, setAdded] = useState<{ added: string[]; blocks: BlockType[];
-    pipeline_uuid: string; review: string[] }>(null);
+  const [changed, setChanged] = useState<{ added?: string[]; blocks: BlockType[];
+    pipeline_uuid: string; removed?: string[]; review: string[] }>(null);
   const [error, setError] = useState<string>(null);
 
   const [call, { isLoading }] = useMutation(api.ingestion_setups.useCreate(), {
@@ -53,12 +54,17 @@ function AddTables() {
       } else if (found.action === 'sync_tables') {
         setOpen(found);
         setChosen({});
-        setAdded(null);
+        setChanged(null);
       } else if (found.action === 'add_tables') {
-        setAdded(found);
+        setChanged(found);
         setOpen(null);
         setSyncs(syncs.map(s => s.pipeline_uuid === found.pipeline_uuid
           ? { ...s, tables: [...s.tables, ...found.added] } : s));
+      } else if (found.action === 'remove_tables') {
+        setChanged(found);
+        setOpen(null);
+        setSyncs(syncs.map(s => s.pipeline_uuid === found.pipeline_uuid
+          ? { ...s, tables: s.tables.filter(t => !found.removed.includes(t)) } : s));
       }
     },
   });
@@ -77,7 +83,8 @@ function AddTables() {
       <Headline level={5}>Syncs made here</Headline>
       <Text muted small>
         Add a table to a sync: its next start copies the table, then follows it with the
-        others. The tables synced already are not copied again.
+        others. The tables synced already are not copied again. A table taken out is no
+        longer read; added again later, it is copied again.
       </Text>
       {error && <Spacing mt={1}><Text danger small>{error}</Text></Spacing>}
       {syncs.map(sync => (
@@ -99,7 +106,7 @@ function AddTables() {
                   ingestion_setup: { action: 'sync_tables', pipeline_uuid: sync.pipeline_uuid },
                 } as any)}
               >
-                Add tables
+                Change tables
               </Button>
             </FlexContainer>
           </Spacing>
@@ -124,6 +131,25 @@ function AddTables() {
                           || `key ${table.key.join(', ')}, about ${table.rows} rows`}
                       </Text>
                     </Spacing>
+                    {table.synced && (
+                      <Spacing ml={1}>
+                        <Button
+                          compact
+                          disabled={isLoading || sync.tables.length < 2}
+                          onClick={() => call({
+                            ingestion_setup: {
+                              action: 'remove_tables',
+                              pipeline_uuid: sync.pipeline_uuid,
+                              tables: [table.table],
+                            },
+                          } as any)}
+                          title={sync.tables.length < 2
+                            ? 'A sync keeps at least one table' : null}
+                        >
+                          Take out
+                        </Button>
+                      </Spacing>
+                    )}
                   </FlexContainer>
                 </div>
               ))}
@@ -144,15 +170,17 @@ function AddTables() {
             </Spacing>
           )}
 
-          {added?.pipeline_uuid === sync.pipeline_uuid && (
+          {changed?.pipeline_uuid === sync.pipeline_uuid && (
             <Spacing ml={2} mt={1}>
-              <ul aria-label="What adding does">
-                {added.review.map(line => <li key={line}><Text small>{line}</Text></li>)}
+              <ul aria-label={changed.added ? 'What adding does' : 'What taking out does'}>
+                {changed.review.map(line => <li key={line}><Text small>{line}</Text></li>)}
               </ul>
               <Text small>
-                Restart the sync for the copy to start: stop it, then start it.
+                {changed.added
+                  ? 'Restart the sync for the copy to start: stop it, then start it.'
+                  : 'Restart the sync for it to take effect: stop it, then start it.'}
               </Text>
-              <StreamRun blocks={added.blocks} pipelineUUID={added.pipeline_uuid} />
+              <StreamRun blocks={changed.blocks} pipelineUUID={changed.pipeline_uuid} />
             </Spacing>
           )}
         </div>

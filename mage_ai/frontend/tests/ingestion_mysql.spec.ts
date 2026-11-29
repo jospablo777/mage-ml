@@ -219,7 +219,7 @@ test('a table added to a sync is copied at its next start, the others not', asyn
   await page.goto('/ingestion');
   const sync = page.getByRole('group', { name: `Sync ${PIPELINE}` });
   await expect(sync.getByText('1 table', { exact: false })).toBeVisible({ timeout: 60_000 });
-  await sync.getByRole('button', { name: 'Add tables' }).click();
+  await sync.getByRole('button', { name: 'Change tables' }).click();
   await expect(sync.getByRole('group', { name: `${DATABASE}.orders` }).getByText('synced'))
     .toBeVisible({ timeout: 30_000 });
   await expect(sync.getByRole('group', { name: `${DATABASE}.notes` })
@@ -249,6 +249,48 @@ test('a table added to a sync is copied at its next start, the others not', asyn
     () => postgres(`SELECT item FROM ${SCHEMA}.copy_orders WHERE id = 2`),
     { intervals: [1000], timeout: 30_000 },
   ).toBe('pie');
+  await sync.getByRole('button', { name: 'Stop' }).click();
+  await expect(sync.getByText('Stopped', { exact: true })).toBeVisible({ timeout: 60_000 });
+});
+
+test('a table taken out of a sync is not read, and added again is copied as it is then', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto('/ingestion');
+  const sync = page.getByRole('group', { name: `Sync ${PIPELINE}` });
+  await expect(sync.getByText(/into PostgreSQL, 2 tables$/)).toBeVisible({ timeout: 60_000 });
+  await sync.getByRole('button', { name: 'Change tables' }).click();
+  const customers = sync.getByRole('group', { name: `${DATABASE}.customers` });
+  await expect(customers.getByText('synced')).toBeVisible({ timeout: 30_000 });
+  await customers.getByRole('button', { name: 'Take out' }).click();
+  await expect(sync.getByRole('list', { name: 'What taking out does' })
+    .getByText('it is copied again as it is then', { exact: false })).toBeVisible();
+  await expect(sync.getByText(/into PostgreSQL, 1 table$/)).toBeVisible();
+
+  // Out: its changes are not read; the others' are.
+  page.on('dialog', dialog => dialog.accept());
+  await sync.getByRole('button', { name: 'Start on the local engine' }).click();
+  await expect(sync.getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 90_000 });
+  mysql([
+    `UPDATE ${DATABASE}.customers SET label = 'while out' WHERE id = 7`,
+    `UPDATE ${DATABASE}.orders SET item = 'scone' WHERE id = 1`,
+  ]);
+  await expect.poll(
+    () => postgres(`SELECT item FROM ${SCHEMA}.copy_orders WHERE id = 1`),
+    { intervals: [1000], timeout: 60_000 },
+  ).toBe('scone');
+  expect(postgres(`SELECT label FROM ${SCHEMA}.copy_customers WHERE id = 7`)).toBe('ann');
+  await sync.getByRole('button', { name: 'Stop' }).click();
+  await expect(sync.getByText('Stopped', { exact: true })).toBeVisible({ timeout: 60_000 });
+
+  // Added again: copied as it is now, the change made while it was out included.
+  await sync.getByRole('button', { name: 'Change tables' }).click();
+  await sync.getByText(`${DATABASE}.customers`, { exact: true }).click();
+  await sync.getByRole('button', { name: 'Add the table' }).click();
+  await expect(sync.getByText(/into PostgreSQL, 2 tables$/)).toBeVisible();
+  await sync.getByRole('button', { name: 'Start on the local engine' }).click();
+  await expect(sync.getByText('Initial copy done: 1 table, 2 rows'))
+    .toBeVisible({ timeout: 90_000 });
+  expect(postgres(`SELECT label FROM ${SCHEMA}.copy_customers WHERE id = 7`)).toBe('while out');
   await sync.getByRole('button', { name: 'Stop' }).click();
   await expect(sync.getByText('Stopped', { exact: true })).toBeVisible({ timeout: 60_000 });
 });
