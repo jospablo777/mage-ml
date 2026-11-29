@@ -375,3 +375,26 @@ def test_a_sql_lookup_join_reads_a_plain_tables_current_rows(
         0: ('tea', 12.5), 1: ('cake', 3.5),
     }
     assert not any(o['order_id'] % 3 == 2 for o in got.values())
+
+
+def test_a_sql_join_tests_the_joined_rows_own_columns_in_on(
+    kafka_bootstrap, mage_project, pg, schema, tmp_path,
+):
+    """ON the key AND a test of the joined table's columns: a row that fails it is no match,
+    and LEFT JOIN keeps the order with nulls."""
+    with pg.cursor() as cursor:
+        cursor.execute(f'CREATE TABLE {schema}.products (id BIGINT, title TEXT, '
+                       'price NUMERIC(30, 10))')
+        cursor.execute(f"INSERT INTO {schema}.products VALUES (1, 'tea', 12.5), (2, 'cake', 3.5)")
+    pg.commit()
+    query = SQL_LOOKUP_JOIN.replace('JOIN {schema}', 'LEFT JOIN {schema}').replace(
+        'ON o.product_id = p.id', "ON o.product_id = p.id AND p.title = 'tea'")
+    orders = [dict(order_id=i, product_id=i % 2 + 1) for i in range(6)]
+
+    got = run_sql_join(kafka_bootstrap, mage_project, tmp_path, query.format(schema=schema),
+                       orders, len(orders))
+
+    assert {k: (v['product'], v['price']) for k, v in got.items()} == {
+        0: ('tea', 12.5), 1: (None, None), 2: ('tea', 12.5), 3: (None, None),
+        4: ('tea', 12.5), 5: (None, None),
+    }, got

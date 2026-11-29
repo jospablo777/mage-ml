@@ -665,6 +665,30 @@ def _name_end(tokens, at: int) -> int:
     return at
 
 
+# Tokens that end a join's ON condition at its own depth.
+CONDITION_ENDS = {
+    'JOIN', 'LEFT', 'RIGHT', 'INNER', 'FULL', 'CROSS', 'OUTER', 'NATURAL', 'WHERE', 'GROUP_BY',
+    'ORDER_BY', 'LIMIT', 'HAVING', 'UNION', 'EXCEPT', 'INTERSECT', 'QUALIFY', 'WINDOW',
+    'SEMICOLON', 'OFFSET', 'FETCH',
+}
+
+
+def _condition_end(tokens, at: int) -> int:
+    """The last token of the condition starting at `at`."""
+    depth = 0
+    for index in range(at, len(tokens)):
+        kind = tokens[index].token_type.name
+        if kind == 'L_PAREN':
+            depth += 1
+        elif kind == 'R_PAREN':
+            if depth == 0:
+                return index - 1
+            depth -= 1
+        elif depth == 0 and kind in CONDITION_ENDS:
+            return index - 1
+    return len(tokens) - 1
+
+
 def temporal_of(text: str) -> Optional[Dict]:
     """
     A query with temporal joins as the engine runs it; None for a query without one. Each
@@ -737,17 +761,46 @@ def temporal_of(text: str) -> Optional[Dict]:
             )
         joined = table.alias_or_name
         on = join.args.get('on')
-        columns = [on.this, on.expression] if isinstance(on, exp.EQ) else []
-        if join.args.get('using') or not all(isinstance(c, exp.Column) for c in columns) or \
-                not columns:
+        if join.args.get('using') or on is None:
             raise StreamSqlError(
-                f'a temporal join\'s ON is its key, {messages}.product_id = {joined}.id; '
-                'test other columns in WHERE'
+                f'a temporal join names its key in ON: {messages}.product_id = {joined}.id'
             )
-        mine, theirs = columns if columns[1].table == joined else columns[::-1]
-        if theirs.table != joined or mine.table not in ('', messages):
+        # ON is the key, and tests of the joined table's own columns, joined by AND: those
+        # filter its rows before the join (a derived table), as ON does.
+        on = on.unnest()
+        parts = list(on.flatten(unnest=False)) if isinstance(on, exp.And) else [on]
+        keys, tests = [], []
+        for part in parts:
+            bare = part.unnest()
+            sides = [bare.this, bare.expression] if isinstance(bare, exp.EQ) else []
+            if len(sides) == 2 and all(isinstance(c, exp.Column) for c in sides) and \
+                    {c.table for c in sides} & {joined} and \
+                    {c.table for c in sides} - {joined}:
+                keys.append(sides)
+                continue
+            read = {c.table for c in part.find_all(exp.Column)}
+            unknown = read - {joined, messages, ''}
+            if unknown:
+                raise StreamSqlError(
+                    f'ON {part.sql()}: {", ".join(sorted(unknown))} is not a table of the '
+                    f'query; name the key as {messages}.<field> = {joined}.<column>'
+                )
+            if not read or read - {joined}:
+                raise StreamSqlError(
+                    f'ON {part.sql()}: a temporal join\'s ON is its key and tests of '
+                    f'{joined}\'s own columns; test the messages\' columns in WHERE'
+                )
+            tests.append(part)
+        if len(keys) != 1:
             raise StreamSqlError(
-                f'ON {on.sql()}: name the key as {messages}.<field> = {joined}.<column>'
+                f'a temporal join\'s ON has one key, {messages}.product_id = {joined}.id; '
+                f'it has {len(keys)}'
+            )
+        mine, theirs = keys[0] if keys[0][1].table == joined else keys[0][::-1]
+        if mine.table not in ('', messages):
+            raise StreamSqlError(
+                f'ON {mine.sql()} = {theirs.sql()}: name the key as '
+                f'{messages}.<field> = {joined}.<column>'
             )
         table_alias = table.args.get('alias')
         found.append(dict(
@@ -757,6 +810,7 @@ def temporal_of(text: str) -> Optional[Dict]:
             as_of=as_of,
             alias=table_alias is not None,
             joined_sql=(table_alias.this if table_alias is not None else table.this).sql(),
+            where=' AND '.join(f'({test.sql()})' for test in tests),
         ))
 
     # The text rewritten by its tokens, so the rest of the query is the user's as written:
@@ -780,10 +834,13 @@ def temporal_of(text: str) -> Optional[Dict]:
             last = _name_end(tokens, last)
         elif last + 2 < len(tokens) and tokens[last + 1].token_type.name == 'L_PAREN':
             last += 2
+        source = name
+        if join['where']:
+            source = f'(SELECT * FROM {name} AS {join["joined_sql"]} WHERE {join["where"]})'
         edits.append((tokens[first].start, tokens[last].end,
-                      name if join['alias'] else f'{name} AS {join["joined_sql"]}'))
+                      source if join['alias'] else f'{source} AS {join["joined_sql"]}'))
         on = next(i for i in range(last + 1, len(tokens)) if tokens[i].token_type.name == 'ON')
-        end = _name_end(tokens, _name_end(tokens, on + 1) + 2)
+        end = _condition_end(tokens, on + 1)
         edits.append((tokens[on + 1].start, tokens[end].end,
                       f'{messages_sql}.{JOIN_ROW} = {join["joined_sql"]}.{JOIN_ROW}'))
         join['name'] = name

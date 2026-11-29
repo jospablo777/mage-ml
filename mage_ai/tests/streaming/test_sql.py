@@ -315,13 +315,31 @@ class TemporalJoinSqlTest(unittest.TestCase):
             [('Products', 'product_id', 'id', None), ('stores', 'store', 'id', 'at')],
         )
 
+    def test_the_joined_tables_own_tests_in_on_filter_it_before_the_join(self):
+        temporal = sql.temporal_of(self.QUERY.replace(
+            'ON o.product_id = p.id',
+            "ON (o.product_id = p.id) AND p.region = 'EU' AND (p.price > 1 OR p.active)",
+        ))
+        self.assertEqual(
+            ' '.join(temporal['query'].split()),
+            'SELECT o.order_id, p.price, p.name AS product FROM messages AS o '
+            'LEFT JOIN (SELECT * FROM __mage_join_0 AS p WHERE (p.region = \'EU\') AND '
+            '((p.price > 1 OR p.active))) AS p ON o.__mage_row = p.__mage_row '
+            'WHERE o.amount > 1',
+        )
+        self.assertEqual((temporal['joins'][0]['key'], temporal['joins'][0]['match']),
+                         ('product_id', 'id'))
+
     def test_what_is_not_built_is_refused_with_the_reason(self):
         cases = [
             (self.QUERY.replace('LEFT JOIN', 'FULL OUTER JOIN'),
              'FULL OUTER JOIN ... FOR SYSTEM_TIME is not built'),
             (self.QUERY.replace('o.ordered_at', 'p.valid_from'), 'AS OF p.valid_from'),
             (self.QUERY.replace('o.product_id = p.id', 'o.product_id = p.id OR p.id = 1'),
-             "a temporal join's ON is its key"),
+             "test the messages' columns in WHERE"),
+            (self.QUERY.replace('o.product_id = p.id', 'o.product_id = p.id AND o.amount > 5'),
+             "test the messages' columns in WHERE"),
+            (self.QUERY.replace('o.product_id = p.id', 'p.id = 1'), 'it has 0'),
             (self.QUERY.replace('o.product_id = p.id', 'o.product_id = q.id'),
              'name the key as o.<field> = p.<column>'),
             (self.QUERY.replace('{{ df_1 }} AS o', 'orders AS o'),

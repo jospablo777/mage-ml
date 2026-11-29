@@ -986,6 +986,26 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_joins_own_tests_filter_its_rows_before_the_join() {
+        // ON o.product_id = p.id AND p.price > 11 AND p.name = 'tea', compiled to a derived
+        // table: LEFT JOIN keeps the order with nulls when its version fails them.
+        let mut left = joined(
+            "SELECT o.order, p.price FROM messages AS o LEFT JOIN (SELECT * FROM \
+             __mage_join_0 AS p WHERE p.price > 11 AND p.name = 'tea') AS p \
+             ON o.__mage_row = p.__mage_row ORDER BY o.order",
+            Some("at"),
+        );
+        let orders = [
+            serde_json::json!({"order": 1, "product_id": 1, "at": "2026-11-02T10:00:00Z"}),
+            serde_json::json!({"order": 2, "product_id": 1, "at": "2026-11-04T00:00:00Z"}),
+        ];
+        assert_eq!(
+            through(&mut left, &orders).await,
+            [r#"{"order":1,"price":null}"#, r#"{"order":2,"price":12.0}"#]
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn two_temporal_joins_and_broadcast_values_in_one_query() {
         let lookup = |as_of: Option<&str>| {
             let mut spec = serde_json::json!({"connection": {}, "history": "products_history",

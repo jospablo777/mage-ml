@@ -637,6 +637,7 @@ history_db:
 | `LEFT JOIN ...` | Messages without a version go on, with the history's columns null |
 | `AS OF PROCTIME()` | Each key's current version, cached as a lookup's; on a table that is not a history (no `valid_to` column), its current row |
 | `ON o.product_id = p.id` | The key: one field of the messages equal to one column of the history |
+| `ON o.product_id = p.id AND p.region = 'EU'` | Tests of the history's own columns, with `AND`: a version that fails them is no match (`LEFT JOIN` keeps the message with nulls) |
 | Several joins, `CROSS JOIN broadcast`, `WHERE`, `SELECT *` | As in any SQL block |
 
 - The joined table has every column of the history (`valid_from`, `valid_to` and
@@ -644,9 +645,9 @@ history_db:
 - A lookup join of any PostgreSQL table, such as products by id, is `JOIN shop.products
   FOR SYSTEM_TIME AS OF PROCTIME() AS p ON o.product_id = p.id`. `AS OF` a message's time
   on such a table fails at the first batch, naming the table: times are read in a history.
-- Not built, refused at export with the reason: `RIGHT` and `FULL` joins, `ON` with more
-  than the key (test other columns in `WHERE`), `AS OF` a constant or a column of the
-  history, and `FOR SYSTEM_TIME BETWEEN` or `FROM ... TO`.
+- Not built, refused at export with the reason: `RIGHT` and `FULL` joins, `ON` tests of the
+  messages' columns (test them in `WHERE`), `AS OF` a constant or a column of the history,
+  and `FOR SYSTEM_TIME BETWEEN` or `FROM ... TO`.
 - A query that names a column the history does not have fails, and the error lists the
   history's columns.
 - Temporal joins run where lookups run, in exported services and the Run tab.

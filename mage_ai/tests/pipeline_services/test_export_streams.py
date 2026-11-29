@@ -874,8 +874,8 @@ class StreamSqlExportTest(StreamExportTestCase):
              'RIGHT JOIN ... FOR SYSTEM_TIME is not built'),
             (self.JOIN_QUERY.replace('o.ordered_at', "'2026-11-01'"), 'default',
              "AS OF '2026-11-01' is not built"),
-            (self.JOIN_QUERY.replace('o.product_id = p.id', 'o.product_id = p.id AND p.live'),
-             'default', "a temporal join's ON is its key"),
+            (self.JOIN_QUERY.replace('o.product_id = p.id', 'o.product_id = p.id AND o.live'),
+             'default', "test the messages' columns in WHERE"),
             (self.JOIN_QUERY.replace('o.product_id = p.id', 'o.product_id = q.id'), 'default',
              'name the key as o.<field> = p.<column>'),
         ]
