@@ -119,6 +119,8 @@ Measured on 200 pipelines, 20,000 runs (development/gateway.md, The server at sc
 - Fixed: a table taken out of a PostgreSQL source's `tables` and named again later was not
   copied again, so the changes made while it was out never reached the destination. It is
   copied again now.
+- Fixed: without `tables`, a table added to a publication that lists its tables got its
+  changes but never the rows it had; it is copied at the next start now.
 
 ### Streams
 

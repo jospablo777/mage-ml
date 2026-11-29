@@ -283,6 +283,8 @@ pub struct PgCdcSource {
     copy: Option<Copy>,
     /// The initial copy's tables, from its start until the stream restarts.
     copy_tables: Vec<CopyTable>,
+    /// The tables the last start read (those named, or the publication's).
+    reading: Vec<String>,
     /// The last copied row's position, until the sinks took it.
     copy_last: Option<u64>,
     record: Option<Arc<dyn CopyRecord>>,
@@ -322,6 +324,7 @@ impl PgCdcSource {
             renamed: HashMap::new(),
             copy: None,
             copy_tables: Vec::new(),
+            reading: Vec::new(),
             copy_last: None,
             record: None,
             probe: None,
@@ -515,81 +518,99 @@ impl PgCdcSource {
             .collect())
     }
 
-    /// What the copy reads at this start: every table until a copy was done, then the tables
-    /// named since; their changes since the slot's position follow the copy, as the first
-    /// copy's do.
-    async fn to_copy(&self, client: &Client) -> Result<Vec<String>, ConnectorError> {
+    /// The tables this start reads: those named, or the publication's, and whether the
+    /// publication is FOR ALL TABLES (a table made later comes whole through the log).
+    async fn reading(&self, client: &Client) -> Result<(Vec<String>, bool), ConnectorError> {
         let s = &self.settings;
-        if !s.snapshot {
+        if !s.tables.is_empty() {
+            let mut named = Vec::new();
+            for table in &s.tables {
+                if !named.contains(table) {
+                    named.push(table.clone());
+                }
+            }
+            return Ok((named, false));
+        }
+        let tables = client
+            .query(
+                "SELECT schemaname || '.' || tablename FROM pg_publication_tables \
+                 WHERE pubname = $1 ORDER BY 1",
+                &[&s.publication],
+            )
+            .await
+            .map_err(|e| classify("reading the publication's tables", e))?
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
+        let all: bool = client
+            .query_opt(
+                "SELECT puballtables FROM pg_publication WHERE pubname = $1",
+                &[&s.publication],
+            )
+            .await
+            .map_err(|e| classify("reading the publication", e))?
+            .is_some_and(|row| row.get(0));
+        Ok((tables, all))
+    }
+
+    /// What the copy reads at this start: every table until a copy was done, then the tables
+    /// read since (named since, or added to a publication that lists its tables); their
+    /// changes since the slot's position follow the copy, as the first copy's do.
+    fn to_copy(&self, reading: &[String], all_tables: bool) -> Result<Vec<String>, ConnectorError> {
+        if !self.settings.snapshot {
             return Ok(Vec::new());
         }
         let done = match &self.record {
-            Some(record) => record.done(&s.slot)?,
+            Some(record) => record.done(&self.settings.slot)?,
             None => None,
         };
-        match done {
-            None if s.tables.is_empty() => client
-                .query(
-                    "SELECT schemaname || '.' || tablename FROM pg_publication_tables \
-                     WHERE pubname = $1 ORDER BY 1",
-                    &[&s.publication],
-                )
-                .await
-                .map_err(|e| classify("reading the publication's tables", e))
-                .map(|rows| rows.iter().map(|r| r.get(0)).collect()),
-            None => Ok(s.tables.clone()),
-            Some(before) if before.is_empty() => Ok(Vec::new()),
-            Some(before) => Ok(s
-                .tables
+        Ok(match done {
+            None => reading.to_vec(),
+            // A copy recorded before its tables were kept, or of a publication FOR ALL
+            // TABLES, whose tables made later came through the log from their start.
+            Some(before) if before.is_empty() || all_tables => Vec::new(),
+            Some(before) => reading
                 .iter()
                 .filter(|t| !before.contains(t))
                 .cloned()
-                .collect()),
-        }
+                .collect(),
+        })
     }
 
-    /// The tables a finished copy records.
-    fn named(&self) -> Vec<String> {
-        let mut names = self.settings.tables.clone();
-        names.sort();
-        names.dedup();
-        names
-    }
-
-    /// What a finished copy records: the tables named, or with none named the tables it
-    /// read (the publication's), so a list named later knows which of them were copied.
+    /// What a finished copy records: the tables this start reads, each copied now or
+    /// before, so a list read later knows which of them were.
     fn recorded(&self) -> Vec<String> {
-        if !self.settings.tables.is_empty() {
-            return self.named();
-        }
-        let mut names: Vec<String> = self.copy_tables.iter().map(|t| t.table.clone()).collect();
+        let mut names = self.reading.clone();
         names.sort();
         names.dedup();
         names
     }
 
-    /// A table taken out of `tables` gets no changes from then on, so its copy no longer
-    /// holds: the record keeps the tables still named, and one named again is copied
-    /// again. Before, it counted as copied, and the changes made while it was out were
-    /// never in the destination (I-611).
-    fn forget_unnamed(&self) -> Result<(), ConnectorError> {
+    /// A table no longer read (taken out of `tables`, or out of a publication that lists
+    /// its tables) gets no changes from then on, so its copy no longer holds: the record
+    /// keeps the tables still read, and one read again is copied again. Before, it counted
+    /// as copied, and the changes made while it was out were never in the destination
+    /// (I-611).
+    fn forget_unread(&self, reading: &[String], all_tables: bool) -> Result<(), ConnectorError> {
         let Some(record) = &self.record else {
             return Ok(());
         };
-        if self.settings.tables.is_empty() {
+        if all_tables {
             return Ok(());
         }
         let Some(before) = record.done(&self.settings.slot)? else {
             return Ok(());
         };
-        let named = self.named();
+        if before.is_empty() {
+            return Ok(());
+        }
         let (kept, dropped): (Vec<String>, Vec<String>) =
-            before.into_iter().partition(|t| named.contains(t));
+            before.into_iter().partition(|t| reading.contains(t));
         if dropped.is_empty() {
             return Ok(());
         }
         eprintln!(
-            "PostgreSQL stream source on {}: {} no longer named; copied again if named again",
+            "PostgreSQL stream source on {}: {} no longer read; copied again if read again",
             self.label(),
             dropped.join(", ")
         );
@@ -607,8 +628,10 @@ impl PgCdcSource {
         }
         self.publish_named(&client).await?;
         self.named_ids = self.read_named_ids(&client).await?;
-        self.forget_unnamed()?;
-        let tables = self.to_copy(&client).await?;
+        let (reading, all_tables) = self.reading(&client).await?;
+        self.forget_unread(&reading, all_tables)?;
+        let tables = self.to_copy(&reading, all_tables)?;
+        self.reading = reading;
         let copy = !tables.is_empty();
         if copy {
             let first = match &self.record {
@@ -2343,21 +2366,151 @@ mod tests {
         assert_eq!(copied, [row("snapshot", &out, 10, "while out")]);
         again.close().await;
 
-        // Every table taken out: the record goes, and the next start copies what is named.
-        config["tables"] = serde_json::json!([]);
-        let all = start(&config);
-        all.forget_unnamed().unwrap();
+        // Every table recorded taken out: the record goes, and the next start copies what
+        // is named.
         config["tables"] = serde_json::json!([format!("public.{out}")]);
         let only_out = start(&config);
         *record.0.lock().unwrap() = Some(vec![format!("public.{kept}")]);
-        only_out.forget_unnamed().unwrap();
+        only_out
+            .forget_unread(&[format!("public.{out}")], false)
+            .unwrap();
         assert_eq!(record.0.lock().unwrap().clone(), None);
-        drop(all);
         drop(only_out);
         drop_slot(&admin, &slot).await;
         admin
             .batch_execute(&format!(
                 "DROP PUBLICATION {slot}; DROP TABLE {kept}, {out}"
+            ))
+            .await
+            .unwrap();
+    }
+
+    /// A publication the user keeps, listing its tables: a table added to it is copied at
+    /// the next start (its rows before were never in the log the stream reads), one taken out
+    /// and added again is copied again. FOR ALL TABLES copies nothing new: a table made later
+    /// comes through the log from its start.
+    #[tokio::test]
+    async fn a_listing_publication_copies_the_tables_added_to_it() {
+        let Some(mut config) = crate::history::tests::server() else {
+            eprintln!("MAGE_TEST_POSTGRES_URL is not set: skipped");
+            return;
+        };
+        let id = std::process::id();
+        let (first, later) = (format!("cdc_pub_first_{id}"), format!("cdc_pub_later_{id}"));
+        let slot = format!("cdc_pub_{id}");
+        config["replication_slot"] = slot.clone().into();
+        config["publication_name"] = slot.clone().into();
+        config["snapshot"] = "initial".into();
+        config["create_slot"] = false.into();
+        let admin = plain_client(&Settings::new(&config).unwrap(), "test")
+            .await
+            .unwrap();
+        let wal_level: String = admin.query_one("SHOW wal_level", &[]).await.unwrap().get(0);
+        if wal_level != "logical" {
+            eprintln!("the test server's wal_level is {wal_level}, not logical: skipped");
+            return;
+        }
+        admin
+            .batch_execute(&format!(
+                "DROP TABLE IF EXISTS {first}, {later}; \
+                 CREATE TABLE {first} (id integer PRIMARY KEY, v text); \
+                 CREATE TABLE {later} (id integer PRIMARY KEY, v text); \
+                 INSERT INTO {first} VALUES (1, 'a'); INSERT INTO {later} VALUES (20, 'old'); \
+                 CREATE PUBLICATION {slot} FOR TABLE {first}"
+            ))
+            .await
+            .unwrap();
+        admin
+            .query(
+                "SELECT pg_create_logical_replication_slot($1, 'pgoutput')",
+                &[&slot],
+            )
+            .await
+            .unwrap();
+        let limits = BatchLimits {
+            max_records: 100,
+            max_bytes: 1 << 20,
+            max_wait: Duration::from_millis(200),
+        };
+        let record = Arc::new(Copied::default());
+        let start = || {
+            PgCdcSource::new(&config, limits)
+                .unwrap()
+                .with_copy_record(record.clone())
+        };
+        let row = |op: &str, table: &str, id: i64, v: &str| {
+            (op.to_string(), table.to_string(), id, v.to_string())
+        };
+        let mut source = start();
+        source.next_event().await.unwrap();
+        assert_eq!(
+            read_until(&mut source, |f| !f.is_empty()).await,
+            [row("snapshot", &first, 1, "a")]
+        );
+        source.close().await;
+        assert_eq!(
+            record.0.lock().unwrap().clone(),
+            Some(vec![format!("public.{first}")])
+        );
+
+        // Added to the publication with a row it had before: copied at the next start.
+        admin
+            .batch_execute(&format!("ALTER PUBLICATION {slot} ADD TABLE {later}"))
+            .await
+            .unwrap();
+        let mut added = start();
+        added.next_event().await.unwrap();
+        let copying: Vec<String> = added.copy_tables.iter().map(|t| t.table.clone()).collect();
+        assert_eq!(copying, [format!("public.{later}")]);
+        assert_eq!(
+            read_until(&mut added, |f| !f.is_empty()).await,
+            [row("snapshot", &later, 20, "old")]
+        );
+        added.close().await;
+
+        // Out of the publication, changed, added again: copied again as it is.
+        admin
+            .batch_execute(&format!("ALTER PUBLICATION {slot} DROP TABLE {later}"))
+            .await
+            .unwrap();
+        let mut without = start();
+        without.next_event().await.unwrap();
+        assert!(without.copy.is_none());
+        without.close().await;
+        assert_eq!(
+            record.0.lock().unwrap().clone(),
+            Some(vec![format!("public.{first}")])
+        );
+        admin
+            .batch_execute(&format!(
+                "UPDATE {later} SET v = 'while out' WHERE id = 20; \
+                 ALTER PUBLICATION {slot} ADD TABLE {later}"
+            ))
+            .await
+            .unwrap();
+        let mut again = start();
+        again.next_event().await.unwrap();
+        assert_eq!(
+            read_until(&mut again, |f| !f.is_empty()).await,
+            [row("snapshot", &later, 20, "while out")]
+        );
+        again.close().await;
+
+        // FOR ALL TABLES: nothing new is copied, and nothing is forgotten.
+        let all = start();
+        let tables = [format!("public.{first}"), format!("public.{later}")];
+        assert!(all.to_copy(&tables, true).unwrap().is_empty());
+        *record.0.lock().unwrap() = Some(vec![format!("public.{first}")]);
+        all.forget_unread(&tables[1..], true).unwrap();
+        assert_eq!(
+            record.0.lock().unwrap().clone(),
+            Some(vec![format!("public.{first}")])
+        );
+        drop(all);
+        drop_slot(&admin, &slot).await;
+        admin
+            .batch_execute(&format!(
+                "DROP PUBLICATION {slot}; DROP TABLE {first}, {later}"
             ))
             .await
             .unwrap();
