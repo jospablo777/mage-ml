@@ -638,7 +638,8 @@ def temporal_of(text: str) -> Optional[Dict]:
     """
     A query with temporal joins as the engine runs it; None for a query without one. Each
     joins a history table (a PostgreSQL sink's `history` mode) for the version of the
-    message's key valid at its time, or with AS OF PROCTIME() the current version:
+    message's key valid at its time, or with AS OF PROCTIME() the current version (of any
+    table, a history or not, as the engine finds at its first connection):
 
         SELECT o.order_id, o.amount, p.price, p.name AS product
         FROM messages AS o

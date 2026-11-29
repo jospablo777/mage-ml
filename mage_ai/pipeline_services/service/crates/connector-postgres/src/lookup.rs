@@ -29,6 +29,9 @@ pub struct PgLookup {
     client: Mutex<Option<(Client, Statement)>>,
     /// A history table: its quoted name and its name in mageml_history_progress.
     history: Option<(String, String)>,
+    /// For [`PgLookup::history_or_table`]: the query of a plain table's rows, and whether
+    /// the table is one (no valid_to column), found at the first connection.
+    plain: Option<(String, std::sync::OnceLock<bool>)>,
 }
 
 /// A message's time, ISO 8601 text or Unix milliseconds, as a timestamp.
@@ -67,6 +70,7 @@ impl PgLookup {
             match_column: match_column.to_string(),
             client: Mutex::new(None),
             history: None,
+            plain: None,
         })
     }
 
@@ -101,15 +105,78 @@ impl PgLookup {
         Ok(lookup)
     }
 
+    /// A lookup of `table`, a history table or a plain one, as its columns say at the first
+    /// connection: a plain table's rows are its current ones (a SQL block's `FOR
+    /// SYSTEM_TIME AS OF PROCTIME()`), and reading one as of a time is refused.
+    pub fn history_or_table(
+        config: &Value,
+        table: &str,
+        match_column: &str,
+    ) -> Result<PgLookup, ConnectorError> {
+        let mut lookup = PgLookup::history(config, table, match_column)?;
+        let (full, _) = lookup.history.clone().expect("a history");
+        let rows = format!(
+            "SELECT * FROM {full} WHERE {m}::text = ANY($1)",
+            m = quote(match_column)
+        );
+        lookup.plain = Some((rows, std::sync::OnceLock::new()));
+        Ok(lookup)
+    }
+
+    /// Whether the table is a plain one, not a history (false for a history's lookup).
+    fn is_plain(&self) -> bool {
+        self.plain
+            .as_ref()
+            .is_some_and(|(_, plain)| plain.get().copied().unwrap_or(false))
+    }
+
+    /// The query a connection prepares: a plain table's when its columns have no valid_to.
+    async fn query_for(&self, client: &Client) -> Result<&str, ConnectorError> {
+        let Some((rows, plain)) = &self.plain else {
+            return Ok(&self.query);
+        };
+        if plain.get().is_none() {
+            let (_, label) = self.history_table()?;
+            let (schema, name) = label.split_once('.').unwrap_or(("public", label.as_str()));
+            let history: bool = client
+                .query_one(
+                    "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE \
+                     table_schema = $1 AND table_name = $2 AND column_name = $3)",
+                    &[&schema, &name, &crate::history::VALID_TO],
+                )
+                .await
+                .map_err(|e| classify("reading the table's columns", e))?
+                .get(0);
+            let _ = plain.set(!history);
+        }
+        Ok(if self.is_plain() { rows } else { &self.query })
+    }
+
+    /// Fails for a plain table: times are read in a history.
+    async fn as_of_needs_history(&self) -> Result<(), ConnectorError> {
+        drop(self.connected().await?);
+        if self.is_plain() {
+            let (_, label) = self.history_table()?;
+            return Err(ConnectorError::fatal(format!(
+                "PostgreSQL lookup: {label} has no {} column, so it is not a history table (a \
+                 PostgreSQL sink's history mode): AS OF a message's time reads a history, AS OF \
+                 PROCTIME() a table's current rows",
+                crate::history::VALID_TO
+            )));
+        }
+        Ok(())
+    }
+
     async fn connected(
         &self,
     ) -> Result<tokio::sync::MutexGuard<'_, Option<(Client, Statement)>>, ConnectorError> {
         let mut guard = self.client.lock().await;
         if guard.as_ref().is_none_or(|(c, _)| c.is_closed()) {
             let client = connect(&self.settings).await?;
+            let query = self.query_for(&client).await?;
             let statement = client
                 .prepare_typed(
-                    &format!("SELECT row_to_json(q)::text FROM ({}) AS q", self.query),
+                    &format!("SELECT row_to_json(q)::text FROM ({query}) AS q"),
                     &[Type::TEXT_ARRAY],
                 )
                 .await
@@ -131,6 +198,7 @@ impl PgLookup {
         keys: &[String],
         times: &[String],
     ) -> Result<Vec<Option<Box<RawValue>>>, ConnectorError> {
+        self.as_of_needs_history().await?;
         let (table, _) = self.history_table()?;
         let sql = format!(
             "SELECT k.n, row_to_json(h)::text FROM unnest($1::text[], $2::text[]) \
@@ -181,6 +249,7 @@ impl PgLookup {
     /// Whether the history is through the latest of `times`: every change up to then is in
     /// it (mageml_history_progress).
     pub async fn covers(&self, times: &[String]) -> Result<bool, ConnectorError> {
+        self.as_of_needs_history().await?;
         let (_, label) = self.history_table()?;
         let sql = format!(
             "SELECT coalesce((SELECT through FROM {schema}.{progress} WHERE history_table = $1) \
@@ -371,6 +440,27 @@ mod tests {
             rows["2"].get().contains("\"cake\""),
             "the first row of a key stands"
         );
+        // The same table through history_or_table: no valid_to, so its rows are current,
+        // its columns are read, and a time is refused.
+        let plain = PgLookup::history_or_table(&config, &table, "id").unwrap();
+        let rows = plain.rows(&["1".into(), "9".into()]).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(
+            rows["1"].get().contains("\"tags\":[\"hot\"]"),
+            "{}",
+            rows["1"].get()
+        );
+        let columns = plain.columns().await.unwrap();
+        assert_eq!(
+            columns.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+            ["id", "name", "price", "tags"]
+        );
+        let error = plain
+            .covers(&["2026-11-01T00:00:00Z".into()])
+            .await
+            .unwrap_err();
+        assert!(error.message.contains("not a history table"), "{error:?}");
+        assert!(!error.retryable);
         client
             .batch_execute(&format!("DROP TABLE {table}"))
             .await

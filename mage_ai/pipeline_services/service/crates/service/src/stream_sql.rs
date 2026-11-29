@@ -27,6 +27,7 @@
 //! lookup (stream_lookup.rs, which waits for the history to reach the batch's times), and
 //! linked to its message by the column `__mage_row`. The table has every column of the
 //! history, typed by PostgreSQL's types, so a batch without versions has them too, null.
+//! `AS OF PROCTIME()` on a table that is not a history reads its current rows (a lookup join).
 
 use std::sync::Arc;
 

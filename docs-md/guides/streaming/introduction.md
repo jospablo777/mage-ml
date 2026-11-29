@@ -627,12 +627,15 @@ history_db:
 | --- | --- |
 | `JOIN h FOR SYSTEM_TIME AS OF o.ordered_at AS p` | Each message with its key's version at its time; one without a version is dropped |
 | `LEFT JOIN ...` | Messages without a version go on, with the history's columns null |
-| `AS OF PROCTIME()` | Each key's current version, cached as a lookup's |
+| `AS OF PROCTIME()` | Each key's current version, cached as a lookup's; on a table that is not a history (no `valid_to` column), its current row |
 | `ON o.product_id = p.id` | The key: one field of the messages equal to one column of the history |
 | Several joins, `CROSS JOIN broadcast`, `WHERE`, `SELECT *` | As in any SQL block |
 
 - The joined table has every column of the history (`valid_from`, `valid_to` and
   `_mage_deleted` too), even in a batch where no message has a version.
+- A lookup join of any PostgreSQL table, such as products by id, is `JOIN shop.products
+  FOR SYSTEM_TIME AS OF PROCTIME() AS p ON o.product_id = p.id`. `AS OF` a message's time
+  on such a table fails at the first batch, naming the table: times are read in a history.
 - Not built, refused at export with the reason: `RIGHT` and `FULL` joins, `ON` with more
   than the key (test other columns in `WHERE`), `AS OF` a constant or a column of the
   history, and `FOR SYSTEM_TIME BETWEEN` or `FROM ... TO`.

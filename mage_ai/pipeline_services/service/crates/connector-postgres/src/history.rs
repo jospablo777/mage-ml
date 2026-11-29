@@ -553,6 +553,18 @@ pub(crate) mod tests {
             "{}",
             current["1"].get()
         );
+        // Read as a history, not a plain table, by history_or_table too.
+        let either = crate::lookup::PgLookup::history_or_table(&config, &table, "id").unwrap();
+        assert_eq!(
+            either.rows(&["1".into(), "2".into()]).await.unwrap().len(),
+            1
+        );
+        assert!(
+            either
+                .covers(&["2026-11-04T00:00:00Z".into()])
+                .await
+                .unwrap()
+        );
         let price = |row: &Option<Box<RawValue>>| {
             row.as_ref()
                 .map(|r| serde_json::from_str::<Value>(r.get()).unwrap()["price"].to_string())

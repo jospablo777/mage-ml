@@ -1238,7 +1238,8 @@ fn region_session(
                 for table in spec.tables {
                     let mut lookup_spec = table.lookup;
                     lookup_spec.connection = io_config::render(&lookup_spec.connection, &lookup);
-                    let fetch = mage_connector_postgres::lookup::PgLookup::history(
+                    // A history, or a plain table read as of PROCTIME().
+                    let fetch = mage_connector_postgres::lookup::PgLookup::history_or_table(
                         &lookup_spec.connection,
                         lookup_spec.history.as_deref().unwrap_or_default(),
                         &lookup_spec.match_column,
