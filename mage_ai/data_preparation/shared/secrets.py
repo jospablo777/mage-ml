@@ -9,8 +9,14 @@ from mage_ai.data_preparation.models.project import Project
 from mage_ai.orchestration.constants import Entity
 from mage_ai.orchestration.db import safe_db_query
 from mage_ai.settings.repo import get_data_dir
+from mage_ai.shared.environments import is_test
 
 DEFAULT_MAGE_SECRETS_DIR = 'secrets'
+if is_test():
+    # The data folder is the working directory in a test run, which pytest-xdist's workers
+    # share: a test that removed the folder removed the key another worker's secrets were
+    # written with (I-496). Each worker keeps its own, as it keeps its own test database.
+    DEFAULT_MAGE_SECRETS_DIR += os.getenv('PYTEST_XDIST_WORKER', '')
 
 
 def get_secrets_dir(

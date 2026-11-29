@@ -141,15 +141,23 @@ class LearnedMemoryTest(TestCase):
         with resources.track_memory_peak(interval=0.02) as idle:
             time.sleep(0.1)
         # Random bytes: zero-filled pages can stay unmapped, and macOS compresses repeated
-        # ones under memory pressure, so neither would count in the resident size.
+        # ones under memory pressure, so neither would count in the resident size. Sizes
+        # small enough that a parallel run's memory pressure does not page them out (I-582:
+        # 340 of 500 MB were resident), and the child says when it holds its bytes.
         with resources.track_memory_peak(interval=0.02) as peak:
-            held = os.urandom(300 * 1024**2)
-            child = subprocess.Popen([sys.executable, '-c', (
-                'import os, time; b = os.urandom(200 * 1024**2); time.sleep(1)')])
-            time.sleep(0.8)
-            child.wait()
+            held = os.urandom(120 * 1024**2)
+            child = subprocess.Popen(
+                [sys.executable, '-c', (
+                    'import os, sys; b = os.urandom(80 * 1024**2); print("held", flush=True); '
+                    'sys.stdin.read()')],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+            )
+            self.assertEqual(child.stdout.readline().strip(), 'held')
+            # Both held for a dozen samples.
+            time.sleep(0.3)
+            child.communicate('', timeout=60)
             del held
-        self.assertGreater(peak.bytes - idle.bytes, 450 * 1024**2)
+        self.assertGreater(peak.bytes - idle.bytes, 170 * 1024**2)
 
 
 class AdmissionTest(DBTestCase):

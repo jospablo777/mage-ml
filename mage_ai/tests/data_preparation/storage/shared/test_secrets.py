@@ -1,5 +1,7 @@
 import os
 import shutil
+import subprocess
+import sys
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -11,6 +13,7 @@ from mage_ai.data_preparation.shared.secrets import (
     create_secret,
     delete_secret,
     get_secret_value,
+    get_secrets_dir,
 )
 from mage_ai.orchestration.constants import Entity
 from mage_ai.orchestration.db.models.secrets import Secret
@@ -23,6 +26,23 @@ from mage_ai.tests.shared.mixins import ProjectPlatformMixin
 
 
 class SecretTests(DBTestCase):
+    def test_each_test_worker_keeps_its_own_secrets_folder(self):
+        # pytest-xdist's workers share the working directory, the data folder in a test
+        # run; one shared secrets folder let a test remove the key of another's (I-496).
+        code = ('from mage_ai.data_preparation.shared.secrets import get_secrets_dir; '
+                'from mage_ai.orchestration.constants import Entity; '
+                'print(get_secrets_dir(Entity.GLOBAL))')
+        found = {}
+        for worker in ('gw7', 'gw8'):
+            result = subprocess.run(
+                [sys.executable, '-c', code], capture_output=True, text=True, timeout=120,
+                env=dict(os.environ, ENV='test_mage', PYTEST_XDIST_WORKER=worker),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            found[worker] = result.stdout.strip().splitlines()[-1]
+        self.assertTrue(found['gw7'].endswith('secretsgw7'), found)
+        self.assertNotEqual(found['gw7'], found['gw8'])
+
     def test_key_files_are_readable_by_their_owner_only(self):
         secrets_dir = os.path.join(self.repo_path, 'secrets', uuid4().hex)
 
@@ -97,7 +117,7 @@ class SecretTests(DBTestCase):
 
         _, key_uuid = _get_encryption_key(Entity.GLOBAL)
 
-        with open(os.path.join(data_dir, 'secrets', 'uuid'), 'w') as f:
+        with open(os.path.join(get_secrets_dir(Entity.GLOBAL), 'uuid'), 'w') as f:
             f.write('  ' + key_uuid + '\n ')
 
         self.assertEqual(get_secret_value('secret6'), 'value')
