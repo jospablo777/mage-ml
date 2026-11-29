@@ -48,6 +48,8 @@ const PARTITION: PartitionId = PartitionId(0);
 /// How often the server hears where the stream is, also while it is paused. The server drops
 /// a connection it has not heard from in `wal_sender_timeout` (60 seconds by default).
 const STATUS_EVERY: Duration = Duration::from_secs(10);
+/// How often a source that keeps losing its connection says so.
+const LOST_LOG_EVERY: Duration = Duration::from_secs(30);
 /// How often an idle source asks whether it is caught up ([`Source::caught_up`]).
 const PROBE_EVERY: Duration = Duration::from_secs(1);
 /// A commit takes its time before its record is flushed: a caught-up time is moved back by
@@ -261,6 +263,8 @@ pub struct PgCdcSource {
     confirmed: u64,
     reported: u64,
     last_status: Instant,
+    /// When a lost connection was last logged.
+    lost_logged: Option<Instant>,
     in_transaction: bool,
     commit_micros: i64,
     /// `,"_mage_commit_time":"..."` of the transaction being read.
@@ -304,6 +308,7 @@ impl PgCdcSource {
             confirmed: 0,
             reported: 0,
             last_status: Instant::now(),
+            lost_logged: None,
             in_transaction: false,
             commit_micros: 0,
             commit_time: Vec::new(),
@@ -717,7 +722,19 @@ impl PgCdcSource {
         }
     }
 
-    fn lose(&mut self) -> SourceEvent {
+    /// Drops the connections; the next call connects again. Says why, at most every
+    /// [`LOST_LOG_EVERY`], so a stream that reconnects is not silent.
+    fn lose(&mut self, why: &str) -> SourceEvent {
+        if self
+            .lost_logged
+            .is_none_or(|at| at.elapsed() >= LOST_LOG_EVERY)
+        {
+            eprintln!(
+                "PostgreSQL stream source on {}: {why}; connecting again",
+                self.label()
+            );
+            self.lost_logged = Some(Instant::now());
+        }
         self.probe = None;
         self.connection = None;
         self.copy = None;
@@ -1504,7 +1521,9 @@ impl Source for PgCdcSource {
             if self.copy.is_some() {
                 return match self.copy_step().await {
                     Ok(event) => Ok(event),
-                    Err(error) if error.retryable => Ok(self.lose()),
+                    Err(error) if error.retryable => {
+                        Ok(self.lose(&format!("the copy failed: {}", error.message)))
+                    }
                     Err(error) => Err(error),
                 };
             }
@@ -1512,19 +1531,23 @@ impl Source for PgCdcSource {
                 && let Err(error) = self.start_replication().await
             {
                 if error.retryable {
-                    return Ok(self.lose());
+                    return Ok(
+                        self.lose(&format!("starting replication failed: {}", error.message))
+                    );
                 }
                 return Err(error);
             }
             loop {
                 if self.broken {
-                    return Ok(self.lose());
+                    return Ok(self.lose("reporting a commit to the server failed"));
                 }
                 if self.full() {
                     return Ok(self.take()?.expect("full"));
                 }
-                if self.report(false).await.is_err() {
-                    return Ok(self.lose());
+                if let Err(error) = self.report(false).await {
+                    return Ok(
+                        self.lose(&format!("reporting the position failed: {}", error.message))
+                    );
                 }
                 if self.paused {
                     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1537,7 +1560,8 @@ impl Source for PgCdcSource {
                     Ok(Ok(Replicated::Data { start, payload })) => {
                         if let Err(error) = self.handle(start, payload).await {
                             if error.retryable {
-                                return Ok(self.lose());
+                                return Ok(self
+                                    .lose(&format!("reading a change failed: {}", error.message)));
                             }
                             return Err(error);
                         }
@@ -1558,11 +1582,17 @@ impl Source for PgCdcSource {
                                     Some(self.caught_up.map_or(through, |t| t.max(through)));
                             }
                         }
-                        if self.report(reply).await.is_err() {
-                            return Ok(self.lose());
+                        if let Err(error) = self.report(reply).await {
+                            return Ok(self
+                                .lose(&format!("answering the server failed: {}", error.message)));
                         }
                     }
-                    Ok(Err(error)) if error.retryable => return Ok(self.lose()),
+                    Ok(Err(error)) if error.retryable => {
+                        return Ok(self.lose(&format!(
+                            "the replication connection failed: {}",
+                            error.message
+                        )));
+                    }
                     Ok(Err(error)) => return Err(error),
                     Err(_) => return Ok(self.take()?.unwrap_or(SourceEvent::Idle)),
                 }

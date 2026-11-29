@@ -60,8 +60,9 @@ def playground_db(postgres_settings):
         if cursor.fetchone() is None:
             try:
                 cursor.execute(f'CREATE DATABASE {DATABASE}')
-            except psycopg2.errors.DuplicateDatabase:
-                # Another test worker made it first.
+            except (psycopg2.errors.DuplicateDatabase, psycopg2.errors.UniqueViolation):
+                # Another test worker made it first; at the same moment, PostgreSQL names it
+                # by pg_database's unique index instead.
                 pass
     admin.close()
     env = dict(

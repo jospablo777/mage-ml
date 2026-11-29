@@ -179,8 +179,11 @@ def test_changes_reach_a_table_exactly_and_a_restart_continues(
     finally:
         pipeline.delete()
 
-    # Both services' logs: a failure here once showed only the count.
-    assert first and second, (query(pg, count), '\n'.join(
+    # Both services' logs, the restarted stream's status and the slot: a failure here
+    # (I-360) once showed only the count, then logs without an error.
+    slot_state = query(pg, 'SELECT active, confirmed_flush_lsn, pg_current_wal_lsn() '
+                           f"FROM pg_replication_slots WHERE slot_name = '{cdc['slot']}'")
+    assert first and second, (query(pg, count), stream, slot_state, '\n'.join(
         f'--- {log.name}\n{log.read_text()[-4000:]}' for log in logs if log.exists()
     ))
     assert followed, (query(pg, slot), log_end)
