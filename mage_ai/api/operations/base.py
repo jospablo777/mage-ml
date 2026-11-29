@@ -1,3 +1,4 @@
+import functools
 import importlib
 import importlib.util
 import inspect
@@ -47,8 +48,21 @@ from mage_ai.shared.hash import ignore_keys, merge_dict
 from mage_ai.shared.strings import classify
 
 
+# Both run for each resource an operation presents, and gave the same answer every time:
+# inflection's rules are regular expressions, and a module that is not there (most resources
+# have no parser or monitor) was searched for again along the whole import path.
+@functools.lru_cache(maxsize=None)
 def singularize(name):
     return inflection.singularize(name)
+
+
+@functools.lru_cache(maxsize=None)
+def _optional_class(module_name: str, class_name: str):
+    """The class, or None when its module is not there."""
+    try:
+        return getattr(importlib.import_module(module_name), class_name)
+    except ModuleNotFoundError:
+        return None
 
 
 class BaseOperation:
@@ -771,25 +785,13 @@ class BaseOperation:
         return singularize(self.resource)
 
     def __monitor_class(self):
-        try:
-            return getattr(
-                importlib.import_module(
-                    'mage_ai.api.monitors.{}Monitor'.format(self.__classified_class())
-                ),
-                '{}Monitor'.format(self.__classified_class()),
-            )
-        except ModuleNotFoundError:
-            return BaseMonitor
+        klass = self.__classified_class()
+        return _optional_class(f'mage_ai.api.monitors.{klass}Monitor', f'{klass}Monitor') or \
+            BaseMonitor
 
     def __parser_class(self) -> Union[BaseParser, None]:
         klass = self.__classified_class()
-        module_name = f'mage_ai.api.parsers.{klass}Parser'
-        class_name = f'{klass}Parser'
-
-        try:
-            return getattr(importlib.import_module(module_name), class_name)
-        except ModuleNotFoundError:
-            return None
+        return _optional_class(f'mage_ai.api.parsers.{klass}Parser', f'{klass}Parser')
 
     def __policy_class(self):
         return getattr(
