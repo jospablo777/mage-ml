@@ -304,6 +304,7 @@ pattern:
 | `where` | Tests of the event's fields (`a.b` for a nested one), all met. A value is equality; a mapping takes `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `in` (a list) and `exists` (true or false). Numbers compare by value, other text by its characters. Without `where`, every event meets the step |
 | `times: 3` | The step takes three events; the result holds them in a list |
 | `absent: true` | On the last step: met when no event meets it until `within_seconds` after the first event |
+| `without` (on a step) | Tests like `where`: an event that meets them after the step's events and before the next step's drops the match. Not on the last step |
 | `key_as` | The result's field for the key (`key` by default) |
 
 How events are matched:
@@ -337,6 +338,24 @@ The match is emitted when the watermark passes ten minutes after `started`, with
 partition's messages, so a partition that receives nothing emits nothing until its next
 message, unless the source's `event_time` sets
 [`idle_seconds`](#event-time-and-late-messages).
+
+A step's own `without` limits the gap after it. Here a payment cancelled before it
+completed is not found:
+
+```yaml
+pattern:
+  key: payment_id
+  within_seconds: 600
+  steps:
+    - name: started
+      where: {status: started}
+      without: {status: cancelled}   # between started and completed only
+    - name: completed
+      where: {status: completed}
+      absent: true
+```
+
+The pattern's own `without` drops a key's matches in progress at any step.
 
 A key keeps at most 1,000 matches in progress; past that the oldest is dropped. The
 matches are saved with the positions they hold and come back after a restart, as

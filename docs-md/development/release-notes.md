@@ -16,6 +16,8 @@
   drops matches in progress, and an absent last step for what did not happen in time.
   The engine matches over event time and saves the matches with the positions they hold,
   so they come back after a restart, exactly-once delivery included.
+- A pattern step takes `without`: an event that meets it after the step and before the
+  next drops the match, such as a cancel between a payment's start and its completion.
 - `mage-service validate` (and so an exported service's image build) checks window and
   pattern settings, which were read only when the stream started.
 

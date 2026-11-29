@@ -11,7 +11,9 @@
 //! - Other events may come between two steps. A step with `times: n` takes n events.
 //! - Every event that meets the first step starts a match of its own; a match ends when its
 //!   last step is met no later than `within` after its first event.
-//! - An event that meets `without` drops the key's matches in progress.
+//! - An event that meets `without` drops the key's matches in progress. A step's own
+//!   `without` drops a match that met the step and waits for the next (Flink's
+//!   notFollowedBy): "started, then completed, without a cancel in between".
 //! - A last step with `absent` is met when no event meets it until `within` after the first
 //!   event: the match ends when the watermark passes that deadline.
 //! - A match found drops the key's other matches in progress (Flink's skip past last
@@ -149,6 +151,9 @@ pub struct Step {
     /// The last step only: met when no event meets it within the limit.
     #[serde(default)]
     pub absent: bool,
+    /// An event that meets it after this step, before the next, drops the match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without: Option<Condition>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -209,6 +214,17 @@ impl PatternSpec {
             }
             for test in &step.when.0 {
                 test.check()?;
+            }
+            if let Some(without) = &step.without {
+                if index + 1 == self.steps.len() {
+                    return Err(format!(
+                        "step {} is the last: its without has no step after it",
+                        step.name
+                    ));
+                }
+                for test in &without.0 {
+                    test.check()?;
+                }
             }
         }
         if self.steps.iter().all(|s| s.absent) {
@@ -340,6 +356,19 @@ impl Patterns {
         if spec.without.as_ref().is_some_and(|c| c.matches(&event)) {
             runs.clear();
         }
+        // A match that met a step with `without` and waits for the next one ends here.
+        runs.retain(|run| {
+            let met = run.events.len();
+            let Some(&last) = met.checked_sub(1).and_then(|i| slots.get(i)) else {
+                return true;
+            };
+            let waits_for_next = slots.get(met).is_none_or(|next| *next != last);
+            !(waits_for_next
+                && spec.steps[last]
+                    .without
+                    .as_ref()
+                    .is_some_and(|c| c.matches(&event)))
+        });
         let absent = spec.absent();
         if absent.is_some_and(|step| step.when.matches(&event)) {
             runs.retain(|run| run.events.len() < slots.len());
@@ -455,6 +484,7 @@ mod tests {
             when: Condition(when),
             times: 1,
             absent: false,
+            without: None,
         }
     }
 
@@ -593,6 +623,86 @@ mod tests {
     }
 
     #[test]
+    fn a_steps_without_drops_a_match_only_between_that_step_and_the_next() {
+        let status = |s: &str| json!({"status": s});
+        let mut started = step("started", vec![test("status", Op::Eq, json!("started"))]);
+        started.without = Some(Condition(vec![test("status", Op::Eq, json!("cancel"))]));
+        let spec = PatternSpec {
+            key: None,
+            key_as: None,
+            within_ms: 1_000,
+            steps: vec![
+                started,
+                step("paid", vec![test("status", Op::Eq, json!("paid"))]),
+                step("shipped", vec![test("status", Op::Eq, json!("shipped"))]),
+            ],
+            without: None,
+        };
+        // A cancel between started and paid ends the match.
+        let found = run(
+            &spec,
+            &[
+                (0, "o", status("started")),
+                (10, "o", status("cancel")),
+                (20, "o", status("paid")),
+                (30, "o", status("shipped")),
+            ],
+        );
+        assert!(found.is_empty(), "{found:?}");
+        // After paid, the started step's without no longer applies.
+        let found = run(
+            &spec,
+            &[
+                (0, "o", status("started")),
+                (10, "o", status("paid")),
+                (20, "o", status("cancel")),
+                (30, "o", status("shipped")),
+            ],
+        );
+        assert_eq!(found.len(), 1);
+        // A cancel before the start drops nothing: the match starts after it.
+        let found = run(
+            &spec,
+            &[
+                (0, "o", status("cancel")),
+                (10, "o", status("started")),
+                (20, "o", status("paid")),
+                (30, "o", status("shipped")),
+            ],
+        );
+        assert_eq!((found.len(), found[0].start), (1, 10));
+    }
+
+    #[test]
+    fn a_without_before_an_absent_step_keeps_a_cancelled_start_from_being_found() {
+        let mut started = step("started", vec![test("status", Op::Eq, json!("started"))]);
+        started.without = Some(Condition(vec![test("status", Op::Eq, json!("cancel"))]));
+        let spec = PatternSpec {
+            key: Some("payment".into()),
+            key_as: None,
+            within_ms: 1_000,
+            steps: vec![
+                started,
+                Step {
+                    absent: true,
+                    ..step(
+                        "completed",
+                        vec![test("status", Op::Eq, json!("completed"))],
+                    )
+                },
+            ],
+            without: None,
+        };
+        let mut patterns = Patterns::default();
+        patterns.add("p1", 0, &json!({"status": "started"}));
+        patterns.add("p2", 0, &json!({"status": "started"}));
+        patterns.add("p2", 500, &json!({"status": "cancel"}));
+        let found = patterns.advance(&spec, 2_000);
+        let keys: Vec<&str> = found.iter().map(|m| m.key.as_str()).collect();
+        assert_eq!(keys, ["p1"]);
+    }
+
+    #[test]
     fn a_start_without_its_end_is_found_when_the_watermark_passes_the_deadline() {
         let spec = PatternSpec {
             key: Some("payment".into()),
@@ -687,6 +797,12 @@ mod tests {
         let mut spec = small_then_large();
         spec.within_ms = 0;
         assert!(spec.check().is_err());
+        let mut spec = small_then_large();
+        spec.steps[1].without = Some(Condition(vec![]));
+        assert!(spec.check().unwrap_err().contains("no step after it"));
+        let mut spec = small_then_large();
+        spec.steps[0].without = Some(Condition(vec![test("x", Op::In, json!(1))]));
+        assert!(spec.check().unwrap_err().contains("list"));
         let mut spec = small_then_large();
         spec.steps[0].when.0[0].op = Op::In;
         assert!(spec.check().unwrap_err().contains("list"));

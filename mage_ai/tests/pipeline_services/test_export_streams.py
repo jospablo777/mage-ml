@@ -821,6 +821,7 @@ class PatternExportTest(StreamExportTestCase):
               where: {amount: {lt: 1}}
             - name: large
               where: {amount: {gt: 500, le: 10000}, currency: EUR}
+              without: {type: dispute}
             - name: refunded
               where: {type: refund}
               absent: true
@@ -852,7 +853,8 @@ class PatternExportTest(StreamExportTestCase):
                     dict(field='amount', op='gt', value=500),
                     dict(field='amount', op='le', value=10000),
                     dict(field='currency', op='eq', value='EUR'),
-                ], times=1, absent=False),
+                ], times=1, absent=False,
+                    without=[dict(field='type', op='eq', value='dispute')]),
                 dict(name='refunded', when=[dict(field='type', op='eq', value='refund')],
                      times=1, absent=True),
             ],
@@ -913,6 +915,8 @@ class PatternExportTest(StreamExportTestCase):
             'steps: [{name: a, where: {n: {gt: [1]}}}]': 'gt on n takes a number or a text',
             'steps: [{name: a, absent: true}]': 'absent step a follows another step',
             'steps: [{name: a}]\n  then: b': 'not then',
+            'steps: [{name: a}, {name: b, without: {n: 1}}]': 'its without has no step after',
+            'steps: [{name: a, without: {n: {in: 1}}}, {name: b}]': 'step a without',
         }
         for steps, expected in cases.items():
             with self.subTest(steps=steps):

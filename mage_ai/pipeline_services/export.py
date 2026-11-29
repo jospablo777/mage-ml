@@ -2706,7 +2706,7 @@ def _is_pattern(pipeline, block) -> bool:
 
 
 PATTERN_SETTINGS = {'key', 'key_as', 'within_seconds', 'steps', 'without'}
-PATTERN_STEP_SETTINGS = {'name', 'where', 'times', 'absent'}
+PATTERN_STEP_SETTINGS = {'name', 'where', 'times', 'absent', 'without'}
 PATTERN_OPS = ('eq', 'ne', 'lt', 'le', 'gt', 'ge', 'in', 'exists')
 PATTERN_FIELDS = ('pattern_start', 'pattern_end')
 
@@ -2850,7 +2850,18 @@ def _pattern_spec(pattern, where: str, problems: List[str]) -> Optional[Dict]:
         tests = _pattern_condition(step.get('where'), f'{where}: step {name} where', problems)
         if tests is None:
             return None
-        steps.append(dict(name=name, when=tests, times=times, absent=absent))
+        entry = dict(name=name, when=tests, times=times, absent=absent)
+        if step.get('without') is not None:
+            if index == len(raw_steps):
+                problems.append(f'{where}: step {name} is the last: its without has no step '
+                                'after it.')
+                return None
+            without = _pattern_condition(step['without'], f'{where}: step {name} without',
+                                         problems)
+            if without is None:
+                return None
+            entry['without'] = without
+        steps.append(entry)
     spec = dict(key=pattern.get('key'), within_ms=int(within * 1000), steps=steps)
     if key_as:
         spec['key_as'] = key_as
