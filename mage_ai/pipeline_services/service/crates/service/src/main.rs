@@ -1056,6 +1056,7 @@ async fn start_service(
 }
 
 async fn serve(common: Common, args: ServeArgs) -> Result<ExitCode, String> {
+    let terminate = terminate_signal();
     let schedules_enabled = args.schedules == Switch::On;
     let service = start_service(
         &common,
@@ -1161,7 +1162,7 @@ async fn serve(common: Common, args: ServeArgs) -> Result<ExitCode, String> {
     let stopping = Arc::new(tokio::sync::Notify::new());
     let signalled = stopping.clone();
     let server = axum::serve(listener, api::router(state)).with_graceful_shutdown(async move {
-        shutdown_signal().await;
+        shutdown_signal(terminate).await;
         signalled.notify_one();
         log::info("Stopping: no new runs are accepted.");
         // Streams stop reading and finish the batches in flight.
@@ -1256,14 +1257,19 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     file.write_all(text.as_bytes())
 }
 
-async fn shutdown_signal() {
+/// SIGTERM, caught from the moment this is called: tokio installs the handler then, not
+/// when the stream is first polled. The server's shutdown future runs in a task axum spawns,
+/// so a handler made there was missing until that task ran, and a SIGTERM in between ended
+/// the service with -15 instead of a graceful stop (I-618).
+fn terminate_signal() -> Option<tokio::signal::unix::Signal> {
     use tokio::signal::unix::{SignalKind, signal};
-    let mut terminate = match signal(SignalKind::terminate()) {
-        Ok(stream) => stream,
-        Err(_) => {
-            let _ = tokio::signal::ctrl_c().await;
-            return;
-        }
+    signal(SignalKind::terminate()).ok()
+}
+
+async fn shutdown_signal(terminate: Option<tokio::signal::unix::Signal>) {
+    let Some(mut terminate) = terminate else {
+        let _ = tokio::signal::ctrl_c().await;
+        return;
     };
     tokio::select! {
         _ = terminate.recv() => {}
@@ -1347,6 +1353,7 @@ fn parse_variables(pairs: &[String]) -> Result<Map<String, Value>, String> {
 }
 
 async fn run_once(common: Common, args: RunArgs) -> Result<ExitCode, String> {
+    let terminate = terminate_signal();
     // The run's summary, or its JSON, is alone on stdout; logs go to stderr.
     log::to_stderr();
     let variables = parse_variables(&args.variables)?;
@@ -1376,7 +1383,7 @@ async fn run_once(common: Common, args: RunArgs) -> Result<ExitCode, String> {
     let dispatcher = tokio::spawn(service.clone().dispatch());
     let interrupted = tokio::select! {
         _ = wait_for_run(&service, &run_id) => false,
-        _ = shutdown_signal() => true,
+        _ = shutdown_signal(terminate) => true,
     };
     if interrupted {
         log::warn("Interrupted: cancelling the run.");
@@ -1519,6 +1526,22 @@ mod tests {
 
     use super::*;
     use std::os::unix::fs::PermissionsExt as _;
+
+    /// I-618: SIGTERM is caught from the moment terminate_signal returns, before anything
+    /// polls the stream; a handler made on the first poll left a window that ended the
+    /// service with -15. Were it missing, this would end the test process.
+    #[tokio::test]
+    async fn sigterm_is_caught_as_soon_as_the_handler_is_made() {
+        let terminate = terminate_signal();
+        assert!(terminate.is_some());
+        // SAFETY: raise has no preconditions.
+        unsafe {
+            libc::raise(libc::SIGTERM);
+        }
+        tokio::time::timeout(Duration::from_secs(5), shutdown_signal(terminate))
+            .await
+            .expect("the signal was received");
+    }
 
     #[test]
     fn loopback_addresses() {
