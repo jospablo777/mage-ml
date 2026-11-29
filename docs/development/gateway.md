@@ -173,6 +173,7 @@ block runs (SQLite). Each figure is the p50 of 20 requests, or of 5 for the rout
 | `GET /api/python_workers` (every page's navigation) | 341 ms | under 30 ms |
 | `GET /api/browser_items`, 1,433 files, in process | 179 ms | 106 ms |
 | The scheduler's pass that starts 200 runs, under the profiler | 25 s | 7.8 s |
+| A scheduler pass with 200 runs in progress, under the profiler | 1,000 ms | 775 ms |
 | The runs, triggers, overview, incidents and monitors pages' reads | not measured | every one under 60 ms |
 | A 100-block pipeline in the editor | not measured | 40 ms |
 | `mage start` until it answers (a Mac it cannot open a browser on) | 125 s | 2 s |
@@ -181,7 +182,8 @@ block runs (SQLite). Each figure is the p50 of 20 requests, or of 5 for the rout
 The causes were in Python, not in the web server: authorization asked a user's roles for
 each row (I-602), every pipeline's `metadata.yaml` parsed again for each scan (I-603), name
 and module lookups per resource (I-607), a first read the page dropped (I-601), and each run
-start hashing every file of the project (I-610). The start waited on the browser (I-613). With them fixed, a route served by the
+start hashing every file of the project (I-610), block runs read again one at a time
+(I-615). The start waited on the browser (I-613). With them fixed, a route served by the
 gateway would save at most the 12 ms of the pipelines page, so the pipelines list stays in
 Python. What remains of the scheduler's pass is creating 200 runs and 1,000 block runs one
 commit at a time, the run engine's part.
