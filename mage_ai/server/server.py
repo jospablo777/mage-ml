@@ -6,6 +6,7 @@ import re
 import shutil
 import signal
 import stat
+import threading
 import traceback
 import webbrowser
 from datetime import datetime
@@ -707,7 +708,7 @@ async def main(
         url = f'{url}/{ROUTES_BASE_PATH}'
 
     if not DISABLE_AUTO_BROWSER_OPEN and not status_only:
-        webbrowser.open_new_tab(url)
+        open_browser(url)
     logger.info(f'MageML is running at {url} and serving project {project}')
 
     # Samples the server's load and memory for the health page (server/health.py).
@@ -854,6 +855,24 @@ async def main(
         ),
     )
 
+
+
+def open_browser(url: str) -> threading.Thread:
+    """
+    Opens the server's page in a browser on a thread of its own. Opened before the event
+    loop started, a browser that could not be reached held every request: on a Mac without
+    a session's window server (over SSH, or a service) the AppleEvent waits two minutes, and
+    the server answered nothing until then (I-613).
+    """
+    def run():
+        try:
+            webbrowser.open_new_tab(url)
+        except Exception as error:
+            logger.info(f'Could not open a browser at {url}: {error}')
+
+    thread = threading.Thread(target=run, name='open-browser', daemon=True)
+    thread.start()
+    return thread
 
 def start_server(
     host: str = None,

@@ -15,6 +15,9 @@ Measured on 200 pipelines, 20,000 runs (development/gateway.md, The server at sc
   (1,433 files 179 to 106 ms).
 - A run start records its code without reading the whole project again: a scheduler pass
   starting 200 runs on 1,000 block files 25 s to 7.8 s.
+- Fixed: `mage start` on a Mac it could not open a browser on (over SSH, as a service)
+  answered nothing for two minutes, the AppleEvent's timeout. The browser opens on a thread
+  of its own now: the server answers in about 2 s.
 
 ### Quiet partitions
 

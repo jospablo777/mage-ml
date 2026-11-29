@@ -348,3 +348,35 @@ class NotFoundPageTest(AsyncHTTPTestCase):
         response = self.fetch('/no/such/page')
         self.assertEqual(response.code, 404)
         self.assertIn(b'This page could not be found', response.body)
+
+
+class OpenBrowserTest(unittest.TestCase):
+    def test_a_browser_that_does_not_answer_does_not_hold_the_server(self):
+        # I-613: opened before the event loop, a browser the Mac could not reach held every
+        # request for the AppleEvent's two minutes.
+        import threading
+        import time
+
+        from mage_ai.server import server
+
+        released = threading.Event()
+        opened = []
+
+        def slow(url):
+            released.wait(10)
+            opened.append(url)
+
+        with patch.object(server.webbrowser, 'open_new_tab', side_effect=slow):
+            start = time.monotonic()
+            thread = server.open_browser('http://localhost:6789')
+            self.assertLess(time.monotonic() - start, 1)
+            self.assertTrue(thread.daemon)
+            released.set()
+            thread.join(5)
+        self.assertEqual(opened, ['http://localhost:6789'])
+
+    def test_a_browser_that_fails_is_logged_not_raised(self):
+        from mage_ai.server import server
+
+        with patch.object(server.webbrowser, 'open_new_tab', side_effect=OSError('no')):
+            server.open_browser('http://localhost:6789').join(5)
