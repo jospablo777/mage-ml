@@ -100,3 +100,42 @@ class PolicyEntityTests(DBTestCase):
         self.assertTrue(allowed.has_at_least_viewer_role())
         # The first pipeline's answer was kept for the whole response, under the check's name.
         self.assertFalse(denied.has_at_least_viewer_role())
+
+    def test_an_operation_reads_a_users_roles_once_for_all_its_resources(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from mage_ai.api.policies.PipelinePolicy import PipelinePolicy
+        from mage_ai.api.resources.PipelineResource import PipelineResource
+        from mage_ai.api.result_set import ResultSet
+        from mage_ai.data_preparation.repo_manager import get_project_uuid
+        from mage_ai.orchestration.db import db_connection
+        from mage_ai.orchestration.db.models.oauth import Permission, User, UserRole
+
+        user = User.create(email=f'{uuid.uuid4().hex}@example.com', username=uuid.uuid4().hex)
+        role = Role.create(name=f'viewers_{uuid.uuid4().hex}')
+        UserRole.create(user_id=user.id, role_id=role.id)
+        Permission.create(
+            entity=Entity.PROJECT, entity_id=get_project_uuid(), access=8, role_id=role.id,
+        )
+        Permission.create(entity=Entity.PIPELINE, entity_id='p_3', access=0, role_id=role.id)
+        names = [f'p_{i}' for i in range(20)]
+        resources = [PipelineResource(SimpleNamespace(uuid=n), user) for n in names]
+        ResultSet(resources)
+
+        # An API operation: each pipeline's check walks owner, admin, editor and viewer,
+        # and each step read the user's roles again (I-602).
+        db_connection.start_cache()
+        try:
+            with patch.object(User, 'fetch_roles', wraps=User.fetch_roles) as fetch:
+                seen = [PipelinePolicy(r, user).has_at_least_viewer_role() for r in resources]
+        finally:
+            db_connection.stop_cache()
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual([n for n, ok in zip(names, seen) if not ok], ['p_3'])
+
+        # Outside an operation every ask reads the database, so a change shows at once.
+        with patch.object(User, 'fetch_roles', wraps=User.fetch_roles) as fetch:
+            self.assertEqual(user.get_access(Entity.PIPELINE, 'p_3'), 0)
+            self.assertEqual(user.get_access(Entity.PIPELINE, 'p_3'), 0)
+        self.assertEqual(fetch.call_count, 2)

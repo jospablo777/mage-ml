@@ -108,16 +108,17 @@ class User(BaseModel):
         Otherwise, search for permissions for the specified entity and entity_id, and
         return the access of the user for that entity.
         '''
-        access = 0
+        # An API operation's policies ask a user's access for each resource they present,
+        # and every ask compiled the three role queries again to find them in the
+        # operation's cache: about 0.9 ms a row, 180 ms for a list of 200 pipelines (I-602).
+        # The access of each entity is kept for the operation instead.
+        cache = db_connection.cache()
+        key = ('user_access', self.id, entity, entity_id)
+        if cache is not None and key in cache:
+            return cache[key]
 
-        roles = self.fetch_roles([self.id])
-        permissions = Role.fetch_permissions([r.id for r in roles])
-        permissions_role = Role.fetch_role_permissions([r.id for r in roles])
-        # A role's own permissions and those linked to it both count. A dict merge kept one
-        # list per role, so linking a permission to a role dropped the role's own.
-        permissions_mapping = group_by(lambda x: x.role_id, permissions)
-        for role_id, linked in group_by(lambda x: x.role_id, permissions_role).items():
-            permissions_mapping[role_id] = (permissions_mapping.get(role_id) or []) + linked
+        access = 0
+        roles, permissions_mapping = self.__grants()
 
         for role in roles:
             permissions_for_role = permissions_mapping.get(role.id) or []
@@ -127,7 +128,27 @@ class User(BaseModel):
                 entity_id,
                 permissions_for_role=permissions_for_role,
             )
+        if cache is not None:
+            cache[key] = access
         return access
+
+    def __grants(self):
+        """The user's roles and each role's permissions, read once per API operation."""
+        cache = db_connection.cache()
+        key = ('user_grants', self.id)
+        if cache is not None and key in cache:
+            return cache[key]
+        roles = self.fetch_roles([self.id])
+        permissions = Role.fetch_permissions([r.id for r in roles])
+        permissions_role = Role.fetch_role_permissions([r.id for r in roles])
+        # A role's own permissions and those linked to it both count. A dict merge kept one
+        # list per role, so linking a permission to a role dropped the role's own.
+        permissions_mapping = group_by(lambda x: x.role_id, permissions)
+        for role_id, linked in group_by(lambda x: x.role_id, permissions_role).items():
+            permissions_mapping[role_id] = (permissions_mapping.get(role_id) or []) + linked
+        if cache is not None:
+            cache[key] = (roles, permissions_mapping)
+        return roles, permissions_mapping
 
     @property
     def roles_display(self) -> str:
@@ -143,12 +164,12 @@ class User(BaseModel):
 
     @property
     def owner(self) -> bool:
-        access = self.project_access if self.fetch_roles([self.id]) else 0
+        access = self.project_access if self.__grants()[0] else 0
         return self._owner or access & Permission.Access.OWNER != 0
 
     @property
     def is_admin(self) -> bool:
-        if self.fetch_roles([self.id]):
+        if self.__grants()[0]:
             access = self.project_access
             return access & \
                 (Permission.Access.OWNER | Permission.Access.ADMIN) == Permission.Access.ADMIN

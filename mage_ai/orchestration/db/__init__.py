@@ -123,6 +123,13 @@ class DBConnection:
             if hasattr(self.session.registry.registry.value, 'stop_cache'):
                 self.session.registry.registry.value.stop_cache()
 
+    def cache(self):
+        """The cache of the API operation being answered (start_cache), or None."""
+        if self.session is None or not hasattr(self.session.registry.registry, 'value'):
+            return None
+        session = self.session.registry.registry.value
+        return session.cache() if hasattr(session, 'cache') else None
+
 
 def get_postgresql_schema(url):
     try:

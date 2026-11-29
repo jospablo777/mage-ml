@@ -199,11 +199,15 @@ function PipelineListPage() {
 
   // Compilations asked for from a row's right-click menu, by pipeline.
   const [compileRequests, setCompileRequests] = useState<{ [uuid: string]: number }>({});
+  // An empty query is the first render's: the page sets its page size (and saved filters)
+  // right after, so asking now would read every pipeline only to drop them.
   const { data, mutate: fetchPipelines } = api.pipelines.list({
     ...query,
     include_schedules: 1,
   }, {
     revalidateOnFocus: false,
+  }, {
+    pauseFetch: isEmptyObject(query),
   });
 
   const fromHistoryDays = useMemo(() => q?.[PipelineQueryEnum.HISTORY_DAYS] || 7, [q]);
@@ -218,7 +222,8 @@ function PipelineListPage() {
       : fromHistoryDays,
     include_schedules: 1,
   }, {}, {
-    pauseFetch: !operationHistoryEnabled || !selectedTabUUID || TAB_RECENT.uuid !== selectedTabUUID,
+    pauseFetch: !operationHistoryEnabled || !selectedTabUUID || TAB_RECENT.uuid !== selectedTabUUID
+      || isEmptyObject(query),
   });
 
   const filterPipelinesBySearchText = useCallback(
