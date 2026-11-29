@@ -2841,7 +2841,8 @@ def _pattern_entry(pipeline, block, project: Path, prefix: str, capture_: Captur
     A step's `where` tests fields (`a.b` for a nested one): a value is equality, a mapping
     takes eq, ne, lt, le, gt, ge, in (a list) or exists (true or false). `times: 3` takes
     three events, and with `more: true` three or more (every further event that meets it,
-    until the next step's); `absent: true` on the last step is met when no event meets it
+    until the next step's); `times: 0` makes a step optional: at most one event, or any
+    number with `more`; `absent: true` on the last step is met when no event meets it
     within the limit. A measure is pattern_start, pattern_end, or first, last, sum, min, max, avg or
     count of `step.field` (count of `step` counts its events). A SQL block's MATCH_RECOGNIZE
     query compiles to these settings (streaming/sql.py pattern_of).
@@ -2947,8 +2948,9 @@ def _pattern_spec(pattern, where: str, problems: List[str]) -> Optional[Dict]:
             return None
         names.add(name)
         times = step.get('times', 1)
-        if isinstance(times, bool) or not isinstance(times, int) or times < 1:
-            problems.append(f'{where}: step {name} times is a whole number above 0.')
+        if isinstance(times, bool) or not isinstance(times, int) or times < 0:
+            problems.append(f'{where}: step {name} times is a whole number, 0 for an optional '
+                            'step.')
             return None
         absent = step.get('absent', False)
         if not isinstance(absent, bool):
@@ -2965,10 +2967,10 @@ def _pattern_spec(pattern, where: str, problems: List[str]) -> Optional[Dict]:
         if not isinstance(more, bool):
             problems.append(f'{where}: step {name} more is true or false.')
             return None
-        if more and (absent or index == len(raw_steps)):
+        if (more or times == 0) and (absent or index == len(raw_steps)):
             problems.append(
-                f'{where}: step {name} is the last: taking more of it would never end a match; '
-                'follow it with a step, or end with an absent one.'
+                f'{where}: step {name} is the last: an optional step or one that takes more '
+                'would never end a match; follow it with a step, or end with an absent one.'
             )
             return None
         tests = _pattern_condition(step.get('where'), f'{where}: step {name} where', problems)

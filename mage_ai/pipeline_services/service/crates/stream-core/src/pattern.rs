@@ -10,8 +10,10 @@
 //!   passes them, and an event older than the watermark matching has reached is late.
 //! - Other events may come between two steps. A step with `times: n` takes n events; with
 //!   `more` too, n or more (SQL's `B+`, `B{3,}`): once it has n, an event that meets it is
-//!   taken by it (greedy) and the next step's event moves the match on. Only a step before
-//!   another, or before an absent last step, repeats: a last one would never end.
+//!   taken by it (greedy) and the next step's event moves the match on. `times: 0` makes a
+//!   step optional: at most one event (SQL's `B?`), or any number with `more` (`B*`); a
+//!   match may pass it, and one may start at it or past it. Only a step before another, or
+//!   before an absent last step, is optional or repeats: a last one would never end.
 //! - Every event that meets the first step starts a match of its own; a match ends when its
 //!   last step is met no later than `within` after its first event.
 //! - An event that meets `without` drops the key's matches in progress. A step's own
@@ -144,6 +146,11 @@ impl Condition {
 
 fn one() -> u32 {
     1
+}
+
+/// The events a match took in its current step, `step`.
+fn taken(run: &Run, step: usize) -> u32 {
+    run.steps.iter().rev().take_while(|&&s| s == step).count() as u32
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -284,8 +291,8 @@ impl PatternSpec {
                     step.name
                 ));
             }
-            if step.times == 0 {
-                return Err(format!("step {} has times above 0", step.name));
+            if step.times == 0 && step.absent {
+                return Err(format!("absent step {} takes no times", step.name));
             }
             if step.absent && index + 1 != self.steps.len() {
                 return Err(format!(
@@ -296,10 +303,10 @@ impl PatternSpec {
             if step.absent && (step.times != 1 || step.more) {
                 return Err(format!("absent step {} takes no times", step.name));
             }
-            if step.more && index + 1 == self.steps.len() {
+            if (step.more || step.times == 0) && index + 1 == self.steps.len() {
                 return Err(format!(
-                    "step {} is the last: taking more of it would never end a match; follow it \
-                     with a step, or end with an absent one",
+                    "step {} is the last: an optional step or one that takes more would never \
+                     end a match; follow it with a step, or end with an absent one",
                     step.name
                 ));
             }
@@ -320,6 +327,9 @@ impl PatternSpec {
         }
         if self.steps.iter().all(|s| s.absent) {
             return Err("a pattern has a step that happens before an absent one".into());
+        }
+        if self.steps.iter().all(|s| s.absent || s.times == 0) {
+            return Err("a pattern has a step that is not optional (times above 0)".into());
         }
         for test in self.without.iter().flat_map(|c| &c.0) {
             test.check()?;
@@ -380,35 +390,58 @@ impl PatternSpec {
         self.steps.len() - 1 - usize::from(self.absent().is_some())
     }
 
-    /// The steps a match's next event may meet, in the order tried: its current step while
-    /// it takes more, then the next one.
-    fn next_steps(&self, run: &Run) -> (Option<usize>, Option<usize>) {
-        let Some(&current) = run.steps.last() else {
-            return (Some(0), None);
-        };
-        let count = run
-            .steps
-            .iter()
-            .rev()
-            .take_while(|&&s| s == current)
-            .count() as u32;
-        let step = &self.steps[current];
-        let next = (current < self.last_met()).then_some(current + 1);
-        if count < step.times {
-            (Some(current), None)
-        } else if step.more {
-            (Some(current), next)
+    /// The most events a step takes: `times`, any number with `more`, and one for an
+    /// optional step (`times: 0`, SQL's `S?`).
+    fn most(&self, step: usize) -> u32 {
+        let step = &self.steps[step];
+        if step.more {
+            u32::MAX
         } else {
-            (next, None)
+            step.times.max(1)
         }
     }
 
-    /// Whether a match met every step it must: the last one its least number of times.
+    /// The steps from `from` on that an event may meet next: `from`, and past it while the
+    /// step passed is optional (`times: 0`), up to the last step an event meets.
+    fn reachable(&self, from: usize, into: &mut Vec<usize>) {
+        let mut step = from;
+        while step <= self.last_met() {
+            into.push(step);
+            if self.steps[step].times > 0 {
+                break;
+            }
+            step += 1;
+        }
+    }
+
+    /// The steps a match's next event may meet, in the order tried: its current step while
+    /// it must or may take more (greedy), then the next ones.
+    fn next_steps(&self, run: &Run) -> Vec<usize> {
+        let mut steps = Vec::with_capacity(2);
+        let Some(&current) = run.steps.last() else {
+            self.reachable(0, &mut steps);
+            return steps;
+        };
+        let count = taken(run, current);
+        if count < self.most(current) {
+            steps.push(current);
+        }
+        if count >= self.steps[current].times && current < self.last_met() {
+            self.reachable(current + 1, &mut steps);
+        }
+        steps
+    }
+
+    /// Whether a match met every step it must: its current step its least number of times,
+    /// and only optional steps after it.
     fn complete(&self, run: &Run) -> bool {
-        let last = self.last_met();
-        run.steps.last() == Some(&last)
-            && run.steps.iter().rev().take_while(|&&s| s == last).count() as u32
-                >= self.steps[last].times
+        let Some(&current) = run.steps.last() else {
+            return false;
+        };
+        taken(run, current) >= self.steps[current].times
+            && self.steps[current + 1..=self.last_met()]
+                .iter()
+                .all(|s| s.times == 0)
     }
 
     fn absent(&self) -> Option<&Step> {
@@ -438,7 +471,7 @@ struct Waiting {
 }
 
 /// A match in progress: the events it met, in order, and the step each met.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Run {
     start: i64,
     events: Vec<Value>,
@@ -530,8 +563,7 @@ impl Patterns {
                 return true;
             };
             // Past the step's least number of events: after it, before the next.
-            let count = run.steps.iter().rev().take_while(|&&s| s == last).count() as u32;
-            let waits_for_next = count >= spec.steps[last].times;
+            let waits_for_next = taken(run, last) >= spec.steps[last].times.max(1);
             !(waits_for_next
                 && spec.steps[last]
                     .without
@@ -544,10 +576,9 @@ impl Patterns {
         }
         let mut found = None;
         for (index, run) in runs.iter_mut().enumerate() {
-            let (first, second) = spec.next_steps(run);
-            let met = [first, second]
+            let met = spec
+                .next_steps(run)
                 .into_iter()
-                .flatten()
                 .find(|&s| spec.steps[s].when.matches(&event));
             if let Some(met) = met {
                 run.events.push(event.clone());
@@ -562,13 +593,17 @@ impl Patterns {
             let run = runs.swap_remove(index);
             out.push(result(spec, &key, run, time));
             runs.clear();
-        } else if spec.steps[0].when.matches(&event) {
+        } else if let Some(first) = spec
+            .next_steps(&Run::default())
+            .into_iter()
+            .find(|&s| spec.steps[s].when.matches(&event))
+        {
             let run = Run {
                 start: time,
                 events: vec![event],
-                steps: vec![0],
+                steps: vec![first],
             };
-            if absent.is_none() && spec.complete(&run) && !spec.steps[0].more {
+            if absent.is_none() && spec.complete(&run) && !spec.steps[first].more {
                 out.push(result(spec, &key, run, time));
                 runs.clear();
             } else {
@@ -615,7 +650,7 @@ fn result(spec: &PatternSpec, key: &str, run: Run, end: i64) -> Matched {
         for (step, mut events) in spec.steps.iter().zip(by_step) {
             let value = if step.absent {
                 Value::Null
-            } else if step.times == 1 && !step.more {
+            } else if step.times <= 1 && !step.more {
                 events.pop().unwrap_or(Value::Null)
             } else {
                 Value::Array(events)
@@ -1232,6 +1267,110 @@ mod tests {
         }
     }
 
+    fn letters(found: &Matched, step: &str) -> Value {
+        match &found.fields[step] {
+            Value::Array(events) => Value::from(
+                events
+                    .iter()
+                    .map(|e| e["l"].as_str().unwrap().to_string())
+                    .collect::<Vec<_>>(),
+            ),
+            Value::Null => Value::Null,
+            event => event["l"].clone(),
+        }
+    }
+
+    fn abc(middle: Step, first_optional: bool) -> PatternSpec {
+        let letter = |l: &str| vec![test("l", Op::Eq, json!(l))];
+        let mut first = step("a", letter("a"));
+        if first_optional {
+            first.times = 0;
+        }
+        PatternSpec {
+            key: None,
+            key_as: None,
+            within_ms: 1_000,
+            measures: Vec::new(),
+            without: None,
+            steps: vec![
+                first,
+                Step {
+                    when: Condition(letter("b")),
+                    ..middle
+                },
+                step("c", letter("c")),
+            ],
+        }
+    }
+
+    fn feed(spec: &PatternSpec, letters: &str) -> Vec<Matched> {
+        let events: Vec<(i64, &str, Value)> = letters
+            .chars()
+            .enumerate()
+            .map(|(i, l)| (i as i64, "k", json!({"l": l.to_string()})))
+            .collect();
+        run(spec, &events)
+    }
+
+    #[test]
+    fn optional_steps_may_be_passed_and_take_at_most_one_or_any_number() {
+        // A B* C
+        let star = abc(
+            Step {
+                times: 0,
+                more: true,
+                ..step("b", vec![])
+            },
+            false,
+        );
+        star.check().unwrap();
+        let found = feed(&star, "ac");
+        assert_eq!(letters(&found[0], "b"), json!([]));
+        let found = feed(&star, "abxbc");
+        assert_eq!(letters(&found[0], "b"), json!(["b", "b"]));
+        assert_eq!(letters(&found[0], "c"), "c");
+
+        // A B? C: one B at most; a second is another event between the steps.
+        let optional = abc(
+            Step {
+                times: 0,
+                ..step("b", vec![])
+            },
+            false,
+        );
+        let found = feed(&optional, "ac");
+        assert_eq!(letters(&found[0], "b"), Value::Null);
+        let found = feed(&optional, "abbc");
+        assert_eq!(letters(&found[0], "b"), "b");
+        assert_eq!((found[0].start, found[0].end), (0, 3));
+
+        // A? B C: a match may start past the optional first step.
+        let leading = abc(step("b", vec![]), true);
+        let found = feed(&leading, "xbc");
+        assert_eq!(letters(&found[0], "a"), Value::Null);
+        assert_eq!(found[0].start, 1);
+        let found = feed(&leading, "abc");
+        assert_eq!(letters(&found[0], "a"), "a");
+        assert_eq!(found[0].start, 0);
+    }
+
+    #[test]
+    fn a_pattern_ends_with_a_step_it_must_meet() {
+        let mut spec = small_then_large();
+        spec.steps[1].times = 0;
+        assert!(spec.check().unwrap_err().contains("an optional step"));
+        let mut spec = small_then_large();
+        spec.steps[0].times = 0;
+        spec.steps[1].times = 0;
+        spec.steps[1].absent = true;
+        let error = spec.check().unwrap_err();
+        assert!(error.contains("takes no times"), "{error}");
+        let mut spec = small_then_large();
+        spec.steps[0].times = 0;
+        spec.steps[1].absent = true;
+        assert!(spec.check().unwrap_err().contains("not optional"));
+    }
+
     #[test]
     fn a_last_step_cannot_take_more() {
         let mut spec = small_then_large();
@@ -1269,14 +1408,16 @@ mod tests {
         #[test]
         fn disorder_within_the_lateness_changes_nothing(
             events in prop::collection::vec((0i64..2_000, 0u8..3, 0u8..4, 0i64..500), 1..60),
-            more in any::<bool>(),
+            shape in 0u8..4,
         ) {
             let mut spec = PatternSpec {
                 within_ms: 300 * 64,
                 measures: Vec::new(),
                 ..small_then_large()
             };
-            spec.steps[0].more = more;
+            // The first step once, one or more, any number, or at most once.
+            spec.steps[0].more = shape == 1 || shape == 2;
+            spec.steps[0].times = if shape >= 2 { 0 } else { 1 };
             let lateness = 500 * 64;
             let value = |kind: u8| match kind {
                 0 => json!({"amount": 0.5}),

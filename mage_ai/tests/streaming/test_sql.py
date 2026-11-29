@@ -203,6 +203,17 @@ class PatternSqlTest(unittest.TestCase):
             [('S', 1, True), ('M', 2, True), ('L', 1, False)],
         )
 
+    def test_optional_variables_take_at_most_one_or_any_number(self):
+        steps = sql.pattern_of(
+            "SELECT * FROM messages MATCH_RECOGNIZE (PARTITION BY k ORDER BY t "
+            "MEASURES L.x AS l PATTERN (A? B* C{0,1} D{0,} L) "
+            "WITHIN INTERVAL '1' MINUTE)"
+        )['pattern']['steps']
+        self.assertEqual(
+            [(s['name'], s.get('times', 1), s.get('more', False)) for s in steps],
+            [('A', 0, False), ('B', 0, True), ('C', 0, False), ('D', 0, True), ('L', 1, False)],
+        )
+
     def test_without_partition_or_definitions_every_event_meets_a_step(self):
         self.assertEqual(
             sql.pattern_of("SELECT a FROM messages MATCH_RECOGNIZE (ORDER BY t "
@@ -224,10 +235,11 @@ class PatternSqlTest(unittest.TestCase):
 
         for text, message in (
             (query(within=''), 'WITHIN'),
-            (query(pattern='(A* B)'), 'alternatives and groups are not'),
-            (query(pattern='(A{1,3} B)'), 'alternatives and groups are not'),
+            (query(pattern='(A{1,3} B)'), 'or at most one'),
+            (query(pattern='(A{0} B)'), 'A{0} takes no event'),
             (query(pattern='(A B | C)'), 'alternatives and groups are not'),
-            (query(pattern='(A B+)'), 'B is the last variable: taking more of it'),
+            (query(pattern='(A B+)'), 'B is the last variable: an optional one'),
+            (query(pattern='(A B?)'), 'B is the last variable: an optional one'),
             (query(pattern='(A B A)'), 'A comes twice'),
             (query(define='A AS x > 1 OR y = 2'), 'not a test the engine runs'),
             (query(define='A AS x > B.x'), 'not a test the engine runs'),

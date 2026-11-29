@@ -38,11 +38,13 @@ Measured on 200 pipelines, 20,000 runs (development/gateway.md, The server at sc
 - A pattern takes `measures`: the result's fields from the steps' events (first, last,
   sum, min, max, avg, count, the match's start and end) in place of the whole events.
 - A SQL block's `MATCH_RECOGNIZE` query is a pattern: `PARTITION BY`, `ORDER BY` the event
-  time, `PATTERN` with `{n}`, `+` and `{n,}`, `WITHIN`, `DEFINE` with `AND` tests and
-  `MEASURES`. What the engine's steps do not do (`*`, `{n,m}`, alternatives, `ALL ROWS PER
-  MATCH`) is refused at export with the reason.
+  time, `PATTERN` with `{n}`, `+`, `*`, `?` and `{n,}`, `WITHIN`, `DEFINE` with `AND`
+  tests and `MEASURES`. What the engine's steps do not do (`{n,m}`, alternatives, `ALL ROWS
+  PER MATCH`) is refused at export with the reason.
 - A pattern step takes `more: true`: `times` is its least, and it takes every further
   event that meets it until the next step's (greedy, SQL's `S+` and `S{3,}`).
+- `times: 0` makes a step optional: at most one event (SQL's `S?`), or any number with
+  `more` (`S*`). A match may pass it.
 - `mage-service validate` (and so an exported service's image build) checks window and
   pattern settings, which were read only when the stream started.
 
