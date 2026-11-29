@@ -66,6 +66,29 @@ class PipelineSchedulerTests(DBTestCase):
             self.repo_path,
         )
 
+    def test_block_runs_are_read_again_in_one_query_with_what_changed_underneath(self):
+        from mage_ai.orchestration.db import engine
+
+        pipeline_run = create_pipeline_run_with_schedule(pipeline_uuid='test_pipeline')
+        scheduler = PipelineScheduler(pipeline_run=pipeline_run)
+        block_runs = pipeline_run.block_runs
+        self.assertGreater(len(block_runs), 1)
+        before = block_runs[0].status
+        self.assertNotEqual(before, BlockRun.BlockRunStatus.COMPLETED)
+        # Another process completes one, on its own connection: the session's copy does not
+        # know, and reading it gives what it read before.
+        with engine.begin() as connection:
+            connection.execute(
+                update(BlockRun)
+                .where(BlockRun.id == block_runs[0].id)
+                .values(status=BlockRun.BlockRunStatus.COMPLETED)
+            )
+        self.assertEqual(block_runs[0].status, before)
+        # Each block run was read again on its own; now one query reads them all.
+        with patch.object(BlockRun, 'refresh', side_effect=AssertionError('one by one')):
+            scheduler._PipelineScheduler__refresh_block_runs()
+        self.assertEqual(block_runs[0].status, BlockRun.BlockRunStatus.COMPLETED)
+
     def add_pipeline_schedule_cleanup(self, pipeline_schedule):
         self.addCleanup(self.cancel_pipeline_schedule_runs, pipeline_schedule.id)
         self.addCleanup(lambda: pipeline_schedule.update(status=ScheduleStatus.INACTIVE))

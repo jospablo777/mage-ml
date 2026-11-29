@@ -248,11 +248,21 @@ class PipelineScheduler:
             if acquired:
                 self.__schedule(block_runs)
 
+    def __refresh_block_runs(self) -> None:
+        """
+        The run's block runs as the database has them now, in one query. Each was read again
+        on its own, twice a pass: 2,000 queries a pass with 200 runs of 5 blocks in progress.
+        """
+        block_runs = self.pipeline_run.block_runs
+        if block_runs:
+            BlockRun.query.filter(
+                BlockRun.id.in_([b.id for b in block_runs]),
+            ).populate_existing().all()
+
     def __schedule(self, block_runs: List[BlockRun] = None) -> None:
         self.__run_heartbeat()
 
-        for b in self.pipeline_run.block_runs:
-            b.refresh()
+        self.__refresh_block_runs()
 
         if PipelineType.STREAMING == self.pipeline.type:
             self.__schedule_pipeline()
@@ -1100,8 +1110,7 @@ class PipelineScheduler:
         Returns:
             List[BlockRun]: A list of crashed block runs.
         """
-        for b in self.pipeline_run.block_runs:
-            b.refresh()
+        self.__refresh_block_runs()
         running_or_queued_block_runs = [
             b
             for b in self.pipeline_run.block_runs
