@@ -67,6 +67,10 @@ rust_audit() {
   # 0.55.2 and object_store depend on chrono; MageML's own uses can move to jiff.
   # paste unmaintained (RUSTSEC-2024-0436), 2026-11-28: a build-time proc macro of arrow's
   # parquet 58 (the engine's iceberg feature), no known vulnerability, no fixed release.
+  # curve25519-dalek 4.1.3 (RUSTSEC-2026-0620), 2026-11-30: a wrong scalar multiplication in
+  # the AVX-512 backend, which 4.x compiles only on nightly Rust; MageML builds on stable, so
+  # the serial or AVX2 backend runs. The fix is 5.1.0, through ed25519-dalek 3 and nkeys
+  # 0.5, and async-nats (0.53, the newest) still requires nkeys 0.4 (NATS credentials).
   local lock
   for lock in $(git ls-files '*Cargo.lock'); do
     echo "== Rust: $lock"
@@ -75,7 +79,7 @@ rust_audit() {
       --ignore RUSTSEC-2025-0141 --ignore RUSTSEC-2025-0134 \
       --ignore RUSTSEC-2026-0381 \
       --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2026-0555 --ignore RUSTSEC-2026-0542 \
-      --ignore RUSTSEC-2024-0436 || status=1
+      --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0620 || status=1
   done
 }
 
