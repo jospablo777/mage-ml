@@ -46,6 +46,28 @@ class FrontendBuildsTest(unittest.TestCase):
             )
 
 
+class DigestWithoutGitTest(unittest.TestCase):
+    def test_the_digest_is_made_where_git_is_not(self):
+        # The image's frontend stage has no git: the build stopped with
+        # "spawnSync git ENOENT" (I-620). Only node on PATH.
+        import os
+        import shutil
+        import tempfile
+
+        node = shutil.which('node')
+        if node is None:
+            self.skipTest('needs node')
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        os.symlink(node, os.path.join(folder, 'node'))
+        printed = subprocess.run(
+            [node, 'scripts/export.js', '--digest'], cwd=FRONTEND, capture_output=True,
+            text=True, timeout=120, env=dict(os.environ, PATH=folder),
+        )
+        self.assertEqual(printed.returncode, 0, printed.stderr)
+        self.assertRegex(printed.stdout.strip(), r'^[0-9a-f]{64}$')
+
+
 class PageRoutesTest(unittest.TestCase):
     """
     Every page of the build has a route in the server: a page without one sent people to

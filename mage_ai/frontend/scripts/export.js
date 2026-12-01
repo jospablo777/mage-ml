@@ -1,22 +1,49 @@
 const { execFileSync, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { cpSync, existsSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const {
+  cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync,
+} = require('node:fs');
 const path = require('node:path');
 
 // Files that do not change the build: tests, docs, Storybook. Keep in step with
 // mage_ai/tests/server/test_frontend_builds.py, which checks both builds against the sources.
 const NOT_BUILT = [/^tests\//, /\.md$/, /^playwright[^/]*$/, /^\.storybook\//, /\.stories\.tsx?$/];
 
-// A digest of the tracked sources the build comes from: sha256 over "path\0sha256(content)\n"
-// for each file, sorted by path.
+// Folders of dependencies, builds and test output, which git ignores.
+const NOT_SOURCES = new Set([
+  'node_modules', '.next', 'out', 'storybook-static', 'playwright-report', 'test-results', '.git',
+]);
+
+// Every file under dir but those folders, as paths relative to root.
+function walk(root, dir = root) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return NOT_SOURCES.has(entry.name) ? [] : walk(root, full);
+    }
+    return entry.isFile() ? [path.relative(root, full).split(path.sep).join('/')] : [];
+  });
+}
+
+// The source files: git's list (tracked, and untracked ones it does not ignore), or with no
+// git or no repository, as in the image's build stage, the files outside those folders.
+// The image's build stopped with "spawnSync git ENOENT" (I-620).
+function sourceFiles(root) {
+  try {
+    return execFileSync(
+      'git',
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.'],
+      { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+    ).split('\0');
+  } catch {
+    return walk(root);
+  }
+}
+
+// A digest of the sources the build comes from: sha256 over "path\0sha256(content)\n" for
+// each file, sorted by path.
 function sourceDigest(root) {
-  const listed = execFileSync(
-    'git',
-    ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.'],
-    { cwd: root, encoding: 'utf8' },
-  );
-  const files = listed
-    .split('\0')
+  const files = sourceFiles(root)
     .filter(file => file && !NOT_BUILT.some(pattern => pattern.test(file))
       && existsSync(path.join(root, file)))
     .sort();
