@@ -353,7 +353,97 @@ class TemporalJoinSqlTest(unittest.TestCase):
                     sql.temporal_of(query)
                 self.assertIn(expected, str(caught.exception))
 
-    def test_the_editor_says_where_a_temporal_join_runs(self):
+    def test_a_run_without_a_history_reader_says_what_it_needs(self):
         with self.assertRaises(sql.StreamSqlError) as caught:
             sql.run(self.QUERY, [dict(order_id=1)])
-        self.assertIn('exported services and the Run tab', str(caught.exception))
+        self.assertIn("block's io_config.yaml profile", str(caught.exception))
+
+
+class FakeHistories:
+    """Histories with the rows of each table by key, its columns as information_schema's."""
+
+    def __init__(self, tables):
+        self.tables = tables
+        self.asked = []
+
+    def columns(self, history):
+        return self.tables[history][0]
+
+    def rows(self, join, messages):
+        self.asked.append((join['history'], join['as_of'], len(messages)))
+        rows = self.tables[join['history']][1]
+        return [rows.get(m.get(join['key'])) for m in messages]
+
+
+class TemporalJoinRunTest(unittest.TestCase):
+    """The editor runs a temporal join as the engine does (stream_sql.rs run_with)."""
+
+    COLUMNS = [('id', 'integer'), ('name', 'text'), ('price', 'numeric'),
+               ('tags', 'jsonb'), ('valid_from', 'timestamp with time zone'),
+               ('valid_to', 'timestamp with time zone'), ('_mage_deleted', 'boolean')]
+    MESSAGES = [
+        dict(order_id=1, product_id=7, amount=2, ordered_at='2026-11-02T00:00:00Z'),
+        dict(order_id=2, product_id=8, amount=5, ordered_at='2026-11-02T00:00:00Z'),
+        dict(order_id=3, product_id=7, amount=1, ordered_at='2026-11-02T00:00:00Z'),
+    ]
+
+    def histories(self, rows=None):
+        rows = {7: dict(id=7, name='tea', price=4, tags=['hot'], valid_from='2026-11-01',
+                        valid_to=None, _mage_deleted=False)} if rows is None else rows
+        return FakeHistories({'shop.products_history': (self.COLUMNS, rows)})
+
+    def test_left_join_keeps_a_message_without_a_version_and_join_drops_it(self):
+        histories = self.histories()
+        rows = sql.run(TemporalJoinSqlTest.QUERY, self.MESSAGES, histories=histories)
+        # A join keeps no order, in the engine either: ORDER BY when it matters.
+        self.assertEqual(sorted(rows, key=lambda row: row['order_id']), [
+            dict(order_id=1, price=4.0, product='tea'),
+            dict(order_id=2, price=None, product=None),
+        ])
+        self.assertEqual(histories.asked, [('shop.products_history', 'ordered_at', 3)])
+        inner = TemporalJoinSqlTest.QUERY.replace('LEFT JOIN', 'JOIN')
+        self.assertEqual(sql.run(inner, self.MESSAGES, histories=self.histories()),
+                         [dict(order_id=1, price=4.0, product='tea')])
+
+    def test_select_star_loses_the_link_and_types_follow_postgresql(self):
+        rows = sql.run(
+            'SELECT * FROM {{ df_1 }} AS o JOIN shop.products_history FOR SYSTEM_TIME AS OF '
+            'o.ordered_at AS p ON o.product_id = p.id', self.MESSAGES[:1],
+            histories=self.histories(),
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertFalse([name for name in rows[0] if name.startswith('__mage_row')], rows)
+        self.assertEqual(rows[0]['price'], 4.0)
+        self.assertEqual(rows[0]['tags'], '["hot"]')
+
+    def test_a_batch_without_versions_still_has_the_history_columns(self):
+        rows = sql.run(TemporalJoinSqlTest.QUERY, self.MESSAGES, histories=self.histories({}))
+        self.assertEqual([row['price'] for row in rows], [None, None])
+
+    def test_two_joins_and_a_test_of_the_joined_columns(self):
+        histories = self.histories()
+        rows = sql.run(
+            'SELECT o.order_id, a.name AS then_name, b.price AS now_price '
+            'FROM {{ df_1 }} AS o '
+            'LEFT JOIN shop.products_history FOR SYSTEM_TIME AS OF o.ordered_at AS a '
+            '  ON o.product_id = a.id '
+            'LEFT JOIN shop.products_history FOR SYSTEM_TIME AS OF PROCTIME() AS b '
+            '  ON o.product_id = b.id AND b.price > 10 '
+            'ORDER BY o.order_id', self.MESSAGES, histories=histories,
+        )
+        self.assertEqual(rows, [
+            dict(order_id=1, then_name='tea', now_price=None),
+            dict(order_id=2, then_name=None, now_price=None),
+            dict(order_id=3, then_name='tea', now_price=None),
+        ])
+        self.assertEqual([as_of for _, as_of, _ in histories.asked], ['ordered_at', None])
+
+
+class KeyTextTest(unittest.TestCase):
+    def test_keys_and_times_match_as_the_engine_writes_them(self):
+        self.assertEqual(sql._key_text('a'), 'a')
+        self.assertEqual(sql._key_text(7), '7')
+        self.assertEqual(sql._key_text(1.5), '1.5')
+        self.assertEqual(sql._key_text(True), 'true')
+        for value in (None, {}, [1]):
+            self.assertIsNone(sql._key_text(value))

@@ -291,6 +291,52 @@ class SqlRunTest(StreamRunCase):
         )
 
 
+    def test_a_temporal_join_reads_its_history_with_one_reader_per_block(self):
+        made = []
+
+        class Histories:
+            def __init__(self, repo_path, configuration, wait_seconds=0, log=None):
+                self.closed = False
+                made.append((self, repo_path, wait_seconds))
+
+            def columns(self, history):
+                return [('id', 'integer'), ('price', 'numeric')]
+
+            def rows(self, join, messages):
+                return [dict(id=7, price=4) if m.get('product_id') == 7 else None
+                        for m in messages]
+
+            def close(self):
+                self.closed = True
+
+        self.pipeline = Pipeline.create(
+            self._testMethodName, repo_path=self.repo_path, pipeline_type=PipelineType.STREAMING,
+        )
+        self.addCleanup(self.pipeline.delete)
+        source = self.add('source', 'data_loader', 'connector_type: kafka\n',
+                          language=BlockLanguage.YAML)
+        enrich = self.add('enrich', 'transformer', '''
+            SELECT o.order_id, p.price FROM {{ df_1 }} AS o
+            LEFT JOIN products_history FOR SYSTEM_TIME AS OF o.ordered_at AS p
+              ON o.product_id = p.id
+        ''', upstream=[source], language=BlockLanguage.SQL)
+        self.add('sink', 'data_exporter', 'connector_type: dummy\nname: sink\n',
+                 upstream=[enrich], language=BlockLanguage.YAML)
+        with patch('mage_ai.streaming.sql.Histories', Histories):
+            _, sinks = self.run_pipeline(
+                ['sink'],
+                first=[dict(order_id=1, product_id=7, ordered_at='2026-11-02T00:00:00Z')],
+                later=[[dict(order_id=2, product_id=8, ordered_at='2026-11-02T00:00:00Z')]],
+            )
+        self.assertEqual(
+            [m for batch in sinks['sink'].batches for m in batch],
+            [dict(order_id=1, price=4.0), dict(order_id=2, price=None)],
+        )
+        # The engine's wait for the history, and the connection closed with the stream.
+        self.assertEqual([(repo, wait) for _, repo, wait in made], [(self.repo_path, 30)])
+        self.assertTrue(made[0][0].closed)
+
+
 class KeyedStateRunTest(StreamRunCase):
     """In the editor, keyed state lives in memory for the run, from empty."""
 

@@ -648,7 +648,9 @@ history_db:
   and `FOR SYSTEM_TIME BETWEEN` or `FROM ... TO`.
 - A query that names a column the history does not have fails, and the error lists the
   history's columns.
-- Temporal joins run where lookups run, in exported services and the Run tab.
+- Temporal joins run in exported services, the Run tab, a block's sample run and MageML's
+  own streaming, with the same queries. A sample run joins the versions the history has
+  when it runs; the others wait up to 30 seconds for the history to reach a batch's times.
 
 ## Keyed state
 

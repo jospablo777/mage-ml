@@ -229,6 +229,8 @@ class StreamingPipelineExecutor(PipelineExecutor):
 
         # Rust and R transformers: one program per block for the run (rust_sample).
         rust_programs: Dict = dict()
+        # Each SQL block's reader of its temporal joins' histories, kept across batches.
+        histories: Dict = dict()
         # Keyed state and timers of the blocks with state_key, in memory for the run: they
         # start empty and are not saved, unlike a service's. Timers follow the time batches
         # arrive and fire with the next batch.
@@ -319,12 +321,20 @@ class StreamingPipelineExecutor(PipelineExecutor):
                     # As the engine runs it: Polars SQL over the batch (streaming/sql.py).
                     from mage_ai.streaming import sql as stream_sql
 
+                    reader = histories.get(downstream_block.uuid)
+                    if reader is None:
+                        # The engine waits 30 s for a history to reach a batch's times.
+                        reader = histories[downstream_block.uuid] = stream_sql.Histories(
+                            self.pipeline.repo_path, downstream_block.configuration,
+                            wait_seconds=30, log=print,
+                        )
                     try:
                         outputs_by_block[downstream_block.uuid] = stream_sql.run(
                             downstream_block.content or '',
                             data if isinstance(data, list) else [data],
                             kwargs.get('broadcast'),
                             (downstream_block.configuration or {}).get('columns'),
+                            reader,
                         )
                     except Exception as error:
                         raise Exception(f'{downstream_block.uuid}: {error}') from error
@@ -406,6 +416,8 @@ class StreamingPipelineExecutor(PipelineExecutor):
                 sink.destroy()
             for program in rust_programs.values():
                 program.close()
+            for reader in histories.values():
+                reader.close()
 
     @safe_db_query
     def __update_pipeline_run_status(

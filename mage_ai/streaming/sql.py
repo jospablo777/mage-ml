@@ -8,7 +8,8 @@ A query that groups by a window of event time (GROUP BY key, TUMBLE(INTERVAL '1 
 is a window block (window_of), and a MATCH_RECOGNIZE query a pattern block (pattern_of): the
 engine keeps their state across batches, and they run where windows run, in exported
 services and the Run tab. A temporal join (JOIN products_history FOR SYSTEM_TIME AS OF
-o.ordered_at AS p) reads a PostgreSQL history in the engine (temporal_of), there too.
+o.ordered_at AS p) reads a PostgreSQL history (temporal_of): the engine's lookup in services,
+and here Histories, with the same queries, through the block's io_config.yaml profile.
 
 Frames are built and rows written by the engine's rules (stream_sql.rs): a column per field
 in the order fields first appear, typed by its values (Boolean, Int64, Float64, String;
@@ -18,8 +19,10 @@ there, of that type, null where a message has none or one that does not fit.
 """
 import json
 import math
+import os
 import re
-from typing import Any, Dict, List, Optional
+import time
+from typing import Any, Dict, List, Optional, Tuple
 
 REFERENCE = re.compile(r'\{\{(.*?)\}\}', re.S)
 # A comparison with a subquery, which the engine's Polars SQL (the Rust crate, 0.55) does not
@@ -167,8 +170,9 @@ def _value(value: Any) -> Any:
 
 
 def run(text: str, messages: List, broadcast: Optional[Dict] = None,
-        columns: Optional[Dict] = None) -> List[Dict]:
-    """The query's rows, as messages, for a batch of JSON objects."""
+        columns: Optional[Dict] = None, histories: Optional['Histories'] = None) -> List[Dict]:
+    """The query's rows, as messages, for a batch of JSON objects; `histories` reads the
+    tables of its temporal joins."""
     import polars as pl
 
     query = query_of(text)
@@ -182,10 +186,11 @@ def run(text: str, messages: List, broadcast: Optional[Dict] = None,
             'a MATCH_RECOGNIZE query runs in the engine, as pattern blocks do: in exported '
             'services and the Run tab, not in MageML\'s own streaming'
         )
-    if temporal_of(text) is not None:
+    temporal = temporal_of(text)
+    if temporal is not None and histories is None:
         raise StreamSqlError(
-            'a temporal join reads its history in PostgreSQL, in the engine: it runs in '
-            'exported services and the Run tab, not in MageML\'s own streaming'
+            'a temporal join reads its history in PostgreSQL, through the block\'s '
+            'io_config.yaml profile; this run has no connection for it'
         )
     for message in messages:
         if not isinstance(message, dict):
@@ -194,11 +199,39 @@ def run(text: str, messages: List, broadcast: Optional[Dict] = None,
             )
     if not messages:
         return []
-    context = pl.SQLContext(messages=_frame(messages, columns_of(dict(columns=columns))
-                                            if columns else None))
+    frame = _frame(messages, columns_of(dict(columns=columns)) if columns else None)
+    if temporal is not None:
+        # As the engine runs it (stream_sql.rs run_with): each join a table of the rows found
+        # for the messages, linked by their index, which the output loses.
+        query = temporal['query']
+        frame = frame.with_columns(pl.Series(JOIN_ROW, range(len(messages)), dtype=pl.Int64))
+    context = pl.SQLContext(messages=frame)
+    for join in (temporal or {}).get('joins', []):
+        declared = {JOIN_ROW: 'int'}
+        for name, data_type in histories.columns(join['history']):
+            declared[name] = _kind_of_type(data_type)
+        found = histories.rows(join, messages)
+        context.register(join['name'], _frame(
+            [{JOIN_ROW: index, **row} for index, row in enumerate(found) if row is not None],
+            declared,
+        ))
     if broadcast:
         context.register('broadcast', _frame([dict(broadcast)]))
-    out = context.execute(query).collect()
+    try:
+        out = context.execute(query).collect()
+    except Exception as error:
+        if temporal is None or 'no column named' not in str(error):
+            raise
+        # As the engine says it (stream_sql.rs named): the columns each history has.
+        named = ''.join(
+            f'; {join["history"]} has the columns '
+            + ', '.join(name for name, _ in histories.columns(join['history']))
+            for join in temporal['joins']
+        )
+        raise StreamSqlError(f'{str(error).splitlines()[0]}{named}') from error
+    if temporal is not None:
+        # The link, and its copies a SELECT * of several tables names `__mage_row:p`.
+        out = out.drop([name for name in out.columns if name.startswith(JOIN_ROW)])
     return [{name: _value(v) for name, v in row.items()} for row in out.iter_rows(named=True)]
 
 
@@ -851,3 +884,216 @@ def temporal_of(text: str) -> Optional[Dict]:
         joins=[{k: join[k] for k in ('name', 'history', 'key', 'match', 'as_of')}
                for join in found],
     )
+
+
+# A history table's own columns (connector-postgres history.rs).
+VALID_FROM = 'valid_from'
+VALID_TO = 'valid_to'
+DELETED = '_mage_deleted'
+PROGRESS_TABLE = 'mageml_history_progress'
+HISTORY_POLL_MOST = 2.0
+
+
+def _kind_of_type(data_type: str) -> str:
+    """A joined column's kind, from its PostgreSQL type as row_to_json writes its values
+    (stream_sql.rs kind_of_type)."""
+    if data_type in ('smallint', 'integer', 'bigint'):
+        return 'int'
+    if data_type in ('real', 'double precision', 'numeric'):
+        return 'float'
+    if data_type == 'boolean':
+        return 'bool'
+    if data_type in ('json', 'jsonb', 'ARRAY'):
+        return 'json'
+    return 'text'
+
+
+def _key_text(value: Any) -> Optional[str]:
+    """A value as the text a key or time is matched by (lookup.rs key_text): text as it is,
+    numbers and booleans as their JSON text; None for null, objects and arrays."""
+    if value is None or isinstance(value, (dict, list)):
+        return None
+    if isinstance(value, str):
+        return value
+    return json.dumps(value)
+
+
+def _time_of(text: str) -> str:
+    """A message's time, ISO 8601 text or Unix milliseconds, as a timestamp (lookup.rs)."""
+    return (f"(CASE WHEN {text} ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN "
+            f"to_timestamp({text}::double precision / 1000) ELSE {text}::timestamptz END)")
+
+
+def _quote(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+class Histories:
+    """
+    The rows of a SQL block's temporal joins, read with the engine's queries (connector-
+    postgres lookup.rs) through the block's io_config.yaml profile (data_provider_profile,
+    default `default`). AS OF <field> reads the version of each message's key valid at its
+    time, after waiting up to `wait_seconds` for the history to be through the batch's latest
+    time (the engine waits 30; `log` hears when it was not); AS OF PROCTIME() reads the
+    current version, or a plain table's rows. The connection opens at the first read.
+    """
+
+    def __init__(self, repo_path: str, configuration: Optional[Dict],
+                 wait_seconds: float = 0, log=None):
+        configuration = configuration or {}
+        self.repo_path = repo_path
+        self.provider = configuration.get('data_provider')
+        self.profile = configuration.get('data_provider_profile') or 'default'
+        self.wait_seconds = wait_seconds
+        self.log = log
+        self.schema = 'public'
+        self._loader = None
+        self._columns: Dict[str, List[Tuple[str, str]]] = {}
+
+    def __enter__(self) -> 'Histories':
+        return self
+
+    def __exit__(self, *args) -> None:
+        self.close()
+
+    def close(self) -> None:
+        if self._loader is not None:
+            self._loader.close()
+            self._loader = None
+
+    def _open(self):
+        if self.provider not in (None, '', 'postgres'):
+            raise StreamSqlError('a temporal join reads a PostgreSQL history; the block\'s '
+                                 f'data provider is {self.provider}')
+        if self._loader is None:
+            from mage_ai.io.config import ConfigFileLoader
+            from mage_ai.io.postgres import Postgres
+
+            path = os.path.join(self.repo_path, 'io_config.yaml')
+            if not os.path.isfile(path):
+                raise StreamSqlError('a temporal join reads its history through the block\'s '
+                                     f'io_config.yaml profile, and there is no {path}')
+            loader = Postgres.with_config(ConfigFileLoader(path, self.profile))
+            loader.open()
+            loader.conn.autocommit = True
+            self._loader = loader
+            # As the engine's lookup names a table without a schema: the profile's, or public.
+            self.schema = loader.settings.get('schema') or 'public'
+        return self._loader
+
+    def _query(self, sql: str, parameters: Tuple) -> List[Tuple]:
+        self._open()
+        try:
+            with self._loader.conn.cursor() as cursor:
+                cursor.execute(sql, parameters)
+                return cursor.fetchall()
+        except Exception:
+            # A broken connection is opened again at the next read.
+            if self._loader.conn.closed:
+                self.close()
+            raise
+
+    def _table(self, history: str) -> Tuple[str, str]:
+        """The table's schema and name; a name without a schema is in the profile's."""
+        self._open()
+        schema, _, name = history.rpartition('.')
+        return schema or self.schema, name
+
+    def columns(self, history: str) -> List[Tuple[str, str]]:
+        """The table's columns and their types (information_schema's data_type), in order,
+        asked once: the joined table has them in every batch."""
+        if history not in self._columns:
+            schema, name = self._table(history)
+            found = self._query(
+                'SELECT column_name::text, data_type::text FROM information_schema.columns '
+                'WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position',
+                (schema, name),
+            )
+            if not found:
+                raise StreamSqlError(f'the joined table {history} is not in {schema} '
+                                     f'(io_config.yaml profile {self.profile})')
+            self._columns[history] = [(column, data_type) for column, data_type in found]
+        return self._columns[history]
+
+    def rows(self, join: Dict, messages: List[Dict]) -> List[Optional[Dict]]:
+        """Each message's row of a join (temporal_of's), None without a key, a time or a row."""
+        is_history = any(name == VALID_TO for name, _ in self.columns(join['history']))
+        schema, name = self._table(join['history'])
+        table = f'{_quote(schema)}.{_quote(name)}'
+        match = _quote(join['match'])
+        at: List[int] = []
+        keys: List[str] = []
+        times: List[str] = []
+        for index, message in enumerate(messages):
+            key = _key_text(message.get(join['key']))
+            moment = _key_text(message.get(join['as_of'])) if join['as_of'] else ''
+            if key is not None and moment is not None:
+                at.append(index)
+                keys.append(key)
+                times.append(moment)
+        found: List[Optional[Dict]] = [None] * len(messages)
+        if not keys:
+            return found
+        if join['as_of']:
+            if not is_history:
+                raise StreamSqlError(
+                    f'{join["history"]} has no {VALID_TO} column, so it is not a history '
+                    'table: AS OF a message\'s time reads a history (a PostgreSQL sink\'s '
+                    'history mode); AS OF PROCTIME() reads a table\'s current rows'
+                )
+            self._wait(schema, f'{schema}.{name}', times)
+            moment = _time_of('k.at')
+            rows = self._query(
+                f'SELECT k.n, row_to_json(h)::text FROM unnest(%s::text[], %s::text[]) '
+                f'WITH ORDINALITY AS k(key, at, n) JOIN {table} AS h ON h.{match}::text = k.key '
+                f'AND h.{VALID_FROM} <= {moment} AND (h.{VALID_TO} IS NULL OR {moment} < '
+                f'h.{VALID_TO}) AND NOT h.{_quote(DELETED)}',
+                (keys, times),
+            )
+            for n, text in rows:
+                if found[at[n - 1]] is None:
+                    found[at[n - 1]] = json.loads(text)
+            return found
+        current = f' AND h.{VALID_TO} IS NULL AND NOT h.{_quote(DELETED)}' if is_history else ''
+        by_key: Dict[str, Dict] = {}
+        for (text,) in self._query(
+            f'SELECT row_to_json(h)::text FROM {table} AS h WHERE h.{match}::text = ANY(%s)'
+            f'{current}',
+            (keys,),
+        ):
+            row = json.loads(text)
+            by_key.setdefault(_key_text(row.get(join['match'])), row)
+        for index, key in zip(at, keys):
+            found[index] = by_key.get(key)
+        return found
+
+    def _wait(self, schema: str, label: str, times: List[str]) -> None:
+        """Waits up to wait_seconds for the history to be through the latest of `times`
+        (mageml_history_progress), as the engine does before it joins a batch."""
+        if self.wait_seconds <= 0:
+            return
+        deadline = time.monotonic() + self.wait_seconds
+        pause = 0.1
+        while True:
+            try:
+                covered = self._query(
+                    f'SELECT coalesce((SELECT through FROM {_quote(schema)}.'
+                    f'{_quote(PROGRESS_TABLE)} WHERE history_table = %s) >= (SELECT '
+                    f'max({_time_of("k.at")}) FROM unnest(%s::text[]) AS k(at)), false)',
+                    (label, times),
+                )[0][0]
+            except Exception as error:
+                # No progress table yet: the history has nothing.
+                if getattr(error, 'pgcode', None) != '42P01':
+                    raise
+                covered = False
+            now = time.monotonic()
+            if covered:
+                return
+            if now >= deadline:
+                if self.log is not None:
+                    self.log(f'the history {label} is not through this batch\'s latest time '
+                             f'after {self.wait_seconds} s; the batch joins the versions it has')
+                return
+            time.sleep(min(pause, deadline - now))
+            pause = min(pause * 2, HISTORY_POLL_MOST)

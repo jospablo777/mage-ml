@@ -352,8 +352,9 @@ def _run_rust(repo_path: str, pipeline, block_uuid: str, chain: List, messages: 
     return result
 
 
-def _run_sql(run: List, messages: List[Any], kwargs: Dict) -> Dict:
-    """Each SQL block's query on the messages of the block before it (streaming/sql.py)."""
+def _run_sql(repo_path: str, run: List, messages: List[Any], kwargs: Dict) -> Dict:
+    """Each SQL block's query on the messages of the block before it (streaming/sql.py); a
+    temporal join reads the history as it is now, without waiting for it to catch up."""
     from mage_ai.streaming import sql as stream_sql
 
     part: Dict = dict(logs=[], outputs={}, blocks=[])
@@ -361,8 +362,9 @@ def _run_sql(run: List, messages: List[Any], kwargs: Dict) -> Dict:
     for block in run:
         started = time.monotonic()
         try:
-            out = stream_sql.run(block.content or '', current, kwargs.get('broadcast'),
-                                 (block.configuration or {}).get('columns'))
+            with stream_sql.Histories(repo_path, block.configuration) as histories:
+                out = stream_sql.run(block.content or '', current, kwargs.get('broadcast'),
+                                     (block.configuration or {}).get('columns'), histories)
         except Exception as error:
             part['error'] = dict(block_uuid=block.uuid, message=str(error), details=None)
             return part
@@ -407,7 +409,7 @@ def _run_language_runs(repo_path: str, pipeline, block_uuid: str, runs: List[Lis
         if language in ('rust', 'r'):
             part = _run_rust(repo_path, pipeline, run[-1].uuid, run, current, variables)
         elif language == 'sql':
-            part = _run_sql(run, current, kwargs)
+            part = _run_sql(repo_path, run, current, kwargs)
         else:
             chain = [_chain_entry(pipeline, block, [run[i - 1].uuid] if i else [])
                      for i, block in enumerate(run)]
