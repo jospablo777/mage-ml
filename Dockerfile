@@ -32,13 +32,15 @@ RUN apt-get update && apt-get upgrade -y && \
 # other packages from source with r-base-dev, as on arm64. The -dev libraries are those
 # that rv sysdeps lists for the default environment (the tidyverse, arrow and the DBI
 # drivers); without them a source build fails, such as fs without libuv.
+# The repository's key is the one CRAN's Debian page names (Johannes Ranke's, new on
+# 2026-11-19), kept in /etc/apt/keyrings as the page says.
 ARG RV_VERSION=0.20.0
-RUN curl -fsSL \
-      'https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x95C0FAF38DB3CCAD0C080A7BDC78B2DDEABC47B7' \
-      -o /etc/apt/trusted.gpg.d/cran_debian_key.asc && \
+RUN install -d /etc/apt/keyrings && curl -fsSL \
+      'https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xBA4EE5DE858FFFA7CFD8563908FC7B745769E9E4' \
+      -o /etc/apt/keyrings/cran_debian.asc && \
     printf '%s\n' 'Types: deb' 'URIs: https://cloud.r-project.org/bin/linux/debian/' \
       'Suites: trixie-cran46/' 'Components:' \
-      'Signed-By: /etc/apt/trusted.gpg.d/cran_debian_key.asc' \
+      'Signed-By: /etc/apt/keyrings/cran_debian.asc' \
       > /etc/apt/sources.list.d/cran.sources && \
     apt-get update && \
     apt-get install -y --no-install-recommends r-base-core r-recommended r-base-dev \

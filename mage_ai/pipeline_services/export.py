@@ -4891,9 +4891,11 @@ def _rust_version() -> str:
 
 
 RV_VERSION = '0.20.0'
+# The key CRAN's Debian page names for its repositories (Johannes Ranke's, new on
+# 2026-11-19; the old one no longer verifies them).
 CRAN_KEY_URL = (
     'https://keyserver.ubuntu.com/pks/lookup?op=get'
-    '&search=0x95C0FAF38DB3CCAD0C080A7BDC78B2DDEABC47B7'
+    '&search=0xBA4EE5DE858FFFA7CFD8563908FC7B745769E9E4'
 )
 RV_URL = (
     'https://github.com/A2-ai/rv/releases/download/v${RV_VERSION}/'
@@ -5074,12 +5076,12 @@ def _dockerfile(capture_: Capture) -> str:
         r_install = f'''
 ARG RV_VERSION={RV_VERSION}
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && \\
-    curl -fsSL \\
+    install -d /etc/apt/keyrings && curl -fsSL \\
       '{CRAN_KEY_URL}' \\
-      -o /etc/apt/trusted.gpg.d/cran_debian_key.asc && \\
+      -o /etc/apt/keyrings/cran_debian.asc && \\
     printf '%s\\n' 'Types: deb' 'URIs: https://cloud.r-project.org/bin/linux/debian/' \\
       'Suites: trixie-cran46/' 'Components:' \\
-      'Signed-By: /etc/apt/trusted.gpg.d/cran_debian_key.asc' \\
+      'Signed-By: /etc/apt/keyrings/cran_debian.asc' \\
       > /etc/apt/sources.list.d/cran.sources && \\
     apt-get update && \\
     apt-get install -y --no-install-recommends r-base-core r-recommended r-base-dev \\
