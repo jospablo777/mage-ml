@@ -9,7 +9,7 @@ import duckdb
 
 from mage_ai.data_preparation.models.block import Block, plans
 from mage_ai.data_preparation.models.pipeline import Pipeline
-from mage_ai.orchestration import fusion
+from mage_ai.orchestration import fusion, planning
 from mage_ai.tests.base_test import DBTestCase
 
 PROFILE = 'chains_duckdb'
@@ -52,6 +52,11 @@ class DuckDBChainTest(DBTestCase):
                          [double])
         return load, double, total
 
+    def chained(self, first, following) -> bool:
+        """Whether the planner compiles the two blocks into one chain of views."""
+        pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
+        return planning.plan_pipeline(pipeline).in_segment_with(first.uuid, following.uuid)
+
     def run_stage(self, *blocks):
         pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
         fusion._run_stage_in_process(
@@ -71,8 +76,8 @@ class DuckDBChainTest(DBTestCase):
 
     def test_a_chain_becomes_views_and_the_exporter_writes_its_table(self):
         load, double, total = self.chain()
-        self.assertTrue(plans.chains_with(load, double))
-        self.assertTrue(plans.chains_with(double, total))
+        self.assertTrue(self.chained(load, double))
+        self.assertTrue(self.chained(double, total))
 
         self.run_stage(load, double, total)
 
@@ -100,7 +105,7 @@ class DuckDBChainTest(DBTestCase):
 
     def test_a_block_that_appends_keeps_its_table(self):
         load, double, total = self.chain(transform_policy='append')
-        self.assertFalse(plans.chains_with(double, total))
+        self.assertFalse(self.chained(double, total))
         self.assertIn('appends to its table', plans.sql_view_problem(double))
 
         self.run_stage(load, double, total)
@@ -127,18 +132,21 @@ class DuckDBChainTest(DBTestCase):
 
     def test_postgres_blocks_chain_and_blocks_of_two_databases_do_not(self):
         def configured(block, provider, profile=PROFILE):
+            # Through the pipeline, which the planner reads.
+            block = self.pipeline.get_block(block.uuid)
             block.configuration = dict(
                 block.configuration, data_provider=provider, data_provider_profile=profile,
             )
+            self.pipeline.save()
             return block
 
         load, double, total = self.chain()
         configured(load, 'postgres')
         configured(double, 'postgres')
-        self.assertTrue(plans.chains_with(load, double))
+        self.assertTrue(self.chained(load, double))
         # A DuckDB block reads PostgreSQL views it cannot see.
-        self.assertFalse(plans.chains_with(double, total))
+        self.assertFalse(self.chained(double, total))
         configured(total, 'postgres', 'another')
-        self.assertFalse(plans.chains_with(double, total))
+        self.assertFalse(self.chained(double, total))
         configured(total, 'mysql')
         self.assertIn('supports ClickHouse, DuckDB and PostgreSQL', plans.sql_view_problem(total))

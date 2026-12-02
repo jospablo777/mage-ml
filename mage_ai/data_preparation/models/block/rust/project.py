@@ -1,5 +1,4 @@
 """The Rust blocks of a project: finding them, building them all and reporting status."""
-import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -119,14 +118,3 @@ def status(repo_path: str, environment: Optional[str] = None) -> Dict:
         except ws.RustWorkspaceError as error:
             problems.append(str(error))
     return dict(details=details, problems=problems)
-
-
-def target_size_bytes() -> int:
-    total = 0
-    for directory, _, names in os.walk(ws.target_dir()):
-        for name in names:
-            try:
-                total += os.path.getsize(os.path.join(directory, name))
-            except OSError:
-                pass
-    return total

@@ -67,11 +67,6 @@ async def fetch_published_version(
         return None
 
 
-def release_url(version: str, repository: str = UPDATE_CHECK_REPOSITORY) -> str:
-    """The page of a release, for the header's version link and Update badge."""
-    return f'https://github.com/{repository}/releases/tag/v{version}'
-
-
 # A known release is checked again after 6 hours; a failed check (no network, rate limit)
 # after an hour.
 FRESH_SECONDS = 6 * 3600

@@ -13,7 +13,6 @@ from unittest.mock import patch
 import yaml
 
 from mage_ai.data_preparation import block_environments as envs
-from mage_ai.data_preparation.models.block import plans
 from mage_ai.data_preparation.models.constants import BlockLanguage, BlockType
 
 
@@ -94,16 +93,17 @@ class NamesTest(unittest.TestCase):
 
 
 class ChainsAndPythonTest(unittest.TestCase):
-    def test_blocks_chain_only_within_one_environment(self):
+    def test_each_block_names_the_environment_its_chain_runs_in(self):
+        # The planner (plan.rs) keeps a chain in one environment; this is what it is told.
+        def environment(block):
+            return envs.selection(block, block.language.value)
+
         first = _block(BlockLanguage.R, dict(r_environment='models'))
-        same = _block(BlockLanguage.R, dict(r_environment='models'))
-        other = _block(BlockLanguage.R)
-        self.assertTrue(plans.chains_with(first, same))
-        self.assertFalse(plans.chains_with(first, other))
+        self.assertEqual(environment(first), 'models')
+        self.assertEqual(environment(_block(BlockLanguage.R)), envs.DEFAULT)
         rust = _block(BlockLanguage.RUST, pipeline_environment=dict(rust='t'))
-        self.assertTrue(plans.chains_with(rust, _block(BlockLanguage.RUST, dict(
-            rust_environment='t'))))
-        self.assertFalse(plans.chains_with(rust, _block(BlockLanguage.RUST)))
+        self.assertEqual(environment(rust), 't')
+        self.assertEqual(environment(_block(BlockLanguage.RUST, dict(rust_environment='t'))), 't')
 
     def test_a_pipeline_that_sets_only_r_or_rust_builds_no_python_environment(self):
         from mage_ai.data_preparation import environments

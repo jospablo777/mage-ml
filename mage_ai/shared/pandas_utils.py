@@ -80,9 +80,6 @@ DATETIME_UNITS_PER_SECOND = {
     'ns': 10**9,
 }
 
-INT16_MIN, INT16_MAX = -(2**15), 2**15 - 1
-INT32_MIN, INT32_MAX = -(2**31), 2**31 - 1
-
 
 def datetime_resolution(dtype) -> str:
     """
@@ -126,25 +123,6 @@ def timedelta_to_nanoseconds(series: pd.Series) -> pd.Series:
     return result
 
 
-def integer_bit_width(min_value, max_value) -> int:
-    """
-    Smallest of 16, 32 or 64 bits that holds the range, defaulting to 64.
-
-    numpy 2 raises OverflowError when a Python int is narrowed to a type that cannot
-    hold it, so range checks replace the narrowing casts the SQL exporters used.
-    """
-    try:
-        low, high = int(min_value), int(max_value)
-    except (OverflowError, TypeError, ValueError):
-        return 64
-
-    if INT16_MIN <= low and high <= INT16_MAX:
-        return 16
-
-    if INT32_MIN <= low and high <= INT32_MAX:
-        return 32
-
-    return 64
 
 
 def concat_frames(frames: List[pd.DataFrame]) -> pd.DataFrame:

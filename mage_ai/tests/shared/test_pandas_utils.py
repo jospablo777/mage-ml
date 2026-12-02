@@ -12,7 +12,6 @@ from mage_ai.shared.pandas_utils import (
     datetime_to_epoch_seconds,
     get_setting_with_copy_warning,
     ignore_setting_with_copy_warning,
-    integer_bit_width,
     missing_as_none,
     timedelta_to_nanoseconds,
 )
@@ -175,26 +174,6 @@ class TimedeltaToNanosecondsTests(TestCase):
             timedelta_to_nanoseconds(series).tolist(), [1_000_000_000, pd.NA],
         )
 
-
-class IntegerBitWidthTests(TestCase):
-    def test_picks_the_smallest_width(self):
-        self.assertEqual(integer_bit_width(0, 1), 16)
-        self.assertEqual(integer_bit_width(-32768, 32767), 16)
-        self.assertEqual(integer_bit_width(0, 32768), 32)
-        self.assertEqual(integer_bit_width(0, 2**31), 64)
-        self.assertEqual(integer_bit_width(-(2**40), 2**40), 64)
-
-    def test_accepts_python_ints_that_do_not_fit(self):
-        """numpy 2 raises OverflowError when narrowing these, so no cast is used."""
-        self.assertEqual(integer_bit_width(0, 345100), 32)
-
-    def test_accepts_numpy_scalars(self):
-        self.assertEqual(integer_bit_width(np.int64(0), np.int64(345100)), 32)
-
-    def test_missing_bounds_fall_back_to_the_widest(self):
-        for low, high in ((None, None), (np.nan, np.nan), ('a', 'b')):
-            with self.subTest(bounds=(low, high)):
-                self.assertEqual(integer_bit_width(low, high), 64)
 
 
 class MissingAsNoneTest(TestCase):

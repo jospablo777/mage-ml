@@ -242,11 +242,6 @@ class NumpyNarrowingTest(unittest.TestCase):
         with self.assertRaises(OverflowError):
             np.int16(345100)
 
-    def test_the_shared_helper_uses_range_checks(self):
-        from mage_ai.shared.pandas_utils import integer_bit_width
-
-        self.assertEqual(integer_bit_width(0, 345100), 32)
-
 
 class CopyOnWriteTest(unittest.TestCase):
     def test_chained_assignment_does_not_reach_the_original(self):

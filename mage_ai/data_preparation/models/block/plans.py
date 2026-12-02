@@ -92,34 +92,6 @@ class Plan(dict):
 VIEW_KEY = '__mage_view__'
 
 
-def chains_with(block, following) -> bool:
-    """
-    Whether the block may plan for the next block of its stage: both Rust or both R in the
-    same environment (one R session or one Rust program runs a chain), or a ClickHouse,
-    DuckDB or PostgreSQL SQL block that replaces its table followed by a SQL block of the
-    same database and profile.
-    """
-    from mage_ai.data_preparation import block_environments
-    from mage_ai.data_preparation.models.constants import BlockLanguage
-
-    if block is None or following is None:
-        return False
-    if block.language in (BlockLanguage.RUST, BlockLanguage.R):
-        if following.language != block.language:
-            return False
-        try:
-            return block_environments.selection(block) == block_environments.selection(following)
-        except block_environments.EnvironmentNameError:
-            # The block's own run reports the name.
-            return False
-    if block.language == BlockLanguage.SQL and following.language == BlockLanguage.SQL:
-        return sql_view_problem(block) is None and _provider(following) == _provider(block) and (
-            (block.configuration or {}).get('data_provider_profile')
-            == (following.configuration or {}).get('data_provider_profile')
-        )
-    return False
-
-
 VIEW_PROVIDERS = ('clickhouse', 'duckdb', 'postgres')
 
 
