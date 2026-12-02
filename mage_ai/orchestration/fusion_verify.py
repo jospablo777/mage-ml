@@ -169,23 +169,9 @@ class JobRunner:
 
 
 def _trigger(pipeline, mode: str) -> PipelineSchedule:
-    from mage_ai.data_preparation.models.triggers import ScheduleStatus, ScheduleType
+    from mage_ai.orchestration.run_records import inactive_trigger
 
-    name = TRIGGER_NAMES[mode]
-    schedule = PipelineSchedule.repo_query.filter(
-        PipelineSchedule.name == name,
-        PipelineSchedule.pipeline_uuid == pipeline.uuid,
-    ).first()
-    if schedule is None:
-        # Inactive: schedulers start no runs of it.
-        schedule = PipelineSchedule.create(
-            name=name,
-            pipeline_uuid=pipeline.uuid,
-            repo_path=pipeline.repo_path,
-            schedule_type=ScheduleType.API,
-            status=ScheduleStatus.INACTIVE,
-        )
-    return schedule
+    return inactive_trigger(pipeline, TRIGGER_NAMES[mode])
 
 
 def _create_run(pipeline, mode: str, variables: Dict, execution_date: datetime) -> PipelineRun:

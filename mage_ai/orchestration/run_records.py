@@ -664,12 +664,15 @@ def restore_code(pipeline, run_id: int, destination: str) -> Dict[str, Any]:
 # ---- reproducing a run ------------------------------------------------------------
 
 
-def reproduction_trigger(pipeline, run_id: int):
-    """An inactive trigger for the reproductions of a run: schedulers start none of it."""
+def inactive_trigger(pipeline, name: str, description: Optional[str] = None):
+    """
+    The pipeline's trigger of that name in this project, made the first time: inactive, so
+    schedulers start none of its runs. Runs started outside the schedulers (mage run,
+    reproductions, fusion checks) go under one.
+    """
     from mage_ai.data_preparation.models.triggers import ScheduleStatus, ScheduleType
     from mage_ai.orchestration.db.models.schedules import PipelineSchedule
 
-    name = f'Reproduce run {run_id}'
     schedule = PipelineSchedule.repo_query.filter(
         PipelineSchedule.name == name,
         PipelineSchedule.pipeline_uuid == pipeline.uuid,
@@ -677,12 +680,18 @@ def reproduction_trigger(pipeline, run_id: int):
     if schedule is None:
         schedule = PipelineSchedule.create(
             name=name,
+            description=description,
             pipeline_uuid=pipeline.uuid,
             repo_path=pipeline.repo_path,
             schedule_type=ScheduleType.API,
             status=ScheduleStatus.INACTIVE,
         )
     return schedule
+
+
+def reproduction_trigger(pipeline, run_id: int):
+    """The inactive trigger the reproductions of a run go under."""
+    return inactive_trigger(pipeline, f'Reproduce run {run_id}')
 
 
 def run_reproduction(pipeline, original, log=print):

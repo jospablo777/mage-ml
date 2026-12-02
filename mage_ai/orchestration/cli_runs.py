@@ -17,23 +17,9 @@ TRIGGER_NAME = 'Command line'
 
 
 def _trigger(pipeline):
-    from mage_ai.data_preparation.models.triggers import ScheduleStatus, ScheduleType
-    from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+    from mage_ai.orchestration.run_records import inactive_trigger
 
-    trigger = PipelineSchedule.query.filter(
-        PipelineSchedule.pipeline_uuid == pipeline.uuid,
-        PipelineSchedule.name == TRIGGER_NAME,
-    ).first()
-    if trigger is None:
-        trigger = PipelineSchedule.create(
-            name=TRIGGER_NAME,
-            description='Runs started with mage run.',
-            pipeline_uuid=pipeline.uuid,
-            schedule_type=ScheduleType.API,
-            status=ScheduleStatus.INACTIVE,
-            repo_path=pipeline.repo_path,
-        )
-    return trigger
+    return inactive_trigger(pipeline, TRIGGER_NAME, description='Runs started with mage run.')
 
 
 def record(

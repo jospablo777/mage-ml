@@ -98,3 +98,33 @@ class CliRunsTest(DBTestCase):
         self.assertTrue(all(
             b.status == BlockRun.BlockRunStatus.COMPLETED for b in run.block_runs
         ))
+
+
+class InactiveTriggerTest(DBTestCase):
+    def setUp(self):
+        super().setUp()
+        self.pipeline = Pipeline.create(self._testMethodName, repo_path=self.repo_path)
+        self.addCleanup(self.pipeline.delete)
+
+    def test_one_inactive_trigger_per_name_in_this_project(self):
+        from mage_ai.data_preparation.models.triggers import ScheduleStatus, ScheduleType
+        from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+        # Another project's trigger of the same pipeline name is not this one.
+        PipelineSchedule.create(
+            name=cli_runs.TRIGGER_NAME, pipeline_uuid=self.pipeline.uuid,
+            repo_path='/elsewhere/project', schedule_type=ScheduleType.API,
+            status=ScheduleStatus.INACTIVE,
+        )
+        trigger = run_records.inactive_trigger(
+            self.pipeline, cli_runs.TRIGGER_NAME, description='Runs started with mage run.',
+        )
+        self.assertEqual(trigger.repo_path, self.pipeline.repo_path)
+        self.assertEqual(trigger.status, ScheduleStatus.INACTIVE)
+        self.assertEqual(trigger.schedule_type, ScheduleType.API)
+        self.assertEqual(trigger.description, 'Runs started with mage run.')
+        again = run_records.inactive_trigger(self.pipeline, cli_runs.TRIGGER_NAME)
+        self.assertEqual(again.id, trigger.id)
+        self.assertEqual(cli_runs._trigger(self.pipeline).id, trigger.id)
+        self.assertEqual(run_records.reproduction_trigger(self.pipeline, 7).name,
+                         'Reproduce run 7')
