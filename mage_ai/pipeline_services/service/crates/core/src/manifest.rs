@@ -261,9 +261,10 @@ impl Stream {
     /// included, are all Kafka or all PostgreSQL. Whether they share one cluster or one
     /// database is checked with their settings, when the stream starts.
     pub fn exactly_once_target(&self) -> Result<ExactlyOnceTarget, String> {
-        if self.source.kind != ConnectorKind::Kafka {
+        let files = self.source.kind == ConnectorKind::ObjectStorage;
+        if self.source.kind != ConnectorKind::Kafka && !files {
             return Err(format!(
-                "delivery: exactly_once needs a Kafka source; {} is not Kafka.",
+                "delivery: exactly_once needs a Kafka or file source; {} is neither.",
                 self.source.name
             ));
         }
@@ -277,6 +278,16 @@ impl Stream {
             (ExactlyOnceTarget::Postgres, ConnectorKind::Postgres),
         ] {
             if outputs.iter().all(|c| c.kind == kind) {
+                if files && target == ExactlyOnceTarget::Kafka {
+                    // A Kafka transaction commits a consumer group's offsets, which files
+                    // do not have.
+                    return Err(
+                        "delivery: exactly_once from files writes into PostgreSQL, Iceberg or \
+                         Delta, which keep the files' positions with the rows; into Kafka it \
+                         is at least once."
+                            .into(),
+                    );
+                }
                 return Ok(target);
             }
         }
@@ -456,6 +467,7 @@ impl ConnectorKind {
                 | ConnectorKind::Sqs
                 | ConnectorKind::Pubsub
                 | ConnectorKind::Activemq
+                | ConnectorKind::ObjectStorage
         )
     }
 
@@ -1658,8 +1670,7 @@ mod tests {
     }
 
     #[test]
-    fn exactly_once_needs_kafka_postgres_or_one_iceberg_output_and_is_left_out_when_at_least_once()
-    {
+    fn exactly_once_needs_a_kafka_or_file_source_and_a_kafka_postgres_or_one_table_output() {
         let mut stream = kafka_to_http();
         stream["delivery"] = json!("exactly_once");
         let problems = stream_manifest(json!([block("score", &[])]), stream.clone())
@@ -1717,7 +1728,25 @@ mod tests {
             parsed
                 .exactly_once_target()
                 .unwrap_err()
-                .contains("needs a Kafka source; orders is not Kafka")
+                .contains("needs a Kafka or file source; orders is neither")
+        );
+        // Files into a table keep their positions with the rows; into Kafka they cannot.
+        let mut from_files = stream.clone();
+        from_files["source"]["kind"] = json!("object_storage");
+        from_files["sinks"][0]["kind"] = json!("postgres");
+        from_files["errors"] = json!({});
+        let parsed: Stream = serde_json::from_value(from_files.clone()).unwrap();
+        assert_eq!(
+            parsed.exactly_once_target(),
+            Ok(ExactlyOnceTarget::Postgres)
+        );
+        from_files["sinks"][0]["kind"] = json!("kafka");
+        let parsed: Stream = serde_json::from_value(from_files).unwrap();
+        assert!(
+            parsed
+                .exactly_once_target()
+                .unwrap_err()
+                .contains("from files writes into PostgreSQL, Iceberg or Delta")
         );
 
         stream["sinks"][0]["kind"] = json!("kafka");

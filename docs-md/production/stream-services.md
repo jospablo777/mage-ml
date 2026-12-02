@@ -42,6 +42,7 @@ Kafka stream, or Kafka to PostgreSQL, can be
 | [`mongodb`](#mongodb) | Resume token saved in the database | One | Bulk write | Upserts with `unique_constraints` | |
 | [`postgres`](#postgresql-changes) (source) | End LSN confirmed to the slot | One | | | Position kept in the slot |
 | [`mysql`](#mysql-changes) (source) | Transaction end saved in the stream's state | One | | | Engine only |
+| [`object_storage`](#files) (source) | Next row saved in the stream's state, or in the table under exactly once | One | | Exactly once into PostgreSQL, Iceberg or Delta | Engine only |
 | [`postgres`](#postgresql) (sink) | | | Transaction committed | Upserts with `unique_constraints` | |
 | [`clickhouse`](#clickhouse) | | | Insert answered | Insert tokens | |
 | [`elasticsearch`, `opensearch`](#elasticsearch-and-opensearch) | | | Bulk answer, every document written | Same `_id` replaces the document | Messages are the documents (0.2) |
@@ -766,6 +767,55 @@ sslmode: verify-full          # disable, prefer (the default), require, verify-c
   too; add a renamed table's new name to `tables`).
 - One reader keeps one position, so the stream runs one instance. It runs on the engine
   (the Run tab and exported services), not in MageML's Python executor.
+
+### Files
+
+The `object_storage` source reads the files that land in S3 (or an S3-compatible store),
+Google Cloud Storage, Azure Blob Storage or a folder, each file once. Each row becomes a
+message, a JSON object, so blocks get rows as they get messages:
+
+```yaml
+connector_type: object_storage
+url: s3://landing/orders      # gs://, az://, file:///data/landing
+pattern: "2026/*/*.csv"       # * stops at /, ** does not; default ** (every file)
+format: auto                  # csv, jsonl, parquet, or auto by each file's extension
+delimiter: ","                # CSV; tab for tab-separated
+header: true                  # CSV; false names the columns column_1, column_2, ...
+infer_types: true             # CSV; false keeps every value as text
+start: earliest               # latest: only files that arrive after the first start
+poll_seconds: 10              # how often the location is listed
+settle_seconds: 5             # a file changed in the last 5 s waits
+file_column: _file            # adds each row's file path under this key
+delivery: exactly_once        # into PostgreSQL, Iceberg or Delta
+endpoint_url: http://minio:9000  # S3-compatible stores
+region: us-east-1
+```
+
+- Each file found gets the next number in the stream's file log, kept in its state
+  (`file-source/` in the stream's folder, or under `MAGE_SERVICE_STATE_URL`), so a restart
+  on this machine or another reads the same files in the same order and finds only new
+  ones. Files found in one listing are read oldest first, by their time, then by path.
+- A row's position is its file's number and its row, so a restart continues in the middle
+  of a file: once every sink took a batch, the next row is saved. With
+  `delivery: exactly_once` the next row commits with the rows, in one PostgreSQL
+  transaction (`mageml_stream_positions`), in the Iceberg table's properties or in the Delta
+  table's log, and the stream starts where the table says: through crashes, each row is
+  written once. Into Kafka, files are at least once.
+- CSV column types are inferred from the whole file (integers, floats, booleans, dates as
+  text), so a column with a number in row 1 and text in row 9,000 is text in every row.
+  JSON lines are read as they are; empty lines are skipped. Parquet columns keep their
+  types; dates and timestamps become ISO 8601 text, decimals keep every digit.
+- A file is read whole into memory, then sent in batches: split files of several GB.
+- A file that cannot be read (a broken Parquet file, a CSV that does not parse, a file whose
+  extension names no format under `format: auto`) stops the stream with the file's path.
+  Fix or move the file and start again; files before it are not read again.
+- A file changed after it was read is not read again: the log knows it by path.
+- Run one replica of the service: the file log has one writer, as a MySQL position does.
+- In the editor, the stream runs on the engine (the **Run** tab); `Execute pipeline` does
+  not read files.
+
+The [Files to PostgreSQL tutorial](../guides/streaming/tutorials/files-to-postgres.md) runs
+this source on a folder, exactly once.
 
 ### PostgreSQL
 

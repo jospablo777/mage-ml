@@ -439,7 +439,8 @@
                       "guides/streaming/sources/nats",
                       "guides/streaming/sources/postgres",
                       "guides/streaming/sources/rabbitmq",
-                      "guides/streaming/sources/mongodb"
+                      "guides/streaming/sources/mongodb",
+                      "guides/streaming/sources/files"
                     ]
                   },
                   {
@@ -479,6 +480,7 @@
                     "pages": [
                       "guides/streaming/tutorials/stream-examples",
                       "guides/streaming/tutorials/kafka-to-postgres",
+                      "guides/streaming/tutorials/files-to-postgres",
                       "guides/streaming/tutorials/postgres-changes-to-kafka",
                       "guides/streaming/tutorials/streaming-pipeline",
                       "guides/streaming/tutorials/magic-devcontainer",

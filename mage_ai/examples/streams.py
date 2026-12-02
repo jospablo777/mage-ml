@@ -246,6 +246,52 @@ unique_conflict_method: UPDATE
 """
 
 
+# Landed files.
+
+
+def _order_line(rng: random.Random, n: int) -> Dict:
+    return dict(order_id=n, customer=f'c{rng.randint(1, 400):04d}',
+                sku=rng.choice(['A-100', 'B-220', 'C-310', 'D-404']),
+                units=rng.randint(1, 5), price=round(rng.uniform(2, 80), 2))
+
+
+LANDING_SOURCE = """
+connector_type: object_storage
+url: "{{ env_var('LANDING_URL') }}"
+pattern: "*.csv"
+format: csv
+# A file is read once it has not changed for this long.
+settle_seconds: 2
+poll_seconds: 2
+file_column: _file
+# Rows and the files' positions commit in one PostgreSQL transaction.
+delivery: exactly_once
+"""
+
+PRICE_LINES = """
+from typing import Dict, List
+
+
+@transformer
+def price_lines(rows: List[Dict], *args, **kwargs) -> List[Dict]:
+    return [
+        dict(row, total=round(row['units'] * row['price'], 2))
+        for row in rows
+    ]
+"""
+
+ORDER_LINES_SINK = """
+connector_type: postgres
+host: "{{ env_var('PGHOST') }}"
+port: "{{ env_var('PGPORT') }}"
+database: "{{ env_var('PGDATABASE') }}"
+username: "{{ env_var('PGUSER') }}"
+password: "{{ env_var('PGPASSWORD') }}"
+schema: public
+table: order_lines
+"""
+
+
 # Multi-language stream.
 
 PARSE_EVENTS = """
@@ -458,6 +504,19 @@ EXAMPLES: Dict[str, Example] = {
         target=('postgres', 'public.shop_orders'),
         variables=['PGHOST', 'PGPORT', 'PGDATABASE', 'PGUSER', 'PGPASSWORD', 'KAFKA_BOOTSTRAP'],
     ),
+    'files': Example(
+        title='Landed files to PostgreSQL',
+        teaches='New CSV files in a folder or bucket, each read once; rows and positions '
+                'commit together, so a crash writes no row twice.',
+        blocks=[
+            ('landing', 'data_loader', 'yaml', LANDING_SOURCE, []),
+            ('price_lines', 'transformer', 'python', PRICE_LINES, ['landing']),
+            ('order_lines', 'data_exporter', 'yaml', ORDER_LINES_SINK, ['price_lines']),
+        ],
+        message=_order_line,
+        target=('files', 'landing'),
+        variables=['LANDING_URL', 'PGHOST', 'PGPORT', 'PGDATABASE', 'PGUSER', 'PGPASSWORD'],
+    ),
     'webhooks': Example(
         title='Webhooks to a queue',
         teaches='Senders answered once the queue took their events; an Idempotency-Key makes '
@@ -575,6 +634,8 @@ def generate(name: str, rate: float = 50, seconds: float = 60, count: Optional[i
     total = count if count is not None else max(1, int(rate * seconds))
     if kind == 'postgres':
         return _insert_rows(name, where, total, rate, seed, on_sent)
+    if kind == 'files':
+        return _write_files(name, target, total, rate, seed, on_sent)
     if kind == 'http':
         return _post_events(name, project or '.', pipeline or f'{name}_stream', total, rate,
                             seed, on_sent)
@@ -656,6 +717,52 @@ def _post_events(name: str, project: str, pipeline: str, total: int, rate: float
     if batch:
         post(batch)
         sent += len(batch)
+    return sent
+
+
+def _write_files(name: str, folder: Optional[str], total: int, rate: float,
+                 seed: Optional[int], on_sent: Optional[Callable[[int], None]],
+                 rows_per_file: int = 100) -> int:
+    """
+    Writes the example's rows as CSV files of up to `rows_per_file` rows into `folder`, or
+    the folder LANDING_URL names (file:///...), one file a second at most. Each file is
+    written under another name and renamed, so the source never sees half of one.
+    """
+    import csv
+    import os
+    from datetime import datetime, timezone
+    from urllib.parse import unquote, urlparse
+
+    if not folder:
+        url = os.environ.get('LANDING_URL', '')
+        parsed = urlparse(url)
+        if parsed.scheme != 'file':
+            raise ExampleError(
+                'Set LANDING_URL to a folder (file:///path/to/landing), or pass --target '
+                'with the folder.'
+            )
+        folder = unquote(parsed.path)
+    os.makedirs(folder, exist_ok=True)
+    rows = list(messages(name, total, seed))
+    started = time.monotonic()
+    sent = 0
+    for first in range(0, len(rows), rows_per_file):
+        chunk = rows[first:first + rows_per_file]
+        stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')
+        path = os.path.join(folder, f'{name}-{stamp}.csv')
+        partial = f'{path}.part'
+        with open(partial, 'w', newline='') as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(chunk[0]))
+            writer.writeheader()
+            writer.writerows(chunk)
+        os.replace(partial, path)
+        sent += len(chunk)
+        if on_sent:
+            on_sent(sent)
+        if rate:
+            ahead = sent / rate - (time.monotonic() - started)
+            if ahead > 0:
+                time.sleep(ahead)
     return sent
 
 

@@ -65,6 +65,10 @@ pub(crate) fn source(
             let starts = from_savepoint(service, pipeline)?;
             Ok(Box::new(kafka_source(pipeline, _config, starts)?))
         }
+        #[cfg(feature = "object-store")]
+        ConnectorKind::ObjectStorage => {
+            Ok(Box::new(file_source(service, pipeline, _config, None)?))
+        }
         #[cfg(feature = "rabbitmq")]
         ConnectorKind::Rabbitmq => {
             let stream = pipeline.stream.as_ref().expect("a stream");
@@ -235,6 +239,28 @@ pub(crate) fn kafka_source(
         &static_membership(config, &pipeline.uuid),
         limits,
         in_flight_bytes(stream),
+        starts,
+    )
+}
+
+/// The stream's file source: the files it found and the position it read up to are kept
+/// in the pipeline's state (`file-source/`), so a restart reads each file once. With
+/// `starts`, it starts where they say (a sink that keeps the positions).
+#[cfg(feature = "object-store")]
+pub(crate) fn file_source(
+    service: &Service,
+    pipeline: &Pipeline,
+    config: Value,
+    starts: Option<Arc<dyn mage_stream_ports::StartPositions>>,
+) -> Result<mage_connector_objectstore::source::FileSource, ConnectorError> {
+    let stream = pipeline.stream.as_ref().expect("a stream");
+    let log = super::file_log::StateFileLog::new(
+        service.state_files(&pipeline.uuid).child("file-source"),
+    );
+    mage_connector_objectstore::source::FileSource::new(
+        &config,
+        limits(&stream.batch),
+        Arc::new(log),
         starts,
     )
 }

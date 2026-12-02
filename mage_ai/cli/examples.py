@@ -83,7 +83,8 @@ def examples_generate(
     seed: Union[int, None] = typer.Option(None, help='repeat the same messages.'),
     bootstrap: Union[str, None] = typer.Option(None, help='Kafka servers; KAFKA_BOOTSTRAP.'),
     nats_url: Union[str, None] = typer.Option(None, help='the NATS server; NATS_URL.'),
-    target: Union[str, None] = typer.Option(None, help='another topic or subject.'),
+    target: Union[str, None] = typer.Option(
+        None, help='another topic or subject; a folder for the files example.'),
     project: str = typer.Option('.', help='the project, for a webhook example.'),
     pipeline: Union[str, None] = typer.Option(
         None, help='the running pipeline, for a webhook example; <name>_stream.'),

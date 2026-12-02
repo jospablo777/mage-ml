@@ -32,6 +32,8 @@ STREAM_SOURCES = {
     # Changes from the binary log (ADR-0048).
     'mysql': 'mysql',
     'amazon_sqs': 'sqs', 'google_cloud_pubsub': 'pubsub', 'activemq': 'activemq',
+    # New files in S3, GCS, Azure or a folder, each read once.
+    'object_storage': 'object_storage',
 }
 STREAM_SINKS = {
     'kafka': 'kafka', 'dummy': 'stdout', 'http': 'http', 'feast': 'feast', 'rabbitmq': 'rabbitmq',
@@ -73,6 +75,12 @@ OBJECT_STORAGE_SETTINGS = {
     'url', 'format', 'date_partition_format', 'endpoint_url', 'region', 'buffer_size_mb',
     'buffer_timeout_seconds',
 }
+# The file source: which files, how to read them, and how often to look.
+FILE_SOURCE_SETTINGS = {
+    'url', 'format', 'pattern', 'delimiter', 'header', 'infer_types', 'start', 'poll_seconds',
+    'settle_seconds', 'file_column', 'endpoint_url', 'region', 'delivery',
+}
+FILE_SOURCE_FORMATS = ('auto', 'csv', 'jsonl', 'json', 'ndjson', 'parquet')
 MAGE_OBJECT_SINK_SETTINGS = {
     'bucket', 'prefix', 'file_type', 'buffer_size_mb', 'buffer_timeout_seconds',
     'date_partition_format', 'path_to_credentials_json_file',
@@ -434,6 +442,52 @@ def _ibm_mq_connector(block, role: str, config: Dict, where: str,
         if config.get('batch_timeout'):
             connector['timeout_ms'] = int(float(config['batch_timeout']) * 1000)
     return connector
+
+
+def _file_source_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """
+    New files under a url, each read once: the engine keeps the files it found and the row it
+    read up to in the pipeline's state, or, under exactly_once, in the table it writes.
+    """
+    unknown = sorted(set(config) - FILE_SOURCE_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown file source settings {", ".join(unknown)}.')
+    if not config.get('url'):
+        problems.append(
+            f'{where}: the file source needs url, such as s3://bucket/landing or '
+            'file:///data/landing.'
+        )
+    file_format = str(config.get('format') or 'auto').lower()
+    if file_format not in FILE_SOURCE_FORMATS:
+        problems.append(
+            f'{where}: format {file_format} is not read; use csv, jsonl, parquet or auto (by '
+            "each file's extension)."
+        )
+    start = str(config.get('start') or 'earliest').lower()
+    if start not in ('earliest', 'latest'):
+        problems.append(
+            f'{where}: start is earliest (the files there now, then new ones) or latest (only '
+            'files that arrive later).'
+        )
+    for key in ('poll_seconds', 'settle_seconds'):
+        if key in config:
+            try:
+                if float(config[key]) < 0:
+                    raise ValueError
+            except (TypeError, ValueError):
+                problems.append(f'{where}: {key} is a number of seconds.')
+    delimiter = config.get('delimiter')
+    if delimiter is not None and str(delimiter) not in ('tab', '\\t') \
+            and len(str(delimiter)) != 1:
+        problems.append(f'{where}: delimiter is one character, such as , or ; or tab.')
+    settings = {k: config[k] for k in sorted(FILE_SOURCE_SETTINGS) if k in config}
+    for key in ('poll_seconds', 'settle_seconds'):
+        if key in settings:
+            try:
+                settings[key] = float(settings[key])
+            except (TypeError, ValueError):
+                pass
+    return dict(name=block.uuid, kind='object_storage', config=settings)
 
 
 def _object_storage_connector(block, connector_type: str, config: Dict, where: str,
@@ -1006,7 +1060,7 @@ def _event_hubs_connector(block, config: Dict, where: str, problems: List[str]) 
 def _delivery(prefix: str, source: Dict, sinks: List[Dict], dead_letter: Optional[Dict],
               capture_: Capture, problems: List[str]) -> Optional[str]:
     """
-    The stream's delivery from its Kafka source's `delivery` setting: exactly_once commits
+    The stream's delivery from its Kafka or file source's `delivery` setting: exactly_once commits
     the source's positions with the sinks' writes in one transaction, a Kafka one (I-36) when
     every sink, dead letters included, is Kafka, or a PostgreSQL one when every one is
     PostgreSQL (EXACTLY_ONCE_POSTGRES.md). The engine's manifest check says the same
@@ -1020,14 +1074,22 @@ def _delivery(prefix: str, source: Dict, sinks: List[Dict], dead_letter: Optiona
             f'{prefix}: delivery is at_least_once or exactly_once, not {delivery!r}.'
         )
         return None
-    if source.get('kind') != 'kafka':
+    files = source.get('kind') == 'object_storage'
+    if source.get('kind') != 'kafka' and not files:
         problems.append(
-            f'{prefix}: delivery: exactly_once needs a Kafka source; {source["name"]} is not '
-            'Kafka.'
+            f'{prefix}: delivery: exactly_once needs a Kafka or file source; {source["name"]} '
+            'is neither.'
         )
         return None
     outputs = [*sinks, *([dead_letter] if dead_letter else [])]
     kinds = {c.get('kind') for c in outputs}
+    if files and kinds == {'kafka'}:
+        problems.append(
+            f'{prefix}: delivery: exactly_once from files writes into PostgreSQL, Iceberg or '
+            'Delta, which keep the files\' positions with the rows; into Kafka it is at least '
+            'once.'
+        )
+        return None
     if kinds == {'kafka'}:
         capture_.notes.append(
             f'{prefix} writes exactly once: the sinks\' messages and the source\'s offsets '
@@ -1146,6 +1208,8 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
         return _mongodb_connector(block, role, config, where, problems)
     if kind == 'ibm_mq':
         return _ibm_mq_connector(block, role, config, where, problems)
+    if kind == 'object_storage' and role == 'source':
+        return _file_source_connector(block, config, where, problems)
     if kind == 'object_storage':
         return _object_storage_connector(block, connector_type, config, where, problems)
     if kind == 'search':

@@ -30,6 +30,8 @@ use crate::stream_python::{MessageShape, PythonStreamSession};
 mod checks;
 mod connectors;
 mod exactly_once;
+#[cfg(feature = "object-store")]
+mod file_log;
 mod parts;
 mod sessions;
 

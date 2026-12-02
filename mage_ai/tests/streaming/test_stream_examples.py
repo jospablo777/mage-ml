@@ -74,6 +74,25 @@ class StreamExamplesTest(DBTestCase):
         self.assertTrue(high['review'])
         self.assertFalse(low['review'])
 
+    def test_the_files_example_writes_whole_csv_files(self):
+        import csv
+        import os
+        import tempfile
+
+        folder = tempfile.mkdtemp()
+        sent = streams.generate('files', rate=0, count=250, seed=1, target=folder)
+        self.assertEqual(sent, 250)
+        names = sorted(os.listdir(folder))
+        self.assertEqual(len(names), 3)
+        self.assertTrue(all(n.endswith('.csv') for n in names), names)
+        rows = []
+        for name in names:
+            with open(os.path.join(folder, name)) as handle:
+                rows.extend(csv.DictReader(handle))
+        self.assertEqual([int(r['order_id']) for r in rows], list(range(1, 251)))
+        with self.assertRaisesRegex(streams.ExampleError, 'Set LANDING_URL'):
+            streams.generate('files', count=1)
+
     def test_generated_messages_repeat_with_a_seed(self):
         self.assertEqual(list(streams.messages('orders', 5, seed=3)),
                          list(streams.messages('orders', 5, seed=3)))

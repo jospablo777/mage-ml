@@ -135,7 +135,7 @@ pub(crate) fn parts_of(
 
 /// The stream's sinks and its dead-letter sink, each made by `sink` from its settings: one
 /// transaction's sinks, for exactly-once delivery.
-#[cfg(feature = "kafka")]
+#[cfg(any(feature = "kafka", feature = "object-store"))]
 #[allow(clippy::type_complexity)]
 pub(crate) fn sinks_through<S: Sink + 'static>(
     service: &Arc<Service>,

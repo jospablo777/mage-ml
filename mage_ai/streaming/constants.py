@@ -13,6 +13,7 @@ class SourceType(StrEnum):
     INFLUXDB = 'influxdb'
     KAFKA = 'kafka'
     NATS = 'nats'
+    OBJECT_STORAGE = 'object_storage'
     KINESIS = 'kinesis'
     RABBITMQ = 'rabbitmq'
     MONGODB = 'mongodb'

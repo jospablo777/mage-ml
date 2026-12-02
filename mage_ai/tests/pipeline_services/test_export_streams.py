@@ -1443,6 +1443,67 @@ class MySqlSourceExportTest(StreamExportTestCase):
         self.assertIn('unknown MySQL source settings slot', problems)
 
 
+class FileSourceExportTest(StreamExportTestCase):
+    def test_a_file_source_exports_to_the_engines_source(self):
+        self.stream(source=textwrap.dedent('''
+            connector_type: object_storage
+            url: s3://landing/orders
+            pattern: "2026/*/*.csv"
+            format: csv
+            delimiter: ";"
+            poll_seconds: 30
+            settle_seconds: "10"
+            file_column: _file
+        '''))
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        source = captured.manifest['pipelines'][0]['stream']['source']
+        self.assertEqual(source['kind'], 'object_storage')
+        self.assertEqual(source['config'], {
+            'url': 's3://landing/orders', 'pattern': '2026/*/*.csv', 'format': 'csv',
+            'delimiter': ';', 'poll_seconds': 30.0, 'settle_seconds': 10.0,
+            'file_column': '_file',
+        })
+        self.assertIn('object-store', captured.engine_features)
+
+    def test_file_source_settings_say_what_to_fix(self):
+        self.stream(source=textwrap.dedent('''
+            connector_type: object_storage
+            format: xml
+            start: now
+            poll_seconds: soon
+            delimiter: "::"
+            bucket: x
+        '''))
+        problems = self.problems()
+        self.assertIn('the file source needs url', problems)
+        self.assertIn('format xml is not read', problems)
+        self.assertIn('start is earliest', problems)
+        self.assertIn('poll_seconds is a number of seconds', problems)
+        self.assertIn('delimiter is one character', problems)
+        self.assertIn('unknown file source settings bucket', problems)
+
+    def test_files_write_exactly_once_into_tables_and_not_into_kafka(self):
+        self.stream(source=textwrap.dedent('''
+            connector_type: object_storage
+            url: file:///data/landing
+            delivery: exactly_once
+        '''))
+        problems = self.problems()
+        self.assertIn('exactly_once from files writes into PostgreSQL, Iceberg or Delta',
+                      problems)
+
+    def test_files_into_postgres_export_exactly_once(self):
+        self.stream(source=textwrap.dedent('''
+            connector_type: object_storage
+            url: file:///data/landing
+            delivery: exactly_once
+        '''), sink=ExactlyOnceExportTest.POSTGRES)
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        stream = captured.manifest['pipelines'][0]['stream']
+        self.assertEqual(stream['delivery'], 'exactly_once')
+        self.assertNotIn('delivery', stream['source']['config'])
+
+
 class SqsSourceExportTest(StreamExportTestCase):
     def test_sqs_sources_export_to_the_engines_source(self):
         self.stream(source=textwrap.dedent('''
@@ -1759,7 +1820,7 @@ class StreamRefusalTest(StreamExportTestCase):
         self.assertIn(
             'uses the kinesis connector; services run activemq, amazon_sqs, amplitude, '
             'azure_event_hub, google_cloud_pubsub, ibm_mq, kafka, mongodb, mysql, nats, '
-            'nats_js, postgres, rabbitmq, webhook '
+            'nats_js, object_storage, postgres, rabbitmq, webhook '
             'sources now',
             problems,
         )

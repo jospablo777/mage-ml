@@ -256,9 +256,10 @@ def service_run(
 
     try:
         saved = definitions.load_definition(project, name)
-    except definitions.DefinitionError as error:
-        _service_error(error)
-    if saved['engine'] == 'spark':
+    except definitions.DefinitionError:
+        # The build below says what is wrong with the definition.
+        saved = {}
+    if saved.get('engine') == 'spark':
         _run_spark_service(project, name, env, saved['pipelines'][0])
         return
     with socket.socket() as probe:

@@ -274,6 +274,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
     - [PostgreSQL (logical replication)](guides/streaming/sources/postgres.md)
     - [RabbitMQ](guides/streaming/sources/rabbitmq.md)
     - [MongoDB](guides/streaming/sources/mongodb.md)
+    - [Files (S3, GCS, Azure, folder)](guides/streaming/sources/files.md)
   - **Destinations**
     - [ActiveMQ](guides/streaming/destinations/activemq.md)
     - [Amplitude](guides/streaming/destinations/amplitude.md)
@@ -305,6 +306,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
   - **Tutorials**
     - [Stream examples](guides/streaming/tutorials/stream-examples.md)
     - [Kafka to PostgreSQL](guides/streaming/tutorials/kafka-to-postgres.md)
+    - [Files to PostgreSQL](guides/streaming/tutorials/files-to-postgres.md)
     - [PostgreSQL changes to Kafka](guides/streaming/tutorials/postgres-changes-to-kafka.md)
     - [Kafka streaming pipeline](guides/streaming/tutorials/streaming-pipeline.md)
     - [Local stream to dbt transform](guides/streaming/tutorials/magic-devcontainer.md)
