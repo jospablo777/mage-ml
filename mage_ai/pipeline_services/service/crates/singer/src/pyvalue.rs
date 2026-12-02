@@ -120,6 +120,55 @@ impl PyValue {
         })
     }
 
+    /// Python's `str(value)` for any value: a list or dict as its `repr()`.
+    pub fn py_str_any(&self) -> String {
+        match self {
+            PyValue::List(_) | PyValue::Dict(_) => self.py_repr(),
+            scalar => scalar.py_str().expect("a scalar"),
+        }
+    }
+
+    /// Python's `repr(value)`.
+    pub fn py_repr(&self) -> String {
+        let mut out = String::new();
+        self.py_repr_into(&mut out);
+        out
+    }
+
+    fn py_repr_into(&self, out: &mut String) {
+        match self {
+            PyValue::Str(s) => str_repr(s, out),
+            PyValue::Decimal(text) => {
+                out.push_str("Decimal('");
+                out.push_str(text);
+                out.push_str("')");
+            }
+            PyValue::List(items) => {
+                out.push('[');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    item.py_repr_into(out);
+                }
+                out.push(']');
+            }
+            PyValue::Dict(pairs) => {
+                out.push('{');
+                for (i, (key, value)) in pairs.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    str_repr(key, out);
+                    out.push_str(": ");
+                    value.py_repr_into(out);
+                }
+                out.push('}');
+            }
+            scalar => out.push_str(&scalar.py_str().expect("a scalar")),
+        }
+    }
+
     /// Python's `json.dumps(value)`: ASCII only, `", "` and `": "` separators.
     pub fn dumps(&self) -> String {
         let mut out = String::new();
@@ -206,6 +255,37 @@ impl PyValue {
 }
 
 /// Python's `repr(float)`, which `str()` also gives.
+/// `repr()` of a str (CPython's `unicode_repr`): single quotes unless the text has one and
+/// no double quote; the quote, backslash, tab, newline and carriage return escaped; other
+/// characters `isprintable()` is false for as `\xhh`, `\uhhhh` or `\Uhhhhhhhh`.
+fn str_repr(text: &str, out: &mut String) {
+    let quote = if text.contains('\'') && !text.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
+    out.push(quote);
+    for c in text.chars() {
+        match c {
+            c if c == quote || c == '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                out.push_str(&format!("\\x{:02x}", c as u32));
+            }
+            c if c.is_ascii() || crate::names::is_python_printable(c) => out.push(c),
+            c if (c as u32) <= 0xff => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c if (c as u32) <= 0xffff => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push_str(&format!("\\U{:08x}", c as u32)),
+        }
+    }
+    out.push(quote);
+}
+
 pub fn float_str(f: f64) -> String {
     if f.is_nan() {
         return "nan".into();
@@ -541,6 +621,25 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `str()` of every fixture value: lists and dicts as `repr()`.
+    #[test]
+    fn str_of_any_value_is_pythons() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/values.json");
+        let cases: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for case in cases.as_array().unwrap() {
+            let raw = case["json"].as_str().unwrap();
+            assert_eq!(
+                PyValue::parse(raw).unwrap().py_str_any(),
+                case["str"].as_str().unwrap(),
+                "{raw}"
+            );
+        }
+        let odd = PyValue::Str("a\u{0}\u{a0}\u{2028}🚀\u{e000}\\'\"".into());
+        assert_eq!(odd.py_repr(), r#"'a\x00\xa0\u2028🚀\ue000\\\'"'"#);
+        assert_eq!(PyValue::Str("it's".into()).py_repr(), r#""it's""#);
+    }
 
     #[test]
     fn values_render_as_python_renders_them() {

@@ -1,0 +1,312 @@
+[
+ {
+  "name": "id",
+  "lower": true,
+  "clean": "id"
+ },
+ {
+  "name": "id",
+  "lower": false,
+  "clean": "id"
+ },
+ {
+  "name": "ID",
+  "lower": true,
+  "clean": "id"
+ },
+ {
+  "name": "ID",
+  "lower": false,
+  "clean": "ID"
+ },
+ {
+  "name": "Customer Name",
+  "lower": true,
+  "clean": "customer_name"
+ },
+ {
+  "name": "Customer Name",
+  "lower": false,
+  "clean": "Customer_Name"
+ },
+ {
+  "name": "order-id",
+  "lower": true,
+  "clean": "order_id"
+ },
+ {
+  "name": "order-id",
+  "lower": false,
+  "clean": "order_id"
+ },
+ {
+  "name": "a.b",
+  "lower": true,
+  "clean": "a_b"
+ },
+ {
+  "name": "a.b",
+  "lower": false,
+  "clean": "a_b"
+ },
+ {
+  "name": "select",
+  "lower": true,
+  "clean": "_select"
+ },
+ {
+  "name": "select",
+  "lower": false,
+  "clean": "_select"
+ },
+ {
+  "name": "Select",
+  "lower": true,
+  "clean": "_select"
+ },
+ {
+  "name": "Select",
+  "lower": false,
+  "clean": "_Select"
+ },
+ {
+  "name": "from",
+  "lower": true,
+  "clean": "_from"
+ },
+ {
+  "name": "from",
+  "lower": false,
+  "clean": "_from"
+ },
+ {
+  "name": "as",
+  "lower": true,
+  "clean": "_as"
+ },
+ {
+  "name": "as",
+  "lower": false,
+  "clean": "_as"
+ },
+ {
+  "name": "limit",
+  "lower": true,
+  "clean": "_limit"
+ },
+ {
+  "name": "limit",
+  "lower": false,
+  "clean": "_limit"
+ },
+ {
+  "name": "to",
+  "lower": true,
+  "clean": "_to"
+ },
+ {
+  "name": "to",
+  "lower": false,
+  "clean": "_to"
+ },
+ {
+  "name": "group",
+  "lower": true,
+  "clean": "_group"
+ },
+ {
+  "name": "group",
+  "lower": false,
+  "clean": "_group"
+ },
+ {
+  "name": "order",
+  "lower": true,
+  "clean": "_order"
+ },
+ {
+  "name": "order",
+  "lower": false,
+  "clean": "_order"
+ },
+ {
+  "name": "join",
+  "lower": true,
+  "clean": "_join"
+ },
+ {
+  "name": "join",
+  "lower": false,
+  "clean": "_join"
+ },
+ {
+  "name": "references",
+  "lower": true,
+  "clean": "_references"
+ },
+ {
+  "name": "references",
+  "lower": false,
+  "clean": "_references"
+ },
+ {
+  "name": "default",
+  "lower": true,
+  "clean": "_default"
+ },
+ {
+  "name": "default",
+  "lower": false,
+  "clean": "_default"
+ },
+ {
+  "name": "año",
+  "lower": true,
+  "clean": "año"
+ },
+ {
+  "name": "año",
+  "lower": false,
+  "clean": "año"
+ },
+ {
+  "name": "Größe",
+  "lower": true,
+  "clean": "größe"
+ },
+ {
+  "name": "Größe",
+  "lower": false,
+  "clean": "Größe"
+ },
+ {
+  "name": "naïve",
+  "lower": true,
+  "clean": "naïve"
+ },
+ {
+  "name": "naïve",
+  "lower": false,
+  "clean": "naïve"
+ },
+ {
+  "name": "x²",
+  "lower": true,
+  "clean": "x²"
+ },
+ {
+  "name": "x²",
+  "lower": false,
+  "clean": "x²"
+ },
+ {
+  "name": "数据",
+  "lower": true,
+  "clean": "数据"
+ },
+ {
+  "name": "数据",
+  "lower": false,
+  "clean": "数据"
+ },
+ {
+  "name": "col$1",
+  "lower": true,
+  "clean": "col_1"
+ },
+ {
+  "name": "col$1",
+  "lower": false,
+  "clean": "col_1"
+ },
+ {
+  "name": "é",
+  "lower": true,
+  "clean": "e_"
+ },
+ {
+  "name": "é",
+  "lower": false,
+  "clean": "e_"
+ },
+ {
+  "name": "_mage_created_at",
+  "lower": true,
+  "clean": "_mage_created_at"
+ },
+ {
+  "name": "_mage_created_at",
+  "lower": false,
+  "clean": "_mage_created_at"
+ },
+ {
+  "name": "",
+  "lower": true,
+  "clean": ""
+ },
+ {
+  "name": "",
+  "lower": false,
+  "clean": ""
+ },
+ {
+  "name": " ",
+  "lower": true,
+  "clean": "_"
+ },
+ {
+  "name": " ",
+  "lower": false,
+  "clean": "_"
+ },
+ {
+  "name": "a b\tc",
+  "lower": true,
+  "clean": "a_b_c"
+ },
+ {
+  "name": "a b\tc",
+  "lower": false,
+  "clean": "a_b_c"
+ },
+ {
+  "name": "émoji🚀",
+  "lower": true,
+  "clean": "émoji_"
+ },
+ {
+  "name": "émoji🚀",
+  "lower": false,
+  "clean": "émoji_"
+ },
+ {
+  "name": "Ⅻ",
+  "lower": true,
+  "clean": "ⅻ"
+ },
+ {
+  "name": "Ⅻ",
+  "lower": false,
+  "clean": "Ⅻ"
+ },
+ {
+  "name": "٣",
+  "lower": true,
+  "clean": "٣"
+ },
+ {
+  "name": "٣",
+  "lower": false,
+  "clean": "٣"
+ },
+ {
+  "name": "ǅ",
+  "lower": true,
+  "clean": "ǆ"
+ },
+ {
+  "name": "ǅ",
+  "lower": false,
+  "clean": "ǅ"
+ }
+]

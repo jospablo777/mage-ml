@@ -1,0 +1,2342 @@
+[
+ {
+  "json": "0",
+  "type": "integer",
+  "sql": "0"
+ },
+ {
+  "json": "0",
+  "type": "boolean",
+  "sql": "0"
+ },
+ {
+  "json": "0",
+  "type": "number",
+  "sql": "0"
+ },
+ {
+  "json": "0",
+  "type": "object",
+  "sql": "CAST('0' AS JSON)"
+ },
+ {
+  "json": "0",
+  "type": "datetime",
+  "sql": "CAST('0' AS DATETIME(6))"
+ },
+ {
+  "json": "0",
+  "type": "string",
+  "sql": "CAST('0' AS CHAR)"
+ },
+ {
+  "json": "-0",
+  "type": "integer",
+  "sql": "0"
+ },
+ {
+  "json": "-0",
+  "type": "boolean",
+  "sql": "0"
+ },
+ {
+  "json": "-0",
+  "type": "number",
+  "sql": "0"
+ },
+ {
+  "json": "-0",
+  "type": "object",
+  "sql": "CAST('0' AS JSON)"
+ },
+ {
+  "json": "-0",
+  "type": "datetime",
+  "sql": "CAST('0' AS DATETIME(6))"
+ },
+ {
+  "json": "-0",
+  "type": "string",
+  "sql": "CAST('0' AS CHAR)"
+ },
+ {
+  "json": "1",
+  "type": "integer",
+  "sql": "1"
+ },
+ {
+  "json": "1",
+  "type": "boolean",
+  "sql": "1"
+ },
+ {
+  "json": "1",
+  "type": "number",
+  "sql": "1"
+ },
+ {
+  "json": "1",
+  "type": "object",
+  "sql": "CAST('1' AS JSON)"
+ },
+ {
+  "json": "1",
+  "type": "datetime",
+  "sql": "CAST('1' AS DATETIME(6))"
+ },
+ {
+  "json": "1",
+  "type": "string",
+  "sql": "CAST('1' AS CHAR)"
+ },
+ {
+  "json": "-1",
+  "type": "integer",
+  "sql": "-1"
+ },
+ {
+  "json": "-1",
+  "type": "boolean",
+  "sql": "-1"
+ },
+ {
+  "json": "-1",
+  "type": "number",
+  "sql": "-1"
+ },
+ {
+  "json": "-1",
+  "type": "object",
+  "sql": "CAST('-1' AS JSON)"
+ },
+ {
+  "json": "-1",
+  "type": "datetime",
+  "sql": "CAST('-1' AS DATETIME(6))"
+ },
+ {
+  "json": "-1",
+  "type": "string",
+  "sql": "CAST('-1' AS CHAR)"
+ },
+ {
+  "json": "42",
+  "type": "integer",
+  "sql": "42"
+ },
+ {
+  "json": "42",
+  "type": "boolean",
+  "sql": "42"
+ },
+ {
+  "json": "42",
+  "type": "number",
+  "sql": "42"
+ },
+ {
+  "json": "42",
+  "type": "object",
+  "sql": "CAST('42' AS JSON)"
+ },
+ {
+  "json": "42",
+  "type": "datetime",
+  "sql": "CAST('42' AS DATETIME(6))"
+ },
+ {
+  "json": "42",
+  "type": "string",
+  "sql": "CAST('42' AS CHAR)"
+ },
+ {
+  "json": "9007199254740993",
+  "type": "integer",
+  "sql": "9007199254740993"
+ },
+ {
+  "json": "9007199254740993",
+  "type": "boolean",
+  "sql": "9007199254740993"
+ },
+ {
+  "json": "9007199254740993",
+  "type": "number",
+  "sql": "9007199254740993"
+ },
+ {
+  "json": "9007199254740993",
+  "type": "object",
+  "sql": "CAST('9007199254740993' AS JSON)"
+ },
+ {
+  "json": "9007199254740993",
+  "type": "datetime",
+  "sql": "CAST('9007199254740993' AS DATETIME(6))"
+ },
+ {
+  "json": "9007199254740993",
+  "type": "string",
+  "sql": "CAST('9007199254740993' AS CHAR)"
+ },
+ {
+  "json": "18446744073709551616",
+  "type": "integer",
+  "sql": "18446744073709551616"
+ },
+ {
+  "json": "18446744073709551616",
+  "type": "boolean",
+  "sql": "18446744073709551616"
+ },
+ {
+  "json": "18446744073709551616",
+  "type": "number",
+  "sql": "18446744073709551616"
+ },
+ {
+  "json": "18446744073709551616",
+  "type": "object",
+  "sql": "CAST('18446744073709551616' AS JSON)"
+ },
+ {
+  "json": "18446744073709551616",
+  "type": "datetime",
+  "sql": "CAST('18446744073709551616' AS DATETIME(6))"
+ },
+ {
+  "json": "18446744073709551616",
+  "type": "string",
+  "sql": "CAST('18446744073709551616' AS CHAR)"
+ },
+ {
+  "json": "-170141183460469231731687303715884105728",
+  "type": "integer",
+  "sql": "-170141183460469231731687303715884105728"
+ },
+ {
+  "json": "-170141183460469231731687303715884105728",
+  "type": "boolean",
+  "sql": "-170141183460469231731687303715884105728"
+ },
+ {
+  "json": "-170141183460469231731687303715884105728",
+  "type": "number",
+  "sql": "-170141183460469231731687303715884105728"
+ },
+ {
+  "json": "-170141183460469231731687303715884105728",
+  "type": "object",
+  "sql": "CAST('-170141183460469231731687303715884105728' AS JSON)"
+ },
+ {
+  "json": "-170141183460469231731687303715884105728",
+  "type": "datetime",
+  "sql": "CAST('-170141183460469231731687303715884105728' AS DATETIME(6))"
+ },
+ {
+  "json": "-170141183460469231731687303715884105728",
+  "type": "string",
+  "sql": "CAST('-170141183460469231731687303715884105728' AS CHAR)"
+ },
+ {
+  "json": "123456789012345678901234567890",
+  "type": "integer",
+  "sql": "123456789012345678901234567890"
+ },
+ {
+  "json": "123456789012345678901234567890",
+  "type": "boolean",
+  "sql": "123456789012345678901234567890"
+ },
+ {
+  "json": "123456789012345678901234567890",
+  "type": "number",
+  "sql": "123456789012345678901234567890"
+ },
+ {
+  "json": "123456789012345678901234567890",
+  "type": "object",
+  "sql": "CAST('123456789012345678901234567890' AS JSON)"
+ },
+ {
+  "json": "123456789012345678901234567890",
+  "type": "datetime",
+  "sql": "CAST('123456789012345678901234567890' AS DATETIME(6))"
+ },
+ {
+  "json": "123456789012345678901234567890",
+  "type": "string",
+  "sql": "CAST('123456789012345678901234567890' AS CHAR)"
+ },
+ {
+  "json": "1.0",
+  "type": "integer",
+  "sql": "CAST('1.0' AS SIGNED)"
+ },
+ {
+  "json": "1.0",
+  "type": "boolean",
+  "sql": "CAST('1.0' AS SIGNED)"
+ },
+ {
+  "json": "1.0",
+  "type": "number",
+  "sql": "1.0"
+ },
+ {
+  "json": "1.0",
+  "type": "object",
+  "sql": "CAST('1.0' AS JSON)"
+ },
+ {
+  "json": "1.0",
+  "type": "datetime",
+  "sql": "CAST('1.0' AS DATETIME(6))"
+ },
+ {
+  "json": "1.0",
+  "type": "string",
+  "sql": "CAST('1.0' AS CHAR)"
+ },
+ {
+  "json": "-1.0",
+  "type": "integer",
+  "sql": "CAST('-1.0' AS SIGNED)"
+ },
+ {
+  "json": "-1.0",
+  "type": "boolean",
+  "sql": "CAST('-1.0' AS SIGNED)"
+ },
+ {
+  "json": "-1.0",
+  "type": "number",
+  "sql": "-1.0"
+ },
+ {
+  "json": "-1.0",
+  "type": "object",
+  "sql": "CAST('-1.0' AS JSON)"
+ },
+ {
+  "json": "-1.0",
+  "type": "datetime",
+  "sql": "CAST('-1.0' AS DATETIME(6))"
+ },
+ {
+  "json": "-1.0",
+  "type": "string",
+  "sql": "CAST('-1.0' AS CHAR)"
+ },
+ {
+  "json": "0.0",
+  "type": "integer",
+  "sql": "CAST('0.0' AS SIGNED)"
+ },
+ {
+  "json": "0.0",
+  "type": "boolean",
+  "sql": "CAST('0.0' AS SIGNED)"
+ },
+ {
+  "json": "0.0",
+  "type": "number",
+  "sql": "0.0"
+ },
+ {
+  "json": "0.0",
+  "type": "object",
+  "sql": "CAST('0.0' AS JSON)"
+ },
+ {
+  "json": "0.0",
+  "type": "datetime",
+  "sql": "CAST('0.0' AS DATETIME(6))"
+ },
+ {
+  "json": "0.0",
+  "type": "string",
+  "sql": "CAST('0.0' AS CHAR)"
+ },
+ {
+  "json": "-0.0",
+  "type": "integer",
+  "sql": "CAST('-0.0' AS SIGNED)"
+ },
+ {
+  "json": "-0.0",
+  "type": "boolean",
+  "sql": "CAST('-0.0' AS SIGNED)"
+ },
+ {
+  "json": "-0.0",
+  "type": "number",
+  "sql": "-0.0"
+ },
+ {
+  "json": "-0.0",
+  "type": "object",
+  "sql": "CAST('-0.0' AS JSON)"
+ },
+ {
+  "json": "-0.0",
+  "type": "datetime",
+  "sql": "CAST('-0.0' AS DATETIME(6))"
+ },
+ {
+  "json": "-0.0",
+  "type": "string",
+  "sql": "CAST('-0.0' AS CHAR)"
+ },
+ {
+  "json": "1.5",
+  "type": "integer",
+  "sql": "CAST('1.5' AS SIGNED)"
+ },
+ {
+  "json": "1.5",
+  "type": "boolean",
+  "sql": "CAST('1.5' AS SIGNED)"
+ },
+ {
+  "json": "1.5",
+  "type": "number",
+  "sql": "1.5"
+ },
+ {
+  "json": "1.5",
+  "type": "object",
+  "sql": "CAST('1.5' AS JSON)"
+ },
+ {
+  "json": "1.5",
+  "type": "datetime",
+  "sql": "CAST('1.5' AS DATETIME(6))"
+ },
+ {
+  "json": "1.5",
+  "type": "string",
+  "sql": "CAST('1.5' AS CHAR)"
+ },
+ {
+  "json": "0.1",
+  "type": "integer",
+  "sql": "CAST('0.1' AS SIGNED)"
+ },
+ {
+  "json": "0.1",
+  "type": "boolean",
+  "sql": "CAST('0.1' AS SIGNED)"
+ },
+ {
+  "json": "0.1",
+  "type": "number",
+  "sql": "0.1"
+ },
+ {
+  "json": "0.1",
+  "type": "object",
+  "sql": "CAST('0.1' AS JSON)"
+ },
+ {
+  "json": "0.1",
+  "type": "datetime",
+  "sql": "CAST('0.1' AS DATETIME(6))"
+ },
+ {
+  "json": "0.1",
+  "type": "string",
+  "sql": "CAST('0.1' AS CHAR)"
+ },
+ {
+  "json": "0.30000000000000004",
+  "type": "integer",
+  "sql": "CAST('0.30000000000000004' AS SIGNED)"
+ },
+ {
+  "json": "0.30000000000000004",
+  "type": "boolean",
+  "sql": "CAST('0.30000000000000004' AS SIGNED)"
+ },
+ {
+  "json": "0.30000000000000004",
+  "type": "number",
+  "sql": "0.30000000000000004"
+ },
+ {
+  "json": "0.30000000000000004",
+  "type": "object",
+  "sql": "CAST('0.30000000000000004' AS JSON)"
+ },
+ {
+  "json": "0.30000000000000004",
+  "type": "datetime",
+  "sql": "CAST('0.30000000000000004' AS DATETIME(6))"
+ },
+ {
+  "json": "0.30000000000000004",
+  "type": "string",
+  "sql": "CAST('0.30000000000000004' AS CHAR)"
+ },
+ {
+  "json": "1e5",
+  "type": "integer",
+  "sql": "CAST('100000.0' AS SIGNED)"
+ },
+ {
+  "json": "1e5",
+  "type": "boolean",
+  "sql": "CAST('100000.0' AS SIGNED)"
+ },
+ {
+  "json": "1e5",
+  "type": "number",
+  "sql": "100000.0"
+ },
+ {
+  "json": "1e5",
+  "type": "object",
+  "sql": "CAST('100000.0' AS JSON)"
+ },
+ {
+  "json": "1e5",
+  "type": "datetime",
+  "sql": "CAST('100000.0' AS DATETIME(6))"
+ },
+ {
+  "json": "1e5",
+  "type": "string",
+  "sql": "CAST('100000.0' AS CHAR)"
+ },
+ {
+  "json": "1E5",
+  "type": "integer",
+  "sql": "CAST('100000.0' AS SIGNED)"
+ },
+ {
+  "json": "1E5",
+  "type": "boolean",
+  "sql": "CAST('100000.0' AS SIGNED)"
+ },
+ {
+  "json": "1E5",
+  "type": "number",
+  "sql": "100000.0"
+ },
+ {
+  "json": "1E5",
+  "type": "object",
+  "sql": "CAST('100000.0' AS JSON)"
+ },
+ {
+  "json": "1E5",
+  "type": "datetime",
+  "sql": "CAST('100000.0' AS DATETIME(6))"
+ },
+ {
+  "json": "1E5",
+  "type": "string",
+  "sql": "CAST('100000.0' AS CHAR)"
+ },
+ {
+  "json": "1e15",
+  "type": "integer",
+  "sql": "CAST('1000000000000000.0' AS SIGNED)"
+ },
+ {
+  "json": "1e15",
+  "type": "boolean",
+  "sql": "CAST('1000000000000000.0' AS SIGNED)"
+ },
+ {
+  "json": "1e15",
+  "type": "number",
+  "sql": "1000000000000000.0"
+ },
+ {
+  "json": "1e15",
+  "type": "object",
+  "sql": "CAST('1000000000000000.0' AS JSON)"
+ },
+ {
+  "json": "1e15",
+  "type": "datetime",
+  "sql": "CAST('1000000000000000.0' AS DATETIME(6))"
+ },
+ {
+  "json": "1e15",
+  "type": "string",
+  "sql": "CAST('1000000000000000.0' AS CHAR)"
+ },
+ {
+  "json": "1e16",
+  "type": "integer",
+  "sql": "CAST('1e+16' AS SIGNED)"
+ },
+ {
+  "json": "1e16",
+  "type": "boolean",
+  "sql": "CAST('1e+16' AS SIGNED)"
+ },
+ {
+  "json": "1e16",
+  "type": "number",
+  "sql": "1e+16"
+ },
+ {
+  "json": "1e16",
+  "type": "object",
+  "sql": "CAST('1e+16' AS JSON)"
+ },
+ {
+  "json": "1e16",
+  "type": "datetime",
+  "sql": "CAST('1e+16' AS DATETIME(6))"
+ },
+ {
+  "json": "1e16",
+  "type": "string",
+  "sql": "CAST('1e+16' AS CHAR)"
+ },
+ {
+  "json": "1e17",
+  "type": "integer",
+  "sql": "CAST('1e+17' AS SIGNED)"
+ },
+ {
+  "json": "1e17",
+  "type": "boolean",
+  "sql": "CAST('1e+17' AS SIGNED)"
+ },
+ {
+  "json": "1e17",
+  "type": "number",
+  "sql": "1e+17"
+ },
+ {
+  "json": "1e17",
+  "type": "object",
+  "sql": "CAST('1e+17' AS JSON)"
+ },
+ {
+  "json": "1e17",
+  "type": "datetime",
+  "sql": "CAST('1e+17' AS DATETIME(6))"
+ },
+ {
+  "json": "1e17",
+  "type": "string",
+  "sql": "CAST('1e+17' AS CHAR)"
+ },
+ {
+  "json": "1.5e16",
+  "type": "integer",
+  "sql": "CAST('1.5e+16' AS SIGNED)"
+ },
+ {
+  "json": "1.5e16",
+  "type": "boolean",
+  "sql": "CAST('1.5e+16' AS SIGNED)"
+ },
+ {
+  "json": "1.5e16",
+  "type": "number",
+  "sql": "1.5e+16"
+ },
+ {
+  "json": "1.5e16",
+  "type": "object",
+  "sql": "CAST('1.5e+16' AS JSON)"
+ },
+ {
+  "json": "1.5e16",
+  "type": "datetime",
+  "sql": "CAST('1.5e+16' AS DATETIME(6))"
+ },
+ {
+  "json": "1.5e16",
+  "type": "string",
+  "sql": "CAST('1.5e+16' AS CHAR)"
+ },
+ {
+  "json": "123456789012345678.0",
+  "type": "integer",
+  "sql": "CAST('1.2345678901234568e+17' AS SIGNED)"
+ },
+ {
+  "json": "123456789012345678.0",
+  "type": "boolean",
+  "sql": "CAST('1.2345678901234568e+17' AS SIGNED)"
+ },
+ {
+  "json": "123456789012345678.0",
+  "type": "number",
+  "sql": "1.2345678901234568e+17"
+ },
+ {
+  "json": "123456789012345678.0",
+  "type": "object",
+  "sql": "CAST('1.2345678901234568e+17' AS JSON)"
+ },
+ {
+  "json": "123456789012345678.0",
+  "type": "datetime",
+  "sql": "CAST('1.2345678901234568e+17' AS DATETIME(6))"
+ },
+ {
+  "json": "123456789012345678.0",
+  "type": "string",
+  "sql": "CAST('1.2345678901234568e+17' AS CHAR)"
+ },
+ {
+  "json": "1e-4",
+  "type": "integer",
+  "sql": "CAST('0.0001' AS SIGNED)"
+ },
+ {
+  "json": "1e-4",
+  "type": "boolean",
+  "sql": "CAST('0.0001' AS SIGNED)"
+ },
+ {
+  "json": "1e-4",
+  "type": "number",
+  "sql": "0.0001"
+ },
+ {
+  "json": "1e-4",
+  "type": "object",
+  "sql": "CAST('0.0001' AS JSON)"
+ },
+ {
+  "json": "1e-4",
+  "type": "datetime",
+  "sql": "CAST('0.0001' AS DATETIME(6))"
+ },
+ {
+  "json": "1e-4",
+  "type": "string",
+  "sql": "CAST('0.0001' AS CHAR)"
+ },
+ {
+  "json": "1e-5",
+  "type": "integer",
+  "sql": "CAST('1e-05' AS SIGNED)"
+ },
+ {
+  "json": "1e-5",
+  "type": "boolean",
+  "sql": "CAST('1e-05' AS SIGNED)"
+ },
+ {
+  "json": "1e-5",
+  "type": "number",
+  "sql": "1e-05"
+ },
+ {
+  "json": "1e-5",
+  "type": "object",
+  "sql": "CAST('1e-05' AS JSON)"
+ },
+ {
+  "json": "1e-5",
+  "type": "datetime",
+  "sql": "CAST('1e-05' AS DATETIME(6))"
+ },
+ {
+  "json": "1e-5",
+  "type": "string",
+  "sql": "CAST('1e-05' AS CHAR)"
+ },
+ {
+  "json": "0.0001",
+  "type": "integer",
+  "sql": "CAST('0.0001' AS SIGNED)"
+ },
+ {
+  "json": "0.0001",
+  "type": "boolean",
+  "sql": "CAST('0.0001' AS SIGNED)"
+ },
+ {
+  "json": "0.0001",
+  "type": "number",
+  "sql": "0.0001"
+ },
+ {
+  "json": "0.0001",
+  "type": "object",
+  "sql": "CAST('0.0001' AS JSON)"
+ },
+ {
+  "json": "0.0001",
+  "type": "datetime",
+  "sql": "CAST('0.0001' AS DATETIME(6))"
+ },
+ {
+  "json": "0.0001",
+  "type": "string",
+  "sql": "CAST('0.0001' AS CHAR)"
+ },
+ {
+  "json": "0.00001",
+  "type": "integer",
+  "sql": "CAST('1e-05' AS SIGNED)"
+ },
+ {
+  "json": "0.00001",
+  "type": "boolean",
+  "sql": "CAST('1e-05' AS SIGNED)"
+ },
+ {
+  "json": "0.00001",
+  "type": "number",
+  "sql": "1e-05"
+ },
+ {
+  "json": "0.00001",
+  "type": "object",
+  "sql": "CAST('1e-05' AS JSON)"
+ },
+ {
+  "json": "0.00001",
+  "type": "datetime",
+  "sql": "CAST('1e-05' AS DATETIME(6))"
+ },
+ {
+  "json": "0.00001",
+  "type": "string",
+  "sql": "CAST('1e-05' AS CHAR)"
+ },
+ {
+  "json": "1.25e-7",
+  "type": "integer",
+  "sql": "CAST('1.25e-07' AS SIGNED)"
+ },
+ {
+  "json": "1.25e-7",
+  "type": "boolean",
+  "sql": "CAST('1.25e-07' AS SIGNED)"
+ },
+ {
+  "json": "1.25e-7",
+  "type": "number",
+  "sql": "1.25e-07"
+ },
+ {
+  "json": "1.25e-7",
+  "type": "object",
+  "sql": "CAST('1.25e-07' AS JSON)"
+ },
+ {
+  "json": "1.25e-7",
+  "type": "datetime",
+  "sql": "CAST('1.25e-07' AS DATETIME(6))"
+ },
+ {
+  "json": "1.25e-7",
+  "type": "string",
+  "sql": "CAST('1.25e-07' AS CHAR)"
+ },
+ {
+  "json": "5e-324",
+  "type": "integer",
+  "sql": "CAST('5e-324' AS SIGNED)"
+ },
+ {
+  "json": "5e-324",
+  "type": "boolean",
+  "sql": "CAST('5e-324' AS SIGNED)"
+ },
+ {
+  "json": "5e-324",
+  "type": "number",
+  "sql": "5e-324"
+ },
+ {
+  "json": "5e-324",
+  "type": "object",
+  "sql": "CAST('5e-324' AS JSON)"
+ },
+ {
+  "json": "5e-324",
+  "type": "datetime",
+  "sql": "CAST('5e-324' AS DATETIME(6))"
+ },
+ {
+  "json": "5e-324",
+  "type": "string",
+  "sql": "CAST('5e-324' AS CHAR)"
+ },
+ {
+  "json": "1.7976931348623157e308",
+  "type": "integer",
+  "sql": "CAST('1.7976931348623157e+308' AS SIGNED)"
+ },
+ {
+  "json": "1.7976931348623157e308",
+  "type": "boolean",
+  "sql": "CAST('1.7976931348623157e+308' AS SIGNED)"
+ },
+ {
+  "json": "1.7976931348623157e308",
+  "type": "number",
+  "sql": "1.7976931348623157e+308"
+ },
+ {
+  "json": "1.7976931348623157e308",
+  "type": "object",
+  "sql": "CAST('1.7976931348623157e+308' AS JSON)"
+ },
+ {
+  "json": "1.7976931348623157e308",
+  "type": "datetime",
+  "sql": "CAST('1.7976931348623157e+308' AS DATETIME(6))"
+ },
+ {
+  "json": "1.7976931348623157e308",
+  "type": "string",
+  "sql": "CAST('1.7976931348623157e+308' AS CHAR)"
+ },
+ {
+  "json": "2.5e+3",
+  "type": "integer",
+  "sql": "CAST('2500.0' AS SIGNED)"
+ },
+ {
+  "json": "2.5e+3",
+  "type": "boolean",
+  "sql": "CAST('2500.0' AS SIGNED)"
+ },
+ {
+  "json": "2.5e+3",
+  "type": "number",
+  "sql": "2500.0"
+ },
+ {
+  "json": "2.5e+3",
+  "type": "object",
+  "sql": "CAST('2500.0' AS JSON)"
+ },
+ {
+  "json": "2.5e+3",
+  "type": "datetime",
+  "sql": "CAST('2500.0' AS DATETIME(6))"
+ },
+ {
+  "json": "2.5e+3",
+  "type": "string",
+  "sql": "CAST('2500.0' AS CHAR)"
+ },
+ {
+  "json": "100.0",
+  "type": "integer",
+  "sql": "CAST('100.0' AS SIGNED)"
+ },
+ {
+  "json": "100.0",
+  "type": "boolean",
+  "sql": "CAST('100.0' AS SIGNED)"
+ },
+ {
+  "json": "100.0",
+  "type": "number",
+  "sql": "100.0"
+ },
+ {
+  "json": "100.0",
+  "type": "object",
+  "sql": "CAST('100.0' AS JSON)"
+ },
+ {
+  "json": "100.0",
+  "type": "datetime",
+  "sql": "CAST('100.0' AS DATETIME(6))"
+ },
+ {
+  "json": "100.0",
+  "type": "string",
+  "sql": "CAST('100.0' AS CHAR)"
+ },
+ {
+  "json": "3.141592653589793",
+  "type": "integer",
+  "sql": "CAST('3.141592653589793' AS SIGNED)"
+ },
+ {
+  "json": "3.141592653589793",
+  "type": "boolean",
+  "sql": "CAST('3.141592653589793' AS SIGNED)"
+ },
+ {
+  "json": "3.141592653589793",
+  "type": "number",
+  "sql": "3.141592653589793"
+ },
+ {
+  "json": "3.141592653589793",
+  "type": "object",
+  "sql": "CAST('3.141592653589793' AS JSON)"
+ },
+ {
+  "json": "3.141592653589793",
+  "type": "datetime",
+  "sql": "CAST('3.141592653589793' AS DATETIME(6))"
+ },
+ {
+  "json": "3.141592653589793",
+  "type": "string",
+  "sql": "CAST('3.141592653589793' AS CHAR)"
+ },
+ {
+  "json": "1234567.125",
+  "type": "integer",
+  "sql": "CAST('1234567.125' AS SIGNED)"
+ },
+ {
+  "json": "1234567.125",
+  "type": "boolean",
+  "sql": "CAST('1234567.125' AS SIGNED)"
+ },
+ {
+  "json": "1234567.125",
+  "type": "number",
+  "sql": "1234567.125"
+ },
+ {
+  "json": "1234567.125",
+  "type": "object",
+  "sql": "CAST('1234567.125' AS JSON)"
+ },
+ {
+  "json": "1234567.125",
+  "type": "datetime",
+  "sql": "CAST('1234567.125' AS DATETIME(6))"
+ },
+ {
+  "json": "1234567.125",
+  "type": "string",
+  "sql": "CAST('1234567.125' AS CHAR)"
+ },
+ {
+  "json": "9999999999999999.0",
+  "type": "integer",
+  "sql": "CAST('1e+16' AS SIGNED)"
+ },
+ {
+  "json": "9999999999999999.0",
+  "type": "boolean",
+  "sql": "CAST('1e+16' AS SIGNED)"
+ },
+ {
+  "json": "9999999999999999.0",
+  "type": "number",
+  "sql": "1e+16"
+ },
+ {
+  "json": "9999999999999999.0",
+  "type": "object",
+  "sql": "CAST('1e+16' AS JSON)"
+ },
+ {
+  "json": "9999999999999999.0",
+  "type": "datetime",
+  "sql": "CAST('1e+16' AS DATETIME(6))"
+ },
+ {
+  "json": "9999999999999999.0",
+  "type": "string",
+  "sql": "CAST('1e+16' AS CHAR)"
+ },
+ {
+  "json": "0.000123456",
+  "type": "integer",
+  "sql": "CAST('0.000123456' AS SIGNED)"
+ },
+ {
+  "json": "0.000123456",
+  "type": "boolean",
+  "sql": "CAST('0.000123456' AS SIGNED)"
+ },
+ {
+  "json": "0.000123456",
+  "type": "number",
+  "sql": "0.000123456"
+ },
+ {
+  "json": "0.000123456",
+  "type": "object",
+  "sql": "CAST('0.000123456' AS JSON)"
+ },
+ {
+  "json": "0.000123456",
+  "type": "datetime",
+  "sql": "CAST('0.000123456' AS DATETIME(6))"
+ },
+ {
+  "json": "0.000123456",
+  "type": "string",
+  "sql": "CAST('0.000123456' AS CHAR)"
+ },
+ {
+  "json": "true",
+  "type": "integer",
+  "sql": "1"
+ },
+ {
+  "json": "true",
+  "type": "boolean",
+  "sql": "1"
+ },
+ {
+  "json": "true",
+  "type": "number",
+  "sql": "True"
+ },
+ {
+  "json": "true",
+  "type": "object",
+  "sql": "CAST('true' AS JSON)"
+ },
+ {
+  "json": "true",
+  "type": "datetime",
+  "sql": "CAST('True' AS DATETIME(6))"
+ },
+ {
+  "json": "true",
+  "type": "string",
+  "sql": "CAST('True' AS CHAR)"
+ },
+ {
+  "json": "false",
+  "type": "integer",
+  "sql": "0"
+ },
+ {
+  "json": "false",
+  "type": "boolean",
+  "sql": "0"
+ },
+ {
+  "json": "false",
+  "type": "number",
+  "sql": "False"
+ },
+ {
+  "json": "false",
+  "type": "object",
+  "sql": "CAST('false' AS JSON)"
+ },
+ {
+  "json": "false",
+  "type": "datetime",
+  "sql": "CAST('False' AS DATETIME(6))"
+ },
+ {
+  "json": "false",
+  "type": "string",
+  "sql": "CAST('False' AS CHAR)"
+ },
+ {
+  "json": "null",
+  "type": "integer",
+  "sql": "NULL"
+ },
+ {
+  "json": "null",
+  "type": "boolean",
+  "sql": "NULL"
+ },
+ {
+  "json": "null",
+  "type": "number",
+  "sql": "NULL"
+ },
+ {
+  "json": "null",
+  "type": "object",
+  "sql": "NULL"
+ },
+ {
+  "json": "null",
+  "type": "datetime",
+  "sql": "NULL"
+ },
+ {
+  "json": "null",
+  "type": "string",
+  "sql": "NULL"
+ },
+ {
+  "json": "\"\"",
+  "type": "integer",
+  "sql": "CAST('' AS SIGNED)"
+ },
+ {
+  "json": "\"\"",
+  "type": "boolean",
+  "sql": "CAST('' AS SIGNED)"
+ },
+ {
+  "json": "\"\"",
+  "type": "number",
+  "sql": ""
+ },
+ {
+  "json": "\"\"",
+  "type": "object",
+  "sql": "CAST('\"\"' AS JSON)"
+ },
+ {
+  "json": "\"\"",
+  "type": "datetime",
+  "sql": "CAST('' AS DATETIME(6))"
+ },
+ {
+  "json": "\"\"",
+  "type": "string",
+  "sql": "CAST('' AS CHAR)"
+ },
+ {
+  "json": "\"text\"",
+  "type": "integer",
+  "sql": "CAST('text' AS SIGNED)"
+ },
+ {
+  "json": "\"text\"",
+  "type": "boolean",
+  "sql": "CAST('text' AS SIGNED)"
+ },
+ {
+  "json": "\"text\"",
+  "type": "number",
+  "sql": "text"
+ },
+ {
+  "json": "\"text\"",
+  "type": "object",
+  "sql": "CAST('\"text\"' AS JSON)"
+ },
+ {
+  "json": "\"text\"",
+  "type": "datetime",
+  "sql": "CAST('text' AS DATETIME(6))"
+ },
+ {
+  "json": "\"text\"",
+  "type": "string",
+  "sql": "CAST('text' AS CHAR)"
+ },
+ {
+  "json": "\"it's\"",
+  "type": "integer",
+  "sql": "CAST('it''s' AS SIGNED)"
+ },
+ {
+  "json": "\"it's\"",
+  "type": "boolean",
+  "sql": "CAST('it''s' AS SIGNED)"
+ },
+ {
+  "json": "\"it's\"",
+  "type": "number",
+  "sql": "it''s"
+ },
+ {
+  "json": "\"it's\"",
+  "type": "object",
+  "sql": "CAST('\"it''s\"' AS JSON)"
+ },
+ {
+  "json": "\"it's\"",
+  "type": "datetime",
+  "sql": "CAST('it''s' AS DATETIME(6))"
+ },
+ {
+  "json": "\"it's\"",
+  "type": "string",
+  "sql": "CAST('it''s' AS CHAR)"
+ },
+ {
+  "json": "\"Zürich 🚀\"",
+  "type": "integer",
+  "sql": "CAST('Zürich 🚀' AS SIGNED)"
+ },
+ {
+  "json": "\"Zürich 🚀\"",
+  "type": "boolean",
+  "sql": "CAST('Zürich 🚀' AS SIGNED)"
+ },
+ {
+  "json": "\"Zürich 🚀\"",
+  "type": "number",
+  "sql": "Zürich 🚀"
+ },
+ {
+  "json": "\"Zürich 🚀\"",
+  "type": "object",
+  "sql": "CAST('\"Z\\\\u00fcrich \\\\ud83d\\\\ude80\"' AS JSON)"
+ },
+ {
+  "json": "\"Zürich 🚀\"",
+  "type": "datetime",
+  "sql": "CAST('Zürich 🚀' AS DATETIME(6))"
+ },
+ {
+  "json": "\"Zürich 🚀\"",
+  "type": "string",
+  "sql": "CAST('Zürich 🚀' AS CHAR)"
+ },
+ {
+  "json": "\"line\\nbreak\\ttab\"",
+  "type": "integer",
+  "sql": "CAST('line\nbreak\ttab' AS SIGNED)"
+ },
+ {
+  "json": "\"line\\nbreak\\ttab\"",
+  "type": "boolean",
+  "sql": "CAST('line\nbreak\ttab' AS SIGNED)"
+ },
+ {
+  "json": "\"line\\nbreak\\ttab\"",
+  "type": "number",
+  "sql": "line\nbreak\ttab"
+ },
+ {
+  "json": "\"line\\nbreak\\ttab\"",
+  "type": "object",
+  "sql": "CAST('\"line\\\\nbreak\\\\ttab\"' AS JSON)"
+ },
+ {
+  "json": "\"line\\nbreak\\ttab\"",
+  "type": "datetime",
+  "sql": "CAST('line\nbreak\ttab' AS DATETIME(6))"
+ },
+ {
+  "json": "\"line\\nbreak\\ttab\"",
+  "type": "string",
+  "sql": "CAST('line\nbreak\ttab' AS CHAR)"
+ },
+ {
+  "json": "\"\\u0000x\"",
+  "type": "integer",
+  "sql": "CAST('\u0000x' AS SIGNED)"
+ },
+ {
+  "json": "\"\\u0000x\"",
+  "type": "boolean",
+  "sql": "CAST('\u0000x' AS SIGNED)"
+ },
+ {
+  "json": "\"\\u0000x\"",
+  "type": "number",
+  "sql": "\u0000x"
+ },
+ {
+  "json": "\"\\u0000x\"",
+  "type": "object",
+  "sql": "CAST('\"\\\\u0000x\"' AS JSON)"
+ },
+ {
+  "json": "\"\\u0000x\"",
+  "type": "datetime",
+  "sql": "CAST('\u0000x' AS DATETIME(6))"
+ },
+ {
+  "json": "\"\\u0000x\"",
+  "type": "string",
+  "sql": "CAST('\u0000x' AS CHAR)"
+ },
+ {
+  "json": "\"quote \\\" and \\\\ back\"",
+  "type": "integer",
+  "sql": "CAST('quote \" and \\\\ back' AS SIGNED)"
+ },
+ {
+  "json": "\"quote \\\" and \\\\ back\"",
+  "type": "boolean",
+  "sql": "CAST('quote \" and \\\\ back' AS SIGNED)"
+ },
+ {
+  "json": "\"quote \\\" and \\\\ back\"",
+  "type": "number",
+  "sql": "quote \" and \\\\ back"
+ },
+ {
+  "json": "\"quote \\\" and \\\\ back\"",
+  "type": "object",
+  "sql": "CAST('\"quote \\\\\" and \\\\\\\\ back\"' AS JSON)"
+ },
+ {
+  "json": "\"quote \\\" and \\\\ back\"",
+  "type": "datetime",
+  "sql": "CAST('quote \" and \\\\ back' AS DATETIME(6))"
+ },
+ {
+  "json": "\"quote \\\" and \\\\ back\"",
+  "type": "string",
+  "sql": "CAST('quote \" and \\\\ back' AS CHAR)"
+ },
+ {
+  "json": "\"\\ud83d\\ude80\"",
+  "type": "integer",
+  "sql": "CAST('🚀' AS SIGNED)"
+ },
+ {
+  "json": "\"\\ud83d\\ude80\"",
+  "type": "boolean",
+  "sql": "CAST('🚀' AS SIGNED)"
+ },
+ {
+  "json": "\"\\ud83d\\ude80\"",
+  "type": "number",
+  "sql": "🚀"
+ },
+ {
+  "json": "\"\\ud83d\\ude80\"",
+  "type": "object",
+  "sql": "CAST('\"\\\\ud83d\\\\ude80\"' AS JSON)"
+ },
+ {
+  "json": "\"\\ud83d\\ude80\"",
+  "type": "datetime",
+  "sql": "CAST('🚀' AS DATETIME(6))"
+ },
+ {
+  "json": "\"\\ud83d\\ude80\"",
+  "type": "string",
+  "sql": "CAST('🚀' AS CHAR)"
+ },
+ {
+  "json": "[]",
+  "type": "integer",
+  "sql": "CAST('[]' AS SIGNED)"
+ },
+ {
+  "json": "[]",
+  "type": "boolean",
+  "sql": "CAST('[]' AS SIGNED)"
+ },
+ {
+  "json": "[]",
+  "type": "number",
+  "sql": "[]"
+ },
+ {
+  "json": "[]",
+  "type": "object",
+  "sql": "CAST('[]' AS JSON)"
+ },
+ {
+  "json": "[]",
+  "type": "datetime",
+  "sql": "CAST('[]' AS DATETIME(6))"
+ },
+ {
+  "json": "[]",
+  "type": "string",
+  "sql": "CAST('[]' AS CHAR)"
+ },
+ {
+  "json": "[1, 2]",
+  "type": "integer",
+  "sql": "CAST('[1, 2]' AS SIGNED)"
+ },
+ {
+  "json": "[1, 2]",
+  "type": "boolean",
+  "sql": "CAST('[1, 2]' AS SIGNED)"
+ },
+ {
+  "json": "[1, 2]",
+  "type": "number",
+  "sql": "[1, 2]"
+ },
+ {
+  "json": "[1, 2]",
+  "type": "object",
+  "sql": "CAST('[1, 2]' AS JSON)"
+ },
+ {
+  "json": "[1, 2]",
+  "type": "datetime",
+  "sql": "CAST('[1, 2]' AS DATETIME(6))"
+ },
+ {
+  "json": "[1, 2]",
+  "type": "string",
+  "sql": "CAST('[1, 2]' AS CHAR)"
+ },
+ {
+  "json": "[1, \"a\", null, true, 1.5]",
+  "type": "integer",
+  "sql": "CAST('[1, \"a\", null, true, 1.5]' AS SIGNED)"
+ },
+ {
+  "json": "[1, \"a\", null, true, 1.5]",
+  "type": "boolean",
+  "sql": "CAST('[1, \"a\", null, true, 1.5]' AS SIGNED)"
+ },
+ {
+  "json": "[1, \"a\", null, true, 1.5]",
+  "type": "number",
+  "sql": "[1, \"a\", null, true, 1.5]"
+ },
+ {
+  "json": "[1, \"a\", null, true, 1.5]",
+  "type": "object",
+  "sql": "CAST('[1, \"a\", null, true, 1.5]' AS JSON)"
+ },
+ {
+  "json": "[1, \"a\", null, true, 1.5]",
+  "type": "datetime",
+  "sql": "CAST('[1, \"a\", null, true, 1.5]' AS DATETIME(6))"
+ },
+ {
+  "json": "[1, \"a\", null, true, 1.5]",
+  "type": "string",
+  "sql": "CAST('[1, \"a\", null, true, 1.5]' AS CHAR)"
+ },
+ {
+  "json": "[[1, 2], [3]]",
+  "type": "integer",
+  "sql": "CAST('[[1, 2], [3]]' AS SIGNED)"
+ },
+ {
+  "json": "[[1, 2], [3]]",
+  "type": "boolean",
+  "sql": "CAST('[[1, 2], [3]]' AS SIGNED)"
+ },
+ {
+  "json": "[[1, 2], [3]]",
+  "type": "number",
+  "sql": "[[1, 2], [3]]"
+ },
+ {
+  "json": "[[1, 2], [3]]",
+  "type": "object",
+  "sql": "CAST('[[1, 2], [3]]' AS JSON)"
+ },
+ {
+  "json": "[[1, 2], [3]]",
+  "type": "datetime",
+  "sql": "CAST('[[1, 2], [3]]' AS DATETIME(6))"
+ },
+ {
+  "json": "[[1, 2], [3]]",
+  "type": "string",
+  "sql": "CAST('[[1, 2], [3]]' AS CHAR)"
+ },
+ {
+  "json": "{}",
+  "type": "integer",
+  "sql": "CAST('{}' AS SIGNED)"
+ },
+ {
+  "json": "{}",
+  "type": "boolean",
+  "sql": "CAST('{}' AS SIGNED)"
+ },
+ {
+  "json": "{}",
+  "type": "number",
+  "sql": "{}"
+ },
+ {
+  "json": "{}",
+  "type": "object",
+  "sql": "CAST('{}' AS JSON)"
+ },
+ {
+  "json": "{}",
+  "type": "datetime",
+  "sql": "CAST('{}' AS DATETIME(6))"
+ },
+ {
+  "json": "{}",
+  "type": "string",
+  "sql": "CAST('{}' AS CHAR)"
+ },
+ {
+  "json": "{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Zürich\"}}",
+  "type": "integer",
+  "sql": "CAST('{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Z\\\\u00fcrich\"}}' AS SIGNED)"
+ },
+ {
+  "json": "{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Zürich\"}}",
+  "type": "boolean",
+  "sql": "CAST('{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Z\\\\u00fcrich\"}}' AS SIGNED)"
+ },
+ {
+  "json": "{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Zürich\"}}",
+  "type": "number",
+  "sql": "{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Z\\\\u00fcrich\"}}"
+ },
+ {
+  "json": "{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Zürich\"}}",
+  "type": "object",
+  "sql": "CAST('{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Z\\\\u00fcrich\"}}' AS JSON)"
+ },
+ {
+  "json": "{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Zürich\"}}",
+  "type": "datetime",
+  "sql": "CAST('{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Z\\\\u00fcrich\"}}' AS DATETIME(6))"
+ },
+ {
+  "json": "{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Zürich\"}}",
+  "type": "string",
+  "sql": "CAST('{\"a\": 1, \"b\": [1, 2], \"c\": {\"d\": \"Z\\\\u00fcrich\"}}' AS CHAR)"
+ },
+ {
+  "json": "{\"z\": 1, \"a\": 2}",
+  "type": "integer",
+  "sql": "CAST('{\"z\": 1, \"a\": 2}' AS SIGNED)"
+ },
+ {
+  "json": "{\"z\": 1, \"a\": 2}",
+  "type": "boolean",
+  "sql": "CAST('{\"z\": 1, \"a\": 2}' AS SIGNED)"
+ },
+ {
+  "json": "{\"z\": 1, \"a\": 2}",
+  "type": "number",
+  "sql": "{\"z\": 1, \"a\": 2}"
+ },
+ {
+  "json": "{\"z\": 1, \"a\": 2}",
+  "type": "object",
+  "sql": "CAST('{\"z\": 1, \"a\": 2}' AS JSON)"
+ },
+ {
+  "json": "{\"z\": 1, \"a\": 2}",
+  "type": "datetime",
+  "sql": "CAST('{\"z\": 1, \"a\": 2}' AS DATETIME(6))"
+ },
+ {
+  "json": "{\"z\": 1, \"a\": 2}",
+  "type": "string",
+  "sql": "CAST('{\"z\": 1, \"a\": 2}' AS CHAR)"
+ },
+ {
+  "json": "{\"n\": 1e16, \"m\": 0.1, \"big\": 123456789012345678901234567890}",
+  "type": "integer",
+  "sql": "CAST('{\"n\": 1e+16, \"m\": 0.1, \"big\": 123456789012345678901234567890}' AS SIGNED)"
+ },
+ {
+  "json": "{\"n\": 1e16, \"m\": 0.1, \"big\": 123456789012345678901234567890}",
+  "type": "boolean",
+  "sql": "CAST('{\"n\": 1e+16, \"m\": 0.1, \"big\": 123456789012345678901234567890}' AS SIGNED)"
+ },
+ {
+  "json": "{\"n\": 1e16, \"m\": 0.1, \"big\": 123456789012345678901234567890}",
+  "type": "number",
+  "sql": "{\"n\": 1e+16, \"m\": 0.1, \"big\": 123456789012345678901234567890}"
+ },
+ {
+  "json": "{\"n\": 1e16, \"m\": 0.1, \"big\": 123456789012345678901234567890}",
+  "type": "object",
+  "sql": "CAST('{\"n\": 1e+16, \"m\": 0.1, \"big\": 123456789012345678901234567890}' AS JSON)"
+ },
+ {
+  "json": "{\"n\": 1e16, \"m\": 0.1, \"big\": 123456789012345678901234567890}",
+  "type": "datetime",
+  "sql": "CAST('{\"n\": 1e+16, \"m\": 0.1, \"big\": 123456789012345678901234567890}' AS DATETIME(6))"
+ },
+ {
+  "json": "{\"n\": 1e16, \"m\": 0.1, \"big\": 123456789012345678901234567890}",
+  "type": "string",
+  "sql": "CAST('{\"n\": 1e+16, \"m\": 0.1, \"big\": 123456789012345678901234567890}' AS CHAR)"
+ },
+ {
+  "json": "[{\"a\": \"it's\"}]",
+  "type": "integer",
+  "sql": "CAST('[{\"a\": \"it''s\"}]' AS SIGNED)"
+ },
+ {
+  "json": "[{\"a\": \"it's\"}]",
+  "type": "boolean",
+  "sql": "CAST('[{\"a\": \"it''s\"}]' AS SIGNED)"
+ },
+ {
+  "json": "[{\"a\": \"it's\"}]",
+  "type": "number",
+  "sql": "[{\"a\": \"it''s\"}]"
+ },
+ {
+  "json": "[{\"a\": \"it's\"}]",
+  "type": "object",
+  "sql": "CAST('[{\"a\": \"it''s\"}]' AS JSON)"
+ },
+ {
+  "json": "[{\"a\": \"it's\"}]",
+  "type": "datetime",
+  "sql": "CAST('[{\"a\": \"it''s\"}]' AS DATETIME(6))"
+ },
+ {
+  "json": "[{\"a\": \"it's\"}]",
+  "type": "string",
+  "sql": "CAST('[{\"a\": \"it''s\"}]' AS CHAR)"
+ },
+ {
+  "json": "{\"emoji\": \"🚀\", \"ctl\": \"\\u0001\"}",
+  "type": "integer",
+  "sql": "CAST('{\"emoji\": \"\\\\ud83d\\\\ude80\", \"ctl\": \"\\\\u0001\"}' AS SIGNED)"
+ },
+ {
+  "json": "{\"emoji\": \"🚀\", \"ctl\": \"\\u0001\"}",
+  "type": "boolean",
+  "sql": "CAST('{\"emoji\": \"\\\\ud83d\\\\ude80\", \"ctl\": \"\\\\u0001\"}' AS SIGNED)"
+ },
+ {
+  "json": "{\"emoji\": \"🚀\", \"ctl\": \"\\u0001\"}",
+  "type": "number",
+  "sql": "{\"emoji\": \"\\\\ud83d\\\\ude80\", \"ctl\": \"\\\\u0001\"}"
+ },
+ {
+  "json": "{\"emoji\": \"🚀\", \"ctl\": \"\\u0001\"}",
+  "type": "object",
+  "sql": "CAST('{\"emoji\": \"\\\\ud83d\\\\ude80\", \"ctl\": \"\\\\u0001\"}' AS JSON)"
+ },
+ {
+  "json": "{\"emoji\": \"🚀\", \"ctl\": \"\\u0001\"}",
+  "type": "datetime",
+  "sql": "CAST('{\"emoji\": \"\\\\ud83d\\\\ude80\", \"ctl\": \"\\\\u0001\"}' AS DATETIME(6))"
+ },
+ {
+  "json": "{\"emoji\": \"🚀\", \"ctl\": \"\\u0001\"}",
+  "type": "string",
+  "sql": "CAST('{\"emoji\": \"\\\\ud83d\\\\ude80\", \"ctl\": \"\\\\u0001\"}' AS CHAR)"
+ },
+ {
+  "json": "{\"id\": 1, \"name\": \"ana\", \"price\": 2.5, \"active\": true, \"created_at\": \"2026-01-02T03:04:05.123456+00:00\", \"payload\": {\"a\": [1, 2]}, \"uuid\": \"0f8fad5b-d9cb-469f-a165-70867728950e\"}",
+  "schema": "common",
+  "column": "id",
+  "sql": "1"
+ },
+ {
+  "json": "{\"id\": 1, \"name\": \"ana\", \"price\": 2.5, \"active\": true, \"created_at\": \"2026-01-02T03:04:05.123456+00:00\", \"payload\": {\"a\": [1, 2]}, \"uuid\": \"0f8fad5b-d9cb-469f-a165-70867728950e\"}",
+  "schema": "common",
+  "column": "name",
+  "sql": "CAST('ana' AS CHAR)"
+ },
+ {
+  "json": "{\"id\": 1, \"name\": \"ana\", \"price\": 2.5, \"active\": true, \"created_at\": \"2026-01-02T03:04:05.123456+00:00\", \"payload\": {\"a\": [1, 2]}, \"uuid\": \"0f8fad5b-d9cb-469f-a165-70867728950e\"}",
+  "schema": "common",
+  "column": "price",
+  "sql": "2.5"
+ },
+ {
+  "json": "{\"id\": 1, \"name\": \"ana\", \"price\": 2.5, \"active\": true, \"created_at\": \"2026-01-02T03:04:05.123456+00:00\", \"payload\": {\"a\": [1, 2]}, \"uuid\": \"0f8fad5b-d9cb-469f-a165-70867728950e\"}",
+  "schema": "common",
+  "column": "active",
+  "sql": "1"
+ },
+ {
+  "json": "{\"id\": 1, \"name\": \"ana\", \"price\": 2.5, \"active\": true, \"created_at\": \"2026-01-02T03:04:05.123456+00:00\", \"payload\": {\"a\": [1, 2]}, \"uuid\": \"0f8fad5b-d9cb-469f-a165-70867728950e\"}",
+  "schema": "common",
+  "column": "created_at",
+  "sql": "CAST('2026-01-02T03:04:05.123456+00:00' AS DATETIME(6))"
+ },
+ {
+  "json": "{\"id\": 1, \"name\": \"ana\", \"price\": 2.5, \"active\": true, \"created_at\": \"2026-01-02T03:04:05.123456+00:00\", \"payload\": {\"a\": [1, 2]}, \"uuid\": \"0f8fad5b-d9cb-469f-a165-70867728950e\"}",
+  "schema": "common",
+  "column": "payload",
+  "sql": "CAST('{\"a\": [1, 2]}' AS JSON)"
+ },
+ {
+  "json": "{\"id\": 1, \"name\": \"ana\", \"price\": 2.5, \"active\": true, \"created_at\": \"2026-01-02T03:04:05.123456+00:00\", \"payload\": {\"a\": [1, 2]}, \"uuid\": \"0f8fad5b-d9cb-469f-a165-70867728950e\"}",
+  "schema": "common",
+  "column": "uuid",
+  "sql": "CAST('0f8fad5b-d9cb-469f-a165-70867728950e' AS CHAR)"
+ },
+ {
+  "json": "{\"id\": 123456789012345678901234567890, \"name\": 42, \"price\": 1e+16, \"active\": \"yes\", \"payload\": \"plain text\", \"uuid\": null}",
+  "schema": "common",
+  "column": "id",
+  "sql": "123456789012345678901234567890"
+ },
+ {
+  "json": "{\"id\": 123456789012345678901234567890, \"name\": 42, \"price\": 1e+16, \"active\": \"yes\", \"payload\": \"plain text\", \"uuid\": null}",
+  "schema": "common",
+  "column": "name",
+  "sql": "CAST('42' AS CHAR)"
+ },
+ {
+  "json": "{\"id\": 123456789012345678901234567890, \"name\": 42, \"price\": 1e+16, \"active\": \"yes\", \"payload\": \"plain text\", \"uuid\": null}",
+  "schema": "common",
+  "column": "price",
+  "sql": "1e+16"
+ },
+ {
+  "json": "{\"id\": 123456789012345678901234567890, \"name\": 42, \"price\": 1e+16, \"active\": \"yes\", \"payload\": \"plain text\", \"uuid\": null}",
+  "schema": "common",
+  "column": "active",
+  "sql": "CAST('yes' AS SIGNED)"
+ },
+ {
+  "json": "{\"id\": 123456789012345678901234567890, \"name\": 42, \"price\": 1e+16, \"active\": \"yes\", \"payload\": \"plain text\", \"uuid\": null}",
+  "schema": "common",
+  "column": "created_at",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 123456789012345678901234567890, \"name\": 42, \"price\": 1e+16, \"active\": \"yes\", \"payload\": \"plain text\", \"uuid\": null}",
+  "schema": "common",
+  "column": "payload",
+  "sql": "CAST('\"plain text\"' AS JSON)"
+ },
+ {
+  "json": "{\"id\": 123456789012345678901234567890, \"name\": 42, \"price\": 1e+16, \"active\": \"yes\", \"payload\": \"plain text\", \"uuid\": null}",
+  "schema": "common",
+  "column": "uuid",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 0, \"name\": {\"k\": \"Z\\u00fcrich\"}, \"price\": 0.1, \"active\": false, \"payload\": [1, \"two\"], \"created_at\": \"2026-01-02\"}",
+  "schema": "common",
+  "column": "id",
+  "sql": "0"
+ },
+ {
+  "json": "{\"id\": 0, \"name\": {\"k\": \"Z\\u00fcrich\"}, \"price\": 0.1, \"active\": false, \"payload\": [1, \"two\"], \"created_at\": \"2026-01-02\"}",
+  "schema": "common",
+  "column": "name",
+  "sql": "CAST('{\"k\": \"Z\\\\u00fcrich\"}' AS CHAR)"
+ },
+ {
+  "json": "{\"id\": 0, \"name\": {\"k\": \"Z\\u00fcrich\"}, \"price\": 0.1, \"active\": false, \"payload\": [1, \"two\"], \"created_at\": \"2026-01-02\"}",
+  "schema": "common",
+  "column": "price",
+  "sql": "0.1"
+ },
+ {
+  "json": "{\"id\": 0, \"name\": {\"k\": \"Z\\u00fcrich\"}, \"price\": 0.1, \"active\": false, \"payload\": [1, \"two\"], \"created_at\": \"2026-01-02\"}",
+  "schema": "common",
+  "column": "active",
+  "sql": "0"
+ },
+ {
+  "json": "{\"id\": 0, \"name\": {\"k\": \"Z\\u00fcrich\"}, \"price\": 0.1, \"active\": false, \"payload\": [1, \"two\"], \"created_at\": \"2026-01-02\"}",
+  "schema": "common",
+  "column": "created_at",
+  "sql": "CAST('2026-01-02' AS DATETIME(6))"
+ },
+ {
+  "json": "{\"id\": 0, \"name\": {\"k\": \"Z\\u00fcrich\"}, \"price\": 0.1, \"active\": false, \"payload\": [1, \"two\"], \"created_at\": \"2026-01-02\"}",
+  "schema": "common",
+  "column": "payload",
+  "sql": "CAST('[1, \"two\"]' AS JSON)"
+ },
+ {
+  "json": "{\"id\": 0, \"name\": {\"k\": \"Z\\u00fcrich\"}, \"price\": 0.1, \"active\": false, \"payload\": [1, \"two\"], \"created_at\": \"2026-01-02\"}",
+  "schema": "common",
+  "column": "uuid",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 3, \"name\": \"it's \\\"q\\\" back\\\\slash\\ttab\\nline\", \"payload\": 7}",
+  "schema": "common",
+  "column": "id",
+  "sql": "3"
+ },
+ {
+  "json": "{\"id\": 3, \"name\": \"it's \\\"q\\\" back\\\\slash\\ttab\\nline\", \"payload\": 7}",
+  "schema": "common",
+  "column": "name",
+  "sql": "CAST('it''s \"q\" back\\\\slash\ttab\nline' AS CHAR)"
+ },
+ {
+  "json": "{\"id\": 3, \"name\": \"it's \\\"q\\\" back\\\\slash\\ttab\\nline\", \"payload\": 7}",
+  "schema": "common",
+  "column": "price",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 3, \"name\": \"it's \\\"q\\\" back\\\\slash\\ttab\\nline\", \"payload\": 7}",
+  "schema": "common",
+  "column": "active",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 3, \"name\": \"it's \\\"q\\\" back\\\\slash\\ttab\\nline\", \"payload\": 7}",
+  "schema": "common",
+  "column": "created_at",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 3, \"name\": \"it's \\\"q\\\" back\\\\slash\\ttab\\nline\", \"payload\": 7}",
+  "schema": "common",
+  "column": "payload",
+  "sql": "CAST('7' AS JSON)"
+ },
+ {
+  "json": "{\"id\": 3, \"name\": \"it's \\\"q\\\" back\\\\slash\\ttab\\nline\", \"payload\": 7}",
+  "schema": "common",
+  "column": "uuid",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 4, \"name\": [1, 2], \"payload\": null, \"price\": NaN}",
+  "schema": "common",
+  "column": "id",
+  "sql": "4"
+ },
+ {
+  "json": "{\"id\": 4, \"name\": [1, 2], \"payload\": null, \"price\": NaN}",
+  "schema": "common",
+  "column": "name",
+  "sql": "CAST('[1, 2]' AS CHAR)"
+ },
+ {
+  "json": "{\"id\": 4, \"name\": [1, 2], \"payload\": null, \"price\": NaN}",
+  "schema": "common",
+  "column": "price",
+  "sql": "nan"
+ },
+ {
+  "json": "{\"id\": 4, \"name\": [1, 2], \"payload\": null, \"price\": NaN}",
+  "schema": "common",
+  "column": "active",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 4, \"name\": [1, 2], \"payload\": null, \"price\": NaN}",
+  "schema": "common",
+  "column": "created_at",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 4, \"name\": [1, 2], \"payload\": null, \"price\": NaN}",
+  "schema": "common",
+  "column": "payload",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 4, \"name\": [1, 2], \"payload\": null, \"price\": NaN}",
+  "schema": "common",
+  "column": "uuid",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 5, \"name\": true, \"payload\": {\"emoji\": \"\\ud83d\\ude80\", \"n\": 1e+16}}",
+  "schema": "common",
+  "column": "id",
+  "sql": "5"
+ },
+ {
+  "json": "{\"id\": 5, \"name\": true, \"payload\": {\"emoji\": \"\\ud83d\\ude80\", \"n\": 1e+16}}",
+  "schema": "common",
+  "column": "name",
+  "sql": "CAST('True' AS CHAR)"
+ },
+ {
+  "json": "{\"id\": 5, \"name\": true, \"payload\": {\"emoji\": \"\\ud83d\\ude80\", \"n\": 1e+16}}",
+  "schema": "common",
+  "column": "price",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 5, \"name\": true, \"payload\": {\"emoji\": \"\\ud83d\\ude80\", \"n\": 1e+16}}",
+  "schema": "common",
+  "column": "active",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 5, \"name\": true, \"payload\": {\"emoji\": \"\\ud83d\\ude80\", \"n\": 1e+16}}",
+  "schema": "common",
+  "column": "created_at",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 5, \"name\": true, \"payload\": {\"emoji\": \"\\ud83d\\ude80\", \"n\": 1e+16}}",
+  "schema": "common",
+  "column": "payload",
+  "sql": "CAST('{\"emoji\": \"\\\\ud83d\\\\ude80\", \"n\": 1e+16}' AS JSON)"
+ },
+ {
+  "json": "{\"id\": 5, \"name\": true, \"payload\": {\"emoji\": \"\\ud83d\\ude80\", \"n\": 1e+16}}",
+  "schema": "common",
+  "column": "uuid",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 6}",
+  "schema": "common",
+  "column": "id",
+  "sql": "6"
+ },
+ {
+  "json": "{\"id\": 6}",
+  "schema": "common",
+  "column": "name",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 6}",
+  "schema": "common",
+  "column": "price",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 6}",
+  "schema": "common",
+  "column": "active",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 6}",
+  "schema": "common",
+  "column": "created_at",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 6}",
+  "schema": "common",
+  "column": "payload",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 6}",
+  "schema": "common",
+  "column": "uuid",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 7, \"extra\": \"not in schema\", \"name\": \"\"}",
+  "schema": "common",
+  "column": "id",
+  "sql": "7"
+ },
+ {
+  "json": "{\"id\": 7, \"extra\": \"not in schema\", \"name\": \"\"}",
+  "schema": "common",
+  "column": "name",
+  "sql": "CAST('' AS CHAR)"
+ },
+ {
+  "json": "{\"id\": 7, \"extra\": \"not in schema\", \"name\": \"\"}",
+  "schema": "common",
+  "column": "price",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 7, \"extra\": \"not in schema\", \"name\": \"\"}",
+  "schema": "common",
+  "column": "active",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 7, \"extra\": \"not in schema\", \"name\": \"\"}",
+  "schema": "common",
+  "column": "created_at",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 7, \"extra\": \"not in schema\", \"name\": \"\"}",
+  "schema": "common",
+  "column": "payload",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 7, \"extra\": \"not in schema\", \"name\": \"\"}",
+  "schema": "common",
+  "column": "uuid",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 8, \"name\": -0.0, \"price\": -1.5e-07, \"payload\": false}",
+  "schema": "common",
+  "column": "id",
+  "sql": "8"
+ },
+ {
+  "json": "{\"id\": 8, \"name\": -0.0, \"price\": -1.5e-07, \"payload\": false}",
+  "schema": "common",
+  "column": "name",
+  "sql": "CAST('-0.0' AS CHAR)"
+ },
+ {
+  "json": "{\"id\": 8, \"name\": -0.0, \"price\": -1.5e-07, \"payload\": false}",
+  "schema": "common",
+  "column": "price",
+  "sql": "-1.5e-07"
+ },
+ {
+  "json": "{\"id\": 8, \"name\": -0.0, \"price\": -1.5e-07, \"payload\": false}",
+  "schema": "common",
+  "column": "active",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 8, \"name\": -0.0, \"price\": -1.5e-07, \"payload\": false}",
+  "schema": "common",
+  "column": "created_at",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"id\": 8, \"name\": -0.0, \"price\": -1.5e-07, \"payload\": false}",
+  "schema": "common",
+  "column": "payload",
+  "sql": "CAST('false' AS JSON)"
+ },
+ {
+  "json": "{\"id\": 8, \"name\": -0.0, \"price\": -1.5e-07, \"payload\": false}",
+  "schema": "common",
+  "column": "uuid",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [\"a\", \"b,c\", null], \"scores\": [1, 2], \"ratios\": [0.5, 1e+16], \"docs\": [{\"a\": 1}, null], \"times\": [\"2026-01-01T00:00:00Z\"], \"untyped\": [1, \"x\"], \"matrix\": [[1, 2], [3, 4]]}",
+  "schema": "arrays",
+  "column": "tags",
+  "sql": "'{a, b,c, None}'"
+ },
+ {
+  "json": "{\"tags\": [\"a\", \"b,c\", null], \"scores\": [1, 2], \"ratios\": [0.5, 1e+16], \"docs\": [{\"a\": 1}, null], \"times\": [\"2026-01-01T00:00:00Z\"], \"untyped\": [1, \"x\"], \"matrix\": [[1, 2], [3, 4]]}",
+  "schema": "arrays",
+  "column": "scores",
+  "sql": "'{1, 2}'"
+ },
+ {
+  "json": "{\"tags\": [\"a\", \"b,c\", null], \"scores\": [1, 2], \"ratios\": [0.5, 1e+16], \"docs\": [{\"a\": 1}, null], \"times\": [\"2026-01-01T00:00:00Z\"], \"untyped\": [1, \"x\"], \"matrix\": [[1, 2], [3, 4]]}",
+  "schema": "arrays",
+  "column": "ratios",
+  "sql": "'{0.5, 1e+16}'"
+ },
+ {
+  "json": "{\"tags\": [\"a\", \"b,c\", null], \"scores\": [1, 2], \"ratios\": [0.5, 1e+16], \"docs\": [{\"a\": 1}, null], \"times\": [\"2026-01-01T00:00:00Z\"], \"untyped\": [1, \"x\"], \"matrix\": [[1, 2], [3, 4]]}",
+  "schema": "arrays",
+  "column": "docs",
+  "sql": "'{{''a'': 1}, None}'"
+ },
+ {
+  "json": "{\"tags\": [\"a\", \"b,c\", null], \"scores\": [1, 2], \"ratios\": [0.5, 1e+16], \"docs\": [{\"a\": 1}, null], \"times\": [\"2026-01-01T00:00:00Z\"], \"untyped\": [1, \"x\"], \"matrix\": [[1, 2], [3, 4]]}",
+  "schema": "arrays",
+  "column": "times",
+  "sql": "'{2026-01-01T00:00:00Z}'"
+ },
+ {
+  "json": "{\"tags\": [\"a\", \"b,c\", null], \"scores\": [1, 2], \"ratios\": [0.5, 1e+16], \"docs\": [{\"a\": 1}, null], \"times\": [\"2026-01-01T00:00:00Z\"], \"untyped\": [1, \"x\"], \"matrix\": [[1, 2], [3, 4]]}",
+  "schema": "arrays",
+  "column": "untyped",
+  "sql": "'{1, x}'"
+ },
+ {
+  "json": "{\"tags\": [\"a\", \"b,c\", null], \"scores\": [1, 2], \"ratios\": [0.5, 1e+16], \"docs\": [{\"a\": 1}, null], \"times\": [\"2026-01-01T00:00:00Z\"], \"untyped\": [1, \"x\"], \"matrix\": [[1, 2], [3, 4]]}",
+  "schema": "arrays",
+  "column": "matrix",
+  "sql": "'{[1, 2], [3, 4]}'"
+ },
+ {
+  "json": "{\"tags\": \"[\\\"j\\\", \\\"k\\\"]\", \"scores\": \"[3, 4]\", \"docs\": [\"{\\\"b\\\": 2}\"]}",
+  "schema": "arrays",
+  "column": "tags",
+  "sql": "'{j, k}'"
+ },
+ {
+  "json": "{\"tags\": \"[\\\"j\\\", \\\"k\\\"]\", \"scores\": \"[3, 4]\", \"docs\": [\"{\\\"b\\\": 2}\"]}",
+  "schema": "arrays",
+  "column": "scores",
+  "sql": "'{3, 4}'"
+ },
+ {
+  "json": "{\"tags\": \"[\\\"j\\\", \\\"k\\\"]\", \"scores\": \"[3, 4]\", \"docs\": [\"{\\\"b\\\": 2}\"]}",
+  "schema": "arrays",
+  "column": "ratios",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": \"[\\\"j\\\", \\\"k\\\"]\", \"scores\": \"[3, 4]\", \"docs\": [\"{\\\"b\\\": 2}\"]}",
+  "schema": "arrays",
+  "column": "docs",
+  "sql": "'{{\"b\": 2}}'"
+ },
+ {
+  "json": "{\"tags\": \"[\\\"j\\\", \\\"k\\\"]\", \"scores\": \"[3, 4]\", \"docs\": [\"{\\\"b\\\": 2}\"]}",
+  "schema": "arrays",
+  "column": "times",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": \"[\\\"j\\\", \\\"k\\\"]\", \"scores\": \"[3, 4]\", \"docs\": [\"{\\\"b\\\": 2}\"]}",
+  "schema": "arrays",
+  "column": "untyped",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": \"[\\\"j\\\", \\\"k\\\"]\", \"scores\": \"[3, 4]\", \"docs\": [\"{\\\"b\\\": 2}\"]}",
+  "schema": "arrays",
+  "column": "matrix",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": \"['p', 'q']\", \"scores\": \"(5, 6)\", \"untyped\": \"[True, None, 1.5]\"}",
+  "schema": "arrays",
+  "column": "tags",
+  "sql": "'{p, q}'"
+ },
+ {
+  "json": "{\"tags\": \"['p', 'q']\", \"scores\": \"(5, 6)\", \"untyped\": \"[True, None, 1.5]\"}",
+  "schema": "arrays",
+  "column": "scores",
+  "sql": "'{5, 6}'"
+ },
+ {
+  "json": "{\"tags\": \"['p', 'q']\", \"scores\": \"(5, 6)\", \"untyped\": \"[True, None, 1.5]\"}",
+  "schema": "arrays",
+  "column": "ratios",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": \"['p', 'q']\", \"scores\": \"(5, 6)\", \"untyped\": \"[True, None, 1.5]\"}",
+  "schema": "arrays",
+  "column": "docs",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": \"['p', 'q']\", \"scores\": \"(5, 6)\", \"untyped\": \"[True, None, 1.5]\"}",
+  "schema": "arrays",
+  "column": "times",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": \"['p', 'q']\", \"scores\": \"(5, 6)\", \"untyped\": \"[True, None, 1.5]\"}",
+  "schema": "arrays",
+  "column": "untyped",
+  "sql": "'{True, None, 1.5}'"
+ },
+ {
+  "json": "{\"tags\": \"['p', 'q']\", \"scores\": \"(5, 6)\", \"untyped\": \"[True, None, 1.5]\"}",
+  "schema": "arrays",
+  "column": "matrix",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [], \"scores\": null, \"docs\": [], \"ratios\": []}",
+  "schema": "arrays",
+  "column": "tags",
+  "sql": "'{}'"
+ },
+ {
+  "json": "{\"tags\": [], \"scores\": null, \"docs\": [], \"ratios\": []}",
+  "schema": "arrays",
+  "column": "scores",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [], \"scores\": null, \"docs\": [], \"ratios\": []}",
+  "schema": "arrays",
+  "column": "ratios",
+  "sql": "'{}'"
+ },
+ {
+  "json": "{\"tags\": [], \"scores\": null, \"docs\": [], \"ratios\": []}",
+  "schema": "arrays",
+  "column": "docs",
+  "sql": "'{}'"
+ },
+ {
+  "json": "{\"tags\": [], \"scores\": null, \"docs\": [], \"ratios\": []}",
+  "schema": "arrays",
+  "column": "times",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [], \"scores\": null, \"docs\": [], \"ratios\": []}",
+  "schema": "arrays",
+  "column": "untyped",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [], \"scores\": null, \"docs\": [], \"ratios\": []}",
+  "schema": "arrays",
+  "column": "matrix",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [\"it's\", \"q\\\"r\", \"back\\\\slash\", \"Z\\u00fcrich\"]}",
+  "schema": "arrays",
+  "column": "tags",
+  "sql": "'{it''s, q\"r, back\\\\slash, Zürich}'"
+ },
+ {
+  "json": "{\"tags\": [\"it's\", \"q\\\"r\", \"back\\\\slash\", \"Z\\u00fcrich\"]}",
+  "schema": "arrays",
+  "column": "scores",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [\"it's\", \"q\\\"r\", \"back\\\\slash\", \"Z\\u00fcrich\"]}",
+  "schema": "arrays",
+  "column": "ratios",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [\"it's\", \"q\\\"r\", \"back\\\\slash\", \"Z\\u00fcrich\"]}",
+  "schema": "arrays",
+  "column": "docs",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [\"it's\", \"q\\\"r\", \"back\\\\slash\", \"Z\\u00fcrich\"]}",
+  "schema": "arrays",
+  "column": "times",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [\"it's\", \"q\\\"r\", \"back\\\\slash\", \"Z\\u00fcrich\"]}",
+  "schema": "arrays",
+  "column": "untyped",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [\"it's\", \"q\\\"r\", \"back\\\\slash\", \"Z\\u00fcrich\"]}",
+  "schema": "arrays",
+  "column": "matrix",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [{\"nested\": \"dict\"}, [\"inner\", \"list\"], true, 2.5]}",
+  "schema": "arrays",
+  "column": "tags",
+  "sql": "'{{''nested'': ''dict''}, [''inner'', ''list''], True, 2.5}'"
+ },
+ {
+  "json": "{\"tags\": [{\"nested\": \"dict\"}, [\"inner\", \"list\"], true, 2.5]}",
+  "schema": "arrays",
+  "column": "scores",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [{\"nested\": \"dict\"}, [\"inner\", \"list\"], true, 2.5]}",
+  "schema": "arrays",
+  "column": "ratios",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [{\"nested\": \"dict\"}, [\"inner\", \"list\"], true, 2.5]}",
+  "schema": "arrays",
+  "column": "docs",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [{\"nested\": \"dict\"}, [\"inner\", \"list\"], true, 2.5]}",
+  "schema": "arrays",
+  "column": "times",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [{\"nested\": \"dict\"}, [\"inner\", \"list\"], true, 2.5]}",
+  "schema": "arrays",
+  "column": "untyped",
+  "sql": "NULL"
+ },
+ {
+  "json": "{\"tags\": [{\"nested\": \"dict\"}, [\"inner\", \"list\"], true, 2.5]}",
+  "schema": "arrays",
+  "column": "matrix",
+  "sql": "NULL"
+ }
+]

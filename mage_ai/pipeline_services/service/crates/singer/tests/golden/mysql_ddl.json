@@ -1,0 +1,482 @@
+[
+ {
+  "schema": "common",
+  "unique": [],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (id BIGINT NOT NULL, _name LONGTEXT, price DOUBLE, _active BOOLEAN, created_at DATETIME(6), payload JSON, uuid LONGTEXT)",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN id BIGINT, ADD COLUMN _name LONGTEXT, ADD COLUMN price DOUBLE, ADD COLUMN _active BOOLEAN, ADD COLUMN created_at DATETIME(6), ADD COLUMN payload JSON, ADD COLUMN uuid LONGTEXT"
+ },
+ {
+  "schema": "common",
+  "unique": [],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (id BIGINT NOT NULL, _name LONGTEXT, price DOUBLE, _active BOOLEAN, created_at DATETIME(6), payload JSON, uuid LONGTEXT)",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN id BIGINT, ADD COLUMN _name LONGTEXT, ADD COLUMN price DOUBLE, ADD COLUMN _active BOOLEAN, ADD COLUMN created_at DATETIME(6), ADD COLUMN payload JSON, ADD COLUMN uuid LONGTEXT"
+ },
+ {
+  "schema": "common",
+  "unique": [],
+  "keys": [
+   "id"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (id BIGINT NOT NULL, _name LONGTEXT, price DOUBLE, _active BOOLEAN, created_at DATETIME(6), payload JSON, uuid LONGTEXT, PRIMARY KEY (id))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN id BIGINT, ADD COLUMN _name LONGTEXT, ADD COLUMN price DOUBLE, ADD COLUMN _active BOOLEAN, ADD COLUMN created_at DATETIME(6), ADD COLUMN payload JSON, ADD COLUMN uuid LONGTEXT"
+ },
+ {
+  "schema": "common",
+  "unique": [],
+  "keys": [
+   "id"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (id BIGINT NOT NULL, _name LONGTEXT, price DOUBLE, _active BOOLEAN, created_at DATETIME(6), payload JSON, uuid LONGTEXT, PRIMARY KEY (id))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN id BIGINT, ADD COLUMN _name LONGTEXT, ADD COLUMN price DOUBLE, ADD COLUMN _active BOOLEAN, ADD COLUMN created_at DATETIME(6), ADD COLUMN payload JSON, ADD COLUMN uuid LONGTEXT"
+ },
+ {
+  "schema": "common",
+  "unique": [
+   "id"
+  ],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (id BIGINT NOT NULL, _name LONGTEXT, price DOUBLE, _active BOOLEAN, created_at DATETIME(6), payload JSON, uuid LONGTEXT, CONSTRAINT uniquedb_tbl_id Unique(id))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN id BIGINT, ADD COLUMN _name LONGTEXT, ADD COLUMN price DOUBLE, ADD COLUMN _active BOOLEAN, ADD COLUMN created_at DATETIME(6), ADD COLUMN payload JSON, ADD COLUMN uuid LONGTEXT"
+ },
+ {
+  "schema": "common",
+  "unique": [
+   "id"
+  ],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (id BIGINT NOT NULL, _name LONGTEXT, price DOUBLE, _active BOOLEAN, created_at DATETIME(6), payload JSON, uuid LONGTEXT, CONSTRAINT uniquedb_Tbl_id Unique(id))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN id BIGINT, ADD COLUMN _name LONGTEXT, ADD COLUMN price DOUBLE, ADD COLUMN _active BOOLEAN, ADD COLUMN created_at DATETIME(6), ADD COLUMN payload JSON, ADD COLUMN uuid LONGTEXT"
+ },
+ {
+  "schema": "common",
+  "unique": [
+   "id"
+  ],
+  "keys": [
+   "id"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (id BIGINT NOT NULL, _name LONGTEXT, price DOUBLE, _active BOOLEAN, created_at DATETIME(6), payload JSON, uuid LONGTEXT, CONSTRAINT uniquedb_tbl_id Unique(id), PRIMARY KEY (id))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN id BIGINT, ADD COLUMN _name LONGTEXT, ADD COLUMN price DOUBLE, ADD COLUMN _active BOOLEAN, ADD COLUMN created_at DATETIME(6), ADD COLUMN payload JSON, ADD COLUMN uuid LONGTEXT"
+ },
+ {
+  "schema": "common",
+  "unique": [
+   "id"
+  ],
+  "keys": [
+   "id"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (id BIGINT NOT NULL, _name LONGTEXT, price DOUBLE, _active BOOLEAN, created_at DATETIME(6), payload JSON, uuid LONGTEXT, CONSTRAINT uniquedb_Tbl_id Unique(id), PRIMARY KEY (id))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN id BIGINT, ADD COLUMN _name LONGTEXT, ADD COLUMN price DOUBLE, ADD COLUMN _active BOOLEAN, ADD COLUMN created_at DATETIME(6), ADD COLUMN payload JSON, ADD COLUMN uuid LONGTEXT"
+ },
+ {
+  "schema": "arrays",
+  "unique": [],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (tags LONGTEXT, scores LONGTEXT, ratios LONGTEXT NOT NULL, docs LONGTEXT, times DATETIME(6), untyped LONGTEXT, matrix LONGTEXT)",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN tags LONGTEXT, ADD COLUMN scores LONGTEXT, ADD COLUMN ratios LONGTEXT, ADD COLUMN docs LONGTEXT, ADD COLUMN times DATETIME(6), ADD COLUMN untyped LONGTEXT, ADD COLUMN matrix LONGTEXT"
+ },
+ {
+  "schema": "arrays",
+  "unique": [],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (tags LONGTEXT, scores LONGTEXT, ratios LONGTEXT NOT NULL, docs LONGTEXT, times DATETIME(6), untyped LONGTEXT, matrix LONGTEXT)",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN tags LONGTEXT, ADD COLUMN scores LONGTEXT, ADD COLUMN ratios LONGTEXT, ADD COLUMN docs LONGTEXT, ADD COLUMN times DATETIME(6), ADD COLUMN untyped LONGTEXT, ADD COLUMN matrix LONGTEXT"
+ },
+ {
+  "schema": "arrays",
+  "unique": [],
+  "keys": [
+   "tags"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (tags LONGTEXT, scores LONGTEXT, ratios LONGTEXT NOT NULL, docs LONGTEXT, times DATETIME(6), untyped LONGTEXT, matrix LONGTEXT, PRIMARY KEY (tags))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN tags LONGTEXT, ADD COLUMN scores LONGTEXT, ADD COLUMN ratios LONGTEXT, ADD COLUMN docs LONGTEXT, ADD COLUMN times DATETIME(6), ADD COLUMN untyped LONGTEXT, ADD COLUMN matrix LONGTEXT"
+ },
+ {
+  "schema": "arrays",
+  "unique": [],
+  "keys": [
+   "tags"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (tags LONGTEXT, scores LONGTEXT, ratios LONGTEXT NOT NULL, docs LONGTEXT, times DATETIME(6), untyped LONGTEXT, matrix LONGTEXT, PRIMARY KEY (tags))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN tags LONGTEXT, ADD COLUMN scores LONGTEXT, ADD COLUMN ratios LONGTEXT, ADD COLUMN docs LONGTEXT, ADD COLUMN times DATETIME(6), ADD COLUMN untyped LONGTEXT, ADD COLUMN matrix LONGTEXT"
+ },
+ {
+  "schema": "arrays",
+  "unique": [
+   "tags"
+  ],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (tags LONGTEXT, scores LONGTEXT, ratios LONGTEXT NOT NULL, docs LONGTEXT, times DATETIME(6), untyped LONGTEXT, matrix LONGTEXT, CONSTRAINT uniquedb_tbl_tags Unique(tags))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN tags LONGTEXT, ADD COLUMN scores LONGTEXT, ADD COLUMN ratios LONGTEXT, ADD COLUMN docs LONGTEXT, ADD COLUMN times DATETIME(6), ADD COLUMN untyped LONGTEXT, ADD COLUMN matrix LONGTEXT"
+ },
+ {
+  "schema": "arrays",
+  "unique": [
+   "tags"
+  ],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (tags LONGTEXT, scores LONGTEXT, ratios LONGTEXT NOT NULL, docs LONGTEXT, times DATETIME(6), untyped LONGTEXT, matrix LONGTEXT, CONSTRAINT uniquedb_Tbl_tags Unique(tags))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN tags LONGTEXT, ADD COLUMN scores LONGTEXT, ADD COLUMN ratios LONGTEXT, ADD COLUMN docs LONGTEXT, ADD COLUMN times DATETIME(6), ADD COLUMN untyped LONGTEXT, ADD COLUMN matrix LONGTEXT"
+ },
+ {
+  "schema": "arrays",
+  "unique": [
+   "tags"
+  ],
+  "keys": [
+   "tags"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (tags LONGTEXT, scores LONGTEXT, ratios LONGTEXT NOT NULL, docs LONGTEXT, times DATETIME(6), untyped LONGTEXT, matrix LONGTEXT, CONSTRAINT uniquedb_tbl_tags Unique(tags), PRIMARY KEY (tags))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN tags LONGTEXT, ADD COLUMN scores LONGTEXT, ADD COLUMN ratios LONGTEXT, ADD COLUMN docs LONGTEXT, ADD COLUMN times DATETIME(6), ADD COLUMN untyped LONGTEXT, ADD COLUMN matrix LONGTEXT"
+ },
+ {
+  "schema": "arrays",
+  "unique": [
+   "tags"
+  ],
+  "keys": [
+   "tags"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (tags LONGTEXT, scores LONGTEXT, ratios LONGTEXT NOT NULL, docs LONGTEXT, times DATETIME(6), untyped LONGTEXT, matrix LONGTEXT, CONSTRAINT uniquedb_Tbl_tags Unique(tags), PRIMARY KEY (tags))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN tags LONGTEXT, ADD COLUMN scores LONGTEXT, ADD COLUMN ratios LONGTEXT, ADD COLUMN docs LONGTEXT, ADD COLUMN times DATETIME(6), ADD COLUMN untyped LONGTEXT, ADD COLUMN matrix LONGTEXT"
+ },
+ {
+  "schema": "any_of",
+  "unique": [],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_when DATETIME(6), amount DOUBLE, _list LONGTEXT, single LONGTEXT NOT NULL)",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _when DATETIME(6), ADD COLUMN amount DOUBLE, ADD COLUMN _list LONGTEXT, ADD COLUMN single LONGTEXT"
+ },
+ {
+  "schema": "any_of",
+  "unique": [],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_when DATETIME(6), amount DOUBLE, _list LONGTEXT, single LONGTEXT NOT NULL)",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _when DATETIME(6), ADD COLUMN amount DOUBLE, ADD COLUMN _list LONGTEXT, ADD COLUMN single LONGTEXT"
+ },
+ {
+  "schema": "any_of",
+  "unique": [],
+  "keys": [
+   "when"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_when DATETIME(6), amount DOUBLE, _list LONGTEXT, single LONGTEXT NOT NULL, PRIMARY KEY (_when))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _when DATETIME(6), ADD COLUMN amount DOUBLE, ADD COLUMN _list LONGTEXT, ADD COLUMN single LONGTEXT"
+ },
+ {
+  "schema": "any_of",
+  "unique": [],
+  "keys": [
+   "when"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_when DATETIME(6), amount DOUBLE, _list LONGTEXT, single LONGTEXT NOT NULL, PRIMARY KEY (_when))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _when DATETIME(6), ADD COLUMN amount DOUBLE, ADD COLUMN _list LONGTEXT, ADD COLUMN single LONGTEXT"
+ },
+ {
+  "schema": "any_of",
+  "unique": [
+   "when"
+  ],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_when DATETIME(6), amount DOUBLE, _list LONGTEXT, single LONGTEXT NOT NULL, CONSTRAINT uniquedb_tbl__when Unique(_when))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _when DATETIME(6), ADD COLUMN amount DOUBLE, ADD COLUMN _list LONGTEXT, ADD COLUMN single LONGTEXT"
+ },
+ {
+  "schema": "any_of",
+  "unique": [
+   "when"
+  ],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_when DATETIME(6), amount DOUBLE, _list LONGTEXT, single LONGTEXT NOT NULL, CONSTRAINT uniquedb_Tbl__when Unique(_when))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _when DATETIME(6), ADD COLUMN amount DOUBLE, ADD COLUMN _list LONGTEXT, ADD COLUMN single LONGTEXT"
+ },
+ {
+  "schema": "any_of",
+  "unique": [
+   "when"
+  ],
+  "keys": [
+   "when"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_when DATETIME(6), amount DOUBLE, _list LONGTEXT, single LONGTEXT NOT NULL, CONSTRAINT uniquedb_tbl__when Unique(_when), PRIMARY KEY (_when))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _when DATETIME(6), ADD COLUMN amount DOUBLE, ADD COLUMN _list LONGTEXT, ADD COLUMN single LONGTEXT"
+ },
+ {
+  "schema": "any_of",
+  "unique": [
+   "when"
+  ],
+  "keys": [
+   "when"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_when DATETIME(6), amount DOUBLE, _list LONGTEXT, single LONGTEXT NOT NULL, CONSTRAINT uniquedb_Tbl__when Unique(_when), PRIMARY KEY (_when))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _when DATETIME(6), ADD COLUMN amount DOUBLE, ADD COLUMN _list LONGTEXT, ADD COLUMN single LONGTEXT"
+ },
+ {
+  "schema": "quirks",
+  "unique": [],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_nested LONGTEXT, any_items LONGTEXT, odd LONGTEXT NOT NULL, array_only LONGTEXT NOT NULL, number_first DOUBLE NOT NULL, string_datetime_any DATETIME(6))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _nested LONGTEXT, ADD COLUMN any_items LONGTEXT, ADD COLUMN odd LONGTEXT, ADD COLUMN array_only LONGTEXT, ADD COLUMN number_first DOUBLE, ADD COLUMN string_datetime_any DATETIME(6)"
+ },
+ {
+  "schema": "quirks",
+  "unique": [],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_nested LONGTEXT, any_items LONGTEXT, odd LONGTEXT NOT NULL, array_only LONGTEXT NOT NULL, number_first DOUBLE NOT NULL, string_datetime_any DATETIME(6))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _nested LONGTEXT, ADD COLUMN any_items LONGTEXT, ADD COLUMN odd LONGTEXT, ADD COLUMN array_only LONGTEXT, ADD COLUMN number_first DOUBLE, ADD COLUMN string_datetime_any DATETIME(6)"
+ },
+ {
+  "schema": "quirks",
+  "unique": [],
+  "keys": [
+   "nested"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_nested LONGTEXT, any_items LONGTEXT, odd LONGTEXT NOT NULL, array_only LONGTEXT NOT NULL, number_first DOUBLE NOT NULL, string_datetime_any DATETIME(6), PRIMARY KEY (_nested))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _nested LONGTEXT, ADD COLUMN any_items LONGTEXT, ADD COLUMN odd LONGTEXT, ADD COLUMN array_only LONGTEXT, ADD COLUMN number_first DOUBLE, ADD COLUMN string_datetime_any DATETIME(6)"
+ },
+ {
+  "schema": "quirks",
+  "unique": [],
+  "keys": [
+   "nested"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_nested LONGTEXT, any_items LONGTEXT, odd LONGTEXT NOT NULL, array_only LONGTEXT NOT NULL, number_first DOUBLE NOT NULL, string_datetime_any DATETIME(6), PRIMARY KEY (_nested))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _nested LONGTEXT, ADD COLUMN any_items LONGTEXT, ADD COLUMN odd LONGTEXT, ADD COLUMN array_only LONGTEXT, ADD COLUMN number_first DOUBLE, ADD COLUMN string_datetime_any DATETIME(6)"
+ },
+ {
+  "schema": "quirks",
+  "unique": [
+   "nested"
+  ],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_nested LONGTEXT, any_items LONGTEXT, odd LONGTEXT NOT NULL, array_only LONGTEXT NOT NULL, number_first DOUBLE NOT NULL, string_datetime_any DATETIME(6), CONSTRAINT uniquedb_tbl__nested Unique(_nested))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _nested LONGTEXT, ADD COLUMN any_items LONGTEXT, ADD COLUMN odd LONGTEXT, ADD COLUMN array_only LONGTEXT, ADD COLUMN number_first DOUBLE, ADD COLUMN string_datetime_any DATETIME(6)"
+ },
+ {
+  "schema": "quirks",
+  "unique": [
+   "nested"
+  ],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_nested LONGTEXT, any_items LONGTEXT, odd LONGTEXT NOT NULL, array_only LONGTEXT NOT NULL, number_first DOUBLE NOT NULL, string_datetime_any DATETIME(6), CONSTRAINT uniquedb_Tbl__nested Unique(_nested))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _nested LONGTEXT, ADD COLUMN any_items LONGTEXT, ADD COLUMN odd LONGTEXT, ADD COLUMN array_only LONGTEXT, ADD COLUMN number_first DOUBLE, ADD COLUMN string_datetime_any DATETIME(6)"
+ },
+ {
+  "schema": "quirks",
+  "unique": [
+   "nested"
+  ],
+  "keys": [
+   "nested"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_nested LONGTEXT, any_items LONGTEXT, odd LONGTEXT NOT NULL, array_only LONGTEXT NOT NULL, number_first DOUBLE NOT NULL, string_datetime_any DATETIME(6), CONSTRAINT uniquedb_tbl__nested Unique(_nested), PRIMARY KEY (_nested))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _nested LONGTEXT, ADD COLUMN any_items LONGTEXT, ADD COLUMN odd LONGTEXT, ADD COLUMN array_only LONGTEXT, ADD COLUMN number_first DOUBLE, ADD COLUMN string_datetime_any DATETIME(6)"
+ },
+ {
+  "schema": "quirks",
+  "unique": [
+   "nested"
+  ],
+  "keys": [
+   "nested"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_nested LONGTEXT, any_items LONGTEXT, odd LONGTEXT NOT NULL, array_only LONGTEXT NOT NULL, number_first DOUBLE NOT NULL, string_datetime_any DATETIME(6), CONSTRAINT uniquedb_Tbl__nested Unique(_nested), PRIMARY KEY (_nested))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _nested LONGTEXT, ADD COLUMN any_items LONGTEXT, ADD COLUMN odd LONGTEXT, ADD COLUMN array_only LONGTEXT, ADD COLUMN number_first DOUBLE, ADD COLUMN string_datetime_any DATETIME(6)"
+ },
+ {
+  "schema": "names",
+  "unique": [],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_select LONGTEXT NOT NULL, customer_name LONGTEXT, order_id BIGINT NOT NULL)",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _select LONGTEXT, ADD COLUMN customer_name LONGTEXT, ADD COLUMN order_id BIGINT"
+ },
+ {
+  "schema": "names",
+  "unique": [],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_Select LONGTEXT NOT NULL, Customer_Name LONGTEXT, order_id BIGINT NOT NULL)",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _Select LONGTEXT, ADD COLUMN Customer_Name LONGTEXT, ADD COLUMN order_id BIGINT"
+ },
+ {
+  "schema": "names",
+  "unique": [],
+  "keys": [
+   "Select"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_select VARCHAR(255) NOT NULL, customer_name LONGTEXT, order_id BIGINT NOT NULL, PRIMARY KEY (_select))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _select LONGTEXT, ADD COLUMN customer_name LONGTEXT, ADD COLUMN order_id BIGINT"
+ },
+ {
+  "schema": "names",
+  "unique": [],
+  "keys": [
+   "Select"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_Select VARCHAR(255) NOT NULL, Customer_Name LONGTEXT, order_id BIGINT NOT NULL, PRIMARY KEY (_Select))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _Select LONGTEXT, ADD COLUMN Customer_Name LONGTEXT, ADD COLUMN order_id BIGINT"
+ },
+ {
+  "schema": "names",
+  "unique": [
+   "Select"
+  ],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_select VARCHAR(255) NOT NULL, customer_name LONGTEXT, order_id BIGINT NOT NULL, CONSTRAINT uniquedb_tbl__select Unique(_select))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _select LONGTEXT, ADD COLUMN customer_name LONGTEXT, ADD COLUMN order_id BIGINT"
+ },
+ {
+  "schema": "names",
+  "unique": [
+   "Select"
+  ],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_Select VARCHAR(255) NOT NULL, Customer_Name LONGTEXT, order_id BIGINT NOT NULL, CONSTRAINT uniquedb_Tbl__Select Unique(_Select))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _Select LONGTEXT, ADD COLUMN Customer_Name LONGTEXT, ADD COLUMN order_id BIGINT"
+ },
+ {
+  "schema": "names",
+  "unique": [
+   "Select"
+  ],
+  "keys": [
+   "Select"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (_select VARCHAR(255) NOT NULL, customer_name LONGTEXT, order_id BIGINT NOT NULL, CONSTRAINT uniquedb_tbl__select Unique(_select), PRIMARY KEY (_select))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _select LONGTEXT, ADD COLUMN customer_name LONGTEXT, ADD COLUMN order_id BIGINT"
+ },
+ {
+  "schema": "names",
+  "unique": [
+   "Select"
+  ],
+  "keys": [
+   "Select"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (_Select VARCHAR(255) NOT NULL, Customer_Name LONGTEXT, order_id BIGINT NOT NULL, CONSTRAINT uniquedb_Tbl__Select Unique(_Select), PRIMARY KEY (_Select))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN _Select LONGTEXT, ADD COLUMN Customer_Name LONGTEXT, ADD COLUMN order_id BIGINT"
+ },
+ {
+  "schema": "unsigned",
+  "unique": [],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (u BIGINT UNSIGNED NOT NULL, n BIGINT, flag BOOLEAN NOT NULL, odd_type_string LONGTEXT NOT NULL)",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN u BIGINT UNSIGNED, ADD COLUMN n BIGINT, ADD COLUMN flag BOOLEAN, ADD COLUMN odd_type_string LONGTEXT"
+ },
+ {
+  "schema": "unsigned",
+  "unique": [],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (u BIGINT UNSIGNED NOT NULL, n BIGINT, flag BOOLEAN NOT NULL, odd_type_string LONGTEXT NOT NULL)",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN u BIGINT UNSIGNED, ADD COLUMN n BIGINT, ADD COLUMN flag BOOLEAN, ADD COLUMN odd_type_string LONGTEXT"
+ },
+ {
+  "schema": "unsigned",
+  "unique": [],
+  "keys": [
+   "u"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (u BIGINT UNSIGNED NOT NULL, n BIGINT, flag BOOLEAN NOT NULL, odd_type_string LONGTEXT NOT NULL, PRIMARY KEY (u))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN u BIGINT UNSIGNED, ADD COLUMN n BIGINT, ADD COLUMN flag BOOLEAN, ADD COLUMN odd_type_string LONGTEXT"
+ },
+ {
+  "schema": "unsigned",
+  "unique": [],
+  "keys": [
+   "u"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (u BIGINT UNSIGNED NOT NULL, n BIGINT, flag BOOLEAN NOT NULL, odd_type_string LONGTEXT NOT NULL, PRIMARY KEY (u))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN u BIGINT UNSIGNED, ADD COLUMN n BIGINT, ADD COLUMN flag BOOLEAN, ADD COLUMN odd_type_string LONGTEXT"
+ },
+ {
+  "schema": "unsigned",
+  "unique": [
+   "u"
+  ],
+  "keys": [],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (u BIGINT UNSIGNED NOT NULL, n BIGINT, flag BOOLEAN NOT NULL, odd_type_string LONGTEXT NOT NULL, CONSTRAINT uniquedb_tbl_u Unique(u))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN u BIGINT UNSIGNED, ADD COLUMN n BIGINT, ADD COLUMN flag BOOLEAN, ADD COLUMN odd_type_string LONGTEXT"
+ },
+ {
+  "schema": "unsigned",
+  "unique": [
+   "u"
+  ],
+  "keys": [],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (u BIGINT UNSIGNED NOT NULL, n BIGINT, flag BOOLEAN NOT NULL, odd_type_string LONGTEXT NOT NULL, CONSTRAINT uniquedb_Tbl_u Unique(u))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN u BIGINT UNSIGNED, ADD COLUMN n BIGINT, ADD COLUMN flag BOOLEAN, ADD COLUMN odd_type_string LONGTEXT"
+ },
+ {
+  "schema": "unsigned",
+  "unique": [
+   "u"
+  ],
+  "keys": [
+   "u"
+  ],
+  "lower": true,
+  "create": "CREATE TABLE db.Tbl (u BIGINT UNSIGNED NOT NULL, n BIGINT, flag BOOLEAN NOT NULL, odd_type_string LONGTEXT NOT NULL, CONSTRAINT uniquedb_tbl_u Unique(u), PRIMARY KEY (u))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN u BIGINT UNSIGNED, ADD COLUMN n BIGINT, ADD COLUMN flag BOOLEAN, ADD COLUMN odd_type_string LONGTEXT"
+ },
+ {
+  "schema": "unsigned",
+  "unique": [
+   "u"
+  ],
+  "keys": [
+   "u"
+  ],
+  "lower": false,
+  "create": "CREATE TABLE db.Tbl (u BIGINT UNSIGNED NOT NULL, n BIGINT, flag BOOLEAN NOT NULL, odd_type_string LONGTEXT NOT NULL, CONSTRAINT uniquedb_Tbl_u Unique(u), PRIMARY KEY (u))",
+  "alter": "ALTER TABLE db.Tbl ADD COLUMN u BIGINT UNSIGNED, ADD COLUMN n BIGINT, ADD COLUMN flag BOOLEAN, ADD COLUMN odd_type_string LONGTEXT"
+ }
+]

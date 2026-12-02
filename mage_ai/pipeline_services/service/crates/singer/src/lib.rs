@@ -7,6 +7,7 @@
 //! give (scripts/singer/golden.py), and the tests here compare against it.
 
 pub mod destination;
+pub mod mysql;
 pub mod mysqltext;
 pub mod names;
 pub mod pgtext;

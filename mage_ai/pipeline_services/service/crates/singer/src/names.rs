@@ -5,7 +5,8 @@
 
 mod python_word;
 
-use python_word::{RESERVED, WORD};
+pub(crate) use python_word::MYSQL_RESERVED;
+use python_word::{NOT_PRINTABLE, RESERVED, WORD};
 
 /// Whether Python's `re` matches `c` with `\w` (Unicode word characters of the Python
 /// version the table was generated with).
@@ -21,6 +22,22 @@ pub fn is_python_word(c: char) -> bool {
         }
     })
     .is_ok()
+}
+
+/// Whether Python's `str.isprintable()` is true for `c`: `repr()` writes it as it is.
+pub fn is_python_printable(c: char) -> bool {
+    let code = c as u32;
+    NOT_PRINTABLE
+        .binary_search_by(|&(start, end)| {
+            if code < start {
+                std::cmp::Ordering::Greater
+            } else if code > end {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .is_err()
 }
 
 pub fn clean_column_name(name: &str, lower_case: bool, allow_reserved_words: bool) -> String {

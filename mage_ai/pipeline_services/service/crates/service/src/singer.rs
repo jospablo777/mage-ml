@@ -19,6 +19,9 @@ pub(crate) enum Role {
 }
 
 /// The connectors the engine has, by role: the names MageML's integrations use.
+#[cfg(feature = "mysql")]
+pub(crate) const DESTINATIONS: &[&str] = &["mysql", "postgresql"];
+#[cfg(not(feature = "mysql"))]
 pub(crate) const DESTINATIONS: &[&str] = &["postgresql"];
 #[cfg(feature = "mysql")]
 pub(crate) const SOURCES: &[&str] = &["mysql", "postgresql"];
@@ -308,6 +311,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
     let caller = match (args.role, args.name.as_str()) {
         (Role::Destination, "postgresql") | (Role::Source, "postgresql") => "PostgreSQL",
         (Role::Source, "mysql") if SOURCES.contains(&"mysql") => "MySQL",
+        (Role::Destination, "mysql") if DESTINATIONS.contains(&"mysql") => "MySQL",
         (role, name) => {
             eprintln!(
                 "The engine has no Singer {} named {name}; it has: {}.",
@@ -498,18 +502,40 @@ fn destination(
         ));
     }
     let config = args.config()?;
-    let mut writer = mage_connector_postgres::singer::SingerPostgres::connect(handle, &config)?;
+    match args.name.as_str() {
+        #[cfg(feature = "mysql")]
+        "mysql" => {
+            use mage_connector_mysql::singer_destination::SingerMySql;
+            let mut writer = SingerMySql::connect(handle, &config)?;
+            write_destination(args, lines, &config, &mut writer, SingerMySql::truncate)
+        }
+        _ => {
+            use mage_connector_postgres::singer::SingerPostgres;
+            let mut writer = SingerPostgres::connect(handle, &config)?;
+            write_destination(args, lines, &config, &mut writer, SingerPostgres::truncate)
+        }
+    }
+}
+
+/// Runs a destination's writer: a connection test, a truncation, or the input's lines.
+fn write_destination<W: mage_singer::destination::Writer>(
+    args: &SingerArgs,
+    lines: &mut Lines,
+    config: &PyValue,
+    writer: &mut W,
+    truncate: fn(&mut W) -> Result<String, SingerError>,
+) -> Result<(), SingerError> {
     if args.test_connection {
         lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));
         return Ok(());
     }
     if args.truncate_table {
-        let message = writer.truncate()?;
+        let message = truncate(writer)?;
         lines.log("INFO", &message, PyValue::Dict(Vec::new()));
         return Ok(());
     }
     let catalog = args.catalog()?;
-    let options = Options::from_config(&config, catalog);
+    let options = Options::from_config(config, catalog);
     let input: Box<dyn BufRead> = match &args.input_file_path {
         Some(path) => {
             let file = std::fs::File::open(path).map_err(|e| {
@@ -528,7 +554,7 @@ fn destination(
         }
         None => Box::new(BufReader::with_capacity(1 << 20, std::io::stdin())),
     };
-    Destination::new(options, &mut writer, lines).run(input)
+    Destination::new(options, writer, lines).run(input)
 }
 
 #[cfg(test)]

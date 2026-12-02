@@ -150,6 +150,33 @@ def write_word_table():
     for w in words:
         lines.append(f'    "{w}",')
     lines.append('];')
+    printable = []
+    start = None
+    for code in range(sys.maxunicode + 2):
+        hidden = code <= sys.maxunicode and not chr(code).isprintable()
+        if hidden and start is None:
+            start = code
+        elif not hidden and start is not None:
+            printable.append((start, code - 1))
+            start = None
+    lines.append('')
+    lines.append("/// Code points `str.isprintable()` is false for, which `repr()` escapes:")
+    lines.append('/// inclusive ranges, sorted.')
+    lines.append(f'pub(crate) static NOT_PRINTABLE: [(u32, u32); {len(printable)}] = [')
+    for first, last in printable:
+        lines.append(f'    (0x{first:X}, 0x{last:X}),')
+    lines.append('];')
+    from mage_integrations.destinations.mysql.constants import RESERVED_WORDS
+    from mage_integrations.destinations.sql.constants import SQL_RESERVED_WORDS
+
+    mysql_words = sorted(set(RESERVED_WORDS + SQL_RESERVED_WORDS))
+    lines.append('')
+    lines.append('/// The MySQL destination\'s `RESERVED_WORDS + SQL_RESERVED_WORDS`: names it '
+                 'prefixes with `_`.')
+    lines.append(f'pub(crate) static MYSQL_RESERVED: [&str; {len(mysql_words)}] = [')
+    for w in mysql_words:
+        lines.append(f'    "{w}",')
+    lines.append('];')
     path = CRATE / 'src' / 'names' / 'python_word.rs'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('\n'.join(lines) + '\n')
@@ -974,6 +1001,123 @@ def mysql_values():
     return cells
 
 
+def _mysql_destination(**config):
+    from mage_integrations.destinations.mysql import MySQL
+
+    destination = MySQL(config=dict(database='db', table='t', **config))
+    destination.key_properties = {}
+    return destination
+
+
+def mysql_names():
+    from mage_integrations.destinations.mysql.utils import (
+        clean_column_name as mysql_clean,
+    )
+
+    return [dict(name=name, lower=lower, clean=mysql_clean(name, lower_case=lower))
+            for name in NAMES for lower in (True, False)]
+
+
+# Columns with the settings the MySQL DDL reads (minimum, keys).
+MYSQL_SCHEMAS = dict(SCHEMAS, unsigned={'properties': {
+    'u': {'type': ['integer'], 'minimum': 0},
+    'n': {'type': ['null', 'integer'], 'minimum': -5},
+    'flag': {'type': 'boolean'},
+    'odd_type_string': {'type': 'string'},
+}})
+
+
+def mysql_ddl():
+    """The MySQL destination's CREATE TABLE and ALTER TABLE for each schema, with and
+    without keys and unique columns, in both cases."""
+    cases = []
+    for name, schema in MYSQL_SCHEMAS.items():
+        if name == 'untyped_column':
+            continue
+        first = next(iter(schema['properties']))
+        for unique in ([], [first]):
+            for keys in ([], [first]):
+                for lower in (True, False):
+                    destination = _mysql_destination(lower_case=lower)
+                    destination.key_properties = {'stream': keys}
+                    copy = json.loads(json.dumps(schema))
+                    create = destination.build_create_table_commands(
+                        schema=copy, schema_name=None, stream='stream', table_name='Tbl',
+                        database_name='db', unique_constraints=unique)[0]
+                    from mage_integrations.destinations.mysql.utils import (
+                        build_alter_table_command,
+                        convert_column_type,
+                    )
+                    from mage_integrations.destinations.sql.utils import (
+                        column_type_mapping,
+                    )
+                    alter = build_alter_table_command(
+                        column_type_mapping=column_type_mapping(
+                            copy, convert_column_type, lambda item: 'LONGTEXT'),
+                        columns=list(copy['properties'].keys()),
+                        full_table_name='db.Tbl', use_lowercase=lower)
+                    cases.append(dict(schema=name, unique=unique, keys=keys, lower=lower,
+                                      create=create, alter=alter))
+    return cases
+
+
+MYSQL_TYPES = {
+    'integer': {'type': ['null', 'integer']},
+    'boolean': {'type': ['null', 'boolean']},
+    'number': {'type': ['null', 'number']},
+    'object': {'type': ['null', 'object']},
+    'datetime': {'type': ['null', 'string'], 'format': 'date-time'},
+    'string': {'type': ['null', 'string']},
+}
+
+
+def mysql_cells():
+    """What the MySQL destination writes for each value: the SQL expression of a cell
+    (`CAST('...' AS type)`, a number, NULL), or the error building it. Every raw value
+    into every column type, and the record sets through record preparation."""
+    from mage_integrations.destinations.mysql.utils import (
+        convert_array,
+        convert_column_to_type,
+        convert_column_type,
+    )
+    from mage_integrations.destinations.sql.utils import (
+        build_insert_command,
+        column_type_mapping,
+    )
+
+    def cell(schema, column, record):
+        mapping = column_type_mapping(schema, convert_column_type, lambda item: 'LONGTEXT')
+        try:
+            _, values = build_insert_command(
+                column_type_mapping=mapping, columns=[column], records=[record],
+                convert_array_func=convert_array,
+                convert_column_to_type_func=convert_column_to_type,
+                string_parse_func=lambda x, y: x.replace('\\', '\\\\'),
+                json_object_values=True, escape_json=True, stringify_values=False)
+            return dict(sql=values[0][0])
+        except Exception as error:
+            return dict(error=type(error).__name__)
+
+    cases = []
+    for raw in VALUES:
+        for type_name, property_schema in MYSQL_TYPES.items():
+            schema = {'properties': {'v': json.loads(json.dumps(property_schema))}}
+            cases.append(dict(json=raw, type=type_name,
+                              **cell(schema, 'v', dict(v=json.loads(raw)))))
+    destination = _mysql_destination()
+    for name, records in RECORDS.items():
+        schema = json.loads(json.dumps(SCHEMAS[name]))
+        destination.schemas = {name: schema}
+        for record_in in records:
+            raw = json.dumps(record_in)
+            record = destination._Destination__prepare_record(
+                name, schema, dict(record=json.loads(raw)), {})
+            for column in schema['properties']:
+                cases.append(dict(json=raw, schema=name, column=column,
+                                  **cell(json.loads(json.dumps(schema)), column, record)))
+    return cases
+
+
 def source_plans_mysql():
     """The same scenarios through the MySQL source."""
     from mage_integrations.sources.mysql import MySQL
@@ -993,6 +1137,8 @@ def main():
         validation_schemas=VALIDATION_SCHEMAS, validation=validation(), driver=driver(),
         source_plans=source_plans(),
         source_plans_mysql=source_plans_mysql(),
+        mysql_schemas=MYSQL_SCHEMAS, mysql_names=mysql_names(), mysql_ddl=mysql_ddl(),
+        mysql_cells=mysql_cells(),
     )
     pg_text = postgres_text_values()
     if pg_text is not None:

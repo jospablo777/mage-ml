@@ -10,6 +10,7 @@ from mage_integrations.destinations.mysql.utils import (
     build_alter_table_command,
     build_create_table_command,
     clean_column_name,
+    convert_array,
     convert_column_to_type,
     convert_column_type,
 )
@@ -129,6 +130,7 @@ WHERE table_name = '{table_name}' AND table_schema = '{database_name}'
             ),
             columns=columns,
             records=records,
+            convert_array_func=convert_array,
             convert_column_to_type_func=convert_column_to_type,
             # MySQL reads a backslash in a string as an escape. Only JSON values had theirs
             # escaped, so a backslash in text was dropped or became a control character,

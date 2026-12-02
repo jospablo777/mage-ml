@@ -964,6 +964,7 @@ def __execute_destination(
         data_integration_uuid,
         module_file_path,
         destination_module_file_path(data_integration_uuid),
+        python_only=singer_runtime.needs_python(None, config),
     ) + [
         '--log_to_stdout',
         '1',

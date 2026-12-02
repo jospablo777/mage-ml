@@ -75,6 +75,18 @@ def build_alter_table_command(
     return f"ALTER TABLE {full_table_name} {', '.join(columns_and_types)}"
 
 
+def is_nullable(column_schema: Dict) -> bool:
+    """
+    Whether a column's schema takes null: in its type, or in a type of its anyOf. A column
+    typed by anyOf was created NOT NULL, so its nulls were refused (I-660).
+    """
+    types = [column_schema.get('type', [])] + [
+        option.get('type', []) for option in column_schema.get('anyOf', [])
+        if isinstance(option, dict)
+    ]
+    return any(COLUMN_TYPE_NULL in (t if isinstance(t, list) else [t]) for t in types)
+
+
 def build_create_table_command(
     column_type_mapping: Dict,
     columns: List[str],
@@ -93,7 +105,7 @@ def build_create_table_command(
         column_type = column_create_type(column_type_mapping[col], is_key=col in keys)
 
         column_props = []
-        if COLUMN_TYPE_NULL not in column_properties.get(col).get('type', []):
+        if not is_nullable(column_properties.get(col)):
             column_props.append('NOT NULL')
 
         col_statement = f'{column_name} {column_type}'
@@ -117,7 +129,22 @@ def build_create_table_command(
     return f"CREATE TABLE {full_table_name} ({', '.join(columns_and_types)})"
 
 
+def convert_array(value, column_type_dict: Dict) -> str:
+    """
+    An array as its text: `{a, b}`, each item as str() writes it. The default wrote it into
+    the statement with its backslashes as they were, which MySQL read as escapes, so they
+    were lost (I-661).
+    """
+    items = ', '.join(str(item) for item in value)
+    return "'{" + items.replace("'", "''").replace('\\', '\\\\') + "}'"
+
+
 def convert_column_to_type(value, column_type: str):
+    if column_type.startswith('DATETIME') and value[-1:] in ('Z', 'z') \
+            and value[-2:-1].isdigit():
+        # MySQL reads an offset (+00:00) in a date-time but not Z, which sources write for
+        # UTC: the value was refused (I-659).
+        value = f'{value[:-1]}+00:00'
     if 'DOUBLE' in column_type:
         return f'{value}'
     if column_type == 'SIGNED':

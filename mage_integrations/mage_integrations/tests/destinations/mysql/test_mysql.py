@@ -102,6 +102,29 @@ class MySQLDestinationTests(unittest.TestCase, SQLDestinationMixin):
         self.assertEqual(convert_column_to_type('True', 'SIGNED'), '1')
         self.assertEqual(convert_column_to_type('False', 'SIGNED'), '0')
 
+    def test_columns_that_take_null(self):
+        from mage_integrations.destinations.mysql.utils import is_nullable
+
+        self.assertTrue(is_nullable({'type': ['null', 'string']}))
+        self.assertTrue(is_nullable({'type': 'null'}))
+        self.assertTrue(is_nullable({'anyOf': [{'type': 'string'}, {'type': 'null'}]}))
+        self.assertTrue(is_nullable({'anyOf': [{'type': ['null', 'integer']}]}))
+        self.assertFalse(is_nullable({'type': 'string'}))
+        self.assertFalse(is_nullable({'anyOf': [{'type': 'string'}]}))
+        self.assertFalse(is_nullable({}))
+
+    def test_arrays_keep_their_backslashes(self):
+        from mage_integrations.destinations.mysql.utils import convert_array
+
+        self.assertEqual(convert_array(['a', "it's", None, 'back\\slash', {'k': [1]}], {}),
+                         "'{a, it''s, None, back\\\\slash, {''k'': [1]}}'")
+
+    def test_utc_date_times_written_with_z(self):
+        self.assertEqual(convert_column_to_type('2026-01-02T03:04:05.5Z', 'DATETIME(6)'),
+                         "CAST('2026-01-02T03:04:05.5+00:00' AS DATETIME(6))")
+        self.assertEqual(convert_column_to_type('Z', 'DATETIME(6)'), "CAST('Z' AS DATETIME(6))")
+        self.assertEqual(convert_column_to_type('xyZ', 'CHAR'), "CAST('xyZ' AS CHAR)")
+
 
 class LowerCaseSettingTests(unittest.TestCase):
     def test_lower_case_and_the_old_template_key_both_apply(self):

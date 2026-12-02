@@ -45,6 +45,48 @@ You must provide the following parameters when configuring the MySQL destination
 
 ---
 
+## The Rust destination
+
+With the stream engine installed (`uv pip install "mage-ml[services]"`), MageML writes to
+MySQL with the engine's Rust program instead of the Python one. It writes the same tables,
+columns, types and values, and the same state. Measured on 1M rows of 8 columns (MySQL 8.4
+in Docker, Apple silicon):
+
+| | Python | Rust |
+| --- | --- | --- |
+| Into a new table | 20.2 s, 2.48 GB | 6.7 s, 355 MB |
+| Again, every row updated by key | 22.9 s, 2.48 GB | 9.4 s, 355 MB |
+| A 10-row run | 0.31 s, 73 MB | 0.03 s, 21 MB |
+
+- Each batch (up to `maximum_batch_size_mb`, 100 MB of lines by default) is one
+  transaction: it is written whole or not at all, and the state moves on only after it
+  commits. A run stopped in the middle of a batch leaves none of its rows; the next run
+  writes the batch again. The Python program committed every 10 MB of statements.
+- Rows go in multi-row `INSERT` statements built on several threads while MySQL runs the
+  previous one; each value is the same SQL expression the Python program writes.
+- Batches of one stream running at the same time wait for each other's `CREATE TABLE`
+  (a named lock), where they raced before.
+- A column added to the stream's schema while a run is under way is added to the table
+  before its rows are written.
+- A batch that fails because the connection was lost, the server restarted, or a deadlock
+  or lock wait ended its transaction is written again on a new connection, after 1, 2, 4,
+  8 and 16 seconds; each retry is a WARNING line with its cause. A value MySQL refuses, a
+  duplicate key or a missing privilege fails at once. `MAGE_SINGER_RETRIES` (5) and
+  `MAGE_SINGER_RETRY_SECONDS` (1) change how many and how soon.
+- Each batch's log line `Export data completed.` says its rows (`records_inserted`) and its
+  time (`write_ms`).
+- Names are quoted, so a column or table named like a number or keyword works. A session
+  with `NO_BACKSLASH_ESCAPES` keeps backslashes as they are.
+- Configurations with `connection_method: ssh_tunnel` or `conn_kwargs` run on the Python
+  program.
+
+`MAGE_SINGER_RUNTIME` chooses: `auto` (the default: Rust when the installed engine has the
+destination), `rust` (an error when it cannot be used, which says why) or `python`. A
+project's own destination module always runs as it is. The [Rust MySQL sync
+tutorial](../../guides/mysql-rust-sync.md) compares the two on your machine.
+
+---
+
 ## Notes
 
 - For cloud-hosted MySQL (e.g., Amazon RDS, Azure Database for MySQL), ensure proper firewall rules and access control.

@@ -29,6 +29,8 @@ use serde_json::Value;
 pub mod cdc;
 mod ddl;
 mod gtid;
+pub mod singer;
+pub mod singer_destination;
 pub mod singer_source;
 mod values;
 

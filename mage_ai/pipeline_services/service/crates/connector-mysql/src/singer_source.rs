@@ -10,7 +10,6 @@
 //! its own: a config with either runs on the Python program.
 
 use std::io::Write;
-use std::time::Duration;
 
 use mage_singer::mysqltext::{Caster, caster, decode};
 use mage_singer::source::{Batch, Log, RowLines, SourceSession, SqlDialect, StreamPlan, plan};
@@ -19,7 +18,8 @@ use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Value};
 use tokio::runtime::Handle;
 
-use crate::{Settings, classify, connect};
+use crate::Settings;
+use crate::singer::{close, error, open, settings};
 
 pub use mage_singer::source::Counts;
 
@@ -32,26 +32,6 @@ pub struct SourceRequest<'a> {
     pub selected_streams: Option<&'a [String]>,
 }
 
-/// Why a config runs on the Python program, if it does.
-pub fn needs_python(config: &PyValue) -> Option<&'static str> {
-    if config.get("connection_method").and_then(PyValue::as_str) == Some("ssh_tunnel") {
-        return Some("connection_method ssh_tunnel is the Python source's");
-    }
-    if config.get("conn_kwargs").is_some_and(PyValue::truthy) {
-        return Some("conn_kwargs are mysql-connector's arguments, which the Python source takes");
-    }
-    None
-}
-
-fn error(doing: &str, e: mysql_async::Error) -> SingerError {
-    let error = classify(doing, e);
-    if error.retryable {
-        SingerError::Retryable(error.message)
-    } else {
-        SingerError::Invalid(error.message)
-    }
-}
-
 /// Syncs the selected streams: their SCHEMA, RECORD and STATE lines into `out`, through
 /// [`mage_singer::source::sync`] (retries, and reads that continue after their last row).
 pub fn sync(
@@ -60,14 +40,7 @@ pub fn sync(
     out: &mut dyn Write,
     log: Log<'_>,
 ) -> Result<Counts, SingerError> {
-    if let Some(reason) = needs_python(request.config) {
-        return Err(SingerError::Invalid(format!(
-            "{reason}: run it with MAGE_SINGER_RUNTIME=python."
-        )));
-    }
-    let config: serde_json::Value = serde_json::from_str(&request.config.dumps())
-        .map_err(|e| SingerError::Invalid(format!("The config: {e}")))?;
-    let settings = Settings::new(&config).map_err(|e| SingerError::Invalid(e.message))?;
+    let settings = settings(request.config)?;
     let plans = plan(
         request.catalog,
         request.state,
@@ -100,27 +73,15 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    /// Ends the connection on the runtime (a connection dropped outside one is not told).
     fn close(&mut self) {
-        if let Some(conn) = self.conn.take() {
-            self.handle.block_on(async {
-                let _ = tokio::time::timeout(Duration::from_secs(2), conn.disconnect()).await;
-            });
-        }
+        close(self.handle, self.conn.take());
     }
 }
 
 impl SourceSession for Session<'_> {
     fn open(&mut self) -> Result<(), SingerError> {
         self.close();
-        let conn = self.handle.block_on(connect(&self.settings)).map_err(|e| {
-            if e.retryable {
-                SingerError::Retryable(e.message)
-            } else {
-                SingerError::Invalid(e.message)
-            }
-        })?;
-        self.conn = Some(conn);
+        self.conn = Some(self.handle.block_on(open(&self.settings))?);
         Ok(())
     }
 
@@ -191,19 +152,6 @@ fn decode_row(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn configs_the_python_source_keeps() {
-        let config = |text: &str| PyValue::parse(text).unwrap();
-        assert!(needs_python(&config(r#"{"connection_method": "ssh_tunnel"}"#)).is_some());
-        assert!(needs_python(&config(r#"{"conn_kwargs": {"ssl_ca": "x"}}"#)).is_some());
-        assert!(
-            needs_python(&config(
-                r#"{"conn_kwargs": {}, "connection_method": "direct"}"#
-            ))
-            .is_none()
-        );
-    }
 
     #[test]
     fn rows_decode_or_name_their_column() {
