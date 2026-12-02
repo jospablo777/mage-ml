@@ -67,3 +67,38 @@ class DockerNetworkTest(StreamExportTestCase):
         target.deploy('shop', 'dev', 'mage-shop:1', 7005, {}, {}, network='lake_default')
         run = next(c for c in docker.commands if c[0] == 'run')
         self.assertEqual(run[run.index('--network') + 1], 'lake_default')
+
+
+class SparkServiceRunTest(StreamExportTestCase):
+    def test_a_spark_service_runs_its_stream_on_the_environments_spark(self):
+        from unittest.mock import patch
+
+        from typer.testing import CliRunner
+
+        from mage_ai.cli.main import app
+
+        self.stream()
+        name = 'orders-local'
+        definitions.save_definition(self.repo_path, name, dict(
+            pipelines=[self.pipeline.uuid], engine='spark'))
+        folder = definitions.service_path(self.repo_path, name)
+        self.addCleanup(shutil.rmtree, folder, True)
+        environments = folder / 'environments'
+        environments.mkdir(exist_ok=True)
+        (environments / 'dev.yaml').write_text('target: docker\nvariables: {}\n')
+        with patch('mage_ai.cli.spark.run_on_spark') as run:
+            missing = CliRunner().invoke(app, ['service', 'run', name, '-p', self.repo_path])
+        self.assertEqual(missing.exit_code, 1)
+        self.assertIn('set MAGE_SPARK_REMOTE and MAGE_SPARK_CHECKPOINT', missing.output)
+        run.assert_not_called()
+
+        (environments / 'dev.yaml').write_text(
+            'target: docker\nvariables:\n  MAGE_SPARK_REMOTE: sc://spark:15002\n'
+            '  MAGE_SPARK_CHECKPOINT: /checkpoints/orders\n  KAFKA_BOOTSTRAP: kafka:9092\n')
+        with patch('mage_ai.cli.spark.run_on_spark') as run:
+            result = CliRunner().invoke(app, ['service', 'run', name, '-p', self.repo_path])
+        self.assertEqual(result.exit_code, 0, result.output)
+        args = run.call_args.args
+        self.assertEqual(args[1:4], (self.pipeline.uuid, 'sc://spark:15002',
+                                     '/checkpoints/orders'))
+        self.assertEqual(args[4]['KAFKA_BOOTSTRAP'], 'kafka:9092')

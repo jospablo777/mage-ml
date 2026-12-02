@@ -26,14 +26,7 @@ def spark_stream_run(
     source, Python stream blocks (by the engine's own worker code) and Kafka sink. Positions
     live in the checkpoint. Prints the query's progress until it fails or Ctrl-C stops it.
     """
-    import signal
-    import threading
-
-    from mage_ai.pipeline_services import spark_stream
-    from mage_ai.pipeline_services.runtime import spark_runner
-
     project_path = os.path.abspath(project_path)
-    _run_records_setup(project_path, pipeline_uuid)
     environ = dict(os.environ)
     for text in env:
         name, equals, value = text.partition('=')
@@ -41,6 +34,20 @@ def spark_stream_run(
             print(f'[red]--env {_e(text)}: use NAME=value.[/red]')
             raise typer.Exit(code=2)
         environ[name] = value
+    run_on_spark(project_path, pipeline_uuid, remote, checkpoint, environ, check=check,
+                 every=every)
+
+
+def run_on_spark(project_path: str, pipeline_uuid: str, remote: str, checkpoint: str,
+                 environ: dict, check: bool = False, every: float = 10) -> None:
+    """Checks the stream for Spark, then runs it until it fails or Ctrl-C stops it."""
+    import signal
+    import threading
+
+    from mage_ai.pipeline_services import spark_stream
+    from mage_ai.pipeline_services.runtime import spark_runner
+
+    _run_records_setup(project_path, pipeline_uuid)
     try:
         stream = spark_stream.plan(project_path, pipeline_uuid)
         spark_stream.check(stream, environ)

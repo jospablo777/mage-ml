@@ -85,6 +85,8 @@ mage service deploy orders-spark --env prod
   previous one stopped; no savepoint is taken.
 - A local Docker environment can join a Compose project's network (`network:
   lake_default`) to reach Spark Connect and Kafka by their service names.
+- `mage service run orders-spark --env dev` runs the stream from this machine on the
+  environment's Spark, with its variables, as `mage spark-stream` does.
 
 ## What runs on Spark
 

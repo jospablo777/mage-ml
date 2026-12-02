@@ -121,8 +121,53 @@ jobs:
               ], check=True)
           PY
 
+  # What changed since the last master run that passed, for the jobs that need only some
+  # pushes. Waiting master runs replace each other, so a push's own diff could miss a commit
+  # whose run never ran; the last green run's commit cannot. Without one, everything runs.
+  changes:
+    name: Changes since the last green run
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      rust: ${{ steps.diff.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Compare with the last green run
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base=$(git merge-base "origin/$BASE_REF" HEAD)
+          else
+            base=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "Build and test" \
+              --branch master --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
+          fi
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "No green run to compare with: everything runs."
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Changes since $base:"
+          git diff --name-only "$base" HEAD | tee changed.txt | head -50
+          # The engine runs the Python and R runtimes in its tests, and the Airflow provider
+          # tests run against the engine.
+          if grep -qE '^(rust/|runtimes/|mage_ai/pipeline_services/|mage_ai/data_preparation/models/block/rust/|packages/mageml-engine/|packages/mageml-airflow/|\.github/workflows/build_and_test\.yml$)' changed.txt; then
+            echo "rust=true" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "rust=false" | tee -a "$GITHUB_OUTPUT"
+          fi
+
   rust:
     name: Rust extension
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     # The pipeline service's run history on PostgreSQL (MAGE_TEST_POSTGRES_URL), and MySQL
     # for the change capture source (MAGE_TEST_MYSQL_URL).

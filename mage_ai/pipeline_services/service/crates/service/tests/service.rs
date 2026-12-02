@@ -2516,10 +2516,12 @@ fn rss_kib(pid: u32) -> u64 {
 }
 
 // The idle memory budget (QUALITY.md, performance): the service process with its
-// pipelines loaded and nothing running, under 60 MiB in a release build. A test build is
-// unoptimized: about 21 MiB on macOS arm64 and 74 MiB on Linux x86-64 (CI), so its bound is
-// looser. Worker processes are their own budget.
-const IDLE_RSS_BUDGET_KIB: u64 = if cfg!(debug_assertions) { 100 } else { 60 } * 1024;
+// pipelines loaded and nothing running, under 60 MiB in a release build; with every feature
+// it holds 24 MiB on macOS arm64 (2026-12-02). A test build is unoptimized and much larger
+// (988 MB with every feature since delta-rs), and holds more of itself: 42 MiB on macOS
+// arm64 and 100 MiB on Linux x86-64 (CI, 74 before delta-rs), so its bound is looser.
+// Worker processes are their own budget.
+const IDLE_RSS_BUDGET_KIB: u64 = if cfg!(debug_assertions) { 140 } else { 60 } * 1024;
 
 #[test]
 fn an_idle_service_stays_within_its_memory_budget() {

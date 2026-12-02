@@ -254,6 +254,13 @@ def service_run(
 
     from mage_ai.pipeline_services import definitions, engine, export, local_run
 
+    try:
+        saved = definitions.load_definition(project, name)
+    except definitions.DefinitionError as error:
+        _service_error(error)
+    if saved['engine'] == 'spark':
+        _run_spark_service(project, name, env, saved['pipelines'][0])
+        return
     with socket.socket() as probe:
         try:
             probe.bind(('127.0.0.1', port))
@@ -296,6 +303,27 @@ def service_run(
     typer.echo(f'API token: in {os.path.relpath(run.token_file, project)}, readable by you only.')
     typer.echo('Stop with Ctrl+C.')
     raise typer.Exit(code=local_run.supervise(run.command, run.env))
+
+
+def _run_spark_service(project: str, name: str, env: str, pipeline_uuid: str) -> None:
+    """A Spark service runs its stream on the environment's Spark, from this machine."""
+    from mage_ai.cli.spark import run_on_spark
+    from mage_ai.pipeline_services import local_run
+
+    try:
+        values = local_run.environment_values(project, name, env)
+    except local_run.LocalRunError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1)
+    missing = [k for k in ('MAGE_SPARK_REMOTE', 'MAGE_SPARK_CHECKPOINT') if not values.get(k)]
+    if missing:
+        typer.echo(f'{name} runs on Spark: set {" and ".join(missing)} in environments/'
+                   f'{env}.yaml (variables).', err=True)
+        raise typer.Exit(code=1)
+    typer.echo(f'{name} runs {pipeline_uuid} on {values["MAGE_SPARK_REMOTE"]} (environment '
+               f'{env}); Ctrl+C stops it, and the next run continues from the checkpoint.')
+    run_on_spark(os.path.abspath(project), pipeline_uuid, values['MAGE_SPARK_REMOTE'],
+                 values['MAGE_SPARK_CHECKPOINT'], dict(os.environ, **values))
 
 
 DEPLOY_ENV = typer.Option(..., '--env', help='the environment to deploy to.')
