@@ -670,7 +670,7 @@ class NamedWorkerTest(DBTestCase):
 
         out = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, out, True)
-        with patch.object(export, '_write_python_lock'):
+        with patch.object(export.context, '_write_python_lock'):
             export.write(captured, str(out), force=True)
         self.assertTrue((out / 'workers' / 'legacy' / 'uv.lock').is_file())
         dockerfile = (out / 'Dockerfile').read_text()
@@ -708,7 +708,7 @@ class NamedWorkerTest(DBTestCase):
 
         out = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, out, True)
-        with patch.object(export, '_write_python_lock'):
+        with patch.object(export.context, '_write_python_lock'):
             export.write(captured, str(out), force=True)
         pins = (out / 'workers' / 'alpha.beta' / 'requirements.txt').read_text()
         self.assertIn('six==1.16.0', pins)
@@ -740,7 +740,7 @@ class NamedWorkerTest(DBTestCase):
                        capture_output=True)
         captured = export.capture(self.repo_path, [mixed.uuid])
         self.assertIn('Python worker other runs on Python 3.13', '\n'.join(captured.notes))
-        dockerfile = export._worker_installs(captured, '0.11.29')
+        dockerfile = export.image._worker_installs(captured, '0.11.29')
         self.assertIn('uv python install 3.13', dockerfile)
         self.assertIn('uv venv .venv --python 3.13', dockerfile)
         out = Path(tempfile.mkdtemp())

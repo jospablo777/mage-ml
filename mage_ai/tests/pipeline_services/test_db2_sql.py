@@ -141,7 +141,7 @@ class Db2SqlTest(ExportTestCase):
         }
 
         # Whether or not ibm_db is installed where the tests run.
-        with unittest.mock.patch.object(export, '_client_missing', return_value=False):
+        with unittest.mock.patch.object(export.blocks, '_client_missing', return_value=False):
             manifest = export.capture(self.repo_path, [self.pipeline.uuid]).manifest
         entries = {b['uuid']: b for b in manifest['pipelines'][0]['blocks']}
         service = DuckDb2()
@@ -190,7 +190,7 @@ class Db2SqlTest(ExportTestCase):
         self.addCleanup(__import__('shutil').rmtree, out, True)
 
         # Whether or not ibm_db is installed where the tests run.
-        with unittest.mock.patch.object(export, '_client_missing', return_value=False):
+        with unittest.mock.patch.object(export.blocks, '_client_missing', return_value=False):
             captured = export.capture(self.repo_path, [self.pipeline.uuid])
             export.write(captured, str(out), force=True)
 
@@ -240,7 +240,7 @@ class Db2SqlTest(ExportTestCase):
         orders = self.add('orders', 'data_loader', ORDERS)
         self.sql_block('totals', TOTALS, [orders])
 
-        with unittest.mock.patch.object(export, '_client_missing', return_value=True):
+        with unittest.mock.patch.object(export.blocks, '_client_missing', return_value=True):
             with self.assertRaises(export.ExportError) as caught:
                 export.capture(self.repo_path, [self.pipeline.uuid])
 

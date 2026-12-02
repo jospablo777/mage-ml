@@ -5,7 +5,7 @@ ends. Its settings name the pipeline to follow (after_pipeline) and which ending
 when a run completes or fails; the run it creates starts on the scheduler's next tick, within
 the trigger's and the pipeline's concurrency limits, like a run from the API.
 
-Exported pipeline services run the same triggers (pipeline_services/export.py).
+Exported pipeline services run the same triggers (pipeline_services/export/pipelines.py).
 """
 import logging
 from typing import Callable, Dict, Iterable, List, Optional, Tuple

@@ -266,7 +266,7 @@ class CaptureTest(ExportTestCase):
         )
         problems = []
 
-        export._include_artifacts(capture_, [], problems)
+        export.artifacts._include_artifacts(capture_, [], problems)
 
         self.assertEqual(problems, [])
         self.assertTrue({project / 'models' / 'rust.onnx', project / 'models' / 'python.cbm'}
@@ -288,14 +288,14 @@ class CaptureTest(ExportTestCase):
         )
 
         (project / 'rust' / 'Cargo.toml').write_text(manifest.format('["postgres"]'))
-        self.assertFalse(export._uses_sdk_feature(capture_, 'onnx'))
-        plain = export._dockerfile(capture_)
+        self.assertFalse(export.image._uses_sdk_feature(capture_, 'onnx'))
+        plain = export.image._dockerfile(capture_)
         self.assertIn('-slim-bookworm AS build', plain)
         self.assertNotIn('g++', plain)
 
         (project / 'rust' / 'Cargo.toml').write_text(manifest.format('["postgres", "onnx"]'))
-        self.assertTrue(export._uses_sdk_feature(capture_, 'onnx'))
-        onnx = export._dockerfile(capture_)
+        self.assertTrue(export.image._uses_sdk_feature(capture_, 'onnx'))
+        onnx = export.image._dockerfile(capture_)
         self.assertIn('-slim-trixie AS build', onnx)
         self.assertIn('FROM debian:trixie-slim', onnx)
         self.assertIn('install -y --no-install-recommends g++', onnx)
@@ -318,9 +318,9 @@ class CaptureTest(ExportTestCase):
             rust_blocks=[('score', 'block_score')],
         )
         (project / 'rust' / 'Cargo.toml').write_text(manifest.format('["postgres"]'))
-        plain = export._dockerfile(capture_)
+        plain = export.image._dockerfile(capture_)
         (project / 'rust' / 'Cargo.toml').write_text(manifest.format('["postgres", "onnx"]'))
-        onnx = export._dockerfile(capture_)
+        onnx = export.image._dockerfile(capture_)
 
         build_stage = plain.split('AS build', 1)[1]
         self.assertLess(build_stage.index('ARG TARGETARCH'), build_stage.index('RUN '))
@@ -402,8 +402,8 @@ class CaptureTest(ExportTestCase):
         )
         self.assertIn('docker buildx build --platform', (out / 'README.md').read_text())
 
-        with patch.object(export.shutil, 'which', return_value='/usr/bin/docker'), \
-                patch.object(export, 'native_platform', return_value='linux/amd64'):
+        with patch.object(export.build.shutil, 'which', return_value='/usr/bin/docker'), \
+                patch.object(export.build, 'native_platform', return_value='linux/amd64'):
             [built] = export.build_commands(out, 'shop')
             self.assertEqual(built[1:3], ['build', '-t'])
             [pushed] = export.build_commands(
@@ -432,7 +432,7 @@ class CaptureTest(ExportTestCase):
             ])
             with self.assertRaisesRegex(export.ExportError, 'Several platforms need --push'):
                 export.build_commands(out, 'shop', platforms=['linux/amd64', 'linux/arm64'])
-        with patch.object(export.shutil, 'which', return_value=None):
+        with patch.object(export.build.shutil, 'which', return_value=None):
             with self.assertRaisesRegex(export.ExportError, 'docker is not installed'):
                 export.build_commands(out, 'shop')
 
@@ -1339,7 +1339,7 @@ class NamedEnvironmentExportTest(ExportTestCase):
         captured = export.capture(str(self.project), [self.pipeline.uuid], name='r-named')
         self.assertIsNone(captured.r_project)
         self.assertEqual(list(captured.r_environments), ['models'])
-        dockerfile = export._dockerfile(captured)
+        dockerfile = export.image._dockerfile(captured)
         self.assertNotIn('MAGE_R_PROJECT_DIR', dockerfile)
         self.assertIn("for e in ['models']", dockerfile)
 
@@ -1432,10 +1432,8 @@ class FileOwnersTest(unittest.TestCase):
         shadowed = FakeDistribution(root / 'b', 'pandas', '2.3.0', files=50)
         other = FakeDistribution(root / 'a', 'polars', '2.0.1', files=10)
 
-        with patch.object(
-            export.importlib.metadata, 'distributions', return_value=[first, shadowed, other],
-        ):
-            owners = export._read_file_owners()
+        with patch('importlib.metadata.distributions', return_value=[first, shadowed, other]):
+            owners = export.requirements._read_file_owners()
 
         self.assertEqual(first.parses, 1)
         self.assertLessEqual(shadowed.parses, 1)
@@ -1462,9 +1460,9 @@ class FileOwnersTest(unittest.TestCase):
             'polars-2.0.1.dist-info/METADATA,,\n../../bin/polars,,\n'
         ) if name == 'RECORD' else None
 
-        with patch.object(export.importlib.metadata, 'distributions', return_value=[dist]), \
-                patch.object(export.os.path, 'exists', side_effect=AssertionError('stat')):
-            owners = export._read_file_owners()
+        with patch('importlib.metadata.distributions', return_value=[dist]), \
+                patch('os.path.exists', side_effect=AssertionError('stat')):
+            owners = export.requirements._read_file_owners()
 
         base = os.path.realpath(root)
         self.assertEqual(owners, {
@@ -1484,8 +1482,8 @@ class FileOwnersTest(unittest.TestCase):
         dist.read_text = lambda name: 'pkg/module.py,,\n' if name == 'RECORD' else None
 
         from unittest.mock import patch
-        with patch.object(export.importlib.metadata, 'distributions', return_value=[dist]):
-            owners = export._read_file_owners()
+        with patch('importlib.metadata.distributions', return_value=[dist]):
+            owners = export.requirements._read_file_owners()
 
         loaded = str(root / 'site' / 'pkg' / 'module.py')
         self.assertEqual(owners.get(export.owner_key(loaded)), ('pkg', '1.0'))
@@ -1495,8 +1493,8 @@ class FileOwnersTest(unittest.TestCase):
         import time
         from unittest.mock import patch
 
-        export._owners_cache.clear()
-        self.addCleanup(export._owners_cache.clear)
+        export.requirements._owners_cache.clear()
+        self.addCleanup(export.requirements._owners_cache.clear)
         reads = []
 
         def slow_read():
@@ -1504,9 +1502,9 @@ class FileOwnersTest(unittest.TestCase):
             time.sleep(0.2)
             return {}
 
-        with patch.object(export, '_read_file_owners', side_effect=slow_read), \
-                patch.object(export, '_environment_fingerprint', return_value=('a',)):
-            threads = [threading.Thread(target=export._file_owners) for _ in range(4)]
+        with patch.object(export.requirements, '_read_file_owners', side_effect=slow_read), \
+                patch.object(export.requirements, '_environment_fingerprint', return_value=('a',)):
+            threads = [threading.Thread(target=export.requirements._file_owners) for _ in range(4)]
             for thread in threads:
                 thread.start()
             for thread in threads:
@@ -1537,23 +1535,23 @@ class CargoLockTest(unittest.TestCase):
     def test_a_stale_lock_is_updated_and_the_image_builds_locked(self):
         # A lock written before block_a existed, as when Mage built only other blocks.
         (self.workspace / 'Cargo.lock').write_text('version = 4\n')
-        self.assertTrue(export._sync_cargo_lock(self.capture, self.workspace))
+        self.assertTrue(export.image._sync_cargo_lock(self.capture, self.workspace))
         self.assertIn('name = "block_a"', (self.workspace / 'Cargo.lock').read_text())
         self.assertIn('Cargo.lock was updated', ' '.join(self.capture.notes))
         self.capture.rust_locked = True
         self.assertIn('cargo build --release --locked --manifest-path rust/Cargo.toml '
                       '-p mage-blocks',
-                      export._dockerfile(self.capture))
+                      export.image._dockerfile(self.capture))
 
     def test_a_lock_cargo_cannot_resolve_builds_unlocked(self):
         (self.workspace / 'blocks' / 'block_a' / 'Cargo.toml').write_text(
             '[package]\nname = "block_a"\nversion = "0.1.0"\nedition = "2024"\n'
             '[dependencies]\nmissing = { path = "../nowhere" }\n'
         )
-        self.assertFalse(export._sync_cargo_lock(self.capture, self.workspace))
+        self.assertFalse(export.image._sync_cargo_lock(self.capture, self.workspace))
         self.assertIn('could not be updated', ' '.join(self.capture.notes))
         self.assertIn('cargo build --release --manifest-path rust/Cargo.toml -p mage-blocks',
-                      export._dockerfile(self.capture))
+                      export.image._dockerfile(self.capture))
 
 
 @unittest.skipUnless(shutil.which('cargo'), 'needs cargo')
@@ -1612,7 +1610,7 @@ class RustBundleTest(unittest.TestCase):
                 f'{block_source.GENERATED_MARKER}\nfn main() {{\n'
                 '    mage::main(load_data, vec![\n    ]);\n}\n'
             )
-            export._block_library(directory)
+            export.image._block_library(directory)
         # A stream transformer: its library returns the block for mage::serve_stream.
         stream_crate = ws.crate_name('s')
         directory = root / '.mage' / 'blocks' / stream_crate
@@ -1627,8 +1625,8 @@ class RustBundleTest(unittest.TestCase):
                 block_source.BlockSource(code='', function='transform', tests=[]),
             )
         )
-        export._block_library(directory)
-        export._write_bundle(root, crates, [stream_crate])
+        export.image._block_library(directory)
+        export.image._write_bundle(root, crates, [stream_crate])
         self.assertIn('".mage/bundle"', (root / 'Cargo.toml').read_text())
         target = root / 'target'
         subprocess.run(
@@ -1708,8 +1706,8 @@ class RustIoConfigTest(unittest.TestCase):
             plain.write_text('fn load_data() -> Result<DataFrame> { todo!() }\n')
             block = SimpleNamespace(configuration={})
             problems = []
-            self.assertIsNone(export._rust_io_config(block, plain, project, problems, 'a'))
+            self.assertIsNone(export.settings._rust_io_config(block, plain, project, problems, 'a'))
             self.assertEqual(problems, [])
-            self.assertIsNone(export._rust_io_config(block, reads, project, problems, 'b'))
+            self.assertIsNone(export.settings._rust_io_config(block, reads, project, problems, 'b'))
             self.assertEqual(len(problems), 1)
             self.assertIn('json_value', problems[0])

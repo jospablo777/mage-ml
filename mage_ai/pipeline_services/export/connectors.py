@@ -1,0 +1,1184 @@
+"""
+Stream connectors: each source's and sink's settings as the engine takes them, checked and
+with secrets as environment references.
+"""
+import re
+from pathlib import Path
+from typing import Dict, List, Optional, Set
+
+from mage_ai.pipeline_services.secrets import secret_variable_name
+
+from .base import Capture, _literal
+from .settings import (
+    SECRET_SETTINGS,
+    _cloud_secret_marks,
+    _io_config_parts,
+    _variable_mark,
+    compile_io_config,
+)
+
+# Stream connectors services run, by Mage's connector_type: the manifest kind.
+STREAM_SOURCES = {
+    'kafka': 'kafka', 'webhook': 'http', 'rabbitmq': 'rabbitmq', 'ibm_mq': 'ibm_mq',
+    # Amplitude's Webhooks destination: one event per request, retried for hours, with the
+    # event's uuid in the body.
+    'amplitude': 'http',
+    # Read through Event Hubs' Kafka endpoint.
+    'azure_event_hub': 'kafka',
+    # nats is Mage's name (the block templates, the executor); nats_js an older alias.
+    'nats': 'nats', 'nats_js': 'nats', 'mongodb': 'mongodb',
+    # Changes by logical replication.
+    'postgres': 'postgres',
+    # Changes from the binary log (ADR-0048).
+    'mysql': 'mysql',
+    'amazon_sqs': 'sqs', 'google_cloud_pubsub': 'pubsub', 'activemq': 'activemq',
+}
+STREAM_SINKS = {
+    'kafka': 'kafka', 'dummy': 'stdout', 'http': 'http', 'feast': 'feast', 'rabbitmq': 'rabbitmq',
+    'ibm_mq': 'ibm_mq', 'object_storage': 'object_storage', 'amazon_s3': 'object_storage',
+    'google_cloud_storage': 'object_storage', 'postgres': 'postgres',
+    'clickhouse': 'clickhouse', 'nats': 'nats', 'nats_js': 'nats', 'mongodb': 'mongodb',
+    'google_cloud_pubsub': 'pubsub', 'activemq': 'activemq',
+    'elasticsearch': 'search', 'opensearch': 'search', 'influxdb': 'influxdb',
+    # Amplitude's Batch Event Upload API: rows as events or user properties.
+    'amplitude': 'amplitude',
+    'iceberg': 'iceberg',
+}
+
+
+# What the ClickHouse sink takes from the export config of MageML's sink, besides its
+# io_config.yaml profile.
+CLICKHOUSE_EXPORT_SETTINGS = {
+    'table_name', 'database', 'auto_clean_name', 'case_sensitive', 'allow_reserved_words',
+}
+# MageML's PostgreSQL stream sink settings, and TLS.
+POSTGRES_SINK_SETTINGS = {
+    'host', 'port', 'database', 'username', 'password', 'schema', 'table',
+    'unique_constraints', 'unique_conflict_method', 'auto_clean_name', 'case_sensitive',
+    'allow_reserved_words', 'sslmode', 'sslrootcert', 'connect_timeout', 'history', 'mirror',
+}
+# MageML's PostgreSQL change capture source, and the root certificate services also take.
+POSTGRES_SOURCE_SETTINGS = {
+    'host', 'port', 'database', 'user', 'password', 'replication_slot', 'publication_name',
+    'tables', 'create_slot', 'batch_size', 'batch_timeout', 'start_lsn', 'connect_timeout',
+    'sslmode', 'sslrootcert', 'snapshot',
+}
+MYSQL_SOURCE_SETTINGS = {
+    'host', 'port', 'database', 'user', 'username', 'password', 'tables', 'server_id',
+    'snapshot', 'sslmode', 'sslrootcert', 'connect_timeout', 'batch_size', 'batch_timeout',
+}
+# Object storage sinks: the generic one, and Mage's S3 and GCS sinks, which name a bucket.
+OBJECT_STORAGE_SETTINGS = {
+    'url', 'format', 'date_partition_format', 'endpoint_url', 'region', 'buffer_size_mb',
+    'buffer_timeout_seconds',
+}
+MAGE_OBJECT_SINK_SETTINGS = {
+    'bucket', 'prefix', 'file_type', 'buffer_size_mb', 'buffer_timeout_seconds',
+    'date_partition_format', 'path_to_credentials_json_file',
+}
+IBM_MQ_SETTINGS = {
+    'queue_manager', 'channel', 'connection_name', 'host', 'port', 'queue', 'user', 'password',
+    'application_name', 'cipher_spec', 'key_repository', 'certificate_label',
+}
+IBM_MQ_SOURCE_SETTINGS = IBM_MQ_SETTINGS | {'connections', 'batch_size', 'batch_timeout'}
+# IBM's redistributable MQ client for exported images: Linux x86-64 only (IBM publishes no
+# arm64 one). Pinned and checked.
+IBM_MQ_CLIENT_VERSION = '9.4.5.1'
+IBM_MQ_CLIENT_SHA256 = 'd01fa65721639040755ab155291d1f6327bd429e4f503748abe0f3b3a04fa853'
+IBM_MQ_CLIENT_URL = (
+    'https://public.dhe.ibm.com/ibmdl/export/pub/software/websphere/messaging/mqdev/redist/'
+    f'{IBM_MQ_CLIENT_VERSION}-IBM-MQC-Redist-LinuxX64.tar.gz'
+)
+# Mage's RabbitMQ settings the engine's connector reads.
+RABBITMQ_SETTINGS = {
+    'connection_host', 'connection_port', 'queue_name', 'username', 'password',
+    'amqp_url_virtual_host', 'url_protocol',
+}
+RABBITMQ_SOURCE_SETTINGS = RABBITMQ_SETTINGS | {
+    'prefetch_count', 'batch_size', 'batch_timeout', 'configure_consume', 'consume_config',
+}
+RABBITMQ_SINK_SETTINGS = RABBITMQ_SETTINGS | {'exchange', 'routing_key'}
+FEAST_SINK_SETTINGS = {
+    'url', 'push_source_name', 'to', 'headers', 'timeout_seconds', 'allow_private',
+}
+HTTP_SINK_SETTINGS = {'url', 'headers', 'timeout_seconds', 'format', 'allow_private'}
+AMPLITUDE_SINK_SETTINGS = {
+    'api_key', 'region', 'url', 'event_type', 'user_properties', 'columns', 'key_columns',
+    'min_id_length', 'timeout_seconds', 'allow_private',
+}
+AMPLITUDE_COLUMN_FIELDS = {'user_id', 'device_id', 'time', 'insert_id'}
+# Header names whose values are credentials: written as env_var() references.
+CREDENTIAL_HEADER = re.compile(r'auth|token|key|secret|password|cookie', re.IGNORECASE)
+# What comes next, for the message that names an unsupported connector.
+STREAM_PLANNED = 'Kinesis and Pulsar come next'
+# A webhook source's settings: requests signed with an HMAC of the body, and how long a
+# caller waits and a retry's key is remembered.
+WEBHOOK_SETTINGS = {
+    'signature', 'answer_within_seconds', 'dedupe_window_seconds',
+    # The message field that identifies a request without an Idempotency-Key header.
+    'idempotency_key_field',
+}
+SIGNATURE_SETTINGS = {'header', 'prefix', 'secret'}
+# Mage's Kafka settings the engine's connector reads; others stop the export, as Mage's own
+# settings class refuses unknown keys.
+KAFKA_SETTINGS = {
+    'bootstrap_server', 'bootstrap_servers', 'security_protocol', 'sasl_config', 'ssl_config',
+    'api_version', 'librdkafka',
+    # IBM Event Streams' service credentials JSON, which stands for the brokers and sign-in.
+    'event_streams_credentials',
+}
+KAFKA_SOURCE_SETTINGS = KAFKA_SETTINGS | {
+    'topic', 'topics', 'consumer_group', 'auto_offset_reset', 'batch_size', 'timeout_ms',
+    'include_metadata', 'serde_config', 'offset', 'max_partition_fetch_bytes',
+    # at_least_once (the default) or exactly_once: in Kafka or PostgreSQL transactions.
+    'delivery',
+    # A bounded stream: end, or a time in milliseconds; the stream ends once read to it.
+    'stop_at',
+}
+KAFKA_SINK_SETTINGS = KAFKA_SETTINGS | {'topic', 'batch_size', 'timeout_ms'}
+SASL_SETTINGS = {'mechanism', 'username', 'password'}
+SSL_SETTINGS = {'cafile', 'certfile', 'keyfile', 'password', 'check_hostname'}
+
+
+def compile_stream_config(text: str, variables: Dict) -> Dict:
+    """
+    A stream block's YAML settings with env_var() and mage_secret_var() kept as references
+    the engine fills in at run time. variables() reads the pipeline's variables, as Mage does.
+    Raises ValueError for templates a service can't fill in.
+    """
+    import jinja2
+    import yaml
+
+    def unsupported(name):
+        def function(*args, **kwargs):
+            raise ValueError(
+                f'it uses {name}(), which services can\'t fill in for stream connectors; read '
+                'the value with env_var() and set it in the service\'s environment.'
+            )
+        return function
+
+    environment = jinja2.Environment(undefined=jinja2.StrictUndefined)
+    try:
+        rendered = environment.from_string(text).render(
+            env_var=_variable_mark,
+            mage_secret_var=lambda name: _variable_mark(secret_variable_name(name)),
+            **_cloud_secret_marks(),
+            variables=lambda name: (variables or {}).get(name),
+            json_value=unsupported('json_value'),
+        )
+    except jinja2.TemplateError as error:
+        raise ValueError(f'it has a template services can\'t fill in: {error}')
+    try:
+        config = yaml.safe_load(rendered)
+    except yaml.YAMLError as error:
+        raise ValueError(f'its YAML is not valid: {error}')
+    if not isinstance(config, dict):
+        raise ValueError('its settings are not a YAML mapping.')
+    return _io_config_parts(config)
+
+
+def _kafka_settings(config: Dict, allowed: Set[str], where: str,
+                    problems: List[str]) -> Dict:
+    unknown = sorted(set(config) - allowed)
+    if unknown:
+        problems.append(f'{where}: unknown Kafka settings {", ".join(unknown)}.')
+    for section, keys in (('sasl_config', SASL_SETTINGS), ('ssl_config', SSL_SETTINGS)):
+        value = config.get(section)
+        if value is None:
+            continue
+        if not isinstance(value, dict):
+            problems.append(f'{where}: {section} must be a mapping.')
+            continue
+        extra = sorted(set(value) - keys)
+        if extra:
+            problems.append(
+                f'{where}: {section} settings {", ".join(extra)} are not supported by services '
+                'yet (OAuth sign-in comes later).'
+            )
+    if _literal(config.get('event_streams_credentials')):
+        problems.append(
+            f"{where}: event_streams_credentials is written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME to the service credentials JSON in the "
+            "service's environment."
+        )
+    for section, key in SECRET_SETTINGS:
+        if _literal((config.get(section) or {}).get(key)):
+            problems.append(
+                f"{where}: {section}.{key} is written in the file; use "
+                f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+            )
+    settings = {k: v for k, v in config.items() if k not in ('batch_size', 'timeout_ms')}
+    if 'max_partition_fetch_bytes' in settings:
+        extra = dict(settings.get('librdkafka') or {})
+        extra['max.partition.fetch.bytes'] = settings.pop('max_partition_fetch_bytes')
+        settings['librdkafka'] = extra
+    # librdkafka finds the broker's protocol version itself.
+    settings.pop('api_version', None)
+    return settings
+
+
+def _webhook_settings(config: Dict, where: str, problems: List[str]) -> Dict:
+    unknown = sorted(set(config) - WEBHOOK_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown webhook settings {", ".join(unknown)}.')
+    signature = config.get('signature')
+    if signature is not None:
+        if not isinstance(signature, dict):
+            problems.append(f'{where}: signature must be a mapping (header, prefix, secret).')
+        else:
+            extra = sorted(set(signature) - SIGNATURE_SETTINGS)
+            if extra:
+                problems.append(f'{where}: unknown signature settings {", ".join(extra)}.')
+            secret = signature.get('secret')
+            if not secret:
+                problems.append(f'{where}: signature needs a secret.')
+            elif _literal(secret):
+                problems.append(
+                    f"{where}: signature.secret is written in the file; use "
+                    f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+                )
+    for key in ('answer_within_seconds', 'dedupe_window_seconds'):
+        value = config.get(key)
+        if value is not None and not (isinstance(value, int) and value > 0):
+            problems.append(f'{where}: {key} must be a whole number of seconds above 0.')
+    field = config.get('idempotency_key_field')
+    if field is not None and not (isinstance(field, str) and field.strip()):
+        problems.append(f'{where}: idempotency_key_field must name a field of the messages.')
+    return {k: v for k, v in config.items() if k in WEBHOOK_SETTINGS}
+
+
+def _http_sink_settings(config: Dict, where: str, problems: List[str]) -> Dict:
+    unknown = sorted(set(config) - HTTP_SINK_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown HTTP sink settings {", ".join(unknown)}.')
+    url = config.get('url')
+    if not url:
+        problems.append(f'{where}: an HTTP sink needs a url.')
+    elif isinstance(url, str) and not url.startswith(('https://', 'http://')):
+        problems.append(f'{where}: the url must start with https:// or http://.')
+    headers = config.get('headers') or {}
+    if not isinstance(headers, dict):
+        problems.append(f'{where}: headers must be a mapping of names to values.')
+        headers = {}
+    for name, value in headers.items():
+        if CREDENTIAL_HEADER.search(str(name)) and _literal(value):
+            problems.append(
+                f"{where}: the {name} header is written in the file; use "
+                f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+            )
+    if config.get('format') not in (None, 'json', 'ndjson'):
+        problems.append(f"{where}: format is json (an array per batch) or ndjson.")
+    return {k: v for k, v in config.items() if k in HTTP_SINK_SETTINGS}
+
+
+def _amplitude_sink_settings(config: Dict, where: str, problems: List[str]) -> Dict:
+    unknown = sorted(set(config) - AMPLITUDE_SINK_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown Amplitude sink settings {", ".join(unknown)}.')
+    if not config.get('api_key'):
+        problems.append(f"{where}: an Amplitude sink needs api_key, the project's API key.")
+    elif _literal(config.get('api_key')):
+        problems.append(
+            f"{where}: api_key is written in the file; use "
+            f"\"{{{{ env_var('AMPLITUDE_API_KEY') }}}}\" and set it in the service's "
+            'environment.'
+        )
+    region = config.get('region') or 'US'
+    if isinstance(region, str) and region.upper() not in ('US', 'EU'):
+        problems.append(f'{where}: region is US or EU.')
+    columns = config.get('columns') or {}
+    if not isinstance(columns, dict) or set(columns) - AMPLITUDE_COLUMN_FIELDS:
+        problems.append(
+            f'{where}: columns maps user_id, device_id, time or insert_id to a column, such '
+            'as {user_id: customer_id, time: created_at}.'
+        )
+    if not isinstance(config.get('key_columns') or [], list):
+        problems.append(f'{where}: key_columns is a list of columns.')
+    if isinstance(config.get('region'), str):
+        config = dict(config, region=config['region'].upper())
+    return {k: v for k, v in config.items() if k in AMPLITUDE_SINK_SETTINGS}
+
+
+def _rabbitmq_connector(block, role: str, config: Dict, where: str,
+                        problems: List[str]) -> Dict:
+    allowed = RABBITMQ_SOURCE_SETTINGS if role == 'source' else RABBITMQ_SINK_SETTINGS
+    unknown = sorted(set(config) - allowed)
+    if unknown:
+        problems.append(f'{where}: unknown RabbitMQ settings {", ".join(unknown)}.')
+    if not config.get('connection_host'):
+        problems.append(f'{where}: RabbitMQ settings need connection_host.')
+    if role == 'source' and not config.get('queue_name'):
+        problems.append(f'{where}: a RabbitMQ source needs queue_name.')
+    if _literal(config.get('password')) and config.get('password') != 'guest':
+        problems.append(
+            f"{where}: password is written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    if (config.get('consume_config') or {}).get('auto_ack'):
+        problems.append(
+            f'{where}: consume_config.auto_ack acknowledges messages as they arrive, before '
+            'any sink took them; services acknowledge after the sinks, so remove it.'
+        )
+    settings = {k: v for k, v in config.items() if k in RABBITMQ_SETTINGS
+                or k in ('prefetch_count', 'exchange', 'routing_key')}
+    connector = dict(name=block.uuid, kind='rabbitmq', config=settings)
+    if role == 'source':
+        # Mage's RabbitMQ source batches by count and seconds.
+        if config.get('batch_size'):
+            connector['batch_size'] = config['batch_size']
+        if config.get('batch_timeout'):
+            connector['timeout_ms'] = int(float(config['batch_timeout']) * 1000)
+    return connector
+
+
+NATS_SETTINGS = {'server_url', 'subject', 'stream_name', 'nkeys_seed_str', 'user_credentials',
+                 'use_tls', 'ssl_config'}
+NATS_SOURCE_SETTINGS = NATS_SETTINGS | {'consumer_name', 'batch_size', 'timeout', 'ack_wait',
+                                        'consumer_type', 'use_queue_group'}
+NATS_SINK_SETTINGS = NATS_SETTINGS | {'timeout'}
+
+
+def _nats_connector(block, role: str, config: Dict, where: str, problems: List[str]) -> Dict:
+    """MageML's NATS JetStream source (a durable pull consumer) and sink."""
+    allowed = NATS_SOURCE_SETTINGS if role == 'source' else NATS_SINK_SETTINGS
+    unknown = sorted(set(config) - allowed)
+    if unknown:
+        problems.append(f'{where}: unknown NATS settings {", ".join(unknown)}.')
+    for key in ('server_url', 'subject') + (('stream_name',) if role == 'source' else ()):
+        if not config.get(key):
+            problems.append(f'{where}: NATS settings need {key}.')
+    credentials = config.get('user_credentials')
+    secrets = [config.get('nkeys_seed_str')]
+    if isinstance(credentials, (list, tuple)) and len(credentials) == 2:
+        secrets.append(credentials[1])
+    if any(_literal(secret) for secret in secrets):
+        problems.append(
+            f"{where}: a NATS password or seed is written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    if role == 'source' and str(config.get('consumer_type') or 'PULL').upper() != 'PULL':
+        problems.append(
+            f'{where}: services read NATS with a pull consumer; remove consumer_type: PUSH '
+            '(the same durable consumer cannot be both).'
+        )
+    settings = {k: v for k, v in config.items() if k in NATS_SETTINGS
+                or (role == 'source' and k in ('consumer_name', 'ack_wait'))}
+    connector = dict(name=block.uuid, kind='nats', config=settings)
+    if role == 'source':
+        if config.get('batch_size'):
+            connector['batch_size'] = config['batch_size']
+        if config.get('timeout'):
+            connector['timeout_ms'] = int(float(config['timeout']) * 1000)
+    return connector
+
+
+MONGODB_SOURCE_SETTINGS = {'connection_str', 'database', 'collection', 'batch_size', 'pipeline',
+                           'operation_time', 'start_after', 'full_document',
+                           'checkpoint_collection'}
+MONGODB_SINK_SETTINGS = {'connection_string', 'database_name', 'collection_name',
+                         'unique_constraints'}
+
+
+def _mongodb_connector(block, role: str, config: Dict, where: str,
+                       problems: List[str]) -> Dict:
+    """MageML's MongoDB change stream source and collection sink."""
+    allowed = MONGODB_SOURCE_SETTINGS if role == 'source' else MONGODB_SINK_SETTINGS
+    unknown = sorted(set(config) - allowed)
+    if unknown:
+        problems.append(f'{where}: unknown MongoDB settings {", ".join(unknown)}.')
+    url_key = 'connection_str' if role == 'source' else 'connection_string'
+    required = (url_key, 'database') if role == 'source' else (
+        url_key, 'database_name', 'collection_name')
+    for key in required:
+        if not config.get(key):
+            problems.append(f'{where}: MongoDB settings need {key}.')
+    url = config.get(url_key)
+    if _literal(url) and isinstance(url, str) and re.search(r'://[^/@]+:[^/@]*@', url):
+        problems.append(
+            f"{where}: {url_key} holds a password written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    settings = {k: v for k, v in config.items() if k in allowed and k != 'batch_size'}
+    connector = dict(name=block.uuid, kind='mongodb', config=settings)
+    if role == 'source' and config.get('batch_size'):
+        connector['batch_size'] = config['batch_size']
+    return connector
+
+
+def _ibm_mq_connector(block, role: str, config: Dict, where: str,
+                      problems: List[str]) -> Dict:
+    allowed = IBM_MQ_SOURCE_SETTINGS if role == 'source' else IBM_MQ_SETTINGS
+    unknown = sorted(set(config) - allowed)
+    if unknown:
+        problems.append(f'{where}: unknown IBM MQ settings {", ".join(unknown)}.')
+    if not config.get('channel'):
+        problems.append(f'{where}: IBM MQ settings need channel.')
+    if not config.get('queue'):
+        problems.append(f'{where}: IBM MQ settings need queue.')
+    if not (config.get('connection_name') or config.get('host')):
+        problems.append(f'{where}: IBM MQ settings need connection_name (host(port)) or host.')
+    if bool(config.get('cipher_spec')) != bool(config.get('key_repository')):
+        problems.append(f'{where}: IBM MQ TLS needs both cipher_spec and key_repository.')
+    if _literal(config.get('password')):
+        problems.append(
+            f"{where}: password is written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    settings = {k: v for k, v in config.items()
+                if k in IBM_MQ_SETTINGS or k == 'connections'}
+    connector = dict(name=block.uuid, kind='ibm_mq', config=settings)
+    if role == 'source':
+        if config.get('batch_size'):
+            connector['batch_size'] = config['batch_size']
+        if config.get('batch_timeout'):
+            connector['timeout_ms'] = int(float(config['batch_timeout']) * 1000)
+    return connector
+
+
+def _object_storage_connector(block, connector_type: str, config: Dict, where: str,
+                              problems: List[str]) -> Dict:
+    """
+    One object per batch: the generic sink names a url; Mage's amazon_s3 and
+    google_cloud_storage sinks a bucket and prefix. Their buffer settings become the stream's
+    batch size and wait, so objects hold what Mage's buffers held, and a batch is
+    acknowledged only once its object is written.
+    """
+    if connector_type == 'object_storage':
+        allowed = OBJECT_STORAGE_SETTINGS
+    else:
+        allowed = MAGE_OBJECT_SINK_SETTINGS
+    unknown = sorted(set(config) - allowed)
+    if unknown:
+        problems.append(f'{where}: unknown object storage settings {", ".join(unknown)}.')
+    settings = {}
+    if connector_type == 'object_storage':
+        if not config.get('url'):
+            problems.append(f'{where}: object storage needs url, such as s3://bucket/prefix.')
+        settings.update({k: config[k] for k in ('url', 'format', 'date_partition_format',
+                                                 'endpoint_url', 'region') if config.get(k)})
+    else:
+        if not config.get('bucket'):
+            problems.append(f'{where}: {connector_type} needs bucket.')
+        scheme = 's3' if connector_type == 'amazon_s3' else 'gs'
+        prefix = str(config.get('prefix') or '').strip('/')
+        settings['url'] = f'{scheme}://{config.get("bucket")}' + (f'/{prefix}' if prefix else '')
+        file_type = str(config.get('file_type') or 'parquet').lower()
+        if file_type in ('json', 'jsonl'):
+            settings['format'] = 'jsonl'
+        elif file_type == 'parquet':
+            settings['format'] = 'parquet'
+        else:
+            problems.append(
+                f'{where}: file_type {file_type} would change values (CSV has no types); '
+                'services write parquet or json.'
+            )
+        if config.get('date_partition_format'):
+            settings['date_partition_format'] = config['date_partition_format']
+        if config.get('path_to_credentials_json_file'):
+            problems.append(
+                f'{where}: path_to_credentials_json_file names a file on this machine; set '
+                "GOOGLE_APPLICATION_CREDENTIALS (or use the platform's identity) in the "
+                "service's environment instead."
+            )
+    if str(settings.get('format', 'parquet')) not in ('parquet', 'jsonl'):
+        problems.append(f'{where}: format is parquet or jsonl.')
+    connector = dict(name=block.uuid, kind='object_storage', config=settings)
+    if config.get('buffer_size_mb'):
+        connector['buffer_bytes'] = int(float(config['buffer_size_mb']) * 1024 * 1024)
+    if config.get('buffer_timeout_seconds'):
+        connector['buffer_ms'] = int(float(config['buffer_timeout_seconds']) * 1000)
+    return connector
+
+
+def _postgres_sink_settings(config: Dict, where: str, problems: List[str]) -> Dict:
+    unknown = sorted(set(config) - POSTGRES_SINK_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown PostgreSQL settings {", ".join(unknown)}.')
+    for key in ('host', 'database', 'username', 'table'):
+        if not config.get(key):
+            problems.append(f'{where}: PostgreSQL settings need {key}.')
+    if _literal(config.get('password')):
+        problems.append(
+            f"{where}: password is written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    method = str(config.get('unique_conflict_method') or 'IGNORE').upper()
+    if method not in ('IGNORE', 'UPDATE'):
+        problems.append(f'{where}: unique_conflict_method is IGNORE or UPDATE.')
+    history = config.get('history')
+    if history is not None:
+        key = history.get('key') if isinstance(history, dict) else None
+        keys = [key] if isinstance(key, str) else key
+        if not isinstance(keys, list) or not keys or not all(
+            isinstance(k, str) and k for k in keys
+        ):
+            problems.append(
+                f'{where}: history is {{key: [id], time: _mage_commit_time}}, the columns of a '
+                "row's key and the field its version starts at."
+            )
+        if config.get('unique_constraints'):
+            problems.append(f'{where}: history keeps every version of a key; it takes no '
+                            'unique_constraints.')
+    mirror = config.get('mirror')
+    if mirror is not None:
+        key = mirror.get('key') if isinstance(mirror, dict) else None
+
+        def columns(value) -> bool:
+            value = [value] if isinstance(value, str) else value
+            return isinstance(value, list) and bool(value) and all(
+                isinstance(c, str) and c for c in value
+            )
+
+        if not (columns(key) or (isinstance(key, dict) and key and all(
+            columns(v) for v in key.values()
+        ))):
+            problems.append(
+                f'{where}: mirror is {{key: [id], deletes: delete}}, or key by table: '
+                '{orders: [order_id]}.'
+            )
+        if isinstance(mirror, dict) and mirror.get('deletes', 'delete') not in ('delete', 'soft'):
+            problems.append(f'{where}: mirror deletes is delete or soft.')
+        if history is not None or config.get('unique_constraints'):
+            problems.append(f'{where}: mirror upserts by its own key; it takes no history or '
+                            'unique_constraints.')
+    return {k: v for k, v in config.items() if k in POSTGRES_SINK_SETTINGS}
+
+
+SQS_SOURCE_SETTINGS = {
+    'queue_name', 'queue_url', 'batch_size', 'wait_time_seconds', 'serde_config',
+    'message_deletion_method', 'receivers', 'visibility_timeout', 'region', 'endpoint_url',
+}
+
+
+def _sqs_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """MageML's Amazon SQS source; services delete each message after the sinks."""
+    unknown = sorted(set(config) - SQS_SOURCE_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown SQS settings {", ".join(unknown)}.')
+    if not (config.get('queue_name') or config.get('queue_url')):
+        problems.append(f'{where}: SQS settings need queue_name or queue_url.')
+    if str(config.get('message_deletion_method') or '').upper() == 'MANUAL':
+        problems.append(
+            f'{where}: message_deletion_method MANUAL hands blocks the messages to delete; a '
+            'service deletes each message once every sink took it. Remove the setting.'
+        )
+    method = str((config.get('serde_config') or {}).get('serialization_method') or 'JSON')
+    if method.upper() not in ('JSON', 'RAW_VALUE'):
+        problems.append(f'{where}: SQS messages are JSON or RAW_VALUE, not {method}.')
+    settings = {k: v for k, v in config.items()
+                if k in SQS_SOURCE_SETTINGS
+                and k not in ('batch_size', 'message_deletion_method')}
+    connector = dict(name=block.uuid, kind='sqs', config=settings)
+    if config.get('batch_size'):
+        connector['batch_size'] = config['batch_size']
+    return connector
+
+
+PUBSUB_SETTINGS = {'project_id', 'topic_id', 'pubsub_emulator_host'}
+PUBSUB_SOURCE_SETTINGS = PUBSUB_SETTINGS | {
+    'subscription_id', 'batch_size', 'timeout', 'receivers', 'ack_deadline',
+}
+
+
+ACTIVEMQ_SETTINGS = {'connection_host', 'connection_port', 'queue_name', 'username',
+                     'password'}
+ACTIVEMQ_SOURCE_SETTINGS = ACTIVEMQ_SETTINGS | {
+    'configure_consume', 'batch_size', 'batch_timeout', 'prefetch',
+}
+
+
+SEARCH_SETTINGS = {
+    'elasticsearch': {'host', 'index_name', 'verify_certs', 'api_key', 'ca_cert', '_id',
+                      '_op_type', '_source'},
+    'opensearch': {'host', 'index_name', 'verify_certs', 'http_auth', 'ca_cert', '_id',
+                   '_op_type', '_source', 'region', 'aws_service'},
+}
+
+
+def _search_connector(block, connector_type: str, config: Dict, where: str,
+                      problems: List[str]) -> Dict:
+    """MageML's Elasticsearch and OpenSearch sinks, through the bulk API."""
+    allowed = SEARCH_SETTINGS[connector_type]
+    label = 'OpenSearch' if connector_type == 'opensearch' else 'Elasticsearch'
+    unknown = sorted(set(config) - allowed)
+    if unknown:
+        problems.append(f'{where}: unknown {label} settings {", ".join(unknown)}.')
+    for key in ('host', 'index_name'):
+        if not config.get(key):
+            problems.append(f'{where}: {label} settings need {key}.')
+    if _literal(config.get('api_key')):
+        problems.append(
+            f"{where}: api_key is written in the file; use \"{{{{ env_var('NAME') }}}}\" and "
+            "set NAME in the service's environment."
+        )
+    auth = config.get('http_auth')
+    if _literal(auth) and isinstance(auth, str) and auth != '@awsauth':
+        problems.append(
+            f"{where}: http_auth holds a password written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    ca_cert = config.get('ca_cert')
+    if _literal(ca_cert) and isinstance(ca_cert, str) and '-----BEGIN' not in ca_cert:
+        problems.append(
+            f'{where}: ca_cert names a file on this machine; pass the PEM through an '
+            "environment variable (\"{{{{ env_var('NAME') }}}}\") instead."
+        )
+    if str(config.get('_op_type') or 'index') not in ('index', 'create', 'update'):
+        problems.append(f'{where}: _op_type is index, create or update.')
+    settings = {k: v for k, v in config.items() if k in allowed}
+    settings['engine'] = connector_type
+    return dict(name=block.uuid, kind='search', config=settings)
+
+
+INFLUXDB_SETTINGS = {'url', 'token', 'org', 'bucket', 'measurement', 'batch_size', 'timeout_ms'}
+
+
+ICEBERG_SETTINGS = {'catalog', 'table', 'create_table', 'columns', 'partition_by',
+                    'expire_snapshots'}
+# Catalog properties that hold credentials (a catalog may also vend the storage's).
+ICEBERG_SECRETS = re.compile(r'token|credential|secret|password|key', re.IGNORECASE)
+
+
+def _iceberg_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """MageML's Iceberg sink, through a REST catalog (ADR-0042)."""
+    unknown = sorted(set(config) - ICEBERG_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown Iceberg settings {", ".join(unknown)}.')
+    catalog = config.get('catalog')
+    if not isinstance(catalog, dict) or not catalog.get('uri'):
+        problems.append(f"{where}: Iceberg settings need catalog.uri, the REST catalog's URL.")
+        catalog = catalog if isinstance(catalog, dict) else {}
+    kind = str(catalog.get('type') or 'rest')
+    if kind != 'rest':
+        problems.append(
+            f'{where}: Iceberg catalog type {kind}: services use REST catalogs (rest); a '
+            'memory catalog lives in one process.'
+        )
+    for key, value in catalog.items():
+        if ICEBERG_SECRETS.search(key) and _literal(value):
+            problems.append(
+                f"{where}: catalog.{key} is written in the file; use "
+                f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+            )
+    table = str(config.get('table') or '')
+    if len([p for p in table.split('.') if p]) < 2:
+        problems.append(
+            f'{where}: Iceberg settings need table with its namespace, such as analytics.events.'
+        )
+    from mage_ai.streaming.sinks.iceberg import (
+        expire_settings,
+        partition_field,
+        rejoined,
+    )
+
+    partition_by = config.get('partition_by')
+    if partition_by is not None:
+        items = [partition_by] if isinstance(partition_by, str) else partition_by
+        if not isinstance(items, list):
+            problems.append(f'{where}: Iceberg partition_by is a list, such as [day(ts)].')
+        else:
+            for text in rejoined(items):
+                try:
+                    partition_field(text)
+                except ValueError as error:
+                    problems.append(f'{where}: {error}')
+    try:
+        expire_settings(config.get('expire_snapshots'))
+    except ValueError as error:
+        problems.append(f'{where}: {error}')
+    settings = {k: v for k, v in config.items() if k in ICEBERG_SETTINGS}
+    return dict(name=block.uuid, kind='iceberg', config=settings)
+
+
+def _influxdb_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """MageML's InfluxDB sink, as line protocol; batch_size and timeout_ms are not used."""
+    unknown = sorted(set(config) - INFLUXDB_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown InfluxDB settings {", ".join(unknown)}.')
+    for key in ('url', 'token', 'org'):
+        if not config.get(key):
+            problems.append(f'{where}: InfluxDB settings need {key}.')
+    if _literal(config.get('token')):
+        problems.append(
+            f"{where}: token is written in the file; use \"{{{{ env_var('NAME') }}}}\" and "
+            "set NAME in the service's environment."
+        )
+    settings = {
+        k: v for k, v in config.items()
+        if k in INFLUXDB_SETTINGS and k not in ('batch_size', 'timeout_ms')
+    }
+    return dict(name=block.uuid, kind='influxdb', config=settings)
+
+
+def _activemq_connector(block, role: str, config: Dict, where: str,
+                        problems: List[str]) -> Dict:
+    """MageML's ActiveMQ source and sink, over STOMP."""
+    allowed = ACTIVEMQ_SOURCE_SETTINGS if role == 'source' else ACTIVEMQ_SETTINGS | {
+        'receipt_timeout'}
+    unknown = sorted(set(config) - allowed)
+    if unknown:
+        problems.append(f'{where}: unknown ActiveMQ settings {", ".join(unknown)}.')
+    for key in ('connection_host', 'connection_port', 'queue_name'):
+        if not config.get(key):
+            problems.append(f'{where}: ActiveMQ settings need {key}.')
+    if _literal(config.get('password')):
+        problems.append(
+            f"{where}: password is written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    settings = {k: v for k, v in config.items()
+                if k in allowed and k not in ('batch_size', 'batch_timeout', 'configure_consume')}
+    connector = dict(name=block.uuid, kind='activemq', config=settings)
+    if role == 'source':
+        if config.get('batch_size'):
+            connector['batch_size'] = config['batch_size']
+        if config.get('batch_timeout'):
+            connector['timeout_ms'] = int(float(config['batch_timeout']) * 1000)
+    return connector
+
+
+def _pubsub_connector(block, role: str, config: Dict, where: str,
+                      problems: List[str]) -> Dict:
+    """MageML's Google Cloud Pub/Sub source and sink."""
+    allowed = PUBSUB_SOURCE_SETTINGS if role == 'source' else PUBSUB_SETTINGS
+    if config.get('path_to_credentials_json_file'):
+        problems.append(
+            f'{where}: path_to_credentials_json_file names a file on this machine; set '
+            "GOOGLE_APPLICATION_CREDENTIALS (or use the platform's identity) in the "
+            "service's environment instead."
+        )
+    unknown = sorted(set(config) - allowed - {'path_to_credentials_json_file'})
+    if unknown:
+        problems.append(f'{where}: unknown Pub/Sub settings {", ".join(unknown)}.')
+    required = ('project_id', 'topic_id', 'subscription_id') if role == 'source' else (
+        'project_id', 'topic_id')
+    for key in required:
+        if not config.get(key):
+            problems.append(f'{where}: Pub/Sub settings need {key}.')
+    # timeout is MageML's wait of a streaming pull; services pull without end.
+    settings = {k: v for k, v in config.items()
+                if k in allowed and k not in ('batch_size', 'timeout')}
+    connector = dict(name=block.uuid, kind='pubsub', config=settings)
+    if role == 'source' and config.get('batch_size'):
+        connector['batch_size'] = config['batch_size']
+    return connector
+
+
+def _postgres_source_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """MageML's change capture source: the slot and the publication, and its batches."""
+    unknown = sorted(set(config) - POSTGRES_SOURCE_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown PostgreSQL source settings {", ".join(unknown)}.')
+    if config.get('snapshot') not in (None, 'initial', 'never'):
+        problems.append(f'{where}: PostgreSQL snapshot is initial or never.')
+    for key in ('host', 'database', 'user'):
+        if not config.get(key):
+            problems.append(f'{where}: PostgreSQL source settings need {key}.')
+    if _literal(config.get('password')):
+        problems.append(
+            f"{where}: password is written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    start = config.get('start_lsn')
+    if _literal(start) and start and not re.fullmatch(r'[0-9A-Fa-f]+/[0-9A-Fa-f]+', str(start)):
+        problems.append(f'{where}: start_lsn {start} is not a log position such as 0/16B3748.')
+    settings = {k: v for k, v in config.items()
+                if k in POSTGRES_SOURCE_SETTINGS and k not in ('batch_size', 'batch_timeout')}
+    connector = dict(name=block.uuid, kind='postgres', config=settings)
+    if config.get('batch_size'):
+        connector['batch_size'] = config['batch_size']
+    if config.get('batch_timeout'):
+        connector['timeout_ms'] = int(float(config['batch_timeout']) * 1000)
+    return connector
+
+
+def _mysql_source_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """MySQL change capture (ADR-0048): the server, the tables, and its batches."""
+    unknown = sorted(set(config) - MYSQL_SOURCE_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown MySQL source settings {", ".join(unknown)}.')
+    if config.get('snapshot') not in (None, 'initial', 'never'):
+        problems.append(f'{where}: MySQL snapshot is initial or never.')
+    for key in ('host', 'database'):
+        if not config.get(key):
+            problems.append(f'{where}: MySQL source settings need {key}.')
+    if not (config.get('user') or config.get('username')):
+        problems.append(f'{where}: MySQL source settings need user.')
+    if _literal(config.get('password')):
+        problems.append(
+            f"{where}: password is written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    server_id = config.get('server_id')
+    if _literal(server_id) and server_id is not None and not (
+        str(server_id).isdigit() and 0 < int(server_id) < 2 ** 32
+    ):
+        problems.append(f'{where}: server_id is a replica id from 1 to 4294967295.')
+    settings = {k: v for k, v in config.items()
+                if k in MYSQL_SOURCE_SETTINGS and k not in ('batch_size', 'batch_timeout')}
+    connector = dict(name=block.uuid, kind='mysql', config=settings)
+    if config.get('batch_size'):
+        connector['batch_size'] = config['batch_size']
+    if config.get('batch_timeout'):
+        connector['timeout_ms'] = int(float(config['batch_timeout']) * 1000)
+    return connector
+
+
+def _clickhouse_sink_settings(config: Dict, capture_: Capture, where: str,
+                              problems: List[str]) -> Dict:
+    """
+    MageML's ClickHouse sink names an io_config.yaml profile and export settings
+    (`config: {table_name: ...}`): the profile's connection, with its variables kept as
+    references, and the table become the engine's sink settings. `mirror` keeps a change
+    capture source's tables (ADR-0049). A sink the Ingestion page makes names its connection
+    instead (host, port, username, password, database, secure): the engine reads it.
+    """
+    direct = {'host', 'port', 'username', 'password', 'database', 'secure'}
+    if config.get('host'):
+        unknown = sorted(set(config) - direct - {'config', 'mirror'})
+        if unknown:
+            problems.append(f'{where}: unknown ClickHouse sink settings {", ".join(unknown)}.')
+        if _literal(config.get('password')):
+            problems.append(
+                f"{where}: password is written in the file; use "
+                f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+            )
+        export_config = config.get('config') or {}
+        if not export_config.get('table_name'):
+            problems.append(f'{where}: the ClickHouse sink needs config.table_name.')
+        settings = {k: config[k] for k in direct if config.get(k) is not None}
+        settings['table'] = export_config.get('table_name')
+        _clickhouse_mirror(config, settings, where, problems)
+        return {k: v for k, v in settings.items() if v is not None}
+    unknown = sorted(set(config) - {'profile', 'config', 'mirror'})
+    if unknown:
+        problems.append(f'{where}: unknown ClickHouse sink settings {", ".join(unknown)}.')
+    export_config = config.get('config') or {}
+    extra = sorted(set(export_config) - CLICKHOUSE_EXPORT_SETTINGS)
+    if extra:
+        problems.append(
+            f'{where}: services do not take these ClickHouse export settings: '
+            f'{", ".join(extra)}.'
+        )
+    if not export_config.get('table_name'):
+        problems.append(f'{where}: the ClickHouse sink needs config.table_name.')
+    profile = config.get('profile') or 'default'
+    path = capture_.project / 'io_config.yaml'
+    try:
+        connection = compile_io_config(path.read_text(), profile) if path.is_file() else None
+    except ValueError as error:
+        problems.append(f'{where}: {error}')
+        connection = None
+    if connection is None:
+        problems.append(f'{where}: io_config.yaml has no profile {profile}.')
+        connection = {}
+    interface = str(connection.get('CLICKHOUSE_INTERFACE') or 'http').lower()
+    if interface not in ('http', 'https'):
+        problems.append(f'{where}: CLICKHOUSE_INTERFACE {interface}: services use HTTP.')
+    settings = {
+        'host': connection.get('CLICKHOUSE_HOST'),
+        'port': connection.get('CLICKHOUSE_PORT'),
+        'username': connection.get('CLICKHOUSE_USERNAME'),
+        'password': connection.get('CLICKHOUSE_PASSWORD'),
+        'database': export_config.get('database') or connection.get('CLICKHOUSE_DATABASE'),
+        'table': export_config.get('table_name'),
+        'secure': interface == 'https',
+        **{k: export_config[k] for k in ('auto_clean_name', 'case_sensitive',
+                                          'allow_reserved_words') if k in export_config},
+    }
+    if not settings['host']:
+        problems.append(f'{where}: profile {profile} has no CLICKHOUSE_HOST.')
+    _clickhouse_mirror(config, settings, where, problems)
+    return {k: v for k, v in settings.items() if v is not None}
+
+
+def _clickhouse_mirror(config: Dict, settings: Dict, where: str, problems: List[str]) -> None:
+    mirror = config.get('mirror')
+    if mirror is None:
+        return
+    if not isinstance(mirror, dict) or not mirror.get('key'):
+        problems.append(f'{where}: mirror is {{key: [id], deletes: delete}}.')
+    elif (mirror.get('deletes') or 'delete') != 'delete':
+        problems.append(
+            f'{where}: a ClickHouse mirror takes deletes: delete; ClickHouse replaces '
+            'whole rows, and a soft delete would lose the columns a delete does not carry.'
+        )
+    settings['mirror'] = mirror
+
+
+def _feast_sink_settings(config: Dict, where: str, problems: List[str]) -> Dict:
+    unknown = sorted(set(config) - FEAST_SINK_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown Feast sink settings {", ".join(unknown)}.')
+    if not config.get('push_source_name'):
+        problems.append(f"{where}: a Feast sink needs push_source_name, the push source of "
+                        'the feature view it writes.')
+    if config.get('to', 'online') not in ('online', 'offline', 'online_and_offline'):
+        problems.append(f'{where}: to is online, offline or online_and_offline.')
+    # url, headers and the other settings are checked as for an HTTP sink.
+    checked = _http_sink_settings(
+        {k: v for k, v in config.items() if k in HTTP_SINK_SETTINGS}, where, problems,
+    )
+    return {**checked, **{k: config[k] for k in ('push_source_name', 'to') if k in config}}
+
+
+def _stream_connector(block, kinds: Dict[str, str], role: str, pipeline, capture_: Capture,
+                      problems: List[str]) -> Optional[Dict]:
+    connector = _stream_connector_settings(block, kinds, role, pipeline, capture_, problems)
+    if connector is not None and role == 'sink' and _marked_dead_letter(block, pipeline):
+        connector['dead_letter'] = True
+    return connector
+
+
+EVENT_HUBS_SETTINGS = {'connection_str', 'eventhub_name', 'consumer_group', 'batch_size',
+                       'timeout_ms'}
+
+
+def _event_hubs_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """
+    Mage's Azure Event Hubs source, read through the namespace's Kafka endpoint (Standard
+    tier and above): the event hub is the topic, the connection string the password. Blocks
+    get {'data': <body text>}, as Mage's source hands them over.
+    """
+    unknown = sorted(set(config) - EVENT_HUBS_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown Azure Event Hubs settings {", ".join(unknown)}.')
+    connection = config.get('connection_str')
+    if not connection:
+        problems.append(f'{where}: Azure Event Hubs needs connection_str.')
+    elif _literal(connection):
+        problems.append(
+            f"{where}: connection_str is written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    if not config.get('eventhub_name'):
+        problems.append(f'{where}: Azure Event Hubs needs eventhub_name.')
+    settings = dict(
+        event_hubs_connection_string=connection,
+        topic=config.get('eventhub_name'),
+        consumer_group=config.get('consumer_group') or '$Default',
+        # Mage's source starts at the beginning of each partition.
+        auto_offset_reset='earliest',
+    )
+    return dict(name=block.uuid, kind='kafka', config=settings,
+                batch_size=config.get('batch_size') or 100,
+                timeout_ms=config.get('timeout_ms'))
+
+
+def _delivery(prefix: str, source: Dict, sinks: List[Dict], dead_letter: Optional[Dict],
+              capture_: Capture, problems: List[str]) -> Optional[str]:
+    """
+    The stream's delivery from its Kafka source's `delivery` setting: exactly_once commits
+    the source's positions with the sinks' writes in one transaction, a Kafka one (I-36) when
+    every sink, dead letters included, is Kafka, or a PostgreSQL one when every one is
+    PostgreSQL (EXACTLY_ONCE_POSTGRES.md). The engine's manifest check says the same
+    (Stream::exactly_once_target).
+    """
+    delivery = (source.get('config') or {}).pop('delivery', None)
+    if delivery in (None, '', 'at_least_once'):
+        return None
+    if delivery != 'exactly_once':
+        problems.append(
+            f'{prefix}: delivery is at_least_once or exactly_once, not {delivery!r}.'
+        )
+        return None
+    if source.get('kind') != 'kafka':
+        problems.append(
+            f'{prefix}: delivery: exactly_once needs a Kafka source; {source["name"]} is not '
+            'Kafka.'
+        )
+        return None
+    outputs = [*sinks, *([dead_letter] if dead_letter else [])]
+    kinds = {c.get('kind') for c in outputs}
+    if kinds == {'kafka'}:
+        capture_.notes.append(
+            f'{prefix} writes exactly once: the sinks\' messages and the source\'s offsets '
+            'commit in one Kafka transaction, about once a second, so consumers that read with '
+            'isolation.level=read_committed see each output once, through crashes and '
+            'rebalances. The sinks must be on the source\'s cluster.'
+        )
+        return 'exactly_once'
+    if kinds == {'postgres'}:
+        capture_.notes.append(
+            f'{prefix} writes exactly once: the sinks\' rows and the source\'s next offsets '
+            'commit in one PostgreSQL transaction, about once a second, and each partition '
+            'starts where mageml_stream_positions (in the first sink\'s schema) says, through '
+            'crashes and rebalances. The sinks must write to one database as one user.'
+        )
+        return 'exactly_once'
+    if kinds == {'iceberg'}:
+        if len(outputs) > 1:
+            problems.append(
+                f'{prefix}: delivery: exactly_once into Iceberg commits one table with the '
+                'source\'s positions, so the stream has one Iceberg sink and no dead letters.'
+            )
+            return None
+        capture_.notes.append(
+            f'{prefix} writes exactly once: each Iceberg commit appends the batches\' data '
+            'files and sets the source\'s next offsets as table properties, and each '
+            'partition starts where the table says, through crashes and rebalances.'
+        )
+        return 'exactly_once'
+    listed = ', '.join(f'{c["name"]} ({c.get("kind")})' for c in outputs)
+    problems.append(
+        f'{prefix}: delivery: exactly_once needs every sink, dead letters included, to be '
+        'Kafka (on the source\'s cluster), every one to be PostgreSQL (on one database), or '
+        'one Iceberg sink: '
+        f'the outputs commit in one transaction with the source\'s positions; this stream '
+        f'writes to {listed}.'
+    )
+    return None
+
+
+def _marked_dead_letter(block, pipeline) -> bool:
+    """Whether a YAML sink sets `dead_letter: true`."""
+    try:
+        config = compile_stream_config(Path(block.file_path).read_text(),
+                                       getattr(pipeline, 'variables', None))
+    except (OSError, ValueError):
+        return False
+    return bool(config.get('dead_letter'))
+
+
+def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline,
+                               capture_: Capture, problems: List[str]) -> Optional[Dict]:
+    where = f'Pipeline {pipeline.uuid}, {role} {block.uuid}'
+    language = str(getattr(block.language, 'value', block.language))
+    if language != 'yaml':
+        problems.append(
+            f'{where} is written in {language}; services run stream {role}s set up in YAML '
+            f'({", ".join(sorted(kinds))}). Custom Python {role}s come later.'
+        )
+        return None
+    path = Path(block.file_path).resolve()
+    if not path.is_file():
+        problems.append(f'{where}: its file {path} is missing.')
+        return None
+    capture_.stream_files.add(path)
+    try:
+        config = compile_stream_config(path.read_text(), getattr(pipeline, 'variables', None))
+    except ValueError as error:
+        problems.append(f'{where}: {error}')
+        return None
+    connector_type = config.pop('connector_type', None)
+    # Read by _marked_dead_letter; not a connector setting.
+    config.pop('dead_letter', None)
+    # Read by _event_time; not a connector setting.
+    config.pop('event_time', None)
+    # Read by sample capture, which redacts them; not a connector setting.
+    config.pop('secret_fields', None)
+    if connector_type not in kinds:
+        problems.append(
+            f'{where} uses the {connector_type or "unnamed"} connector; services run '
+            f'{", ".join(sorted(kinds))} {role}s now, and {STREAM_PLANNED}.'
+        )
+        return None
+    kind = kinds[connector_type]
+    if kind == 'stdout':
+        return dict(name=block.uuid, kind=kind, config={})
+    if kind == 'http' and role == 'source':
+        if connector_type == 'amplitude':
+            # Amplitude retries an event for hours and cannot send an Idempotency-Key: its
+            # uuid identifies it. User payloads have none and are not deduplicated.
+            config = dict(dict(idempotency_key_field='uuid'), **config)
+        return dict(name=block.uuid, kind=kind,
+                    config=_webhook_settings(config, where, problems))
+    if kind == 'http':
+        return dict(name=block.uuid, kind=kind,
+                    config=_http_sink_settings(config, where, problems))
+    if kind == 'feast':
+        return dict(name=block.uuid, kind=kind,
+                    config=_feast_sink_settings(config, where, problems))
+    if kind == 'amplitude':
+        return dict(name=block.uuid, kind=kind,
+                    config=_amplitude_sink_settings(config, where, problems))
+    if connector_type == 'azure_event_hub':
+        return _event_hubs_connector(block, config, where, problems)
+    if kind == 'rabbitmq':
+        return _rabbitmq_connector(block, role, config, where, problems)
+    if kind == 'nats':
+        return _nats_connector(block, role, config, where, problems)
+    if kind == 'mongodb':
+        return _mongodb_connector(block, role, config, where, problems)
+    if kind == 'ibm_mq':
+        return _ibm_mq_connector(block, role, config, where, problems)
+    if kind == 'object_storage':
+        return _object_storage_connector(block, connector_type, config, where, problems)
+    if kind == 'search':
+        return _search_connector(block, connector_type, config, where, problems)
+    if kind == 'influxdb':
+        return _influxdb_connector(block, config, where, problems)
+    if kind == 'iceberg':
+        return _iceberg_connector(block, config, where, problems)
+    if kind == 'activemq':
+        return _activemq_connector(block, role, config, where, problems)
+    if kind == 'pubsub':
+        return _pubsub_connector(block, role, config, where, problems)
+    if kind == 'sqs':
+        return _sqs_connector(block, config, where, problems)
+    if kind == 'postgres' and role == 'source':
+        return _postgres_source_connector(block, config, where, problems)
+    if kind == 'mysql':
+        return _mysql_source_connector(block, config, where, problems)
+    if kind == 'postgres':
+        return dict(name=block.uuid, kind='postgres',
+                    config=_postgres_sink_settings(config, where, problems))
+    if kind == 'clickhouse':
+        return dict(name=block.uuid, kind='clickhouse',
+                    config=_clickhouse_sink_settings(config, capture_, where, problems))
+    if role == 'source':
+        if config.get('include_metadata') and str(
+            (config.get('serde_config') or {}).get('serialization_method') or ''
+        ).upper() == 'RAW_VALUE':
+            problems.append(
+                f'{where}: include_metadata with RAW_VALUE is not supported by services: the '
+                'bytes cannot go in the JSON message its metadata wraps.'
+            )
+        serde = config.get('serde_config') or {}
+        method = str(serde.get('serialization_method') or 'JSON').upper()
+        if method == 'AVRO':
+            # Decoded by the engine with the schemas of the registry, to JSON for the blocks.
+            if not serde.get('schema_registry_url'):
+                problems.append(f'{where}: AVRO messages need serde_config.schema_registry_url.')
+            config['serde_config'] = {
+                k: v for k, v in serde.items()
+                if k in ('serialization_method', 'schema_registry_url',
+                         'schema_registry_username', 'schema_registry_password') and v
+            }
+        elif method == 'RAW_VALUE':
+            # The blocks get each message's bytes, as in Mage.
+            config['serde_config'] = dict(serialization_method='RAW_VALUE')
+        else:
+            if method != 'JSON':
+                problems.append(
+                    f'{where}: {method} messages are not supported by services yet; services '
+                    'read JSON messages, text, raw bytes (RAW_VALUE), and Avro with a schema '
+                    'registry.'
+                )
+            config.pop('serde_config', None)
+        offset = config.get('offset')
+        if offset:
+            # The listed partitions start there when the consumer group has nothing
+            # committed for them; then the committed position wins.
+            if not isinstance(offset, dict) or not offset.get('partitions'):
+                problems.append(
+                    f'{where}: offset needs partitions, a list of {{topic, partition}}, as in '
+                    'MageML.'
+                )
+            elif str(offset.get('type') or 'beginning') not in (
+                    'beginning', 'end', 'int', 'timestamp'):
+                problems.append(
+                    f'{where}: offset type {offset.get("type")} is not beginning, end, int or '
+                    'timestamp.'
+                )
+        else:
+            config.pop('offset', None)
+        if not config.get('include_metadata'):
+            config.pop('include_metadata', None)
+        allowed = KAFKA_SOURCE_SETTINGS
+    else:
+        allowed = KAFKA_SINK_SETTINGS
+    return dict(
+        name=block.uuid, kind=kind, config=_kafka_settings(config, allowed, where, problems),
+        batch_size=config.get('batch_size'), timeout_ms=config.get('timeout_ms'),
+    )

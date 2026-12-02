@@ -1,0 +1,360 @@
+"""
+Pipelines as manifest entries: batch and stream pipelines, their event time and delivery,
+and their triggers.
+"""
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from .base import NOTEBOOK_TYPES, Capture, _json_safe
+from .blocks import _apply_object_buffers, _block_entry, _event_time
+from .connectors import STREAM_SINKS, STREAM_SOURCES, _delivery, _stream_connector
+from .stream_blocks import (
+    _is_lookup,
+    _is_pattern,
+    _lookup_entry,
+    _pattern_entry,
+    _stream_sql_entry,
+    _window_entry,
+)
+
+
+def _pipeline_entry(pipeline, project: Path, repo_config, capture_: Capture,
+                    problems: List[str], max_runs: Optional[int]) -> Optional[Dict]:
+    prefix = f'Pipeline {pipeline.uuid}'
+    if str(pipeline.type) in ('streaming', 'PipelineType.STREAMING'):
+        return _stream_pipeline_entry(pipeline, project, repo_config, capture_, problems)
+    if str(pipeline.type) not in ('python', 'PipelineType.PYTHON'):
+        problems.append(
+            f'{prefix} is a {pipeline.type} pipeline; services run batch and streaming pipelines.'
+        )
+        return None
+    blocks = []
+    conditionals: Dict[str, Dict] = {}
+    for block in pipeline.blocks_by_uuid.values():
+        entry = _block_entry(pipeline, block, project, repo_config, capture_, problems,
+                             conditionals)
+        if entry is not None:
+            blocks.append(entry)
+    # Upstream blocks that were left out (notebook blocks) are not dependencies.
+    kept = {b['uuid'] for b in blocks}
+    for entry in blocks:
+        entry['upstream'] = [u for u in entry['upstream'] if u in kept]
+    concurrency = (getattr(pipeline, 'concurrency_config', None) or {})
+    limit = max_runs or concurrency.get('pipeline_run_limit_all_triggers') or \
+        concurrency.get('pipeline_run_limit') or 1
+    pipeline_entry = dict(
+        uuid=pipeline.uuid,
+        name=pipeline.name or pipeline.uuid,
+        description=pipeline.description or None,
+        max_concurrent_runs=int(limit),
+        variables=_json_safe(getattr(pipeline, 'variables', None) or {}),
+        blocks=blocks,
+        triggers=_triggers(pipeline, capture_.notes, problems),
+    )
+    if conditionals:
+        pipeline_entry['conditionals'] = list(conditionals.values())
+    return pipeline_entry
+
+
+def _stream_pipeline_entry(pipeline, project: Path, repo_config, capture_: Capture,
+                           problems: List[str]) -> Optional[Dict]:
+    """
+    A streaming pipeline for the manifest: its YAML source and sinks become the stream's
+    connectors, and its Python transformers run on each batch of messages.
+    """
+    prefix = f'Pipeline {pipeline.uuid}'
+    sources, sinks, transformers = [], [], []
+    for block in pipeline.blocks_by_uuid.values():
+        block_type = str(getattr(block.type, 'value', block.type))
+        if block_type in NOTEBOOK_TYPES:
+            capture_.notes.append(
+                f'{prefix}, block {block.uuid}: a {block_type} block; it is notebook only and '
+                'left out.'
+            )
+        elif block_type == 'data_loader':
+            sources.append(block)
+        elif block_type == 'data_exporter':
+            sinks.append(block)
+        elif block_type == 'transformer':
+            transformers.append(block)
+        else:
+            problems.append(
+                f'{prefix}, block {block.uuid} is a {block_type} block; a stream has a source, '
+                'transformers and sinks.'
+            )
+    if len(sources) != 1:
+        problems.append(f'{prefix} is a stream with {len(sources)} sources; it needs one.')
+        return None
+    if not sinks:
+        problems.append(f'{prefix} is a stream with no sink.')
+        return None
+    source_block = sources[0]
+    source = _stream_connector(source_block, STREAM_SOURCES, 'source', pipeline, capture_,
+                               problems)
+    blocks = []
+    for block in transformers:
+        language = str(getattr(block.language, 'value', block.language))
+        if language == 'yaml':
+            if _is_lookup(pipeline, block):
+                entry = _lookup_entry(pipeline, block, project, prefix, capture_, problems)
+            elif _is_pattern(pipeline, block):
+                entry = _pattern_entry(pipeline, block, project, prefix, capture_, problems)
+            else:
+                entry = _window_entry(pipeline, block, project, prefix, capture_, problems)
+            if entry is not None:
+                entry['upstream'] = [u for u in entry['upstream'] if u != source_block.uuid]
+                blocks.append(entry)
+            continue
+        if language == 'sql':
+            entry = _stream_sql_entry(pipeline, block, project, prefix, capture_, problems)
+            if entry is not None:
+                entry['upstream'] = [u for u in entry['upstream'] if u != source_block.uuid]
+                blocks.append(entry)
+            continue
+        if language not in ('python', 'rust', 'r'):
+            problems.append(
+                f'{prefix}, block {block.uuid} is written in {language}; services run stream '
+                'transformers written in Python, Rust, R or SQL.'
+            )
+            continue
+        entry = _block_entry(pipeline, block, project, repo_config, capture_, problems, {},
+                             stream=True)
+        if entry is None:
+            continue
+        if entry.pop('conditions', None):
+            problems.append(
+                f'{prefix}, block {block.uuid} has conditions, which stream transformers do not '
+                'run.'
+            )
+        # The source is not a block of the stream: transformers after it are its roots.
+        entry['upstream'] = [u for u in entry['upstream'] if u != source_block.uuid]
+        blocks.append(entry)
+    sink_entries = []
+    dead_letters = []
+    dead_letter_lookups = [b['uuid'] for b in blocks if b.get('language') == 'lookup'
+                           and (b.get('lookup') or {}).get('missing') == 'dead_letter']
+    for block in sinks:
+        sink = _stream_connector(block, STREAM_SINKS, 'sink', pipeline, capture_, problems)
+        if sink is None:
+            continue
+        if sink.pop('dead_letter', False):
+            # Messages that fail go there, whichever block it hangs from.
+            for key in ('batch_size', 'timeout_ms', 'buffer_bytes', 'buffer_ms'):
+                sink.pop(key, None)
+            dead_letters.append(sink)
+            continue
+        upstream = list(block.upstream_block_uuids or [])
+        if len(upstream) != 1:
+            problems.append(f'{prefix}, sink {block.uuid} needs one upstream block.')
+            continue
+        if upstream[0] == source_block.uuid:
+            if blocks:
+                problems.append(
+                    f'{prefix}, sink {block.uuid} writes the source\'s messages next to '
+                    'transformers; services do not run that yet. Put a transformer that '
+                    'returns its messages before it.'
+                )
+                continue
+        else:
+            sink['after'] = upstream[0]
+        sink.pop('batch_size', None)
+        sink.pop('timeout_ms', None)
+        sink_entries.append(sink)
+    if dead_letter_lookups and not dead_letters:
+        problems.append(
+            f'{prefix}: lookup {", ".join(dead_letter_lookups)} sends messages without a row '
+            'to dead letters (missing: dead_letter), and the stream has no dead-letter sink: '
+            'add one (dead_letter: true on a sink), or set missing to keep or drop.'
+        )
+    if source is None:
+        return None
+    batch = dict(
+        max_records=int(source.pop('batch_size', None) or 100),
+        max_wait_ms=int(source.pop('timeout_ms', None) or 500),
+    )
+    _apply_object_buffers(prefix, source, sink_entries, batch, capture_)
+    retry = getattr(pipeline, 'retry_config', None) or {}
+    errors = dict(
+        retries=int(retry.get('retries', 3)),
+        delay_seconds=float(retry.get('delay', 1)),
+        max_delay_seconds=float(retry.get('max_delay', 30)),
+    )
+    capture_.notes.append(
+        f'{prefix} runs from the service\'s start, with no trigger. A batch that still fails '
+        f'after {errors["retries"]} retries stops the stream, so no message is dropped; its '
+        'position stays where it was. A sink with dead_letter: true takes the messages that '
+        'fail on their own instead.'
+    )
+    if len(dead_letters) > 1:
+        problems.append(
+            f'{prefix} has {len(dead_letters)} dead-letter sinks '
+            f'({", ".join(d["name"] for d in dead_letters)}); a stream has one.'
+        )
+    elif dead_letters:
+        errors['dead_letter'] = dead_letters[0]
+    if not sink_entries and not problems:
+        problems.append(f'{prefix} has only a dead-letter sink; it needs a sink for its messages.')
+    stream = dict(source=source, sinks=sink_entries, batch=batch, errors=errors)
+    delivery = _delivery(prefix, source, sink_entries, errors.get('dead_letter'),
+                         capture_, problems)
+    if delivery:
+        stream['delivery'] = delivery
+    time = _event_time(source_block, pipeline, prefix, bool(dead_letters), problems)
+    if time is not None:
+        stream['time'] = time
+    for entry in blocks:
+        # A MATCH_RECOGNIZE block's ORDER BY: the engine matches in event-time order.
+        order_by = entry.pop('order_by', None)
+        field = (time or {}).get('field')
+        if order_by is None:
+            continue
+        if field is None:
+            capture_.notes.append(
+                f'{prefix}, block {entry["uuid"]}: ORDER BY {order_by}; the stream\'s event '
+                'time is the source\'s timestamp, so matches follow that. Set event_time '
+                f'field: {order_by} on the source to order by the field.'
+            )
+        elif order_by != field:
+            problems.append(
+                f'{prefix}, block {entry["uuid"]} orders by {order_by}, and the stream\'s '
+                f'event time is {field}: a pattern matches in event-time order, so ORDER BY '
+                f'{field}.'
+            )
+    return dict(
+        uuid=pipeline.uuid,
+        name=pipeline.name or pipeline.uuid,
+        description=pipeline.description or None,
+        max_concurrent_runs=1,
+        variables=_json_safe(getattr(pipeline, 'variables', None) or {}),
+        blocks=blocks,
+        triggers=[],
+        stream=stream,
+    )
+
+
+def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
+    """The pipeline's triggers from triggers.yaml and the database, read only."""
+    from mage_ai.data_preparation.models.triggers import (
+        build_triggers,
+        get_trigger_configs_by_name,
+    )
+
+    by_name: Dict[str, Dict] = {}
+    try:
+        configs = get_trigger_configs_by_name(pipeline.uuid)
+        for trigger in build_triggers(list(configs.values()), pipeline.uuid):
+            by_name[trigger.name] = dict(
+                origin='triggers.yaml',
+                schedule_type=str(getattr(trigger.schedule_type, 'value', trigger.schedule_type)),
+                schedule_interval=trigger.schedule_interval,
+                start_time=trigger.start_time,
+                status=str(getattr(trigger.status, 'value', trigger.status)),
+                variables=trigger.variables or {},
+                settings=trigger.settings or {},
+            )
+    except Exception as error:
+        notes.append(f'Pipeline {pipeline.uuid}: triggers.yaml could not be read: {error}')
+    try:
+        from mage_ai.orchestration.db import db_connection
+        from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+        db_connection.start_session()
+        # A project whose server never started has a database without tables: no triggers.
+        from sqlalchemy import inspect as sqlalchemy_inspect
+
+        has_table = sqlalchemy_inspect(db_connection.session.get_bind()).has_table(
+            PipelineSchedule.__tablename__,
+        )
+        schedules = PipelineSchedule.query.filter(
+            PipelineSchedule.pipeline_uuid == pipeline.uuid,
+        ).all() if has_table else []
+        for schedule in schedules:
+            stored = dict(
+                origin='database',
+                schedule_type=str(getattr(schedule.schedule_type, 'value', schedule.schedule_type)),
+                schedule_interval=schedule.schedule_interval,
+                start_time=schedule.start_time,
+                status=str(getattr(schedule.status, 'value', schedule.status)),
+                variables=schedule.variables or {},
+                settings=schedule.settings or {},
+            )
+            existing = by_name.get(schedule.name)
+            if existing and (
+                existing['schedule_interval'] != stored['schedule_interval']
+                or existing['status'] != stored['status']
+            ):
+                notes.append(
+                    f'Pipeline {pipeline.uuid}, trigger {schedule.name}: triggers.yaml and the '
+                    'database disagree; the database, which Mage runs, is exported.'
+                )
+            by_name[schedule.name] = stored
+    except Exception as error:
+        notes.append(
+            f'Pipeline {pipeline.uuid}: the trigger database could not be read '
+            f'({str(error).splitlines()[0][:300]}); only triggers.yaml is exported.'
+        )
+
+    triggers = []
+    for trigger_name, trigger in sorted(by_name.items()):
+        kind = trigger['schedule_type']
+        if kind == 'after_run':
+            settings = trigger['settings'] or {}
+            triggers.append(dict(
+                name=trigger_name,
+                kind='after_run',
+                schedule=None,
+                start_time=None,
+                timezone='UTC',
+                active=trigger['status'] == 'active',
+                variables=_json_safe(trigger['variables']),
+                skip_if_previous_running=bool(settings.get('skip_if_previous_running')),
+                after_pipeline=settings.get('after_pipeline'),
+                after_status=(settings.get('after_status') or 'completed').lower(),
+            ))
+            continue
+        if kind not in ('time', 'api'):
+            notes.append(
+                f'Pipeline {pipeline.uuid}, trigger {trigger_name}: {kind} triggers are not '
+                'exported; call the API instead.'
+            )
+            continue
+        interval = trigger['schedule_interval']
+        if kind == 'time' and interval in (None, '', '@always_on'):
+            notes.append(
+                f'Pipeline {pipeline.uuid}, trigger {trigger_name}: schedule {interval!r} is not '
+                'exported.'
+            )
+            continue
+        if kind == 'time' and trigger['settings'].get('landing_time_enabled'):
+            notes.append(
+                f'Pipeline {pipeline.uuid}, trigger {trigger_name}: its landing time is not '
+                'exported; the service starts runs at each interval instead.'
+            )
+        start = trigger['start_time']
+        if isinstance(start, datetime):
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=timezone.utc)
+            start = start.isoformat()
+        triggers.append(dict(
+            name=trigger_name,
+            kind=kind,
+            schedule=interval if kind == 'time' else None,
+            start_time=start or None,
+            timezone='UTC',
+            active=trigger['status'] == 'active',
+            variables=_json_safe(trigger['variables']),
+            skip_if_previous_running=bool(trigger['settings'].get('skip_if_previous_running')),
+        ))
+    return triggers
+
+
+AFTER_RUN_WORDS = {'completed': 'completes', 'failed': 'fails', 'any': 'ends'}
+
+
+def describe_trigger(trigger: Dict) -> str:
+    """How a trigger starts runs, for people: its schedule, the run it follows, or the API."""
+    if trigger['kind'] == 'after_run':
+        ending = AFTER_RUN_WORDS.get(trigger.get('after_status') or 'completed', 'completes')
+        return f"after {trigger['after_pipeline']} {ending}"
+    return trigger.get('schedule') or 'api'

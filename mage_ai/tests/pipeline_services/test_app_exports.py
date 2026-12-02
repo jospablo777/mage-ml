@@ -404,13 +404,13 @@ class FileOwnersCacheTest(unittest.TestCase):
     def test_the_installed_files_are_read_once_until_the_packages_change(self):
         from mage_ai.pipeline_services import export
 
-        export._owners_cache.clear()
-        self.addCleanup(export._owners_cache.clear)
-        with patch.object(export, '_read_file_owners', return_value={}) as read, \
-                patch.object(export, '_environment_fingerprint',
+        export.requirements._owners_cache.clear()
+        self.addCleanup(export.requirements._owners_cache.clear)
+        with patch.object(export.requirements, '_read_file_owners', return_value={}) as read, \
+                patch.object(export.requirements, '_environment_fingerprint',
                              side_effect=[('a',), ('a',), ('b',)]):
             for _ in range(3):
-                export._file_owners()
+                export.requirements._file_owners()
 
         self.assertEqual(read.call_count, 2)
 
@@ -436,7 +436,7 @@ class BuildTest(AppExportBase):
             for line in ('#1 building', '#2 pushing'):
                 on_line(line)
 
-        with patch.object(export.shutil, 'which', return_value='/usr/bin/docker'), \
+        with patch.object(export.build.shutil, 'which', return_value='/usr/bin/docker'), \
                 patch.object(export, 'build_image', side_effect=fake_build):
             started = self.build(name='shop', image='icr.io/team/shop:1',
                                  platforms=['linux/amd64', 'linux/arm64'], push=True)
@@ -458,7 +458,7 @@ class BuildTest(AppExportBase):
     def test_builds_need_an_export_an_image_and_one_platform_without_push(self):
         from mage_ai.pipeline_services import export
 
-        with patch.object(export.shutil, 'which', return_value='/usr/bin/docker'):
+        with patch.object(export.build.shutil, 'which', return_value='/usr/bin/docker'):
             self.assertEqual(self.build(name='never', image='x:1')['error']['code'], 404)
             self.chain()
             self.create(pipeline_uuids=[self.pipeline.uuid], name='shop')

@@ -93,7 +93,7 @@ class MssqlSqlTest(ExportTestCase):
             b.uuid: manager.get_variable(pipeline.uuid, b.uuid, 'output_0') for b in blocks
         }
 
-        with unittest.mock.patch.object(export, '_client_missing', return_value=False):
+        with unittest.mock.patch.object(export.blocks, '_client_missing', return_value=False):
             manifest = export.capture(self.repo_path, [self.pipeline.uuid]).manifest
         entries = {b['uuid']: b for b in manifest['pipelines'][0]['blocks']}
         service = DuckMssql()
@@ -158,8 +158,8 @@ class MssqlSqlTest(ExportTestCase):
         orders = self.add('orders', 'data_loader', ORDERS)
         totals = self.sql_block('totals', TOTALS, [orders])
 
-        with unittest.mock.patch.object(export, '_client_missing', return_value=True):
-            reason = export._sql_unsupported(
+        with unittest.mock.patch.object(export.blocks, '_client_missing', return_value=True):
+            reason = export.blocks._sql_unsupported(
                 Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path).get_block(
                     totals.uuid,
                 ),

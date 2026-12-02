@@ -187,7 +187,7 @@ def start_export(
     """
     from mage_ai.pipeline_services import export
 
-    service = export._service_name(name, list(pipeline_uuids))
+    service = export.service_name(name, list(pipeline_uuids))
     export_directory(repo_path, service)
     key = _key(repo_path, service)
     with _jobs_lock:
@@ -297,7 +297,7 @@ def preview_pipelines(
                 challengers=challenger_settings(models), audits=audit_settings(models),
             )
         except export.ExportError as error:
-            return dict(name=export._service_name(name, list(pipeline_uuids)),
+            return dict(name=export.service_name(name, list(pipeline_uuids)),
                         problems=list(error.problems))
         resolved, problems = resolve_models(captured.models, registry)
     result = summary(captured, None)
