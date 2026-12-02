@@ -632,6 +632,16 @@ jobs:
           make -C integration_tests ci-tests TESTS="${{ matrix.tests }}"
           REPORT=results-${{ matrix.id }}.xml
           PYTEST_ARGS='-n 4 --dist loadgroup -v --timeout=900 --durations=25'
+      # The unit tests that run the engine (exports it must accept, local runs) skip in
+      # test_backend, which builds no engine; this group builds one, so they run here.
+      - name: Run the unit tests that need the engine
+        if: matrix.id == 'pipelines'
+        env:
+          MAGE_SERVICE_BINARY: ${{ github.workspace }}/mage_ai/pipeline_services/service/target/streams/release/mage-service
+        run: >-
+          make -C integration_tests ci-tests
+          TESTS="mage_ai/tests/pipeline_services/test_export.py mage_ai/tests/pipeline_services/test_export_streams.py mage_ai/tests/pipeline_services/test_local_run.py"
+          REPORT=results-pipelines-engine.xml PYTEST_ARGS='-n 4 -v --timeout=900'
       # Streams on Spark (ADR-0047), with PySpark in their process only: installed, it turns
       # on Mage's Spark integration (the Spark applications API starts a local Spark),
       # which the other tests must not see.

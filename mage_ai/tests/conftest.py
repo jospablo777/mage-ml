@@ -6,6 +6,31 @@ import tempfile
 import freezegun
 import pytest
 
+# One test run per checkout at a time: two runs share the per-worker test databases, secrets
+# folders and test projects, and the second one's start removed the first one's databases
+# under it ("disk I/O error"). The run's main process holds the lock until it exits; its
+# pytest-xdist workers do not take it.
+if not os.getenv('PYTEST_XDIST_WORKER'):
+    try:
+        import fcntl
+    except ImportError:  # Windows
+        fcntl = None
+    if fcntl is not None:
+        import hashlib
+
+        _lock_path = os.path.join(
+            tempfile.gettempdir(),
+            f'mage-tests-{hashlib.sha256(os.getcwd().encode()).hexdigest()[:16]}.lock',
+        )
+        _run_lock = open(_lock_path, 'w')
+        try:
+            fcntl.flock(_run_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise pytest.UsageError(
+                f'Another test run is using this checkout ({os.getcwd()}); its test databases '
+                'would be removed under it. Wait for it to end.'
+            ) from None
+
 # This process's test database as an interrupted run left it: its tables without the
 # migrations' record failed every later setUpClass with "table ... already exists". Removed
 # before anything imports mage_ai's database (TEST_DB in mage_ai/orchestration/db names it
