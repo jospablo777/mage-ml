@@ -153,6 +153,7 @@ feature_store:
 | `mage feature-store signature driver_model --save driver_model.json` | What a model trained on the service depends on; keep the file with the model |
 | `mage feature-store compare driver_model.json` | What changed since, component by component; exits with 1 when anything did |
 | `mage feature-store skew driver_model --entity driver_id=1001,1002` | The service's values online against the offline store now; exits with 1 when they differ |
+| `mage feature-store training-set driver_model --entities rows.parquet --out training.parquet` | A training set joined on when each feature row happened and when it was written, with the values Feast's own join would leak |
 
 A signature holds the features in their order with their types, the entity keys and their
 types, and for each view its TTL, its source (name, type, timestamp columns) and whether it
@@ -178,8 +179,28 @@ driver_model: online differs from offline (offline is before, online now):
   0 added, 0 removed, 1 changed (driver_stats__trips 1), 1 unchanged, by driver_id
 ```
 
-From Python, `mage_ai.feature_stores.parity` has `registry`, `signature`, `compare` and
-`skew`; a training pipeline can save the signature with the model, and a release check can
+### Training sets without values from the future
+
+Feast joins a feature row to a training row by event time: the latest row that happened by
+the training row's time. A correction written later for an earlier event (a backfill, a
+fixed bug) still has the earlier event time, so it reaches training rows dated before it
+existed, values serving could not have had then. `training-set` also requires that a row
+was written by that time, from the source's `created_timestamp_column`, within the view's
+TTL; the latest such row wins:
+
+```text
+Wrote 3 rows to training.parquet.
+Feast's own join gives other values in 1 rows, from rows written after their time:
+  driver_trips__trips: 1
+```
+
+`rows.parquet` holds the entity keys and `event_timestamp`. The rows come from each view's
+offline store through Feast, and the join runs in Polars. A view without a created
+timestamp column counts its rows from their event time, as Feast does, and the command says
+which.
+
+From Python, `mage_ai.feature_stores.parity` has `registry`, `signature`, `compare`,
+`skew` and `training_set`; a training pipeline can save the signature with the model, and a release check can
 compare it before the model serves.
 
 ## Exported services

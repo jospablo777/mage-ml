@@ -148,3 +148,32 @@ def skew_command(service: str = typer.Argument(..., help='the feature service.')
     if samples:
         typer.echo(f'  changed: {samples}')
     raise typer.Exit(code=1)
+
+
+@feature_store_app.command('training-set')
+def training_set_command(
+    service: str = typer.Argument(..., help='the feature service.'),
+    entities: str = typer.Option(..., '--entities',
+                                 help='Parquet with the entity keys and event_timestamp.'),
+    out: str = typer.Option(..., '--out', help='the training set, Parquet.'),
+    project: str = PROJECT, repo: Optional[str] = REPO, worker: Optional[str] = WORKER,
+):
+    """The service's features point in time, by when each row happened and was written."""
+    from mage_ai.feature_stores import parity
+
+    try:
+        result = parity.training_set(os.path.abspath(project), service, entities, out,
+                                     repo, worker)
+    except parity.FeatureStoreError as error:
+        _fail(error)
+    typer.echo(f"Wrote {result['rows']} rows to {out}.")
+    if result['rows_leaked']:
+        typer.echo(f"Feast's own join gives other values in {result['rows_leaked']} rows, "
+                   'from rows written after their time:')
+        for column, count in result['leaked'].items():
+            typer.echo(f'  {column}: {count}')
+    else:
+        typer.echo("Feast's own join gives the same values.")
+    for name in result['no_written_time']:
+        typer.echo(f'{name} has no created timestamp column: its rows count from their event '
+                   'time, as in Feast.')

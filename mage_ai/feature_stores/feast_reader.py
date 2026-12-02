@@ -13,6 +13,12 @@ request's folder `out` (Feast may print to stdout):
         The features of the entities online (get_online_features) and offline at this
         moment (get_historical_features), written to online.parquet and offline.parquet in
         out, with the offline columns' types.
+    {"command": "history", "repo": ..., "features": [...], "entities": "<parquet with the
+     entity keys and event_timestamp>", "out": ...}
+        For a training set: Feast's point-in-time join (feast.parquet), and each feature
+        view's rows from its offline store in the entities' time range, with their event and
+        created timestamps (<view>.parquet), for a join that also respects when a row was
+        written. The answer describes each view: join keys, features, timestamp columns, TTL.
 
 An error answers {"error": "..."} and exits with 1.
 """
@@ -136,6 +142,45 @@ def values(store, request):
     return dict(rows=len(rows), columns=offline_table.column_names)
 
 
+def history(store, request):
+    from pathlib import Path
+
+    import pandas as pd
+
+    out = Path(request['out'])
+    entity_df = pd.read_parquet(request['entities'])
+    entity_df['event_timestamp'] = pd.to_datetime(entity_df['event_timestamp'], utc=True)
+    features = request['features']
+    store.get_historical_features(
+        entity_df=entity_df, features=features, full_feature_names=True,
+    ).to_df().to_parquet(out / 'feast.parquet', index=False)
+    wanted = {}
+    for ref in features:
+        view, feature = ref.split(':', 1)
+        wanted.setdefault(view, []).append(feature)
+    offline = store._get_provider().offline_store
+    start, end = entity_df['event_timestamp'].min(), entity_df['event_timestamp'].max()
+    views = {}
+    for name, names in wanted.items():
+        view = store.get_feature_view(name)
+        source = view.batch_source
+        join_keys = [c.name for c in view.entity_columns]
+        ttl = view.ttl.total_seconds() if view.ttl else None
+        created = source.created_timestamp_column or None
+        rows = offline.pull_all_from_table_or_query(
+            config=store.config, data_source=source, join_key_columns=join_keys,
+            feature_name_columns=names, timestamp_field=source.timestamp_field,
+            created_timestamp_column=created,
+            start_date=(start - view.ttl) if view.ttl else start - pd.Timedelta(days=36500),
+            end_date=end,
+        ).to_df()
+        rows.to_parquet(out / f'{name}.parquet', index=False)
+        views[name] = dict(join_keys=join_keys, features=names, ttl_seconds=ttl,
+                           timestamp=source.timestamp_field, created=created,
+                           field_mapping=dict(source.field_mapping or {}))
+    return dict(views=views)
+
+
 def main() -> int:
     from pathlib import Path
 
@@ -150,6 +195,8 @@ def main() -> int:
             answer = registry(store)
         elif request['command'] == 'values':
             answer = values(store, request)
+        elif request['command'] == 'history':
+            answer = history(store, request)
         else:
             raise ValueError(f"unknown command {request['command']}")
     except Exception as error:

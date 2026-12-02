@@ -177,3 +177,75 @@ def test_the_compose_feast_sql_registry_reads_through_the_sdk(feast_project, fea
     assert signed['entities'] == {'driver_id': 'Int64'}
     assert signed['features'][0] == dict(ref='driver_hourly_stats:conv_rate', dtype='Float32')
     assert json.loads(json.dumps(signed)) == signed
+
+
+CORRECTED = '''
+import sys
+from datetime import timedelta
+
+import pandas as pd
+from feast import Entity, FeatureService, FeatureStore, FeatureView, Field, FileSource
+from feast.types import Int64
+
+repo, data = sys.argv[1], sys.argv[2]
+# Driver 1's trips at 10:00 were 10, written at 10:05; a correction to 12 was written on
+# the 20th. Driver 2 has one row.
+pd.DataFrame({
+    'driver_id': [1, 1, 2],
+    'trips': [10, 12, 20],
+    'event_timestamp': pd.to_datetime(['2026-11-17 10:00'] * 3, utc=True),
+    'created': pd.to_datetime(['2026-11-17 10:05', '2026-11-20 09:00', '2026-11-17 10:05'],
+                              utc=True),
+}).to_parquet(data)
+driver = Entity(name='driver', join_keys=['driver_id'])
+view = FeatureView(
+    name='driver_trips', entities=[driver], ttl=timedelta(days=30),
+    schema=[Field(name='trips', dtype=Int64)],
+    source=FileSource(path=data, timestamp_field='event_timestamp',
+                      created_timestamp_column='created'),
+)
+FeatureStore(repo_path=repo).apply([driver, view, FeatureService(name='trips_model',
+                                                                   features=[view])])
+'''
+
+
+def test_a_training_set_leaves_out_rows_written_after_its_time(feast_project, tmp_path):
+    import pandas as pd
+
+    from mage_ai.data_preparation import environments
+    from mage_ai.feature_stores import parity
+
+    project, worker = feast_project
+    repo = tmp_path / 'corrected'
+    repo.mkdir()
+    (repo / 'feature_store.yaml').write_text(textwrap.dedent(f'''
+        project: corrected
+        registry: {repo}/registry.db
+        provider: local
+        online_store:
+          type: sqlite
+          path: {repo}/online.db
+        entity_key_serialization_version: 3
+    '''))
+    (repo / 'apply.py').write_text(CORRECTED)
+    python = str(environments.ensure(worker, log=lambda _: None))
+    subprocess.run([python, str(repo / 'apply.py'), str(repo), str(repo / 'trips.parquet')],
+                   check=True, capture_output=True, cwd=repo)
+    entities = tmp_path / 'entities.parquet'
+    pd.DataFrame({
+        'driver_id': [1, 1, 2],
+        # Before the correction was written, and after it.
+        'event_timestamp': pd.to_datetime(['2026-11-18 00:00', '2026-11-21 00:00',
+                                           '2026-11-18 00:00'], utc=True),
+    }).to_parquet(entities)
+    out = tmp_path / 'training.parquet'
+
+    result = parity.training_set(project, 'trips_model', str(entities), str(out), str(repo),
+                                 worker.alias)
+
+    rows = pd.read_parquet(out).sort_values(['driver_id', 'event_timestamp'])
+    assert list(rows['driver_trips__trips']) == [10, 12, 20]
+    # Feast's join gave 12 on the 18th, before the correction existed.
+    assert result['rows_leaked'] == 1
+    assert result['leaked'] == {'driver_trips__trips': 1}
+    assert result['no_written_time'] == []

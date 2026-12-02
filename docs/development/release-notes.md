@@ -40,6 +40,9 @@
   TTL and source, on demand transformations), what changed since one was saved, and the
   service's values online against the offline store, compared in Rust by entity keys.
   Tested on a file registry and on a Feast with its registry in PostgreSQL.
+- `mage feature-store training-set` joins a training set on when each feature row happened
+  and when it was written (the source's created timestamp), so corrections written later
+  do not leak into earlier training rows, and counts the values Feast's own join leaks.
 
 ### Column lineage on datasets
 

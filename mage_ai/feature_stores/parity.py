@@ -229,3 +229,69 @@ def skew(repo_path: str, service: str, entity_rows: List[Dict[str, Any]],
             and not diff.get('added') and not diff.get('removed') and not diff.get('changed'))
     return dict(feature_service=service, entities=len(entity_rows), keys=keys,
                 same=bool(same), diff=diff)
+
+
+def training_set(repo_path: str, service: str, entities: str, out: str,
+                 repo: Optional[str] = None, worker: Optional[str] = None) -> Dict[str, Any]:
+    """
+    A training set of the feature service for the entity rows in `entities` (Parquet: the
+    entity keys and event_timestamp), written to `out` (Parquet), joined point in time on
+    both times a feature row has: its event time and when it was written (the source's
+    created timestamp column). A row counts at time t when it happened by t, was written by
+    t, and is within the view's TTL; the latest such row wins. Feast's own join looks at the
+    event time only, so a correction written after t still reaches the row at t; the answer
+    counts, per feature, the values Feast's join would give otherwise (`leaked`).
+    """
+    import column_atlas_native
+    import polars as pl
+
+    snapshot = registry(repo_path, repo, worker)
+    current = signature(snapshot, service)
+    refs = [f['ref'] for f in current['features'] if f['ref'].split(':')[0] in
+            {v['name'] for v in snapshot['feature_views']}]
+    keys = list(current['entities'])
+    with tempfile.TemporaryDirectory(prefix='mageml-feast-') as folder:
+        answer = _call(repo_path, dict(command='history', features=refs,
+                                       entities=os.path.abspath(entities)),
+                       repo, worker, folder)
+        when = pl.Datetime('us', 'UTC')
+        rows = pl.read_parquet(entities).with_columns(
+            pl.col('event_timestamp').cast(when)).with_row_index('__row')
+        result = rows
+        unavailable = []
+        for name, view in answer['views'].items():
+            found = pl.read_parquet(os.path.join(folder, f'{name}.parquet'))
+            found = found.with_columns(pl.col(view['timestamp']).cast(when).alias('__event'))
+            ready = pl.col('__event') <= pl.col('event_timestamp')
+            order = ['__event']
+            if view['created']:
+                found = found.with_columns(pl.col(view['created']).cast(when).alias('__created'))
+                ready = ready & (pl.col('__created') <= pl.col('event_timestamp'))
+                order.append('__created')
+            else:
+                unavailable.append(name)
+            if view['ttl_seconds']:
+                ready = ready & (pl.col('__event') >= pl.col('event_timestamp')
+                                 - pl.duration(seconds=view['ttl_seconds']))
+            chosen = (
+                rows.select('__row', 'event_timestamp', *view['join_keys'])
+                .join(found, on=view['join_keys'], how='inner')
+                .filter(ready)
+                .sort(['__row', *order], descending=[False] + [True] * len(order))
+                .group_by('__row', maintain_order=True).first()
+                .select('__row', *[pl.col(f).alias(f'{name}__{f}') for f in view['features']])
+            )
+            result = result.join(chosen, on='__row', how='left')
+        result = result.sort('__row').drop('__row')
+        result.write_parquet(out)
+        # Feast's join of the same rows, compared by the entity keys and the time.
+        feast = pl.read_parquet(os.path.join(folder, 'feast.parquet')).with_columns(
+            pl.col('event_timestamp').cast(when))
+        compared = os.path.join(folder, 'feast_compared.parquet')
+        feast.select(result.columns).write_parquet(compared)
+        diff = json.loads(column_atlas_native.diff_outputs(
+            compared, out, json.dumps(dict(keys=[*keys, 'event_timestamp'])),
+        ))
+    return dict(feature_service=service, rows=result.height, out=out,
+                leaked=diff.get('columns') or {}, rows_leaked=diff.get('changed') or 0,
+                no_written_time=unavailable, diff=diff)
