@@ -22,18 +22,23 @@ python_audit() {
   requirements="$(mktemp)"
   uv export --locked --extra all --extra integrations --no-default-groups \
     --no-hashes --no-emit-workspace --output-file "$requirements" >/dev/null || status=1
-  uv run --no-sync pip-audit --disable-pip --no-deps --requirement "$requirements" || status=1
+  # pip-audit has no until-fixed ignore; uv audit fails again once PyTables fixes it.
+  uv run --no-sync pip-audit --disable-pip --no-deps --requirement "$requirements" \
+    --ignore-vuln GHSA-3r7g-mq96-7hhc || status=1
   rm -f "$requirements"
   # Accepted while no fixed release exists (the audit fails again once one does; a GHSA
   # ID also covers its PYSEC alias): chromadb, only in the opt-in chroma extra. The
   # advisories are about Chroma's HTTP server and its authorization providers; MageML runs
-  # Chroma embedded and starts no server.
+  # Chroma embedded and starts no server. GHSA-3r7g-mq96-7hhc: PyTables (every release
+  # through 3.11.1) unpickles HDF5 attributes, so reading a crafted file runs its code; only
+  # in the opt-in hdf5 extra, where pandas' read_hdf already reads only trusted files (the
+  # data loading docs say so).
   # Ignored: PYSEC-2023-235 is about Couchbase Server 7.2.0 (a key in its debug.log), filed
   # against the Python SDK with no version bound.
   uv audit --frozen --preview-features audit-command \
     --ignore-until-fixed GHSA-f4j7-r4q5-qw2c --ignore-until-fixed GHSA-36p7-vc44-83pf \
     --ignore-until-fixed GHSA-2wm9-hf6c-p5cr --ignore-until-fixed GHSA-xph7-9rjv-w5fr \
-    --ignore PYSEC-2023-235 || status=1
+    --ignore-until-fixed GHSA-3r7g-mq96-7hhc --ignore PYSEC-2023-235 || status=1
 }
 
 runtime_audit() {
@@ -42,7 +47,9 @@ runtime_audit() {
   requirements="$(mktemp)"
   uv export --project "runtimes/$runtime" --locked --no-default-groups --no-hashes \
     --output-file "$requirements" >/dev/null || status=1
-  uv run --no-sync pip-audit --disable-pip --no-deps --requirement "$requirements" || status=1
+  # pip-audit has no until-fixed ignore; uv audit fails again once PyTables fixes it.
+  uv run --no-sync pip-audit --disable-pip --no-deps --requirement "$requirements" \
+    --ignore-vuln GHSA-3r7g-mq96-7hhc || status=1
   rm -f "$requirements"
   uv audit --frozen --preview-features audit-command --project "runtimes/$runtime" || status=1
 }

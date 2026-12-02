@@ -188,6 +188,10 @@ Loads the whole file at the filepath specified into a data frame.
         | XML     | [_read_xml_](https://pandas.pydata.org/pandas-docs/stable/reference/api/pandas.read_xml.html)         |
         | Excel   | [_read_excel_](https://pandas.pydata.org/pandas-docs/stable/reference/api/pandas.read_excel.html)     |
 
+        Read HDF5 files only from sources you trust: PyTables unpickles values stored in a
+        file, so a crafted file runs code when it is read (GHSA-3r7g-mq96-7hhc, no fixed
+        release yet). Parquet keeps the same data without that risk.
+
 -   **Returns**: (`DataFrame`) Data frame object loaded from data in the specified file.
 
 ## S3
@@ -285,6 +289,10 @@ Loads the whole object in the S3 bucket into a data frame.
         | XML     | [_read_xml_](https://pandas.pydata.org/pandas-docs/stable/reference/api/pandas.read_xml.html)         |
         | Excel   | [_read_excel_](https://pandas.pydata.org/pandas-docs/stable/reference/api/pandas.read_excel.html)     |
 
+        Read HDF5 files only from sources you trust: PyTables unpickles values stored in a
+        file, so a crafted file runs code when it is read (GHSA-3r7g-mq96-7hhc, no fixed
+        release yet). Parquet keeps the same data without that risk.
+
 -   **Returns**: (`DataFrame`) Data frame object loaded from data in the specified file.
 
 ## GoogleCloudStorage
@@ -378,6 +386,10 @@ Loads the whole object in the GoogleCloudStorage bucket into a data frame. Retur
         | HDF5    | [_read_hdf_](https://pandas.pydata.org/pandas-docs/stable/reference/api/pandas.read_hdf.html)         |
         | XML     | [_read_xml_](https://pandas.pydata.org/pandas-docs/stable/reference/api/pandas.read_xml.html)         |
         | Excel   | [_read_excel_](https://pandas.pydata.org/pandas-docs/stable/reference/api/pandas.read_excel.html)     |
+
+        Read HDF5 files only from sources you trust: PyTables unpickles values stored in a
+        file, so a crafted file runs code when it is read (GHSA-3r7g-mq96-7hhc, no fixed
+        release yet). Parquet keeps the same data without that risk.
 
 -   **Returns**: (`DataFrame`) Data frame object loaded from data in the specified file.
 
