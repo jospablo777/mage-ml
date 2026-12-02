@@ -9,7 +9,7 @@ Web server coverage lives in mage_ai/tests/server/test_server_http_smoke.py.
 import re
 import unittest
 from datetime import timedelta
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 
 from packaging.version import Version
 
@@ -42,7 +42,11 @@ class SecurityFloorTest(unittest.TestCase):
     def test_installed_versions_meet_floors(self):
         for package, floor in sorted(SECURITY_FLOORS.items()):
             with self.subTest(package=package):
-                installed = version(package)
+                try:
+                    installed = version(package)
+                except PackageNotFoundError:
+                    # Only an extra brings it (Werkzeug with dbt): not installed, no risk.
+                    continue
                 self.assertGreaterEqual(
                     Version(installed),
                     Version(floor),
