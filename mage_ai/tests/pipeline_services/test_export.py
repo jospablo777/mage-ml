@@ -11,6 +11,7 @@ import tempfile
 import textwrap
 import unittest
 import unittest.mock
+import warnings
 from pathlib import Path
 
 import polars as pl
@@ -25,10 +26,29 @@ from mage_ai.tests.base_test import DBTestCase
 from mage_ai.tests.shared.tracking_utils import use_temporary_mlflow
 
 REPO = Path(__file__).resolve().parents[3]
-SERVICE_BINARY = Path(os.environ.get(
-    'MAGE_SERVICE_BINARY',
-    REPO / 'mage_ai' / 'pipeline_services' / 'service' / 'target' / 'debug' / 'mage-service',
-))
+
+
+def _service_binary() -> Path:
+    """
+    MAGE_SERVICE_BINARY, or cargo's debug build in the repository. A debug build older than
+    the engine's sources would fail tests on features it lacks: it counts as missing, so
+    those tests skip until it is rebuilt.
+    """
+    configured = os.environ.get('MAGE_SERVICE_BINARY')
+    if configured:
+        return Path(configured)
+    service = REPO / 'mage_ai' / 'pipeline_services' / 'service'
+    built = service / 'target' / 'debug' / 'mage-service'
+    if built.is_file():
+        newest = max((p.stat().st_mtime for p in (service / 'crates').rglob('*.rs')), default=0)
+        if newest > built.stat().st_mtime:
+            warnings.warn(f'{built} is older than the engine sources: the tests that run it '
+                          'skip. Rebuild it, or set MAGE_SERVICE_BINARY.', stacklevel=2)
+            return built.with_name('mage-service (older than its sources)')
+    return built
+
+
+SERVICE_BINARY = _service_binary()
 WORKER = REPO / 'mage_ai' / 'pipeline_services' / 'runtime' / 'worker.py'
 
 LOAD = '''
