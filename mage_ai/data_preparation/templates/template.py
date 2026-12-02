@@ -51,7 +51,7 @@ def build_template_from_suggestion(suggestion: Mapping) -> str:
     )
 
 
-# A stream's SQL transformer (streaming/sql.py, the engine's stream_sql.rs).
+# A stream's SQL transformer (streaming/sql/, the engine's stream_sql.rs).
 STREAM_SQL_TEMPLATE = """\
 -- Each batch of messages is the table messages (also {{ df_1 }}): a row per message, a
 -- column per field. The stream's broadcast values are the one-row table broadcast:

@@ -22,7 +22,7 @@
 //!
 //! A temporal join (`JOIN products_history FOR SYSTEM_TIME AS OF o.ordered_at AS p ON
 //! o.product_id = p.id`) reads a history table (the PostgreSQL sink's `history` mode). The
-//! export compiles it (streaming/sql.py temporal_of): the query joins a table this block
+//! export compiles it (streaming/sql/joins.py temporal_of): the query joins a table this block
 //! makes each batch, the version of each message's key valid at its time, found by a history
 //! lookup (stream_lookup.rs, which waits for the history to reach the batch's times), and
 //! linked to its message by the column `__mage_row`. The table has every column of the
@@ -346,7 +346,7 @@ fn column(name: &str, cells: &[Option<&Value>], declared: Option<Kind>) -> Colum
 
 /// JSON objects as a frame: a column per field, in the order fields first appear, typed by
 /// its values (Boolean, Int64, Float64 or String; mixed types and nested values as their
-/// JSON text). streaming/sql.py builds the editor's frames by the same rules.
+/// JSON text). streaming/sql/ builds the editor's frames by the same rules.
 fn frame(objects: &[Fields], declared: &[(String, Kind)]) -> PolarsResult<DataFrame> {
     let mut names: Vec<&str> = Vec::new();
     let mut index: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
@@ -687,7 +687,7 @@ mod tests {
                 serde_json::json!({"card": "b", "level": "high"}),
             ]
         );
-        // What the editor and exports refuse (streaming/sql.py): the engine cannot run it.
+        // What the editor and exports refuse (streaming/sql/): the engine cannot run it.
         let error = run(
             "SELECT * FROM messages WHERE amount > (SELECT 1 AS t FROM messages)",
             lines,

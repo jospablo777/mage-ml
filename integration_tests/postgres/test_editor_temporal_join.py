@@ -1,5 +1,5 @@
 """
-A SQL block's temporal join in the editor (streaming/sql.py Histories): the same versions as
+A SQL block's temporal join in the editor (streaming/sql/joins.py Histories): the same versions as
 the engine's lookup (connector-postgres lookup.rs), read with its queries through the
 block's io_config.yaml profile, from the history the PostgreSQL sink writes.
 """

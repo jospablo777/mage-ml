@@ -318,7 +318,7 @@ class StreamingPipelineExecutor(PipelineExecutor):
                     )
                 elif (downstream_block.type == BlockType.TRANSFORMER
                         and downstream_block.language == BlockLanguage.SQL):
-                    # As the engine runs it: Polars SQL over the batch (streaming/sql.py).
+                    # As the engine runs it: Polars SQL over the batch (streaming/sql/).
                     from mage_ai.streaming import sql as stream_sql
 
                     reader = histories.get(downstream_block.uuid)

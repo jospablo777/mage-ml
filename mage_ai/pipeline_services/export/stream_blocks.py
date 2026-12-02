@@ -348,7 +348,7 @@ def _window_entry(pipeline, block, project: Path, prefix: str, capture_: Capture
 
 def _window_spec(window: Dict, where: str, problems: List[str]) -> Optional[Dict]:
     """The engine's window spec of a YAML window: or of a SQL query grouped by a window
-    (streaming/sql.py window_of); None with the problems said."""
+    (streaming/sql/windows.py window_of); None with the problems said."""
     kind = window.get('type', 'tumbling')
     if kind not in WINDOW_TYPES:
         problems.append(f'{where}: window type is one of {", ".join(WINDOW_TYPES)}.')
@@ -447,7 +447,7 @@ def _pattern_entry(pipeline, block, project: Path, prefix: str, capture_: Captur
     step is met when no event meets it within the limit. A measure is pattern_start,
     pattern_end, or first, last, sum, min, max, avg or count of `step.field` (count of
     `step` counts its events). A SQL block's MATCH_RECOGNIZE query compiles to these
-    settings (streaming/sql.py pattern_of).
+    settings (streaming/sql/patterns.py pattern_of).
     """
     where = f'{prefix}, block {block.uuid}'
     path = Path(block.file_path).resolve()

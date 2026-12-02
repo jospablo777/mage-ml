@@ -353,7 +353,7 @@ def _run_rust(repo_path: str, pipeline, block_uuid: str, chain: List, messages: 
 
 
 def _run_sql(repo_path: str, run: List, messages: List[Any], kwargs: Dict) -> Dict:
-    """Each SQL block's query on the messages of the block before it (streaming/sql.py); a
+    """Each SQL block's query on the messages of the block before it (streaming/sql/); a
     temporal join reads the history as it is now, without waiting for it to catch up."""
     from mage_ai.streaming import sql as stream_sql
 

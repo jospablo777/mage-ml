@@ -441,9 +441,9 @@ class TemporalJoinRunTest(unittest.TestCase):
 
 class KeyTextTest(unittest.TestCase):
     def test_keys_and_times_match_as_the_engine_writes_them(self):
-        self.assertEqual(sql._key_text('a'), 'a')
-        self.assertEqual(sql._key_text(7), '7')
-        self.assertEqual(sql._key_text(1.5), '1.5')
-        self.assertEqual(sql._key_text(True), 'true')
+        self.assertEqual(sql.joins._key_text('a'), 'a')
+        self.assertEqual(sql.joins._key_text(7), '7')
+        self.assertEqual(sql.joins._key_text(1.5), '1.5')
+        self.assertEqual(sql.joins._key_text(True), 'true')
         for value in (None, {}, [1]):
-            self.assertIsNone(sql._key_text(value))
+            self.assertIsNone(sql.joins._key_text(value))

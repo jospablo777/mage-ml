@@ -26,7 +26,7 @@
 //!   event), so one occurrence gives one result.
 //! - A result holds each step's events, or with `measures` the fields taken from them
 //!   (SQL's MEASURES: first, last, sum, min, max, avg, count). A MATCH_RECOGNIZE query
-//!   compiles to this spec at export (mage_ai/streaming/sql.py pattern_of).
+//!   compiles to this spec at export (mage_ai/streaming/sql/patterns.py pattern_of).
 //!
 //! Times are milliseconds since the Unix epoch.
 
