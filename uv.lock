@@ -4438,7 +4438,7 @@ requires-dist = [
 
 [[package]]
 name = "mage-ml"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },

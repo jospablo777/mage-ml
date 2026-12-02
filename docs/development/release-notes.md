@@ -1,5 +1,13 @@
 # Release notes
 
+## MageML 0.5.1 (2026-12-02)
+
+- Fixed: `mage run` in a project no server had started warned that the run could not be
+  recorded (its run history had no tables yet). The first record now creates them.
+- Fixed: a DuckDB SQL block in a schema other than the default one could not be read by
+  the blocks after it, nor read the DataFrames of the Python blocks before it: `{{ df_1 }}`
+  named the table without its schema.
+
 ## MageML 0.5.0 (2026-12-02)
 
 ### Faster on large projects
