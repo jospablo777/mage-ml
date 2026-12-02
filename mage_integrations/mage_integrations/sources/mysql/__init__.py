@@ -5,7 +5,9 @@ from mage_integrations.connections.mysql import MySQL as MySQLConnection
 from mage_integrations.sources.base import main
 from mage_integrations.sources.constants import (
     COLUMN_FORMAT_DATETIME,
+    COLUMN_TYPE_BOOLEAN,
     COLUMN_TYPE_INTEGER,
+    COLUMN_TYPE_NUMBER,
 )
 from mage_integrations.sources.sql.base import Source
 
@@ -54,7 +56,24 @@ WHERE table_schema = '{database}'
             # UNSIGNED wrapped negative bookmarks around; DECIMAL(20, 0) holds signed and
             # unsigned 64-bit integers.
             return 'DECIMAL(20, 0)'
-        return super().column_type_mapping(column_type, column_format)
+        # MySQL's CAST takes none of VARCHAR, BOOL or TEXT, so bookmarks and filters on
+        # those columns failed, and DECIMAL alone is DECIMAL(10, 0), which rounded 2.5 to 3
+        # (I-656).
+        elif COLUMN_TYPE_NUMBER == column_type:
+            return 'DECIMAL(65, 30)'
+        elif COLUMN_TYPE_BOOLEAN == column_type:
+            return 'SIGNED'
+        return 'CHAR'
+
+    def _build_comparison_statement(self, col, val, properties, operator='='):
+        # A backslash escapes in MySQL's string literals: doubled, it is itself (I-657).
+        if isinstance(val, str):
+            val = val.replace('\\', '\\\\')
+        # MySQL's BOOL is TINYINT(1): True compares as 1, where 'True' cast to a number
+        # was 0 and matched every row.
+        elif isinstance(val, bool):
+            val = int(val)
+        return super()._build_comparison_statement(col, val, properties, operator=operator)
 
     def update_column_names(self, columns: List[str]) -> List[str]:
         return list(map(lambda column: self.wrap_column_in_quotes(column), columns))

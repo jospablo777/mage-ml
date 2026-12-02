@@ -241,3 +241,34 @@ def test_truncate_before_a_full_table_sync(
 
     assert count() == rows - 1
     assert count('id = 1') == 0
+
+
+def test_bookmarks_on_text_boolean_and_decimal_columns(mysql_settings, my, mysql_database,
+                                                       tmp_path):
+    """
+    MySQL refused CAST(... AS VARCHAR) and CAST(... AS BOOL), so incremental syncs on text
+    or boolean bookmarks failed, and CAST(... AS DECIMAL) is DECIMAL(10, 0), which rounded
+    2.5 to 3 (I-656); a backslash in a value escaped what followed it (I-657).
+    """
+    with my.cursor() as cursor:
+        cursor.execute('CREATE TABLE marks (id int PRIMARY KEY, name varchar(20), '
+                       'flag tinyint(1), amount decimal(10, 2))')
+        cursor.execute("INSERT INTO marks VALUES (1, 'a\\\\b', 0, 2.40), (2, 'b''c', 1, 2.50), "
+                       "(3, 'c', 1, 2.60)")
+    config, catalog = discover(mysql_settings, mysql_database, tmp_path)
+    for column, value, expected in [
+        ('name', 'a\\b', [1, 2, 3]),
+        ('name', "b'c", [2, 3]),
+        ('flag', True, [2, 3]),
+        ('amount', 2.5, [2, 3]),
+    ]:
+        catalog_path = select(
+            json.loads(json.dumps(catalog)), tmp_path, stream='marks',
+            replication_method='INCREMENTAL', replication_key=column,
+            bookmark_properties=[column],
+        )
+        state_path = tmp_path / 'state.json'
+        state_path.write_text(json.dumps({'bookmarks': {'marks': {column: value}}}))
+        messages = sync(config, catalog_path, state_path=state_path)
+        ids = sorted(m['record']['id'] for m in messages if m['type'] == 'RECORD')
+        assert ids == expected, (column, value, ids)
