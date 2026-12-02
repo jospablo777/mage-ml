@@ -3,7 +3,7 @@ import logging
 import random
 import sys
 import time
-from typing import List
+from typing import Dict, List
 
 from botocore.exceptions import ClientError
 
@@ -89,6 +89,7 @@ def create_a_new_cluster(
             ),
         ]
     response = emr_client.run_job_flow(**emr_kwargs)
+    _cluster_lists.clear()
     print('\n')
 
     if type(response) is not dict:
@@ -125,7 +126,23 @@ def describe_cluster(cluster_id):
     return emr_basics.describe_cluster(cluster_id, emr_client)
 
 
+# The editor reads the cluster list every few seconds; EMR answers in about a second (I-604).
+# A list is reused for this long; creating or terminating a cluster here drops it.
+CLUSTER_LIST_SECONDS = 60
+_cluster_lists: Dict[tuple, tuple] = {}
+
+
 def list_clusters(cluster_states: List[ClusterStatusState] = None):
+    key = tuple(sorted(str(s) for s in cluster_states)) if cluster_states else None
+    cached = _cluster_lists.get(key)
+    if cached and time.monotonic() - cached[0] < CLUSTER_LIST_SECONDS:
+        return cached[1]
+    clusters = _list_clusters(cluster_states)
+    _cluster_lists[key] = (time.monotonic(), clusters)
+    return clusters
+
+
+def _list_clusters(cluster_states: List[ClusterStatusState] = None):
     emr_client = get_aws_boto3_client('emr')
 
     if cluster_states is None:
@@ -143,6 +160,7 @@ def list_clusters(cluster_states: List[ClusterStatusState] = None):
 
 
 def terminate_clusters(cluster_ids: List[str]) -> None:
+    _cluster_lists.clear()
     emr_client = get_aws_boto3_client('emr')
 
     return emr_client.terminate_job_flows(

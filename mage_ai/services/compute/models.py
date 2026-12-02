@@ -1,3 +1,4 @@
+import os
 from abc import abstractmethod
 from dataclasses import dataclass, field
 from typing import Dict, List
@@ -136,6 +137,43 @@ class ComputeConnection(SetupStep):
         self.serialize_attribute_enum('state', ComputeConnectionState)
 
 
+# What a new project's metadata.yaml has under emr_config: the template's instance types.
+TEMPLATE_EMR_CONFIG = {
+    'master_instance_type': 'r5.4xlarge',
+    'slave_instance_type': 'r5.4xlarge',
+}
+# Where AWS credentials come from without asking the instance metadata service, which an
+# off-AWS machine answers only after a timeout.
+AWS_CREDENTIAL_VARIABLES = (
+    'AWS_ACCESS_KEY_ID',
+    'AWS_PROFILE',
+    'AWS_WEB_IDENTITY_TOKEN_FILE',
+    'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
+    'AWS_CONTAINER_CREDENTIALS_FULL_URI',
+)
+
+
+def emr_intended(emr_config: Dict) -> bool:
+    """
+    Whether the project means to run Spark on AWS EMR. Every new project's metadata.yaml has
+    the template's emr_config, so with Spark on, every editor's status poll listed EMR
+    clusters through boto3, about a second each time and with no AWS account (I-604). EMR is
+    meant when emr_config says more than the template does, or AWS credentials are set.
+    """
+    if any(
+        key not in TEMPLATE_EMR_CONFIG or TEMPLATE_EMR_CONFIG[key] != value
+        for key, value in (emr_config or {}).items()
+        if value is not None
+    ):
+        return True
+    if any(os.getenv(name) for name in AWS_CREDENTIAL_VARIABLES):
+        return True
+    aws_dir = os.path.expanduser('~/.aws')
+    return any(
+        os.path.isfile(os.path.join(aws_dir, name)) for name in ('credentials', 'config')
+    )
+
+
 class ComputeService:
     service_uuid = ComputeServiceUUID.STANDALONE_CLUSTER
 
@@ -148,7 +186,7 @@ class ComputeService:
         service_class = self
 
         if project and project.spark_config:
-            if project.emr_config:
+            if project.emr_config and emr_intended(project.emr_config):
                 from mage_ai.services.compute.aws.models import AWSEMRComputeService
 
                 service_class = AWSEMRComputeService
