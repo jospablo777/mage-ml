@@ -398,15 +398,16 @@ class Role(BaseModel):
                 role_name = name_func(name)
             role = cls.query.filter(Role.name == role_name).first()
             if not role:
+                permission = Permission.query.filter(
+                    Permission.entity == entity,
+                    Permission.entity_id == entity_id,
+                    Permission.access == access,
+                ).first()
                 cls.create(
                     name=role_name,
-                    permissions=[
-                        Permission.query.filter(
-                            Permission.entity == entity,
-                            Permission.entity_id == entity_id,
-                            Permission.access == access,
-                        ).first()
-                    ],
+                    # A role without its permission is kept, without access, rather than
+                    # failing the flush (and the server's start) with None in the list.
+                    permissions=[permission] if permission else [],
                     commit=False,
                 )
             elif permissions:
@@ -722,39 +723,41 @@ class Permission(BaseModel):
         entity_id: str = None,
     ) -> List['Permission']:
         """
-        Create default permissions for the given entity and entitiy_id. The permissions
-        will only be created if they do not exist already.
+        Create the default permissions (owner, admin, editor, viewer) for the given entity
+        and entity_id that do not exist yet. Each is checked on its own: another permission
+        on the entity, such as a custom one, does not stand in for them.
 
         Args:
             entity (Entity): The entity for which permissions are being created.
             entity_id (str): The unique identifier for the entity.
 
         Returns:
-            List[Permission]: The list of permissions created. The list will be empty if
-                the permissions already exist.
+            List[Permission]: The permissions created; empty when all existed.
         """
         if entity is None:
             entity = Entity.GLOBAL
-        permissions = self.query.filter(
+        existing = {p.access for p in self.query.filter(
             self.entity == entity,
             self.entity_id == entity_id,
-        ).all()
+        ).all()}
         new_permissions = []
-        if len(permissions) == 0:
-            for permission_access in [
-                Permission.Access.OWNER,
-                Permission.Access.ADMIN,
-                Permission.Access.EDITOR,
-                Permission.Access.VIEWER,
-            ]:
-                new_permissions.append(
-                    self.create(
-                        entity=entity,
-                        entity_id=entity_id,
-                        access=permission_access.value,
-                        commit=False,
-                    )
+        for permission_access in [
+            Permission.Access.OWNER,
+            Permission.Access.ADMIN,
+            Permission.Access.EDITOR,
+            Permission.Access.VIEWER,
+        ]:
+            if permission_access.value in existing:
+                continue
+            new_permissions.append(
+                self.create(
+                    entity=entity,
+                    entity_id=entity_id,
+                    access=permission_access.value,
+                    commit=False,
                 )
+            )
+        if new_permissions:
             db_connection.session.commit()
         return new_permissions
 

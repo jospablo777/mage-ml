@@ -1,7 +1,7 @@
 import uuid
 
 from mage_ai.orchestration.constants import Entity
-from mage_ai.orchestration.db.models.oauth import Role
+from mage_ai.orchestration.db.models.oauth import Permission, Role
 from mage_ai.tests.base_test import DBTestCase
 
 
@@ -40,6 +40,25 @@ class RoleTests(DBTestCase):
 
         self.assertEqual(owner.get_access(entity=Entity.PROJECT, entity_id=test_entity_id), 1)
         self.assertEqual(owner.get_access(entity=Entity.PROJECT, entity_id=test_entity_id2), 1)
+
+    def test_default_roles_next_to_a_custom_permission_get_their_own(self):
+        # A custom permission on the entity once kept the defaults from being made, and a
+        # new role was saved with None for its permission: startup failed with a FlushError.
+        entity_id = uuid.uuid4().hex
+        Permission.create(entity=Entity.PROJECT, entity_id=entity_id, access=20496)
+
+        Role.create_default_roles(
+            entity=Entity.PROJECT,
+            entity_id=entity_id,
+            name_func=lambda x: f'custom-{entity_id[:6]}_{x}',
+        )
+
+        for name, access in (('Owner', 1), ('Admin', 2), ('Editor', 4), ('Viewer', 8)):
+            role = Role.query.filter(Role.name == f'custom-{entity_id[:6]}_{name}').one()
+            self.assertEqual([p.access for p in role.permissions], [access])
+        accesses = sorted(p.access for p in Permission.query.filter(
+            Permission.entity == Entity.PROJECT, Permission.entity_id == entity_id))
+        self.assertEqual(accesses, [1, 2, 4, 8, 20496])
 
 
 class UserAccessTests(DBTestCase):
