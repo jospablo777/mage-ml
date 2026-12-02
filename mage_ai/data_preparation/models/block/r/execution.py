@@ -80,6 +80,41 @@ def _mageml_calls(job_dir: str) -> str:
     return f'(inside MageML)\n{calls}' if calls else ''
 
 
+def _write_settings(job_dir: str, databases: Dict, secrets: Dict) -> None:
+    """The io_config profiles and secrets the R code reads, in files only its user reads."""
+    if databases:
+        _write_json(job_dir, 'io_config.json', databases, private=True)
+    if secrets:
+        _write_json(job_dir, 'secrets.json', secrets, private=True)
+
+
+def _run_job(config, libraries, job_dir: str, repo_path: Optional[str]) -> int:
+    """Runs the job in the job folder with the R libraries it needs; returns Rscript's exit
+    code."""
+    env = dict(os.environ)
+    env.pop('MAGE_R_LIBRARY', None)
+    if libraries.rv is not None:
+        env['MAGE_R_LIBRARY'] = str(libraries.rv)
+    env['MAGE_R_MAGEML_LIBRARY'] = str(libraries.mageml)
+    # R reads naive timestamps as UTC and shows them in the session's time zone.
+    env['TZ'] = os.getenv('MAGE_R_TZ') or 'UTC'
+    cwd = repo_path if repo_path and os.path.isdir(repo_path) else job_dir
+    return runtime.run_r_job(config, RUNNER, RESIDENT_RUNNER, job_dir, env, cwd)
+
+
+def _failure_text(job_dir: str, exit_code: int, block_uuid: str) -> str:
+    """A failed R block's message: R's error, a hint when one helps, and the R calls."""
+    message = _read_text(os.path.join(job_dir, 'error.txt'))
+    calls = _read_text(os.path.join(job_dir, 'traceback.txt')) or _mageml_calls(job_dir)
+    text = f'R block {block_uuid} failed: {message or describe_exit(exit_code, "Rscript")}'
+    hint = r_hint(message)
+    if hint:
+        text += f'\n{hint}'
+    if calls:
+        text += f'\n\nR calls:\n{calls}'
+    return text
+
+
 def execute_r_chain(
     steps: List[Dict],
     input_vars: List = None,
@@ -135,31 +170,13 @@ def execute_r_chain(
             inputs=entries,
             chain=chain,
         ))
-        if databases:
-            _write_json(job_dir, 'io_config.json', databases, private=True)
-        if secrets:
-            _write_json(job_dir, 'secrets.json', secrets, private=True)
-
-        env = dict(os.environ)
-        env.pop('MAGE_R_LIBRARY', None)
-        if libraries.rv is not None:
-            env['MAGE_R_LIBRARY'] = str(libraries.rv)
-        env['MAGE_R_MAGEML_LIBRARY'] = str(libraries.mageml)
-        env['TZ'] = os.getenv('MAGE_R_TZ') or 'UTC'
-        cwd = repo_path if repo_path and os.path.isdir(repo_path) else job_dir
-        exit_code = runtime.run_r_job(config, RUNNER, RESIDENT_RUNNER, job_dir, env, cwd)
+        _write_settings(job_dir, databases, secrets)
+        exit_code = _run_job(config, libraries, job_dir, repo_path)
         if exit_code != 0:
-            message = _read_text(os.path.join(job_dir, 'error.txt'))
             block = _read_text(os.path.join(job_dir, 'error_block.txt')) or None
-            calls = _read_text(os.path.join(job_dir, 'traceback.txt')) or _mageml_calls(job_dir)
-            text = (f'R block {block or steps[0]["block_uuid"]} failed: '
-                    f'{message or describe_exit(exit_code, "Rscript")}')
-            hint = r_hint(message)
-            if hint:
-                text += f'\n{hint}'
-            if calls:
-                text += f'\n\nR calls:\n{calls}'
-            raise RChainError(text, block)
+            raise RChainError(
+                _failure_text(job_dir, exit_code, block or steps[0]['block_uuid']), block,
+            )
 
         def read_json(name, default):
             path = os.path.join(job_dir, name)
@@ -226,30 +243,10 @@ def execute_r_code(
             file.write(code)
         databases = exchange.database_settings(code, repo_path)
         secrets = exchange.secret_values(code)
-        if databases:
-            _write_json(job_dir, 'io_config.json', databases, private=True)
-        if secrets:
-            _write_json(job_dir, 'secrets.json', secrets, private=True)
-
-        env = dict(os.environ)
-        env.pop('MAGE_R_LIBRARY', None)
-        if libraries.rv is not None:
-            env['MAGE_R_LIBRARY'] = str(libraries.rv)
-        env['MAGE_R_MAGEML_LIBRARY'] = str(libraries.mageml)
-        # R reads naive timestamps as UTC and shows them in the session's time zone.
-        env['TZ'] = os.getenv('MAGE_R_TZ') or 'UTC'
-        cwd = repo_path if repo_path and os.path.isdir(repo_path) else job_dir
-        exit_code = runtime.run_r_job(config, RUNNER, RESIDENT_RUNNER, job_dir, env, cwd)
+        _write_settings(job_dir, databases, secrets)
+        exit_code = _run_job(config, libraries, job_dir, repo_path)
         if exit_code != 0:
-            message = _read_text(os.path.join(job_dir, 'error.txt'))
-            calls = _read_text(os.path.join(job_dir, 'traceback.txt')) or _mageml_calls(job_dir)
-            text = f'R block {block_uuid} failed: {message or describe_exit(exit_code, "Rscript")}'
-            hint = r_hint(message)
-            if hint:
-                text += f'\n{hint}'
-            if calls:
-                text += f'\n\nR calls:\n{calls}'
-            raise RBlockError(text)
+            raise RBlockError(_failure_text(job_dir, exit_code, block_uuid))
 
         tests_path = os.path.join(job_dir, 'tests.json')
         tests = []
