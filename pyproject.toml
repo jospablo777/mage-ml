@@ -235,9 +235,10 @@ spark = [
 # Full PySpark, not pyspark-client: the client is the same `pyspark` package without a Spark
 # home, and MLflow and Great Expectations, which look for a Spark session when pyspark is
 # there, fail next to it. An exported Spark stream's container uses pyspark-client alone.
-# Not in `all` (about 400 MB).
+# Not in `all` (about 400 MB). From 4.1: use the server's Spark version, and 4.1 is the newest
+# Spark that Iceberg and Delta both support.
 spark-connect = [
-  "pyspark[connect]>=4.3,<5",
+  "pyspark[connect]>=4.1,<5",
 ]
 streaming = [
   "confluent-avro~=1.8.0",

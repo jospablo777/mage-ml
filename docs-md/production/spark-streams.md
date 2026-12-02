@@ -9,14 +9,14 @@ The pipeline does not change: its Python blocks run through the engine's own wor
 inside Spark's `mapInArrow`, so a block gives the same messages on both.
 
 ```bash
-uv run --with "pyspark[connect]>=4.3" mage spark-stream . orders_clean \
+uv run --with "pyspark[connect]==4.1.4" mage spark-stream . orders_clean \
   --remote sc://spark.example.com:15002 \
   --checkpoint s3a://lake/checkpoints/orders_clean \
   --env KAFKA_BOOTSTRAP=kafka.internal:9092
 ```
 
 `uv run --with` brings PySpark for this command only (the `spark-connect` extra installs it
-for good). Keep it out of the Mage server's own environment: there PySpark turns on Mage's
+for good); use the version of the server's Spark, here 4.1. Keep it out of the Mage server's own environment: there PySpark turns on Mage's
 Spark pages, which start a local Spark when opened. The smaller `pyspark-client` package
 works for the command, but MLflow and Great Expectations fail next to it, as they look for a
 local Spark when they find `pyspark`.
@@ -58,13 +58,14 @@ restart it. Its `README.md` lists the variables to set.
 | `timeout_ms` | the trigger interval |
 | Python stream transformers: the message list or a DataFrame, pipeline variables | `mapInArrow`, by the engine's worker code |
 | Kafka sinks: `bootstrap_server`, `topic`, `security_protocol`, `sasl_config` | one: `writeStream.format("kafka")`; several: `foreachBatch`, each sink its block's messages |
+| [Iceberg and Delta sinks](#tables): the engine's settings but `storage_options` and `expire_snapshots` | `foreachBatch`: a missing table created from the first messages, then each batch appended once |
 | A Kafka sink with `dead_letter: true` | the messages a block fails on, as they came, with `mage-error` and `mage-stream` headers |
 | The source's position, committed after the sinks | Spark's checkpoint, written after the sink |
 | A [window block](../guides/streaming/introduction.md#windows) as the last block: tumbling, hopping or session, its key and aggregates | `withWatermark` and `groupBy(window(...))` or `session_window`, written as the engine writes a closed window |
 
 `mage spark-stream --check` says whether a pipeline can run, without starting it. A pipeline
 with anything else is refused with the list: other sources and sinks, exactly-once
-delivery, keyed state, SQL, lookup, Rust and R stream blocks, and event time without a
+delivery with Kafka sinks or dead letters, keyed state, SQL, lookup, Rust and R stream blocks, and event time without a
 window. Those run on the engine. Broadcast values are set through the stream service's
 API, which Spark does not have: blocks read an empty `kwargs['broadcast']`.
 
@@ -93,6 +94,29 @@ What differs, which `--check` and the start print:
 | Late events | counted in the stream's numbers | in the query's progress, `numRowsDroppedByWatermark` |
 | `distinct` | `1` and `"1"` apart | by text: `1` and `"1"` once |
 
+## Tables
+
+An `iceberg` or `delta` sink takes the settings it takes on the engine
+([Iceberg](stream-services.md#apache-iceberg), [Delta Lake](stream-services.md#delta-lake)),
+and Spark writes the table:
+
+- Iceberg goes through the sink's REST catalog, which the command registers in the query's
+  session (`spark.sql.catalog.mageml_<sink>.*` from `catalog`). Delta tables are paths;
+  `s3://` is read as `s3a://`.
+- Storage credentials are the Spark server's own (`fs.s3a.*` for Delta, the catalog's or
+  `s3.*` for Iceberg): `storage_options` is refused. Expire Iceberg snapshots with the
+  catalog's maintenance or `CALL system.expire_snapshots`.
+- With `create_table`, a missing table is created from the first batch's messages, with the
+  engine's rules: integers `BIGINT`, other numbers `DOUBLE`, booleans, the rest `STRING`,
+  `columns` over any of them; `partition_by` as on the engine (`day(ts)` is `days(ts)`).
+- Messages are read into the table's columns as on the engine: fields the table does not
+  have are left out, a list or object in a text column is its JSON text, and a value that
+  does not fit stops the query.
+- Each batch lands once. Its commit names the query (Spark's id for it, in the checkpoint)
+  and the batch: Iceberg in the snapshot property `mageml.batch`, Delta as `txnAppId` and
+  `txnVersion`. A batch run again after a failure is skipped when its commit landed. With
+  table sinks only, `delivery: exactly_once` holds on Spark too.
+
 ## Positions
 
 Spark keeps the stream's positions in its checkpoint, never in the consumer group. A first
@@ -104,11 +128,19 @@ that fails is read again.
 ## The Spark server
 
 - Spark 4 with Spark Connect, and the Kafka connector
-  (`org.apache.spark:spark-sql-kafka-0-10_2.13`) in its jars or `--packages`.
+  (`org.apache.spark:spark-sql-kafka-0-10_2.13`) in its jars or `--packages`. Use the
+  PySpark of the server's Spark version (`pyspark[connect]==4.1.4` for Spark 4.1).
+- For Iceberg sinks, Iceberg's runtime for the server's Spark
+  (`org.apache.iceberg:iceberg-spark-runtime-4.1_2.13`) and, for S3, `iceberg-aws-bundle`.
+  For Delta sinks, Delta (`io.delta:delta-spark_4.1_2.13`) with its extension and catalog
+  in the server's settings: `spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension`
+  and `spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog`.
+  Spark 4.1 is the newest that both support (Iceberg 1.12, Delta 4.4); MageML's tests run
+  on it.
 - Its Python workers run your Python's minor version (Spark refuses a Python UDF
   otherwise) with `pyarrow`, and the packages your blocks import. The command checks the
   version and pyarrow when it starts the query.
-- With several sinks or a dead-letter sink, a `foreachBatch` function writes them; it runs
+- With tables, several sinks or a dead-letter sink, a `foreachBatch` function writes them; it runs
   in a Python worker that is itself a Spark Connect client, so the workers also need
   `pyspark-client`'s libraries (`grpcio`, `grpcio-status`, `googleapis-common-protos`,
   `protobuf`, `zstandard`).

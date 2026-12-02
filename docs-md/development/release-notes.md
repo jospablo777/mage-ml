@@ -2,7 +2,7 @@
 
 ## Next release (unreleased)
 
-### Delta Lake for streams
+### Delta Lake for streams, and tables from Spark streams
 
 - A `delta` sink appends a stream's messages to a Delta Lake table on S3, Google Cloud
   Storage, Azure, or a folder. Exported services write with the engine (delta-rs, the
@@ -11,6 +11,10 @@
 - Exactly once from Kafka: each commit appends the batches' files and keeps the source's
   next offsets in the table's log as application transactions, and each partition starts
   there. Tested with the engine killed three times mid-stream: each message one row.
+- Streams on Spark write Iceberg and Delta tables too, with the same settings: a missing
+  table is created from the first messages, and each batch lands once (its commit names the
+  query and the batch), so with table sinks only `delivery: exactly_once` holds on Spark.
+  The Spark test server is 4.1, the newest Spark both formats support.
 - Fixed: the Delta Lake exporter template failed on deltalake 1.x (`overwrite_schema` was
   removed); it takes `schema_mode`. deltalake moves to 1.x in the `streaming` extra and
   in mage-integrations.

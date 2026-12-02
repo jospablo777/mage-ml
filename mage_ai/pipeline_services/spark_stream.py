@@ -3,13 +3,18 @@ A streaming pipeline on Spark Structured Streaming, over Spark Connect (ADR-0047
 
 The plan comes from the export's capture, as a service's manifest does. `differences` says
 what Spark cannot run as the engine does; a pipeline with any is refused with the list.
-It runs a Kafka source, Python stream transformers, a window block, Kafka sinks and a Kafka
-dead-letter sink:
+It runs a Kafka source, Python stream transformers, a window block, Kafka, Iceberg and Delta
+sinks, and a Kafka dead-letter sink:
 
     spark.readStream.format('kafka')       the source's topic and start
       .mapInArrow(blocks)                  the blocks, by the engine's own worker code
       .withWatermark().groupBy(window)     a window block last, over event time
-      .writeStream.format('kafka')         one sink; several, or dead letters: foreachBatch
+      .writeStream.format('kafka')         one Kafka sink; tables, several sinks, or dead
+                                           letters: foreachBatch
+
+Iceberg and Delta sinks take the engine's settings, but for storage (the Spark server's own
+settings) and snapshot expiry, and commit each batch once (runtime/spark_runner.py's
+write_batch): with only table sinks, `delivery: exactly_once` holds on Spark too.
 
 A window runs as Spark's own aggregation over the same event time, with the engine's
 aggregates and result fields; it closes on one watermark for the query, where the engine
@@ -42,6 +47,17 @@ SECURITY_SETTINGS = {'security_protocol', 'sasl_config'}
 SOURCE_SETTINGS = {'connector_type', 'bootstrap_server', 'topic', 'topics', 'consumer_group',
                    'auto_offset_reset', 'batch_size', 'timeout_ms'} | SECURITY_SETTINGS
 SINK_SETTINGS = {'connector_type', 'bootstrap_server', 'topic'} | SECURITY_SETTINGS
+# The table sinks' settings Spark takes: the engine's, but for what the Spark server owns.
+TABLE_SINK_SETTINGS = {
+    'iceberg': {'catalog', 'table', 'create_table', 'columns', 'partition_by'},
+    'delta': {'table', 'create_table', 'columns', 'partition_by'},
+}
+TABLE_SINK_ONLY_ON_ENGINE = {
+    'expire_snapshots': 'expire snapshots with the catalog\'s maintenance or Spark '
+                        '(CALL system.expire_snapshots)',
+    'storage_options': 'Spark reads the storage with its own settings (fs.s3a.*, '
+                       'fs.gs.*, fs.azure.*); set them on the server',
+}
 BLOCK_SETTINGS_ENGINE_ONLY = ('state_key', 'checkpoint')
 # Fields Spark reads by get_json_object's dotted path.
 FIELD_PATH = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$')
@@ -61,17 +77,18 @@ def differences(pipeline: Dict[str, Any]) -> List[str]:
             found.append(f"The source's settings {', '.join(extra)} have no Spark equivalent "
                          'yet.')
     dead_letter = (stream.get('errors') or {}).get('dead_letter')
-    for sink in (stream.get('sinks') or []) + ([dead_letter] if dead_letter else []):
-        if sink.get('kind') != 'kafka':
-            found.append(f"Sink {sink.get('name')} is {sink.get('kind')}; Spark writes Kafka "
-                         'for now.')
-        else:
-            extra = sorted(set(sink.get('config') or {}) - SINK_SETTINGS)
-            if extra:
-                found.append(f"Sink {sink.get('name')}'s settings {', '.join(extra)} have no "
-                             'Spark equivalent yet.')
-    if stream.get('delivery'):
-        found.append(f"Delivery {stream['delivery']} runs on the engine only.")
+    sinks = stream.get('sinks') or []
+    for sink in sinks:
+        found.extend(_sink_differences(sink, tables=True))
+    if dead_letter:
+        found.extend(_sink_differences(dead_letter, tables=False))
+    delivery = stream.get('delivery')
+    tables_only = sinks and all(s.get('kind') in TABLE_SINK_SETTINGS for s in sinks)
+    if delivery == 'exactly_once' and (not tables_only or dead_letter):
+        found.append('Delivery exactly_once: on Spark, Iceberg and Delta sinks commit each '
+                     'batch once; Kafka sinks and dead letters are written at least once.')
+    elif delivery and delivery != 'exactly_once':
+        found.append(f'Delivery {delivery} runs on the engine only.')
     blocks = pipeline.get('blocks') or []
     windows = [b for b in blocks if b.get('language') == 'window']
     if windows:
@@ -94,6 +111,27 @@ def differences(pipeline: Dict[str, Any]) -> List[str]:
             found.append(f"Block {name} uses {', '.join(configured)}, which runs on the engine "
                          'only for now.')
     return found
+
+
+def _sink_differences(sink: Dict[str, Any], tables: bool) -> List[str]:
+    name, kind = sink.get('name'), sink.get('kind')
+    config = sink.get('config') or {}
+    if tables and kind in TABLE_SINK_SETTINGS:
+        found = [f'Sink {name}: {key} runs on the engine only; {why}.'
+                 for key, why in TABLE_SINK_ONLY_ON_ENGINE.items() if config.get(key)]
+        extra = sorted(set(config) - TABLE_SINK_SETTINGS[kind] - set(TABLE_SINK_ONLY_ON_ENGINE)
+                       - {'connector_type'})
+        if extra:
+            found.append(f"Sink {name}'s settings {', '.join(extra)} have no Spark equivalent "
+                         'yet.')
+        return found
+    if kind != 'kafka':
+        writes = 'Kafka, Iceberg and Delta' if tables else 'dead letters to Kafka'
+        return [f'Sink {name} is {kind}; Spark writes {writes} for now.']
+    extra = sorted(set(config) - SINK_SETTINGS)
+    if extra:
+        return [f"Sink {name}'s settings {', '.join(extra)} have no Spark equivalent yet."]
+    return []
 
 
 def _window_differences(stream: Dict[str, Any], blocks: List[Dict[str, Any]],
@@ -185,7 +223,8 @@ def plan(repo_path: str, pipeline_uuid: str) -> Dict[str, Any]:
         source=dict(config=stream['source'].get('config') or {},
                     batch=stream.get('batch') or {}),
         sinks=[
-            dict(name=sink['name'], config=sink.get('config') or {},
+            dict(name=sink['name'], kind=sink.get('kind') or 'kafka',
+                 config=sink.get('config') or {},
                  after=sink.get('after') or (chain_end['uuid'] if chain_end else ''))
             for sink in stream['sinks']
         ],
@@ -207,6 +246,15 @@ def notes(plan: Dict[str, Any]) -> List[str]:
         'Positions are kept in the checkpoint; the consumer group\'s committed offsets are not '
         f'read. A first run starts at the {start} offsets.',
     ]
+    tables = [s for s in plan['sinks'] if s.get('kind') in spark_runner.TABLE_KINDS]
+    if tables:
+        found.append(
+            'Iceberg and Delta sinks commit each batch once: a batch written again after a '
+            'failure is skipped when its commit landed (Iceberg: the snapshot property '
+            'mageml.batch; Delta: txnAppId and txnVersion). The server needs the format\'s '
+            'runtime jar; Delta also its extension and catalog (spark.sql.extensions, '
+            'spark.sql.catalog.spark_catalog).'
+        )
     window = plan.get('window')
     if window:
         found += [
@@ -230,8 +278,10 @@ def notes(plan: Dict[str, Any]) -> List[str]:
 def check(plan: Dict[str, Any], environ: Mapping[str, str]) -> None:
     """Whether the plan's settings resolve with environ; raises with the first that does not."""
     spark_runner.source_options(plan, environ)
-    for sink in plan['sinks'] + ([plan['dead_letter']] if plan.get('dead_letter') else []):
-        spark_runner.sink_options(sink, environ)
+    for sink in plan['sinks']:
+        spark_runner.sink_target(sink, plan, environ)
+    if plan.get('dead_letter'):
+        spark_runner.sink_options(plan['dead_letter'], environ)
 
 
 def _version(package: str, fallback: str) -> str:
@@ -272,8 +322,17 @@ docker run --rm \\
 
 The Spark server needs Python {python} with pyarrow on its workers (with several sinks or
 dead letters, pyspark-client's libraries too), the packages the blocks import, and the
-Kafka connector (org.apache.spark:spark-sql-kafka-0-10_2.13).
+Kafka connector (org.apache.spark:spark-sql-kafka-0-10_2.13).{tables}
 """
+TABLE_JARS = {
+    'iceberg': '\n\nIceberg sinks need Iceberg\'s runtime for the server\'s Spark '
+               '(org.apache.iceberg:iceberg-spark-runtime-<spark>_2.13) and, for S3, '
+               'iceberg-aws-bundle.',
+    'delta': '\n\nDelta sinks need Delta for the server\'s Spark (io.delta:delta-spark) and '
+             'its extension and catalog in the server\'s settings: '
+             'spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension, '
+             'spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog.',
+}
 
 
 def _variables(plan: Dict[str, Any]) -> List[str]:
@@ -311,8 +370,9 @@ def export(repo_path: str, pipeline_uuid: str, output: str) -> Path:
         pyspark=_version('pyspark-client', '4.3.0'), pyarrow=_version('pyarrow', '26.0.0'),
     ))
     variables = ''.join(f'  -e {name} \\\n' for name in _variables(stream))
+    kinds = {sink.get('kind') for sink in stream['sinks']}
     (folder / 'README.md').write_text(README.format(
         pipeline=pipeline_uuid, image=pipeline_uuid.replace('_', '-'), python=python,
-        variables=variables,
+        variables=variables, tables=''.join(TABLE_JARS[k] for k in sorted(kinds & set(TABLE_JARS))),
     ))
     return folder

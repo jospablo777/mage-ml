@@ -347,3 +347,59 @@ class BlocksFunctionTest(TestCase):
             'batch 4: 120 rows in, 60/s arriving, 300/s processed, 110 rows out',
         )
         self.assertIsNone(spark_runner.progress_line(None))
+
+
+class TableSinksTest(TestCase):
+    def stream(self, sinks, **more):
+        return dict(stream=dict(source=dict(kind='kafka', config=dict(topic='a')), sinks=sinks,
+                                **more),
+                    blocks=[dict(uuid='fine', language='python', type='transformer')])
+
+    def test_table_sinks_run_on_spark_and_hold_exactly_once_alone(self):
+        iceberg = dict(name='lake', kind='iceberg', config=dict(
+            catalog=dict(uri='http://c'), table='a.b', partition_by=['day(ts)']))
+        delta = dict(name='delta', kind='delta', config=dict(table='s3://lake/t'))
+        kafka = dict(name='out', kind='kafka', config=dict(topic='b'))
+        self.assertEqual(spark_stream.differences(self.stream([iceberg, delta])), [])
+        self.assertEqual(spark_stream.differences(
+            self.stream([iceberg], delivery='exactly_once')), [])
+        found = '\n'.join(spark_stream.differences(
+            self.stream([iceberg, kafka], delivery='exactly_once')))
+        self.assertIn('Kafka sinks and dead letters are written at least once', found)
+        found = '\n'.join(spark_stream.differences(self.stream([
+            dict(iceberg, config=dict(iceberg['config'], expire_snapshots=dict(older_than='1d'))),
+            dict(delta, config=dict(delta['config'], storage_options=dict(AWS_REGION='x'))),
+        ])))
+        self.assertIn('Sink lake: expire_snapshots runs on the engine only', found)
+        self.assertIn('Sink delta: storage_options runs on the engine only', found)
+
+    def test_sink_targets_name_the_tables_as_spark_sql_does(self):
+        plan = dict(pipeline_uuid='p')
+        target = spark_runner.sink_target(dict(name='lake-1', kind='iceberg', config=dict(
+            catalog=dict(uri='http://c', token={'$parts': [{'env': 'TOKEN'}]}),
+            table='analytics.events', create_table=True,
+            columns=dict(ts='timestamp', at='timestamptz', amount='decimal(10, 2)'),
+            # YAML splits bucket(16, id) at its comma.
+            partition_by=['day(ts)', 'bucket(16', 'id)', 'region'],
+        )), plan, dict(TOKEN='secret'))
+        self.assertEqual(target['table'], '`mageml_lake_1`.`analytics`.`events`')
+        self.assertEqual(target['conf']['spark.sql.catalog.mageml_lake_1.token'], 'secret')
+        self.assertEqual(target['conf']['spark.sql.catalog.mageml_lake_1.type'], 'rest')
+        self.assertEqual(target['columns'], dict(
+            ts='TIMESTAMP_NTZ', at='TIMESTAMP', amount='DECIMAL(10, 2)'))
+        self.assertEqual([term for term, _ in target['partitions']],
+                         ['days(`ts`)', 'bucket(16, `id`)', '`region`'])
+        delta = spark_runner.sink_target(dict(name='d', kind='delta', config=dict(
+            table='s3://lake/events', columns=dict(ts='timestamp'))), plan, {})
+        self.assertEqual(delta['path'], 's3a://lake/events')
+        self.assertEqual(delta['table'], 'delta.`s3a://lake/events`')
+        self.assertEqual(delta['columns'], dict(ts='TIMESTAMP'))
+        with self.assertRaisesRegex(spark_runner.SparkRunError, "partitions by a column's"):
+            spark_runner.sink_target(dict(name='d', kind='delta', config=dict(
+                table='/t', partition_by=['day(ts)'])), plan, {})
+        with self.assertRaisesRegex(spark_runner.SparkRunError, 'not a type'):
+            spark_runner.sink_target(dict(name='i', kind='iceberg', config=dict(
+                catalog=dict(uri='http://c'), table='a.b', columns=dict(x='binary'))), plan, {})
+        with self.assertRaisesRegex(spark_runner.SparkRunError, 'with its namespace'):
+            spark_runner.sink_target(dict(name='i', kind='iceberg', config=dict(
+                catalog=dict(uri='http://c'), table='events')), plan, {})

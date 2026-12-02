@@ -184,7 +184,9 @@ services:
   # Kafka on the compose network (kafka:9092).
   spark:
     build: services/spark
-    mem_limit: 2g
+    # 2 GB was too little with Iceberg's and Delta's jars: the server was killed starting a
+    # foreachBatch worker.
+    mem_limit: 3g
     depends_on:
       kafka:
         condition: service_healthy

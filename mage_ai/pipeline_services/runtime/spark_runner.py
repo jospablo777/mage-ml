@@ -17,12 +17,13 @@ in from the environment at start, so an export holds no secret.
 """
 import json
 import os
+import re
 import signal
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, Mapping, Optional
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional
 
 HERE = Path(__file__).parent
 # The target of a dead letter in the blocks' output; a sink's is the block it follows.
@@ -118,6 +119,118 @@ def sink_options(sink: Dict[str, Any], environ: Mapping[str, str]) -> Dict[str, 
         raise SparkRunError(f'{where} needs bootstrap_server and topic.')
     return {'kafka.bootstrap.servers': str(config['bootstrap_server']),
             'topic': str(config['topic']), **kafka_security(config, where)}
+
+
+TABLE_KINDS = ('iceberg', 'delta')
+# The engine's column types as Spark SQL's, per table format (Iceberg's timestamp has no time
+# zone; Delta's has one).
+SQL_TYPES = {
+    'long': 'BIGINT', 'bigint': 'BIGINT', 'integer': 'BIGINT', 'int': 'INT',
+    'short': 'SMALLINT', 'smallint': 'SMALLINT', 'double': 'DOUBLE', 'float': 'FLOAT',
+    'string': 'STRING', 'text': 'STRING', 'varchar': 'STRING', 'boolean': 'BOOLEAN',
+    'bool': 'BOOLEAN', 'date': 'DATE', 'binary': 'BINARY', 'timestamptz': 'TIMESTAMP',
+}
+ICEBERG_ONLY = {'timestamp': 'TIMESTAMP_NTZ'}
+DELTA_ONLY = {'timestamp': 'TIMESTAMP'}
+NOT_IN_ICEBERG = {'short', 'smallint', 'binary'}
+DECIMAL = re.compile(r'^decimal\(\s*(\d+)\s*,\s*(\d+)\s*\)$')
+# day(ts), bucket(16, id), or a column.
+PARTITION = re.compile(
+    r'^\s*(?:(?P<fn>year|month|day|hour|identity)\((?P<col>[^(),\s]+)\)'
+    r'|(?P<nfn>bucket|truncate)\(\s*(?P<n>\d+)\s*,\s*(?P<ncol>[^(),\s]+)\s*\)'
+    r'|(?P<plain>[^(),\s]+))\s*$'
+)
+
+
+def quoted_name(name: str) -> str:
+    return '`' + str(name).replace('`', '``') + '`'
+
+
+def sql_type(kind: str, column: str, text: str, where: str) -> str:
+    """A declared column type as Spark SQL's, for an Iceberg or Delta table."""
+    lower = str(text).strip().lower()
+    special = ICEBERG_ONLY if kind == 'iceberg' else DELTA_ONLY
+    if lower in special:
+        return special[lower]
+    if lower in SQL_TYPES and not (kind == 'iceberg' and lower in NOT_IN_ICEBERG):
+        return SQL_TYPES[lower]
+    decimal = DECIMAL.match(lower)
+    if decimal:
+        return f'DECIMAL({decimal[1]}, {decimal[2]})'
+    raise SparkRunError(f'{where}: column {column}: {text} is not a type the table takes.')
+
+
+def partition_items(value: Any) -> List[str]:
+    """partition_by as a list, with a call YAML split at its comma ([bucket(16, id)]) joined."""
+    items = [value] if isinstance(value, str) else list(value or [])
+    joined: List[str] = []
+    for item in items:
+        item = str(item).strip()
+        if joined and '(' in joined[-1] and ')' not in joined[-1]:
+            joined[-1] = f'{joined[-1]}, {item}'
+        else:
+            joined.append(item)
+    return joined
+
+
+def partition_sql(kind: str, text: str, where: str) -> (str, str):
+    """(the PARTITIONED BY term, the column it reads) of a partition_by item."""
+    found = PARTITION.match(text)
+    if not found:
+        raise SparkRunError(f'{where}: partition_by {text} is not a column or a transform.')
+    if found['plain'] or found['fn'] == 'identity':
+        column = found['plain'] or found['col']
+        return quoted_name(column), column
+    if kind == 'delta':
+        raise SparkRunError(f"{where}: partition_by {text}: Delta partitions by a column's "
+                            'values.')
+    if found['fn']:
+        return f"{found['fn']}s({quoted_name(found['col'])})", found['col']
+    return f"{found['nfn']}({found['n']}, {quoted_name(found['ncol'])})", found['ncol']
+
+
+def sink_target(sink: Dict[str, Any], plan: Dict[str, Any],
+                environ: Mapping[str, str]) -> Dict[str, Any]:
+    """
+    What one of the plan's sinks writes to: Kafka's writer options, or an Iceberg or Delta
+    table (its name in Spark SQL, how to create it, and for Iceberg the catalog's settings).
+    """
+    kind = sink.get('kind') or 'kafka'
+    if kind not in TABLE_KINDS:
+        return dict(kind='kafka', options=sink_options(sink, environ))
+    where = f"Sink {sink['name']}"
+    config = resolve(sink['config'], environ, where)
+    table = str(config.get('table') or '').strip()
+    columns = {name: sql_type(kind, name, text, where)
+               for name, text in (config.get('columns') or {}).items()}
+    partitions = [partition_sql(kind, text, where)
+                  for text in partition_items(config.get('partition_by'))]
+    target = dict(kind=kind, sink=sink['name'], create=bool(config.get('create_table')),
+                  columns=columns, partitions=partitions, conf={},
+                  app_id=f"mageml-{plan['pipeline_uuid']}-{sink['name']}")
+    if kind == 'iceberg':
+        catalog = {k: v for k, v in (config.get('catalog') or {}).items() if v is not None}
+        parts = [p for p in table.split('.') if p]
+        if len(parts) < 2:
+            raise SparkRunError(f'{where} needs table with its namespace, such as '
+                                'analytics.events.')
+        if not catalog.get('uri'):
+            raise SparkRunError(f"{where} needs catalog.uri, the REST catalog's URL.")
+        name = 'mageml_' + re.sub(r'[^A-Za-z0-9_]', '_', sink['name'])
+        catalog.setdefault('type', 'rest')
+        target['conf'] = {f'spark.sql.catalog.{name}': 'org.apache.iceberg.spark.SparkCatalog',
+                          **{f'spark.sql.catalog.{name}.{k}': str(v).lower()
+                             if isinstance(v, bool) else str(v) for k, v in catalog.items()}}
+        target['namespace'] = '.'.join(quoted_name(p) for p in [name, *parts[:-1]])
+        target['table'] = '.'.join(quoted_name(p) for p in [name, *parts])
+        return target
+    if not table:
+        raise SparkRunError(f'{where} needs table: where the Delta table is.')
+    # Spark's Hadoop file systems name S3 s3a.
+    path = 's3a://' + table[len('s3://'):] if table.startswith('s3://') else table
+    target['table'] = f'delta.{quoted_name(path)}'
+    target['path'] = path
+    return target
 
 
 def trigger_seconds(plan: Dict[str, Any]) -> float:
@@ -323,7 +436,7 @@ def spark_session_class():
             )
     except ImportError:
         raise SparkRunError('Spark Connect needs PySpark: run with uv run --with '
-                            '"pyspark[connect]>=4.3", or install mage-ml[spark-connect].') from None
+                            '"pyspark[connect]>=4.1", or install mage-ml[spark-connect].') from None
     return SparkSession
 
 
@@ -337,11 +450,18 @@ def start(plan: Dict[str, Any], remote: str, checkpoint: str,
     if worker_source is None:
         worker_source = (HERE / 'worker.py').read_text()
     source = source_options(plan, environ)
-    targets = [(s['after'], sink_options(s, environ)) for s in plan['sinks']]
+    targets = [(s['after'], sink_target(s, plan, environ)) for s in plan['sinks']]
     if plan.get('dead_letter'):
-        targets.append((DEAD_LETTER, sink_options(plan['dead_letter'], environ)))
+        targets.append((DEAD_LETTER, dict(kind='kafka', options=sink_options(
+            plan['dead_letter'], environ))))
+    # One Kafka sink writes with Spark's Kafka sink; tables and several sinks in foreachBatch.
+    native = len(targets) == 1 and targets[0][1]['kind'] == 'kafka'
     session = spark_session_class()
     spark = session.builder.remote(remote).getOrCreate()
+    for _, target in targets:
+        # An Iceberg sink's catalog, which the query's session inherits.
+        for key, value in target.get('conf', {}).items():
+            spark.conf.set(key, value)
     reader = spark.readStream.format('kafka').option('includeHeaders', 'true')
     for key, value in source.items():
         reader = reader.option(key, value)
@@ -354,23 +474,23 @@ def start(plan: Dict[str, Any], remote: str, checkpoint: str,
                 blocks_function(plan, worker_source), OUTPUT_SCHEMA,
             )
         frame = window_frame(frame, plan)
-        if len(targets) == 1:
+        if native:
             writer = frame.writeStream.format('kafka').outputMode('append')
-            for key, value in targets[0][1].items():
+            for key, value in targets[0][1]['options'].items():
                 writer = writer.option(key, value)
         else:
             writer = frame.writeStream.outputMode('append').foreachBatch(
-                write_each([options for _, options in targets]))
+                write_batch(targets, checkpoint, every_target_gets_all=True))
         return spark, _started(writer, plan, checkpoint)
     frame = reader.load().select('key', 'value', 'headers').mapInArrow(
         blocks_function(plan, worker_source), OUTPUT_SCHEMA,
     )
-    if len(targets) == 1:
+    if native:
         writer = frame.select('value').writeStream.format('kafka')
-        for key, value in targets[0][1].items():
+        for key, value in targets[0][1]['options'].items():
             writer = writer.option(key, value)
     else:
-        writer = frame.writeStream.foreachBatch(write_targets(targets))
+        writer = frame.writeStream.foreachBatch(write_batch(targets, checkpoint))
     return spark, _started(writer, plan, checkpoint)
 
 
@@ -383,38 +503,151 @@ def _started(writer, plan: Dict[str, Any], checkpoint: str):
     )
 
 
-def write_each(targets):
-    """foreachBatch's function for a window's results and several sinks: every sink gets
-    every result. A batch that fails is written again: at least once, as on the engine."""
-    def write(frame, _batch_id):
+def write_batch(targets, checkpoint: str, every_target_gets_all: bool = False):
+    """
+    foreachBatch's function: each target's rows (a window's results go to every target),
+    written to its Kafka topic or appended to its table. A batch that fails is written
+    again: Kafka sinks get it at least once, as on the engine; a table gets it once, as the
+    batch's commit names the query (from the checkpoint) and the batch, and a batch already
+    committed is not appended again (Iceberg: the snapshot property mageml.batch; Delta:
+    txnAppId and txnVersion).
+
+    A missing table with create_table is created from the batch's first messages, with the
+    engine's rules (MageML's table_rows.py): integers BIGINT, other numbers
+    DOUBLE, booleans, the rest and fields whose values disagree STRING; columns override.
+    Everything is defined in here: Spark's Python workers run it without this module.
+    """
+    found_query = {}
+
+    def query_id(spark):
+        # Spark writes the query's id in the checkpoint before its first batch; a new
+        # checkpoint is a new query, whose batches count from 0 again.
+        if 'id' not in found_query:
+            import json as json_module
+
+            line = spark.read.text(f'{checkpoint.rstrip("/")}/metadata').first()[0]
+            found_query['id'] = json_module.loads(line)['id']
+        return found_query['id']
+
+    def inferred(values, declared):
+        import json as json_module
+
+        seen = {}
+        for text in values:
+            try:
+                row = json_module.loads(text)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(row, dict):
+                continue
+            for name, value in row.items():
+                if value is None:
+                    continue
+                if isinstance(value, bool):
+                    kind = 'BOOLEAN'
+                elif isinstance(value, int):
+                    kind = 'BIGINT'
+                elif isinstance(value, float):
+                    kind = 'DOUBLE'
+                else:
+                    kind = 'STRING'
+                known = seen.get(name)
+                if known is None or known == kind:
+                    seen[name] = kind
+                elif {known, kind} == {'BIGINT', 'DOUBLE'}:
+                    seen[name] = 'DOUBLE'
+                else:
+                    seen[name] = 'STRING'
+        for name in declared:
+            seen.setdefault(name, 'STRING')
+        return {name: declared.get(name, kind) for name, kind in seen.items()}
+
+    def schema_of(spark, target):
+        try:
+            return spark.table(target['table']).schema
+        except Exception as error:
+            text = str(error)
+            if 'NOT_FOUND' in text or 'not a Delta table' in text or 'DOES_NOT_EXIST' in text \
+                    or 'doesn\'t exist' in text:
+                return None
+            raise
+
+    def create(spark, target, values):
+        def quoted(name):
+            return '`' + str(name).replace('`', '``') + '`'
+
+        sample = [r[0] for r in values.limit(1000).collect()]
+        columns = inferred(sample, target['columns'])
+        if not columns:
+            raise RuntimeError(f"Sink {target['sink']}: the first messages have no fields to "
+                               'make the table\'s columns of.')
+        for _, column in target['partitions']:
+            if column not in columns:
+                raise RuntimeError(f"Sink {target['sink']}: partition_by {column}: the first "
+                                   f'messages have no {column}; give its type under columns.')
+        if target['kind'] == 'iceberg':
+            spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {target['namespace']}")
+        partitioned = ''
+        if target['partitions']:
+            partitioned = ' PARTITIONED BY (' + ', '.join(
+                term for term, _ in target['partitions']) + ')'
+        spark.sql(
+            f"CREATE TABLE IF NOT EXISTS {target['table']} ("
+            + ', '.join(f'{quoted(n)} {t}' for n, t in columns.items())
+            + f") USING {target['kind']}{partitioned}"
+        )
+
+    def write_table(rows, target, batch_id):
+        from pyspark.sql import functions as F
+
+        spark = rows.sparkSession
+        values = rows.select(F.col('value').cast('string').alias('value'))
+        if values.isEmpty():
+            return
+        schema = schema_of(spark, target)
+        if schema is None:
+            if not target['create']:
+                raise RuntimeError(f"Sink {target['sink']}: table {target['table']} does not "
+                                   'exist; create it, or set create_table: true.')
+            create(spark, target, values)
+            schema = spark.table(target['table']).schema
+        batch = f'{query_id(spark)}:{batch_id}'
+        table = values.select(
+            F.from_json('value', schema, {'mode': 'FAILFAST'}).alias('_row'),
+        ).select('_row.*')
+        if target['kind'] == 'iceberg':
+            done = spark.sql(
+                f"SELECT 1 FROM {target['table']}.snapshots "
+                f"WHERE summary['mageml.batch'] = '{batch}' LIMIT 1"
+            )
+            if not done.isEmpty():
+                return
+            (table.writeTo(target['table'])
+             .option('snapshot-property.mageml.batch', batch)
+             .option('snapshot-property.mageml.stream', target['sink'])
+             .append())
+        else:
+            (table.write.format('delta').mode('append')
+             .option('txnAppId', f"{target['app_id']}-{query_id(spark)}")
+             .option('txnVersion', batch_id)
+             .save(target['path']))
+
+    def write(frame, batch_id):
         frame.persist()
         try:
-            for options in targets:
-                writer = frame.write.format('kafka')
-                for key, value in options.items():
-                    writer = writer.option(key, value)
-                writer.save()
-        finally:
-            frame.unpersist()
-
-    return write
-
-
-def write_targets(targets):
-    """
-    foreachBatch's function for several sinks or dead letters: each target's rows written to
-    its topic. A batch that fails is written again, to every sink: at least once, as on the
-    engine.
-    """
-    def write(frame, _batch_id):
-        frame.persist()
-        try:
-            for target, options in targets:
-                rows = frame.where(frame.target == target)
-                rows = rows.select('key', 'value', 'headers') if target == DEAD_LETTER \
-                    else rows.select('value')
+            for after, target in targets:
+                rows = frame if every_target_gets_all else frame.where(frame.target == after)
+                if target['kind'] != 'kafka':
+                    write_table(rows, target, batch_id)
+                    continue
+                if every_target_gets_all:
+                    rows = rows.select('key', 'value')
+                elif after == DEAD_LETTER:
+                    rows = rows.select('key', 'value', 'headers')
+                else:
+                    rows = rows.select('value')
                 writer = rows.write.format('kafka')
-                for key, value in options.items():
+                for key, value in target['options'].items():
                     writer = writer.option(key, value)
                 writer.save()
         finally:

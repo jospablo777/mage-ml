@@ -182,8 +182,9 @@ test-iceberg: up
 	cd .. && $(PYTHON) -m pytest integration_tests/iceberg $(PYTEST_ARGS)
 
 # PySpark only for the Spark stream tests' process: installed, it turns on Mage's Spark
-# integration, which the other tests must not see.
-SPARK_PYTHON ?= uv run --no-sync --with "pyspark[connect]==4.3.0" python
+# integration, which the other tests must not see. The client matches the test server
+# (services/spark): 4.1, the newest Spark that Iceberg and Delta both support.
+SPARK_PYTHON ?= uv run --no-sync --with "pyspark[connect]==4.1.4" python
 
 test-spark: up
 	cd .. && $(SPARK_PYTHON) -m pytest integration_tests/spark $(PYTEST_ARGS)

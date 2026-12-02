@@ -1,11 +1,14 @@
-# Spark Connect for the Spark stream tests (ADR-0047): Spark 4.3.0 in local mode, its Python
+# Spark Connect for the Spark stream tests (ADR-0047): Spark 4.1.4 in local mode, its Python
 # workers on Python 3.12 with pyarrow and pandas (Spark needs the client's Python version;
-# the image's own is 3.10), and the Kafka connector in its jars, so it starts offline. A
+# the image's own is 3.10), and in its jars, so it starts offline, the Kafka connector,
+# Iceberg's runtime with its AWS bundle (S3FileIO for MinIO), and Delta, with Delta's
+# extension and catalog set. 4.1 is the newest Spark that Iceberg (1.12) and Delta (4.4)
+# both support. A
 # foreachBatch function runs in a worker that is itself a Spark Connect client: the workers
 # also have pyspark-client's libraries (grpcio, protobuf, zstandard).
 FROM ghcr.io/astral-sh/uv:0.11.29 AS uv
 
-FROM apache/spark:4.3.0-python3
+FROM apache/spark:4.1.4-python3
 
 USER root
 COPY --from=uv /uv /usr/local/bin/uv
@@ -22,7 +25,7 @@ ENV PYSPARK_PYTHON=/opt/workers/bin/python
 # find; the resolved jars go into Spark's own.
 USER spark
 RUN /opt/spark/bin/spark-submit --conf spark.jars.ivy=/opt/ivy \
-        --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 \
+        --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.4,org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0,org.apache.iceberg:iceberg-aws-bundle:1.12.0,io.delta:delta-spark_4.1_2.13:4.4.1 \
         --class none.Resolve /opt/spark/examples/jars/spark-examples.jar || true; \
     ls /opt/ivy/jars/*spark-sql-kafka*.jar
 USER root
@@ -35,6 +38,8 @@ CMD ["/opt/spark/sbin/start-connect-server.sh", \
      "--master", "local[2]", \
      "--conf", "spark.driver.memory=1g", \
      "--conf", "spark.sql.shuffle.partitions=2", \
-     "--conf", "spark.connect.grpc.binding.port=15002"]
+     "--conf", "spark.connect.grpc.binding.port=15002", \
+     "--conf", "spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension", \
+     "--conf", "spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog"]
 HEALTHCHECK --interval=3s --timeout=5s --retries=100 \
     CMD bash -c 'echo > /dev/tcp/127.0.0.1/15002'
