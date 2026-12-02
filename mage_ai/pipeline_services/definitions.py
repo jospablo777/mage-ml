@@ -11,6 +11,8 @@ service.yaml:
 
     name: shop-live
     pipelines: [live_traffic, live_minute_kpis]
+    engine: spark            # optional: one streaming pipeline on Spark Structured Streaming
+                             # over Spark Connect (spark_stream.py); MageML's engine otherwise
     max_runs: 2              # optional: runs of each pipeline at once
     include: [models/churn.onnx]
     model_registry: http://mlflow:5000   # optional: where models are pulled from
@@ -196,6 +198,15 @@ def normalize(name: str, value: Dict) -> Dict:
         if problem:
             raise DefinitionError(f"Service {name}: model {model['name']}: {problem}")
     alerts = _alerts(name, value.get('alerts'))
+    engine = value.get('engine') or 'mage'
+    if engine not in ENGINES:
+        raise DefinitionError(f'Service {name}: engine is mage (the default) or spark, '
+                              f'not {engine!r}.')
+    if engine == 'spark' and (len(pipelines) != 1 or models):
+        raise DefinitionError(
+            f'Service {name}: a Spark service runs one streaming pipeline, without models; '
+            'models are served by MageML\'s engine.'
+        )
     platforms = value.get('platforms') or []
     if not isinstance(platforms, list) or not all(isinstance(p, str) for p in platforms):
         raise DefinitionError(f'Service {name}: platforms must be a list, such as '
@@ -215,6 +226,7 @@ def normalize(name: str, value: Dict) -> Dict:
         )
     return dict(
         description=value.get('description') or '',
+        engine=engine,
         include=list(include),
         max_runs=max_runs,
         alerts=alerts,
@@ -224,6 +236,9 @@ def normalize(name: str, value: Dict) -> Dict:
         pipelines=list(dict.fromkeys(pipelines)),
     )
 
+
+# What runs a service: MageML's engine, or Spark Structured Streaming (one stream).
+ENGINES = ('mage', 'spark')
 
 # The share of inputs challengers score when the definition does not say.
 DEFAULT_SHADOW_SAMPLE = 0.1
@@ -401,6 +416,8 @@ def scaffold(repo_path: str, name: str) -> List[Path]:
 def _compact(value: Dict) -> Dict:
     """The settings as written: empty and default values left out."""
     out = dict(pipelines=value['pipelines'])
+    if value.get('engine', 'mage') != 'mage':
+        out['engine'] = value['engine']
     if value.get('description'):
         out['description'] = value['description']
     if value.get('max_runs'):

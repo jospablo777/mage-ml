@@ -371,6 +371,11 @@ def service_deploy(
     target, settings = _deploy_target(project, name, env)
     on_cluster = settings.get('target') in ('kubernetes', 'code_engine')
     try:
+        spark = definitions.load_definition(project, name)['engine'] == 'spark'
+    except definitions.DefinitionError:
+        # The check below says what is wrong with the definition.
+        spark = False
+    try:
         if from_env:
             source_target, _ = _deploy_target(project, name, from_env)
             source = source_target.inspect(name, from_env)
@@ -399,6 +404,15 @@ def service_deploy(
             if skip_tests:
                 recorded['tests_skipped'] = skip_tests
         values = local_run.environment_values(project, name, env)
+        if spark:
+            missing = [k for k in ('MAGE_SPARK_REMOTE', 'MAGE_SPARK_CHECKPOINT')
+                       if not values.get(k)]
+            if missing:
+                raise deploy.DeployError(
+                    f'{name} runs on Spark: set {" and ".join(missing)} in environments/'
+                    f'{env}.yaml (variables), the Spark Connect server (sc://host:15002) and '
+                    'a durable checkpoint location.'
+                )
         # The token stays the same across deploys from any machine: the environment's, this
         # machine's, or the one the deployment runs with.
         token_path = deploy.token_file(project, name, env)
@@ -431,14 +445,17 @@ def service_deploy(
         raise typer.Exit(code=1)
     port = int(settings.get('port') or 6800)
     # The version before can start again from its streams' state as it was.
-    savepoint_name = f'deploy-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}' if savepoint else None
+    # A Spark stream keeps its positions in its checkpoint, which Spark takes over.
+    savepoint_name = f'deploy-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}' \
+        if savepoint and not spark else None
     try:
         if on_cluster:
             deployment = target.deploy(name, env, image, values, labels, timeout=timeout,
                                        savepoint=savepoint_name)
         else:
             deployment = target.deploy(name, env, image, port, values, labels=labels,
-                                       timeout=timeout, savepoint=savepoint_name)
+                                       timeout=timeout, savepoint=savepoint_name,
+                                       network=settings.get('network'))
     except deploy.DeployError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(code=1)
@@ -449,6 +466,10 @@ def service_deploy(
     else:
         where = f'http://127.0.0.1:{port}'
     promoted = f', promoted from {from_env}' if from_env else ''
+    if spark:
+        typer.echo(f'{name} runs in {env} on Spark at {values["MAGE_SPARK_REMOTE"]}, its '
+                   f'query watched by {deployment.image}{promoted}; health on {where}/healthz.')
+        return
     typer.echo(f'{name} runs in {env} on {where} ({deployment.image}{promoted}).')
     for note in getattr(deployment, 'savepoint_notes', None) or []:
         typer.echo(f'Savepoint: {note}.')

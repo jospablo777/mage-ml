@@ -6,11 +6,12 @@ export runs. It needs pyspark-client and pyarrow, nothing of MageML:
     python spark_runner.py            # plan.json and worker.py beside it
 
 with MAGE_SPARK_REMOTE (sc://host:15002) and MAGE_SPARK_CHECKPOINT set, and the variables
-the plan's settings read. It starts the query, writes its progress every
-MAGE_SPARK_PROGRESS_SECONDS (10), and on SIGTERM or SIGINT stops it; the next start
-continues from the checkpoint. A query that fails ends the process with 1 and the reason.
-Spark stops an older run of the same checkpoint when a new one starts, so a restarted
-runner never leaves two.
+the plan's settings read. With MAGE_SPARK_HEALTH_PORT, GET /healthz on that port answers 200
+while the query runs and 503 otherwise, for deploy targets' health checks. It starts the
+query, writes its progress every MAGE_SPARK_PROGRESS_SECONDS (10), and on SIGTERM or SIGINT
+stops it; the next start continues from the checkpoint. A query that fails ends the process
+with 1 and the reason. Spark stops an older run of the same checkpoint when a new one
+starts, so a restarted runner never leaves two.
 
 The plan's settings keep their variable references (`{"$parts": [...]}`); they are filled
 in from the environment at start, so an export holds no secret.
@@ -821,6 +822,35 @@ def python_version_check(spark) -> Optional[str]:
     return None
 
 
+def serve_health(port: int, query) -> None:
+    """GET /healthz: 200 with the query's id and last batch while it is active, else 503."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Health(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - http.server's name
+            if self.path.split('?')[0] != '/healthz':
+                self.send_response(404)
+                self.end_headers()
+                return
+            active = bool(query.isActive)
+            progress = query.lastProgress if active else None
+            body = json.dumps(dict(
+                status='ok' if active else 'stopped', query=str(query.id),
+                batch=(progress or {}).get('batchId'),
+            )).encode()
+            self.send_response(200 if active else 503)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(('0.0.0.0', port), Health)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
 def run(plan: Dict[str, Any], remote: str, checkpoint: str,
         environ: Optional[Mapping[str, str]] = None, every: float = 10,
         log: Callable[[str], None] = print, stop: Optional[threading.Event] = None,
@@ -837,6 +867,9 @@ def run(plan: Dict[str, Any], remote: str, checkpoint: str,
         log(problem)
         return 1
     log(f"Started {plan['pipeline_uuid']} on {remote} (query {query.id}).")
+    health_port = os.environ.get('MAGE_SPARK_HEALTH_PORT')
+    if health_port:
+        serve_health(int(health_port), query)
     last, next_line = None, time.monotonic() + every
     while query.isActive and not stop.wait(0.5):
         if time.monotonic() < next_line:

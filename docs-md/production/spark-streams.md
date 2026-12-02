@@ -49,6 +49,40 @@ same checkpoint when a new one starts, so a restarted container never leaves two
 that fails ends the container with exit code 1 and the reason, for the orchestrator to
 restart it. Its `README.md` lists the variables to set.
 
+## Deploy it as a service
+
+A [service](pipeline-services.md) with `engine: spark` runs one streaming pipeline
+on Spark, deployed like any service to Docker, Kubernetes or IBM Code Engine:
+
+```yaml
+name: orders-spark
+pipelines: [orders_clean]
+engine: spark
+```
+
+```yaml
+target: kubernetes
+variables:
+  MAGE_SPARK_REMOTE: sc://spark.example.com:15002
+  MAGE_SPARK_CHECKPOINT: s3a://lake/checkpoints/orders_clean
+  KAFKA_BOOTSTRAP: kafka.internal:9092
+```
+
+```bash
+mage service deploy orders-spark --env prod
+```
+
+- `mage service check` refuses what Spark cannot run, as `mage spark-stream --check` does;
+  `mage service build` writes the Spark stream export and the lock.
+- The deployed container is the runner: it starts the query on the Spark Connect server
+  and watches it. Its `/healthz` answers 200 while the query runs and 503 when it stopped,
+  so the deploy waits for it and rolls back to the previous image when it does not come up.
+- A deploy needs `MAGE_SPARK_REMOTE` and `MAGE_SPARK_CHECKPOINT` in the environment. The
+  checkpoint holds the stream's positions and state, so a new image continues where the
+  previous one stopped; no savepoint is taken.
+- A local Docker environment can join a Compose project's network (`network:
+  lake_default`) to reach Spark Connect and Kafka by their service names.
+
 ## What runs on Spark
 
 | Pipeline | On Spark |

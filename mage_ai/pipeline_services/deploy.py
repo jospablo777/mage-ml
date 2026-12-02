@@ -159,11 +159,13 @@ class DockerTarget:
         labels: Dict[str, str],
         timeout: float = 120,
         savepoint: Optional[str] = None,
+        network: Optional[str] = None,
     ) -> Deployment:
         """
         Runs `image` as the environment's deployment. With `savepoint`, the running deployment's
         streams get a savepoint of that name first; one that fails stops the deploy before the
-        running deployment is touched.
+        running deployment is touched. `network`: a Docker network to join (the environment's
+        `network`), such as a Compose project's, to reach its services by name.
         """
         n = names(service, environment)
         had_current = self._exists(n['current'])
@@ -197,6 +199,8 @@ class DockerTarget:
                 '-p', f'127.0.0.1:{port}:{CONTAINER_PORT}',
                 '-v', f'{n["volume"]}:{DATA_PATH}', '--env-file', env_file,
             ]
+            if network:
+                arguments += ['--network', network]
             for key, value in all_labels.items():
                 arguments += ['--label', f'{key}={value}']
             self._run(*arguments, image)

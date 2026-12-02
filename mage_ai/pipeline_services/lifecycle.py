@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -87,8 +88,25 @@ def check(repo_path: str, name: str) -> CheckResult:
         result.problems.extend(error.problems)
         return result
     result.capture = captured
+    if definitions.load_definition(repo_path, name)['engine'] == 'spark':
+        return _check_spark(captured, result)
     result.notes = list(captured.notes)
     result.report = export.report(captured)
+    return result
+
+
+def _check_spark(captured: export.Capture, result: CheckResult) -> CheckResult:
+    """A Spark service: one streaming pipeline that Spark runs as the engine does."""
+    from mage_ai.pipeline_services import spark_stream
+
+    pipeline = captured.manifest['pipelines'][0]
+    if not pipeline.get('stream'):
+        result.problems.append(f"{pipeline['uuid']} is not a streaming pipeline; a Spark "
+                               'service runs one stream.')
+        return result
+    result.problems.extend(spark_stream.differences(pipeline))
+    result.report = (f"{pipeline['uuid']} on Spark Structured Streaming over Spark Connect: "
+                     'the environment sets MAGE_SPARK_REMOTE and MAGE_SPARK_CHECKPOINT.')
     return result
 
 
@@ -107,6 +125,9 @@ def build(repo_path: str, name: str, allow_breaking: Optional[str] = None) -> Pa
     that may now be missing) raises BreakingChange unless allow_breaking gives the reason,
     which the lock records.
     """
+    saved = definitions.load_definition(repo_path, name)
+    if saved['engine'] == 'spark':
+        return _build_spark(repo_path, name, saved['pipelines'][0])
     captured = capture(repo_path, name)
     previous = read_lock(repo_path, name) or {}
     schemas = output_schemas(repo_path, captured)
@@ -229,6 +250,27 @@ def schema_breaks(before: Optional[Dict], after: Dict) -> List[str]:
 def export_to(repo_path: str, name: str, out: str, force: bool = False) -> Path:
     """Writes the box to a folder of the user's choice, for a team that builds elsewhere."""
     return export.write(capture(repo_path, name), out, force=force)
+
+
+def _build_spark(repo_path: str, name: str, pipeline_uuid: str) -> Path:
+    """A Spark service's build: the Spark stream export (plan, runner, worker, Dockerfile)."""
+    from mage_ai.pipeline_services import spark_stream
+
+    folder = build_dir(repo_path, name)
+    if folder.is_dir():
+        shutil.rmtree(folder)
+    try:
+        spark_stream.export(repo_path, pipeline_uuid, str(folder))
+    except spark_stream.SparkStreamError as error:
+        raise definitions.DefinitionError(str(error)) from None
+    digest = hashlib.sha256()
+    for file in sorted(p for p in folder.iterdir() if p.is_file()):
+        digest.update(file.name.encode() + b'\0' + file.read_bytes())
+    from mage_ai.server.constants import VERSION
+
+    write_lock(repo_path, name, dict(service=name, engine='spark', mage_version=VERSION,
+                                     manifest_sha256=digest.hexdigest()))
+    return folder
 
 
 def lock(captured: export.Capture, box: Path) -> Dict:

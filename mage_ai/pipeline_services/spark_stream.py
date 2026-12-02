@@ -332,6 +332,9 @@ RUN uv pip install --system --no-cache pyspark-client=={pyspark} pyarrow=={pyarr
 WORKDIR /stream
 COPY plan.json worker.py spark_runner.py ./
 USER 10001
+# GET /healthz answers 200 while the query runs (deploy targets check it).
+ENV MAGE_SPARK_HEALTH_PORT=8080
+EXPOSE 8080
 CMD ["python", "spark_runner.py"]
 """
 
@@ -397,7 +400,10 @@ def export(repo_path: str, pipeline_uuid: str, output: str) -> Path:
     python = f'{sys.version_info[0]}.{sys.version_info[1]}'
     (folder / 'Dockerfile').write_text(DOCKERFILE.format(
         pipeline=pipeline_uuid, python=python,
-        pyspark=_version('pyspark-client', '4.3.0'), pyarrow=_version('pyarrow', '26.0.0'),
+        # The client's version, which should be the server's: pyspark-client, or the full
+        # pyspark the spark-connect extra installs.
+        pyspark=_version('pyspark-client', None) or _version('pyspark', '4.1.4'),
+        pyarrow=_version('pyarrow', '26.0.0'),
     ))
     variables = ''.join(f'  -e {name} \\\n' for name in _variables(stream))
     kinds = {sink.get('kind') for sink in stream['sinks']}
