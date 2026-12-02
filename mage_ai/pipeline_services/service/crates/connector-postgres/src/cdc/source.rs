@@ -503,7 +503,7 @@ impl PgCdcSource {
     async fn copy_step(&mut self) -> Result<SourceEvent, ConnectorError> {
         loop {
             if self.batch.full() {
-                return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
+                return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
             }
             let wait = self.batch.wait();
             let copy = self.copy.as_mut().expect("copying");
@@ -528,16 +528,10 @@ impl PgCdcSource {
                     } else if let Some(record) = &self.record {
                         record.mark_done(&self.settings.slot, &self.recorded())?;
                     }
-                    return Ok(self
-                        .batch
-                        .take(AssignmentEpoch(self.epoch))?
-                        .unwrap_or(SourceEvent::Idle));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
                 Err(_) => {
-                    return Ok(self
-                        .batch
-                        .take(AssignmentEpoch(self.epoch))?
-                        .unwrap_or(SourceEvent::Idle));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
             }
         }
@@ -960,7 +954,7 @@ impl Source for PgCdcSource {
                     return Ok(self.lose("reporting a commit to the server failed"));
                 }
                 if self.batch.full() {
-                    return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
                 if let Err(error) = self.report(false).await {
                     return Ok(
@@ -969,10 +963,7 @@ impl Source for PgCdcSource {
                 }
                 if self.paused {
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    return Ok(self
-                        .batch
-                        .take(AssignmentEpoch(self.epoch))?
-                        .unwrap_or(SourceEvent::Idle));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
                 self.probe().await;
                 let wait = self.batch.wait();
@@ -1016,10 +1007,7 @@ impl Source for PgCdcSource {
                     }
                     Ok(Err(error)) => return Err(error),
                     Err(_) => {
-                        return Ok(self
-                            .batch
-                            .take(AssignmentEpoch(self.epoch))?
-                            .unwrap_or(SourceEvent::Idle));
+                        return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                     }
                 }
             }

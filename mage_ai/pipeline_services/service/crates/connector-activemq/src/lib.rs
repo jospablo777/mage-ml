@@ -178,15 +178,12 @@ impl Source for ActiveMqSource {
             }
             loop {
                 if self.batch.full() {
-                    return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
                 // Paused, the source reads nothing: the broker stops at the prefetch.
                 if self.paused {
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    return Ok(self
-                        .batch
-                        .take(AssignmentEpoch(self.epoch))?
-                        .unwrap_or(SourceEvent::Idle));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
                 let wait = self.batch.wait();
                 let session = self.session.as_mut().expect("connected");
@@ -206,10 +203,7 @@ impl Source for ActiveMqSource {
                     },
                     Ok(Err(_)) => return Ok(self.lose()),
                     Err(_) => {
-                        return Ok(self
-                            .batch
-                            .take(AssignmentEpoch(self.epoch))?
-                            .unwrap_or(SourceEvent::Idle));
+                        return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                     }
                 }
             }

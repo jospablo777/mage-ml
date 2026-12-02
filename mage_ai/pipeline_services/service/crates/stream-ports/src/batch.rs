@@ -136,6 +136,12 @@ impl Batcher {
         Ok(Some(SourceEvent::Batch { batch, meta }))
     }
 
+    /// The open batch as an event (see `take`), or `Idle` without one: what a source
+    /// returns when its wait ends or its batch is full.
+    pub fn take_or_idle(&mut self, epoch: AssignmentEpoch) -> Result<SourceEvent, ConnectorError> {
+        Ok(self.take(epoch)?.unwrap_or(SourceEvent::Idle))
+    }
+
     /// Drops the open batch (its messages will be delivered again).
     pub fn discard(&mut self) {
         self.pending = None;
@@ -202,6 +208,19 @@ mod tests {
             batch_meta(batcher.take(AssignmentEpoch(1)).unwrap()).id.seq,
             1
         );
+    }
+
+    #[test]
+    fn take_or_idle_is_idle_without_a_batch_and_the_batch_with_one() {
+        let mut batcher = Batcher::offsets(limits(5, Duration::from_secs(60)), PartitionId(0));
+        assert!(matches!(
+            batcher.take_or_idle(AssignmentEpoch(1)).unwrap(),
+            SourceEvent::Idle
+        ));
+        batcher.push(&message("a"), 3);
+        let meta = batch_meta(Some(batcher.take_or_idle(AssignmentEpoch(1)).unwrap()));
+        assert_eq!((meta.records, meta.first), (1, Position::Offset(3)));
+        assert!(batcher.is_empty());
     }
 
     #[test]

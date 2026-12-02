@@ -357,15 +357,12 @@ impl Source for NatsSource {
             }
             loop {
                 if self.batch.full() {
-                    return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
                 if self.paused {
                     // Nothing is fetched: JetStream keeps the messages.
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    return Ok(self
-                        .batch
-                        .take(AssignmentEpoch(self.epoch))?
-                        .unwrap_or(SourceEvent::Idle));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
                 let wait = self.batch.wait();
                 let live = self.live.as_mut().expect("connected");
@@ -386,18 +383,12 @@ impl Source for NatsSource {
                             }
                         }
                         if self.batch.due() {
-                            return Ok(self
-                                .batch
-                                .take(AssignmentEpoch(self.epoch))?
-                                .expect("pending"));
+                            return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                         }
                     }
                     Ok(Some(Err(_))) | Ok(None) => return Ok(self.lose()),
                     Err(_) => {
-                        return Ok(self
-                            .batch
-                            .take(AssignmentEpoch(self.epoch))?
-                            .unwrap_or(SourceEvent::Idle));
+                        return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                     }
                 }
             }

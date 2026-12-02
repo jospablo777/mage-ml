@@ -474,7 +474,7 @@ impl MySqlCdcSource {
     async fn copy_step(&mut self) -> Result<SourceEvent, ConnectorError> {
         loop {
             if self.batch.full() {
-                return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
+                return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
             }
             let wait = self.batch.wait();
             let copy = self.copy.as_mut().expect("copying");
@@ -500,16 +500,10 @@ impl MySqlCdcSource {
                         let start = self.start.clone().expect("a start");
                         self.save(start)?;
                     }
-                    return Ok(self
-                        .batch
-                        .take(AssignmentEpoch(self.epoch))?
-                        .unwrap_or(SourceEvent::Idle));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
                 Err(_) => {
-                    return Ok(self
-                        .batch
-                        .take(AssignmentEpoch(self.epoch))?
-                        .unwrap_or(SourceEvent::Idle));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
             }
         }
@@ -534,14 +528,11 @@ impl MySqlCdcSource {
     async fn change_step(&mut self) -> Result<SourceEvent, ConnectorError> {
         loop {
             if self.batch.full() {
-                return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
+                return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
             }
             if self.paused {
                 tokio::time::sleep(Duration::from_millis(50)).await;
-                return Ok(self
-                    .batch
-                    .take(AssignmentEpoch(self.epoch))?
-                    .unwrap_or(SourceEvent::Idle));
+                return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
             }
             let wait = self.batch.wait();
             let reader = self.reader.as_mut().expect("reading");
@@ -573,10 +564,7 @@ impl MySqlCdcSource {
                     if self.batch.is_empty() {
                         self.probe().await;
                     }
-                    return Ok(self
-                        .batch
-                        .take(AssignmentEpoch(self.epoch))?
-                        .unwrap_or(SourceEvent::Idle));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
             }
         }

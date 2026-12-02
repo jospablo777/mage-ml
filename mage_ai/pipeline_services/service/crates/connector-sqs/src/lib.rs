@@ -371,15 +371,12 @@ impl Source for SqsSource {
             }
             loop {
                 if self.batch.full() {
-                    return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
                 self.extend().await?;
                 if self.paused.load(Ordering::Relaxed) {
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    return Ok(self
-                        .batch
-                        .take(AssignmentEpoch(self.epoch))?
-                        .unwrap_or(SourceEvent::Idle));
+                    return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
                 let wait = self.batch.wait();
                 let connected = self.connected.as_mut().expect("connected");
@@ -401,10 +398,7 @@ impl Source for SqsSource {
                         });
                     }
                     Err(_) => {
-                        return Ok(self
-                            .batch
-                            .take(AssignmentEpoch(self.epoch))?
-                            .unwrap_or(SourceEvent::Idle));
+                        return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                     }
                 }
             }
