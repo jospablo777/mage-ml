@@ -58,7 +58,7 @@ TABLE_SINK_ONLY_ON_ENGINE = {
     'storage_options': 'Spark reads the storage with its own settings (fs.s3a.*, '
                        'fs.gs.*, fs.azure.*); set them on the server',
 }
-BLOCK_SETTINGS_ENGINE_ONLY = ('state_key', 'checkpoint')
+BLOCK_SETTINGS_ENGINE_ONLY = ('checkpoint',)
 # Fields Spark reads by get_json_object's dotted path.
 FIELD_PATH = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$')
 SparkStreamError = spark_runner.SparkRunError
@@ -91,6 +91,7 @@ def differences(pipeline: Dict[str, Any]) -> List[str]:
         found.append(f'Delivery {delivery} runs on the engine only.')
     blocks = pipeline.get('blocks') or []
     windows = [b for b in blocks if b.get('language') == 'window']
+    found.extend(_state_differences(blocks, windows))
     if windows:
         found.extend(_window_differences(stream, blocks, windows))
     elif stream.get('time'):
@@ -110,6 +111,32 @@ def differences(pipeline: Dict[str, Any]) -> List[str]:
         if configured:
             found.append(f"Block {name} uses {', '.join(configured)}, which runs on the engine "
                          'only for now.')
+    return found
+
+
+def _state_keys(blocks: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Each block with keyed state, and the field of the source's messages that keys it."""
+    return {b['uuid']: str((b.get('configuration') or {}).get('state_key'))
+            for b in blocks if (b.get('configuration') or {}).get('state_key')}
+
+
+def _state_differences(blocks: List[Dict[str, Any]],
+                       windows: List[Dict[str, Any]]) -> List[str]:
+    """Keyed state on Spark: one key for the stream, without a window block."""
+    keys = _state_keys(blocks)
+    if not keys:
+        return []
+    found = []
+    if len(set(keys.values())) > 1:
+        found.append('Blocks key their state by different fields ('
+                     + ', '.join(f'{b}: {k}' for b, k in keys.items())
+                     + '); on Spark the stream groups its messages by one key for now.')
+    if windows:
+        found.append('Keyed state next to a window block runs on the engine only for now.')
+    for key in set(keys.values()):
+        if not FIELD_PATH.match(key):
+            found.append(f'state_key {key}: Spark reads fields by plain dotted names (letters, '
+                         'digits and _) for now.')
     return found
 
 
@@ -234,6 +261,9 @@ def plan(repo_path: str, pipeline_uuid: str) -> Dict[str, Any]:
         # The window block, its upstream block's messages in; and the event time it reads.
         window=dict(uuid=window['uuid'], upstream=list(window.get('upstream') or []),
                     spec=window['window']) if window is not None else None,
+        # Keyed state (transformWithState): the field that keys it, and its blocks.
+        state=dict(key=next(iter(_state_keys(blocks).values())),
+                   blocks=list(_state_keys(blocks))) if _state_keys(blocks) else None,
         time=dict(stream.get('time') or {}) if window is not None else None,
         variables=dict(pipeline.get('variables') or {}),
     )

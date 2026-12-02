@@ -121,6 +121,8 @@ def sink_options(sink: Dict[str, Any], environ: Mapping[str, str]) -> Dict[str, 
             'topic': str(config['topic']), **kafka_security(config, where)}
 
 
+ROCKSDB_STATE_STORE = \
+    'org.apache.spark.sql.execution.streaming.state.RocksDBStateStoreProvider'
 TABLE_KINDS = ('iceberg', 'delta')
 # The engine's column types as Spark SQL's, per table format (Iceberg's timestamp has no time
 # zone; Delta's has one).
@@ -238,14 +240,15 @@ def trigger_seconds(plan: Dict[str, Any]) -> float:
                0.1)
 
 
-def blocks_function(plan: Dict[str, Any], worker_source: str) -> Callable:
+def chain_runner(plan: Dict[str, Any], worker_source: str) -> Callable:
     """
-    The function mapInArrow runs on each partition's batches: Kafka's key, value and headers
-    in; out, each sink's messages as JSON (`target`: the block it follows), made by the
-    engine's worker code (runtime/worker.py). With a dead-letter sink, a message a block fails
-    on goes out as it came, with `mage-stream` and `mage-error` headers, as on the engine;
-    when every message of a batch fails, or a block does not load, the batch fails. Everything
-    it needs travels in it, so Spark's Python workers need only pyarrow.
+    A function that runs the stream's blocks on one batch, by the engine's worker code
+    (runtime/worker.py): raw Kafka values, keys and headers in, and the sinks' rows out as
+    columns (target, key, value, headers), with the worker's result. With a dead-letter sink,
+    a message a block fails on goes out as it came, with `mage-stream` and `mage-error`
+    headers, as on the engine; when every message of a batch fails, or a block does not
+    load, the batch fails. `extra` adds to the worker's request (keyed state, timers).
+    Everything it needs travels in it: Spark's Python workers run it without this module.
     """
     chain = [dict(b) for b in plan['chain']]
     # With a window, the blocks' output is the window's input.
@@ -254,16 +257,16 @@ def blocks_function(plan: Dict[str, Any], worker_source: str) -> Callable:
     variables = dict(plan.get('variables') or {})
     isolate = bool(plan.get('dead_letter'))
     stream_name = plan['pipeline_uuid'].encode()
+    loaded = {}
 
-    def run(batches: Iterator) -> Iterator:
+    def worker_and_chain():
         import hashlib
-        import json as json_module
         import sys as sys_module
         import tempfile
         import types
 
-        import pyarrow as pa
-
+        if 'worker' in loaded:
+            return loaded['worker'], loaded['chain']
         digest = hashlib.sha256(worker_source.encode()).hexdigest()[:16]
         name = f'mageml_stream_worker_{digest}'
         worker = sys_module.modules.get(name)
@@ -288,6 +291,60 @@ def blocks_function(plan: Dict[str, Any], worker_source: str) -> Callable:
                 uuid=block['uuid'], file=files[key], sha256=key, upstream=block['upstream'],
                 configuration=block['configuration'],
             ))
+        loaded.update(worker=worker, chain=request_chain)
+        return worker, request_chain
+
+    def run_batch(raw, keys=None, headers=None, extra=None):
+        import json as json_module
+
+        worker, request_chain = worker_and_chain()
+        messages = []
+        for value in raw:
+            text = value.decode('utf-8', errors='replace') if value is not None else ''
+            try:
+                messages.append(json_module.loads(text))
+            except ValueError:
+                # Text that is not JSON reaches the blocks as text, as on the engine.
+                messages.append(text)
+        try:
+            result = worker.run_stream_batch(dict(
+                chain=request_chain, messages=messages, outputs=outputs,
+                kwargs=variables, isolate=isolate, **(extra or {}),
+            ))
+        except worker.BlockError as error:
+            raise RuntimeError(
+                f'Block {error.block_uuid} failed ({error.phase}): {error}\n{error.details}'
+            ) from None
+        rows = dict(target=[], key=[], value=[], headers=[])
+        for target in outputs:
+            for message in result['outputs'].get(target) or []:
+                rows['target'].append(target)
+                rows['key'].append(None)
+                rows['value'].append(json_module.dumps(
+                    message, allow_nan=False, default=worker._json_default).encode())
+                rows['headers'].append(None)
+        for failure in result.get('failures') or []:
+            row = failure['row']
+            error = f"{failure.get('block_uuid') or 'a block'}: {failure['message']}"
+            rows['target'].append(DEAD_LETTER)
+            rows['key'].append(keys[row] if keys else None)
+            rows['value'].append(raw[row])
+            rows['headers'].append(list((headers[row] if headers else None) or []) + [
+                dict(key='mage-stream', value=stream_name),
+                dict(key='mage-error', value=error.encode()),
+            ])
+        return rows, result
+
+    return run_batch
+
+
+def blocks_function(plan: Dict[str, Any], worker_source: str) -> Callable:
+    """The function mapInArrow runs on each partition's batches (chain_runner)."""
+    run_batch = chain_runner(plan, worker_source)
+
+    def run(batches: Iterator) -> Iterator:
+        import pyarrow as pa
+
         header = pa.struct([('key', pa.string()), ('value', pa.binary())])
         schema = pa.schema([('target', pa.string()), ('key', pa.binary()),
                             ('value', pa.binary()), ('headers', pa.list_(header))])
@@ -295,49 +352,103 @@ def blocks_function(plan: Dict[str, Any], worker_source: str) -> Callable:
             raw = batch.column('value').to_pylist()
             if not raw:
                 continue
-            messages = []
-            for value in raw:
-                text = value.decode('utf-8', errors='replace') if value is not None else ''
-                try:
-                    messages.append(json_module.loads(text))
-                except ValueError:
-                    # Text that is not JSON reaches the blocks as text, as on the engine.
-                    messages.append(text)
-            try:
-                result = worker.run_stream_batch(dict(
-                    chain=request_chain, messages=messages, outputs=outputs,
-                    kwargs=variables, isolate=isolate,
-                ))
-            except worker.BlockError as error:
-                raise RuntimeError(
-                    f'Block {error.block_uuid} failed ({error.phase}): {error}\n{error.details}'
-                ) from None
-            rows = dict(target=[], key=[], value=[], headers=[])
-            for target in outputs:
-                for message in result['outputs'].get(target) or []:
-                    rows['target'].append(target)
-                    rows['key'].append(None)
-                    rows['value'].append(json_module.dumps(
-                        message, allow_nan=False, default=worker._json_default).encode())
-                    rows['headers'].append(None)
-            if result.get('failures'):
-                keys = batch.column('key').to_pylist() if 'key' in batch.schema.names \
-                    else [None] * len(raw)
-                headers = batch.column('headers').to_pylist() \
-                    if 'headers' in batch.schema.names else [None] * len(raw)
-                for failure in result['failures']:
-                    row = failure['row']
-                    error = f"{failure.get('block_uuid') or 'a block'}: {failure['message']}"
-                    rows['target'].append(DEAD_LETTER)
-                    rows['key'].append(keys[row])
-                    rows['value'].append(raw[row])
-                    rows['headers'].append(list(headers[row] or []) + [
-                        dict(key='mage-stream', value=stream_name),
-                        dict(key='mage-error', value=error.encode()),
-                    ])
+            keys = batch.column('key').to_pylist() if 'key' in batch.schema.names else None
+            headers = batch.column('headers').to_pylist() \
+                if 'headers' in batch.schema.names else None
+            rows, _ = run_batch(raw, keys, headers)
             yield pa.RecordBatch.from_pydict(rows, schema=schema)
 
     return run
+
+
+def keyed_processor(plan: Dict[str, Any], worker_source: str):
+    """
+    A transformWithState processor for a stream with keyed state (`state_key`): Spark
+    groups the source's messages by the key, and per key the processor runs the blocks on
+    the key's messages, in their partition and offset order, with the key's state and timers
+    as the engine gives them (kwargs state, timers, fired, watermark). Each stateful block's
+    value and timer of the key are in Spark's state store, saved with the checkpoint; a
+    timer that expires (processing time) runs the blocks with the key among the fired ones.
+    """
+    from pyspark.sql import Row
+    from pyspark.sql.streaming.stateful_processor import StatefulProcessor
+
+    run_batch = chain_runner(plan, worker_source)
+    stateful = list(plan['state']['blocks'])
+
+    class KeyedChain(StatefulProcessor):
+        def init(self, handle):
+            self.handle = handle
+            # JSON: each block's value for the key, and each block's timer (milliseconds).
+            self.values = handle.getValueState('values', 'value string')
+            self.timers = handle.getValueState('timers', 'value string')
+
+        def _read(self, state):
+            import json as json_module
+
+            return json_module.loads(state.get()[0]) if state.exists() else {}
+
+        def _write(self, state, value):
+            import json as json_module
+
+            if value:
+                state.update((json_module.dumps(value),))
+            elif state.exists():
+                state.clear()
+
+        def _run(self, key, raw, keys, headers, fired, now, timers):
+            values = self._read(self.values)
+            extra = dict(
+                state={b: ({key: values[b]} if b in values else {}) for b in stateful},
+                timers={b: ({key: timers[b]} if b in timers else {}) for b in stateful},
+                fired=fired, watermark=now,
+            )
+            rows, result = run_batch(raw, keys, headers, extra)
+            for block, changed in (result.get('state_updates') or {}).items():
+                if key in changed:
+                    if changed[key] is None:
+                        values.pop(block, None)
+                    else:
+                        values[block] = changed[key]
+            registered = set(timers.values())
+            for block, changed in (result.get('timer_updates') or {}).items():
+                if key not in changed:
+                    continue
+                if changed[key] is None:
+                    timers.pop(block, None)
+                else:
+                    timers[block] = int(changed[key])
+            for at in registered - set(timers.values()):
+                self.handle.deleteTimer(at)
+            for at in set(timers.values()) - registered:
+                self.handle.registerTimer(at)
+            self._write(self.values, values)
+            self._write(self.timers, timers)
+            for i in range(len(rows['target'])):
+                yield Row(target=rows['target'][i], key=rows['key'][i],
+                          value=rows['value'][i], headers=rows['headers'][i])
+
+        def handleInputRows(self, key, rows, timerValues):
+            ordered = sorted(rows, key=lambda r: (r['partition'], r['offset']))
+            yield from self._run(
+                key[0], [r['value'] for r in ordered], [r['key'] for r in ordered],
+                [r['headers'] for r in ordered], {},
+                timerValues.getCurrentProcessingTimeInMs(), self._read(self.timers),
+            )
+
+        def handleExpiredTimer(self, key, timerValues, expiredTimerInfo):
+            at = expiredTimerInfo.getExpiryTimeInMs()
+            timers = self._read(self.timers)
+            fired = {b: {key[0]: t} for b, t in timers.items() if t <= at}
+            # A timer that fired is removed unless the block sets it again, as on the engine.
+            remaining = {b: t for b, t in timers.items() if b not in fired}
+            yield from self._run(key[0], [], None, None, fired,
+                                 timerValues.getCurrentProcessingTimeInMs(), remaining)
+
+        def close(self):
+            pass
+
+    return KeyedChain()
 
 
 # A window's start and end as the engine writes them: UTC, milliseconds, Z.
@@ -482,9 +593,25 @@ def start(plan: Dict[str, Any], remote: str, checkpoint: str,
             writer = frame.writeStream.outputMode('append').foreachBatch(
                 write_batch(targets, checkpoint, every_target_gets_all=True))
         return spark, _started(writer, plan, checkpoint)
-    frame = reader.load().select('key', 'value', 'headers').mapInArrow(
-        blocks_function(plan, worker_source), OUTPUT_SCHEMA,
-    )
+    if plan.get('state'):
+        from pyspark.sql import functions as F
+
+        # transformWithState keeps its state in RocksDB.
+        spark.conf.set('spark.sql.streaming.stateStore.providerClass', ROCKSDB_STATE_STORE)
+        value = F.col('value').cast('string')
+        # The key as the engine reads it: a string as it is, other values as JSON text.
+        key = F.coalesce(F.get_json_object(value, f"$.{plan['state']['key']}"), F.lit('null'))
+        frame = (
+            reader.load()
+            .select('key', 'value', 'headers', 'partition', 'offset', key.alias('_mageml_key'))
+            .groupBy('_mageml_key')
+            .transformWithState(keyed_processor(plan, worker_source), OUTPUT_SCHEMA,
+                                'Append', 'ProcessingTime')
+        )
+    else:
+        frame = reader.load().select('key', 'value', 'headers').mapInArrow(
+            blocks_function(plan, worker_source), OUTPUT_SCHEMA,
+        )
     if native:
         writer = frame.select('value').writeStream.format('kafka')
         for key, value in targets[0][1]['options'].items():

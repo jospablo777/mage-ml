@@ -61,6 +61,7 @@ restart it. Its `README.md` lists the variables to set.
 | `timeout_ms` | the trigger interval |
 | Python stream transformers: the message list or a DataFrame, pipeline variables | `mapInArrow`, by the engine's worker code |
 | Kafka sinks: `bootstrap_server`, `topic`, `security_protocol`, `sasl_config` | one: `writeStream.format("kafka")`; several: `foreachBatch`, each sink its block's messages |
+| [Keyed state](#keyed-state) (`state_key`), with timers | `transformWithState`: the messages grouped by the key, each key's state and timers in Spark's state store |
 | [Iceberg and Delta sinks](#tables): the engine's settings but `storage_options` and `expire_snapshots` | `foreachBatch`: a missing table created from the first messages, then each batch appended once |
 | A Kafka sink with `dead_letter: true` | the messages a block fails on, as they came, with `mage-error` and `mage-stream` headers |
 | The source's position, committed after the sinks | Spark's checkpoint, written after the sink |
@@ -68,7 +69,8 @@ restart it. Its `README.md` lists the variables to set.
 
 `mage spark-stream --check` says whether a pipeline can run, without starting it. A pipeline
 with anything else is refused with the list: other sources and sinks, exactly-once
-delivery with Kafka sinks or dead letters, keyed state, SQL, lookup, Rust and R stream blocks, and event time without a
+delivery with Kafka sinks or dead letters, keyed state next to a window or keyed by
+different fields, SQL, lookup, Rust and R stream blocks, and event time without a
 window. Those run on the engine. Broadcast values are set through the stream service's
 API, which Spark does not have: blocks read an empty `kwargs['broadcast']`.
 
@@ -96,6 +98,24 @@ What differs, which `--check` and the start print:
 | A result's Kafka timestamp | the window's end | when it is written |
 | Late events | counted in the stream's numbers | in the query's progress, `numRowsDroppedByWatermark` |
 | `distinct` | `1` and `"1"` apart | by text: `1` and `"1"` once |
+
+## Keyed state
+
+A Python block with `state_key` runs as on the engine, with `kwargs['state']`,
+`kwargs['timers']`, `kwargs['fired']` and `kwargs['watermark']` (see [keyed
+state](/guides/streaming/introduction#keyed-state)). On Spark the stream groups the
+source's messages by the key (`transformWithState`):
+
+- Per key, the blocks run on the key's messages in their partition and offset order, with
+  the key's state. The blocks see one key's messages at a time, where the engine gives
+  them a batch's messages of every key; a block that only keeps state per key gives the
+  same results.
+- Each block's value and timer of a key are in Spark's state store (RocksDB, which the
+  command sets for the query) and saved with the checkpoint, so a restart continues them.
+- Timers follow processing time: when one expires, the blocks run with its key in
+  `fired` and no messages, and it is removed unless the block sets it again.
+- Every block with keyed state names the same field; keyed state next to a window block,
+  and `checkpoint`, run on the engine only.
 
 ## Tables
 

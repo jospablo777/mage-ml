@@ -11,6 +11,8 @@
 - Exactly once from Kafka: each commit appends the batches' files and keeps the source's
   next offsets in the table's log as application transactions, and each partition starts
   there. Tested with the engine killed three times mid-stream: each message one row.
+- Streams on Spark run blocks with keyed state (`state_key`) and timers, through
+  `transformWithState`: each key's state in Spark's state store, saved with the checkpoint.
 - Streams on Spark write Iceberg and Delta tables too, with the same settings: a missing
   table is created from the first messages, and each batch lands once (its commit names the
   query and the batch), so with table sinks only `delivery: exactly_once` holds on Spark.

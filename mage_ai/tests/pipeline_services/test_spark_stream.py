@@ -187,7 +187,7 @@ class DifferencesTest(TestCase):
             'Late messages go to the dead-letter sink (on_late: dead_letter)',
             'A dead-letter sink next to window totals',
             'event_time idle_seconds runs on the engine only',
-            'Block score uses state_key',
+            'Keyed state next to a window block runs on the engine only',
         ]:
             self.assertIn(expected, found)
         self.assertNotIn('fine', found)
