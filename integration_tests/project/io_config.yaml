@@ -65,6 +65,15 @@ test_schema:
   POSTGRES_PASSWORD: "{{ env_var('MAGE_TEST_POSTGRES_PASSWORD') }}"
   POSTGRES_HOST: "{{ env_var('MAGE_TEST_POSTGRES_HOST') }}"
   POSTGRES_PORT: "{{ env_var('MAGE_TEST_POSTGRES_PORT') }}"
+# A role of one test, without CREATE on the database (test_sql_previews.py).
+preview_limited:
+  POSTGRES_CONNECT_TIMEOUT: 10
+  POSTGRES_DBNAME: "{{ env_var('MAGE_TEST_POSTGRES_DBNAME') }}"
+  POSTGRES_SCHEMA: "{{ env_var('MAGE_TEST_SCHEMA') }}"
+  POSTGRES_USER: "{{ env_var('MAGE_TEST_LIMITED_USER') }}"
+  POSTGRES_PASSWORD: "{{ env_var('MAGE_TEST_LIMITED_PASSWORD') }}"
+  POSTGRES_HOST: "{{ env_var('MAGE_TEST_POSTGRES_HOST') }}"
+  POSTGRES_PORT: "{{ env_var('MAGE_TEST_POSTGRES_PORT') }}"
 # The PostgreSQL test schema read through Redshift settings: RPostgres's Redshift driver
 # speaks the PostgreSQL protocol, and no Redshift cluster runs in the tests.
 redshift_on_postgres:

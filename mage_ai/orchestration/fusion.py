@@ -613,14 +613,31 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
 
 def _record_cli_run(pipeline, prepared, summary, global_vars, started_at, failed,
                     execution_partition) -> None:
-    """Records the run as a pipeline run (cli_runs.py); a failure to record is reported,
-    not raised: the run itself is done."""
-    from mage_ai.orchestration import cli_runs
+    """
+    Records the run as a pipeline run (cli_runs.py); a failure to record is reported, not
+    raised: the run itself is done. A project no server has started has no run history
+    tables yet, and one an older version made lacks new columns: a failed record migrates
+    the database and records again (I-644), so a run that records pays no migration.
+    """
+    import logging
 
-    try:
-        pipeline_run = cli_runs.record(
+    from mage_ai.orchestration import cli_runs
+    from mage_ai.orchestration.db import db_connection
+
+    def record():
+        return cli_runs.record(
             pipeline, prepared, summary, global_vars, started_at, failed, execution_partition,
         )
+
+    try:
+        try:
+            pipeline_run = record()
+        except Exception:
+            from mage_ai.orchestration.db.database_manager import database_manager
+
+            db_connection.session.rollback()
+            database_manager.run_migrations(log_level=logging.WARNING)
+            pipeline_run = record()
         print(f'Recorded as pipeline run {pipeline_run.id} (mage run-diff, mage reproduce).')
     except Exception as error:
         print(f'[WARNING] The run could not be recorded: {error}')

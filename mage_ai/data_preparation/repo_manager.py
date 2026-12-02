@@ -164,6 +164,8 @@ class RepoConfig:
             self.variables_retention_period = repo_config.get(
                 'variables_retention_period'
             )
+            # Change previews: SQL blocks on or off, and their schema (preview_tables.py).
+            self.previews = repo_config.get('previews') or dict()
         except Exception as err:
             traceback.print_exc()
             if is_debug():

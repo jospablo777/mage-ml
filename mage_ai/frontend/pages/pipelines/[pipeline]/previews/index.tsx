@@ -48,6 +48,8 @@ type BlockPreviewType = {
   outputs?: { [name: string]: { detail?: string; diff?: DiffType; result: string } };
   reason: string;
   status: 'run' | 'previewed' | 'failed' | 'not run' | 'unchanged';
+  // A SQL block's table in the preview schema.
+  table?: string;
 };
 
 export type ChangePreviewType = {
@@ -250,8 +252,9 @@ function PipelinePreviews({ pipeline }: { pipeline: { uuid: string } }) {
           <Text default>
             The blocks that changed since the last completed run, and those after them, run
             again on that run&apos;s stored inputs; their outputs are compared with the
-            run&apos;s. Exporters, sensors and SQL blocks never run, so nothing reaches a
-            destination.
+            run&apos;s. Exporters and sensors never run, so nothing reaches a destination;
+            SQL blocks run in the warehouse into the preview schema, never into their own
+            tables.
           </Text>
         </Spacing>
         <Spacing mt={2}>
@@ -286,10 +289,18 @@ function PipelinePreviews({ pipeline }: { pipeline: { uuid: string } }) {
                     {block.error || block.reason}
                   </Text>
                 )}
+                {block.table && (
+                  <Text monospace muted small>wrote {block.table}</Text>
+                )}
                 {Object.entries(block.outputs || {}).map(([name, output]) => {
                   const shown = explored?.block === block.block_uuid && explored?.name === name;
+                  // A SQL block's table compares in the warehouse; the preview stored the
+                  // table's rows as the block's output, and a compiled run may have none.
+                  const isTable = name === 'table' && !!block.table;
+                  const variableUUID = isTable ? 'output_0' : name;
                   const sides: [ExploredType['side'], string, boolean][] = [
-                    ['run', `run ${preview.baseline_run_id}`, !!block.baseline_block_run_id],
+                    ['run', `run ${preview.baseline_run_id}`,
+                      !!block.baseline_block_run_id && !isTable],
                     ['preview', 'this preview', true],
                   ];
                   return (
@@ -328,13 +339,13 @@ function PipelinePreviews({ pipeline }: { pipeline: { uuid: string } }) {
                                 block_run_id: block.baseline_block_run_id,
                                 block_uuid: block.block_uuid,
                                 pipeline_uuid: pipelineUUID,
-                                variable_uuid: name,
+                                variable_uuid: variableUUID,
                               }
                               : {
                                 block_uuid: block.block_uuid,
                                 pipeline_uuid: pipelineUUID,
                                 preview_id: preview.id,
-                                variable_uuid: name,
+                                variable_uuid: variableUUID,
                               }}
                           />
                         </Spacing>

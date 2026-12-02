@@ -204,3 +204,131 @@ class ChangePreviewTest(DBTestCase):
         self.assertIn('0 added, 1 removed, 3 changed (double 3), 1 unchanged, by id',
                       result.output)
         self.assertIn('writes to a destination; previews never run exporters', result.output)
+
+
+SQL_PROFILE = 'previews_duckdb'
+
+
+class SqlPreviewTest(DBTestCase):
+    """SQL blocks run in the warehouse into the preview schema, never into their tables."""
+
+    def setUp(self):
+        super().setUp()
+        self.pipeline = Pipeline.create(self.faker.unique.name(), repo_path=self.repo_path)
+        self.database = Path(self.repo_path) / f'{self.pipeline.uuid}.duckdb'
+        io_config = Path(self.repo_path) / 'io_config.yaml'
+        previous = io_config.read_text() if io_config.exists() else None
+        io_config.write_text(f'{SQL_PROFILE}:\n  DUCKDB_DATABASE: {self.database}\n')
+        self.addCleanup(
+            lambda: io_config.write_text(previous) if previous is not None
+            else io_config.unlink(),
+        )
+        uuid = self.pipeline.uuid
+        load = Block.create(f'{uuid}_load', 'data_loader', self.repo_path, pipeline=self.pipeline)
+        Path(load.file_path).write_text(textwrap.dedent(LOAD))
+        self.double = self.sql('double', 'SELECT id, value * 2 AS double FROM {{ df_1 }}', [load])
+        self.total = self.sql('total', 'SELECT sum(double) AS total FROM {{ df_1 }}',
+                              [self.double])
+        after = Block.create(f'{uuid}_after', 'transformer', self.repo_path,
+                             pipeline=self.pipeline, upstream_block_uuids=[self.total.uuid])
+        Path(after.file_path).write_text(textwrap.dedent('''
+            @transformer
+            def after(frame, *args, **kwargs):
+                frame['half'] = frame['total'] / 2
+                return frame
+        '''))
+        self.load_uuid, self.after_uuid = load.uuid, after.uuid
+        self.pipeline = Pipeline.get(uuid, repo_path=self.repo_path)
+
+    def sql(self, name, query, upstream):
+        block = Block.create(
+            f'{self.pipeline.uuid}_{name}', 'transformer', self.repo_path,
+            pipeline=self.pipeline, language='sql',
+            upstream_block_uuids=[b.uuid for b in upstream],
+            configuration=dict(data_provider='duckdb', data_provider_profile=SQL_PROFILE,
+                               data_provider_schema='main', export_write_policy='replace'),
+        )
+        Path(block.file_path).write_text(query)
+        return block
+
+    def query(self, statement):
+        import duckdb
+
+        with duckdb.connect(str(self.database), read_only=True) as connection:
+            return connection.execute(statement).fetchall()
+
+    def baseline(self):
+        run = trigger_pipeline(self.pipeline.uuid, variables={})
+        run = run_in_process(run, log=lambda _line: None)
+        self.assertEqual(run.status, 'completed')
+        return run
+
+    def preview(self):
+        created = previews.create(self.pipeline)
+        return previews.run(
+            Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path), created['id'],
+            log=lambda _line: None,
+        )
+
+    def test_a_changed_sql_block_writes_the_preview_schema_and_the_blocks_after_read_it(self):
+        self.baseline()
+        double_table = self.pipeline.get_block(self.double.uuid).table_name
+        total_table = self.pipeline.get_block(self.total.uuid).table_name
+        Path(self.double.file_path).write_text(
+            'SELECT id, value * 3 AS double FROM {{ df_1 }} WHERE id < 4')
+
+        preview = self.preview()
+
+        self.assertEqual(preview['state'], 'done', preview.get('error'))
+        rows = {r['block_uuid']: r for r in preview['blocks']}
+        for uuid in (self.double.uuid, self.total.uuid, self.after_uuid):
+            self.assertEqual(rows[uuid]['status'], 'previewed', rows[uuid].get('error'))
+        pid = preview['id']
+        self.assertEqual(rows[self.double.uuid]['table'], f'mage_preview.{double_table}_{pid}')
+        # The block after it read the preview's table: 0 + 30 + 60 + 90.
+        self.assertEqual(self.query(f'SELECT total FROM mage_preview.{total_table}_{pid}'),
+                         [(180,)])
+        # Compared with the block's own relation in the warehouse: the baseline ran it as a
+        # view of a compiled chain, which kept no rows of it.
+        compared = rows[self.double.uuid]['outputs']['table']
+        self.assertIn(f'against main.{double_table} as it is now', compared['detail'])
+        diff = compared['diff']
+        self.assertEqual((diff['removed'], diff['changed'], diff['unchanged']), (1, 3, 1))
+        self.assertEqual(rows[self.after_uuid]['outputs']['output_0']['result'], 'differs')
+        # The blocks' own tables keep the run's rows: 0 + 20 + 40 + 60 + 80.
+        self.assertEqual(self.query(f'SELECT total FROM main.{total_table}'), [(200,)])
+        self.assertEqual(self.pipeline.get_block(self.double.uuid).configuration[
+            'data_provider_schema'], 'main')
+        # The load block's DataFrame was uploaded for the SQL block into the preview schema.
+        recorded = {t['block_uuid'] for t in preview['tables']}
+        self.assertEqual(recorded, {self.load_uuid, self.double.uuid, self.total.uuid})
+
+        # Removing the preview drops its tables.
+        with patch.object(previews, 'KEEP', 0):
+            previews._prune(self.pipeline)
+        self.assertEqual(self.query(
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'mage_preview'"
+        ), [(0,)])
+        self.assertEqual(previews.listed(self.pipeline), [])
+
+    def test_sql_previews_can_be_off_and_a_schema_that_cannot_be_made_says_how(self):
+        self.baseline()
+        Path(self.double.file_path).write_text('SELECT id, value AS double FROM {{ df_1 }}')
+        config = SimpleNamespace(previews=dict(sql=False))
+        with patch('mage_ai.data_preparation.repo_manager.get_repo_config',
+                   return_value=config):
+            preview = self.preview()
+        double = {r['block_uuid']: r for r in preview['blocks']}[self.double.uuid]
+        self.assertEqual(double['status'], 'not run')
+        self.assertIn('previews of SQL blocks are off', double['reason'])
+
+        def refused(loader, provider, statement):
+            raise RuntimeError('permission denied for database lake')
+
+        with patch('mage_ai.orchestration.preview_tables._run', side_effect=refused):
+            preview = self.preview()
+        double = {r['block_uuid']: r for r in preview['blocks']}[self.double.uuid]
+        self.assertEqual(double['status'], 'failed')
+        self.assertIn('cannot create the preview schema mage_preview with the profile '
+                      f'{SQL_PROFILE} (permission denied for database lake)', double['error'])
+        self.assertIn('set previews.schema in metadata.yaml', double['error'])

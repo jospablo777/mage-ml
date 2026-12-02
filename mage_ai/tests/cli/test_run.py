@@ -261,3 +261,31 @@ class VarOptionTests(TestCase):
         variables = mock_executor_factory.get_pipeline_executor.return_value.execute.call_args \
             .kwargs['global_vars']
         assert variables['a'] == 1 and variables['b'] == 2 and variables['c'] == 'text'
+
+
+class NewProjectRunTest(TestCase):
+    def test_a_new_project_records_its_first_command_line_run(self):
+        """
+        I-644: a project no server had started had no run history tables, so mage run
+        warned that the run could not be recorded. In a process of its own, as a user runs it.
+        """
+        import subprocess
+        import sys
+
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith('MAGE_') and k != 'DATABASE_CONNECTION_URL'}
+
+        def mage(*args):
+            return subprocess.run(
+                [sys.executable, '-m', 'mage_ai.cli.main', *args], cwd=directory, env=env,
+                capture_output=True, text=True, timeout=600,
+            )
+
+        self.assertEqual(mage('init', 'demo').returncode, 0)
+        result = mage('run', 'demo', 'example_pipeline')
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertNotIn('could not be recorded', output)
+        self.assertIn('Recorded as pipeline run 1', output)

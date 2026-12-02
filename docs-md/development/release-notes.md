@@ -19,6 +19,22 @@
   removed); it takes `schema_mode`. deltalake moves to 1.x in the `streaming` extra and
   in mage-integrations.
 
+### SQL blocks in change previews
+
+- A changed SQL block (PostgreSQL or DuckDB), and a SQL block after one, runs in the
+  warehouse into the preview schema (`mage_preview`, created when missing; `previews` in
+  metadata.yaml renames it or turns SQL previews off), never into its own table. The blocks
+  after it read the preview's table, it is compared with the block's own table over all
+  rows, and the tables are dropped with the preview.
+- Fixed: a DuckDB SQL block in a schema other than the default one could not be read by
+  the blocks after it, nor read the DataFrames of the Python blocks before it: `{{ df_1 }}`
+  named the table without its schema.
+
+### Fixes
+
+- `mage run` in a project no server had started warned that the run could not be
+  recorded (its run history had no tables yet). The first record now creates them.
+
 ## MageML 0.5.0 (2026-12-02)
 
 ### Faster on large projects

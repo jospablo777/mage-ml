@@ -8,8 +8,9 @@ completed run (the baseline), before it ships.
 2. The candidates run in a partition of their own, `previews/<id>`, on the baseline's
    inputs: every other block's stored outputs are linked there (hard links, no copy), so a
    candidate reads what the baseline's blocks read. Exporters and sensors never run (they
-   write to or wait on the outside), nor do SQL blocks (they run in the warehouse) or
-   dynamic blocks; the blocks after them read their baseline outputs.
+   write to or wait on the outside), nor do dynamic blocks; the blocks after them read
+   their baseline outputs. SQL blocks run in the warehouse into a preview schema, never
+   into their own tables (preview_tables.py).
 3. Each candidate's outputs are compared with the baseline's: stored DataFrames in Rust
    (column_atlas_native.diff_outputs: schema, then rows added, removed and changed by key,
    or as multisets without one), other values as fusion verification compares them.
@@ -36,7 +37,7 @@ from mage_ai.data_preparation.models.constants import (
     BlockLanguage,
     BlockType,
 )
-from mage_ai.orchestration import run_records
+from mage_ai.orchestration import preview_tables, run_records
 from mage_ai.shared.utils import clean_name
 
 PARTITION_PREFIX = 'previews'
@@ -172,19 +173,23 @@ def _ordered(pipeline) -> List:
     return _ordered_blocks(pipeline)
 
 
-def _not_run(block) -> Optional[str]:
+def _not_run(block, sql_on: bool) -> Optional[str]:
     if block.type in NOT_RUN_TYPES:
         return NOT_RUN_TYPES[block.type]
-    if block.language == BlockLanguage.SQL:
-        return 'runs in the warehouse; previews do not run SQL blocks'
+    sql = preview_tables.not_run_reason(block, sql_on)
+    if sql:
+        return sql
     configuration = block.configuration or {}
     if configuration.get('dynamic') or getattr(block, 'is_dynamic_child', False):
         return 'is dynamic; previews do not run dynamic blocks'
     return None
 
 
-def plan(pipeline, changed: Dict[str, str]) -> List[Dict[str, Any]]:
-    """Each block in order: run (a candidate), not run (with why), or unchanged."""
+def plan(pipeline, changed: Dict[str, str], sql_on: bool = True) -> List[Dict[str, Any]]:
+    """
+    Each block in order: run (a candidate), not run (with why), or unchanged. sql_on: SQL
+    blocks run (into the preview schema).
+    """
     candidates: Set[str] = set()
     # Changed, or reading a change, but not run: what reads them has no new input.
     unpreviewed: Set[str] = set()
@@ -203,7 +208,7 @@ def plan(pipeline, changed: Dict[str, str]) -> List[Dict[str, Any]]:
         if why is None:
             rows.append(dict(block_uuid=block.uuid, status='unchanged', reason=''))
             continue
-        skip = _not_run(block)
+        skip = _not_run(block, sql_on)
         if skip:
             unpreviewed.add(block.uuid)
             rows.append(dict(block_uuid=block.uuid, status='not run', reason=f'{why}; it {skip}'))
@@ -251,11 +256,56 @@ def _schema_columns(path: str) -> List[str]:
     return list(pq.read_schema(path).names)
 
 
+def compare_files(block, base: str, cand: str,
+                  keys: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
+    """Two Parquet files of the block's rows, compared in Rust: schema, then rows by key."""
+    import column_atlas_native
+
+    key = _key(block, keys)
+    if not key and 'id' in _schema_columns(base) and 'id' in _schema_columns(cand):
+        key = ['id']
+    diff = json.loads(column_atlas_native.diff_outputs(base, cand, json.dumps(dict(keys=key))))
+    if key and diff.get('duplicate_keys') and not diff.get('complete') and \
+            not (keys and keys.get(block.uuid)):
+        # An inferred key that is not unique: compared as multisets instead.
+        diff = json.loads(column_atlas_native.diff_outputs(
+            base, cand, json.dumps(dict(keys=[])),
+        ))
+    same = (
+        diff.get('complete') and not any(diff['schema'].values())
+        and not diff.get('added') and not diff.get('removed')
+        and not diff.get('changed')
+    )
+    return dict(result='same' if same else 'differs', diff=diff)
+
+
+def _compare_tables(pipeline, block, table: Dict[str, Any], part: str,
+                    keys: Optional[Dict[str, List[str]]]) -> Dict[str, Any]:
+    """
+    A SQL block's preview table against its own table (or view) in the warehouse as it is
+    now: a compiled chain kept no rows of the block, and its table has all of them.
+    """
+    folder = os.path.join(_partition_dir(pipeline, part), clean_name(block.uuid), '.compare')
+    os.makedirs(folder, exist_ok=True)
+    base, cand = os.path.join(folder, 'own.parquet'), os.path.join(folder, 'preview.parquet')
+    try:
+        if not preview_tables.write_parquet(pipeline.repo_path, table, table.get('own_schema'),
+                                            table['own_table'], base):
+            return dict(result='added', detail=f"{table['own_table']} does not exist yet.")
+        preview_tables.write_parquet(pipeline.repo_path, table, table['schema'], table['table'],
+                                     cand)
+    except Exception as error:
+        return dict(result='not compared', detail=f'Reading the tables failed: {error}')
+    compared = compare_files(block, base, cand, keys)
+    compared['detail'] = (f"{table['schema']}.{table['table']} against "
+                          f"{table.get('own_schema') or 'the default schema'}."
+                          f"{table['own_table']} as it is now")
+    return compared
+
+
 def compare_outputs(pipeline, block, baseline_part: str, candidate_part: str,
                     keys: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
     """Each output of the block, the baseline's against the candidate's."""
-    import column_atlas_native
-
     from mage_ai.orchestration.fusion_verify import compare_values
 
     manager = pipeline.variable_manager
@@ -276,24 +326,7 @@ def compare_outputs(pipeline, block, baseline_part: str, candidate_part: str,
         base = _parquet(pipeline, block.uuid, name, baseline_part)
         cand = _parquet(pipeline, block.uuid, name, candidate_part)
         if base and cand:
-            key = _key(block, keys)
-            if not key and 'id' in _schema_columns(base) and 'id' in _schema_columns(cand):
-                key = ['id']
-            diff = json.loads(column_atlas_native.diff_outputs(
-                base, cand, json.dumps(dict(keys=key)),
-            ))
-            if key and diff.get('duplicate_keys') and not diff.get('complete') and \
-                    not (keys and keys.get(block.uuid)):
-                # An inferred key that is not unique: compared as multisets instead.
-                diff = json.loads(column_atlas_native.diff_outputs(
-                    base, cand, json.dumps(dict(keys=[])),
-                ))
-            same = (
-                diff.get('complete') and not any(diff['schema'].values())
-                and not diff.get('added') and not diff.get('removed')
-                and not diff.get('changed')
-            )
-            outputs[name] = dict(result='same' if same else 'differs', diff=diff)
+            outputs[name] = compare_files(block, base, cand, keys)
             continue
         try:
             expected = manager.get_variable(
@@ -343,7 +376,6 @@ def create(pipeline, baseline_run=None, keys: Optional[Dict[str, List[str]]] = N
 def run(pipeline, preview_id: str, log: Callable[[str], None] = print) -> Dict[str, Any]:
     """Runs a queued preview to its end; the preview's file says where it is."""
     from mage_ai.orchestration.db.models.schedules import PipelineRun
-    from mage_ai.orchestration.incidents import error_line
 
     preview = read(pipeline, preview_id)
     preview.update(state='running', started_at=_now())
@@ -351,7 +383,8 @@ def run(pipeline, preview_id: str, log: Callable[[str], None] = print) -> Dict[s
     try:
         baseline = PipelineRun.get(preview['baseline_run_id'])
         changed, files = changes(pipeline, baseline)
-        rows = plan(pipeline, changed)
+        sql = preview_tables.settings(pipeline.repo_path)
+        rows = plan(pipeline, changed, sql['sql'])
         preview.update(changed_files=files, blocks=rows)
         write(pipeline, preview)
         base_part = baseline.execution_partition
@@ -378,42 +411,14 @@ def run(pipeline, preview_id: str, log: Callable[[str], None] = print) -> Dict[s
             )
         variables = baseline.get_variables()
         baseline_block_runs = {b.block_uuid: b.id for b in baseline.block_runs}
-        failed: Set[str] = set()
-        for row in rows:
-            if row['status'] != 'run':
-                continue
-            block = pipeline.get_block(row['block_uuid'])
-            upstream_failed = [u.uuid for u in (block.upstream_blocks or []) if u.uuid in failed]
-            if upstream_failed:
-                row.update(status='not run', reason=f'{upstream_failed[0]} failed')
-                failed.add(block.uuid)
-                continue
-            # The candidate's outputs, not the linked baseline's.
-            shutil.rmtree(os.path.join(_partition_dir(pipeline, part), clean_name(block.uuid)),
-                          ignore_errors=True)
-            log(f'Running {block.uuid}: {row["reason"]}')
-            try:
-                block.execute_sync(
-                    execution_partition=part,
-                    global_vars=dict(variables),
-                    run_all_blocks=True,
-                    update_status=False,
-                    analyze_outputs=False,
-                    verify_output=False,
-                )
-            except Exception as error:
-                text = ''.join(traceback.format_exception(error))
-                row.update(status='failed', error=error_line(text) or str(error))
-                failed.add(block.uuid)
-                write(pipeline, preview)
-                continue
-            row.update(
-                status='previewed',
-                outputs=compare_outputs(pipeline, block, base_part, part, preview.get('keys')),
-                # The run's outputs of the block, to open next to the preview's.
-                baseline_block_run_id=baseline_block_runs.get(block.uuid),
-            )
+        sql_blocks = [pipeline.get_block(r['block_uuid']) for r in rows
+                      if r['status'] == 'run' and
+                      pipeline.get_block(r['block_uuid']).language == BlockLanguage.SQL]
+        with preview_tables.redirected(pipeline, sql_blocks, preview_id, sql['schema']) as tables:
+            preview['tables'] = tables
             write(pipeline, preview)
+            _run_candidates(pipeline, preview, rows, part, base_part, variables,
+                            baseline_block_runs, sql['schema'], log)
         preview.update(state='done', finished_at=_now())
     except Exception as error:
         preview.update(state='failed', finished_at=_now(), error=str(error))
@@ -422,10 +427,90 @@ def run(pipeline, preview_id: str, log: Callable[[str], None] = print) -> Dict[s
     return preview
 
 
+def _run_candidates(pipeline, preview: Dict[str, Any], rows: List[Dict[str, Any]], part: str,
+                    base_part: str, variables: Dict[str, Any],
+                    baseline_block_runs: Dict[str, int], schema: str,
+                    log: Callable[[str], None]) -> None:
+    """Runs the candidates in order into the preview's partition, comparing each."""
+    from mage_ai.orchestration.incidents import error_line
+
+    failed: Set[str] = set()
+    # Per (provider, profile): None once the preview schema is there, or why it cannot be.
+    schemas: Dict[tuple, Optional[str]] = {}
+    for row in rows:
+        if row['status'] != 'run':
+            continue
+        block = pipeline.get_block(row['block_uuid'])
+        upstream_failed = [u.uuid for u in (block.upstream_blocks or []) if u.uuid in failed]
+        if upstream_failed:
+            row.update(status='not run', reason=f'{upstream_failed[0]} failed')
+            failed.add(block.uuid)
+            continue
+        if block.language == BlockLanguage.SQL:
+            configuration = block.configuration or {}
+            where = (configuration.get('data_provider'),
+                     configuration.get('data_provider_profile'))
+            if where not in schemas:
+                try:
+                    preview_tables.ensure_schema(pipeline.repo_path, block, schema)
+                    schemas[where] = None
+                except preview_tables.SchemaError as error:
+                    schemas[where] = str(error)
+            if schemas[where]:
+                row.update(status='failed', error=f'{block.uuid} {schemas[where]}')
+                failed.add(block.uuid)
+                write(pipeline, preview)
+                continue
+        # The candidate's outputs, not the linked baseline's.
+        shutil.rmtree(os.path.join(_partition_dir(pipeline, part), clean_name(block.uuid)),
+                      ignore_errors=True)
+        log(f'Running {block.uuid}: {row["reason"]}')
+        try:
+            block.execute_sync(
+                execution_partition=part,
+                global_vars=dict(variables),
+                run_all_blocks=True,
+                update_status=False,
+                analyze_outputs=False,
+                verify_output=False,
+            )
+        except Exception as error:
+            text = ''.join(traceback.format_exception(error))
+            row.update(status='failed', error=error_line(text) or str(error))
+            failed.add(block.uuid)
+            write(pipeline, preview)
+            continue
+        table = next((t for t in preview.get('tables') or []
+                      if t['block_uuid'] == block.uuid), None)
+        if table and block.language == BlockLanguage.SQL:
+            outputs = dict(table=_compare_tables(pipeline, block, table, part,
+                                                 preview.get('keys')))
+            row['table'] = f"{table['schema']}.{table['table']}"
+        else:
+            outputs = compare_outputs(pipeline, block, base_part, part, preview.get('keys'))
+        row.update(
+            status='previewed',
+            outputs=outputs,
+            # The run's outputs of the block, to open next to the preview's.
+            baseline_block_run_id=baseline_block_runs.get(block.uuid),
+        )
+        write(pipeline, preview)
+
+
 def _prune(pipeline) -> None:
-    """The pipeline's previews past the newest KEEP, with their outputs, removed."""
+    """
+    The pipeline's previews past the newest KEEP removed, with their outputs and their
+    tables; one whose tables could not all be dropped stays, with why, and is tried again.
+    """
     for old in listed(pipeline)[KEEP:]:
         shutil.rmtree(_partition_dir(pipeline, partition(old['id'])), ignore_errors=True)
+        if old.get('tables'):
+            failed = preview_tables.drop(pipeline.repo_path, old['tables'])
+            if failed:
+                kept = read(pipeline, old['id'])
+                kept['drop_errors'] = failed
+                write(pipeline, kept)
+                continue
         try:
             os.remove(_path(pipeline, old['id']))
         except OSError:
@@ -480,6 +565,8 @@ def format_preview(preview: Dict[str, Any]) -> str:
         lines.append(
             f"  {block['block_uuid']:<{width}}  {status}" + (f': {reason}' if reason else '')
         )
+        if block.get('table'):
+            lines.append(f"  {'':<{width}}    wrote {block['table']}")
         for name, output in (block.get('outputs') or {}).items():
             details = _describe(output['diff']) if output.get('diff') else [
                 f"{output['result']}" + (f": {output['detail']}" if output.get('detail') else '')

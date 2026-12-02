@@ -324,12 +324,14 @@ def execute_sql_code(
             not is_dynamic and duckdb.create_upstream_block_tables(
                 loader,
                 block,
+                schema_name=schema,
                 **create_upstream_block_tables_kwargs,
             )
 
             query_string = duckdb.interpolate_input_data(
                 block,
                 query,
+                default_schema=loader.default_schema(),
                 **interpolate_input_data_kwargs,
             )
 
