@@ -94,6 +94,9 @@ function ImportExportPage() {
   };
 
   const changes = (plan?.files || []).filter(file => file.action !== 'keep');
+  // A pipeline whose files this project has already (same content) is still created: Import
+  // stays on for it, not only for files to write (I-635).
+  const pipelinesToWrite = (plan?.pipelines || []).filter(pipeline => pipeline.action !== 'skip');
 
   return (
     <SettingsDashboard
@@ -237,7 +240,8 @@ function ImportExportPage() {
               )}
               <Spacing mt={2}>
                 <Button
-                  disabled={busy || plan.conflicts.length > 0 || changes.length === 0}
+                  disabled={busy || plan.conflicts.length > 0
+                    || (changes.length === 0 && pipelinesToWrite.length === 0)}
                   loading={busy}
                   onClick={async () => {
                     setBusy(true);
