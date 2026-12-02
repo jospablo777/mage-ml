@@ -149,7 +149,8 @@ including the data-type fixes needed for pandas 3, Polars 2 and pyarrow 26.
 
 MageML is on PyPI, with prebuilt packages for Python 3.12 to 3.14 on Linux (x86_64, arm64)
 and macOS on Apple silicon; on Windows, use WSL 2. No Rust or compiler is needed to
-install. We recommend [uv](https://docs.astral.sh/uv/):
+install; on 3.14 the `all` extra builds one package from source (faster-fifo), which needs
+a C compiler. Releases are tested on 3.12 and 3.14. We recommend [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv init --python 3.12 my-pipelines

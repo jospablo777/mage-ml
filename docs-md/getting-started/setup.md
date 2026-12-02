@@ -5,7 +5,9 @@
 ## Get MageML
 
 MageML installs from PyPI, with prebuilt packages for Python 3.12 to 3.14 on Linux (x86_64
-and arm64) and macOS on Apple silicon. On Windows, use WSL 2. The install
+and arm64) and macOS on Apple silicon. On Windows, use WSL 2. Releases are tested on 3.12
+and 3.14; on 3.14 the `all` extra builds one package from source (faster-fifo), which needs
+a C compiler. The install
 needs no Rust or compiler; Rust and R are needed only to run Rust or R blocks (see
 [Rust setup](../guides/blocks/rust-setup.md) and [R setup](../guides/blocks/r-setup.md)).
 
