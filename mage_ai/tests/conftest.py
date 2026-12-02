@@ -6,6 +6,15 @@ import tempfile
 import freezegun
 import pytest
 
+# This process's test database as an interrupted run left it: its tables without the
+# migrations' record failed every later setUpClass with "table ... already exists". Removed
+# before anything imports mage_ai's database (TEST_DB in mage_ai/orchestration/db names it
+# the same way), which would otherwise hold it open.
+_TEST_DB = f"test{os.getenv('PYTEST_XDIST_WORKER', '')}.db"
+for _name in (_TEST_DB, f'{_TEST_DB}-journal', f'{_TEST_DB}-wal', f'{_TEST_DB}-shm'):
+    if os.path.isfile(_name):
+        os.remove(_name)
+
 os.environ['ENV'] = 'test_mage'
 
 # kubernetes 37 imports its models when an attribute of kubernetes.client is first read,
