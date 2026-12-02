@@ -1,0 +1,372 @@
+[
+ {
+  "records": [
+   {
+    "id": 1,
+    "v": "a"
+   },
+   {
+    "id": 2,
+    "v": "b"
+   },
+   {
+    "id": 1,
+    "v": "c"
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": null,
+  "latest": [
+   {
+    "id": 2,
+    "v": "b"
+   },
+   {
+    "id": 1,
+    "v": "c"
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "id": 1,
+    "v": "a",
+    "_mage_deleted_at": null
+   },
+   {
+    "id": 1,
+    "v": null,
+    "_mage_deleted_at": "2026-01-01"
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": "_mage_deleted_at",
+  "latest": [
+   {
+    "id": 1,
+    "v": "a",
+    "_mage_deleted_at": "2026-01-01"
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "a": 1,
+    "b": 1,
+    "v": 1
+   },
+   {
+    "a": 1,
+    "b": 2,
+    "v": 2
+   },
+   {
+    "a": 1,
+    "b": 1,
+    "v": 3
+   }
+  ],
+  "keys": [
+   "a",
+   "b"
+  ],
+  "deleted": null,
+  "latest": [
+   {
+    "a": 1,
+    "b": 2,
+    "v": 2
+   },
+   {
+    "a": 1,
+    "b": 1,
+    "v": 3
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "id": 1.0,
+    "v": 1
+   },
+   {
+    "id": 1,
+    "v": 2
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": null,
+  "latest": [
+   {
+    "id": 1.0,
+    "v": 1
+   },
+   {
+    "id": 1,
+    "v": 2
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "id": "1",
+    "v": 1
+   },
+   {
+    "id": 1,
+    "v": 2
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": null,
+  "latest": [
+   {
+    "id": "1",
+    "v": 1
+   },
+   {
+    "id": 1,
+    "v": 2
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "id": null,
+    "v": 1
+   },
+   {
+    "id": null,
+    "v": 2
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": null,
+  "latest": [
+   {
+    "id": null,
+    "v": 2
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "id": {
+     "x": 1,
+     "y": 2
+    },
+    "v": 1
+   },
+   {
+    "id": {
+     "y": 2,
+     "x": 1
+    },
+    "v": 2
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": null,
+  "latest": [
+   {
+    "id": {
+     "y": 2,
+     "x": 1
+    },
+    "v": 2
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "id": 1,
+    "v": null,
+    "_mage_deleted_at": "2026-01-01"
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": "_mage_deleted_at",
+  "latest": [
+   {
+    "id": 1,
+    "v": null,
+    "_mage_deleted_at": "2026-01-01"
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "id": 1,
+    "v": null,
+    "_mage_deleted_at": "2026-01-01"
+   },
+   {
+    "id": 1,
+    "v": "back",
+    "_mage_deleted_at": null
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": "_mage_deleted_at",
+  "latest": [
+   {
+    "id": 1,
+    "v": "back",
+    "_mage_deleted_at": null
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "id": 1,
+    "v": "a",
+    "w": "keep",
+    "_mage_deleted_at": null
+   },
+   {
+    "id": 1,
+    "v": null,
+    "w": null,
+    "_mage_deleted_at": "2026-01-01"
+   },
+   {
+    "id": 1,
+    "v": null,
+    "_mage_deleted_at": "2026-01-02"
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": "_mage_deleted_at",
+  "latest": [
+   {
+    "id": 1,
+    "v": "a",
+    "w": "keep",
+    "_mage_deleted_at": "2026-01-02"
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "id": 2,
+    "v": "x"
+   },
+   {
+    "id": 1,
+    "v": "y"
+   },
+   {
+    "id": 2,
+    "v": "z"
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": null,
+  "latest": [
+   {
+    "id": 1,
+    "v": "y"
+   },
+   {
+    "id": 2,
+    "v": "z"
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "v": "no key"
+   },
+   {
+    "v": "no key either"
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": null,
+  "latest": [
+   {
+    "v": "no key either"
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "id": [
+     1,
+     2
+    ],
+    "v": 1
+   },
+   {
+    "id": [
+     1,
+     2
+    ],
+    "v": 2
+   }
+  ],
+  "keys": [
+   "id"
+  ],
+  "deleted": null,
+  "latest": [
+   {
+    "id": [
+     1,
+     2
+    ],
+    "v": 2
+   }
+  ]
+ },
+ {
+  "records": [
+   {
+    "id": 1,
+    "v": 1
+   }
+  ],
+  "keys": [],
+  "deleted": null,
+  "latest": [
+   {
+    "id": 1,
+    "v": 1
+   }
+  ]
+ }
+]

@@ -1,0 +1,222 @@
+[
+ {
+  "text": "['a', 'b']",
+  "dumps": "[\"a\", \"b\"]"
+ },
+ {
+  "text": "[\"a\", \"b\"]",
+  "dumps": "[\"a\", \"b\"]"
+ },
+ {
+  "text": "(1, 2)",
+  "dumps": "[1, 2]"
+ },
+ {
+  "text": "(1,)",
+  "dumps": "[1]"
+ },
+ {
+  "text": "(1)",
+  "dumps": "1"
+ },
+ {
+  "text": "()",
+  "dumps": "[]"
+ },
+ {
+  "text": "[]",
+  "dumps": "[]"
+ },
+ {
+  "text": "[[]]",
+  "dumps": "[[]]"
+ },
+ {
+  "text": "[(), ()]",
+  "dumps": "[[], []]"
+ },
+ {
+  "text": "[True, False, None]",
+  "dumps": "[true, false, null]"
+ },
+ {
+  "text": "[-1, +2, -0, -0.0, 1_000, 0x1F, 0o17, 0b101, 0XAB]",
+  "dumps": "[-1, 2, 0, -0.0, 1000, 31, 15, 5, 171]"
+ },
+ {
+  "text": "[1e3, .5, 1., 1E-2, 1_0.5, 1e1_0]",
+  "dumps": "[1000.0, 0.5, 1.0, 0.01, 10.5, 10000000000.0]"
+ },
+ {
+  "text": "{'k': [1, {'n': 'x'}]}",
+  "dumps": "{\"k\": [1, {\"n\": \"x\"}]}"
+ },
+ {
+  "text": "{}",
+  "dumps": "{}"
+ },
+ {
+  "text": "{'a': 1, 'a': 2}",
+  "dumps": "{\"a\": 2}"
+ },
+ {
+  "text": "['it\\'s']",
+  "dumps": "[\"it's\"]"
+ },
+ {
+  "text": "['tab\\there']",
+  "dumps": "[\"tab\\there\"]"
+ },
+ {
+  "text": "['\\x41\\u00e9\\U0001F680']",
+  "dumps": "[\"A\\u00e9\\ud83d\\ude80\"]"
+ },
+ {
+  "text": "'a' 'b'",
+  "dumps": "\"ab\""
+ },
+ {
+  "text": "['\\101\\0']",
+  "dumps": "[\"A\\u0000\"]"
+ },
+ {
+  "text": "['\\q']",
+  "dumps": "[\"\\\\q\"]"
+ },
+ {
+  "text": "[1, 2,]",
+  "dumps": "[1, 2]"
+ },
+ {
+  "text": "  [ 1 , 2 ]  ",
+  "dumps": "[1, 2]"
+ },
+ {
+  "text": "[\n1,\n2\n]",
+  "dumps": "[1, 2]"
+ },
+ {
+  "text": "{1, 2}",
+  "error": "TypeError"
+ },
+ {
+  "text": "b'x'",
+  "error": "TypeError"
+ },
+ {
+  "text": "1j",
+  "error": "TypeError"
+ },
+ {
+  "text": "[1, 2",
+  "error": "SyntaxError"
+ },
+ {
+  "text": "'''x'''",
+  "dumps": "\"x\""
+ },
+ {
+  "text": "name",
+  "error": "ValueError"
+ },
+ {
+  "text": "01",
+  "error": "SyntaxError"
+ },
+ {
+  "text": "00",
+  "dumps": "0"
+ },
+ {
+  "text": "1__0",
+  "error": "SyntaxError"
+ },
+ {
+  "text": "[1 2]",
+  "error": "SyntaxError"
+ },
+ {
+  "text": "",
+  "error": "SyntaxError"
+ },
+ {
+  "text": "-'x'",
+  "error": "ValueError"
+ },
+ {
+  "text": "[true]",
+  "error": "ValueError"
+ },
+ {
+  "text": "[null]",
+  "error": "ValueError"
+ },
+ {
+  "text": "[NaN]",
+  "error": "ValueError"
+ },
+ {
+  "text": "{'a'}",
+  "error": "TypeError"
+ },
+ {
+  "text": "[1e]",
+  "error": "SyntaxError"
+ },
+ {
+  "text": "0x",
+  "error": "SyntaxError"
+ },
+ {
+  "text": "--1",
+  "error": "ValueError"
+ },
+ {
+  "text": "-(1)",
+  "dumps": "-1"
+ },
+ {
+  "text": "(1, 2",
+  "error": "SyntaxError"
+ },
+ {
+  "text": "['a\\\nb']",
+  "dumps": "[\"ab\"]"
+ },
+ {
+  "text": "9999999999999999999999999999999999999999",
+  "dumps": "9999999999999999999999999999999999999999"
+ },
+ {
+  "text": "[1.5e400]",
+  "dumps": "[Infinity]"
+ },
+ {
+  "text": "[-0x10]",
+  "dumps": "[-16]"
+ },
+ {
+  "text": "{1: 'one', 2.5: 'x', True: 't'}",
+  "dumps": "{\"1\": \"t\", \"2.5\": \"x\"}"
+ },
+ {
+  "text": "[-True]",
+  "error": "ValueError"
+ },
+ {
+  "text": "['\\N{BULLET}']",
+  "dumps": "[\"\\u2022\"]"
+ },
+ {
+  "text": "[r'raw\\n']",
+  "dumps": "[\"raw\\\\n\"]"
+ },
+ {
+  "text": "[u'uni']",
+  "dumps": "[\"uni\"]"
+ },
+ {
+  "text": "[1_000_000.5e-3]",
+  "dumps": "[1000.0005]"
+ }
+]

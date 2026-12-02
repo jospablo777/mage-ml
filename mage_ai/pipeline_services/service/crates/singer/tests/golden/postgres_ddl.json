@@ -1,0 +1,362 @@
+[
+ {
+  "schema": "common",
+  "unique": [],
+  "keys": [],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"id\" BIGINT, \"name\" TEXT, \"price\" DOUBLE PRECISION, \"active\" BOOLEAN, \"created_at\" TIMESTAMPTZ, \"payload\" JSONB, \"uuid\" TEXT)"
+ },
+ {
+  "schema": "common",
+  "unique": [],
+  "keys": [],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"id\" BIGINT, \"name\" TEXT, \"price\" DOUBLE PRECISION, \"active\" BOOLEAN, \"created_at\" TIMESTAMPTZ, \"payload\" JSONB, \"uuid\" TEXT)"
+ },
+ {
+  "schema": "common",
+  "unique": [],
+  "keys": [
+   "id"
+  ],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"id\" BIGINT, \"name\" TEXT, \"price\" DOUBLE PRECISION, \"active\" BOOLEAN, \"created_at\" TIMESTAMPTZ, \"payload\" JSONB, \"uuid\" TEXT, PRIMARY KEY (\"id\"))"
+ },
+ {
+  "schema": "common",
+  "unique": [],
+  "keys": [
+   "id"
+  ],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"id\" BIGINT, \"name\" TEXT, \"price\" DOUBLE PRECISION, \"active\" BOOLEAN, \"created_at\" TIMESTAMPTZ, \"payload\" JSONB, \"uuid\" TEXT, PRIMARY KEY (\"id\"))"
+ },
+ {
+  "schema": "common",
+  "unique": [
+   "id"
+  ],
+  "keys": [],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"id\" BIGINT, \"name\" TEXT, \"price\" DOUBLE PRECISION, \"active\" BOOLEAN, \"created_at\" TIMESTAMPTZ, \"payload\" JSONB, \"uuid\" TEXT, CONSTRAINT unique_my_schema___tbl__id UNIQUE (\"id\"))"
+ },
+ {
+  "schema": "common",
+  "unique": [
+   "id"
+  ],
+  "keys": [],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"id\" BIGINT, \"name\" TEXT, \"price\" DOUBLE PRECISION, \"active\" BOOLEAN, \"created_at\" TIMESTAMPTZ, \"payload\" JSONB, \"uuid\" TEXT, CONSTRAINT unique_My_Schema___Tbl__id UNIQUE (\"id\"))"
+ },
+ {
+  "schema": "common",
+  "unique": [
+   "id"
+  ],
+  "keys": [
+   "id"
+  ],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"id\" BIGINT, \"name\" TEXT, \"price\" DOUBLE PRECISION, \"active\" BOOLEAN, \"created_at\" TIMESTAMPTZ, \"payload\" JSONB, \"uuid\" TEXT, CONSTRAINT unique_my_schema___tbl__id UNIQUE (\"id\"), PRIMARY KEY (\"id\"))"
+ },
+ {
+  "schema": "common",
+  "unique": [
+   "id"
+  ],
+  "keys": [
+   "id"
+  ],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"id\" BIGINT, \"name\" TEXT, \"price\" DOUBLE PRECISION, \"active\" BOOLEAN, \"created_at\" TIMESTAMPTZ, \"payload\" JSONB, \"uuid\" TEXT, CONSTRAINT unique_My_Schema___Tbl__id UNIQUE (\"id\"), PRIMARY KEY (\"id\"))"
+ },
+ {
+  "schema": "arrays",
+  "unique": [],
+  "keys": [],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"tags\" TEXT[], \"scores\" BIGINT[], \"ratios\" DOUBLE PRECISION[], \"docs\" JSONB[], \"times\" TIMESTAMPTZ[], \"untyped\" TEXT, \"matrix\" BIGINT[])"
+ },
+ {
+  "schema": "arrays",
+  "unique": [],
+  "keys": [],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"tags\" TEXT[], \"scores\" BIGINT[], \"ratios\" DOUBLE PRECISION[], \"docs\" JSONB[], \"times\" TIMESTAMPTZ[], \"untyped\" TEXT, \"matrix\" BIGINT[])"
+ },
+ {
+  "schema": "arrays",
+  "unique": [],
+  "keys": [
+   "tags"
+  ],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"tags\" TEXT[], \"scores\" BIGINT[], \"ratios\" DOUBLE PRECISION[], \"docs\" JSONB[], \"times\" TIMESTAMPTZ[], \"untyped\" TEXT, \"matrix\" BIGINT[], PRIMARY KEY (\"tags\"))"
+ },
+ {
+  "schema": "arrays",
+  "unique": [],
+  "keys": [
+   "tags"
+  ],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"tags\" TEXT[], \"scores\" BIGINT[], \"ratios\" DOUBLE PRECISION[], \"docs\" JSONB[], \"times\" TIMESTAMPTZ[], \"untyped\" TEXT, \"matrix\" BIGINT[], PRIMARY KEY (\"tags\"))"
+ },
+ {
+  "schema": "arrays",
+  "unique": [
+   "tags"
+  ],
+  "keys": [],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"tags\" TEXT[], \"scores\" BIGINT[], \"ratios\" DOUBLE PRECISION[], \"docs\" JSONB[], \"times\" TIMESTAMPTZ[], \"untyped\" TEXT, \"matrix\" BIGINT[], CONSTRAINT unique_my_schema___tbl__tags UNIQUE (\"tags\"))"
+ },
+ {
+  "schema": "arrays",
+  "unique": [
+   "tags"
+  ],
+  "keys": [],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"tags\" TEXT[], \"scores\" BIGINT[], \"ratios\" DOUBLE PRECISION[], \"docs\" JSONB[], \"times\" TIMESTAMPTZ[], \"untyped\" TEXT, \"matrix\" BIGINT[], CONSTRAINT unique_My_Schema___Tbl__tags UNIQUE (\"tags\"))"
+ },
+ {
+  "schema": "arrays",
+  "unique": [
+   "tags"
+  ],
+  "keys": [
+   "tags"
+  ],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"tags\" TEXT[], \"scores\" BIGINT[], \"ratios\" DOUBLE PRECISION[], \"docs\" JSONB[], \"times\" TIMESTAMPTZ[], \"untyped\" TEXT, \"matrix\" BIGINT[], CONSTRAINT unique_my_schema___tbl__tags UNIQUE (\"tags\"), PRIMARY KEY (\"tags\"))"
+ },
+ {
+  "schema": "arrays",
+  "unique": [
+   "tags"
+  ],
+  "keys": [
+   "tags"
+  ],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"tags\" TEXT[], \"scores\" BIGINT[], \"ratios\" DOUBLE PRECISION[], \"docs\" JSONB[], \"times\" TIMESTAMPTZ[], \"untyped\" TEXT, \"matrix\" BIGINT[], CONSTRAINT unique_My_Schema___Tbl__tags UNIQUE (\"tags\"), PRIMARY KEY (\"tags\"))"
+ },
+ {
+  "schema": "any_of",
+  "unique": [],
+  "keys": [],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"when\" TIMESTAMPTZ, \"amount\" DOUBLE PRECISION, \"list\" TEXT[], \"single\" TEXT)"
+ },
+ {
+  "schema": "any_of",
+  "unique": [],
+  "keys": [],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"when\" TIMESTAMPTZ, \"amount\" DOUBLE PRECISION, \"list\" TEXT[], \"single\" TEXT)"
+ },
+ {
+  "schema": "any_of",
+  "unique": [],
+  "keys": [
+   "when"
+  ],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"when\" TIMESTAMPTZ, \"amount\" DOUBLE PRECISION, \"list\" TEXT[], \"single\" TEXT, PRIMARY KEY (\"when\"))"
+ },
+ {
+  "schema": "any_of",
+  "unique": [],
+  "keys": [
+   "when"
+  ],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"when\" TIMESTAMPTZ, \"amount\" DOUBLE PRECISION, \"list\" TEXT[], \"single\" TEXT, PRIMARY KEY (\"when\"))"
+ },
+ {
+  "schema": "any_of",
+  "unique": [
+   "when"
+  ],
+  "keys": [],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"when\" TIMESTAMPTZ, \"amount\" DOUBLE PRECISION, \"list\" TEXT[], \"single\" TEXT, CONSTRAINT unique_my_schema___tbl__when UNIQUE (\"when\"))"
+ },
+ {
+  "schema": "any_of",
+  "unique": [
+   "when"
+  ],
+  "keys": [],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"when\" TIMESTAMPTZ, \"amount\" DOUBLE PRECISION, \"list\" TEXT[], \"single\" TEXT, CONSTRAINT unique_My_Schema___Tbl__when UNIQUE (\"when\"))"
+ },
+ {
+  "schema": "any_of",
+  "unique": [
+   "when"
+  ],
+  "keys": [
+   "when"
+  ],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"when\" TIMESTAMPTZ, \"amount\" DOUBLE PRECISION, \"list\" TEXT[], \"single\" TEXT, CONSTRAINT unique_my_schema___tbl__when UNIQUE (\"when\"), PRIMARY KEY (\"when\"))"
+ },
+ {
+  "schema": "any_of",
+  "unique": [
+   "when"
+  ],
+  "keys": [
+   "when"
+  ],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"when\" TIMESTAMPTZ, \"amount\" DOUBLE PRECISION, \"list\" TEXT[], \"single\" TEXT, CONSTRAINT unique_My_Schema___Tbl__when UNIQUE (\"when\"), PRIMARY KEY (\"when\"))"
+ },
+ {
+  "schema": "quirks",
+  "unique": [],
+  "keys": [],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"nested\" None[], \"any_items\" BOOLEAN[], \"odd\" TEXT, \"array_only\" TEXT, \"number_first\" DOUBLE PRECISION, \"string_datetime_any\" TIMESTAMPTZ)"
+ },
+ {
+  "schema": "quirks",
+  "unique": [],
+  "keys": [],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"nested\" None[], \"any_items\" BOOLEAN[], \"odd\" TEXT, \"array_only\" TEXT, \"number_first\" DOUBLE PRECISION, \"string_datetime_any\" TIMESTAMPTZ)"
+ },
+ {
+  "schema": "quirks",
+  "unique": [],
+  "keys": [
+   "nested"
+  ],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"nested\" None[], \"any_items\" BOOLEAN[], \"odd\" TEXT, \"array_only\" TEXT, \"number_first\" DOUBLE PRECISION, \"string_datetime_any\" TIMESTAMPTZ, PRIMARY KEY (\"nested\"))"
+ },
+ {
+  "schema": "quirks",
+  "unique": [],
+  "keys": [
+   "nested"
+  ],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"nested\" None[], \"any_items\" BOOLEAN[], \"odd\" TEXT, \"array_only\" TEXT, \"number_first\" DOUBLE PRECISION, \"string_datetime_any\" TIMESTAMPTZ, PRIMARY KEY (\"nested\"))"
+ },
+ {
+  "schema": "quirks",
+  "unique": [
+   "nested"
+  ],
+  "keys": [],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"nested\" None[], \"any_items\" BOOLEAN[], \"odd\" TEXT, \"array_only\" TEXT, \"number_first\" DOUBLE PRECISION, \"string_datetime_any\" TIMESTAMPTZ, CONSTRAINT unique_my_schema___tbl__nested UNIQUE (\"nested\"))"
+ },
+ {
+  "schema": "quirks",
+  "unique": [
+   "nested"
+  ],
+  "keys": [],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"nested\" None[], \"any_items\" BOOLEAN[], \"odd\" TEXT, \"array_only\" TEXT, \"number_first\" DOUBLE PRECISION, \"string_datetime_any\" TIMESTAMPTZ, CONSTRAINT unique_My_Schema___Tbl__nested UNIQUE (\"nested\"))"
+ },
+ {
+  "schema": "quirks",
+  "unique": [
+   "nested"
+  ],
+  "keys": [
+   "nested"
+  ],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"nested\" None[], \"any_items\" BOOLEAN[], \"odd\" TEXT, \"array_only\" TEXT, \"number_first\" DOUBLE PRECISION, \"string_datetime_any\" TIMESTAMPTZ, CONSTRAINT unique_my_schema___tbl__nested UNIQUE (\"nested\"), PRIMARY KEY (\"nested\"))"
+ },
+ {
+  "schema": "quirks",
+  "unique": [
+   "nested"
+  ],
+  "keys": [
+   "nested"
+  ],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"nested\" None[], \"any_items\" BOOLEAN[], \"odd\" TEXT, \"array_only\" TEXT, \"number_first\" DOUBLE PRECISION, \"string_datetime_any\" TIMESTAMPTZ, CONSTRAINT unique_My_Schema___Tbl__nested UNIQUE (\"nested\"), PRIMARY KEY (\"nested\"))"
+ },
+ {
+  "schema": "names",
+  "unique": [],
+  "keys": [],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"_select\" TEXT, \"customer_name\" TEXT, \"order_id\" BIGINT)"
+ },
+ {
+  "schema": "names",
+  "unique": [],
+  "keys": [],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"_Select\" TEXT, \"Customer_Name\" TEXT, \"order_id\" BIGINT)"
+ },
+ {
+  "schema": "names",
+  "unique": [],
+  "keys": [
+   "Select"
+  ],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"_select\" TEXT, \"customer_name\" TEXT, \"order_id\" BIGINT, PRIMARY KEY (\"_select\"))"
+ },
+ {
+  "schema": "names",
+  "unique": [],
+  "keys": [
+   "Select"
+  ],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"_Select\" TEXT, \"Customer_Name\" TEXT, \"order_id\" BIGINT, PRIMARY KEY (\"_Select\"))"
+ },
+ {
+  "schema": "names",
+  "unique": [
+   "Select"
+  ],
+  "keys": [],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"_select\" TEXT, \"customer_name\" TEXT, \"order_id\" BIGINT, CONSTRAINT unique_my_schema___tbl___select UNIQUE (\"_select\"))"
+ },
+ {
+  "schema": "names",
+  "unique": [
+   "Select"
+  ],
+  "keys": [],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"_Select\" TEXT, \"Customer_Name\" TEXT, \"order_id\" BIGINT, CONSTRAINT unique_My_Schema___Tbl___Select UNIQUE (\"_Select\"))"
+ },
+ {
+  "schema": "names",
+  "unique": [
+   "Select"
+  ],
+  "keys": [
+   "Select"
+  ],
+  "lower": true,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"_select\" TEXT, \"customer_name\" TEXT, \"order_id\" BIGINT, CONSTRAINT unique_my_schema___tbl___select UNIQUE (\"_select\"), PRIMARY KEY (\"_select\"))"
+ },
+ {
+  "schema": "names",
+  "unique": [
+   "Select"
+  ],
+  "keys": [
+   "Select"
+  ],
+  "lower": false,
+  "ddl": "CREATE TABLE IF NOT EXISTS \"My Schema\".\"Tbl\" (\"_Select\" TEXT, \"Customer_Name\" TEXT, \"order_id\" BIGINT, CONSTRAINT unique_My_Schema___Tbl___Select UNIQUE (\"_Select\"), PRIMARY KEY (\"_Select\"))"
+ }
+]

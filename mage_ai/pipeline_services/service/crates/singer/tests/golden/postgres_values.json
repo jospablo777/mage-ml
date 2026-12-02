@@ -1,0 +1,482 @@
+{
+ "common": [
+  {
+   "json": "{\"id\": 1, \"name\": \"ana\", \"price\": 2.5, \"active\": true, \"created_at\": \"2026-01-02T03:04:05.123456+00:00\", \"payload\": {\"a\": [1, 2]}, \"uuid\": \"0f8fad5b-d9cb-469f-a165-70867728950e\"}",
+   "cells": {
+    "id": {
+     "kind": "cast",
+     "text": "1",
+     "type": "BIGINT"
+    },
+    "name": {
+     "kind": "cast",
+     "text": "ana",
+     "type": "TEXT"
+    },
+    "price": {
+     "kind": "cast",
+     "text": "2.5",
+     "type": "DOUBLE PRECISION"
+    },
+    "active": {
+     "kind": "cast",
+     "text": "True",
+     "type": "BOOLEAN"
+    },
+    "created_at": {
+     "kind": "cast",
+     "text": "2026-01-02T03:04:05.123456+00:00",
+     "type": "TIMESTAMPTZ"
+    },
+    "payload": {
+     "kind": "cast",
+     "text": "{\"a\": [1, 2]}",
+     "type": "JSONB"
+    },
+    "uuid": {
+     "kind": "cast",
+     "text": "0f8fad5b-d9cb-469f-a165-70867728950e",
+     "type": "TEXT"
+    }
+   }
+  },
+  {
+   "json": "{\"id\": 123456789012345678901234567890, \"name\": 42, \"price\": 1e+16, \"active\": \"yes\", \"payload\": \"plain text\", \"uuid\": null}",
+   "cells": {
+    "id": {
+     "kind": "cast",
+     "text": "123456789012345678901234567890",
+     "type": "BIGINT"
+    },
+    "name": {
+     "kind": "cast",
+     "text": "42",
+     "type": "TEXT"
+    },
+    "price": {
+     "kind": "cast",
+     "text": "1e+16",
+     "type": "DOUBLE PRECISION"
+    },
+    "active": {
+     "kind": "cast",
+     "text": "yes",
+     "type": "BOOLEAN"
+    },
+    "created_at": {
+     "kind": "null"
+    },
+    "payload": {
+     "kind": "cast",
+     "text": "\"plain text\"",
+     "type": "JSONB"
+    },
+    "uuid": {
+     "kind": "null"
+    }
+   }
+  },
+  {
+   "json": "{\"id\": 0, \"name\": {\"k\": \"Z\\u00fcrich\"}, \"price\": 0.1, \"active\": false, \"payload\": [1, \"two\"], \"created_at\": \"2026-01-02\"}",
+   "cells": {
+    "id": {
+     "kind": "cast",
+     "text": "0",
+     "type": "BIGINT"
+    },
+    "name": {
+     "kind": "cast",
+     "text": "{\"k\": \"Z\\u00fcrich\"}",
+     "type": "TEXT"
+    },
+    "price": {
+     "kind": "cast",
+     "text": "0.1",
+     "type": "DOUBLE PRECISION"
+    },
+    "active": {
+     "kind": "cast",
+     "text": "False",
+     "type": "BOOLEAN"
+    },
+    "created_at": {
+     "kind": "cast",
+     "text": "2026-01-02",
+     "type": "TIMESTAMPTZ"
+    },
+    "payload": {
+     "kind": "cast",
+     "text": "[1, \"two\"]",
+     "type": "JSONB"
+    },
+    "uuid": {
+     "kind": "null"
+    }
+   }
+  },
+  {
+   "json": "{\"id\": 3, \"name\": \"it's \\\"q\\\" back\\\\slash\\ttab\\nline\", \"payload\": 7}",
+   "cells": {
+    "id": {
+     "kind": "cast",
+     "text": "3",
+     "type": "BIGINT"
+    },
+    "name": {
+     "kind": "cast",
+     "text": "it's \"q\" back\\slash\ttab\nline",
+     "type": "TEXT"
+    },
+    "price": {
+     "kind": "null"
+    },
+    "active": {
+     "kind": "null"
+    },
+    "created_at": {
+     "kind": "null"
+    },
+    "payload": {
+     "kind": "cast",
+     "text": "7",
+     "type": "JSONB"
+    },
+    "uuid": {
+     "kind": "null"
+    }
+   }
+  },
+  {
+   "json": "{\"id\": 4, \"name\": [1, 2], \"payload\": null, \"price\": NaN}",
+   "cells": {
+    "id": {
+     "kind": "cast",
+     "text": "4",
+     "type": "BIGINT"
+    },
+    "name": {
+     "kind": "cast",
+     "text": "[1, 2]",
+     "type": "TEXT"
+    },
+    "price": {
+     "kind": "cast",
+     "text": "nan",
+     "type": "DOUBLE PRECISION"
+    },
+    "active": {
+     "kind": "null"
+    },
+    "created_at": {
+     "kind": "null"
+    },
+    "payload": {
+     "kind": "null"
+    },
+    "uuid": {
+     "kind": "null"
+    }
+   }
+  },
+  {
+   "json": "{\"id\": 5, \"name\": true, \"payload\": {\"emoji\": \"\\ud83d\\ude80\", \"n\": 1e+16}}",
+   "cells": {
+    "id": {
+     "kind": "cast",
+     "text": "5",
+     "type": "BIGINT"
+    },
+    "name": {
+     "kind": "cast",
+     "text": "True",
+     "type": "TEXT"
+    },
+    "price": {
+     "kind": "null"
+    },
+    "active": {
+     "kind": "null"
+    },
+    "created_at": {
+     "kind": "null"
+    },
+    "payload": {
+     "kind": "cast",
+     "text": "{\"emoji\": \"\\ud83d\\ude80\", \"n\": 1e+16}",
+     "type": "JSONB"
+    },
+    "uuid": {
+     "kind": "null"
+    }
+   }
+  },
+  {
+   "json": "{\"id\": 6}",
+   "cells": {
+    "id": {
+     "kind": "cast",
+     "text": "6",
+     "type": "BIGINT"
+    },
+    "name": {
+     "kind": "null"
+    },
+    "price": {
+     "kind": "null"
+    },
+    "active": {
+     "kind": "null"
+    },
+    "created_at": {
+     "kind": "null"
+    },
+    "payload": {
+     "kind": "null"
+    },
+    "uuid": {
+     "kind": "null"
+    }
+   }
+  },
+  {
+   "json": "{\"id\": 7, \"extra\": \"not in schema\", \"name\": \"\"}",
+   "cells": {
+    "id": {
+     "kind": "cast",
+     "text": "7",
+     "type": "BIGINT"
+    },
+    "name": {
+     "kind": "cast",
+     "text": "",
+     "type": "TEXT"
+    },
+    "price": {
+     "kind": "null"
+    },
+    "active": {
+     "kind": "null"
+    },
+    "created_at": {
+     "kind": "null"
+    },
+    "payload": {
+     "kind": "null"
+    },
+    "uuid": {
+     "kind": "null"
+    }
+   }
+  },
+  {
+   "json": "{\"id\": 8, \"name\": -0.0, \"price\": -1.5e-07, \"payload\": false}",
+   "cells": {
+    "id": {
+     "kind": "cast",
+     "text": "8",
+     "type": "BIGINT"
+    },
+    "name": {
+     "kind": "cast",
+     "text": "-0.0",
+     "type": "TEXT"
+    },
+    "price": {
+     "kind": "cast",
+     "text": "-1.5e-07",
+     "type": "DOUBLE PRECISION"
+    },
+    "active": {
+     "kind": "null"
+    },
+    "created_at": {
+     "kind": "null"
+    },
+    "payload": {
+     "kind": "cast",
+     "text": "false",
+     "type": "JSONB"
+    },
+    "uuid": {
+     "kind": "null"
+    }
+   }
+  }
+ ],
+ "arrays": [
+  {
+   "json": "{\"tags\": [\"a\", \"b,c\", null], \"scores\": [1, 2], \"ratios\": [0.5, 1e+16], \"docs\": [{\"a\": 1}, null], \"times\": [\"2026-01-01T00:00:00Z\"], \"untyped\": [1, \"x\"], \"matrix\": [[1, 2], [3, 4]]}",
+   "cells": {
+    "tags": {
+     "kind": "array",
+     "text": "{\"a\",\"b,c\",NULL}"
+    },
+    "scores": {
+     "kind": "array",
+     "text": "{1,2}"
+    },
+    "ratios": {
+     "kind": "array",
+     "text": "{0.5,1e+16}"
+    },
+    "docs": {
+     "kind": "jsonb",
+     "expression": "ARRAY['{\"a\": 1}', NULL]::JSONB[]"
+    },
+    "times": {
+     "kind": "array",
+     "text": "{\"2026-01-01T00:00:00Z\"}"
+    },
+    "untyped": {
+     "kind": "array",
+     "text": "{1,\"x\"}"
+    },
+    "matrix": {
+     "kind": "array",
+     "text": "{{1,2},{3,4}}"
+    }
+   }
+  },
+  {
+   "json": "{\"tags\": \"[\\\"j\\\", \\\"k\\\"]\", \"scores\": \"[3, 4]\", \"docs\": [\"{\\\"b\\\": 2}\"]}",
+   "cells": {
+    "tags": {
+     "kind": "array",
+     "text": "{\"j\",\"k\"}"
+    },
+    "scores": {
+     "kind": "array",
+     "text": "{3,4}"
+    },
+    "ratios": {
+     "kind": "null"
+    },
+    "docs": {
+     "kind": "jsonb",
+     "expression": "ARRAY['{\"b\": 2}']::JSONB[]"
+    },
+    "times": {
+     "kind": "null"
+    },
+    "untyped": {
+     "kind": "null"
+    },
+    "matrix": {
+     "kind": "null"
+    }
+   }
+  },
+  {
+   "json": "{\"tags\": \"['p', 'q']\", \"scores\": \"(5, 6)\", \"untyped\": \"[True, None, 1.5]\"}",
+   "cells": {
+    "tags": {
+     "kind": "array",
+     "text": "{\"p\",\"q\"}"
+    },
+    "scores": {
+     "kind": "array",
+     "text": "{5,6}"
+    },
+    "ratios": {
+     "kind": "null"
+    },
+    "docs": {
+     "kind": "null"
+    },
+    "times": {
+     "kind": "null"
+    },
+    "untyped": {
+     "kind": "array",
+     "text": "{true,NULL,1.5}"
+    },
+    "matrix": {
+     "kind": "null"
+    }
+   }
+  },
+  {
+   "json": "{\"tags\": [], \"scores\": null, \"docs\": [], \"ratios\": []}",
+   "cells": {
+    "tags": {
+     "kind": "array",
+     "text": "{}"
+    },
+    "scores": {
+     "kind": "null"
+    },
+    "ratios": {
+     "kind": "array",
+     "text": "{}"
+    },
+    "docs": {
+     "kind": "jsonb",
+     "expression": "ARRAY[]::JSONB[]"
+    },
+    "times": {
+     "kind": "null"
+    },
+    "untyped": {
+     "kind": "null"
+    },
+    "matrix": {
+     "kind": "null"
+    }
+   }
+  },
+  {
+   "json": "{\"tags\": [\"it's\", \"q\\\"r\", \"back\\\\slash\", \"Z\\u00fcrich\"]}",
+   "cells": {
+    "tags": {
+     "kind": "array",
+     "text": "{\"it's\",\"q\\\"r\",\"back\\\\slash\",\"Zürich\"}"
+    },
+    "scores": {
+     "kind": "null"
+    },
+    "ratios": {
+     "kind": "null"
+    },
+    "docs": {
+     "kind": "null"
+    },
+    "times": {
+     "kind": "null"
+    },
+    "untyped": {
+     "kind": "null"
+    },
+    "matrix": {
+     "kind": "null"
+    }
+   }
+  },
+  {
+   "json": "{\"tags\": [{\"nested\": \"dict\"}, [\"inner\", \"list\"], true, 2.5]}",
+   "cells": {
+    "tags": {
+     "kind": "array",
+     "text": "{\"{\\\"nested\\\": \\\"dict\\\"}\",{\"inner\",\"list\"},true,2.5}"
+    },
+    "scores": {
+     "kind": "null"
+    },
+    "ratios": {
+     "kind": "null"
+    },
+    "docs": {
+     "kind": "null"
+    },
+    "times": {
+     "kind": "null"
+    },
+    "untyped": {
+     "kind": "null"
+    },
+    "matrix": {
+     "kind": "null"
+    }
+   }
+  }
+ ]
+}

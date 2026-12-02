@@ -1,0 +1,177 @@
+{
+ "common": {
+  "id": {
+   "type": "integer",
+   "type_converted": "BIGINT",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "name": {
+   "type": "string",
+   "type_converted": "TEXT",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "price": {
+   "type": "number",
+   "type_converted": "DOUBLE PRECISION",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "active": {
+   "type": "boolean",
+   "type_converted": "BOOLEAN",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "created_at": {
+   "type": "string",
+   "type_converted": "TIMESTAMPTZ",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "payload": {
+   "type": "object",
+   "type_converted": "JSONB",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "uuid": {
+   "type": "string",
+   "type_converted": "TEXT",
+   "item_type": null,
+   "item_type_converted": null
+  }
+ },
+ "arrays": {
+  "tags": {
+   "type": "array",
+   "type_converted": "TEXT[]",
+   "item_type": "string",
+   "item_type_converted": "TEXT"
+  },
+  "scores": {
+   "type": "array",
+   "type_converted": "BIGINT[]",
+   "item_type": "integer",
+   "item_type_converted": "BIGINT"
+  },
+  "ratios": {
+   "type": "array",
+   "type_converted": "DOUBLE PRECISION[]",
+   "item_type": "number",
+   "item_type_converted": "DOUBLE PRECISION"
+  },
+  "docs": {
+   "type": "array",
+   "type_converted": "JSONB[]",
+   "item_type": "object",
+   "item_type_converted": "JSONB"
+  },
+  "times": {
+   "type": "array",
+   "type_converted": "TIMESTAMPTZ[]",
+   "item_type": "string",
+   "item_type_converted": "TIMESTAMPTZ"
+  },
+  "untyped": {
+   "type": "array",
+   "type_converted": "TEXT",
+   "item_type": null,
+   "item_type_converted": "TEXT"
+  },
+  "matrix": {
+   "type": "array",
+   "type_converted": "BIGINT[]",
+   "item_type": "integer",
+   "item_type_converted": "BIGINT"
+  }
+ },
+ "any_of": {
+  "when": {
+   "type": "string",
+   "type_converted": "TIMESTAMPTZ",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "amount": {
+   "type": "number",
+   "type_converted": "DOUBLE PRECISION",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "list": {
+   "type": "array",
+   "type_converted": "TEXT[]",
+   "item_type": "string",
+   "item_type_converted": "TEXT"
+  },
+  "single": {
+   "type": "string",
+   "type_converted": "TEXT",
+   "item_type": null,
+   "item_type_converted": null
+  }
+ },
+ "quirks": {
+  "nested": {
+   "type": "array",
+   "type_converted": "None[]",
+   "item_type": "i",
+   "item_type_converted": "TEXT"
+  },
+  "any_items": {
+   "type": "array",
+   "type_converted": "BOOLEAN[]",
+   "item_type": "boolean",
+   "item_type_converted": "BOOLEAN"
+  },
+  "odd": {
+   "type": "foo",
+   "type_converted": "TEXT",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "array_only": {
+   "type": "array",
+   "type_converted": "TEXT",
+   "item_type": null,
+   "item_type_converted": "TEXT"
+  },
+  "number_first": {
+   "type": "number",
+   "type_converted": "DOUBLE PRECISION",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "string_datetime_any": {
+   "type": "string",
+   "type_converted": "TIMESTAMPTZ",
+   "item_type": null,
+   "item_type_converted": null
+  }
+ },
+ "untyped_column": {
+  "error": "IndexError"
+ },
+ "names": {
+  "Select": {
+   "type": "string",
+   "type_converted": "TEXT",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "Customer Name": {
+   "type": "string",
+   "type_converted": "TEXT",
+   "item_type": null,
+   "item_type_converted": null
+  },
+  "order-id": {
+   "type": "integer",
+   "type_converted": "BIGINT",
+   "item_type": null,
+   "item_type_converted": null
+  }
+ }
+}

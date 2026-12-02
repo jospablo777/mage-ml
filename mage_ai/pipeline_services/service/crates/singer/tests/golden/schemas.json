@@ -1,0 +1,263 @@
+{
+ "common": {
+  "properties": {
+   "id": {
+    "type": [
+     "integer"
+    ]
+   },
+   "name": {
+    "type": [
+     "null",
+     "string"
+    ]
+   },
+   "price": {
+    "type": [
+     "null",
+     "number"
+    ]
+   },
+   "active": {
+    "type": [
+     "null",
+     "boolean"
+    ]
+   },
+   "created_at": {
+    "type": [
+     "null",
+     "string"
+    ],
+    "format": "date-time"
+   },
+   "payload": {
+    "type": [
+     "null",
+     "object"
+    ],
+    "properties": {}
+   },
+   "uuid": {
+    "type": [
+     "null",
+     "string"
+    ],
+    "format": "uuid"
+   }
+  }
+ },
+ "arrays": {
+  "properties": {
+   "tags": {
+    "type": [
+     "null",
+     "array"
+    ],
+    "items": {
+     "type": [
+      "null",
+      "string"
+     ]
+    }
+   },
+   "scores": {
+    "type": [
+     "null",
+     "array"
+    ],
+    "items": {
+     "type": [
+      "null",
+      "integer"
+     ]
+    }
+   },
+   "ratios": {
+    "type": [
+     "array"
+    ],
+    "items": {
+     "type": "number"
+    }
+   },
+   "docs": {
+    "type": [
+     "null",
+     "array"
+    ],
+    "items": {
+     "type": [
+      "null",
+      "object"
+     ]
+    }
+   },
+   "times": {
+    "type": [
+     "null",
+     "array"
+    ],
+    "format": "date-time",
+    "items": {
+     "type": [
+      "null",
+      "string"
+     ]
+    }
+   },
+   "untyped": {
+    "type": [
+     "null",
+     "array"
+    ]
+   },
+   "matrix": {
+    "type": [
+     "null",
+     "array"
+    ],
+    "items": {
+     "type": [
+      "null",
+      "array"
+     ],
+     "items": {
+      "type": [
+       "integer"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "any_of": {
+  "properties": {
+   "when": {
+    "anyOf": [
+     {
+      "type": "string",
+      "format": "date-time"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "amount": {
+    "anyOf": [
+     {
+      "type": [
+       "null",
+       "number"
+      ]
+     }
+    ]
+   },
+   "list": {
+    "anyOf": [
+     {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "single": {
+    "type": "string"
+   }
+  }
+ },
+ "quirks": {
+  "properties": {
+   "nested": {
+    "type": [
+     "null",
+     "array"
+    ],
+    "items": {
+     "items": {
+      "type": "integer"
+     }
+    }
+   },
+   "any_items": {
+    "anyOf": [
+     {
+      "type": "array",
+      "items": [
+       {
+        "type": "boolean"
+       }
+      ]
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "odd": {
+    "type": [
+     "foo"
+    ]
+   },
+   "array_only": {
+    "type": "array"
+   },
+   "number_first": {
+    "type": [
+     "number",
+     "integer"
+    ]
+   },
+   "string_datetime_any": {
+    "anyOf": [
+     {
+      "type": "null"
+     },
+     {
+      "type": "string",
+      "format": "date-time"
+     }
+    ],
+    "type": [
+     "null"
+    ]
+   }
+  }
+ },
+ "untyped_column": {
+  "properties": {
+   "id": {
+    "type": [
+     "integer"
+    ]
+   },
+   "nothing": {}
+  }
+ },
+ "names": {
+  "properties": {
+   "Select": {
+    "type": [
+     "string"
+    ]
+   },
+   "Customer Name": {
+    "type": [
+     "null",
+     "string"
+    ]
+   },
+   "order-id": {
+    "type": [
+     "integer"
+    ]
+   }
+  }
+ }
+}

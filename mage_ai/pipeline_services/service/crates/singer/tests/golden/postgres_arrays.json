@@ -1,0 +1,272 @@
+[
+ {
+  "json": "[1, 2, 3]",
+  "item_type_converted": "TEXT",
+  "expression": "'{1,2,3}'",
+  "literal": "{1,2,3}"
+ },
+ {
+  "json": "[1, 2, 3]",
+  "item_type_converted": "BIGINT",
+  "expression": "'{1,2,3}'",
+  "literal": "{1,2,3}"
+ },
+ {
+  "json": "[1, 2, 3]",
+  "item_type_converted": "JSONB",
+  "expression": "ARRAY['1', '2', '3']::JSONB[]",
+  "literal": "{1,2,3}"
+ },
+ {
+  "json": "[1, 2, 3]",
+  "item_type_converted": "DOUBLE PRECISION",
+  "expression": "'{1,2,3}'",
+  "literal": "{1,2,3}"
+ },
+ {
+  "json": "[1, 2, 3]",
+  "item_type_converted": "BOOLEAN",
+  "expression": "'{1,2,3}'",
+  "literal": "{1,2,3}"
+ },
+ {
+  "json": "[\"a\", \"b,c\", \"d}e\", \"q\\\"r\", \"back\\\\slash\", null]",
+  "item_type_converted": "TEXT",
+  "expression": "'{\"a\",\"b,c\",\"d}e\",\"q\\\"r\",\"back\\\\slash\",NULL}'",
+  "literal": "{\"a\",\"b,c\",\"d}e\",\"q\\\"r\",\"back\\\\slash\",NULL}"
+ },
+ {
+  "json": "[\"a\", \"b,c\", \"d}e\", \"q\\\"r\", \"back\\\\slash\", null]",
+  "item_type_converted": "BIGINT",
+  "expression": "'{\"a\",\"b,c\",\"d}e\",\"q\\\"r\",\"back\\\\slash\",NULL}'",
+  "literal": "{\"a\",\"b,c\",\"d}e\",\"q\\\"r\",\"back\\\\slash\",NULL}"
+ },
+ {
+  "json": "[\"a\", \"b,c\", \"d}e\", \"q\\\"r\", \"back\\\\slash\", null]",
+  "item_type_converted": "JSONB",
+  "expression": "ARRAY['a', 'b,c', 'd}e', 'q\"r', 'back\\slash', NULL]::JSONB[]",
+  "literal": "{\"a\",\"b,c\",\"d}e\",\"q\\\"r\",\"back\\\\slash\",NULL}"
+ },
+ {
+  "json": "[\"a\", \"b,c\", \"d}e\", \"q\\\"r\", \"back\\\\slash\", null]",
+  "item_type_converted": "DOUBLE PRECISION",
+  "expression": "'{\"a\",\"b,c\",\"d}e\",\"q\\\"r\",\"back\\\\slash\",NULL}'",
+  "literal": "{\"a\",\"b,c\",\"d}e\",\"q\\\"r\",\"back\\\\slash\",NULL}"
+ },
+ {
+  "json": "[\"a\", \"b,c\", \"d}e\", \"q\\\"r\", \"back\\\\slash\", null]",
+  "item_type_converted": "BOOLEAN",
+  "expression": "'{\"a\",\"b,c\",\"d}e\",\"q\\\"r\",\"back\\\\slash\",NULL}'",
+  "literal": "{\"a\",\"b,c\",\"d}e\",\"q\\\"r\",\"back\\\\slash\",NULL}"
+ },
+ {
+  "json": "[true, false]",
+  "item_type_converted": "TEXT",
+  "expression": "'{true,false}'",
+  "literal": "{true,false}"
+ },
+ {
+  "json": "[true, false]",
+  "item_type_converted": "BIGINT",
+  "expression": "'{true,false}'",
+  "literal": "{true,false}"
+ },
+ {
+  "json": "[true, false]",
+  "item_type_converted": "JSONB",
+  "expression": "ARRAY['true', 'false']::JSONB[]",
+  "literal": "{true,false}"
+ },
+ {
+  "json": "[true, false]",
+  "item_type_converted": "DOUBLE PRECISION",
+  "expression": "'{true,false}'",
+  "literal": "{true,false}"
+ },
+ {
+  "json": "[true, false]",
+  "item_type_converted": "BOOLEAN",
+  "expression": "'{true,false}'",
+  "literal": "{true,false}"
+ },
+ {
+  "json": "[1.5, 0.1, 1e16]",
+  "item_type_converted": "TEXT",
+  "expression": "'{1.5,0.1,1e+16}'",
+  "literal": "{1.5,0.1,1e+16}"
+ },
+ {
+  "json": "[1.5, 0.1, 1e16]",
+  "item_type_converted": "BIGINT",
+  "expression": "'{1.5,0.1,1e+16}'",
+  "literal": "{1.5,0.1,1e+16}"
+ },
+ {
+  "json": "[1.5, 0.1, 1e16]",
+  "item_type_converted": "JSONB",
+  "expression": "ARRAY['1.5', '0.1', '1e+16']::JSONB[]",
+  "literal": "{1.5,0.1,1e+16}"
+ },
+ {
+  "json": "[1.5, 0.1, 1e16]",
+  "item_type_converted": "DOUBLE PRECISION",
+  "expression": "'{1.5,0.1,1e+16}'",
+  "literal": "{1.5,0.1,1e+16}"
+ },
+ {
+  "json": "[1.5, 0.1, 1e16]",
+  "item_type_converted": "BOOLEAN",
+  "expression": "'{1.5,0.1,1e+16}'",
+  "literal": "{1.5,0.1,1e+16}"
+ },
+ {
+  "json": "[[1, 2], [3, 4]]",
+  "item_type_converted": "TEXT",
+  "expression": "'{{1,2},{3,4}}'",
+  "literal": "{{1,2},{3,4}}"
+ },
+ {
+  "json": "[[1, 2], [3, 4]]",
+  "item_type_converted": "BIGINT",
+  "expression": "'{{1,2},{3,4}}'",
+  "literal": "{{1,2},{3,4}}"
+ },
+ {
+  "json": "[[1, 2], [3, 4]]",
+  "item_type_converted": "JSONB",
+  "expression": "ARRAY['[1, 2]', '[3, 4]']::JSONB[]",
+  "literal": "{{1,2},{3,4}}"
+ },
+ {
+  "json": "[[1, 2], [3, 4]]",
+  "item_type_converted": "DOUBLE PRECISION",
+  "expression": "'{{1,2},{3,4}}'",
+  "literal": "{{1,2},{3,4}}"
+ },
+ {
+  "json": "[[1, 2], [3, 4]]",
+  "item_type_converted": "BOOLEAN",
+  "expression": "'{{1,2},{3,4}}'",
+  "literal": "{{1,2},{3,4}}"
+ },
+ {
+  "json": "[]",
+  "item_type_converted": "TEXT",
+  "expression": "'{}'",
+  "literal": "{}"
+ },
+ {
+  "json": "[]",
+  "item_type_converted": "BIGINT",
+  "expression": "'{}'",
+  "literal": "{}"
+ },
+ {
+  "json": "[]",
+  "item_type_converted": "JSONB",
+  "expression": "ARRAY[]::JSONB[]",
+  "literal": "{}"
+ },
+ {
+  "json": "[]",
+  "item_type_converted": "DOUBLE PRECISION",
+  "expression": "'{}'",
+  "literal": "{}"
+ },
+ {
+  "json": "[]",
+  "item_type_converted": "BOOLEAN",
+  "expression": "'{}'",
+  "literal": "{}"
+ },
+ {
+  "json": "[{\"a\": 1}, null, \"x\", {\"b\": \"it's\"}]",
+  "item_type_converted": "TEXT",
+  "expression": "'{\"{\\\"a\\\": 1}\",NULL,\"x\",\"{\\\"b\\\": \\\"it''s\\\"}\"}'",
+  "literal": "{\"{\\\"a\\\": 1}\",NULL,\"x\",\"{\\\"b\\\": \\\"it's\\\"}\"}"
+ },
+ {
+  "json": "[{\"a\": 1}, null, \"x\", {\"b\": \"it's\"}]",
+  "item_type_converted": "BIGINT",
+  "expression": "'{\"{\\\"a\\\": 1}\",NULL,\"x\",\"{\\\"b\\\": \\\"it''s\\\"}\"}'",
+  "literal": "{\"{\\\"a\\\": 1}\",NULL,\"x\",\"{\\\"b\\\": \\\"it's\\\"}\"}"
+ },
+ {
+  "json": "[{\"a\": 1}, null, \"x\", {\"b\": \"it's\"}]",
+  "item_type_converted": "JSONB",
+  "expression": "ARRAY['{\"a\": 1}', NULL, 'x', '{\"b\": \"it''s\"}']::JSONB[]",
+  "literal": "{\"{\\\"a\\\": 1}\",NULL,\"x\",\"{\\\"b\\\": \\\"it's\\\"}\"}"
+ },
+ {
+  "json": "[{\"a\": 1}, null, \"x\", {\"b\": \"it's\"}]",
+  "item_type_converted": "DOUBLE PRECISION",
+  "expression": "'{\"{\\\"a\\\": 1}\",NULL,\"x\",\"{\\\"b\\\": \\\"it''s\\\"}\"}'",
+  "literal": "{\"{\\\"a\\\": 1}\",NULL,\"x\",\"{\\\"b\\\": \\\"it's\\\"}\"}"
+ },
+ {
+  "json": "[{\"a\": 1}, null, \"x\", {\"b\": \"it's\"}]",
+  "item_type_converted": "BOOLEAN",
+  "expression": "'{\"{\\\"a\\\": 1}\",NULL,\"x\",\"{\\\"b\\\": \\\"it''s\\\"}\"}'",
+  "literal": "{\"{\\\"a\\\": 1}\",NULL,\"x\",\"{\\\"b\\\": \\\"it's\\\"}\"}"
+ },
+ {
+  "json": "[\"it's\"]",
+  "item_type_converted": "TEXT",
+  "expression": "'{\"it''s\"}'",
+  "literal": "{\"it's\"}"
+ },
+ {
+  "json": "[\"it's\"]",
+  "item_type_converted": "BIGINT",
+  "expression": "'{\"it''s\"}'",
+  "literal": "{\"it's\"}"
+ },
+ {
+  "json": "[\"it's\"]",
+  "item_type_converted": "JSONB",
+  "expression": "ARRAY['it''s']::JSONB[]",
+  "literal": "{\"it's\"}"
+ },
+ {
+  "json": "[\"it's\"]",
+  "item_type_converted": "DOUBLE PRECISION",
+  "expression": "'{\"it''s\"}'",
+  "literal": "{\"it's\"}"
+ },
+ {
+  "json": "[\"it's\"]",
+  "item_type_converted": "BOOLEAN",
+  "expression": "'{\"it''s\"}'",
+  "literal": "{\"it's\"}"
+ },
+ {
+  "json": "[\"Zürich\"]",
+  "item_type_converted": "TEXT",
+  "expression": "'{\"Zürich\"}'",
+  "literal": "{\"Zürich\"}"
+ },
+ {
+  "json": "[\"Zürich\"]",
+  "item_type_converted": "BIGINT",
+  "expression": "'{\"Zürich\"}'",
+  "literal": "{\"Zürich\"}"
+ },
+ {
+  "json": "[\"Zürich\"]",
+  "item_type_converted": "JSONB",
+  "expression": "ARRAY['Zürich']::JSONB[]",
+  "literal": "{\"Zürich\"}"
+ },
+ {
+  "json": "[\"Zürich\"]",
+  "item_type_converted": "DOUBLE PRECISION",
+  "expression": "'{\"Zürich\"}'",
+  "literal": "{\"Zürich\"}"
+ },
+ {
+  "json": "[\"Zürich\"]",
+  "item_type_converted": "BOOLEAN",
+  "expression": "'{\"Zürich\"}'",
+  "literal": "{\"Zürich\"}"
+ }
+]

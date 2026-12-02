@@ -1,0 +1,746 @@
+[
+ {
+  "name": "id",
+  "lower": true,
+  "reserved": false,
+  "clean": "id"
+ },
+ {
+  "name": "id",
+  "lower": true,
+  "reserved": true,
+  "clean": "id"
+ },
+ {
+  "name": "id",
+  "lower": false,
+  "reserved": false,
+  "clean": "id"
+ },
+ {
+  "name": "id",
+  "lower": false,
+  "reserved": true,
+  "clean": "id"
+ },
+ {
+  "name": "ID",
+  "lower": true,
+  "reserved": false,
+  "clean": "id"
+ },
+ {
+  "name": "ID",
+  "lower": true,
+  "reserved": true,
+  "clean": "id"
+ },
+ {
+  "name": "ID",
+  "lower": false,
+  "reserved": false,
+  "clean": "ID"
+ },
+ {
+  "name": "ID",
+  "lower": false,
+  "reserved": true,
+  "clean": "ID"
+ },
+ {
+  "name": "Customer Name",
+  "lower": true,
+  "reserved": false,
+  "clean": "customer_name"
+ },
+ {
+  "name": "Customer Name",
+  "lower": true,
+  "reserved": true,
+  "clean": "customer_name"
+ },
+ {
+  "name": "Customer Name",
+  "lower": false,
+  "reserved": false,
+  "clean": "Customer_Name"
+ },
+ {
+  "name": "Customer Name",
+  "lower": false,
+  "reserved": true,
+  "clean": "Customer_Name"
+ },
+ {
+  "name": "order-id",
+  "lower": true,
+  "reserved": false,
+  "clean": "order_id"
+ },
+ {
+  "name": "order-id",
+  "lower": true,
+  "reserved": true,
+  "clean": "order_id"
+ },
+ {
+  "name": "order-id",
+  "lower": false,
+  "reserved": false,
+  "clean": "order_id"
+ },
+ {
+  "name": "order-id",
+  "lower": false,
+  "reserved": true,
+  "clean": "order_id"
+ },
+ {
+  "name": "a.b",
+  "lower": true,
+  "reserved": false,
+  "clean": "a_b"
+ },
+ {
+  "name": "a.b",
+  "lower": true,
+  "reserved": true,
+  "clean": "a_b"
+ },
+ {
+  "name": "a.b",
+  "lower": false,
+  "reserved": false,
+  "clean": "a_b"
+ },
+ {
+  "name": "a.b",
+  "lower": false,
+  "reserved": true,
+  "clean": "a_b"
+ },
+ {
+  "name": "select",
+  "lower": true,
+  "reserved": false,
+  "clean": "_select"
+ },
+ {
+  "name": "select",
+  "lower": true,
+  "reserved": true,
+  "clean": "select"
+ },
+ {
+  "name": "select",
+  "lower": false,
+  "reserved": false,
+  "clean": "_select"
+ },
+ {
+  "name": "select",
+  "lower": false,
+  "reserved": true,
+  "clean": "select"
+ },
+ {
+  "name": "Select",
+  "lower": true,
+  "reserved": false,
+  "clean": "_select"
+ },
+ {
+  "name": "Select",
+  "lower": true,
+  "reserved": true,
+  "clean": "select"
+ },
+ {
+  "name": "Select",
+  "lower": false,
+  "reserved": false,
+  "clean": "_Select"
+ },
+ {
+  "name": "Select",
+  "lower": false,
+  "reserved": true,
+  "clean": "Select"
+ },
+ {
+  "name": "from",
+  "lower": true,
+  "reserved": false,
+  "clean": "_from"
+ },
+ {
+  "name": "from",
+  "lower": true,
+  "reserved": true,
+  "clean": "from"
+ },
+ {
+  "name": "from",
+  "lower": false,
+  "reserved": false,
+  "clean": "_from"
+ },
+ {
+  "name": "from",
+  "lower": false,
+  "reserved": true,
+  "clean": "from"
+ },
+ {
+  "name": "as",
+  "lower": true,
+  "reserved": false,
+  "clean": "_as"
+ },
+ {
+  "name": "as",
+  "lower": true,
+  "reserved": true,
+  "clean": "as"
+ },
+ {
+  "name": "as",
+  "lower": false,
+  "reserved": false,
+  "clean": "_as"
+ },
+ {
+  "name": "as",
+  "lower": false,
+  "reserved": true,
+  "clean": "as"
+ },
+ {
+  "name": "limit",
+  "lower": true,
+  "reserved": false,
+  "clean": "_limit"
+ },
+ {
+  "name": "limit",
+  "lower": true,
+  "reserved": true,
+  "clean": "limit"
+ },
+ {
+  "name": "limit",
+  "lower": false,
+  "reserved": false,
+  "clean": "_limit"
+ },
+ {
+  "name": "limit",
+  "lower": false,
+  "reserved": true,
+  "clean": "limit"
+ },
+ {
+  "name": "to",
+  "lower": true,
+  "reserved": false,
+  "clean": "_to"
+ },
+ {
+  "name": "to",
+  "lower": true,
+  "reserved": true,
+  "clean": "to"
+ },
+ {
+  "name": "to",
+  "lower": false,
+  "reserved": false,
+  "clean": "_to"
+ },
+ {
+  "name": "to",
+  "lower": false,
+  "reserved": true,
+  "clean": "to"
+ },
+ {
+  "name": "group",
+  "lower": true,
+  "reserved": false,
+  "clean": "_group"
+ },
+ {
+  "name": "group",
+  "lower": true,
+  "reserved": true,
+  "clean": "group"
+ },
+ {
+  "name": "group",
+  "lower": false,
+  "reserved": false,
+  "clean": "_group"
+ },
+ {
+  "name": "group",
+  "lower": false,
+  "reserved": true,
+  "clean": "group"
+ },
+ {
+  "name": "order",
+  "lower": true,
+  "reserved": false,
+  "clean": "_order"
+ },
+ {
+  "name": "order",
+  "lower": true,
+  "reserved": true,
+  "clean": "order"
+ },
+ {
+  "name": "order",
+  "lower": false,
+  "reserved": false,
+  "clean": "_order"
+ },
+ {
+  "name": "order",
+  "lower": false,
+  "reserved": true,
+  "clean": "order"
+ },
+ {
+  "name": "join",
+  "lower": true,
+  "reserved": false,
+  "clean": "_join"
+ },
+ {
+  "name": "join",
+  "lower": true,
+  "reserved": true,
+  "clean": "join"
+ },
+ {
+  "name": "join",
+  "lower": false,
+  "reserved": false,
+  "clean": "_join"
+ },
+ {
+  "name": "join",
+  "lower": false,
+  "reserved": true,
+  "clean": "join"
+ },
+ {
+  "name": "references",
+  "lower": true,
+  "reserved": false,
+  "clean": "_references"
+ },
+ {
+  "name": "references",
+  "lower": true,
+  "reserved": true,
+  "clean": "references"
+ },
+ {
+  "name": "references",
+  "lower": false,
+  "reserved": false,
+  "clean": "_references"
+ },
+ {
+  "name": "references",
+  "lower": false,
+  "reserved": true,
+  "clean": "references"
+ },
+ {
+  "name": "default",
+  "lower": true,
+  "reserved": false,
+  "clean": "_default"
+ },
+ {
+  "name": "default",
+  "lower": true,
+  "reserved": true,
+  "clean": "default"
+ },
+ {
+  "name": "default",
+  "lower": false,
+  "reserved": false,
+  "clean": "_default"
+ },
+ {
+  "name": "default",
+  "lower": false,
+  "reserved": true,
+  "clean": "default"
+ },
+ {
+  "name": "año",
+  "lower": true,
+  "reserved": false,
+  "clean": "año"
+ },
+ {
+  "name": "año",
+  "lower": true,
+  "reserved": true,
+  "clean": "año"
+ },
+ {
+  "name": "año",
+  "lower": false,
+  "reserved": false,
+  "clean": "año"
+ },
+ {
+  "name": "año",
+  "lower": false,
+  "reserved": true,
+  "clean": "año"
+ },
+ {
+  "name": "Größe",
+  "lower": true,
+  "reserved": false,
+  "clean": "größe"
+ },
+ {
+  "name": "Größe",
+  "lower": true,
+  "reserved": true,
+  "clean": "größe"
+ },
+ {
+  "name": "Größe",
+  "lower": false,
+  "reserved": false,
+  "clean": "Größe"
+ },
+ {
+  "name": "Größe",
+  "lower": false,
+  "reserved": true,
+  "clean": "Größe"
+ },
+ {
+  "name": "naïve",
+  "lower": true,
+  "reserved": false,
+  "clean": "naïve"
+ },
+ {
+  "name": "naïve",
+  "lower": true,
+  "reserved": true,
+  "clean": "naïve"
+ },
+ {
+  "name": "naïve",
+  "lower": false,
+  "reserved": false,
+  "clean": "naïve"
+ },
+ {
+  "name": "naïve",
+  "lower": false,
+  "reserved": true,
+  "clean": "naïve"
+ },
+ {
+  "name": "x²",
+  "lower": true,
+  "reserved": false,
+  "clean": "x²"
+ },
+ {
+  "name": "x²",
+  "lower": true,
+  "reserved": true,
+  "clean": "x²"
+ },
+ {
+  "name": "x²",
+  "lower": false,
+  "reserved": false,
+  "clean": "x²"
+ },
+ {
+  "name": "x²",
+  "lower": false,
+  "reserved": true,
+  "clean": "x²"
+ },
+ {
+  "name": "数据",
+  "lower": true,
+  "reserved": false,
+  "clean": "数据"
+ },
+ {
+  "name": "数据",
+  "lower": true,
+  "reserved": true,
+  "clean": "数据"
+ },
+ {
+  "name": "数据",
+  "lower": false,
+  "reserved": false,
+  "clean": "数据"
+ },
+ {
+  "name": "数据",
+  "lower": false,
+  "reserved": true,
+  "clean": "数据"
+ },
+ {
+  "name": "col$1",
+  "lower": true,
+  "reserved": false,
+  "clean": "col_1"
+ },
+ {
+  "name": "col$1",
+  "lower": true,
+  "reserved": true,
+  "clean": "col_1"
+ },
+ {
+  "name": "col$1",
+  "lower": false,
+  "reserved": false,
+  "clean": "col_1"
+ },
+ {
+  "name": "col$1",
+  "lower": false,
+  "reserved": true,
+  "clean": "col_1"
+ },
+ {
+  "name": "é",
+  "lower": true,
+  "reserved": false,
+  "clean": "e_"
+ },
+ {
+  "name": "é",
+  "lower": true,
+  "reserved": true,
+  "clean": "e_"
+ },
+ {
+  "name": "é",
+  "lower": false,
+  "reserved": false,
+  "clean": "e_"
+ },
+ {
+  "name": "é",
+  "lower": false,
+  "reserved": true,
+  "clean": "e_"
+ },
+ {
+  "name": "_mage_created_at",
+  "lower": true,
+  "reserved": false,
+  "clean": "_mage_created_at"
+ },
+ {
+  "name": "_mage_created_at",
+  "lower": true,
+  "reserved": true,
+  "clean": "_mage_created_at"
+ },
+ {
+  "name": "_mage_created_at",
+  "lower": false,
+  "reserved": false,
+  "clean": "_mage_created_at"
+ },
+ {
+  "name": "_mage_created_at",
+  "lower": false,
+  "reserved": true,
+  "clean": "_mage_created_at"
+ },
+ {
+  "name": "",
+  "lower": true,
+  "reserved": false,
+  "clean": ""
+ },
+ {
+  "name": "",
+  "lower": true,
+  "reserved": true,
+  "clean": ""
+ },
+ {
+  "name": "",
+  "lower": false,
+  "reserved": false,
+  "clean": ""
+ },
+ {
+  "name": "",
+  "lower": false,
+  "reserved": true,
+  "clean": ""
+ },
+ {
+  "name": " ",
+  "lower": true,
+  "reserved": false,
+  "clean": "_"
+ },
+ {
+  "name": " ",
+  "lower": true,
+  "reserved": true,
+  "clean": "_"
+ },
+ {
+  "name": " ",
+  "lower": false,
+  "reserved": false,
+  "clean": "_"
+ },
+ {
+  "name": " ",
+  "lower": false,
+  "reserved": true,
+  "clean": "_"
+ },
+ {
+  "name": "a b\tc",
+  "lower": true,
+  "reserved": false,
+  "clean": "a_b_c"
+ },
+ {
+  "name": "a b\tc",
+  "lower": true,
+  "reserved": true,
+  "clean": "a_b_c"
+ },
+ {
+  "name": "a b\tc",
+  "lower": false,
+  "reserved": false,
+  "clean": "a_b_c"
+ },
+ {
+  "name": "a b\tc",
+  "lower": false,
+  "reserved": true,
+  "clean": "a_b_c"
+ },
+ {
+  "name": "émoji🚀",
+  "lower": true,
+  "reserved": false,
+  "clean": "émoji_"
+ },
+ {
+  "name": "émoji🚀",
+  "lower": true,
+  "reserved": true,
+  "clean": "émoji_"
+ },
+ {
+  "name": "émoji🚀",
+  "lower": false,
+  "reserved": false,
+  "clean": "émoji_"
+ },
+ {
+  "name": "émoji🚀",
+  "lower": false,
+  "reserved": true,
+  "clean": "émoji_"
+ },
+ {
+  "name": "Ⅻ",
+  "lower": true,
+  "reserved": false,
+  "clean": "ⅻ"
+ },
+ {
+  "name": "Ⅻ",
+  "lower": true,
+  "reserved": true,
+  "clean": "ⅻ"
+ },
+ {
+  "name": "Ⅻ",
+  "lower": false,
+  "reserved": false,
+  "clean": "Ⅻ"
+ },
+ {
+  "name": "Ⅻ",
+  "lower": false,
+  "reserved": true,
+  "clean": "Ⅻ"
+ },
+ {
+  "name": "٣",
+  "lower": true,
+  "reserved": false,
+  "clean": "٣"
+ },
+ {
+  "name": "٣",
+  "lower": true,
+  "reserved": true,
+  "clean": "٣"
+ },
+ {
+  "name": "٣",
+  "lower": false,
+  "reserved": false,
+  "clean": "٣"
+ },
+ {
+  "name": "٣",
+  "lower": false,
+  "reserved": true,
+  "clean": "٣"
+ },
+ {
+  "name": "ǅ",
+  "lower": true,
+  "reserved": false,
+  "clean": "ǆ"
+ },
+ {
+  "name": "ǅ",
+  "lower": true,
+  "reserved": true,
+  "clean": "ǆ"
+ },
+ {
+  "name": "ǅ",
+  "lower": false,
+  "reserved": false,
+  "clean": "ǅ"
+ },
+ {
+  "name": "ǅ",
+  "lower": false,
+  "reserved": true,
+  "clean": "ǅ"
+ }
+]

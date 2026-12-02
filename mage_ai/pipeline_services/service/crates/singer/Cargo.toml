@@ -1,0 +1,14 @@
+[package]
+name = "mage-singer"
+description = "Singer messages, catalogs, state and schemas as MageML's Python Singer programs read and write them (ADR-0050)."
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+ryu = "1"
+thiserror = { workspace = true }
