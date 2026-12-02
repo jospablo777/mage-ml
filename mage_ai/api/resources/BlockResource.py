@@ -406,7 +406,7 @@ class BlockResource(GenericResource):
 
         from mage_ai.orchestration import compilation
 
-        # Its pipeline compiles ahead of its production runs (compilation.py).
+        # Its pipeline compiles ahead of its production runs (orchestration/compilation/).
         compilation.request_for(self.model.pipeline)
 
     async def get_pipelines_from_cache(self):

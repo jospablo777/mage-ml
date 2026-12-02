@@ -736,7 +736,7 @@ class PipelineResource(BaseResource):
 
         self.on_update_callback = _update_callback
 
-        # Compile what its production runs need, ahead of them (compilation.py).
+        # Compile what its production runs need, ahead of them (orchestration/compilation/).
         from mage_ai.orchestration import compilation
 
         compilation.request_for(self.model)

@@ -91,7 +91,7 @@ exporter, or `keep_block_outputs: true` computes its own output. Services run th
 from the bundle binary (`MAGE_CHAIN=1`). R chains run in one R session the same way
 (`mageml::run_chain`), and Python and SQL chains in one worker request.
 
-MageML compiles these chains ahead of the runs (orchestration/compilation.py): after a
+MageML compiles these chains ahead of the runs (orchestration/compilation/): after a
 save, when a trigger is turned on, at server start and from the Compile button, so the
 first scheduled run after an edit does not pay the 3 to 10 s build.
 

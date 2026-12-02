@@ -668,7 +668,7 @@ def test_the_compile_check_says_a_worker_lacks_what_a_mageml_module_needs(worker
             return {'ok': True}
     ''')])
     [block_uuid] = list(pipeline.blocks_by_uuid)
-    warnings = compilation._missing_imports(pipeline, [block_uuid])
+    warnings = compilation.python_checks._missing_imports(pipeline, [block_uuid])
     assert warnings == [
         f"{block_uuid} imports MageML's mage_ai.io.postgres, which needs numpy; plain worker "
         '(plain) does not have it: add numpy to python_workers/plain/pyproject.toml and run uv '
@@ -695,7 +695,7 @@ def test_a_dynamic_block_in_a_worker_is_refused_at_compile_and_at_run(workers):
                 'worker "plain" yet: choose MageML\'s Python for it in its settings')
     [unit] = [u for u in compilation.units_for(pipeline) if block.uuid in u.block_uuids]
     with pytest.raises(compilation.CompileError, match=re.escape(expected)):
-        compilation._check_python(pipeline, unit)
+        compilation.python_checks._check_python(pipeline, unit)
 
     pipeline_run = run(pipeline)
     assert statuses(pipeline_run)['load'] == 'failed'

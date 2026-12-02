@@ -128,7 +128,7 @@ class MeasuresTest(DBTestCase):
                          BlockMeasure(seconds=45.0, output_bytes=2048,
                                       digest='output_0:abc'))
         advisor._cache.clear()
-        compilation._compilations.clear()
+        compilation.base._compilations.clear()
         # 45 of 60 s, and the same output four times at 45 s each.
         self.assertEqual([a['kind'] for a in compilation.summary_for(pipeline)['advice']],
                          ['bottleneck', 'repeated_output'])

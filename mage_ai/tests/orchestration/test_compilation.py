@@ -40,7 +40,7 @@ def built(pipeline, unit):
 class CompilationTest(DBTestCase):
     def setUp(self):
         super().setUp()
-        compilation._compilations.clear()
+        compilation.base._compilations.clear()
 
     def pipeline(self, blocks):
         pipeline = Pipeline.create(self._testMethodName, repo_path=self.repo_path)
@@ -185,7 +185,7 @@ class CompilationTest(DBTestCase):
         unit = compilation.units_for(pipeline)[0]
         self.assertEqual(unit.kind, 'r_check')
         with self.assertRaises(compilation.CompileError) as raised:
-            compilation._check_r(pipeline, unit)
+            compilation.r_checks._check_r(pipeline, unit)
         message = str(raised.exception)
         self.assertIn(f'{self._testMethodName}_bad: line', message)
         self.assertIn('unexpected', message)
@@ -223,7 +223,7 @@ class CompilationTest(DBTestCase):
         ])
         self.assertIsNone(compilation.last_compiled(pipeline))
         self.assertEqual(compilation.status(pipeline)['state'], 'none')
-        with patch.object(compilation, '_compile_unit', built):
+        with patch.object(compilation.jobs, '_compile_unit', built):
             compilation.start(pipeline, wait=True)
         last = compilation.last_compiled(pipeline)
         self.assertEqual((last['state'], last['up_to_date'], last['units']),
@@ -231,7 +231,7 @@ class CompilationTest(DBTestCase):
         self.assertEqual(compilation.status(pipeline)['units'][0]['state'], 'compiled')
 
         # The record outlives the server.
-        compilation._compilations.clear()
+        compilation.base._compilations.clear()
         self.assertEqual(compilation.status(pipeline)['state'], 'completed')
 
         block = pipeline.get_block(f'{self._testMethodName}_double')
@@ -248,7 +248,7 @@ class CompilationTest(DBTestCase):
         def fails(pipeline, unit):
             raise RuntimeError('block load does not compile: expected `;`')
 
-        with patch.object(compilation, '_compile_unit', fails):
+        with patch.object(compilation.jobs, '_compile_unit', fails):
             compilation.start(pipeline, wait=True)
         current = compilation.status(pipeline)
         self.assertEqual(current['state'], 'failed')
@@ -264,8 +264,8 @@ class CompilationTest(DBTestCase):
             release.wait(10)
             unit.state = 'compiled'
 
-        with patch.object(compilation, '_compile_unit', slow), \
-                patch.object(compilation, 'request') as request:
+        with patch.object(compilation.jobs, '_compile_unit', slow), \
+                patch.object(compilation.jobs, 'request') as request:
             running = compilation.start(pipeline)
             self.assertEqual(running.state, 'running')
             # The same code joins the running compilation.
@@ -287,8 +287,8 @@ class CompilationTest(DBTestCase):
 
     def test_saves_in_a_row_compile_once(self):
         pipeline = self.pipeline([('load', 'data_loader', 'rust', LOAD)])
-        with patch.object(compilation, 'DEBOUNCE_SECONDS', 0.2), \
-                patch.object(compilation, 'start') as start:
+        with patch.object(compilation.jobs, 'DEBOUNCE_SECONDS', 0.2), \
+                patch.object(compilation.jobs, 'start') as start:
             for _ in range(5):
                 compilation.request_for(pipeline)
             time.sleep(0.6)
@@ -297,7 +297,7 @@ class CompilationTest(DBTestCase):
 
     def test_saving_a_pipeline_of_sql_blocks_does_not_compile(self):
         pipeline = self.pipeline([('sql', 'data_loader', 'sql', 'SELECT 1 AS a')])
-        with patch.object(compilation, 'request') as request:
+        with patch.object(compilation.jobs, 'request') as request:
             compilation.request_for(pipeline)
         request.assert_not_called()
         self.assertEqual(compilation.status(pipeline)['state'], 'nothing')
@@ -318,7 +318,7 @@ class CompilationTest(DBTestCase):
             )
             unit.state = 'compiled'
 
-        with patch.object(compilation, '_compile_unit', adds_its_crate):
+        with patch.object(compilation.jobs, '_compile_unit', adds_its_crate):
             compilation.start(pipeline, wait=True)
         self.assertTrue(compilation.last_compiled(pipeline)['up_to_date'])
 
@@ -344,12 +344,12 @@ class CompilationTest(DBTestCase):
             schedule_type='time', schedule_interval='@hourly',
             status=ScheduleStatus.INACTIVE,
         )
-        with patch.object(compilation, '_compile_unit', built):
+        with patch.object(compilation.jobs, '_compile_unit', built):
             compilation.compile_active_pipelines(self.repo_path).join(30)
             self.assertTrue(compilation.last_compiled(active)['up_to_date'])
             self.assertIsNone(compilation.last_compiled(inactive))
             # A compiled pipeline is left alone the next time.
-            with patch.object(compilation, 'start') as start:
+            with patch.object(compilation.jobs, 'start') as start:
                 compilation.compile_active_pipelines(self.repo_path).join(30)
             start.assert_not_called()
 
@@ -390,7 +390,7 @@ class ImportCheckTest(DBTestCase):
 
     def test_an_import_mageml_python_lacks_is_a_warning_and_the_rest_pass(self):
         pipeline, uuid = self.pipeline()
-        warnings = compilation._missing_imports(pipeline, [uuid])
+        warnings = compilation.python_checks._missing_imports(pipeline, [uuid])
         self.assertEqual(warnings, [
             f'{uuid} imports missing_package_for_compile_test, which MageML\'s Python does not '
             'have: install it in the project (requirements.txt).',
@@ -418,8 +418,8 @@ class ImportCheckTest(DBTestCase):
 
         pipeline, uuid = self.pipeline(configuration=dict(python_worker='feast'))
         with patch.object(environments, 'named_workers', return_value=workers), \
-                patch.object(compilation, '_absent', side_effect=absent):
-            warnings = compilation._missing_imports(pipeline, [uuid])
+                patch.object(compilation.python_checks, '_absent', side_effect=absent):
+            warnings = compilation.python_checks._missing_imports(pipeline, [uuid])
         self.assertEqual(warnings, [
             f'{uuid} imports missing_package_for_compile_test, which Feast worker (feast) does '
             'not have; ML inference worker (inference) has it: add it to '

@@ -120,7 +120,7 @@ class PartitionStateTest(DBTestCase):
         mismatched = self.pipeline(name=f'{self._testMethodName}_c', upstream=[other.uuid])
         [problem] = partition_state.check(mismatched)
         self.assertIn(f'upstream pipeline {other.uuid} has other partitions', problem)
-        compilation._compilations.clear()
+        compilation.base._compilations.clear()
         self.assertEqual(compilation.summary_for(mismatched)['partitions']['problems'],
                          [problem])
 

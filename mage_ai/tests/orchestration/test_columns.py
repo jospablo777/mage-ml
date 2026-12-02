@@ -87,7 +87,7 @@ class ColumnUsesTest(TestCase):
 class ColumnCheckTest(DBTestCase):
     def setUp(self):
         super().setUp()
-        compilation._compilations.clear()
+        compilation.base._compilations.clear()
         columns._cache.clear()
         columns._files.clear()
 

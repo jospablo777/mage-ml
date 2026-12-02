@@ -31,7 +31,7 @@ def built(pipeline, unit):
 class PipelineCompilationResourceTest(AsyncDBTestCase):
     def setUp(self):
         super().setUp()
-        compilation._compilations.clear()
+        compilation.base._compilations.clear()
         self.pipeline = Pipeline.create(self.faker.unique.name(), repo_path=self.repo_path)
         block = Block.create(f'{self.pipeline.uuid}_load', 'data_loader', self.repo_path,
                              language='rust')
@@ -63,7 +63,7 @@ class PipelineCompilationResourceTest(AsyncDBTestCase):
         self.assertIsNone(before['last_compiled'])
         self.assertEqual(before['summary']['languages'], ['rust'])
 
-        with patch.object(compilation, '_compile_unit', built):
+        with patch.object(compilation.jobs, '_compile_unit', built):
             started = (await self.start())['pipeline_compilation']
             self.assertIn(started['state'], ('running', 'completed'))
             for _ in range(100):

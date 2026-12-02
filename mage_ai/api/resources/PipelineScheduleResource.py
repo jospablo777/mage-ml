@@ -503,7 +503,7 @@ class PipelineScheduleResource(DatabaseResource):
             if updated_model.status == ScheduleStatus.ACTIVE:
                 from mage_ai.orchestration import compilation
 
-                # Its runs start compiled (compilation.py).
+                # Its runs start compiled (orchestration/compilation/).
                 compilation.request_for(pipeline)
 
         return self
