@@ -31,8 +31,9 @@ use base64::Engine as _;
 use bytes::Bytes;
 use mage_stream_ports::check::ConnectionReport;
 use mage_stream_ports::{
-    AckKind, AssignmentEpoch, Batcher, BoxFuture, Commit, CommitOutcome, ConnectorError, Envelope,
-    PartitionId, Position, Source, SourceCapabilities, SourceEvent, TableCopy,
+    AckKind, AssignmentEpoch, Batcher, BoxFuture, Commit, CommitOutcome, ConnectorError,
+    CopyProgress, Envelope, PartitionId, Position, Source, SourceCapabilities, SourceEvent,
+    TableCopy,
 };
 use serde_json::Value;
 use tokio_postgres::{Client, Config, SimpleQueryMessage};
@@ -212,17 +213,6 @@ struct Copy {
     task: tokio::task::JoinHandle<()>,
 }
 
-/// A table of the initial copy, in the order the copy reads them.
-struct CopyTable {
-    table: String,
-    /// Rows by the server's estimate (pg_class.reltuples), none when the table was never
-    /// analyzed: what is left of them is the source's lag while it copies.
-    estimate: Option<i64>,
-    copied: i64,
-    /// Once every row was read: the position of its last row, done when the sinks took it.
-    last: Option<u64>,
-}
-
 impl Drop for Copy {
     fn drop(&mut self) {
         self.task.abort();
@@ -265,7 +255,7 @@ pub struct PgCdcSource {
     renamed: HashMap<u32, String>,
     copy: Option<Copy>,
     /// The initial copy's tables, from its start until the stream restarts.
-    copy_tables: Vec<CopyTable>,
+    copy_tables: CopyProgress,
     /// The tables the last start read (those named, or the publication's).
     reading: Vec<String>,
     /// The last copied row's position, until the sinks took it.
@@ -304,7 +294,7 @@ impl PgCdcSource {
             named_ids: HashMap::new(),
             renamed: HashMap::new(),
             copy: None,
-            copy_tables: Vec::new(),
+            copy_tables: CopyProgress::default(),
             reading: Vec::new(),
             copy_last: None,
             record: None,
@@ -667,7 +657,7 @@ impl PgCdcSource {
         &self,
         client: &Client,
         tables: Vec<String>,
-    ) -> Result<(Copy, Vec<CopyTable>), ConnectorError> {
+    ) -> Result<(Copy, CopyProgress), ConnectorError> {
         let s = &self.settings;
         let lsn: Option<String> = client
             .query_opt(
@@ -696,17 +686,13 @@ impl PgCdcSource {
             .await
             .map(|rows| rows.iter().map(|r| r.get(0)).collect())
             .unwrap_or_default();
-        let progress: Vec<CopyTable> = tables
-            .iter()
-            .enumerate()
-            .map(|(index, table)| CopyTable {
-                table: table.clone(),
-                estimate: estimates.get(index).copied().flatten(),
-                copied: 0,
-                last: None,
-            })
-            .collect();
-        let estimate: i64 = progress.iter().filter_map(|t| t.estimate).sum();
+        let progress = CopyProgress::new(
+            tables
+                .iter()
+                .enumerate()
+                .map(|(index, table)| (table.clone(), estimates.get(index).copied().flatten())),
+        );
+        let estimate = progress.estimate();
         eprintln!(
             "PostgreSQL stream source on {}: copying {} table(s), about {estimate} rows, then \
              following their changes",
@@ -723,15 +709,6 @@ impl PgCdcSource {
         Ok((Copy { rows, task }, progress))
     }
 
-    /// The copy reads the table at `index` now: the tables before it were read through the
-    /// last position handed over.
-    fn copy_reached(&mut self, index: usize) {
-        let delivered = self.delivered;
-        for table in self.copy_tables.iter_mut().take(index) {
-            table.last.get_or_insert(delivered);
-        }
-    }
-
     /// The next rows of the initial copy, as a batch when one is full or waited long
     /// enough; when the copy is done, the changes start.
     async fn copy_step(&mut self) -> Result<SourceEvent, ConnectorError> {
@@ -743,10 +720,7 @@ impl PgCdcSource {
             let copy = self.copy.as_mut().expect("copying");
             match tokio::time::timeout(wait, copy.rows.recv()).await {
                 Ok(Some(Ok((index, value)))) => {
-                    self.copy_reached(index);
-                    if let Some(table) = self.copy_tables.get_mut(index) {
-                        table.copied += 1;
-                    }
+                    self.copy_tables.row(index, self.delivered);
                     self.push(value)
                 }
                 Ok(Some(Err(error))) => {
@@ -754,8 +728,7 @@ impl PgCdcSource {
                     return Err(error);
                 }
                 Ok(None) => {
-                    self.copy_reached(self.copy_tables.len());
-                    let copied: i64 = self.copy_tables.iter().map(|t| t.copied).sum();
+                    let copied = self.copy_tables.finished(self.delivered);
                     self.copy = None;
                     eprintln!(
                         "PostgreSQL stream source on {}: copied {copied} rows; following changes",
@@ -1674,24 +1647,12 @@ impl Source for PgCdcSource {
         if self.copy.is_none() {
             return BTreeMap::new();
         }
-        let left = self
-            .copy_tables
-            .iter()
-            .map(|t| (t.estimate.unwrap_or(0) - t.copied).max(0))
-            .sum();
+        let left = self.copy_tables.left();
         BTreeMap::from([(PARTITION.0, left)])
     }
 
     fn copy_progress(&self) -> Vec<TableCopy> {
-        self.copy_tables
-            .iter()
-            .map(|t| TableCopy {
-                table: t.table.clone(),
-                estimate: t.estimate,
-                copied: t.copied,
-                done: t.last.is_some_and(|last| self.committed >= last),
-            })
-            .collect()
+        self.copy_tables.progress(self.committed)
     }
 
     fn resume(&mut self, _partition: PartitionId) {
@@ -2159,7 +2120,7 @@ mod tests {
         let mut restarted = start(&config);
         restarted.next_event().await.unwrap();
         let copying: Vec<String> = restarted
-            .copy_tables
+            .copy_progress()
             .iter()
             .map(|t| t.table.clone())
             .collect();
@@ -2311,7 +2272,11 @@ mod tests {
         config["tables"] = both;
         let mut again = start(&config);
         again.next_event().await.unwrap();
-        let copying: Vec<String> = again.copy_tables.iter().map(|t| t.table.clone()).collect();
+        let copying: Vec<String> = again
+            .copy_progress()
+            .iter()
+            .map(|t| t.table.clone())
+            .collect();
         assert_eq!(copying, [format!("public.{out}")]);
         let copied = read_until(&mut again, |f| !f.is_empty()).await;
         assert_eq!(copied, [row("snapshot", &out, 10, "while out")]);
@@ -2411,7 +2376,11 @@ mod tests {
             .unwrap();
         let mut added = start();
         added.next_event().await.unwrap();
-        let copying: Vec<String> = added.copy_tables.iter().map(|t| t.table.clone()).collect();
+        let copying: Vec<String> = added
+            .copy_progress()
+            .iter()
+            .map(|t| t.table.clone())
+            .collect();
         assert_eq!(copying, [format!("public.{later}")]);
         assert_eq!(
             read_until(&mut added, |f| !f.is_empty()).await,

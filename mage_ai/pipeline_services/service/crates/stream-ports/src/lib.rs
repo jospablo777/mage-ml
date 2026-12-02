@@ -7,6 +7,7 @@
 
 mod batch;
 pub mod check;
+mod copy;
 mod envelope;
 
 use std::future::Future;
@@ -18,6 +19,7 @@ mod sql_reserved;
 
 pub use arrow_array::RecordBatch;
 pub use batch::{BatchLimits, Batcher};
+pub use copy::CopyProgress;
 pub use envelope::{
     Envelope, EnvelopeBuilder, Header, TIMER_TICK_HEADER, envelope_schema, is_timer_tick,
     read_envelope, timer_tick,

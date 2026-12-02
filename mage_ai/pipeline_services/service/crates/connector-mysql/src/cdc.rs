@@ -22,8 +22,9 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use mage_stream_ports::{
-    AckKind, AssignmentEpoch, Batcher, BoxFuture, Commit, CommitOutcome, ConnectorError, Envelope,
-    PartitionId, Position, Source, SourceCapabilities, SourceEvent, TableCopy,
+    AckKind, AssignmentEpoch, Batcher, BoxFuture, Commit, CommitOutcome, ConnectorError,
+    CopyProgress, Envelope, PartitionId, Position, Source, SourceCapabilities, SourceEvent,
+    TableCopy,
 };
 use mysql_async::consts::{ColumnFlags, ColumnType};
 use mysql_async::prelude::Queryable;
@@ -162,15 +163,6 @@ impl Drop for Copy {
     }
 }
 
-/// A table of the initial copy, as the PostgreSQL source keeps it.
-struct CopyTable {
-    table: String,
-    estimate: Option<i64>,
-    copied: i64,
-    /// Once every row was read: the position of its last row, done when the sinks took it.
-    last: Option<u64>,
-}
-
 struct Reader {
     changes: tokio::sync::mpsc::Receiver<Result<Change, ConnectorError>>,
     task: tokio::task::JoinHandle<()>,
@@ -205,7 +197,7 @@ pub struct MySqlCdcSource {
     /// The tables the saved position names.
     saved_tables: Option<Vec<String>>,
     copy: Option<Copy>,
-    copy_tables: Vec<CopyTable>,
+    copy_tables: CopyProgress,
     /// The last copied row's position, until the sinks took it.
     copy_last: Option<u64>,
     reader: Option<Reader>,
@@ -240,7 +232,7 @@ impl MySqlCdcSource {
             saved: None,
             saved_tables: None,
             copy: None,
-            copy_tables: Vec::new(),
+            copy_tables: CopyProgress::default(),
             copy_last: None,
             reader: None,
             batch: Batcher::offsets(limits, PARTITION),
@@ -446,8 +438,8 @@ impl MySqlCdcSource {
         conn: &mut Conn,
         start: &LogPosition,
         names: Vec<Name>,
-    ) -> Result<(Copy, Vec<CopyTable>), ConnectorError> {
-        let mut progress = Vec::with_capacity(names.len());
+    ) -> Result<(Copy, CopyProgress), ConnectorError> {
+        let mut tables = Vec::with_capacity(names.len());
         for (db, table) in &names {
             let estimate: Option<Option<i64>> = conn
                 .exec_first(
@@ -457,14 +449,10 @@ impl MySqlCdcSource {
                 )
                 .await
                 .unwrap_or(None);
-            progress.push(CopyTable {
-                table: format!("{db}.{table}"),
-                estimate: estimate.flatten(),
-                copied: 0,
-                last: None,
-            });
+            tables.push((format!("{db}.{table}"), estimate.flatten()));
         }
-        let estimate: i64 = progress.iter().filter_map(|t| t.estimate).sum();
+        let progress = CopyProgress::new(tables);
+        let estimate = progress.estimate();
         eprintln!(
             "MySQL stream source on {}: copying {} table(s), about {estimate} rows, then \
              following their changes from {}",
@@ -483,15 +471,6 @@ impl MySqlCdcSource {
         Ok((Copy { rows, task }, progress))
     }
 
-    /// The copy reads the table at `index` now: the tables before it were read through the
-    /// last position handed over.
-    fn copy_reached(&mut self, index: usize) {
-        let delivered = self.delivered;
-        for table in self.copy_tables.iter_mut().take(index) {
-            table.last.get_or_insert(delivered);
-        }
-    }
-
     async fn copy_step(&mut self) -> Result<SourceEvent, ConnectorError> {
         loop {
             if self.batch.full() {
@@ -501,10 +480,7 @@ impl MySqlCdcSource {
             let copy = self.copy.as_mut().expect("copying");
             match tokio::time::timeout(wait, copy.rows.recv()).await {
                 Ok(Some(Ok((index, value)))) => {
-                    self.copy_reached(index);
-                    if let Some(table) = self.copy_tables.get_mut(index) {
-                        table.copied += 1;
-                    }
+                    self.copy_tables.row(index, self.delivered);
                     self.push(value);
                 }
                 Ok(Some(Err(error))) => {
@@ -512,8 +488,7 @@ impl MySqlCdcSource {
                     return Err(error);
                 }
                 Ok(None) => {
-                    self.copy_reached(self.copy_tables.len());
-                    let copied: i64 = self.copy_tables.iter().map(|t| t.copied).sum();
+                    let copied = self.copy_tables.finished(self.delivered);
                     self.copy = None;
                     eprintln!(
                         "MySQL stream source on {}: copied {copied} rows; following changes",
@@ -723,11 +698,7 @@ impl Source for MySqlCdcSource {
         if self.copy.is_none() {
             return BTreeMap::new();
         }
-        let left = self
-            .copy_tables
-            .iter()
-            .map(|t| (t.estimate.unwrap_or(0) - t.copied).max(0))
-            .sum();
+        let left = self.copy_tables.left();
         BTreeMap::from([(PARTITION.0, left)])
     }
 
@@ -736,15 +707,7 @@ impl Source for MySqlCdcSource {
     }
 
     fn copy_progress(&self) -> Vec<TableCopy> {
-        self.copy_tables
-            .iter()
-            .map(|t| TableCopy {
-                table: t.table.clone(),
-                estimate: t.estimate,
-                copied: t.copied,
-                done: t.last.is_some_and(|last| self.committed >= last),
-            })
-            .collect()
+        self.copy_tables.progress(self.committed)
     }
 
     fn capabilities(&self) -> SourceCapabilities {
@@ -1561,7 +1524,7 @@ mod tests {
             .with_position_record(record.clone());
         restarted.next_event().await.unwrap();
         let copying: Vec<String> = restarted
-            .copy_tables
+            .copy_progress()
             .iter()
             .map(|t| t.table.clone())
             .collect();
