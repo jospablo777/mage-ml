@@ -710,17 +710,16 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
           workspaces: rust/column_atlas -> target
-      # The Rust block tests compile Polars into Mage's shared target directory; keep the
-      # compiled dependencies between runs (not the incremental data or block binaries).
+      # The Rust block tests compile Polars into Mage's shared target directory. They read
+      # the cache the pipelines integration group saves (the same release builds) and keep
+      # none of their own: two copies of Polars pushed other caches out of the 10 GB the
+      # repository has (I-629).
       - uses: actions/cache/restore@v4
         id: unit-rust-blocks
         with:
-          path: |
-            ~/.cache/mage/rust/target/release/deps
-            ~/.cache/mage/rust/target/release/build
-            ~/.cache/mage/rust/target/release/.fingerprint
-          key: rust-blocks-${{ env.RUST_VERSION }}-${{ hashFiles('mage_ai/data_preparation/models/block/rust/sdk/Cargo.toml', 'mage_ai/data_preparation/models/block/rust/workspace.py') }}
-          restore-keys: rust-blocks-${{ env.RUST_VERSION }}-
+          path: ~/.cache/mage/rust/target
+          key: rust-blocks-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('mage_ai/data_preparation/models/block/rust/sdk/Cargo.toml', 'mage_ai/data_preparation/models/block/rust/sdk/Cargo.lock', 'mage_ai/data_preparation/models/block/rust/workspace.py', 'integration_tests/Makefile') }}
+          restore-keys: rust-blocks-${{ runner.os }}-${{ env.RUST_VERSION }}-
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
         with:
@@ -759,15 +758,6 @@ jobs:
           PYTHONFAULTHANDLER: "1"
           # Smaller cached target directory; CI builds each block once.
           CARGO_INCREMENTAL: "0"
-      - name: Save the Rust blocks' build directory
-        if: always() && steps.unit-rust-blocks.outputs.cache-hit != 'true' && github.ref == 'refs/heads/master'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/mage/rust/target/release/deps
-            ~/.cache/mage/rust/target/release/build
-            ~/.cache/mage/rust/target/release/.fingerprint
-          key: ${{ steps.unit-rust-blocks.outputs.cache-primary-key }}
       - name: Failed tests
         if: failure()
         run: python3 scripts/junit_annotations.py unit-results.xml
