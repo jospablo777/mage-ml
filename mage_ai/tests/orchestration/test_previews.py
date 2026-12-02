@@ -194,7 +194,7 @@ class ChangePreviewTest(DBTestCase):
 
         self.baseline()
         self.set_transform(multiplier=3, rows=4)
-        with patch('mage_ai.cli.main._run_records_setup', return_value=self.pipeline):
+        with patch('mage_ai.cli.quality._run_records_setup', return_value=self.pipeline):
             result = CliRunner().invoke(
                 app, ['preview', self.repo_path, self.pipeline.uuid,
                       '--key', f'{self.transform_uuid}=id'],

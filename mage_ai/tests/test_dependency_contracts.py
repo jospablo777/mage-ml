@@ -124,7 +124,7 @@ class CliContractTest(unittest.TestCase):
                 self.assertIn(option, output)
 
     def test_typer_group_subclass_still_works(self):
-        # mage_ai/cli/main.py subclasses TyperGroup to control command order.
+        # mage_ai/cli/app.py subclasses TyperGroup to control command order.
         from typer.core import TyperGroup
 
         from mage_ai.cli.main import OrderCommands
