@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -327,15 +328,19 @@ def test_a_killed_destination_leaves_no_part_of_its_batch(postgres_settings, pg,
     command = [str(singer_binary()), 'singer', 'destination', 'postgresql', '--config_json',
                config, '--input_file_path', str(folder / 'input.jsonl'), '--state',
                str(state_path), '--log_to_stdout', '1']
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # Its own application name: tests run in parallel, and the kill must find this COPY.
+    application = f'singer-killed-{uuid.uuid4().hex[:8]}'
+    env = dict(os.environ, PGAPPNAME=application)
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               env=env)
     # Killed while its COPY runs: the rows are on their way, none committed.
     deadline = time.monotonic() + 300
     copying = False
     while time.monotonic() < deadline and not copying:
         with pg.cursor() as cursor:
             cursor.execute(
-                "SELECT count(*) FROM pg_stat_activity WHERE application_name = "
-                "'mageml-singer' AND state = 'active' AND query LIKE 'COPY%%'"
+                "SELECT count(*) FROM pg_stat_activity WHERE application_name = %s "
+                "AND state = 'active' AND query LIKE 'COPY%%'", (application,),
             )
             copying = cursor.fetchone()[0] > 0
         pg.rollback()

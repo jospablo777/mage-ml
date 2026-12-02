@@ -26,9 +26,11 @@ from integration_tests.postgres.test_singer_destination_parity import (
 FAST_RETRIES = dict(MAGE_SINGER_RETRY_SECONDS='0.2', MAGE_SINGER_RETRIES='5')
 
 
-def kill_when(postgres_settings, query_prefix, stop, killed, times=1, after_ms=0):
-    """Ends the connection running a query that starts with `query_prefix` (and has run for
-    `after_ms`), `times` times."""
+def kill_when(postgres_settings, query_prefix, stop, killed, times=1, after_ms=0,
+              application=None):
+    """Ends the connection of `application` running a query that starts with `query_prefix`
+    (and has run for `after_ms`), `times` times. Tests run in parallel: the application name
+    keeps the kill to this test's program."""
     watcher = psycopg2.connect(application_name='singer-resilience-watcher',
                                **postgres_settings)
     watcher.autocommit = True
@@ -38,9 +40,9 @@ def kill_when(postgres_settings, query_prefix, stop, killed, times=1, after_ms=0
                 cursor.execute(
                     "SELECT pid FROM pg_stat_activity WHERE pid <> pg_backend_pid() "
                     "AND state = 'active' AND query LIKE %s "
-                    "AND application_name <> 'singer-resilience-watcher' "
+                    "AND application_name = %s "
                     "AND now() - query_start >= %s * interval '1 millisecond'",
-                    (query_prefix + '%', after_ms),
+                    (query_prefix + '%', application, after_ms),
                 )
                 pids = [row[0] for row in cursor.fetchall()]
                 for pid in pids:
@@ -52,9 +54,14 @@ def kill_when(postgres_settings, query_prefix, stop, killed, times=1, after_ms=0
 
 
 def run_with_kills(command, postgres_settings, query_prefix, env=None, times=1, after_ms=0):
+    import os
+    import uuid
+
+    application = f'singer-resilience-{uuid.uuid4().hex[:8]}'
+    env = dict(env or os.environ, PGAPPNAME=application)
     stop, killed = threading.Event(), [0]
     watcher = threading.Thread(target=kill_when, args=(
-        postgres_settings, query_prefix, stop, killed, times, after_ms))
+        postgres_settings, query_prefix, stop, killed, times, after_ms, application))
     watcher.start()
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=600,
