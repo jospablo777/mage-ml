@@ -73,3 +73,39 @@ class DuckDBLockTest(unittest.TestCase):
             self.assertIs(client._ctx, first, 'with opened a second connection')
         self.assertIsNone(client._ctx)
         client.close()
+
+
+class DuckDBNewFileTest(unittest.TestCase):
+    """Blocks that start together open a new database file while one of them creates it: the
+    file exists before its header does, and DuckDB called it invalid (I-638)."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.database = str(self.folder / 'retail.duckdb')
+        Path(self.database).write_bytes(b'not yet a database' * 10)
+
+    def test_a_file_being_created_is_waited_for(self):
+        import os
+        import threading
+
+        ready = str(self.folder / 'ready.duckdb')
+        duckdb.connect(ready).close()
+        timer = threading.Timer(0.4, os.replace, (ready, self.database))
+        timer.start()
+        self.addCleanup(timer.cancel)
+        connection = connect_waiting_for_lock(self.database)
+        self.assertEqual(connection.execute('SELECT 1').fetchone(), (1,))
+        connection.close()
+
+    def test_a_damaged_file_fails_after_a_short_wait(self):
+        from unittest.mock import patch
+
+        from mage_ai.io import duckdb as module
+
+        started = time.monotonic()
+        with patch.object(module, 'NEW_FILE_SECONDS', 0.5):
+            with self.assertRaisesRegex(duckdb.IOException, 'not a valid DuckDB database file'):
+                connect_waiting_for_lock(self.database)
+        self.assertLess(time.monotonic() - started, 5)

@@ -36,6 +36,10 @@ logger = logging.getLogger(__name__)
 # writing: DuckDB allows one writing process per file, and blocks of one pipeline that run
 # in parallel run in separate processes.
 LOCK_TIMEOUT_SECONDS = float(os.getenv('MAGE_DUCKDB_LOCK_TIMEOUT', '300'))
+# How long a database file that is not valid yet is waited for: blocks that run at the same
+# time open a new file together, and the one that creates it writes its header a moment after
+# the file appears. A file that stays invalid is damaged, and says so after this.
+NEW_FILE_SECONDS = 5.0
 
 
 def connect_waiting_for_lock(database: str, timeout: float = None, **kwargs):
@@ -44,12 +48,20 @@ def connect_waiting_for_lock(database: str, timeout: float = None, **kwargs):
     Parallel blocks of a pipeline used to fail at once with "Could not set lock on file".
     """
     timeout = LOCK_TIMEOUT_SECONDS if timeout is None else timeout
-    deadline = time.monotonic() + timeout
+    started = time.monotonic()
+    deadline = started + timeout
     delay = 0.05
     while True:
         try:
             return duckdb.connect(database, **kwargs)
         except duckdb.IOException as error:
+            if 'not a valid duckdb database file' in str(error).lower():
+                # Another block is creating the file (I-638).
+                if time.monotonic() - started >= NEW_FILE_SECONDS:
+                    raise
+                time.sleep(delay)
+                delay = min(delay * 2, 0.5)
+                continue
             if 'lock' not in str(error).lower():
                 raise
             if time.monotonic() >= deadline:
