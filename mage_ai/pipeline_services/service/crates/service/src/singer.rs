@@ -20,7 +20,7 @@ pub(crate) enum Role {
 
 /// The connectors the engine has, by role: the names MageML's integrations use.
 pub(crate) const DESTINATIONS: &[&str] = &["postgresql"];
-pub(crate) const SOURCES: &[&str] = &[];
+pub(crate) const SOURCES: &[&str] = &["postgresql"];
 
 #[derive(Args, Debug)]
 pub(crate) struct SingerArgs {
@@ -64,6 +64,28 @@ pub(crate) struct SingerArgs {
     /// Print the connector's config templates (the Python program's; not in the engine).
     #[arg(long = "show_templates")]
     show_templates: bool,
+    /// Source: the state (bookmarks) as JSON.
+    #[arg(long = "state_json")]
+    state_json: Option<String>,
+    /// Source: the batch (`_offset`, `_limit`) and column filters as JSON.
+    #[arg(long = "query_json")]
+    query_json: Option<String>,
+    /// Source: the streams to sync, as a JSON list.
+    #[arg(long = "selected_streams_json")]
+    selected_streams_json: Option<String>,
+    /// Source: write the SCHEMA, RECORD and STATE lines into this file instead of standard
+    /// output, where only the logs go.
+    #[arg(long = "output_file_path")]
+    output_file_path: Option<PathBuf>,
+    /// Source modes the Python program has; the engine syncs only.
+    #[arg(long)]
+    discover: bool,
+    #[arg(long = "discover_streams")]
+    discover_streams: bool,
+    #[arg(long = "count_records")]
+    count_records: bool,
+    #[arg(long = "load_sample_data")]
+    load_sample_data: bool,
 }
 
 /// The log lines' writer: JSON lines as MageML's Python Logger writes them.
@@ -239,7 +261,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         return ExitCode::SUCCESS;
     }
     let caller = match (args.role, args.name.as_str()) {
-        (Role::Destination, "postgresql") => "PostgreSQL",
+        (Role::Destination, "postgresql") | (Role::Source, "postgresql") => "PostgreSQL",
         (role, name) => {
             eprintln!(
                 "The engine has no Singer {} named {name}; it has: {}.",
@@ -259,12 +281,19 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
     let mut lines = Lines {
         caller: caller.to_string(),
         to_stdout: args.log_to_stdout.is_some(),
-        state_path: args.state.clone(),
+        // A source reads its --state; only a destination writes one.
+        state_path: (args.role == Role::Destination)
+            .then(|| args.state.clone())
+            .flatten(),
         counter: 0,
     };
     let empty = PyValue::Dict(Vec::new());
     lines.log("INFO", &format!("{caller} process started."), empty.clone());
-    match destination(&args, &mut lines, handle) {
+    let result = match args.role {
+        Role::Destination => destination(&args, &mut lines, handle),
+        Role::Source => source(&args, &mut lines, handle),
+    };
+    match result {
         Ok(()) => {
             lines.log("INFO", &format!("{caller} process completed."), empty);
             ExitCode::SUCCESS
@@ -284,6 +313,92 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
             ExitCode::FAILURE
         }
     }
+}
+
+fn parse_json(text: &Option<String>, flag: &str) -> Result<Option<PyValue>, SingerError> {
+    text.as_ref()
+        .map(|t| {
+            PyValue::parse(t).map_err(|e| SingerError::Invalid(format!("{flag} is not JSON: {e}")))
+        })
+        .transpose()
+}
+
+fn source(
+    args: &SingerArgs,
+    lines: &mut Lines,
+    handle: tokio::runtime::Handle,
+) -> Result<(), SingerError> {
+    if args.discover
+        || args.discover_streams
+        || args.count_records
+        || args.load_sample_data
+        || args.test_connection
+        || args.show_templates
+    {
+        return Err(SingerError::Invalid(
+            "The engine's source syncs; discovery, counts, samples, connection tests and \
+             templates run on the Python program."
+                .into(),
+        ));
+    }
+    let config = args.config()?;
+    let catalog = args.catalog()?.ok_or_else(|| {
+        SingerError::Invalid("The source needs a catalog (--catalog or --catalog_json).".into())
+    })?;
+    let state = match parse_json(&args.state_json, "--state_json")? {
+        Some(state) => Some(state),
+        None => args
+            .state
+            .as_ref()
+            .map(|path| read_json_file(path, "state"))
+            .transpose()?,
+    };
+    let query = parse_json(&args.query_json, "--query_json")?.unwrap_or(PyValue::Dict(Vec::new()));
+    let selected: Option<Vec<String>> =
+        parse_json(&args.selected_streams_json, "--selected_streams_json")?.and_then(|s| {
+            s.as_list().map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+        });
+    let request = mage_connector_postgres::singer_source::SourceRequest {
+        config: &config,
+        catalog: &catalog,
+        state: state.as_ref(),
+        query: &query,
+        selected_streams: selected.as_deref(),
+    };
+    let mut log = |message: &str, tags: PyValue| lines.log("INFO", message, tags);
+    let counts = match &args.output_file_path {
+        Some(path) => {
+            let file = std::fs::File::create(path)
+                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+            let counts =
+                mage_connector_postgres::singer_source::sync(&handle, request, &mut out, &mut log)?;
+            out.flush()
+                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+            counts
+        }
+        None => {
+            let stdout = std::io::stdout();
+            let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+            mage_connector_postgres::singer_source::sync(&handle, request, &mut out, &mut log)?
+        }
+    };
+    for (stream, count) in counts {
+        lines.log(
+            "INFO",
+            &format!("Sync for stream {stream} completed."),
+            PyValue::Dict(vec![
+                ("records".into(), PyValue::Int(count.to_string())),
+                ("stream".into(), PyValue::Str(stream)),
+            ]),
+        );
+    }
+    Ok(())
 }
 
 fn destination(

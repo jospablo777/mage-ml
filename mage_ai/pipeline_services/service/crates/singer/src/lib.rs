@@ -8,10 +8,12 @@
 
 pub mod destination;
 pub mod names;
+pub mod pgtext;
 pub mod postgres;
 pub mod pyvalue;
 pub mod records;
 pub mod schema;
+pub mod source;
 pub mod validate;
 
 pub use pyvalue::PyValue;

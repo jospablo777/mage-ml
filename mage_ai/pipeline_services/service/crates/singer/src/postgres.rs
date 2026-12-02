@@ -138,7 +138,7 @@ pub fn array_literal(values: &[PyValue]) -> String {
             PyValue::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             PyValue::Int(_) | PyValue::Float(_) => out.push_str(&value.py_str().expect("a scalar")),
             PyValue::Dict(_) => quote_element(&value.dumps(), &mut out),
-            PyValue::Str(s) => quote_element(s, &mut out),
+            PyValue::Str(s) | PyValue::Decimal(s) => quote_element(s, &mut out),
         }
     }
     out.push('}');

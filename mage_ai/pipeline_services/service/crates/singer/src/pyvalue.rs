@@ -15,6 +15,9 @@ pub enum PyValue {
     /// The integer's digits, with `-` for negatives and `-0` read as `0`, as Python's `int`.
     Int(String),
     Float(f64),
+    /// A `decimal.Decimal` (PostgreSQL's numeric): its digits as PostgreSQL wrote them, which
+    /// simplejson's `use_decimal` writes as they are.
+    Decimal(String),
     Str(String),
     List(Vec<PyValue>),
     /// Keys in order; a repeated key keeps its first place and its last value, as a dict.
@@ -95,6 +98,7 @@ impl PyValue {
             PyValue::Bool(b) => *b,
             PyValue::Int(digits) => digits != "0",
             PyValue::Float(f) => *f != 0.0,
+            PyValue::Decimal(text) => text.parse::<f64>().is_ok_and(|f| f != 0.0),
             PyValue::Str(s) => !s.is_empty(),
             PyValue::List(items) => !items.is_empty(),
             PyValue::Dict(pairs) => !pairs.is_empty(),
@@ -110,6 +114,7 @@ impl PyValue {
             PyValue::Bool(false) => "False".into(),
             PyValue::Int(digits) => digits.clone(),
             PyValue::Float(f) => float_str(*f),
+            PyValue::Decimal(text) => text.clone(),
             PyValue::Str(s) => s.clone(),
             PyValue::List(_) | PyValue::Dict(_) => return None,
         })
@@ -123,12 +128,30 @@ impl PyValue {
     }
 
     pub fn dumps_into(&self, out: &mut String) {
+        self.dumps_with(out, false);
+    }
+
+    /// As the Python sources write messages: simplejson with `ignore_nan` (NaN and
+    /// infinities as null) and `use_decimal`.
+    pub fn simplejson(&self) -> String {
+        let mut out = String::new();
+        self.dumps_with(&mut out, true);
+        out
+    }
+
+    pub fn simplejson_into(&self, out: &mut String) {
+        self.dumps_with(out, true);
+    }
+
+    fn dumps_with(&self, out: &mut String, ignore_nan: bool) {
         match self {
             PyValue::Null => out.push_str("null"),
             PyValue::Bool(true) => out.push_str("true"),
             PyValue::Bool(false) => out.push_str("false"),
             PyValue::Int(digits) => out.push_str(digits),
+            PyValue::Float(f) if ignore_nan && !f.is_finite() => out.push_str("null"),
             PyValue::Float(f) => out.push_str(&float_json(*f)),
+            PyValue::Decimal(text) => out.push_str(text),
             PyValue::Str(s) => dumps_str(s, out),
             PyValue::List(items) => {
                 out.push('[');
@@ -136,7 +159,7 @@ impl PyValue {
                     if i > 0 {
                         out.push_str(", ");
                     }
-                    item.dumps_into(out);
+                    item.dumps_with(out, ignore_nan);
                 }
                 out.push(']');
             }
@@ -148,7 +171,7 @@ impl PyValue {
                     }
                     dumps_str(key, out);
                     out.push_str(": ");
-                    value.dumps_into(out);
+                    value.dumps_with(out, ignore_nan);
                 }
                 out.push('}');
             }

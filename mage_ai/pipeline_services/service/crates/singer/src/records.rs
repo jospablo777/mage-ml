@@ -209,7 +209,7 @@ pub fn write_cell(
         };
     }
     match value {
-        PyValue::Int(digits) => out.extend_from_slice(digits.as_bytes()),
+        PyValue::Int(digits) | PyValue::Decimal(digits) => out.extend_from_slice(digits.as_bytes()),
         PyValue::Bool(true) => out.extend_from_slice(b"True"),
         PyValue::Bool(false) => out.extend_from_slice(b"False"),
         PyValue::Float(f) => out.extend_from_slice(crate::pyvalue::float_str(*f).as_bytes()),

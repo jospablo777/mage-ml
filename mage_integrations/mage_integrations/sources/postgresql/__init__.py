@@ -398,7 +398,10 @@ WHERE TABLE_NAME = '{table_name}' AND TABLE_SCHEMA = '{schema_name}'
 
     def column_type_mapping(self, column_type: str, column_format: str = None) -> str:
         if COLUMN_FORMAT_DATETIME == column_format:
-            return 'TIMESTAMP'
+            # The value as an untyped literal, which PostgreSQL reads as the column's own
+            # type: CAST(... AS TIMESTAMP) dropped a timestamptz bookmark's offset, so a
+            # session outside UTC compared shifted times (I-652).
+            return None
         elif COLUMN_FORMAT_UUID == column_format:
             return 'UUID'
 

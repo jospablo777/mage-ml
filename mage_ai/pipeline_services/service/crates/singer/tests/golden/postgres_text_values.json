@@ -1,0 +1,1026 @@
+{
+ "casters": {
+  "16": "BOOLEAN",
+  "17": "BINARY",
+  "18": "STRING",
+  "19": "STRING",
+  "20": "LONGINTEGER",
+  "21": "INTEGER",
+  "23": "INTEGER",
+  "25": "STRING",
+  "26": "ROWID",
+  "114": "JSON",
+  "199": "JSONARRAY",
+  "651": "CIDRARRAY",
+  "700": "FLOAT",
+  "701": "FLOAT",
+  "704": "INTERVAL",
+  "705": "UNKNOWN",
+  "1000": "BOOLEANARRAY",
+  "1001": "BINARYARRAY",
+  "1002": "STRINGARRAY",
+  "1003": "STRINGARRAY",
+  "1005": "INTEGERARRAY",
+  "1006": "INTEGERARRAY",
+  "1007": "INTEGERARRAY",
+  "1009": "STRINGARRAY",
+  "1013": "ROWIDARRAY",
+  "1014": "STRINGARRAY",
+  "1015": "STRINGARRAY",
+  "1016": "LONGINTEGERARRAY",
+  "1021": "FLOATARRAY",
+  "1022": "FLOATARRAY",
+  "1028": "ROWIDARRAY",
+  "1040": "MACADDRARRAY",
+  "1041": "INETARRAY",
+  "1042": "STRING",
+  "1043": "STRING",
+  "1082": "DATE",
+  "1083": "TIME",
+  "1114": "DATETIME",
+  "1115": "DATETIMEARRAY",
+  "1182": "DATEARRAY",
+  "1183": "TIMEARRAY",
+  "1184": "DATETIMETZ",
+  "1185": "DATETIMETZARRAY",
+  "1186": "INTERVAL",
+  "1187": "INTERVALARRAY",
+  "1231": "DECIMALARRAY",
+  "1266": "TIME",
+  "1270": "TIMEARRAY",
+  "1700": "DECIMAL",
+  "2950": "UUID",
+  "2951": "UUID[]",
+  "3802": "JSONB",
+  "3807": "JSONBARRAY",
+  "3904": "type",
+  "3905": "typeARRAY",
+  "3906": "type",
+  "3907": "typeARRAY",
+  "3908": "tsrange",
+  "3909": "tsrangeARRAY",
+  "3910": "tstzrange",
+  "3911": "tstzrangeARRAY",
+  "3912": "daterange",
+  "3913": "daterangeARRAY",
+  "3926": "type",
+  "3927": "typeARRAY"
+ },
+ "cases": [
+  {
+   "oid": 20,
+   "text": "9223372036854775807",
+   "json": 9223372036854775807,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 9223372036854775807}}"
+  },
+  {
+   "oid": 20,
+   "text": "-9223372036854775808",
+   "json": -9223372036854775808,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": -9223372036854775808}}"
+  },
+  {
+   "oid": 21,
+   "text": "-32768",
+   "json": -32768,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": -32768}}"
+  },
+  {
+   "oid": 23,
+   "text": "0",
+   "json": 0,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 0}}"
+  },
+  {
+   "oid": 26,
+   "text": "4294967295",
+   "json": 4294967295,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 4294967295}}"
+  },
+  {
+   "oid": 1700,
+   "text": "1.50",
+   "json": 1.5,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 1.50}}"
+  },
+  {
+   "oid": 1700,
+   "text": "-0.000",
+   "json": -0.0,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": -0.000}}"
+  },
+  {
+   "oid": 1700,
+   "text": "0",
+   "json": 0,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 0}}"
+  },
+  {
+   "oid": 1700,
+   "text": "NaN",
+   "json": null,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": null}}"
+  },
+  {
+   "oid": 1700,
+   "text": "Infinity",
+   "json": null,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": null}}"
+  },
+  {
+   "oid": 1700,
+   "text": "-Infinity",
+   "json": null,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": null}}"
+  },
+  {
+   "oid": 1700,
+   "text": "123456789012345678901234567890.123456789",
+   "json": 1.2345678901234568e+29,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 123456789012345678901234567890.123456789}}"
+  },
+  {
+   "oid": 1700,
+   "text": "1000000",
+   "json": 1000000,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 1000000}}"
+  },
+  {
+   "oid": 1700,
+   "text": "0.000001",
+   "json": 1e-06,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 0.000001}}"
+  },
+  {
+   "oid": 1700,
+   "text": "0.0000001",
+   "json": 1e-07,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 1E-7}}"
+  },
+  {
+   "oid": 1700,
+   "text": "-0.0000000001",
+   "json": -1e-10,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": -1E-10}}"
+  },
+  {
+   "oid": 1700,
+   "text": "0.00000010",
+   "json": 1e-07,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 1.0E-7}}"
+  },
+  {
+   "oid": 1700,
+   "text": "0.0000000",
+   "json": 0.0,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 0E-7}}"
+  },
+  {
+   "oid": 1700,
+   "text": "0.0000010",
+   "json": 1e-06,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 0.0000010}}"
+  },
+  {
+   "oid": 1700,
+   "text": "-0.000001",
+   "json": -1e-06,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": -0.000001}}"
+  },
+  {
+   "oid": 1700,
+   "text": "12.0000000",
+   "json": 12.0,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 12.0000000}}"
+  },
+  {
+   "oid": 1700,
+   "text": "0.00000000000000000001234",
+   "json": 1.234e-20,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 1.234E-20}}"
+  },
+  {
+   "oid": 700,
+   "text": "0.1",
+   "json": 0.1,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 0.1}}"
+  },
+  {
+   "oid": 700,
+   "text": "3.4028235e+38",
+   "json": 3.4028235e+38,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 3.4028235e+38}}"
+  },
+  {
+   "oid": 700,
+   "text": "1.17549435e-38",
+   "json": 1.17549435e-38,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 1.17549435e-38}}"
+  },
+  {
+   "oid": 700,
+   "text": "NaN",
+   "json": null,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": null}}"
+  },
+  {
+   "oid": 701,
+   "text": "1e+16",
+   "json": 1e+16,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 1e+16}}"
+  },
+  {
+   "oid": 701,
+   "text": "1.5",
+   "json": 1.5,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 1.5}}"
+  },
+  {
+   "oid": 701,
+   "text": "-0",
+   "json": -0.0,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": -0.0}}"
+  },
+  {
+   "oid": 701,
+   "text": "NaN",
+   "json": null,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": null}}"
+  },
+  {
+   "oid": 701,
+   "text": "Infinity",
+   "json": null,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": null}}"
+  },
+  {
+   "oid": 701,
+   "text": "-Infinity",
+   "json": null,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": null}}"
+  },
+  {
+   "oid": 701,
+   "text": "0.30000000000000004",
+   "json": 0.30000000000000004,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 0.30000000000000004}}"
+  },
+  {
+   "oid": 701,
+   "text": "5e-324",
+   "json": 5e-324,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 5e-324}}"
+  },
+  {
+   "oid": 701,
+   "text": "100",
+   "json": 100.0,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 100.0}}"
+  },
+  {
+   "oid": 16,
+   "text": "t",
+   "json": true,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": true}}"
+  },
+  {
+   "oid": 16,
+   "text": "f",
+   "json": false,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": false}}"
+  },
+  {
+   "oid": 1082,
+   "text": "2026-01-02",
+   "json": "2026-01-02",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"2026-01-02\"}}"
+  },
+  {
+   "oid": 1082,
+   "text": "infinity",
+   "json": "9999-12-31",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"9999-12-31\"}}"
+  },
+  {
+   "oid": 1082,
+   "text": "-infinity",
+   "json": "0001-01-01",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"0001-01-01\"}}"
+  },
+  {
+   "oid": 1082,
+   "text": "0001-01-01",
+   "json": "0001-01-01",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"0001-01-01\"}}"
+  },
+  {
+   "oid": 1082,
+   "text": "9999-12-31",
+   "json": "9999-12-31",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"9999-12-31\"}}"
+  },
+  {
+   "oid": 1082,
+   "text": "0044-03-15 BC",
+   "error": "ValueError"
+  },
+  {
+   "oid": 1082,
+   "text": "10000-01-01",
+   "error": "ValueError"
+  },
+  {
+   "oid": 1114,
+   "text": "2026-01-02 03:04:05",
+   "json": "2026-01-02T03:04:05",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"2026-01-02T03:04:05\"}}"
+  },
+  {
+   "oid": 1114,
+   "text": "2026-01-02 03:04:05.5",
+   "json": "2026-01-02T03:04:05.500000",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"2026-01-02T03:04:05.500000\"}}"
+  },
+  {
+   "oid": 1114,
+   "text": "2026-01-02 03:04:05.123456",
+   "json": "2026-01-02T03:04:05.123456",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"2026-01-02T03:04:05.123456\"}}"
+  },
+  {
+   "oid": 1114,
+   "text": "2026-01-02 03:04:05.000001",
+   "json": "2026-01-02T03:04:05.000001",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"2026-01-02T03:04:05.000001\"}}"
+  },
+  {
+   "oid": 1114,
+   "text": "infinity",
+   "json": "9999-12-31T23:59:59.999999",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"9999-12-31T23:59:59.999999\"}}"
+  },
+  {
+   "oid": 1114,
+   "text": "-infinity",
+   "json": "0001-01-01T00:00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"0001-01-01T00:00:00\"}}"
+  },
+  {
+   "oid": 1114,
+   "text": "0044-03-15 03:04:05 BC",
+   "error": "ValueError"
+  },
+  {
+   "oid": 1184,
+   "text": "2026-01-02 03:04:05+00",
+   "json": "2026-01-02T03:04:05+00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"2026-01-02T03:04:05+00:00\"}}"
+  },
+  {
+   "oid": 1184,
+   "text": "2026-01-02 03:04:05.123+05:30",
+   "json": "2026-01-02T03:04:05.123000+05:30",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"2026-01-02T03:04:05.123000+05:30\"}}"
+  },
+  {
+   "oid": 1184,
+   "text": "2026-01-02 03:04:05-08",
+   "json": "2026-01-02T03:04:05-08:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"2026-01-02T03:04:05-08:00\"}}"
+  },
+  {
+   "oid": 1184,
+   "text": "1900-01-01 00:00:00+00:01:15",
+   "json": "1900-01-01T00:00:00+00:01:15",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"1900-01-01T00:00:00+00:01:15\"}}"
+  },
+  {
+   "oid": 1184,
+   "text": "1900-01-01 00:00:00-00:01:15",
+   "json": "1900-01-01T00:00:00-00:01:15",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"1900-01-01T00:00:00-00:01:15\"}}"
+  },
+  {
+   "oid": 1184,
+   "text": "infinity",
+   "json": "9999-12-31T23:59:59.999999+00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"9999-12-31T23:59:59.999999+00:00\"}}"
+  },
+  {
+   "oid": 1184,
+   "text": "-infinity",
+   "json": "0001-01-01T00:00:00+00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"0001-01-01T00:00:00+00:00\"}}"
+  },
+  {
+   "oid": 1083,
+   "text": "03:04:05",
+   "json": "03:04:05",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"03:04:05\"}}"
+  },
+  {
+   "oid": 1083,
+   "text": "03:04:05.25",
+   "json": "03:04:05.250000",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"03:04:05.250000\"}}"
+  },
+  {
+   "oid": 1083,
+   "text": "24:00:00",
+   "json": "00:00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"00:00:00\"}}"
+  },
+  {
+   "oid": 1083,
+   "text": "00:00:00.000001",
+   "json": "00:00:00.000001",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"00:00:00.000001\"}}"
+  },
+  {
+   "oid": 1266,
+   "text": "03:04:05+02",
+   "json": "03:04:05+02:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"03:04:05+02:00\"}}"
+  },
+  {
+   "oid": 1266,
+   "text": "03:04:05.5+00:01:15",
+   "json": "03:04:05.500000+00:01:15",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"03:04:05.500000+00:01:15\"}}"
+  },
+  {
+   "oid": 1266,
+   "text": "03:04:05-05:30",
+   "json": "03:04:05-05:30",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"03:04:05-05:30\"}}"
+  },
+  {
+   "oid": 1266,
+   "text": "24:00:00+00",
+   "json": "00:00:00+00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"00:00:00+00:00\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "1 year 2 mons 3 days 04:05:06.5",
+   "json": "10276:05:06.500000",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"10276:05:06.500000\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "-00:00:01",
+   "json": "-0:00:01",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"-0:00:01\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "3 mons",
+   "json": "2160:00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"2160:00:00\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "-1 days +02:00:00",
+   "json": "-22:00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"-22:00:00\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "1 day -00:00:01",
+   "json": "23:59:59",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"23:59:59\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "00:00:00",
+   "json": "0:00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"0:00:00\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "-178000000 years",
+   "error": "OverflowError"
+  },
+  {
+   "oid": 1186,
+   "text": "2 years",
+   "json": "17520:00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"17520:00:00\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "-3 days",
+   "json": "-72:00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"-72:00:00\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "1 day 00:00:00.000001",
+   "json": "24:00:00.000001",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"24:00:00.000001\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "-1 mons -2 days -03:04:05.6",
+   "json": "-771:04:05.600000",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"-771:04:05.600000\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "100:00:00",
+   "json": "100:00:00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"100:00:00\"}}"
+  },
+  {
+   "oid": 1186,
+   "text": "-100:00:00.5",
+   "json": "-100:00:00.500000",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"-100:00:00.500000\"}}"
+  },
+  {
+   "oid": 17,
+   "text": "\\x00ff",
+   "json": "\\x00ff",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"\\\\x00ff\"}}"
+  },
+  {
+   "oid": 17,
+   "text": "\\x",
+   "json": "\\x",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"\\\\x\"}}"
+  },
+  {
+   "oid": 17,
+   "text": "\\xdeadbeef",
+   "json": "\\xdeadbeef",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"\\\\xdeadbeef\"}}"
+  },
+  {
+   "oid": 2950,
+   "text": "0f8fad5b-d9cb-469f-a165-70867728950e",
+   "json": "0f8fad5b-d9cb-469f-a165-70867728950e",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"0f8fad5b-d9cb-469f-a165-70867728950e\"}}"
+  },
+  {
+   "oid": 114,
+   "text": "{\"a\": 1.0, \"b\": [1, \"zü\"]}",
+   "json": {
+    "a": 1.0,
+    "b": [
+     1,
+     "zü"
+    ]
+   },
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": {\"a\": 1.0, \"b\": [1, \"z\\u00fc\"]}}}"
+  },
+  {
+   "oid": 114,
+   "text": "\"text\"",
+   "json": "text",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"text\"}}"
+  },
+  {
+   "oid": 114,
+   "text": "[1, 2.50, null]",
+   "json": [
+    1,
+    2.5,
+    null
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [1, 2.5, null]}}"
+  },
+  {
+   "oid": 114,
+   "text": "123456789012345678901234567890",
+   "json": 123456789012345678901234567890,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": 123456789012345678901234567890}}"
+  },
+  {
+   "oid": 3802,
+   "text": "{\"big\": 123456789012345678901234567890, \"f\": 1.10, \"e\": 1e2}",
+   "json": {
+    "big": 123456789012345678901234567890,
+    "f": 1.1,
+    "e": 100.0
+   },
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": {\"big\": 123456789012345678901234567890, \"f\": 1.1, \"e\": 100.0}}}"
+  },
+  {
+   "oid": 3802,
+   "text": "{\"emoji\": \"🚀\", \"ctl\": \"\\u0001\"}",
+   "json": {
+    "emoji": "🚀",
+    "ctl": "\u0001"
+   },
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": {\"emoji\": \"\\ud83d\\ude80\", \"ctl\": \"\\u0001\"}}}"
+  },
+  {
+   "oid": 3802,
+   "text": "null",
+   "json": null,
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": null}}"
+  },
+  {
+   "oid": 3802,
+   "text": "{}",
+   "json": {},
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": {}}}"
+  },
+  {
+   "oid": 18,
+   "text": "x",
+   "json": "x",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"x\"}}"
+  },
+  {
+   "oid": 19,
+   "text": "name",
+   "json": "name",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"name\"}}"
+  },
+  {
+   "oid": 25,
+   "text": "it's \"q\" back\\slash\ttab\nline",
+   "json": "it's \"q\" back\\slash\ttab\nline",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"it's \\\"q\\\" back\\\\slash\\ttab\\nline\"}}"
+  },
+  {
+   "oid": 1042,
+   "text": "ab   ",
+   "json": "ab   ",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"ab   \"}}"
+  },
+  {
+   "oid": 1043,
+   "text": "{ escaped \\ }",
+   "json": "{ escaped \\ }",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"{ escaped \\\\ }\"}}"
+  },
+  {
+   "oid": 1043,
+   "text": "Zürich 🚀",
+   "json": "Zürich 🚀",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"Z\\u00fcrich \\ud83d\\ude80\"}}"
+  },
+  {
+   "oid": 705,
+   "text": "anything",
+   "json": "anything",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"anything\"}}"
+  },
+  {
+   "oid": 1560,
+   "text": "101",
+   "json": "101",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"101\"}}"
+  },
+  {
+   "oid": 142,
+   "text": "<a>1</a>",
+   "json": "<a>1</a>",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"<a>1</a>\"}}"
+  },
+  {
+   "oid": 600,
+   "text": "(1,2)",
+   "json": "(1,2)",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"(1,2)\"}}"
+  },
+  {
+   "oid": 869,
+   "text": "192.168.0.1/32",
+   "json": "192.168.0.1/32",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"192.168.0.1/32\"}}"
+  },
+  {
+   "oid": 790,
+   "text": "$1.00",
+   "json": "$1.00",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"$1.00\"}}"
+  },
+  {
+   "oid": 3614,
+   "text": "'a':1 'b':2",
+   "json": "'a':1 'b':2",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"'a':1 'b':2\"}}"
+  },
+  {
+   "oid": 1007,
+   "text": "{1,2,NULL}",
+   "json": [
+    1,
+    2,
+    null
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [1, 2, null]}}"
+  },
+  {
+   "oid": 1007,
+   "text": "{}",
+   "json": [],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": []}}"
+  },
+  {
+   "oid": 1007,
+   "text": "{{1,2},{3,4}}",
+   "json": [
+    [
+     1,
+     2
+    ],
+    [
+     3,
+     4
+    ]
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [[1, 2], [3, 4]]}}"
+  },
+  {
+   "oid": 1005,
+   "text": "{1,NULL,3}",
+   "json": [
+    1,
+    null,
+    3
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [1, null, 3]}}"
+  },
+  {
+   "oid": 1016,
+   "text": "{9223372036854775807}",
+   "json": [
+    9223372036854775807
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [9223372036854775807]}}"
+  },
+  {
+   "oid": 1021,
+   "text": "{0.1,NaN}",
+   "json": [
+    0.1,
+    null
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [0.1, null]}}"
+  },
+  {
+   "oid": 1022,
+   "text": "{1e+16,-Infinity}",
+   "json": [
+    1e+16,
+    null
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [1e+16, null]}}"
+  },
+  {
+   "oid": 1231,
+   "text": "{1.50,NaN}",
+   "json": [
+    1.5,
+    null
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [1.50, null]}}"
+  },
+  {
+   "oid": 1000,
+   "text": "{t,f,NULL}",
+   "json": [
+    true,
+    false,
+    null
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [true, false, null]}}"
+  },
+  {
+   "oid": 1009,
+   "text": "{\"a b\",\"c,d\",NULL,\"q\\\"r\"}",
+   "json": [
+    "a b",
+    "c,d",
+    null,
+    "q\"r"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"a b\", \"c,d\", null, \"q\\\"r\"]}}"
+  },
+  {
+   "oid": 1009,
+   "text": "{NULL,\"NULL\",\"\"}",
+   "json": [
+    null,
+    "NULL",
+    ""
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [null, \"NULL\", \"\"]}}"
+  },
+  {
+   "oid": 1009,
+   "text": "{\"back\\\\slash\",\"{braces}\"}",
+   "json": [
+    "back\\slash",
+    "{braces}"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"back\\\\slash\", \"{braces}\"]}}"
+  },
+  {
+   "oid": 1015,
+   "text": "{{1,2},{3,4}}",
+   "json": [
+    [
+     "1",
+     "2"
+    ],
+    [
+     "3",
+     "4"
+    ]
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [[\"1\", \"2\"], [\"3\", \"4\"]]}}"
+  },
+  {
+   "oid": 1014,
+   "text": "{\"ab  \",c}",
+   "json": [
+    "ab  ",
+    "c"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"ab  \", \"c\"]}}"
+  },
+  {
+   "oid": 1009,
+   "text": "{Zürich}",
+   "json": [
+    "Zürich"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"Z\\u00fcrich\"]}}"
+  },
+  {
+   "oid": 1182,
+   "text": "{2026-01-01,2026-12-31}",
+   "json": [
+    "2026-01-01",
+    "2026-12-31"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"2026-01-01\", \"2026-12-31\"]}}"
+  },
+  {
+   "oid": 1182,
+   "text": "{2026-01-01,infinity}",
+   "error": "DataError"
+  },
+  {
+   "oid": 1115,
+   "text": "{\"2026-01-02 03:04:05\",\"2026-01-02 03:04:05.5\"}",
+   "json": [
+    "2026-01-02T03:04:05",
+    "2026-01-02T03:04:05.500000"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"2026-01-02T03:04:05\", \"2026-01-02T03:04:05.500000\"]}}"
+  },
+  {
+   "oid": 1115,
+   "text": "{\"2026-01-02 03:04:05\",infinity}",
+   "error": "DataError"
+  },
+  {
+   "oid": 1185,
+   "text": "{\"2026-01-02 03:04:05+00\"}",
+   "json": [
+    "2026-01-02T03:04:05+00:00"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"2026-01-02T03:04:05+00:00\"]}}"
+  },
+  {
+   "oid": 1183,
+   "text": "{03:04:05,24:00:00}",
+   "json": [
+    "03:04:05",
+    "00:00:00"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"03:04:05\", \"00:00:00\"]}}"
+  },
+  {
+   "oid": 1270,
+   "text": "{03:04:05+02}",
+   "json": [
+    "03:04:05+02:00"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"03:04:05+02:00\"]}}"
+  },
+  {
+   "oid": 1187,
+   "text": "{\"1 day\",-00:00:01}",
+   "json": [
+    "24:00:00",
+    "-0:00:01"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"24:00:00\", \"-0:00:01\"]}}"
+  },
+  {
+   "oid": 1001,
+   "text": "{\"\\\\x00ff\",NULL}",
+   "json": [
+    "\\x00ff",
+    null
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"\\\\x00ff\", null]}}"
+  },
+  {
+   "oid": 2951,
+   "text": "{0f8fad5b-d9cb-469f-a165-70867728950e,NULL}",
+   "json": [
+    "0f8fad5b-d9cb-469f-a165-70867728950e",
+    null
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"0f8fad5b-d9cb-469f-a165-70867728950e\", null]}}"
+  },
+  {
+   "oid": 199,
+   "text": "{\"{\\\"a\\\": 1}\",NULL}",
+   "json": [
+    {
+     "a": 1
+    },
+    null
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [{\"a\": 1}, null]}}"
+  },
+  {
+   "oid": 3807,
+   "text": "{\"{\\\"a\\\": 1}\",NULL,\"[1, 2]\"}",
+   "json": [
+    {
+     "a": 1
+    },
+    null,
+    [
+     1,
+     2
+    ]
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [{\"a\": 1}, null, [1, 2]]}}"
+  },
+  {
+   "oid": 1041,
+   "text": "{192.168.0.1,10.0.0.0/8}",
+   "json": [
+    "192.168.0.1",
+    "10.0.0.0/8"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"192.168.0.1\", \"10.0.0.0/8\"]}}"
+  },
+  {
+   "oid": 651,
+   "text": "{10.0.0.0/8}",
+   "json": [
+    "10.0.0.0/8"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"10.0.0.0/8\"]}}"
+  },
+  {
+   "oid": 1040,
+   "text": "{08:00:2b:01:02:03}",
+   "json": [
+    "08:00:2b:01:02:03"
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [\"08:00:2b:01:02:03\"]}}"
+  },
+  {
+   "oid": 1028,
+   "text": "{1,2}",
+   "json": [
+    1,
+    2
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [1, 2]}}"
+  },
+  {
+   "oid": 1006,
+   "text": "{1,2}",
+   "json": [
+    1,
+    2
+   ],
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": [1, 2]}}"
+  },
+  {
+   "oid": 3904,
+   "text": "[1,5)",
+   "error": "Exception"
+  },
+  {
+   "oid": 3912,
+   "text": "[2026-01-01,2026-02-01)",
+   "error": "Exception"
+  },
+  {
+   "oid": 3905,
+   "text": "{\"[1,5)\",empty}",
+   "error": "Exception"
+  },
+  {
+   "oid": 1027,
+   "text": "{\"(1,2)\"}",
+   "json": "{\"(1,2)\"}",
+   "line": "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"v\": \"{\\\"(1,2)\\\"}\"}}"
+  }
+ ]
+}

@@ -32,6 +32,8 @@ def build_comparison_statement(
     if column_format == COLUMN_FORMAT_DATETIME and convert_datetime_func is not None:
         val = convert_datetime_func(val)
 
+    # A quote in a bookmark or filter value ended the literal (I-653).
+    val = str(val).replace("'", "''")
     if col_type:
         comparison_value = f"CAST('{val}' AS {col_type})"
     else:

@@ -503,9 +503,19 @@ def execute_data_integration(
             uuid=block.uuid,
         ))
 
-        args = [
-            PYTHON_COMMAND,
+        from mage_ai.data_integrations import singer_runtime
+
+        stream_entries = get_streams_from_catalog(catalog, [stream]) if catalog else []
+        # The engine's Rust program when it has the source and the stream (ADR-0050).
+        args = singer_runtime.program(
+            'source',
+            data_integration_uuid,
             module_file_path,
+            source_module_file_path(data_integration_uuid),
+            python_only=singer_runtime.needs_python(
+                stream_entries[0] if stream_entries else None,
+            ),
+        ) + [
             '--config_json',
             config_json,
             '--log_to_stdout',
@@ -553,8 +563,6 @@ def execute_data_integration(
                 ),
             ]
 
-        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-
         variable = build_variable(
             block,
             data_integration_uuid=data_integration_uuid,
@@ -570,9 +578,15 @@ def execute_data_integration(
 
         lines_in_file = 0
         filename = output_filename(index) if index is not None else None
-        with variable.open_to_write(filename) as f:
+        from mage_ai.data_preparation.storage.local_storage import LocalStorage
+
+        if singer_runtime.is_engine(args) and isinstance(variable.storage, LocalStorage):
+            # The engine writes the lines into the file itself; only its logs come here.
+            os.makedirs(variable.variable_path, exist_ok=True)
+            target = variable.full_path(filename)
+            proc = subprocess.Popen(args + ['--output_file_path', target],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             for line in proc.stdout:
-                f.write(line.decode()),
                 print_log_from_line(
                     line,
                     config=config,
@@ -580,7 +594,24 @@ def execute_data_integration(
                     logging_tags=logging_tags,
                     tags=tags,
                 )
-                lines_in_file += 1
+            proc.wait()
+            if os.path.exists(target):
+                with open(target, 'rb') as written:
+                    lines_in_file = sum(chunk.count(b'\n') for chunk in iter(
+                        lambda: written.read(1 << 20), b''))
+        else:
+            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            with variable.open_to_write(filename) as f:
+                for line in proc.stdout:
+                    f.write(line.decode()),
+                    print_log_from_line(
+                        line,
+                        config=config,
+                        logger=logger if not from_notebook else None,
+                        logging_tags=logging_tags,
+                        tags=tags,
+                    )
+                    lines_in_file += 1
 
         outputs.append(proc)
     else:

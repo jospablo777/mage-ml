@@ -133,6 +133,7 @@ fn num(value: &PyValue) -> Option<Num> {
             Err(_) => Num::Float(digits.parse::<f64>().unwrap_or(f64::NAN)),
         }),
         PyValue::Float(f) => Some(Num::Float(*f)),
+        PyValue::Decimal(text) => Some(Num::Float(text.parse::<f64>().unwrap_or(f64::NAN))),
         _ => None,
     }
 }

@@ -654,6 +654,238 @@ def driver():
     return out
 
 
+# PostgreSQL's text output of values, by type OID, as the Python source reads them: psycopg2
+# casts each by its column's type, and the source writes the record with simplejson
+# (encode_complex, ignore_nan, use_decimal).
+PG_TEXT_CASES = [
+    (20, '9223372036854775807'), (20, '-9223372036854775808'), (21, '-32768'), (23, '0'),
+    (26, '4294967295'),
+    (1700, '1.50'), (1700, '-0.000'), (1700, '0'), (1700, 'NaN'), (1700, 'Infinity'),
+    (1700, '-Infinity'), (1700, '123456789012345678901234567890.123456789'),
+    (1700, '1000000'), (1700, '0.000001'), (1700, '0.0000001'), (1700, '-0.0000000001'),
+    (1700, '0.00000010'), (1700, '0.0000000'), (1700, '0.0000010'), (1700, '-0.000001'),
+    (1700, '12.0000000'), (1700, '0.00000000000000000001234'),
+    (700, '0.1'), (700, '3.4028235e+38'), (700, '1.17549435e-38'), (700, 'NaN'),
+    (701, '1e+16'), (701, '1.5'), (701, '-0'), (701, 'NaN'), (701, 'Infinity'),
+    (701, '-Infinity'), (701, '0.30000000000000004'), (701, '5e-324'), (701, '100'),
+    (16, 't'), (16, 'f'),
+    (1082, '2026-01-02'), (1082, 'infinity'), (1082, '-infinity'), (1082, '0001-01-01'),
+    (1082, '9999-12-31'), (1082, '0044-03-15 BC'), (1082, '10000-01-01'),
+    (1114, '2026-01-02 03:04:05'), (1114, '2026-01-02 03:04:05.5'),
+    (1114, '2026-01-02 03:04:05.123456'), (1114, '2026-01-02 03:04:05.000001'),
+    (1114, 'infinity'), (1114, '-infinity'), (1114, '0044-03-15 03:04:05 BC'),
+    (1184, '2026-01-02 03:04:05+00'), (1184, '2026-01-02 03:04:05.123+05:30'),
+    (1184, '2026-01-02 03:04:05-08'), (1184, '1900-01-01 00:00:00+00:01:15'),
+    (1184, '1900-01-01 00:00:00-00:01:15'), (1184, 'infinity'), (1184, '-infinity'),
+    (1083, '03:04:05'), (1083, '03:04:05.25'), (1083, '24:00:00'), (1083, '00:00:00.000001'),
+    (1266, '03:04:05+02'), (1266, '03:04:05.5+00:01:15'), (1266, '03:04:05-05:30'),
+    (1266, '24:00:00+00'),
+    (1186, '1 year 2 mons 3 days 04:05:06.5'), (1186, '-00:00:01'), (1186, '3 mons'),
+    (1186, '-1 days +02:00:00'), (1186, '1 day -00:00:01'), (1186, '00:00:00'),
+    (1186, '-178000000 years'), (1186, '2 years'), (1186, '-3 days'),
+    (1186, '1 day 00:00:00.000001'), (1186, '-1 mons -2 days -03:04:05.6'),
+    (1186, '100:00:00'), (1186, '-100:00:00.5'),
+    (17, '\\x00ff'), (17, '\\x'), (17, '\\xdeadbeef'),
+    (2950, '0f8fad5b-d9cb-469f-a165-70867728950e'),
+    (114, '{"a": 1.0, "b": [1, "zü"]}'), (114, '"text"'), (114, '[1, 2.50, null]'),
+    (114, '123456789012345678901234567890'),
+    (3802, '{"big": 123456789012345678901234567890, "f": 1.10, "e": 1e2}'),
+    (3802, '{"emoji": "🚀", "ctl": "\\u0001"}'), (3802, 'null'), (3802, '{}'),
+    (18, 'x'), (19, 'name'), (25, 'it\'s "q" back\\slash\ttab\nline'), (1042, 'ab   '),
+    (1043, '{ escaped \\ }'), (1043, 'Zürich 🚀'), (705, 'anything'),
+    (1560, '101'), (142, '<a>1</a>'), (600, '(1,2)'), (869, '192.168.0.1/32'),
+    (790, '$1.00'), (3614, "'a':1 'b':2"),
+    (1007, '{1,2,NULL}'), (1007, '{}'), (1007, '{{1,2},{3,4}}'), (1005, '{1,NULL,3}'),
+    (1016, '{9223372036854775807}'), (1021, '{0.1,NaN}'), (1022, '{1e+16,-Infinity}'),
+    (1231, '{1.50,NaN}'), (1000, '{t,f,NULL}'),
+    (1009, '{"a b","c,d",NULL,"q\\"r"}'), (1009, '{NULL,"NULL",""}'),
+    (1009, '{"back\\\\slash","{braces}"}'), (1015, '{{1,2},{3,4}}'),
+    (1014, '{"ab  ",c}'), (1009, '{Zürich}'),
+    (1182, '{2026-01-01,2026-12-31}'), (1182, '{2026-01-01,infinity}'),
+    (1115, '{"2026-01-02 03:04:05","2026-01-02 03:04:05.5"}'),
+    (1115, '{"2026-01-02 03:04:05",infinity}'),
+    (1185, '{"2026-01-02 03:04:05+00"}'), (1183, '{03:04:05,24:00:00}'),
+    (1270, '{03:04:05+02}'), (1187, '{"1 day",-00:00:01}'),
+    (1001, '{"\\\\x00ff",NULL}'), (2951, '{0f8fad5b-d9cb-469f-a165-70867728950e,NULL}'),
+    (199, '{"{\\"a\\": 1}",NULL}'), (3807, '{"{\\"a\\": 1}",NULL,"[1, 2]"}'),
+    (1041, '{192.168.0.1,10.0.0.0/8}'), (651, '{10.0.0.0/8}'), (1040, '{08:00:2b:01:02:03}'),
+    (1028, '{1,2}'), (1006, '{1,2}'),
+    (3904, '[1,5)'), (3912, '[2026-01-01,2026-02-01)'), (3905, '{"[1,5)",empty}'),
+    (1027, '{"(1,2)"}'),
+]
+
+
+def postgres_text_values():
+    """
+    Each case's value as the Python source writes it, or its error; and the OIDs psycopg2
+    has a caster for, with the caster's name. Array casters need a cursor: this reads
+    MAGE_SINGER_GOLDEN_PG (a libpq connection string) and keeps the fixture as it is
+    without it.
+    """
+    import os
+
+    dsn = os.getenv('MAGE_SINGER_GOLDEN_PG')
+    if not dsn:
+        return None
+    import psycopg2
+    import psycopg2.extras
+    from psycopg2.extensions import string_types
+    from singer.messages import RecordMessage
+
+    from mage_integrations.sources.messages import format_message
+
+    psycopg2.extras.register_uuid()
+    connection = psycopg2.connect(dsn)
+    cursor = connection.cursor()
+    casters = {str(oid): caster.name for oid, caster in sorted(string_types.items())}
+    cases = []
+    for oid, text in PG_TEXT_CASES:
+        caster = string_types.get(oid)
+        try:
+            value = caster(text, cursor) if caster else text
+            line = format_message(RecordMessage(stream='s', record={'v': value}))
+            cases.append(dict(oid=oid, text=text, json=json.loads(line)['record']['v'],
+                              line=line))
+        except Exception as error:
+            cases.append(dict(oid=oid, text=text, error=type(error).__name__))
+    connection.close()
+    return dict(casters=casters, cases=cases)
+
+
+def _entry(stream, properties, selected=None, **extra):
+    """A catalog entry: every column selected unless `selected` names some."""
+    metadata = [dict(breadcrumb=[], metadata=dict(selected=extra.pop('stream_selected', True)))]
+    for column in (selected if selected is not None else list(properties)):
+        metadata.append(dict(breadcrumb=['properties', column], metadata=dict(selected=True)))
+    for column in properties:
+        if selected is not None and column not in selected:
+            metadata.append(dict(breadcrumb=['properties', column],
+                                 metadata=dict(selected=False)))
+    return dict(tap_stream_id=stream, stream=stream, schema=dict(properties=properties,
+                type='object'), metadata=metadata, **extra)
+
+
+ORDERS = {
+    'id': {'type': ['integer']},
+    'customer': {'type': ['null', 'string']},
+    'amount': {'type': ['null', 'number']},
+    'paid': {'type': ['null', 'boolean']},
+    'updated_at': {'type': ['null', 'string'], 'format': 'date-time'},
+    'payload': {'type': ['null', 'object'], 'properties': {}},
+}
+
+# Source scenarios: (catalog streams, state, query, selected_streams, config extras).
+SOURCE_SCENARIOS = {
+    'full_table_some_columns': ([_entry(
+        'orders', ORDERS, selected=['amount', 'id', 'customer'],
+        replication_method='FULL_TABLE', key_properties=['id'], unique_constraints=['id'],
+        unique_conflict_method='UPDATE')], None, {}, None),
+    'incremental_with_bookmark': ([_entry(
+        'orders', ORDERS, replication_method='INCREMENTAL', replication_key='updated_at',
+        key_properties=['id'])],
+        {'bookmarks': {'orders': {'updated_at': '2026-01-02T03:04:05+00:00'}}}, {}, None),
+    'incremental_bookmark_is_unique': ([_entry(
+        'orders', ORDERS, replication_method='INCREMENTAL', bookmark_properties=['id'],
+        key_properties=['id'], unique_constraints=['id'])],
+        {'bookmarks': {'orders': {'id': 41}}}, {}, None),
+    'incremental_operator': ([_entry(
+        'orders', ORDERS, replication_method='INCREMENTAL', bookmark_properties=['amount'],
+        bookmark_property_operators={'amount': 'GREATER_THAN'}, key_properties=['id'])],
+        {'bookmarks': {'orders': {'amount': 1e16}}}, {}, None),
+    'incremental_without_state': ([_entry(
+        'orders', ORDERS, replication_method='INCREMENTAL', replication_key='updated_at',
+        key_properties=['id'])], None, {}, None),
+    'no_keys': ([_entry('orders', ORDERS, replication_method='FULL_TABLE',
+                        key_properties=[])], None, {}, None),
+    'batch_and_filter': ([_entry('orders', ORDERS, replication_method='FULL_TABLE',
+                                 key_properties=['id'])], None,
+                         {'_offset': 100, '_limit': 50, 'customer': "o'brien", 'nope': 1},
+                         None),
+    'schema_normalized': ([_entry('odd', {
+        'id': {'type': ['integer'], 'description': 'the key', 'minimum': 0},
+        'tags': {'type': ['null', 'array'], 'items': {'type': ['string'], 'enum': ['a']},
+                 'required': ['x']},
+        'when': {'anyOf': [{'type': 'string', 'format': 'date-time'}, {'type': 'null'}]},
+    }, replication_method='FULL_TABLE', key_properties=['id'],
+        disable_column_type_check=False, partition_keys=['id'])], None, {}, None),
+    'selection_and_order': ([
+        _entry('a', ORDERS, replication_method='FULL_TABLE', key_properties=['id']),
+        _entry('b', ORDERS, replication_method='FULL_TABLE', key_properties=['id'],
+               stream_selected=False),
+        _entry('c', ORDERS, replication_method='FULL_TABLE', key_properties=['id']),
+    ], {'currently_syncing': 'c'}, {}, None),
+    'selected_streams_filter': ([
+        _entry('a', ORDERS, replication_method='FULL_TABLE', key_properties=['id']),
+        _entry('c', ORDERS, replication_method='FULL_TABLE', key_properties=['id']),
+    ], None, {}, ['c']),
+    'odd_names': ([_entry('Order Items', {
+        'ID': {'type': ['integer']}, 'select': {'type': ['null', 'string']},
+        'Größe': {'type': ['null', 'number']},
+    }, replication_method='INCREMENTAL', replication_key='select', key_properties=['ID'])],
+        {'bookmarks': {'Order Items': {'select': "it's"}}}, {}, None),
+    'bad_operator': ([_entry(
+        'orders', ORDERS, replication_method='INCREMENTAL', bookmark_properties=['amount'],
+        bookmark_property_operators={'amount': 'greater_than'}, key_properties=['id'])],
+        {'bookmarks': {'orders': {'amount': 3}}}, {}, None),
+    'uuid_and_bool_bookmarks': ([_entry('orders', dict(ORDERS, key={'type': ['string'],
+                                        'format': 'uuid'}),
+        replication_method='INCREMENTAL', bookmark_properties=['key', 'paid'],
+        key_properties=['key'])],
+        {'bookmarks': {'orders': {'key': '0f8fad5b-d9cb-469f-a165-70867728950e', 'paid': True,
+                                  'id': 5}}}, {'paid': False}, None),
+    'not_selected_at_all': ([_entry('orders', ORDERS, replication_method='FULL_TABLE',
+                                    key_properties=['id'], stream_selected=False)],
+                            None, {}, None),
+    'missing_key_properties': ([_entry('orders', ORDERS, replication_method='FULL_TABLE',
+                                       key_properties=None)], None, {}, None),
+}
+
+
+def source_plans():
+    """
+    What the PostgreSQL source writes and asks for in each scenario, without a database:
+    its lines (SCHEMA, STATE) and the query of its first page, with LIMIT and OFFSET apart.
+    """
+    import contextlib
+    import io
+
+    from mage_integrations.sources.catalog import Catalog
+    from mage_integrations.sources.postgresql import PostgreSQL as Source
+
+    out = {}
+    for name, (streams, state, query, selected) in SOURCE_SCENARIOS.items():
+        catalog = dict(streams=json.loads(json.dumps(streams)))
+        queries = []
+
+        class Recorder:
+            def __init__(self, seen):
+                self.seen = seen
+
+            def load(self, sql):
+                self.seen.append(sql)
+                return []
+
+        source = Source(
+            catalog=Catalog.from_dict(json.loads(json.dumps(catalog))),
+            config=dict(database='db', host='h', password='p', port=5432, username='u',
+                        schema='shop'),
+            query=dict(query), selected_streams=selected, state=state, verbose=0,
+        )
+        recorder = Recorder(queries)
+        source.build_connection = lambda *a, recorder=recorder, **k: recorder
+        buffer = io.StringIO()
+        error = None
+        with contextlib.redirect_stdout(buffer):
+            try:
+                source.process()
+            except Exception as err:
+                error = f'{type(err).__name__}: {err}'
+        lines = [line for line in buffer.getvalue().splitlines() if line.strip()]
+        out[name] = dict(catalog=catalog, state=state, query=query, selected=selected,
+                         lines=lines, queries=queries, error=error)
+    return out
+
+
 def main():
     GOLDEN.mkdir(parents=True, exist_ok=True)
     write_word_table()
@@ -663,7 +895,11 @@ def main():
         postgres_arrays=postgres_arrays(), latest_by_key=latest(),
         postgres_values=postgres_values(), literals=literals(),
         validation_schemas=VALIDATION_SCHEMAS, validation=validation(), driver=driver(),
+        source_plans=source_plans(),
     )
+    pg_text = postgres_text_values()
+    if pg_text is not None:
+        fixtures['postgres_text_values'] = pg_text
     for name, data in fixtures.items():
         # The floats are many: one compact line each.
         indent = None if name == 'floats' else 1

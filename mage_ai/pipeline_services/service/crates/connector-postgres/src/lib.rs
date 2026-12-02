@@ -27,6 +27,7 @@ pub mod lookup;
 pub mod mirror;
 mod replication;
 pub mod singer;
+pub mod singer_source;
 pub mod transaction;
 
 pub use mage_pg::connect_url;

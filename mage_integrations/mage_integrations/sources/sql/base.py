@@ -185,14 +185,20 @@ class Source(BaseSource):
 
         rows_temp = None
         loops = 0
+        read = 0
 
         while rows_temp is None or len(rows_temp) >= 1:
             if loops >= 1:
                 sleep(1)
 
+            # A batch (_offset, _limit) reads its own rows only: pages of fetch_limit that
+            # stop at _limit. Whole pages read past it when the two differed (I-651), into
+            # the next batch's rows.
             custom_limit = query.get('_limit')
             limit = self.fetch_limit
-            offset = query.get('_offset', 0) + limit * loops
+            if custom_limit is not None:
+                limit = max(0, min(limit, custom_limit - read))
+            offset = query.get('_offset', 0) + read
 
             rows, rows_temp = self.__fetch_rows(
                 stream,
@@ -204,8 +210,9 @@ class Source(BaseSource):
             yield rows
 
             loops += 1
+            read += len(rows_temp)
 
-            if (custom_limit is not None and limit * loops >= custom_limit) or \
+            if (custom_limit is not None and read >= custom_limit) or \
                     len(rows_temp) < limit:
                 break
 

@@ -52,12 +52,28 @@ def engine_connectors(binary: str, role: str) -> Tuple[str, ...]:
     return tuple(line.strip() for line in result.stdout.splitlines() if line.strip())
 
 
+def needs_python(stream: Optional[dict]) -> Optional[str]:
+    """Why a source stream runs on the Python program whatever the runtime: None if not."""
+    if not stream:
+        return None
+    if stream.get('replication_method') == 'LOG_BASED':
+        return 'LOG_BASED streams read the write-ahead log, which the engine does not yet'
+    if stream.get('auto_add_new_fields'):
+        return 'auto_add_new_fields discovers the table again on each run'
+    return None
+
+
+def is_engine(command: List[str]) -> bool:
+    return len(command) >= 2 and command[1] == 'singer'
+
+
 def program(role: str, uuid: str, module_file_path: str,
-            standard_module_file_path: Optional[str] = None) -> List[str]:
+            standard_module_file_path: Optional[str] = None,
+            python_only: Optional[str] = None) -> List[str]:
     """
     The command's head for a Singer program: [engine, 'singer', role, uuid] or
     [python, module_file_path]. A module other than MageML's own (a project's custom
-    connector) always runs as it is.
+    connector) always runs as it is, and so does a stream `python_only` names a reason for.
     """
     chosen = runtime()
     if chosen == 'python':
@@ -66,10 +82,12 @@ def program(role: str, uuid: str, module_file_path: str,
               and os.path.abspath(module_file_path) != os.path.abspath(standard_module_file_path))
     binary = _engine()
     has = binary is not None and uuid in engine_connectors(binary, role)
-    if has and not custom:
+    if has and not custom and not python_only:
         return [binary, 'singer', role, uuid]
     if chosen == 'rust':
-        if custom:
+        if python_only:
+            reason = python_only
+        elif custom:
             reason = f'{module_file_path} is a custom {role}, which runs as Python'
         elif binary is None:
             reason = ('no engine is installed: uv pip install "mage-ml[services]", or set '

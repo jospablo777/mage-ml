@@ -1,0 +1,2267 @@
+{
+ "full_table_some_columns": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "orders",
+     "stream": "orders",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": false
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": false
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": false
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "key_properties": [
+      "id"
+     ],
+     "unique_constraints": [
+      "id"
+     ],
+     "unique_conflict_method": "UPDATE"
+    }
+   ]
+  },
+  "state": null,
+  "query": {},
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"orders\", \"schema\": {\"properties\": {\"amount\": {\"type\": [\"null\", \"number\"]}, \"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"key_properties\": [\"id\"], \"replication_method\": \"FULL_TABLE\", \"unique_conflict_method\": \"UPDATE\", \"unique_constraints\": [\"id\"]}"
+  ],
+  "queries": [
+   "SELECT\n\"amount\"\n, \"id\"\n, \"customer\"\nFROM \"shop\".\"orders\"\nORDER BY \"id\"\nLIMIT 50000 OFFSET 0"
+  ],
+  "error": null
+ },
+ "incremental_with_bookmark": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "orders",
+     "stream": "orders",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "INCREMENTAL",
+     "replication_key": "updated_at",
+     "key_properties": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "state": {
+   "bookmarks": {
+    "orders": {
+     "updated_at": "2026-01-02T03:04:05+00:00"
+    }
+   }
+  },
+  "query": {},
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"orders\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}, \"amount\": {\"type\": [\"null\", \"number\"]}, \"paid\": {\"type\": [\"null\", \"boolean\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"payload\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}}, \"type\": \"object\"}, \"key_properties\": [\"id\"], \"bookmark_properties\": [\"updated_at\"], \"replication_method\": \"INCREMENTAL\"}"
+  ],
+  "queries": [
+   "SELECT\n\"id\"\n, \"customer\"\n, \"amount\"\n, \"paid\"\n, \"updated_at\"\n, \"payload\"\nFROM \"shop\".\"orders\"\nWHERE \"updated_at\" >= '2026-01-02T03:04:05+00:00'\nORDER BY \"updated_at\", \"id\"\nLIMIT 50000 OFFSET 0"
+  ],
+  "error": null
+ },
+ "incremental_bookmark_is_unique": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "orders",
+     "stream": "orders",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "INCREMENTAL",
+     "bookmark_properties": [
+      "id"
+     ],
+     "key_properties": [
+      "id"
+     ],
+     "unique_constraints": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "state": {
+   "bookmarks": {
+    "orders": {
+     "id": 41
+    }
+   }
+  },
+  "query": {},
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"orders\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}, \"amount\": {\"type\": [\"null\", \"number\"]}, \"paid\": {\"type\": [\"null\", \"boolean\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"payload\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}}, \"type\": \"object\"}, \"key_properties\": [\"id\"], \"bookmark_properties\": [\"id\"], \"replication_method\": \"INCREMENTAL\", \"unique_constraints\": [\"id\"]}"
+  ],
+  "queries": [
+   "SELECT\n\"id\"\n, \"customer\"\n, \"amount\"\n, \"paid\"\n, \"updated_at\"\n, \"payload\"\nFROM \"shop\".\"orders\"\nWHERE \"id\" > CAST('41' AS BIGINT)\nORDER BY \"id\"\nLIMIT 50000 OFFSET 0"
+  ],
+  "error": null
+ },
+ "incremental_operator": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "orders",
+     "stream": "orders",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "INCREMENTAL",
+     "bookmark_properties": [
+      "amount"
+     ],
+     "bookmark_property_operators": {
+      "amount": "GREATER_THAN"
+     },
+     "key_properties": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "state": {
+   "bookmarks": {
+    "orders": {
+     "amount": 1e+16
+    }
+   }
+  },
+  "query": {},
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"orders\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}, \"amount\": {\"type\": [\"null\", \"number\"]}, \"paid\": {\"type\": [\"null\", \"boolean\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"payload\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}}, \"type\": \"object\"}, \"key_properties\": [\"id\"], \"bookmark_properties\": [\"amount\"], \"replication_method\": \"INCREMENTAL\"}"
+  ],
+  "queries": [
+   "SELECT\n\"id\"\n, \"customer\"\n, \"amount\"\n, \"paid\"\n, \"updated_at\"\n, \"payload\"\nFROM \"shop\".\"orders\"\nWHERE \"amount\" > CAST('1e+16' AS DECIMAL)\nORDER BY \"amount\", \"id\"\nLIMIT 50000 OFFSET 0"
+  ],
+  "error": null
+ },
+ "incremental_without_state": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "orders",
+     "stream": "orders",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "INCREMENTAL",
+     "replication_key": "updated_at",
+     "key_properties": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "state": null,
+  "query": {},
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"orders\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}, \"amount\": {\"type\": [\"null\", \"number\"]}, \"paid\": {\"type\": [\"null\", \"boolean\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"payload\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}}, \"type\": \"object\"}, \"key_properties\": [\"id\"], \"bookmark_properties\": [\"updated_at\"], \"replication_method\": \"INCREMENTAL\"}"
+  ],
+  "queries": [
+   "SELECT\n\"id\"\n, \"customer\"\n, \"amount\"\n, \"paid\"\n, \"updated_at\"\n, \"payload\"\nFROM \"shop\".\"orders\"\nORDER BY \"updated_at\", \"id\"\nLIMIT 50000 OFFSET 0"
+  ],
+  "error": null
+ },
+ "no_keys": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "orders",
+     "stream": "orders",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "key_properties": []
+    }
+   ]
+  },
+  "state": null,
+  "query": {},
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"orders\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}, \"amount\": {\"type\": [\"null\", \"number\"]}, \"paid\": {\"type\": [\"null\", \"boolean\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"payload\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}}, \"type\": \"object\"}, \"key_properties\": [], \"replication_method\": \"FULL_TABLE\"}"
+  ],
+  "queries": [
+   "SELECT\n\"id\"\n, \"customer\"\n, \"amount\"\n, \"paid\"\n, \"updated_at\"\n, \"payload\"\nFROM \"shop\".\"orders\"\nORDER BY \"id\", \"customer\", \"amount\", \"paid\", \"updated_at\"\nLIMIT 50000 OFFSET 0"
+  ],
+  "error": null
+ },
+ "batch_and_filter": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "orders",
+     "stream": "orders",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "key_properties": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "state": null,
+  "query": {
+   "_offset": 100,
+   "_limit": 50,
+   "customer": "o'brien",
+   "nope": 1
+  },
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"orders\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}, \"amount\": {\"type\": [\"null\", \"number\"]}, \"paid\": {\"type\": [\"null\", \"boolean\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"payload\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}}, \"type\": \"object\"}, \"key_properties\": [\"id\"], \"replication_method\": \"FULL_TABLE\"}"
+  ],
+  "queries": [
+   "SELECT\n\"id\"\n, \"customer\"\n, \"amount\"\n, \"paid\"\n, \"updated_at\"\n, \"payload\"\nFROM \"shop\".\"orders\"\nWHERE \"customer\" = CAST('o''brien' AS VARCHAR)\nORDER BY \"id\"\nLIMIT 50 OFFSET 100"
+  ],
+  "error": null
+ },
+ "schema_normalized": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "odd",
+     "stream": "odd",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ],
+        "description": "the key",
+        "minimum": 0
+       },
+       "tags": {
+        "type": [
+         "null",
+         "array"
+        ],
+        "items": {
+         "type": [
+          "string"
+         ],
+         "enum": [
+          "a"
+         ]
+        },
+        "required": [
+         "x"
+        ]
+       },
+       "when": {
+        "anyOf": [
+         {
+          "type": "string",
+          "format": "date-time"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "tags"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "when"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "key_properties": [
+      "id"
+     ],
+     "disable_column_type_check": false,
+     "partition_keys": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "state": null,
+  "query": {},
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"odd\", \"schema\": {\"properties\": {\"id\": {\"description\": \"the key\", \"minimum\": 0, \"type\": [\"integer\"]}, \"tags\": {\"items\": {\"type\": [\"string\"]}, \"type\": [\"null\", \"array\"]}, \"when\": {\"anyOf\": [{\"type\": \"string\", \"format\": \"date-time\"}, {\"type\": \"null\"}]}}, \"type\": \"object\"}, \"key_properties\": [\"id\"], \"disable_column_type_check\": false, \"partition_keys\": [\"id\"], \"replication_method\": \"FULL_TABLE\"}"
+  ],
+  "queries": [
+   "SELECT\n\"id\"\n, \"tags\"\n, \"when\"\nFROM \"shop\".\"odd\"\nORDER BY \"id\"\nLIMIT 50000 OFFSET 0"
+  ],
+  "error": null
+ },
+ "selection_and_order": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "a",
+     "stream": "a",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "key_properties": [
+      "id"
+     ]
+    },
+    {
+     "tap_stream_id": "b",
+     "stream": "b",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": false
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "key_properties": [
+      "id"
+     ]
+    },
+    {
+     "tap_stream_id": "c",
+     "stream": "c",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "key_properties": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "state": {
+   "currently_syncing": "c"
+  },
+  "query": {},
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"c\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}, \"amount\": {\"type\": [\"null\", \"number\"]}, \"paid\": {\"type\": [\"null\", \"boolean\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"payload\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}}, \"type\": \"object\"}, \"key_properties\": [\"id\"], \"replication_method\": \"FULL_TABLE\"}",
+   "{\"type\": \"SCHEMA\", \"stream\": \"a\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}, \"amount\": {\"type\": [\"null\", \"number\"]}, \"paid\": {\"type\": [\"null\", \"boolean\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"payload\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}}, \"type\": \"object\"}, \"key_properties\": [\"id\"], \"replication_method\": \"FULL_TABLE\"}"
+  ],
+  "queries": [
+   "SELECT\n\"id\"\n, \"customer\"\n, \"amount\"\n, \"paid\"\n, \"updated_at\"\n, \"payload\"\nFROM \"shop\".\"c\"\nORDER BY \"id\"\nLIMIT 50000 OFFSET 0",
+   "SELECT\n\"id\"\n, \"customer\"\n, \"amount\"\n, \"paid\"\n, \"updated_at\"\n, \"payload\"\nFROM \"shop\".\"a\"\nORDER BY \"id\"\nLIMIT 50000 OFFSET 0"
+  ],
+  "error": null
+ },
+ "selected_streams_filter": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "a",
+     "stream": "a",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "key_properties": [
+      "id"
+     ]
+    },
+    {
+     "tap_stream_id": "c",
+     "stream": "c",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "key_properties": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "state": null,
+  "query": {},
+  "selected": [
+   "c"
+  ],
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"c\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}, \"amount\": {\"type\": [\"null\", \"number\"]}, \"paid\": {\"type\": [\"null\", \"boolean\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"payload\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}}, \"type\": \"object\"}, \"key_properties\": [\"id\"], \"replication_method\": \"FULL_TABLE\"}"
+  ],
+  "queries": [
+   "SELECT\n\"id\"\n, \"customer\"\n, \"amount\"\n, \"paid\"\n, \"updated_at\"\n, \"payload\"\nFROM \"shop\".\"c\"\nORDER BY \"id\"\nLIMIT 50000 OFFSET 0"
+  ],
+  "error": null
+ },
+ "odd_names": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "Order Items",
+     "stream": "Order Items",
+     "schema": {
+      "properties": {
+       "ID": {
+        "type": [
+         "integer"
+        ]
+       },
+       "select": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "Größe": {
+        "type": [
+         "null",
+         "number"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ID"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "select"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "Größe"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "INCREMENTAL",
+     "replication_key": "select",
+     "key_properties": [
+      "ID"
+     ]
+    }
+   ]
+  },
+  "state": {
+   "bookmarks": {
+    "Order Items": {
+     "select": "it's"
+    }
+   }
+  },
+  "query": {},
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"Order Items\", \"schema\": {\"properties\": {\"ID\": {\"type\": [\"integer\"]}, \"select\": {\"type\": [\"null\", \"string\"]}, \"Gr\\u00f6\\u00dfe\": {\"type\": [\"null\", \"number\"]}}, \"type\": \"object\"}, \"key_properties\": [\"ID\"], \"bookmark_properties\": [\"select\"], \"replication_method\": \"INCREMENTAL\"}"
+  ],
+  "queries": [
+   "SELECT\n\"ID\"\n, \"select\"\n, \"Größe\"\nFROM \"shop\".\"Order Items\"\nWHERE \"select\" >= CAST('it''s' AS VARCHAR)\nORDER BY \"select\", \"ID\"\nLIMIT 50000 OFFSET 0"
+  ],
+  "error": null
+ },
+ "bad_operator": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "orders",
+     "stream": "orders",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "INCREMENTAL",
+     "bookmark_properties": [
+      "amount"
+     ],
+     "bookmark_property_operators": {
+      "amount": "greater_than"
+     },
+     "key_properties": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "state": {
+   "bookmarks": {
+    "orders": {
+     "amount": 3
+    }
+   }
+  },
+  "query": {},
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"orders\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}, \"amount\": {\"type\": [\"null\", \"number\"]}, \"paid\": {\"type\": [\"null\", \"boolean\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"payload\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}}, \"type\": \"object\"}, \"key_properties\": [\"id\"], \"bookmark_properties\": [\"amount\"], \"replication_method\": \"INCREMENTAL\"}"
+  ],
+  "queries": [],
+  "error": "Exception: PostgreSQL process failed with error 'greater_than' is not a valid PredicateOperator."
+ },
+ "uuid_and_bool_bookmarks": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "orders",
+     "stream": "orders",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       },
+       "key": {
+        "type": [
+         "string"
+        ],
+        "format": "uuid"
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "key"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "INCREMENTAL",
+     "bookmark_properties": [
+      "key",
+      "paid"
+     ],
+     "key_properties": [
+      "key"
+     ]
+    }
+   ]
+  },
+  "state": {
+   "bookmarks": {
+    "orders": {
+     "key": "0f8fad5b-d9cb-469f-a165-70867728950e",
+     "paid": true,
+     "id": 5
+    }
+   }
+  },
+  "query": {
+   "paid": false
+  },
+  "selected": null,
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"orders\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"customer\": {\"type\": [\"null\", \"string\"]}, \"amount\": {\"type\": [\"null\", \"number\"]}, \"paid\": {\"type\": [\"null\", \"boolean\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"payload\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}, \"key\": {\"format\": \"uuid\", \"type\": [\"string\"]}}, \"type\": \"object\"}, \"key_properties\": [\"key\"], \"bookmark_properties\": [\"key\", \"paid\"], \"replication_method\": \"INCREMENTAL\"}"
+  ],
+  "queries": [
+   "SELECT\n\"id\"\n, \"customer\"\n, \"amount\"\n, \"paid\"\n, \"updated_at\"\n, \"payload\"\n, \"key\"\nFROM \"shop\".\"orders\"\nWHERE \"key\" >= CAST('0f8fad5b-d9cb-469f-a165-70867728950e' AS UUID) AND \"paid\" >= CAST('True' AS BOOL) AND \"paid\" = CAST('False' AS BOOL)\nORDER BY \"key\", \"paid\"\nLIMIT 50000 OFFSET 0"
+  ],
+  "error": null
+ },
+ "not_selected_at_all": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "orders",
+     "stream": "orders",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": false
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "key_properties": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "state": null,
+  "query": {},
+  "selected": null,
+  "lines": [],
+  "queries": [],
+  "error": null
+ },
+ "missing_key_properties": {
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "orders",
+     "stream": "orders",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "customer": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "amount": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "paid": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "updated_at": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "payload": {
+        "type": [
+         "null",
+         "object"
+        ],
+        "properties": {}
+       }
+      },
+      "type": "object"
+     },
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "customer"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "amount"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "paid"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "updated_at"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "payload"
+       ],
+       "metadata": {
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "key_properties": null
+    }
+   ]
+  },
+  "state": null,
+  "query": {},
+  "selected": null,
+  "lines": [],
+  "queries": [],
+  "error": "Exception: PostgreSQL process failed with error key_properties must be a string or list of strings."
+ }
+}
