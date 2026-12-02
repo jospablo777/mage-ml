@@ -30,7 +30,7 @@ project folder:
 ```bash
 uv init --python 3.12 my-pipelines
 cd my-pipelines
-uv add "mage-ml[r,postgres]" --index mageml=https://jospablo777.github.io/mage-ml/simple/
+uv add "mage-ml[r,postgres]"
 uv run mage --help
 ```
 

@@ -6,7 +6,7 @@ the service or the server, with its own packages and compiled chains, never in A
 Python.
 
 ```bash
-uv pip install "mageml-airflow @ git+https://github.com/jospablo777/mage-ml#subdirectory=packages/mageml-airflow"
+uv pip install mageml-airflow
 ```
 
 Add a connection of type **MageML service**: the service URL as its host and the service

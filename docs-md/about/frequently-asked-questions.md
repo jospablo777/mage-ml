@@ -26,7 +26,7 @@ MageML is built for ML engineers, data engineers and data scientists, but is not
 Install it from MageML's package index with uv:
 
 ```bash
-uv add mage-ml --index mageml=https://jospablo777.github.io/mage-ml/simple/
+uv add mage-ml
 ```
 
 pip, `uv tool`, `uvx` and Docker work too; see the [Quickstart](../getting-started/setup.md).

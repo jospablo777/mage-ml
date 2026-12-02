@@ -4,15 +4,13 @@
 
 ## Get MageML
 
-MageML installs from its own package index,
-`https://jospablo777.github.io/mage-ml/simple/`, with prebuilt packages for Python 3.12 on
-Linux (x86_64 and arm64) and macOS on Apple silicon. On Windows, use WSL 2. The install
+MageML installs from PyPI, with prebuilt packages for Python 3.12 to 3.14 on Linux (x86_64
+and arm64) and macOS on Apple silicon. On Windows, use WSL 2. The install
 needs no Rust or compiler; Rust and R are needed only to run Rust or R blocks (see
 [Rust setup](../guides/blocks/rust-setup.md) and [R setup](../guides/blocks/r-setup.md)).
 
-We recommend [uv](https://docs.astral.sh/uv/getting-started/installation/). It installs
-Python 3.12 if it is missing, and it takes each package from the first index that has it,
-so MageML's packages always come from MageML's index and the rest from PyPI.
+We recommend [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs
+Python if it is missing and locks every version. pip works too.
 
 > [!NOTE]
 > `pip install mage-ai`, `conda install mage-ai` and the `mageai/mageai` image install
@@ -25,10 +23,9 @@ so MageML's packages always come from MageML's index and the rest from PyPI.
 ```bash
 uv init --python 3.12 my-pipelines
 cd my-pipelines
-uv add mage-ml --index mageml=https://jospablo777.github.io/mage-ml/simple/
+uv add mage-ml
 ```
-`uv add` records MageML and its index in `pyproject.toml` and locks every version
-in `uv.lock`, so the environment is the same on every machine that runs
+`uv add` records MageML in `pyproject.toml` and locks every version in `uv.lock`, so the environment is the same on every machine that runs
 `uv sync`.
 
 **2. Start the server**
@@ -60,14 +57,10 @@ To add MageML to a project you already manage with uv, write it in `pyproject.to
 [project]
 name = "my-pipelines"
 version = "0.1.0"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.15"
 dependencies = [
-    "mage-ml[postgres]==0.4.0",
+    "mage-ml[postgres]==0.5.0",
 ]
-
-[[tool.uv.index]]
-name = "mageml"
-url = "https://jospablo777.github.io/mage-ml/simple/"
 ```
 
 Then install and start:
@@ -77,10 +70,8 @@ uv sync
 uv run mage start my_project
 ```
 
-`mage-ml`, `column-atlas-native`, `mage-integrations` and `mageml-singer-python`
-come from the `mageml` index, and the other packages from PyPI. `uv add` writes the
-same index, plus `mage-ml = { index = "mageml" }` under `[tool.uv.sources]`, which
-pins `mage-ml` to it.
+A project made before 0.5.0 may still name MageML's own index under
+`[[tool.uv.index]]`; it has the same files and can stay or go.
 
 </details>
 
@@ -89,12 +80,12 @@ pins `mage-ml` to it.
 To have the `mage` command available everywhere, in an environment of its own:
 
 ```bash
-uv tool install mage-ml --index https://jospablo777.github.io/mage-ml/simple/
+uv tool install mage-ml
 mage start my_project
 ```
 
 Add the packages your blocks use with `--with`, for example
-`uv tool install mage-ml --index https://jospablo777.github.io/mage-ml/simple/ --with scikit-learn`,
+`uv tool install mage-ml --with scikit-learn`,
 and update with `uv tool upgrade mage-ml`. For projects with many block packages, a uv
 project keeps them in one locked list.
 
@@ -105,7 +96,7 @@ project keeps them in one locked list.
 To try MageML once, without installing it:
 
 ```bash
-uvx --from mage-ml --index https://jospablo777.github.io/mage-ml/simple/ mage start my_project
+uvx --from mage-ml mage start my_project
 ```
 
 uv keeps the packages in its cache, so the next run starts quickly.
@@ -114,11 +105,11 @@ uv keeps the packages in its cache, so the next run starts quickly.
 
 <details><summary>Into an existing environment (uv pip)</summary>
 
-To add MageML to a Python 3.12 environment you already use:
+To add MageML to a Python 3.12 to 3.14 environment you already use:
 
 ```bash
 uv venv --python 3.12
-uv pip install mage-ml --index https://jospablo777.github.io/mage-ml/simple/
+uv pip install mage-ml
 .venv/bin/mage start my_project
 ```
 
@@ -128,23 +119,16 @@ Add the packages your blocks use with `uv pip install <package>`.
 
 <details><summary>With pip</summary>
 
-pip installs MageML from the requirements file of a release, which pins MageML's
-packages to the release's files and their SHA-256 hashes:
-
 ```bash
 python3.12 -m venv .venv
-.venv/bin/python -m pip install \
-  -r https://jospablo777.github.io/mage-ml/install/v0.4.0/base.txt
+.venv/bin/python -m pip install mage-ml
 .venv/bin/mage start my_project
 ```
 
-For data integration pipelines, use `integrations.txt` in place of `base.txt`. Add
-extras next to the file: `-r .../base.txt "mage-ml[postgres]"`.
-
-> [!WARNING]
-> Do not install MageML with `pip install --extra-index-url`. pip merges the indexes and
-> takes the highest version it finds, so a package with the same name published on PyPI,
-> such as `singer-python`, replaces MageML's.
+For data integration pipelines, install `"mage-ml[integrations]"`. To pin MageML's own
+packages to a release's files and their SHA-256 hashes, install from its requirements
+file: `-r https://jospablo777.github.io/mage-ml/install/v0.5.0/base.txt` (or
+`integrations.txt`), with extras next to it: `-r .../base.txt "mage-ml[postgres]"`.
 
 </details>
 
@@ -152,7 +136,7 @@ extras next to the file: `-r .../base.txt "mage-ml[postgres]"`.
 
 MageML has no published image. Build one in either of two ways.
 
-### A small image from the package index
+### A small image from PyPI
 
 This image has MageML and Python only, about 1.3 GB. Write this `Dockerfile` in an
 empty folder:
@@ -160,8 +144,7 @@ empty folder:
 ```dockerfile
 FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
-RUN uv pip install --system --no-cache "mage-ml==0.4.0" \
-      --index https://jospablo777.github.io/mage-ml/simple/
+RUN uv pip install --system --no-cache "mage-ml==0.5.0"
 WORKDIR /home/src
 EXPOSE 6789
 CMD ["mage", "start", "my_project"]
@@ -175,7 +158,7 @@ docker run -it -p 6789:6789 -v "$(pwd)":/home/src mageml
 ```
 
 Add extras or block packages to the `uv pip install` line, for example
-`"mage-ml[postgres]==0.4.0" scikit-learn`.
+`"mage-ml[postgres]==0.5.0" scikit-learn`.
 
 ### The full image from the repository
 
@@ -324,17 +307,17 @@ uv add "mage-ml[postgres,s3,dbt]"
 ```
 ```toml
 dependencies = [
-    "mage-ml[postgres,s3,dbt]==0.4.0",
+    "mage-ml[postgres,s3,dbt]==0.5.0",
 ]
 ```
 ```bash
-uv tool install "mage-ml[postgres,s3,dbt]" --index https://jospablo777.github.io/mage-ml/simple/
+uv tool install "mage-ml[postgres,s3,dbt]"
 ```
 ```bash
-uv pip install "mage-ml[postgres,s3,dbt]" --index https://jospablo777.github.io/mage-ml/simple/
+uv pip install "mage-ml[postgres,s3,dbt]"
 ```
 ```bash
-python -m pip install -r https://jospablo777.github.io/mage-ml/install/v0.4.0/base.txt "mage-ml[postgres,s3,dbt]"
+python -m pip install "mage-ml[postgres,s3,dbt]"
 ```
 ```bash
 uv sync --locked --no-default-groups --extra postgres --extra s3 --extra dbt

@@ -14,7 +14,7 @@ uv lock --upgrade-package mage-ml
 uv sync
 ```
 
-With an exact version in `pyproject.toml`, such as `mage-ml==0.4.0`, change the
+With an exact version in `pyproject.toml`, such as `mage-ml==0.5.0`, change the
 version first. Then restart MageML with `uv run mage start my_project`.
 
 </details>
@@ -30,14 +30,11 @@ uv tool upgrade mage-ml
 <details><summary>uv pip or pip</summary>
 
 ```bash
-uv pip install --upgrade mage-ml --index https://jospablo777.github.io/mage-ml/simple/
+uv pip install --upgrade mage-ml
 ```
 ```bash
-.venv/bin/python -m pip install \
-  -r https://jospablo777.github.io/mage-ml/install/<version>/base.txt
+.venv/bin/python -m pip install --upgrade mage-ml
 ```
-
-With pip, use the requirements file of the new release, such as `v0.1.1`.
 
 </details>
 

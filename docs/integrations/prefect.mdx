@@ -4,18 +4,13 @@ sidebarTitle: "Prefect"
 description: "Run MageML pipelines, or each of their blocks, as Prefect 3 tasks."
 ---
 
-Install MageML and Prefect in the environment that runs your flows, on Python 3.12, in two
-commands:
+Install MageML and Prefect in the environment that runs your flows, on Python 3.12 to 3.14:
 
 ```bash
-uv add mage-ml --index mageml=https://jospablo777.github.io/mage-ml/simple/
-uv add prefect
+uv add mage-ml prefect
 ```
 
-`uv add` takes every package it names from the index given with `--index`, and Prefect is
-not on MageML's index: `uv add mage-ml prefect --index ...` fails with "prefect was not
-found in the package registry". With pip:
-`python -m pip install -r https://jospablo777.github.io/mage-ml/install/v0.4.0/base.txt prefect`.
+With pip: `python -m pip install mage-ml prefect`.
 
 Put the MageML project next to your flows (a folder, or a git submodule). The examples
 below use a project in `demo_project/` and a pipeline `daily_sales` whose exporter writes

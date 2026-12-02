@@ -54,7 +54,7 @@ sudo apt update && sudo apt install -y curl
 curl -LsSf https://astral.sh/uv/install.sh | sh
 source $HOME/.local/bin/env
 uv init --python 3.12 mage-ml && cd mage-ml
-uv add "mage-ml[postgres]" --index mageml=https://jospablo777.github.io/mage-ml/simple/
+uv add "mage-ml[postgres]"
 ```
 
 Prebuilt packages exist for x86_64 and arm64 (Graviton) instances.

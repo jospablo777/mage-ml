@@ -35,7 +35,7 @@ uv add scikit-learn   # or one package
 Reinstall the tool with the packages:
 
 ```bash
-uv tool install mage-ml --index https://jospablo777.github.io/mage-ml/simple/ \
+uv tool install mage-ml \
   --with-requirements my_project/requirements.txt --reinstall
 ```
 

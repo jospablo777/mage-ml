@@ -147,15 +147,14 @@ including the data-type fixes needed for pandas 3, Polars 2 and pyarrow 26.
 
 ## Install
 
-MageML installs from its own package index, with prebuilt packages for Python 3.12 on
-Linux (x86_64, arm64) and macOS on Apple silicon; on Windows, use WSL 2. No Rust or
-compiler is needed to install. On Python 3.13 and 3.14, a few dependencies without
-prebuilt packages for them build from source until the next release adds them. We recommend [uv](https://docs.astral.sh/uv/):
+MageML is on PyPI, with prebuilt packages for Python 3.12 to 3.14 on Linux (x86_64, arm64)
+and macOS on Apple silicon; on Windows, use WSL 2. No Rust or compiler is needed to
+install. We recommend [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv init --python 3.12 my-pipelines
 cd my-pipelines
-uv add mage-ml --index mageml=https://jospablo777.github.io/mage-ml/simple/
+uv add mage-ml
 uv run mage start my_project
 ```
 
@@ -168,27 +167,21 @@ Or write MageML in your `pyproject.toml` and run `uv sync`:
 
 ```toml
 [project]
-requires-python = ">=3.12,<3.13"
-dependencies = ["mage-ml[postgres]==0.4.0"]
-
-[[tool.uv.index]]
-name = "mageml"
-url = "https://jospablo777.github.io/mage-ml/simple/"
+requires-python = ">=3.12,<3.15"
+dependencies = ["mage-ml[postgres]==0.5.0"]
 ```
 
 Other ways:
 
 | How | Command |
 | --- | --- |
-| A `mage` command for your user (uv tool) | `uv tool install mage-ml --index https://jospablo777.github.io/mage-ml/simple/` |
-| Try it without installing (uvx) | `uvx --from mage-ml --index https://jospablo777.github.io/mage-ml/simple/ mage start my_project` |
-| Into an environment you already use (uv pip) | `uv pip install mage-ml --index https://jospablo777.github.io/mage-ml/simple/` |
-| pip | `python -m pip install -r https://jospablo777.github.io/mage-ml/install/v0.4.0/base.txt` |
+| A `mage` command for your user (uv tool) | `uv tool install mage-ml` |
+| Try it without installing (uvx) | `uvx --from mage-ml mage start my_project` |
+| Into an environment you already use (uv pip) | `uv pip install mage-ml` |
+| pip | `python -m pip install mage-ml` |
 
-With pip, use the release's requirements file, which pins MageML's packages by hash, and not
-`--extra-index-url`: pip takes the highest version across indexes, so a package of the same
-name on PyPI would replace MageML's. Docker, Kubernetes and installing from source (for
-Rust and R development of MageML itself, or macOS on Intel) are in the
+Docker, Kubernetes, installing from source (for Rust and R development of MageML itself,
+or macOS on Intel) and checking a wheel's attestation are in the
 [Quickstart](docs-md/getting-started/setup.md). `pip install mage-ai` installs upstream
 Mage, not MageML.
 

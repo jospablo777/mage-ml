@@ -20,19 +20,14 @@ description:
 <Step title="Add MageML as a dependency in Airflow">
 
 Open the `requirements.txt` file in the root directory of your Airflow project, and add
-the requirements file of a MageML release, with the extras your blocks use on a line of
-their own:
+MageML with the extras your blocks use:
 
 ```
--r https://jospablo777.github.io/mage-ml/install/v0.4.0/base.txt
-mage-ml[postgres]
+mage-ml[postgres]==0.5.0
 ```
 
-The release file pins MageML's packages to the release's files and their hashes, so pip
-installs them from there and not from PyPI (`mage-ai` on PyPI is upstream Mage). MageML
-runs on Python 3.12 only, so Airflow must run on Python 3.12 too. If your Airflow project
-uses uv, `uv add mage-ml --index mageml=https://jospablo777.github.io/mage-ml/simple/`
-works as well.
+(`mage-ai` on PyPI is upstream Mage.) MageML runs on Python 3.12 to 3.14, so Airflow must
+run on one of them too. If your Airflow project uses uv, `uv add mage-ml` works as well.
 </Step>
 <Step title="Install MageML">
 
@@ -40,7 +35,7 @@ To create the project and edit its pipelines, run MageML next to Airflow, instal
 (see the [Quickstart](/getting-started/setup)):
 
 ```bash
-uv tool install mage-ml --index https://jospablo777.github.io/mage-ml/simple/
+uv tool install mage-ml
 ```
 
 Or build the Docker image from the repository:
