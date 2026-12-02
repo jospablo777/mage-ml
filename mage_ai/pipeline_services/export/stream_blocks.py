@@ -17,6 +17,20 @@ WINDOW_FUNCTIONS = ('sum', 'min', 'max', 'avg', 'distinct')
 STREAM_SQL_REFERENCE = re.compile(r'\{\{(.*?)\}\}', re.S)
 
 
+def _window_entry_of(block, path: Path, project: Path, capture_: Capture, spec: Dict) -> Dict:
+    """The manifest entry of a window block, written in SQL or YAML."""
+    capture_.files.add(path)
+    return dict(
+        uuid=block.uuid,
+        type='transformer',
+        language='window',
+        file=str(path.relative_to(project)),
+        sha256=_digest(path),
+        upstream=list(block.upstream_block_uuids or []),
+        window=spec,
+    )
+
+
 def _stream_sql_entry(pipeline, block, project: Path, prefix: str, capture_: Capture,
                       problems: List[str]) -> Optional[Dict]:
     """
@@ -60,16 +74,7 @@ def _stream_sql_entry(pipeline, block, project: Path, prefix: str, capture_: Cap
         spec = _window_spec(window, where, problems)
         if spec is None:
             return None
-        capture_.files.add(path)
-        return dict(
-            uuid=block.uuid,
-            type='transformer',
-            language='window',
-            file=str(path.relative_to(project)),
-            sha256=_digest(path),
-            upstream=list(block.upstream_block_uuids or []),
-            window=spec,
-        )
+        return _window_entry_of(block, path, project, capture_, spec)
     if pattern is not None:
         # MATCH_RECOGNIZE: the engine's pattern block. The column it orders by is checked
         # against the stream's event time once that is read (_stream_entry).
@@ -338,16 +343,7 @@ def _window_entry(pipeline, block, project: Path, prefix: str, capture_: Capture
     spec = _window_spec(window, where, problems)
     if spec is None:
         return None
-    capture_.files.add(path)
-    return dict(
-        uuid=block.uuid,
-        type='transformer',
-        language='window',
-        file=str(path.relative_to(project)),
-        sha256=_digest(path),
-        upstream=list(block.upstream_block_uuids or []),
-        window=spec,
-    )
+    return _window_entry_of(block, path, project, capture_, spec)
 
 
 def _window_spec(window: Dict, where: str, problems: List[str]) -> Optional[Dict]:
