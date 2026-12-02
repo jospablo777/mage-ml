@@ -125,8 +125,10 @@ def test_the_export_runs_the_stream_from_its_own_container_and_stops_on_sigterm(
     pipeline, _ = stream_pipeline
     folder = spark_stream.export(mage_project, pipeline.uuid, str(tmp_path / 'spark'))
     image = f'mageml-spark-stream-it:{uuid.uuid4().hex[:8]}'
-    subprocess.run(['docker', 'build', '-q', '-t', image, str(folder)], check=True,
-                   capture_output=True, timeout=900)
+    built = subprocess.run(['docker', 'build', '-t', image, str(folder)],
+                           capture_output=True, text=True, timeout=900)
+    # Docker's own output says why a build failed.
+    assert built.returncode == 0, built.stdout[-4000:] + built.stderr[-4000:]
     out = KafkaConsumer(topics[1], bootstrap_servers=kafka_bootstrap,
                         auto_offset_reset='earliest', enable_auto_commit=False, group_id=None)
     produce(kafka_bootstrap, topics[0], range(50))
