@@ -244,17 +244,11 @@ def execute_sql_code(
                 should_query=should_query,
                 limit=limit,
             )
-        elif not from_notebook and plans.sql_view_problem(block) is None and \
-                plans.may_plan(block, {}):
-            # In a compiled chain, the next block reads the query as a view and ClickHouse
-            # plans both as one (plans.py).
-            loader.create_view(database, table_name, query_string)
-            print(f'Compiled into the view {database}.{table_name}; the block that needs '
-                  'its rows reads them with the whole chain.')
-            return [plans.view_output(block, database, table_name)]
+        planned = plans.write_as_view(loader, block, database, table_name, query_string,
+                                      from_notebook)
+        if planned is not None:
+            return planned
         else:
-            # A block that ran as a view in a compiled chain writes its table again.
-            loader.drop_view(database, table_name)
             loader.export(
                 None,
                 table_name=table_name,
@@ -347,17 +341,11 @@ def execute_sql_code(
                     should_query=should_query,
                     limit=limit,
                 )
-            elif not from_notebook and plans.sql_view_problem(block) is None and \
-                    plans.may_plan(block, {}):
-                # In a compiled chain, the next block reads the query as a view and DuckDB
-                # plans both as one (plans.py).
-                loader.create_view(schema, table_name, query_string)
-                print(f'Compiled into the view {schema}.{table_name}; the block that needs '
-                      'its rows reads them with the whole chain.')
-                return [plans.view_output(block, schema, table_name)]
+            planned = plans.write_as_view(loader, block, schema, table_name, query_string,
+                                          from_notebook)
+            if planned is not None:
+                return planned
             else:
-                # A block that ran as a view in a compiled chain writes its table again.
-                loader.drop_view(schema, table_name)
                 loader.export(
                     None,
                     schema,
@@ -561,17 +549,11 @@ def execute_sql_code(
                     should_query=should_query,
                     limit=limit,
                 )
-            elif not from_notebook and plans.sql_view_problem(block) is None and \
-                    plans.may_plan(block, {}):
-                # In a compiled chain, the next block reads the query as a view and
-                # PostgreSQL plans both as one (plans.py).
-                loader.create_view(schema, table_name, query_string)
-                print(f'Compiled into the view {schema}.{table_name}; the block that needs '
-                      'its rows reads them with the whole chain.')
-                return [plans.view_output(block, schema, table_name)]
+            planned = plans.write_as_view(loader, block, schema, table_name, query_string,
+                                          from_notebook)
+            if planned is not None:
+                return planned
             else:
-                # A block that ran as a view in a compiled chain writes its table again.
-                loader.drop_view(schema, table_name)
                 loader.export(
                     None,
                     schema,

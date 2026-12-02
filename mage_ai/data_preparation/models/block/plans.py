@@ -120,6 +120,23 @@ def sql_view_problem(block) -> Optional[str]:
     return None
 
 
+def write_as_view(loader, block, where: str, name: str, query_string: str,
+                  from_notebook: bool) -> Optional[List[Dict]]:
+    """
+    In a compiled chain, the block's query as the view `where.name`, which the next block
+    reads (its warehouse plans both as one): returns the block's output, a view marker.
+    Otherwise drops a view a compiled chain left under the block's table name, so the block
+    writes its table again, and returns None.
+    """
+    if not from_notebook and sql_view_problem(block) is None and may_plan(block, {}):
+        loader.create_view(where, name, query_string)
+        print(f'Compiled into the view {where}.{name}; the block that needs its rows reads '
+              'them with the whole chain.')
+        return [view_output(block, where, name)]
+    loader.drop_view(where, name)
+    return None
+
+
 def view_output(block, schema: str, name: str) -> Dict:
     """What a SQL block that became a view stores as its output."""
     return {VIEW_KEY: dict(
