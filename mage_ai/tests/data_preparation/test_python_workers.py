@@ -292,7 +292,7 @@ class PythonWorkersTest(DBTestCase):
               'feast==0.68.0 and pandas==3.1.1, we can conclude that your project\'s '
               'requirements are unsatisfiable.')
         self.assertEqual(
-            python_workers._conflict(
+            python_workers.locking._conflict(
                 f'  × No solution found when resolving dependencies:\n  ╰─▶ {uv}\n',
                 '[project]\nname = "w"\ndependencies = ["feast==0.68.0", "pandas==3.1.1"]\n'),
             'feast 0.68.0 needs pandas>=1.4.3,<3, and the worker lists pandas==3.1.1.')
@@ -337,7 +337,7 @@ class PythonWorkersTest(DBTestCase):
         def slow(command, **kwargs):
             raise subprocess.TimeoutExpired(command, kwargs.get('timeout'))
 
-        with patch.object(python_workers.subprocess, 'run', side_effect=slow), \
+        with patch('subprocess.run', side_effect=slow), \
                 self.assertRaisesRegex(environments.PipelineEnvironmentError,
                                        'uv took over 10 minutes to lock'):
             python_workers.update(self.repo_path, 'tools', dependencies=['six==1.17.0'])
@@ -370,10 +370,10 @@ class PythonWorkersTest(DBTestCase):
         listed = ['pyarrow', 'feast>=0.68.0', 'pandas==3.1.1']
 
         self.assertEqual(
-            python_workers._held_reason('feast', '0.68.0', uv_reason, listed),
+            python_workers.locking._held_reason('feast', '0.68.0', uv_reason, listed),
             'feast 0.68.0 needs pandas>=1.4.3,<3, and the worker lists pandas==3.1.1.')
         self.assertEqual(
-            python_workers._held_reason(
+            python_workers.locking._held_reason(
                 'feast', '0.68.0', 'Because feast==0.68.0 depends on Python>=3.15 and ...',
                 listed),
             'feast 0.68.0 needs Python>=3.15, and the worker runs another Python.')
@@ -382,14 +382,14 @@ class PythonWorkersTest(DBTestCase):
         # A worker with pandas and no pyarrow failed its first block that took a table:
         # tables cross as Arrow, which pandas reads with pyarrow.
         folder = self.worker()
-        with patch.object(python_workers, '_older_releases', return_value=[]):
+        with patch.object(python_workers.changes, '_older_releases', return_value=[]):
             result = python_workers.update(self.repo_path, 'tools',
                                            dependencies=['six==1.16.0', 'pandas'])
         self.assertEqual(result['notes'], [python_workers.PYARROW_NOTE])
         self.assertIn('"pyarrow"', (folder / 'pyproject.toml').read_text())
 
-        self.assertEqual(python_workers._with_pyarrow(['polars']), (['polars'], None))
-        self.assertEqual(python_workers._with_pyarrow(['pandas', 'PyArrow>=17']),
+        self.assertEqual(python_workers.locking._with_pyarrow(['polars']), (['polars'], None))
+        self.assertEqual(python_workers.locking._with_pyarrow(['pandas', 'PyArrow>=17']),
                          (['pandas', 'PyArrow>=17'], None))
 
     def test_a_memory_limit_is_set_checked_and_cleared(self):
@@ -458,7 +458,7 @@ class PythonWorkersTest(DBTestCase):
             vulnerabilities.Advisory('GHSA-1', [], 'First', None, ['1.16.0']),
             vulnerabilities.Advisory('GHSA-2', ['CVE-2'], 'Second', None, ['1.17.0']),
         ])]
-        with patch.object(python_workers.vulnerabilities, 'audit', return_value=found):
+        with patch('mage_ai.shared.vulnerabilities.audit', return_value=found):
             report = python_workers.audit(self.repo_path, 'free')
             # Both advisories: the fix of one alone would leave the other open.
             self.assertEqual((report['state'], report['packages'][0]['fix']),
@@ -473,7 +473,7 @@ class PythonWorkersTest(DBTestCase):
         # A range that excludes the fix holds it back, with uv's reason.
         pinned = [vulnerabilities.VulnerablePackage('six', '1.16.0', [
             vulnerabilities.Advisory('GHSA-2', [], 'Second', None, ['1.17.0'])])]
-        with patch.object(python_workers.vulnerabilities, 'audit', return_value=pinned):
+        with patch('mage_ai.shared.vulnerabilities.audit', return_value=pinned):
             held = python_workers.preview(self.repo_path, 'pinned', fix_vulnerabilities=True)
         self.assertIsNone(held['id'])
         self.assertEqual(held['held'][0]['package'], 'six')
@@ -482,7 +482,7 @@ class PythonWorkersTest(DBTestCase):
     def test_an_audit_that_cannot_reach_osv_is_unchecked_and_not_kept(self):
         self.worker()
         error = vulnerabilities.AuditError('error sending request', offline=True)
-        with patch.object(python_workers.vulnerabilities, 'audit', side_effect=error):
+        with patch('mage_ai.shared.vulnerabilities.audit', side_effect=error):
             report = python_workers.audit(self.repo_path, 'tools')
         self.assertEqual(report['state'], 'unchecked')
         self.assertIn('could not reach the vulnerability database', report['reason'])
@@ -519,7 +519,7 @@ class PythonWorkersTest(DBTestCase):
             environments.builds._prepare_jobs[key] = job
         try:
             # Still running when the wait ends: refused, nothing removed.
-            with patch.object(python_workers, 'PREPARE_WAIT_SECONDS', 0.3):
+            with patch.object(python_workers.removal, 'PREPARE_WAIT_SECONDS', 0.3):
                 with self.assertRaisesRegex(environments.PipelineEnvironmentError,
                                             'is being prepared'):
                     python_workers.delete(self.repo_path, 'tools')
@@ -588,7 +588,7 @@ class PythonWorkersTest(DBTestCase):
 
         found = [vulnerabilities.VulnerablePackage('six', '1.17.0', [
             vulnerabilities.Advisory('GHSA-1', [], 'Bad', 'https://osv.dev/GHSA-1', [])])]
-        with patch.object(python_workers.vulnerabilities, 'audit', return_value=found):
+        with patch('mage_ai.shared.vulnerabilities.audit', return_value=found):
             report = call(viewer, OperationType.DETAIL, 'python_worker_audits', 'tools',
                           query=dict(refresh=['1']))['python_worker_audit']
         self.assertEqual((report['state'], report['packages'][0]['unfixed']),
@@ -604,8 +604,8 @@ class MagemlEnvironmentTest(unittest.TestCase):
     """MageML's own Python is shown with how to change it, for the way it is installed."""
 
     def environment(self, prefix, cwd=None):
-        with patch.object(python_workers.sys, 'prefix', str(prefix)), \
-                patch.object(python_workers.Path, 'cwd', return_value=Path(cwd or prefix)):
+        with patch('sys.prefix', str(prefix)), \
+                patch('pathlib.Path.cwd', return_value=Path(cwd or prefix)):
             return python_workers.mageml_environment()
 
     def test_a_uv_project_is_changed_with_uv_add_in_its_folder(self):

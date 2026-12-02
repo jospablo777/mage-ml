@@ -1250,8 +1250,6 @@ class NewWorkerTest(DBTestCase):
     def test_a_worker_from_a_template_is_written_locked_and_prepared(self):
         import subprocess
 
-        from mage_ai.data_preparation import python_workers
-
         steps = []
 
         def fake_lock(command, **kwargs):
@@ -1265,7 +1263,7 @@ class NewWorkerTest(DBTestCase):
         def fake_prepare(worker, log=print):
             steps.append(f'prepare {worker.alias} {worker.label}')
 
-        with patch.object(python_workers.subprocess, 'run', side_effect=fake_lock), \
+        with patch('subprocess.run', side_effect=fake_lock), \
                 patch.object(environments.prepares, 'prepare', side_effect=fake_prepare):
             started = self.call(dict(name='Feast', template='feast', label='Online features'))
             for _ in range(100):
