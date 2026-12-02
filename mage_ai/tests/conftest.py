@@ -42,6 +42,31 @@ for _name in (_TEST_DB, f'{_TEST_DB}-journal', f'{_TEST_DB}-wal', f'{_TEST_DB}-s
 
 os.environ['ENV'] = 'test_mage'
 
+# A worker that hung or crashed near the end of a CI run left nothing to read (I-592):
+# xdist does not pass a worker's stderr on, so neither pytest-timeout's stacks nor
+# PYTHONFAULTHANDLER's reached the log. With MAGE_TEST_TRACE_DIR, each process keeps a file
+# there naming the test it runs, with every thread's stack when a test passes
+# MAGE_TEST_HANG_SECONDS (before pytest-timeout ends the worker) or the process crashes.
+if os.getenv('MAGE_TEST_TRACE_DIR'):
+    import faulthandler
+
+    os.makedirs(os.environ['MAGE_TEST_TRACE_DIR'], exist_ok=True)
+    _trace = open(os.path.join(
+        os.environ['MAGE_TEST_TRACE_DIR'], f"{os.getenv('PYTEST_XDIST_WORKER') or 'main'}.txt",
+    ), 'w')
+    faulthandler.enable(file=_trace, all_threads=True)
+    _hang_seconds = float(os.getenv('MAGE_TEST_HANG_SECONDS') or 840)
+
+    @pytest.fixture(autouse=True)
+    def _trace_current_test(request):
+        _trace.seek(0)
+        _trace.truncate()
+        _trace.write(f'running {request.node.nodeid}\n')
+        _trace.flush()
+        faulthandler.dump_traceback_later(_hang_seconds, file=_trace)
+        yield
+        faulthandler.cancel_dump_traceback_later()
+
 # kubernetes 37 imports its models when an attribute of kubernetes.client is first read,
 # and freezegun reads every module's attributes when it starts: the models were built with
 # freezegun's datetime, pydantic refused it, and the clock stayed frozen for every later

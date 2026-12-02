@@ -758,14 +758,23 @@ jobs:
           python3 -m pytest mage_ai/tests mage_integrations/mage_integrations/tests vendor/singer-python/tests -n 4 --dist loadfile --junitxml=unit-results.xml --timeout 900 --timeout-method thread
         env:
           OPENAI_API_KEY: abcdefg
-          # A worker that crashes (I-592: "node down: Not properly terminated") prints the
-          # Python stack it crashed in.
+          # A worker that crashes or hangs (I-592: "node down: Not properly terminated") keeps
+          # its test and stacks in test-traces/ (xdist drops a worker's stderr); uploaded below.
           PYTHONFAULTHANDLER: "1"
+          MAGE_TEST_TRACE_DIR: test-traces
           # Smaller cached target directory; CI builds each block once.
           CARGO_INCREMENTAL: "0"
       - name: Failed tests
         if: failure()
         run: python3 scripts/junit_annotations.py unit-results.xml
+      - name: Unit test traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-traces-${{ matrix.python-version }}
+          path: test-traces/
+          retention-days: 7
+          if-no-files-found: ignore
       # Per-run overhead (QUALITY.md): mage run of a tiny pipeline, the base commit's code
       # against this one in this environment; fails on a regression over 15%.
       - name: Per-run overhead
