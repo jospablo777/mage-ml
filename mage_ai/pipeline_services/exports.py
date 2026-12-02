@@ -239,6 +239,18 @@ def export_job(repo_path: str, name: str) -> Optional[Dict]:
         return dict(job) if job else None
 
 
+def _capture(repo_path, pipeline_uuids, name, max_runs, includes, models):
+    """The project as an export captures it; the preview captures it the same way, so what it
+    shows is what the export writes."""
+    from mage_ai.pipeline_services import export
+
+    return export.capture(
+        repo_path, list(pipeline_uuids), name=name or None, max_concurrent_runs=max_runs,
+        includes=includes, models=model_options(models),
+        challengers=challenger_settings(models), audits=audit_settings(models),
+    )
+
+
 def export_pipelines(
     repo_path: str,
     pipeline_uuids: List[str],
@@ -259,11 +271,7 @@ def export_pipelines(
     if on_stage:
         on_stage(STAGE_READING, 0.05)
     with model_registry(registry, EXPORT_LIMITS):
-        captured = export.capture(
-            repo_path, list(pipeline_uuids), name=name or None, max_concurrent_runs=max_runs,
-            includes=includes, models=model_options(models),
-            challengers=challenger_settings(models), audits=audit_settings(models),
-        )
+        captured = _capture(repo_path, pipeline_uuids, name, max_runs, includes, models)
         out_dir = export_directory(repo_path, captured.name)
         out_dir.parent.mkdir(parents=True, exist_ok=True)
         if on_stage:
@@ -291,11 +299,7 @@ def preview_pipelines(
 
     with model_registry(registry, CHECK_LIMITS):
         try:
-            captured = export.capture(
-                repo_path, list(pipeline_uuids), name=name or None,
-                max_concurrent_runs=max_runs, includes=includes, models=model_options(models),
-                challengers=challenger_settings(models), audits=audit_settings(models),
-            )
+            captured = _capture(repo_path, pipeline_uuids, name, max_runs, includes, models)
         except export.ExportError as error:
             return dict(name=export.service_name(name, list(pipeline_uuids)),
                         problems=list(error.problems))
