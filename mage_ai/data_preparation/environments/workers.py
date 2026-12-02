@@ -6,7 +6,7 @@ import hashlib
 import os
 import sys
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .base import (
     BUILTIN_WORKERS,
@@ -37,6 +37,18 @@ def broken_workers(repo_path: str) -> Dict[str, Dict[str, str]]:
     return _scan_workers(repo_path)[1]
 
 
+def _worker_folders(root: Path) -> List[Path]:
+    """
+    The folders of root that define a worker. A hidden one is not a worker: adding a worker
+    copies it to `.<name>.<pid>.new` first, and a scan that listed that folder read it after
+    it moved (I-634).
+    """
+    return sorted(
+        p for p in root.iterdir()
+        if not p.name.startswith('.') and (p / 'pyproject.toml').is_file()
+    )
+
+
 def _scan_workers(repo_path: str) -> Tuple[Dict[str, NamedWorker], Dict[str, Dict[str, str]]]:
     import tomllib
 
@@ -45,7 +57,7 @@ def _scan_workers(repo_path: str) -> Tuple[Dict[str, NamedWorker], Dict[str, Dic
     broken: Dict[str, Dict[str, str]] = {}
     if not root.is_dir():
         return workers, broken
-    for folder in sorted(p for p in root.iterdir() if (p / 'pyproject.toml').is_file()):
+    for folder in _worker_folders(root):
         relative = f'{WORKERS_DIR}/{folder.name}'
         alias = normalized_alias(folder.name)
         if alias in workers or alias in broken:
@@ -56,17 +68,21 @@ def _scan_workers(repo_path: str) -> Tuple[Dict[str, NamedWorker], Dict[str, Dic
                 f'Python workers {other} and {relative} are both named {alias}; folder names '
                 'compare without case, "-", "_" or ".". Rename one of the folders.'))
             continue
+        lock = folder / 'uv.lock'
         try:
-            text = (folder / 'pyproject.toml').read_text()
-            parsed = tomllib.loads(text)
+            raw = (folder / 'pyproject.toml').read_bytes()
+            lock_bytes = lock.read_bytes() if lock.is_file() else b''
+            parsed = tomllib.loads(raw.decode('utf-8'))
+        except FileNotFoundError:
+            # Removed while the folder was scanned.
+            continue
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
             broken[alias] = dict(definition=relative,
                                  reason=f'{relative}/pyproject.toml cannot be read: {error}.')
             continue
-        lock = folder / 'uv.lock'
         digest = hashlib.sha256()
-        digest.update(environment_bytes((folder / 'pyproject.toml').read_bytes()))
-        digest.update(lock.read_bytes() if lock.is_file() else b'')
+        digest.update(environment_bytes(raw))
+        digest.update(lock_bytes)
         version_file = folder / '.python-version'
         project = parsed.get('project') if isinstance(parsed.get('project'), dict) else {}
         python = (version_file.read_text().strip() if version_file.is_file()
@@ -168,7 +184,7 @@ def _folder_alias(repo_path: str, alias: str) -> str:
     if not root.is_dir():
         return alias
     folders = {
-        normalized_alias(p.name): p for p in root.iterdir() if (p / 'pyproject.toml').is_file()
+        normalized_alias(p.name): p for p in _worker_folders(root)
     }
     if alias in folders:
         return alias

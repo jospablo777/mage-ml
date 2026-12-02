@@ -327,6 +327,14 @@ class NamedWorkerTest(DBTestCase):
         shutil.rmtree(cls.cache, ignore_errors=True)
         super().tearDownClass()
 
+    def test_a_hidden_folder_is_not_a_worker(self):
+        # Adding a worker copies it to .<name>.<pid>.new first; a scan that listed that
+        # folder read it after it moved and the workers page failed (I-634).
+        self.worker('visible', lock=False)
+        staging = self.worker('.visible.123.new', lock=False)
+        self.assertTrue(staging.joinpath('pyproject.toml').is_file())
+        self.assertEqual(list(environments.named_workers(self.repo_path)), ['visible'])
+
     def worker(self, name='legacy', dependencies=None, lock=True):
         import importlib.metadata
         import subprocess
