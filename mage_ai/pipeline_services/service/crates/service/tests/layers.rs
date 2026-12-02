@@ -39,7 +39,12 @@ const HEAVY: &[&str] = &[
 const LAYERS: &[Layer] = &[
     Layer {
         name: "domain",
-        crates: &["mage-service-core", "mage-singer", "mage-stream-core", "mage-stream-ports"],
+        crates: &[
+            "mage-service-core",
+            "mage-singer",
+            "mage-stream-core",
+            "mage-stream-ports",
+        ],
         may_depend_on: &["domain"],
         isolated: false,
         banned: HEAVY,

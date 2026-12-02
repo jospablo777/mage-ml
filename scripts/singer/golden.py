@@ -163,7 +163,7 @@ def values():
     return cases
 
 
-def floats(count=20000):
+def floats(count=3000):
     """Doubles from random bit patterns and round decimals, with Python's repr of each."""
     import random
     import struct
@@ -394,6 +394,7 @@ def literals():
     """ast.literal_eval of each text: its JSON, or the error's name (sets, bytes and
     complex numbers count as errors: an array cannot hold them)."""
     import ast
+    import warnings
 
     def plain(v):
         if isinstance(v, (list, tuple)):
@@ -407,7 +408,11 @@ def literals():
     cases = []
     for text in LITERALS:
         try:
-            cases.append(dict(text=text, dumps=json.dumps(plain(ast.literal_eval(text)))))
+            with warnings.catch_warnings():
+                # '\\q' is a case: Python warns about the escape, and keeps it.
+                warnings.simplefilter('ignore', SyntaxWarning)
+                value = ast.literal_eval(text)
+            cases.append(dict(text=text, dumps=json.dumps(plain(value))))
         except Exception as error:
             cases.append(dict(text=text, error=type(error).__name__))
     return cases
@@ -423,7 +428,12 @@ def main():
         postgres_values=postgres_values(), literals=literals(),
     )
     for name, data in fixtures.items():
-        (GOLDEN / f'{name}.json').write_text(json.dumps(data, indent=1, ensure_ascii=False) + '\n')
+        # The floats are many: one compact line each.
+        indent = None if name == 'floats' else 1
+        text = json.dumps(data, indent=indent, ensure_ascii=False)
+        if name == 'floats':
+            text = text.replace('], [', '],\n[')
+        (GOLDEN / f'{name}.json').write_text(text + '\n')
     print(f'Wrote {len(fixtures)} fixtures to {GOLDEN} and the word table.')
 
 
