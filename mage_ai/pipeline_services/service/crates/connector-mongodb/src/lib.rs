@@ -15,14 +15,13 @@
 //! Integers past 64 bits become Decimal128, which holds every digit.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use base64::Engine as _;
 use futures_util::StreamExt;
-use mage_stream_core::BatchId;
 use mage_stream_ports::{
-    AckKind, AssignmentEpoch, BatchMeta, BoxFuture, Commit, CommitOutcome, ConnectorError,
-    Envelope, EnvelopeBuilder, PartitionId, Position, RecordBatch, Sink, SinkCapabilities, Source,
+    AckKind, AssignmentEpoch, BatchMeta, Batcher, BoxFuture, Commit, CommitOutcome, ConnectorError,
+    Envelope, PartitionId, Position, RecordBatch, Sink, SinkCapabilities, Source,
     SourceCapabilities, SourceEvent, read_envelope,
 };
 use mongodb::bson::{self, Bson, Document, doc};
@@ -36,13 +35,7 @@ use serde_json::{Map, Value};
 const PARTITION: PartitionId = PartitionId(0);
 const CHECKPOINTS: &str = "_mage_stream_checkpoints";
 
-/// How a source groups messages into batches.
-#[derive(Debug, Clone, Copy)]
-pub struct BatchLimits {
-    pub max_records: usize,
-    pub max_bytes: usize,
-    pub max_wait: Duration,
-}
+pub use mage_stream_ports::BatchLimits;
 
 fn text(config: &Value, key: &str) -> Option<String> {
     match config.get(key)? {
@@ -179,13 +172,6 @@ mod ordered {
     }
 }
 
-struct Pending {
-    builder: EnvelopeBuilder,
-    first: u64,
-    last: u64,
-    started: Instant,
-}
-
 pub struct MongoSource {
     url: String,
     database: String,
@@ -194,15 +180,13 @@ pub struct MongoSource {
     /// The stream's name: the checkpoint document's id.
     name: String,
     config: Value,
-    limits: BatchLimits,
     client: Option<Client>,
     stream: Option<ChangeStream<Document>>,
     epoch: u64,
-    seq: u64,
     delivered: u64,
     /// The resume token of each delivered change not yet committed, by position.
     tokens: BTreeMap<u64, Bson>,
-    pending: Option<Pending>,
+    batch: Batcher,
     paused: bool,
 }
 
@@ -225,14 +209,12 @@ impl MongoSource {
                 .unwrap_or_else(|| CHECKPOINTS.into()),
             name: name.to_string(),
             config: config.clone(),
-            limits,
             client: None,
             stream: None,
             epoch: 0,
-            seq: 0,
             delivered: 0,
             tokens: BTreeMap::new(),
-            pending: None,
+            batch: Batcher::offsets(limits, PARTITION),
             paused: false,
         })
     }
@@ -282,7 +264,7 @@ impl MongoSource {
             Some("required") => Some(FullDocumentType::Required),
             _ => None,
         };
-        options.max_await_time = Some(self.limits.max_wait.max(Duration::from_millis(50)));
+        options.max_await_time = Some(self.batch.limits().max_wait.max(Duration::from_millis(50)));
         if let Some(token) = &saved {
             options.resume_after = Some(
                 bson::deserialize_from_bson::<ResumeToken>(token.clone()).map_err(|e| {
@@ -331,57 +313,17 @@ impl MongoSource {
         self.stream = Some(stream.with_type::<Document>());
         self.client = Some(client);
         self.epoch += 1;
-        self.seq = 0;
+        self.batch.restart();
         Ok(SourceEvent::Assigned {
             partition: PARTITION,
             epoch: AssignmentEpoch(self.epoch),
         })
     }
 
-    fn take(&mut self) -> Result<Option<SourceEvent>, ConnectorError> {
-        let Some(mut pending) = self.pending.take() else {
-            return Ok(None);
-        };
-        let records = pending.builder.len() as u32;
-        let bytes = pending.builder.bytes() as u64;
-        let batch = pending
-            .builder
-            .finish()
-            .map_err(|e| ConnectorError::fatal(e.to_string()))?;
-        let meta = BatchMeta {
-            id: BatchId {
-                partition: PARTITION,
-                epoch: AssignmentEpoch(self.epoch),
-                seq: self.seq,
-            },
-            first: Position::Offset(pending.first as i64),
-            last: Position::Offset(pending.last as i64),
-            records,
-            bytes,
-        };
-        self.seq += 1;
-        Ok(Some(SourceEvent::Batch { batch, meta }))
-    }
-
-    fn full(&self) -> bool {
-        self.pending.as_ref().is_some_and(|p| {
-            p.builder.len() >= self.limits.max_records || p.builder.bytes() >= self.limits.max_bytes
-        })
-    }
-
-    fn wait(&self) -> Duration {
-        self.pending
-            .as_ref()
-            .map_or(self.limits.max_wait, |p| {
-                (p.started + self.limits.max_wait).saturating_duration_since(Instant::now())
-            })
-            .max(Duration::from_millis(10))
-    }
-
     fn lose(&mut self) -> SourceEvent {
         self.stream = None;
         self.client = None;
-        self.pending = None;
+        self.batch.discard();
         self.tokens.clear();
         SourceEvent::Revoking {
             partition: PARTITION,
@@ -408,14 +350,7 @@ impl MongoSource {
                 .ok()
                 .map(|at| at.timestamp_millis()),
         };
-        let pending = self.pending.get_or_insert_with(|| Pending {
-            builder: EnvelopeBuilder::new(),
-            first: position,
-            last: position,
-            started: Instant::now(),
-        });
-        pending.builder.push(&envelope);
-        pending.last = position;
+        self.batch.push(&envelope, position);
     }
 }
 
@@ -426,19 +361,27 @@ impl Source for MongoSource {
                 return self.connect().await;
             }
             loop {
-                if self.full() {
-                    return Ok(self.take()?.expect("full"));
+                if self.batch.full() {
+                    return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
                 }
                 if self.paused {
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    return Ok(self.take()?.unwrap_or(SourceEvent::Idle));
+                    return Ok(self
+                        .batch
+                        .take(AssignmentEpoch(self.epoch))?
+                        .unwrap_or(SourceEvent::Idle));
                 }
-                let wait = self.wait();
+                let wait = self.batch.wait();
                 let stream = self.stream.as_mut().expect("connected");
                 match tokio::time::timeout(wait, stream.next()).await {
                     Ok(Some(Ok(change))) => self.add(change),
                     Ok(Some(Err(_))) | Ok(None) => return Ok(self.lose()),
-                    Err(_) => return Ok(self.take()?.unwrap_or(SourceEvent::Idle)),
+                    Err(_) => {
+                        return Ok(self
+                            .batch
+                            .take(AssignmentEpoch(self.epoch))?
+                            .unwrap_or(SourceEvent::Idle));
+                    }
                 }
             }
         })

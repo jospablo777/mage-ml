@@ -18,7 +18,7 @@
 //! `url_protocol` (`amqp` or `amqps`), `prefetch_count`; the sink also takes `exchange` and
 //! `routing_key` (the queue by default).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use lapin::options::{
@@ -27,24 +27,16 @@ use lapin::options::{
 };
 use lapin::types::{AMQPValue, FieldTable, LongString, ShortString};
 use lapin::{BasicProperties, Channel, Confirmation, Connection, ConnectionProperties, Consumer};
-use mage_stream_core::BatchId;
 use mage_stream_ports::{
-    AckKind, AssignmentEpoch, BatchMeta, BoxFuture, Commit, CommitOutcome,
-    Confirmation as BatchConfirmation, ConnectorError, Envelope, EnvelopeBuilder, Header,
-    PartitionId, Position, RecordBatch, Sink, SinkCapabilities, Source, SourceCapabilities,
-    SourceEvent, read_envelope,
+    AckKind, AssignmentEpoch, BatchMeta, Batcher, BoxFuture, Commit, CommitOutcome,
+    Confirmation as BatchConfirmation, ConnectorError, Envelope, Header, PartitionId, Position,
+    RecordBatch, Sink, SinkCapabilities, Source, SourceCapabilities, SourceEvent, read_envelope,
 };
 use serde_json::Value;
 
 const PARTITION: PartitionId = PartitionId(0);
 
-/// How a source groups messages into batches.
-#[derive(Debug, Clone, Copy)]
-pub struct BatchLimits {
-    pub max_records: usize,
-    pub max_bytes: usize,
-    pub max_wait: Duration,
-}
+pub use mage_stream_ports::BatchLimits;
 
 fn text(config: &Value, key: &str) -> Option<String> {
     match config.get(key)? {
@@ -198,23 +190,14 @@ struct Live {
     consumer: Consumer,
 }
 
-struct Pending {
-    builder: EnvelopeBuilder,
-    first: u64,
-    last: u64,
-    started: Instant,
-}
-
 pub struct RabbitSource {
     url: String,
     label: String,
     queue: String,
     prefetch: u16,
-    limits: BatchLimits,
     live: Option<Live>,
     epoch: u64,
-    seq: u64,
-    pending: Option<Pending>,
+    batch: Batcher,
     paused: bool,
     /// The connection was lost: the stream hears a revoke before the next assignment.
     lost: bool,
@@ -233,11 +216,10 @@ impl RabbitSource {
             label,
             queue: queue_name(config)?,
             prefetch,
-            limits,
             live: None,
             epoch: 0,
-            seq: 0,
-            pending: None,
+            batch: Batcher::new(limits, PARTITION, Position::Tag)
+                .with_least_wait(Duration::from_millis(1)),
             paused: false,
             lost: false,
         })
@@ -270,56 +252,16 @@ impl RabbitSource {
             consumer,
         });
         self.epoch += 1;
-        self.seq = 0;
+        self.batch.restart();
         Ok(SourceEvent::Assigned {
             partition: PARTITION,
             epoch: AssignmentEpoch(self.epoch),
         })
     }
 
-    fn take(&mut self) -> Result<Option<SourceEvent>, ConnectorError> {
-        let Some(mut pending) = self.pending.take() else {
-            return Ok(None);
-        };
-        let records = pending.builder.len() as u32;
-        let bytes = pending.builder.bytes() as u64;
-        let batch = pending
-            .builder
-            .finish()
-            .map_err(|e| ConnectorError::fatal(e.to_string()))?;
-        let meta = BatchMeta {
-            id: BatchId {
-                partition: PARTITION,
-                epoch: AssignmentEpoch(self.epoch),
-                seq: self.seq,
-            },
-            first: Position::Tag(pending.first),
-            last: Position::Tag(pending.last),
-            records,
-            bytes,
-        };
-        self.seq += 1;
-        Ok(Some(SourceEvent::Batch { batch, meta }))
-    }
-
-    fn full(&self) -> bool {
-        self.pending.as_ref().is_some_and(|p| {
-            p.builder.len() >= self.limits.max_records || p.builder.bytes() >= self.limits.max_bytes
-        })
-    }
-
-    fn wait(&self) -> Duration {
-        self.pending
-            .as_ref()
-            .map_or(self.limits.max_wait, |p| {
-                (p.started + self.limits.max_wait).saturating_duration_since(Instant::now())
-            })
-            .max(Duration::from_millis(1))
-    }
-
     fn lose(&mut self) -> SourceEvent {
         self.live = None;
-        self.pending = None;
+        self.batch.discard();
         self.lost = true;
         SourceEvent::Revoking {
             partition: PARTITION,
@@ -337,14 +279,17 @@ impl Source for RabbitSource {
                 return self.connect().await;
             }
             loop {
-                if self.full() {
-                    return Ok(self.take()?.expect("full"));
+                if self.batch.full() {
+                    return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
                 }
                 if self.paused {
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    return Ok(self.take()?.unwrap_or(SourceEvent::Idle));
+                    return Ok(self
+                        .batch
+                        .take(AssignmentEpoch(self.epoch))?
+                        .unwrap_or(SourceEvent::Idle));
                 }
-                let wait = self.wait();
+                let wait = self.batch.wait();
                 let live = self.live.as_mut().expect("connected");
                 match tokio::time::timeout(wait, live.consumer.next()).await {
                     Ok(Some(Ok(delivery))) => {
@@ -376,17 +321,15 @@ impl Source for RabbitSource {
                                 .timestamp()
                                 .map(|t| (t as i64).saturating_mul(1000)),
                         };
-                        let pending = self.pending.get_or_insert_with(|| Pending {
-                            builder: EnvelopeBuilder::new(),
-                            first: tag,
-                            last: tag,
-                            started: Instant::now(),
-                        });
-                        pending.builder.push(&envelope);
-                        pending.last = tag;
+                        self.batch.push(&envelope, tag);
                     }
                     Ok(Some(Err(_))) | Ok(None) => return Ok(self.lose()),
-                    Err(_) => return Ok(self.take()?.unwrap_or(SourceEvent::Idle)),
+                    Err(_) => {
+                        return Ok(self
+                            .batch
+                            .take(AssignmentEpoch(self.epoch))?
+                            .unwrap_or(SourceEvent::Idle));
+                    }
                 }
             }
         })

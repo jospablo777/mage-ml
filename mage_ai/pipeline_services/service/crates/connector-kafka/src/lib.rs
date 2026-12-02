@@ -39,13 +39,7 @@ use rdkafka::{Offset, TopicPartitionList};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-/// How a source groups messages into batches.
-#[derive(Debug, Clone, Copy)]
-pub struct BatchLimits {
-    pub max_records: usize,
-    pub max_bytes: usize,
-    pub max_wait: Duration,
-}
+pub use mage_stream_ports::BatchLimits;
 
 /// Azure Event Hubs through its Kafka endpoint: the namespace's host on port 9093, signed
 /// in with SASL PLAIN as `$ConnectionString` and the connection string as the password.

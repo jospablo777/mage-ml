@@ -16,29 +16,22 @@
 //! as headers.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use async_nats::HeaderMap;
 use async_nats::jetstream::consumer::pull;
 use async_nats::jetstream::{self, Context, stream};
 use futures_util::{FutureExt, StreamExt};
-use mage_stream_core::BatchId;
 use mage_stream_ports::{
-    AckKind, AssignmentEpoch, BatchMeta, BoxFuture, Commit, CommitOutcome, Confirmation,
-    ConnectorError, Envelope, EnvelopeBuilder, Header, PartitionId, Position, RecordBatch, Sink,
-    SinkCapabilities, Source, SourceCapabilities, SourceEvent, read_envelope,
+    AckKind, AssignmentEpoch, BatchMeta, Batcher, BoxFuture, Commit, CommitOutcome, Confirmation,
+    ConnectorError, Envelope, Header, PartitionId, Position, RecordBatch, Sink, SinkCapabilities,
+    Source, SourceCapabilities, SourceEvent, read_envelope,
 };
 use serde_json::Value;
 
 const PARTITION: PartitionId = PartitionId(0);
 
-/// How a source groups messages into batches.
-#[derive(Debug, Clone, Copy)]
-pub struct BatchLimits {
-    pub max_records: usize,
-    pub max_bytes: usize,
-    pub max_wait: Duration,
-}
+pub use mage_stream_ports::BatchLimits;
 
 fn text(config: &Value, key: &str) -> Option<String> {
     match config.get(key)? {
@@ -240,27 +233,18 @@ struct Live {
     messages: pull::Stream,
 }
 
-struct Pending {
-    builder: EnvelopeBuilder,
-    first: u64,
-    last: u64,
-    started: Instant,
-}
-
 pub struct NatsSource {
     connection: Connection,
     stream: String,
     consumer: String,
     ack_wait: Option<Duration>,
-    limits: BatchLimits,
     live: Option<Live>,
     epoch: u64,
-    seq: u64,
     /// Each delivered message's position, counting deliveries (a redelivered message comes
     /// again with a new one), and its acknowledgement.
     delivered: u64,
     unacked: BTreeMap<u64, jetstream::message::Acker>,
-    pending: Option<Pending>,
+    batch: Batcher,
     paused: bool,
 }
 
@@ -282,13 +266,11 @@ impl NatsSource {
             stream,
             consumer,
             ack_wait,
-            limits,
             live: None,
             epoch: 0,
-            seq: 0,
             delivered: 0,
             unacked: BTreeMap::new(),
-            pending: None,
+            batch: Batcher::new(limits, PARTITION, Position::Tag),
             paused: false,
         })
     }
@@ -303,7 +285,7 @@ impl NatsSource {
             durable_name: Some(self.consumer.clone()),
             filter_subject: self.connection.subject.clone(),
             ack_policy: jetstream::consumer::AckPolicy::Explicit,
-            max_ack_pending: (self.limits.max_records as i64)
+            max_ack_pending: (self.batch.limits().max_records as i64)
                 .saturating_mul(10)
                 .clamp(1_000, 1_000_000),
             ..Default::default()
@@ -317,63 +299,23 @@ impl NatsSource {
             .map_err(|e| nats_error(&format!("opening consumer {}", self.consumer), e))?;
         let messages = consumer
             .stream()
-            .max_messages_per_batch(self.limits.max_records.max(1))
+            .max_messages_per_batch(self.batch.limits().max_records.max(1))
             .messages()
             .await
             .map_err(|e| nats_error(&format!("reading consumer {}", self.consumer), e))?;
         self.live = Some(Live { client, messages });
         self.epoch += 1;
-        self.seq = 0;
+        self.batch.restart();
         Ok(SourceEvent::Assigned {
             partition: PARTITION,
             epoch: AssignmentEpoch(self.epoch),
         })
     }
 
-    fn take(&mut self) -> Result<Option<SourceEvent>, ConnectorError> {
-        let Some(mut pending) = self.pending.take() else {
-            return Ok(None);
-        };
-        let records = pending.builder.len() as u32;
-        let bytes = pending.builder.bytes() as u64;
-        let batch = pending
-            .builder
-            .finish()
-            .map_err(|e| ConnectorError::fatal(e.to_string()))?;
-        let meta = BatchMeta {
-            id: BatchId {
-                partition: PARTITION,
-                epoch: AssignmentEpoch(self.epoch),
-                seq: self.seq,
-            },
-            first: Position::Tag(pending.first),
-            last: Position::Tag(pending.last),
-            records,
-            bytes,
-        };
-        self.seq += 1;
-        Ok(Some(SourceEvent::Batch { batch, meta }))
-    }
-
-    fn full(&self) -> bool {
-        self.pending.as_ref().is_some_and(|p| {
-            p.builder.len() >= self.limits.max_records || p.builder.bytes() >= self.limits.max_bytes
-        })
-    }
-
-    fn wait(&self) -> Duration {
-        self.pending
-            .as_ref()
-            .map_or(self.limits.max_wait, |p| {
-                (p.started + self.limits.max_wait).saturating_duration_since(Instant::now())
-            })
-            .max(Duration::from_millis(10))
-    }
-
     /// The connection is gone: what was not acknowledged is delivered again.
     fn lose(&mut self) -> SourceEvent {
         self.live = None;
-        self.pending = None;
+        self.batch.discard();
         self.unacked.clear();
         SourceEvent::Revoking {
             partition: PARTITION,
@@ -408,14 +350,7 @@ impl NatsSource {
             position: Some(position as i64),
             timestamp: None,
         };
-        let pending = self.pending.get_or_insert_with(|| Pending {
-            builder: EnvelopeBuilder::new(),
-            first: position,
-            last: position,
-            started: Instant::now(),
-        });
-        pending.builder.push(&envelope);
-        pending.last = position;
+        self.batch.push(&envelope, position);
         self.unacked.insert(position, acker);
     }
 }
@@ -427,22 +362,25 @@ impl Source for NatsSource {
                 return self.connect().await;
             }
             loop {
-                if self.full() {
-                    return Ok(self.take()?.expect("full"));
+                if self.batch.full() {
+                    return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
                 }
                 if self.paused {
                     // Nothing is fetched: JetStream keeps the messages.
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    return Ok(self.take()?.unwrap_or(SourceEvent::Idle));
+                    return Ok(self
+                        .batch
+                        .take(AssignmentEpoch(self.epoch))?
+                        .unwrap_or(SourceEvent::Idle));
                 }
-                let wait = self.wait();
+                let wait = self.batch.wait();
                 let live = self.live.as_mut().expect("connected");
                 match tokio::time::timeout(wait, live.messages.next()).await {
                     Ok(Some(Ok(message))) => {
                         let (message, acker) = message.split();
                         self.add(message, acker);
                         // What has already arrived, without a timer per message.
-                        while !self.full() {
+                        while !self.batch.full() {
                             let live = self.live.as_mut().expect("connected");
                             match live.messages.next().now_or_never() {
                                 Some(Some(Ok(message))) => {
@@ -453,16 +391,20 @@ impl Source for NatsSource {
                                 None => break,
                             }
                         }
-                        let waited = self
-                            .pending
-                            .as_ref()
-                            .is_some_and(|p| p.started.elapsed() >= self.limits.max_wait);
-                        if waited {
-                            return Ok(self.take()?.expect("pending"));
+                        if self.batch.due() {
+                            return Ok(self
+                                .batch
+                                .take(AssignmentEpoch(self.epoch))?
+                                .expect("pending"));
                         }
                     }
                     Ok(Some(Err(_))) | Ok(None) => return Ok(self.lose()),
-                    Err(_) => return Ok(self.take()?.unwrap_or(SourceEvent::Idle)),
+                    Err(_) => {
+                        return Ok(self
+                            .batch
+                            .take(AssignmentEpoch(self.epoch))?
+                            .unwrap_or(SourceEvent::Idle));
+                    }
                 }
             }
         })

@@ -21,11 +21,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use mage_stream_core::BatchId;
 use mage_stream_ports::{
-    AckKind, AssignmentEpoch, BatchMeta, BoxFuture, Commit, CommitOutcome, ConnectorError,
-    Envelope, EnvelopeBuilder, PartitionId, Position, Source, SourceCapabilities, SourceEvent,
-    TableCopy,
+    AckKind, AssignmentEpoch, Batcher, BoxFuture, Commit, CommitOutcome, ConnectorError, Envelope,
+    PartitionId, Position, Source, SourceCapabilities, SourceEvent, TableCopy,
 };
 use mysql_async::consts::{ColumnFlags, ColumnType};
 use mysql_async::prelude::Queryable;
@@ -51,13 +49,7 @@ const PROBE_EVERY: Duration = Duration::from_secs(1);
 /// this much, so one committing at the probe is never counted as read.
 const CAUGHT_UP_MARGIN_MICROS: i64 = 1_000_000;
 
-/// How a source groups messages into batches.
-#[derive(Debug, Clone, Copy)]
-pub struct BatchLimits {
-    pub max_records: usize,
-    pub max_bytes: usize,
-    pub max_wait: Duration,
-}
+pub use mage_stream_ports::BatchLimits;
 
 /// Where a stream keeps its position in the binary log: the service's state files.
 pub trait PositionRecord: Send + Sync {
@@ -190,20 +182,11 @@ impl Drop for Reader {
     }
 }
 
-struct Pending {
-    builder: EnvelopeBuilder,
-    first: u64,
-    last: u64,
-    started: Instant,
-}
-
 pub struct MySqlCdcSource {
     settings: Arc<Settings>,
-    limits: BatchLimits,
     record: Option<Arc<dyn PositionRecord>>,
     connected: bool,
     epoch: u64,
-    seq: u64,
     /// Messages handed over, which numbers their positions.
     delivered: u64,
     /// The last position every sink took.
@@ -226,7 +209,7 @@ pub struct MySqlCdcSource {
     /// The last copied row's position, until the sinks took it.
     copy_last: Option<u64>,
     reader: Option<Reader>,
-    pending: Option<Pending>,
+    batch: Batcher,
     paused: bool,
     /// The end of the last transaction read from the log.
     read_through: Option<LogPosition>,
@@ -244,11 +227,9 @@ impl MySqlCdcSource {
     pub fn new(config: &Value, limits: BatchLimits) -> Result<MySqlCdcSource, ConnectorError> {
         Ok(MySqlCdcSource {
             settings: Arc::new(Settings::new(config)?),
-            limits,
             record: None,
             connected: false,
             epoch: 0,
-            seq: 0,
             delivered: 0,
             committed: 0,
             ends: BTreeMap::new(),
@@ -262,7 +243,7 @@ impl MySqlCdcSource {
             copy_tables: Vec::new(),
             copy_last: None,
             reader: None,
-            pending: None,
+            batch: Batcher::offsets(limits, PARTITION),
             paused: false,
             read_through: None,
             probe: None,
@@ -274,7 +255,7 @@ impl MySqlCdcSource {
 
     /// Nothing read is waiting for the sinks.
     fn settled(&self) -> bool {
-        self.pending.is_none() && self.committed == self.delivered && self.copy_last.is_none()
+        self.batch.is_empty() && self.committed == self.delivered && self.copy_last.is_none()
     }
 
     /// A probe the log was read through, with everything in the sinks: caught up.
@@ -393,7 +374,7 @@ impl MySqlCdcSource {
         };
         self.reader = None;
         self.copy = None;
-        self.pending = None;
+        self.batch.discard();
         self.ends.clear();
         self.end_gtids.clear();
         self.copy_last = None;
@@ -451,7 +432,7 @@ impl MySqlCdcSource {
         self.committed = self.delivered;
         self.connected = true;
         self.epoch += 1;
-        self.seq = 0;
+        self.batch.restart();
         Ok(SourceEvent::Assigned {
             partition: PARTITION,
             epoch: AssignmentEpoch(self.epoch),
@@ -513,10 +494,10 @@ impl MySqlCdcSource {
 
     async fn copy_step(&mut self) -> Result<SourceEvent, ConnectorError> {
         loop {
-            if self.full() {
-                return Ok(self.take()?.expect("full"));
+            if self.batch.full() {
+                return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
             }
-            let wait = self.wait();
+            let wait = self.batch.wait();
             let copy = self.copy.as_mut().expect("copying");
             match tokio::time::timeout(wait, copy.rows.recv()).await {
                 Ok(Some(Ok((index, value)))) => {
@@ -544,9 +525,17 @@ impl MySqlCdcSource {
                         let start = self.start.clone().expect("a start");
                         self.save(start)?;
                     }
-                    return Ok(self.take()?.unwrap_or(SourceEvent::Idle));
+                    return Ok(self
+                        .batch
+                        .take(AssignmentEpoch(self.epoch))?
+                        .unwrap_or(SourceEvent::Idle));
                 }
-                Err(_) => return Ok(self.take()?.unwrap_or(SourceEvent::Idle)),
+                Err(_) => {
+                    return Ok(self
+                        .batch
+                        .take(AssignmentEpoch(self.epoch))?
+                        .unwrap_or(SourceEvent::Idle));
+                }
             }
         }
     }
@@ -569,21 +558,24 @@ impl MySqlCdcSource {
 
     async fn change_step(&mut self) -> Result<SourceEvent, ConnectorError> {
         loop {
-            if self.full() {
-                return Ok(self.take()?.expect("full"));
+            if self.batch.full() {
+                return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
             }
             if self.paused {
                 tokio::time::sleep(Duration::from_millis(50)).await;
-                return Ok(self.take()?.unwrap_or(SourceEvent::Idle));
+                return Ok(self
+                    .batch
+                    .take(AssignmentEpoch(self.epoch))?
+                    .unwrap_or(SourceEvent::Idle));
             }
-            let wait = self.wait();
+            let wait = self.batch.wait();
             let reader = self.reader.as_mut().expect("reading");
             match tokio::time::timeout(wait, reader.changes.recv()).await {
                 Ok(Some(Ok(Change::Row(value)))) => self.push(value),
                 Ok(Some(Ok(Change::End(position, gtid)))) => {
                     self.read_through = Some(position.clone());
                     // Nothing waits for the sinks: the end can be saved now.
-                    if self.pending.is_none() && self.committed == self.delivered {
+                    if self.batch.is_empty() && self.committed == self.delivered {
                         self.handled(gtid);
                         self.save(position)?;
                     } else {
@@ -603,10 +595,13 @@ impl MySqlCdcSource {
                     return Err(ConnectorError::retryable("MySQL: the log reader stopped"));
                 }
                 Err(_) => {
-                    if self.pending.is_none() {
+                    if self.batch.is_empty() {
                         self.probe().await;
                     }
-                    return Ok(self.take()?.unwrap_or(SourceEvent::Idle));
+                    return Ok(self
+                        .batch
+                        .take(AssignmentEpoch(self.epoch))?
+                        .unwrap_or(SourceEvent::Idle));
                 }
             }
         }
@@ -617,7 +612,7 @@ impl MySqlCdcSource {
         self.copy = None;
         self.copy_last = None;
         self.reader = None;
-        self.pending = None;
+        self.batch.discard();
         self.ends.clear();
         self.end_gtids.clear();
         self.probe = None;
@@ -627,46 +622,6 @@ impl MySqlCdcSource {
             epoch: AssignmentEpoch(self.epoch),
             within: Duration::from_millis(0),
         }
-    }
-
-    fn take(&mut self) -> Result<Option<SourceEvent>, ConnectorError> {
-        let Some(mut pending) = self.pending.take() else {
-            return Ok(None);
-        };
-        let records = pending.builder.len() as u32;
-        let bytes = pending.builder.bytes() as u64;
-        let batch = pending
-            .builder
-            .finish()
-            .map_err(|e| ConnectorError::fatal(e.to_string()))?;
-        let meta = BatchMeta {
-            id: BatchId {
-                partition: PARTITION,
-                epoch: AssignmentEpoch(self.epoch),
-                seq: self.seq,
-            },
-            first: Position::Offset(pending.first as i64),
-            last: Position::Offset(pending.last as i64),
-            records,
-            bytes,
-        };
-        self.seq += 1;
-        Ok(Some(SourceEvent::Batch { batch, meta }))
-    }
-
-    fn full(&self) -> bool {
-        self.pending.as_ref().is_some_and(|p| {
-            p.builder.len() >= self.limits.max_records || p.builder.bytes() >= self.limits.max_bytes
-        })
-    }
-
-    fn wait(&self) -> Duration {
-        self.pending
-            .as_ref()
-            .map_or(self.limits.max_wait, |p| {
-                (p.started + self.limits.max_wait).saturating_duration_since(Instant::now())
-            })
-            .max(Duration::from_millis(10))
     }
 
     fn push(&mut self, value: Vec<u8>) {
@@ -680,14 +635,7 @@ impl MySqlCdcSource {
             position: Some(position as i64),
             timestamp: None,
         };
-        let pending = self.pending.get_or_insert_with(|| Pending {
-            builder: EnvelopeBuilder::new(),
-            first: position,
-            last: position,
-            started: Instant::now(),
-        });
-        pending.builder.push(&envelope);
-        pending.last = position;
+        self.batch.push(&envelope, position);
     }
 }
 

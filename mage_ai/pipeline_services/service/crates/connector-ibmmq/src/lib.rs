@@ -64,13 +64,7 @@ const MAX_MESSAGE_BYTES: usize = 100 * 1024 * 1024;
 const RECONNECT_MIN: Duration = Duration::from_secs(1);
 const RECONNECT_MAX: Duration = Duration::from_secs(30);
 
-/// How a source groups messages into batches.
-#[derive(Debug, Clone, Copy)]
-pub struct BatchLimits {
-    pub max_records: usize,
-    pub max_bytes: usize,
-    pub max_wait: Duration,
-}
+pub use mage_stream_ports::BatchLimits;
 
 static LIBRARY: OnceLock<Result<Lib, String>> = OnceLock::new();
 

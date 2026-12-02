@@ -10,9 +10,11 @@ use std::time::Duration;
 
 use mage_connector_local::StdoutSink;
 use mage_service_core::io_config;
-use mage_service_core::manifest::{Block, Connector, ConnectorKind, Language, Manifest, Pipeline};
+use mage_service_core::manifest::{
+    BatchPolicy, Block, Connector, ConnectorKind, Language, Manifest, Pipeline,
+};
 use mage_stream_core::{PoisonPolicy, RetryPolicy, RunnerConfig, SinkId, TrackerConfig};
-use mage_stream_ports::{ConnectorError, Sink, Source, TransformSession};
+use mage_stream_ports::{BatchLimits, ConnectorError, Sink, Source, TransformSession};
 use serde_json::Value;
 use tokio::task::JoinHandle;
 
@@ -20,6 +22,15 @@ use crate::log::{self, RunLog};
 use crate::service::Service;
 use crate::stream::{self, SharedStatus, StreamParts, StreamState, StreamStatus};
 use crate::stream_python::{MessageShape, PythonStreamSession};
+
+/// The batch limits a stream's settings give its source.
+fn limits(batch: &BatchPolicy) -> BatchLimits {
+    BatchLimits {
+        max_records: batch.max_records,
+        max_bytes: batch.max_bytes,
+        max_wait: Duration::from_millis(batch.max_wait_ms),
+    }
+}
 
 /// The environment variables connector settings read. Blocks do not get them unless a block
 /// reads them too (the manifest lists it).
@@ -78,11 +89,7 @@ fn source(
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_rabbitmq::RabbitSource::new(
                 &_config,
-                mage_connector_rabbitmq::BatchLimits {
-                    max_records: batch.max_records,
-                    max_bytes: batch.max_bytes,
-                    max_wait: Duration::from_millis(batch.max_wait_ms),
-                },
+                limits(batch),
             )?))
         }
         #[cfg(feature = "mongodb")]
@@ -91,11 +98,7 @@ fn source(
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_mongodb::MongoSource::new(
                 &_config,
-                mage_connector_mongodb::BatchLimits {
-                    max_records: batch.max_records,
-                    max_bytes: batch.max_bytes,
-                    max_wait: Duration::from_millis(batch.max_wait_ms),
-                },
+                limits(batch),
                 &pipeline.uuid,
             )?))
         }
@@ -105,11 +108,7 @@ fn source(
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_activemq::ActiveMqSource::new(
                 &_config,
-                mage_connector_activemq::BatchLimits {
-                    max_records: batch.max_records,
-                    max_bytes: batch.max_bytes,
-                    max_wait: Duration::from_millis(batch.max_wait_ms),
-                },
+                limits(batch),
             )?))
         }
         #[cfg(feature = "pubsub")]
@@ -118,11 +117,7 @@ fn source(
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_pubsub::PubSubSource::new(
                 &_config,
-                mage_connector_pubsub::BatchLimits {
-                    max_records: batch.max_records,
-                    max_bytes: batch.max_bytes,
-                    max_wait: Duration::from_millis(batch.max_wait_ms),
-                },
+                limits(batch),
             )?))
         }
         #[cfg(feature = "sqs")]
@@ -131,11 +126,7 @@ fn source(
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_sqs::SqsSource::new(
                 &_config,
-                mage_connector_sqs::BatchLimits {
-                    max_records: batch.max_records,
-                    max_bytes: batch.max_bytes,
-                    max_wait: Duration::from_millis(batch.max_wait_ms),
-                },
+                limits(batch),
             )?))
         }
         #[cfg(feature = "postgres")]
@@ -143,17 +134,10 @@ fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(
-                mage_connector_postgres::cdc::PgCdcSource::new(
-                    &_config,
-                    mage_connector_postgres::cdc::BatchLimits {
-                        max_records: batch.max_records,
-                        max_bytes: batch.max_bytes,
-                        max_wait: Duration::from_millis(batch.max_wait_ms),
-                    },
-                )?
-                .with_copy_record(Arc::new(CopyRecordFiles(
-                    service.state_files(&pipeline.uuid),
-                ))),
+                mage_connector_postgres::cdc::PgCdcSource::new(&_config, limits(batch))?
+                    .with_copy_record(Arc::new(CopyRecordFiles(
+                        service.state_files(&pipeline.uuid),
+                    ))),
             ))
         }
         #[cfg(feature = "mysql")]
@@ -161,15 +145,10 @@ fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(
-                mage_connector_mysql::MySqlCdcSource::new(
-                    &_config,
-                    mage_connector_mysql::BatchLimits {
-                        max_records: batch.max_records,
-                        max_bytes: batch.max_bytes,
-                        max_wait: Duration::from_millis(batch.max_wait_ms),
-                    },
-                )?
-                .with_position_record(Arc::new(PositionFile(service.state_files(&pipeline.uuid)))),
+                mage_connector_mysql::MySqlCdcSource::new(&_config, limits(batch))?
+                    .with_position_record(Arc::new(PositionFile(
+                        service.state_files(&pipeline.uuid),
+                    ))),
             ))
         }
         #[cfg(feature = "nats")]
@@ -178,11 +157,7 @@ fn source(
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_nats::NatsSource::new(
                 &_config,
-                mage_connector_nats::BatchLimits {
-                    max_records: batch.max_records,
-                    max_bytes: batch.max_bytes,
-                    max_wait: Duration::from_millis(batch.max_wait_ms),
-                },
+                limits(batch),
             )?))
         }
         #[cfg(feature = "ibm-mq")]
@@ -191,11 +166,7 @@ fn source(
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_ibmmq::MqSource::new(
                 &_config,
-                mage_connector_ibmmq::BatchLimits {
-                    max_records: batch.max_records,
-                    max_bytes: batch.max_bytes,
-                    max_wait: Duration::from_millis(batch.max_wait_ms),
-                },
+                limits(batch),
             )?))
         }
         ConnectorKind::Http => {
@@ -279,11 +250,7 @@ fn kafka_source(
 ) -> Result<mage_connector_kafka::KafkaSource, ConnectorError> {
     let stream = pipeline.stream.as_ref().expect("a stream");
     let batch = &stream.batch;
-    let limits = mage_connector_kafka::BatchLimits {
-        max_records: batch.max_records,
-        max_bytes: batch.max_bytes,
-        max_wait: Duration::from_millis(batch.max_wait_ms),
-    };
+    let limits = limits(batch);
     mage_connector_kafka::KafkaSource::with_start_positions(
         &static_membership(config, &pipeline.uuid),
         limits,
@@ -841,11 +808,7 @@ fn kafka_to_postgres_parts(
     let batch = &stream.batch;
     let source = mage_connector_kafka::KafkaSource::with_start_positions(
         &static_membership(settings(service, &stream.source), &pipeline.uuid),
-        mage_connector_kafka::BatchLimits {
-            max_records: batch.max_records,
-            max_bytes: batch.max_bytes,
-            max_wait: Duration::from_millis(batch.max_wait_ms),
-        },
+        limits(batch),
         in_flight_bytes(stream),
         Some(transaction.clone() as Arc<dyn mage_stream_ports::StartPositions>),
     )
@@ -907,11 +870,7 @@ fn kafka_to_iceberg_parts(
     let batch = &stream.batch;
     let source = mage_connector_kafka::KafkaSource::with_start_positions(
         &static_membership(settings(service, &stream.source), &pipeline.uuid),
-        mage_connector_kafka::BatchLimits {
-            max_records: batch.max_records,
-            max_bytes: batch.max_bytes,
-            max_wait: Duration::from_millis(batch.max_wait_ms),
-        },
+        limits(batch),
         in_flight_bytes(stream),
         Some(transaction.clone() as Arc<dyn mage_stream_ports::StartPositions>),
     )

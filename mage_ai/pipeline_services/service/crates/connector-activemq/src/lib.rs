@@ -17,13 +17,12 @@ mod stomp;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use mage_stream_core::BatchId;
 use mage_stream_ports::{
-    AckKind, AssignmentEpoch, BatchMeta, BoxFuture, Commit, CommitOutcome, Confirmation,
-    ConnectorError, Envelope, EnvelopeBuilder, PartitionId, Position, RecordBatch, Sink,
-    SinkCapabilities, Source, SourceCapabilities, SourceEvent, read_envelope,
+    AckKind, AssignmentEpoch, BatchMeta, Batcher, BoxFuture, Commit, CommitOutcome, Confirmation,
+    ConnectorError, Envelope, PartitionId, Position, RecordBatch, Sink, SinkCapabilities, Source,
+    SourceCapabilities, SourceEvent, read_envelope,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -34,13 +33,7 @@ use tokio::sync::{Mutex, oneshot};
 const PARTITION: PartitionId = PartitionId(0);
 const SUBSCRIPTION: &str = "mage";
 
-/// How a source groups messages into batches.
-#[derive(Debug, Clone, Copy)]
-pub struct BatchLimits {
-    pub max_records: usize,
-    pub max_bytes: usize,
-    pub max_wait: Duration,
-}
+pub use mage_stream_ports::BatchLimits;
 
 fn text(config: &Value, key: &str) -> Option<String> {
     match config.get(key)? {
@@ -70,13 +63,6 @@ fn settings(config: &Value) -> Result<(stomp::Settings, String), ConnectorError>
     ))
 }
 
-struct Pending {
-    builder: EnvelopeBuilder,
-    first: u64,
-    last: u64,
-    started: Instant,
-}
-
 struct Subscribed {
     reader: stomp::Reader,
     writer: OwnedWriteHalf,
@@ -88,14 +74,12 @@ pub struct ActiveMqSource {
     settings: stomp::Settings,
     destination: String,
     prefetch: u64,
-    limits: BatchLimits,
     session: Option<Subscribed>,
     epoch: u64,
-    seq: u64,
     delivered: u64,
     /// The acknowledgement id of each delivered message not yet acknowledged.
     acks: BTreeMap<u64, String>,
-    pending: Option<Pending>,
+    batch: Batcher,
     paused: bool,
 }
 
@@ -114,13 +98,11 @@ impl ActiveMqSource {
             settings,
             destination,
             prefetch,
-            limits,
             session: None,
             epoch: 0,
-            seq: 0,
             delivered: 0,
             acks: BTreeMap::new(),
-            pending: None,
+            batch: Batcher::offsets(limits, PARTITION),
             paused: false,
         })
     }
@@ -152,7 +134,7 @@ impl ActiveMqSource {
         });
         self.acks.clear();
         self.epoch += 1;
-        self.seq = 0;
+        self.batch.restart();
         Ok(SourceEvent::Assigned {
             partition: PARTITION,
             epoch: AssignmentEpoch(self.epoch),
@@ -161,53 +143,13 @@ impl ActiveMqSource {
 
     fn lose(&mut self) -> SourceEvent {
         self.session = None;
-        self.pending = None;
+        self.batch.discard();
         self.acks.clear();
         SourceEvent::Revoking {
             partition: PARTITION,
             epoch: AssignmentEpoch(self.epoch),
             within: Duration::from_millis(0),
         }
-    }
-
-    fn take(&mut self) -> Result<Option<SourceEvent>, ConnectorError> {
-        let Some(mut pending) = self.pending.take() else {
-            return Ok(None);
-        };
-        let records = pending.builder.len() as u32;
-        let bytes = pending.builder.bytes() as u64;
-        let batch = pending
-            .builder
-            .finish()
-            .map_err(|e| ConnectorError::fatal(e.to_string()))?;
-        let meta = BatchMeta {
-            id: BatchId {
-                partition: PARTITION,
-                epoch: AssignmentEpoch(self.epoch),
-                seq: self.seq,
-            },
-            first: Position::Offset(pending.first as i64),
-            last: Position::Offset(pending.last as i64),
-            records,
-            bytes,
-        };
-        self.seq += 1;
-        Ok(Some(SourceEvent::Batch { batch, meta }))
-    }
-
-    fn full(&self) -> bool {
-        self.pending.as_ref().is_some_and(|p| {
-            p.builder.len() >= self.limits.max_records || p.builder.bytes() >= self.limits.max_bytes
-        })
-    }
-
-    fn wait(&self) -> Duration {
-        self.pending
-            .as_ref()
-            .map_or(self.limits.max_wait, |p| {
-                (p.started + self.limits.max_wait).saturating_duration_since(Instant::now())
-            })
-            .max(Duration::from_millis(10))
     }
 
     fn add(&mut self, frame: stomp::Frame, version_12: bool) {
@@ -230,14 +172,7 @@ impl ActiveMqSource {
             position: Some(position as i64),
             timestamp: frame.header("timestamp").and_then(|t| t.parse().ok()),
         };
-        let pending = self.pending.get_or_insert_with(|| Pending {
-            builder: EnvelopeBuilder::new(),
-            first: position,
-            last: position,
-            started: Instant::now(),
-        });
-        pending.builder.push(&envelope);
-        pending.last = position;
+        self.batch.push(&envelope, position);
     }
 }
 
@@ -248,15 +183,18 @@ impl Source for ActiveMqSource {
                 return self.connect().await;
             }
             loop {
-                if self.full() {
-                    return Ok(self.take()?.expect("full"));
+                if self.batch.full() {
+                    return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
                 }
                 // Paused, the source reads nothing: the broker stops at the prefetch.
                 if self.paused {
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    return Ok(self.take()?.unwrap_or(SourceEvent::Idle));
+                    return Ok(self
+                        .batch
+                        .take(AssignmentEpoch(self.epoch))?
+                        .unwrap_or(SourceEvent::Idle));
                 }
-                let wait = self.wait();
+                let wait = self.batch.wait();
                 let session = self.session.as_mut().expect("connected");
                 let version_12 = session.version_12;
                 match tokio::time::timeout(wait, session.reader.next()).await {
@@ -273,7 +211,12 @@ impl Source for ActiveMqSource {
                         _ => {}
                     },
                     Ok(Err(_)) => return Ok(self.lose()),
-                    Err(_) => return Ok(self.take()?.unwrap_or(SourceEvent::Idle)),
+                    Err(_) => {
+                        return Ok(self
+                            .batch
+                            .take(AssignmentEpoch(self.epoch))?
+                            .unwrap_or(SourceEvent::Idle));
+                    }
                 }
             }
         })

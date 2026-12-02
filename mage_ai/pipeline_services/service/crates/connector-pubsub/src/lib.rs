@@ -26,11 +26,10 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use futures_util::StreamExt;
-use mage_stream_core::BatchId;
 use mage_stream_ports::{
-    AckKind, AssignmentEpoch, BatchMeta, BoxFuture, Commit, CommitOutcome, Confirmation,
-    ConnectorError, Envelope, EnvelopeBuilder, PartitionId, Position, RecordBatch, Sink,
-    SinkCapabilities, Source, SourceCapabilities, SourceEvent, read_envelope,
+    AckKind, AssignmentEpoch, BatchMeta, Batcher, BoxFuture, Commit, CommitOutcome, Confirmation,
+    ConnectorError, Envelope, PartitionId, Position, RecordBatch, Sink, SinkCapabilities, Source,
+    SourceCapabilities, SourceEvent, read_envelope,
 };
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -47,13 +46,7 @@ const ACK_IDS_PER_CALL: usize = 500;
 const PUBLISH_BYTES: usize = 7 * 1024 * 1024;
 const CALLS_AT_ONCE: usize = 8;
 
-/// How a source groups messages into batches.
-#[derive(Debug, Clone, Copy)]
-pub struct BatchLimits {
-    pub max_records: usize,
-    pub max_bytes: usize,
-    pub max_wait: Duration,
-}
+pub use mage_stream_ports::BatchLimits;
 
 fn text(config: &Value, key: &str) -> Option<String> {
     match config.get(key)? {
@@ -77,13 +70,6 @@ struct Received {
     published_ms: Option<i64>,
 }
 
-struct Pending {
-    builder: EnvelopeBuilder,
-    first: u64,
-    last: u64,
-    started: Instant,
-}
-
 struct Connected {
     deadline: Duration,
     messages: mpsc::Receiver<Result<Vec<Received>, ConnectorError>>,
@@ -103,16 +89,14 @@ pub struct PubSubSource {
     topic: String,
     receivers: usize,
     deadline: Option<u64>,
-    limits: BatchLimits,
     api: Arc<Api>,
     connected: Option<Connected>,
     epoch: u64,
-    seq: u64,
     delivered: u64,
     /// The ack id of each delivered message not yet acknowledged, and when its deadline was
     /// last set.
     ack_ids: BTreeMap<u64, (String, Instant)>,
-    pending: Option<Pending>,
+    batch: Batcher,
     paused: Arc<AtomicBool>,
     last_extend: Instant,
 }
@@ -138,17 +122,15 @@ impl PubSubSource {
             topic: format!("projects/{project}/topics/{topic}"),
             receivers: number("receivers")?.unwrap_or(2).clamp(1, 32) as usize,
             deadline: number("ack_deadline")?,
-            limits,
             api: Arc::new(Api::new(
                 emulator(config).as_deref(),
                 Duration::from_secs(90),
             )?),
             connected: None,
             epoch: 0,
-            seq: 0,
             delivered: 0,
             ack_ids: BTreeMap::new(),
-            pending: None,
+            batch: Batcher::offsets(limits, PARTITION),
             paused: Arc::new(AtomicBool::new(false)),
             last_extend: Instant::now(),
         })
@@ -196,51 +178,11 @@ impl PubSubSource {
             tasks,
         });
         self.epoch += 1;
-        self.seq = 0;
+        self.batch.restart();
         Ok(SourceEvent::Assigned {
             partition: PARTITION,
             epoch: AssignmentEpoch(self.epoch),
         })
-    }
-
-    fn take(&mut self) -> Result<Option<SourceEvent>, ConnectorError> {
-        let Some(mut pending) = self.pending.take() else {
-            return Ok(None);
-        };
-        let records = pending.builder.len() as u32;
-        let bytes = pending.builder.bytes() as u64;
-        let batch = pending
-            .builder
-            .finish()
-            .map_err(|e| ConnectorError::fatal(e.to_string()))?;
-        let meta = BatchMeta {
-            id: BatchId {
-                partition: PARTITION,
-                epoch: AssignmentEpoch(self.epoch),
-                seq: self.seq,
-            },
-            first: Position::Offset(pending.first as i64),
-            last: Position::Offset(pending.last as i64),
-            records,
-            bytes,
-        };
-        self.seq += 1;
-        Ok(Some(SourceEvent::Batch { batch, meta }))
-    }
-
-    fn full(&self) -> bool {
-        self.pending.as_ref().is_some_and(|p| {
-            p.builder.len() >= self.limits.max_records || p.builder.bytes() >= self.limits.max_bytes
-        })
-    }
-
-    fn wait(&self) -> Duration {
-        self.pending
-            .as_ref()
-            .map_or(self.limits.max_wait, |p| {
-                (p.started + self.limits.max_wait).saturating_duration_since(Instant::now())
-            })
-            .max(Duration::from_millis(10))
     }
 
     fn add(&mut self, message: Received) {
@@ -256,14 +198,7 @@ impl PubSubSource {
             position: Some(position as i64),
             timestamp: message.published_ms,
         };
-        let pending = self.pending.get_or_insert_with(|| Pending {
-            builder: EnvelopeBuilder::new(),
-            first: position,
-            last: position,
-            started: Instant::now(),
-        });
-        pending.builder.push(&envelope);
-        pending.last = position;
+        self.batch.push(&envelope, position);
     }
 
     /// Extends the deadlines of the messages of running batches past half their deadline.
@@ -421,15 +356,18 @@ impl Source for PubSubSource {
                 return self.connect().await;
             }
             loop {
-                if self.full() {
-                    return Ok(self.take()?.expect("full"));
+                if self.batch.full() {
+                    return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
                 }
                 self.extend().await?;
                 if self.paused.load(Ordering::Relaxed) {
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    return Ok(self.take()?.unwrap_or(SourceEvent::Idle));
+                    return Ok(self
+                        .batch
+                        .take(AssignmentEpoch(self.epoch))?
+                        .unwrap_or(SourceEvent::Idle));
                 }
-                let wait = self.wait();
+                let wait = self.batch.wait();
                 let connected = self.connected.as_mut().expect("connected");
                 match tokio::time::timeout(wait, connected.messages.recv()).await {
                     Ok(Some(Ok(messages))) => {
@@ -440,7 +378,7 @@ impl Source for PubSubSource {
                     Ok(Some(Err(error))) => return Err(error),
                     Ok(None) => {
                         self.connected = None;
-                        self.pending = None;
+                        self.batch.discard();
                         self.ack_ids.clear();
                         return Ok(SourceEvent::Revoking {
                             partition: PARTITION,
@@ -448,7 +386,12 @@ impl Source for PubSubSource {
                             within: Duration::from_millis(0),
                         });
                     }
-                    Err(_) => return Ok(self.take()?.unwrap_or(SourceEvent::Idle)),
+                    Err(_) => {
+                        return Ok(self
+                            .batch
+                            .take(AssignmentEpoch(self.epoch))?
+                            .unwrap_or(SourceEvent::Idle));
+                    }
                 }
             }
         })

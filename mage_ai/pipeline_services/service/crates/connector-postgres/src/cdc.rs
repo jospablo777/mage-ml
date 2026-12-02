@@ -29,12 +29,10 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use bytes::Bytes;
-use mage_stream_core::BatchId;
 use mage_stream_ports::check::ConnectionReport;
 use mage_stream_ports::{
-    AckKind, AssignmentEpoch, BatchMeta, BoxFuture, Commit, CommitOutcome, ConnectorError,
-    Envelope, EnvelopeBuilder, PartitionId, Position, Source, SourceCapabilities, SourceEvent,
-    TableCopy,
+    AckKind, AssignmentEpoch, Batcher, BoxFuture, Commit, CommitOutcome, ConnectorError, Envelope,
+    PartitionId, Position, Source, SourceCapabilities, SourceEvent, TableCopy,
 };
 use serde_json::Value;
 use tokio_postgres::{Client, Config, SimpleQueryMessage};
@@ -56,13 +54,7 @@ const PROBE_EVERY: Duration = Duration::from_secs(1);
 /// this much, so a transaction committing at the probe is never counted as read.
 const CAUGHT_UP_MARGIN_MICROS: i64 = 1_000_000;
 
-/// How a source groups messages into batches.
-#[derive(Debug, Clone, Copy)]
-pub struct BatchLimits {
-    pub max_records: usize,
-    pub max_bytes: usize,
-    pub max_wait: Duration,
-}
+pub use mage_stream_ports::BatchLimits;
 
 #[derive(Debug, Clone)]
 struct Settings {
@@ -240,21 +232,12 @@ impl Drop for Copy {
 /// Rows fetched from the copy's cursor at a time, and rows waiting in the channel.
 const COPY_FETCH: usize = 5000;
 
-struct Pending {
-    builder: EnvelopeBuilder,
-    first: u64,
-    last: u64,
-    started: Instant,
-}
-
 pub struct PgCdcSource {
     settings: Settings,
-    limits: BatchLimits,
     connection: Option<Replication>,
     client: Option<Client>,
     relations: HashMap<u32, Relation>,
     epoch: u64,
-    seq: u64,
     /// Messages handed over, which numbers their positions.
     delivered: u64,
     /// The last position every sink took.
@@ -271,7 +254,7 @@ pub struct PgCdcSource {
     commit_micros: i64,
     /// `,"_mage_commit_time":"..."` of the transaction being read.
     commit_time: Vec<u8>,
-    pending: Option<Pending>,
+    batch: Batcher,
     paused: bool,
     broken: bool,
     warned_truncate: bool,
@@ -300,12 +283,10 @@ impl PgCdcSource {
     pub fn new(config: &Value, limits: BatchLimits) -> Result<PgCdcSource, ConnectorError> {
         Ok(PgCdcSource {
             settings: Settings::new(config)?,
-            limits,
             connection: None,
             client: None,
             relations: HashMap::new(),
             epoch: 0,
-            seq: 0,
             delivered: 0,
             committed: 0,
             ends: BTreeMap::new(),
@@ -316,7 +297,7 @@ impl PgCdcSource {
             in_transaction: false,
             commit_micros: 0,
             commit_time: Vec::new(),
-            pending: None,
+            batch: Batcher::offsets(limits, PARTITION),
             paused: false,
             broken: false,
             warned_truncate: false,
@@ -659,7 +640,7 @@ impl PgCdcSource {
         self.last_status = Instant::now();
         self.broken = false;
         self.epoch += 1;
-        self.seq = 0;
+        self.batch.restart();
         Ok(SourceEvent::Assigned {
             partition: PARTITION,
             epoch: AssignmentEpoch(self.epoch),
@@ -755,10 +736,10 @@ impl PgCdcSource {
     /// enough; when the copy is done, the changes start.
     async fn copy_step(&mut self) -> Result<SourceEvent, ConnectorError> {
         loop {
-            if self.full() {
-                return Ok(self.take()?.expect("full"));
+            if self.batch.full() {
+                return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
             }
-            let wait = self.wait();
+            let wait = self.batch.wait();
             let copy = self.copy.as_mut().expect("copying");
             match tokio::time::timeout(wait, copy.rows.recv()).await {
                 Ok(Some(Ok((index, value)))) => {
@@ -785,9 +766,17 @@ impl PgCdcSource {
                     } else if let Some(record) = &self.record {
                         record.mark_done(&self.settings.slot, &self.recorded())?;
                     }
-                    return Ok(self.take()?.unwrap_or(SourceEvent::Idle));
+                    return Ok(self
+                        .batch
+                        .take(AssignmentEpoch(self.epoch))?
+                        .unwrap_or(SourceEvent::Idle));
                 }
-                Err(_) => return Ok(self.take()?.unwrap_or(SourceEvent::Idle)),
+                Err(_) => {
+                    return Ok(self
+                        .batch
+                        .take(AssignmentEpoch(self.epoch))?
+                        .unwrap_or(SourceEvent::Idle));
+                }
             }
         }
     }
@@ -810,7 +799,7 @@ impl PgCdcSource {
         self.copy = None;
         self.copy_last = None;
         self.client = None;
-        self.pending = None;
+        self.batch.discard();
         self.ends.clear();
         SourceEvent::Revoking {
             partition: PARTITION,
@@ -819,50 +808,10 @@ impl PgCdcSource {
         }
     }
 
-    fn take(&mut self) -> Result<Option<SourceEvent>, ConnectorError> {
-        let Some(mut pending) = self.pending.take() else {
-            return Ok(None);
-        };
-        let records = pending.builder.len() as u32;
-        let bytes = pending.builder.bytes() as u64;
-        let batch = pending
-            .builder
-            .finish()
-            .map_err(|e| ConnectorError::fatal(e.to_string()))?;
-        let meta = BatchMeta {
-            id: BatchId {
-                partition: PARTITION,
-                epoch: AssignmentEpoch(self.epoch),
-                seq: self.seq,
-            },
-            first: Position::Offset(pending.first as i64),
-            last: Position::Offset(pending.last as i64),
-            records,
-            bytes,
-        };
-        self.seq += 1;
-        Ok(Some(SourceEvent::Batch { batch, meta }))
-    }
-
-    fn full(&self) -> bool {
-        self.pending.as_ref().is_some_and(|p| {
-            p.builder.len() >= self.limits.max_records || p.builder.bytes() >= self.limits.max_bytes
-        })
-    }
-
-    fn wait(&self) -> Duration {
-        self.pending
-            .as_ref()
-            .map_or(self.limits.max_wait, |p| {
-                (p.started + self.limits.max_wait).saturating_duration_since(Instant::now())
-            })
-            .max(Duration::from_millis(10))
-    }
-
     /// Tells the server where the stream is when it is time to, or when it moved on.
     /// Nothing read is waiting for the sinks.
     fn settled(&self) -> bool {
-        self.pending.is_none() && self.committed == self.delivered && !self.in_transaction
+        self.batch.is_empty() && self.committed == self.delivered && !self.in_transaction
     }
 
     /// With nothing left for the sinks: reads the server's flushed log position and clock
@@ -919,14 +868,7 @@ impl PgCdcSource {
             position: Some(position as i64),
             timestamp: Some((self.commit_micros + POSTGRES_EPOCH_MICROS) / 1000),
         };
-        let pending = self.pending.get_or_insert_with(|| Pending {
-            builder: EnvelopeBuilder::new(),
-            first: position,
-            last: position,
-            started: Instant::now(),
-        });
-        pending.builder.push(&envelope);
-        pending.last = position;
+        self.batch.push(&envelope, position);
     }
 
     async fn handle(&mut self, start: u64, payload: Bytes) -> Result<(), ConnectorError> {
@@ -1611,8 +1553,8 @@ impl Source for PgCdcSource {
                 if self.broken {
                     return Ok(self.lose("reporting a commit to the server failed"));
                 }
-                if self.full() {
-                    return Ok(self.take()?.expect("full"));
+                if self.batch.full() {
+                    return Ok(self.batch.take(AssignmentEpoch(self.epoch))?.expect("full"));
                 }
                 if let Err(error) = self.report(false).await {
                     return Ok(
@@ -1621,10 +1563,13 @@ impl Source for PgCdcSource {
                 }
                 if self.paused {
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    return Ok(self.take()?.unwrap_or(SourceEvent::Idle));
+                    return Ok(self
+                        .batch
+                        .take(AssignmentEpoch(self.epoch))?
+                        .unwrap_or(SourceEvent::Idle));
                 }
                 self.probe().await;
-                let wait = self.wait();
+                let wait = self.batch.wait();
                 let connection = self.connection.as_mut().expect("connected");
                 match tokio::time::timeout(wait, connection.next()).await {
                     Ok(Ok(Replicated::Data { start, payload })) => {
@@ -1664,7 +1609,12 @@ impl Source for PgCdcSource {
                         )));
                     }
                     Ok(Err(error)) => return Err(error),
-                    Err(_) => return Ok(self.take()?.unwrap_or(SourceEvent::Idle)),
+                    Err(_) => {
+                        return Ok(self
+                            .batch
+                            .take(AssignmentEpoch(self.epoch))?
+                            .unwrap_or(SourceEvent::Idle));
+                    }
                 }
             }
         })
@@ -1961,6 +1911,7 @@ async fn check_source_on(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mage_stream_ports::BatchMeta;
 
     fn value(type_oid: u32, text: &str) -> String {
         let mut out = Vec::new();
