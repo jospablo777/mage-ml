@@ -114,3 +114,18 @@ class FusionVerificationResourceTest(AsyncDBTestCase):
         self.assertEqual(json.loads(command[command.index('--runtime-vars') + 1]),
                          {'day': '2026-10-10'})
         self.assertEqual(command[-1], '--exact')
+
+    async def test_a_new_verification_removes_the_folder_of_the_one_it_replaces(self):
+        import os
+
+        with patch.object(resource_module, 'verification_command', fake_command('pass')):
+            await self.start()
+            await self.wait()
+            first = resource_module._verifications[self.pipeline.uuid].directory
+            self.assertTrue(os.path.isdir(first))
+            await self.start()
+            await self.wait()
+        second = resource_module._verifications[self.pipeline.uuid]
+        self.addCleanup(second.remove)
+        self.assertFalse(os.path.isdir(first))
+        self.assertTrue(os.path.isdir(second.directory))

@@ -1,44 +1,15 @@
-import json
-import os
-import shutil
-import subprocess
 import sys
-import tempfile
 import threading
-import time
-from dataclasses import dataclass
 from typing import Dict, List, Optional
 
+from mage_ai.api.cli_jobs import CliJob
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.GenericResource import GenericResource
 from mage_ai.settings.repo import get_repo_path
-from mage_ai.shared.processes import (
-    HAS_PROCESS_GROUPS,
-    stop_process_group,
-    supervised_command,
-)
-
-
-@dataclass
-class _Reproduction:
-    pipeline_run_id: int
-    process: subprocess.Popen
-    directory: str
-    started_at: float
-    finished_at: Optional[float] = None
-    stopped: bool = False
-
-    @property
-    def log_path(self) -> str:
-        return os.path.join(self.directory, 'log.txt')
-
-    @property
-    def report_path(self) -> str:
-        return os.path.join(self.directory, 'report.json')
 
 
 _lock = threading.Lock()
-_reproductions: Dict[int, _Reproduction] = {}
+_reproductions: Dict[int, CliJob] = {}
 
 
 def reproduce_command(repo_path: str, pipeline_uuid: str, run_id: int, report: str) -> List[str]:
@@ -69,36 +40,8 @@ def _pipeline(run, repo_path: str):
     return pipeline
 
 
-def _reproduction(reproduction: Optional[_Reproduction]) -> Optional[Dict]:
-    if reproduction is None:
-        return None
-    code = reproduction.process.poll()
-    if code is not None and reproduction.finished_at is None:
-        reproduction.finished_at = time.time()
-    try:
-        with open(reproduction.log_path, encoding='utf-8', errors='replace') as file:
-            log = file.read()
-    except FileNotFoundError:
-        log = ''
-    report = None
-    if code is not None and os.path.exists(reproduction.report_path):
-        with open(reproduction.report_path, encoding='utf-8') as file:
-            report = json.load(file)
-    if code is None:
-        status = 'running'
-    elif reproduction.stopped:
-        status = 'stopped'
-    elif report is None:
-        status = 'error'
-    else:
-        status = 'passed' if report.get('passed') else 'failed'
-    return dict(
-        finished_at=reproduction.finished_at,
-        log=log,
-        report=report,
-        started_at=reproduction.started_at,
-        status=status,
-    )
+def _reproduction(reproduction: Optional[CliJob]) -> Optional[Dict]:
+    return reproduction.state() if reproduction is not None else None
 
 
 def _last_completed(run) -> Optional[int]:
@@ -214,36 +157,22 @@ class RunRecordResource(GenericResource):
         pipeline = _pipeline(run, repo_path)
         with _lock:
             current = _reproductions.get(run.id)
-            if current is not None and current.process.poll() is None:
+            if current is not None and current.running():
                 raise ApiError(dict(
                     code=409, message='A reproduction of this run is already running.',
                 ))
             if current is not None:
-                # One reproduction per run is kept, for its log and report; the one it
-                # replaces left its folder in the temporary directory.
-                shutil.rmtree(current.directory, ignore_errors=True)
-            directory = tempfile.mkdtemp(prefix='mage_reproduce_api_')
-            log = open(os.path.join(directory, 'log.txt'), 'w', encoding='utf-8')
-            process = subprocess.Popen(
-                supervised_command(reproduce_command(
-                    repo_path, pipeline.uuid, run.id, os.path.join(directory, 'report.json'),
-                )),
-                env={**os.environ, 'PYTHONUNBUFFERED': '1', 'NO_COLOR': '1'},
-                start_new_session=HAS_PROCESS_GROUPS,
-                stderr=subprocess.STDOUT,
-                stdout=log,
-            )
-            log.close()
-            _reproductions[run.id] = _Reproduction(
-                directory=directory,
-                pipeline_run_id=run.id,
-                process=process,
-                started_at=time.time(),
+                # One reproduction per run is kept, for its log and report.
+                current.remove()
+            _reproductions[run.id] = CliJob.start(
+                lambda report_path: reproduce_command(
+                    repo_path, pipeline.uuid, run.id, report_path,
+                ),
+                'mage_reproduce_api_',
             )
         return cls.member(run.id, user, **kwargs)
 
     async def delete(self, **kwargs):
         reproduction = _reproductions.get(self.model.get('pipeline_run_id'))
-        if reproduction is not None and reproduction.process.poll() is None:
-            reproduction.stopped = True
-            stop_process_group(reproduction.process)
+        if reproduction is not None:
+            reproduction.stop()
