@@ -382,7 +382,6 @@ dependencies = [
  "mage-checks",
  "mage-log-window",
  "mage-service-core",
- "memchr",
  "polars",
  "pyo3",
  "ring",

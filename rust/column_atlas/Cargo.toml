@@ -35,7 +35,6 @@ mage-checks = { path = "../../mage_ai/pipeline_services/service/crates/checks" }
 mage-log-window = { path = "../../mage_ai/pipeline_services/service/crates/log-window" }
 # The planner, so MageML and exported services chain pipelines one way.
 mage-service-core = { path = "../../mage_ai/pipeline_services/service/crates/core" }
-memchr = "2"
 # Keyed hashes of masked development copies (src/mask.rs).
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
