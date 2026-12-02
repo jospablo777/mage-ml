@@ -515,8 +515,8 @@ class PythonWorkersTest(DBTestCase):
         folder = self.worker()
         key = (str(Path(self.repo_path).resolve()), 'tools')
         job = dict(name='tools', lines=[], problems=[], state='running')
-        with environments._prepare_jobs_lock:
-            environments._prepare_jobs[key] = job
+        with environments.builds._prepare_jobs_lock:
+            environments.builds._prepare_jobs[key] = job
         try:
             # Still running when the wait ends: refused, nothing removed.
             with patch.object(python_workers, 'PREPARE_WAIT_SECONDS', 0.3):
@@ -527,15 +527,15 @@ class PythonWorkersTest(DBTestCase):
 
             # A prepare that ends while the delete waits: then deleted.
             def finish():
-                with environments._prepare_jobs_lock:
+                with environments.builds._prepare_jobs_lock:
                     job['state'] = 'completed'
 
             threading.Timer(0.3, finish).start()
             python_workers.delete(self.repo_path, 'tools')
             self.assertFalse(folder.exists())
         finally:
-            with environments._prepare_jobs_lock:
-                environments._prepare_jobs.pop(key, None)
+            with environments.builds._prepare_jobs_lock:
+                environments.builds._prepare_jobs.pop(key, None)
 
     def test_the_api_manages_workers_for_editors_and_shows_them_to_viewers(self):
         import asyncio

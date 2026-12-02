@@ -78,11 +78,11 @@ class BuildCommandTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, directory, True)
         pid_file = Path(directory, 'child.pid')
         started = time.monotonic()
-        with patch.object(environments, 'BUILD_TIMEOUT_SECONDS', 2):
+        with patch.object(environments.builds, 'BUILD_TIMEOUT_SECONDS', 2):
             with self.assertRaisesRegex(
                 environments.PipelineEnvironmentError, 'longer than 2 seconds',
             ):
-                environments._run(
+                environments.builds._run(
                     [sys.executable, '-c', HANGING_BUILD, str(pid_file)], log=lambda _line: None,
                 )
         self.assertLess(time.monotonic() - started, 30)
@@ -164,7 +164,7 @@ class PipelineEnvironmentTest(DBTestCase):
         pipeline, _, _ = self.pipeline_with_environment()
         environment = environments.pipeline_environment(pipeline)
         first = environments.ensure(environment)
-        with patch.object(environments, '_build') as build:
+        with patch.object(environments.builds, '_build') as build:
             self.assertEqual(environments.ensure(environment), first)
         build.assert_not_called()
 
@@ -440,7 +440,7 @@ class NamedWorkerTest(DBTestCase):
         self.assertEqual(pipeline.get_block(transform).configuration['python_worker'], 'mage')
 
     def test_workers_combine_with_the_same_versions_with_changes_or_not_at_all(self):
-        environments._combine_cache.clear()
+        environments.manage._combine_cache.clear()
         self.worker('old-six', dependencies=['six==1.16.0'])
         # Not named packaging: a project cannot depend on itself.
         self.worker('pack-tools', dependencies=['packaging==24.1', 'six==1.16.0'])
@@ -466,14 +466,14 @@ class NamedWorkerTest(DBTestCase):
         self.assertIn('unsatisfiable', conflict['reason'])
 
         # Answers are kept by the locks: the same question again runs no resolution.
-        with patch.object(environments.subprocess, 'run', side_effect=AssertionError):
+        with patch('subprocess.run', side_effect=AssertionError):
             self.assertEqual(
                 environments.combine_check(self.repo_path, ['pack-tools', 'old-six'])['state'],
                 'same',
             )
 
     def test_a_check_says_same_when_no_version_moves_and_unchecked_without_a_lock(self):
-        environments._combine_cache.clear()
+        environments.manage._combine_cache.clear()
         self.worker('old-six', dependencies=['six==1.16.0'])
         self.worker('pack-tools', dependencies=['packaging==24.1', 'six==1.16.0'])
         real = subprocess.run
@@ -485,13 +485,13 @@ class NamedWorkerTest(DBTestCase):
                 return subprocess.CompletedProcess(command, 2, '', 'error: no reason')
             return real(command, **kwargs)
 
-        with patch.object(environments.subprocess, 'run', side_effect=pinned_fails):
+        with patch('subprocess.run', side_effect=pinned_fails):
             result = environments.combine_check(self.repo_path, ['old-six', 'pack-tools'])
         self.assertEqual(result['state'], 'same')
         self.assertEqual(result['changes'], {'old-six': [], 'pack-tools': []})
         self.assertGreater(result['saved_bytes'], 0)
 
-        environments._combine_cache.clear()
+        environments.manage._combine_cache.clear()
 
         def export_fails(command, **kwargs):
             if 'export' in command:
@@ -499,20 +499,20 @@ class NamedWorkerTest(DBTestCase):
                     command, 2, '', 'warning: x\nerror: The lockfile is not valid\n')
             return real(command, **kwargs)
 
-        with patch.object(environments.subprocess, 'run', side_effect=export_fails):
+        with patch('subprocess.run', side_effect=export_fails):
             result = environments.combine_check(self.repo_path, ['old-six', 'pack-tools'])
         self.assertEqual(result['state'], 'unchecked')
         self.assertEqual(result['reason'], 'uv could not read the uv.lock of old-six: '
                                            'error: The lockfile is not valid')
         # Not kept: the next check runs uv again.
-        self.assertFalse(environments._combine_cache)
+        self.assertFalse(environments.manage._combine_cache)
 
     def test_the_api_answers_whether_workers_combine_for_editors(self):
         from mage_ai.api.operations.base import BaseOperation
         from mage_ai.api.operations.constants import OperationType
         from mage_ai.tests.factory import create_user
 
-        environments._combine_cache.clear()
+        environments.manage._combine_cache.clear()
         self.worker('old-six', dependencies=['six==1.16.0'])
         self.worker('new-six', dependencies=['six==1.17.0'])
 
@@ -557,7 +557,7 @@ class NamedWorkerTest(DBTestCase):
         self.assertIn('feast', environments.named_workers(self.repo_path))
 
     def test_a_worker_kept_apart_is_not_combined(self):
-        environments._combine_cache.clear()
+        environments.manage._combine_cache.clear()
         folder = self.worker('gpu', dependencies=['six==1.16.0'])
         self.worker('tools', dependencies=['six==1.16.0'])
         pyproject = folder / 'pyproject.toml'
@@ -680,7 +680,7 @@ class NamedWorkerTest(DBTestCase):
     def test_an_export_builds_workers_with_the_same_versions_as_one_environment(self):
         from mage_ai.pipeline_services import export
 
-        environments._combine_cache.clear()
+        environments.manage._combine_cache.clear()
         self.worker('alpha', dependencies=['six==1.16.0'])
         self.worker('beta', dependencies=['six==1.16.0', 'packaging==24.1'])
         self.worker('gamma', dependencies=['six==1.17.0'])
@@ -1008,7 +1008,7 @@ class WorkersCommandTest(unittest.TestCase):
         def slow(command, **kwargs):
             raise subprocess.TimeoutExpired(command, kwargs.get('timeout'))
 
-        with patch.object(environments.subprocess, 'run', side_effect=slow):
+        with patch('subprocess.run', side_effect=slow):
             answer = environments.combine_check(str(project), ['one', 'two'])
         self.assertEqual(answer['state'], 'unchecked')
 
@@ -1032,7 +1032,7 @@ class WorkersCommandTest(unittest.TestCase):
             f'<{own}': older, f'~={newer}.1': newer, 'not a specifier': own,
         }
         for requires, python in cases.items():
-            self.assertEqual(environments._worker_python(requires), python, requires)
+            self.assertEqual(environments.workers._worker_python(requires), python, requires)
 
         project = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, project, True)
@@ -1048,13 +1048,13 @@ class WorkersCommandTest(unittest.TestCase):
         environment = project / 'environment'
         environment.mkdir()
         (environment / 'pyvenv.cfg').write_text('home = /x\nversion_info = 3.14.6\n')
-        environments._check_python(worker, environment)
+        environments.builds._check_python(worker, environment)
         (environment / 'pyvenv.cfg').write_text('home = /x\nversion_info = 3.12.11\n')
         with self.assertRaisesRegex(
             environments.PipelineEnvironmentError,
             'asks for Python 3.14, and its requires-python made uv use Python 3.12.11',
         ):
-            environments._check_python(worker, environment)
+            environments.builds._check_python(worker, environment)
 
     def test_a_prepare_removes_the_older_environments_of_its_worker_only(self):
         cache = Path(tempfile.mkdtemp())
@@ -1085,7 +1085,7 @@ class WorkersCommandTest(unittest.TestCase):
             (before_markers / environments.MARKER).parent.mkdir()
             (before_markers / environments.MARKER).write_text('{}')
             lines = []
-            environments._remove_superseded(worker, lines.append)
+            environments.builds._remove_superseded(worker, lines.append)
         self.assertEqual(sorted(p.name for p in cache.iterdir()),
                          sorted([current.name, previous.name, not_ours.name, 'unmarked']))
         self.assertFalse(oldest.exists() or older.exists())
@@ -1131,7 +1131,7 @@ class WorkersCommandTest(unittest.TestCase):
         folder = environments.new_worker(str(project), 'feast', 'feast')
         self.assertIn('name = "mageml-worker-feast"', (folder / 'pyproject.toml').read_text())
         worker = environments.named_workers(str(project))['feast']
-        environments._check_project_name(worker)
+        environments.builds._check_project_name(worker)
 
         own = project / environments.WORKERS_DIR / 'pandas'
         own.mkdir(parents=True)
@@ -1208,7 +1208,7 @@ class PythonWorkerApiTest(DBTestCase):
             log('Resolved 3 packages')
             raise environments.PipelineEnvironmentError('the lock is missing')
 
-        with patch.object(environments, 'prepare', side_effect=fake_prepare):
+        with patch.object(environments.prepares, 'prepare', side_effect=fake_prepare):
             started = self.call(OperationType.CREATE,
                                 payload=dict(python_worker=dict(name='Feast')))
             job = started['python_worker']['job']
@@ -1266,7 +1266,7 @@ class NewWorkerTest(DBTestCase):
             steps.append(f'prepare {worker.alias} {worker.label}')
 
         with patch.object(python_workers.subprocess, 'run', side_effect=fake_lock), \
-                patch.object(environments, 'prepare', side_effect=fake_prepare):
+                patch.object(environments.prepares, 'prepare', side_effect=fake_prepare):
             started = self.call(dict(name='Feast', template='feast', label='Online features'))
             for _ in range(100):
                 job = environments.prepare_job(self.repo_path, 'feast')
@@ -1299,9 +1299,9 @@ class NewWorkerTest(DBTestCase):
             uuids.append(block.uuid)
 
         steps = []
-        with patch.object(environments, '_run',
+        with patch.object(environments.prepares, '_run',
                           side_effect=lambda command, log: steps.append(command[1])), \
-                patch.object(environments, 'prepare',
+                patch.object(environments.prepares, 'prepare',
                              side_effect=lambda worker, log=print: steps.append('prepare')):
             self.call(dict(name='both', combine=['feast', 'mlflow'],
                            pipeline_uuid=pipeline.uuid))

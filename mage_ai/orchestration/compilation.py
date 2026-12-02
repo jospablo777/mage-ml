@@ -588,7 +588,10 @@ def _mageml_imports_in_workers(pipeline, uuids: List[str], workers) -> List[str]
         if modules:
             wanted.setdefault(alias, {})[uuid] = modules
     warnings = []
-    mage_root = str(Path(environments.__file__).resolve().parents[2])
+    import mage_ai
+
+    # The checkout or site-packages folder that holds mage_ai.
+    mage_root = str(Path(mage_ai.__file__).resolve().parents[1])
     for alias, blocks in wanted.items():
         worker = workers[alias]
         modules = sorted({m for found in blocks.values() for m in found})
