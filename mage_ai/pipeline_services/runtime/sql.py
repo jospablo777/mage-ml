@@ -314,6 +314,27 @@ def _no_data(value: Any) -> bool:
     return not value
 
 
+
+def _uploads(upstreams: List[Dict], inputs: List, query: Optional[str], configuration: Dict,
+             io_config: Dict, provider: Dict, skip_empty_frames: bool = False):
+    """
+    The upstream outputs a query reads that go to the database, as (upstream, value): the
+    ones the query names, that its profile uploads, and that hold data. skip_empty_frames
+    also leaves out empty frames (BigQuery and Snowflake, as Mage's branches for them).
+    """
+    for index, upstream in enumerate(upstreams):
+        if query and not re.findall(variable_pattern(index + 1), query):
+            continue
+        if not should_upload(configuration, upstream, io_config, provider['profile_keys']):
+            continue
+        value = inputs[index] if index < len(inputs) else None
+        empty_frame = (skip_empty_frames and type(value).__name__ == 'DataFrame'
+                       and len(value) == 0)
+        if empty_frame or _no_data(value):
+            print(f"\n\nNo data in upstream block {upstream['uuid']}.")
+            continue
+        yield upstream, value
+
 def upload_upstream_tables(
     loader, configuration: Dict, upstreams: List[Dict], inputs: List, query: str, io_config: str,
     provider: Dict, database: Optional[str] = None, table_suffix: Optional[str] = None,
@@ -326,15 +347,8 @@ def upload_upstream_tables(
 
     written = {}
     default_schema = None if provider['no_schema'] else loader.default_schema()
-    for index, upstream in enumerate(upstreams):
-        if query and not re.findall(variable_pattern(index + 1), query):
-            continue
-        if not should_upload(configuration, upstream, io_config, provider['profile_keys']):
-            continue
-        value = inputs[index] if index < len(inputs) else None
-        if _no_data(value):
-            print(f"\n\nNo data in upstream block {upstream['uuid']}.")
-            continue
+    for upstream, value in _uploads(upstreams, inputs, query, configuration, io_config,
+                                    provider):
         _, schema, table = table_name_parts(
             configuration, upstream, no_schema=provider['no_schema'],
         )
@@ -769,16 +783,8 @@ def _run_on_bigquery(loader, provider, configuration, upstreams, inputs, query, 
     table is read with a few tries while BigQuery answers 404 for it.
     """
     database = configuration.get('data_provider_database') or loader.default_database()
-    for index, upstream in enumerate(upstreams):
-        if query and not re.findall(variable_pattern(index + 1), query):
-            continue
-        if not should_upload(configuration, upstream, io_config, provider['profile_keys']):
-            continue
-        value = inputs[index] if index < len(inputs) else None
-        empty_frame = type(value).__name__ == 'DataFrame' and len(value) == 0
-        if empty_frame or _no_data(value):
-            print(f"\n\nNo data in upstream block {upstream['uuid']}.")
-            continue
+    for upstream, value in _uploads(upstreams, inputs, query, configuration, io_config,
+                                    provider, skip_empty_frames=True):
         upstream_database, upstream_schema, upstream_table = table_name_parts(
             configuration, upstream,
         )
@@ -842,16 +848,8 @@ def _run_on_snowflake(config_loader, provider, configuration, upstreams, inputs,
         schema_default = _upper(
             configuration.get('data_provider_schema') or loader.default_schema(),
         )
-        for index, upstream in enumerate(upstreams):
-            if query and not re.findall(variable_pattern(index + 1), query):
-                continue
-            if not should_upload(configuration, upstream, io_config, provider['profile_keys']):
-                continue
-            value = inputs[index] if index < len(inputs) else None
-            empty_frame = type(value).__name__ == 'DataFrame' and len(value) == 0
-            if empty_frame or _no_data(value):
-                print(f"\n\nNo data in upstream block {upstream['uuid']}.")
-                continue
+        for upstream, value in _uploads(upstreams, inputs, query, configuration, io_config,
+                                        provider, skip_empty_frames=True):
             upstream_database, upstream_schema, upstream_table = table_name_parts(
                 configuration, upstream,
             )
