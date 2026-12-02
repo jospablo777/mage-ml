@@ -157,11 +157,12 @@ jobs:
           # Saved from master only: branch copies pushed master's caches out of the 10 GB
           # the repository has, and the next master run built them again.
           save-if: ${{ github.ref == 'refs/heads/master' }}
-          # The block SDK's release build (Polars) is left out: with it the caches passed the
-          # 10 GB and evicted the integration groups' ones, which then ran out of time (I-629).
+          # The repository's cache limit is 30 GB (it was 10 GB, which evicted the integration
+          # groups' caches, I-629); the block SDK's release build (Polars) is cached again.
           workspaces: |
             rust/column_atlas -> target
             mage_ai/pipeline_services/service -> target
+            mage_ai/data_preparation/models/block/rust/sdk -> target
       - name: Format
         run: cargo fmt --check
       - name: Clippy
