@@ -339,6 +339,8 @@ jobs:
           - id: streaming
             name: "Integration: streaming and storage"
             services: kafka rabbitmq ibm-mq nats toxiproxy sqs pubsub opensearch influxdb activemq minio iceberg-rest postgres mongodb mysql clickhouse
+            # The e2e specs that need these services and the engine (I-639).
+            e2e: tests/ingestion.spec.ts tests/ingestion_mysql.spec.ts tests/stream_run.spec.ts tests/stream_dead_letters.spec.ts
             # The stream benchmark needs this group's systems; in CI it runs smaller, as a check.
             tests: integration_tests/kafka integration_tests/rabbitmq integration_tests/ibm_mq integration_tests/nats integration_tests/sqs integration_tests/pubsub integration_tests/opensearch integration_tests/influxdb integration_tests/activemq integration_tests/streaming integration_tests/s3 integration_tests/iceberg integration_tests/benchmark/test_stream_benchmark.py
             r: false
@@ -360,6 +362,8 @@ jobs:
             services: postgres mysql minio api
             tests: integration_tests/chains integration_tests/checks integration_tests/scheduling integration_tests/workers integration_tests/playground integration_tests/tutorials integration_tests/benchmark/test_fusion_benchmark.py integration_tests/benchmark/test_rust_pipeline_benchmark.py integration_tests/benchmark/test_resident_rust_latency.py integration_tests/r
             r: true
+            # The R block e2e spec runs an R block, with the R test environment (I-639).
+            e2e: tests/r_blocks.spec.ts
             # This group saves the shared Rust blocks cache: DuckDB (18 minutes of C++) is
             # warmed here so the SQL group finds it built. The playground's Rust pipelines
             # build against its own Cargo.lock, so they are warmed too: built inside their
@@ -637,17 +641,17 @@ jobs:
           make -C integration_tests ci-tests TESTS="${{ matrix.tests }}"
           REPORT=results-${{ matrix.id }}.xml
           PYTEST_ARGS='-n 4 --dist loadgroup -v --timeout=900 --durations=25'
-      # The e2e specs that need databases, Kafka and the engine (guided ingestion from
-      # PostgreSQL and MySQL into PostgreSQL and ClickHouse, a stream's run panel and dead
-      # letters) skip in test_backend, which has none of them (I-639). This group runs them
-      # all and builds the engine, so they run here, against the committed frontend build.
+      # The e2e specs that need databases, Kafka, R or the engine (guided ingestion, a
+      # stream's run panel and dead letters, an R block run) skip in test_backend, which has
+      # none of them (I-639). The groups with those services list them in matrix.e2e and run
+      # them here, against the committed frontend build.
       - name: Set up Node for the e2e specs that need services
-        if: matrix.id == 'streaming'
+        if: matrix.e2e != ''
         uses: actions/setup-node@v6
         with:
           node-version: "24"
       - name: Run the e2e specs that need services
-        if: matrix.id == 'streaming'
+        if: matrix.e2e != ''
         env:
           MAGE_ENGINE_PATH: ${{ github.workspace }}/mage_ai/pipeline_services/service/target/streams/release/mage-service
           MAGE_E2E_POSTGRES: 127.0.0.1:15432:test:postgres:test
@@ -655,7 +659,9 @@ jobs:
           MAGE_E2E_CLICKHOUSE: 127.0.0.1:18123:mage:test
           MAGE_TEST_KAFKA_BOOTSTRAP: 127.0.0.1:19092
           MAGE_TEST_SERVER_URL: http://127.0.0.1:6811
-          PLAYWRIGHT_JUNIT_OUTPUT_NAME: ${{ github.workspace }}/integration_tests/results-streaming-e2e.xml
+          MAGE_E2E_R: ${{ matrix.r && '1' || '' }}
+          MAGE_R_PROJECT_DIR: ${{ matrix.r && format('{0}/integration_tests/r_env', github.workspace) || '' }}
+          PLAYWRIGHT_JUNIT_OUTPUT_NAME: ${{ github.workspace }}/integration_tests/results-${{ matrix.id }}-e2e.xml
         run: |
           project="$RUNNER_TEMP/e2e_services"
           uv run --no-sync python mage_ai/cli/main.py init "$project"
@@ -671,8 +677,7 @@ jobs:
           yarn playwright install --with-deps chromium
           status=0
           yarn playwright test -c playwright.config.ci.ts --reporter=line,junit \
-            tests/ingestion.spec.ts tests/ingestion_mysql.spec.ts \
-            tests/stream_run.spec.ts tests/stream_dead_letters.spec.ts || status=$?
+            ${{ matrix.e2e }} || status=$?
           tail -50 "$RUNNER_TEMP/e2e_server.log" || true
           python3 ../../integration_tests/check_no_skips.py "$PLAYWRIGHT_JUNIT_OUTPUT_NAME" || status=1
           exit $status
