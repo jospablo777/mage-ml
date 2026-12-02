@@ -85,6 +85,18 @@ fn amqp_error(label: &str, error: lapin::Error) -> ConnectorError {
     ConnectorError::retryable(format!("RabbitMQ {label}: {error}"))
 }
 
+/// A connection to the broker at `url` (named `label` in errors) and a channel on it.
+async fn open_channel(url: &str, label: &str) -> Result<(Connection, Channel), ConnectorError> {
+    let connection = Connection::connect(url, ConnectionProperties::default())
+        .await
+        .map_err(|e| amqp_error(&format!("connecting to {label}"), e))?;
+    let channel = connection
+        .create_channel()
+        .await
+        .map_err(|e| amqp_error("opening a channel", e))?;
+    Ok((connection, channel))
+}
+
 fn header_bytes(value: &AMQPValue) -> Vec<u8> {
     match value {
         AMQPValue::LongString(s) => s.as_bytes().to_vec(),
@@ -220,13 +232,7 @@ impl RabbitSource {
     }
 
     async fn connect(&mut self) -> Result<SourceEvent, ConnectorError> {
-        let connection = Connection::connect(&self.url, ConnectionProperties::default())
-            .await
-            .map_err(|e| amqp_error(&format!("connecting to {}", self.label), e))?;
-        let channel = connection
-            .create_channel()
-            .await
-            .map_err(|e| amqp_error("opening a channel", e))?;
+        let (connection, channel) = open_channel(&self.url, &self.label).await?;
         channel
             .basic_qos(self.prefetch, BasicQosOptions::default())
             .await
@@ -409,13 +415,7 @@ impl RabbitSink {
     }
 
     async fn open(&self) -> Result<(Connection, Channel), ConnectorError> {
-        let connection = Connection::connect(&self.url, ConnectionProperties::default())
-            .await
-            .map_err(|e| amqp_error(&format!("connecting to {}", self.label), e))?;
-        let channel = connection
-            .create_channel()
-            .await
-            .map_err(|e| amqp_error("opening a channel", e))?;
+        let (connection, channel) = open_channel(&self.url, &self.label).await?;
         channel
             .confirm_select(ConfirmSelectOptions::default())
             .await
