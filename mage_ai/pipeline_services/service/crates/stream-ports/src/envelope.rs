@@ -64,6 +64,24 @@ pub fn is_timer_tick(envelope: &Envelope) -> bool {
         && envelope.headers[0].key == TIMER_TICK_HEADER
 }
 
+/// The header a source adds to a message it could not decode (Avro): the message keeps its
+/// bytes, which are not the message, and the header says why.
+pub const DECODE_ERROR_HEADER: &str = "mage-decode-error";
+
+/// Why the source could not decode the message, from its decode error header.
+pub fn decode_error(envelope: &Envelope) -> Option<String> {
+    envelope
+        .headers
+        .iter()
+        .find(|h| h.key == DECODE_ERROR_HEADER)
+        .map(|reason| {
+            format!(
+                "the message could not be read: {}",
+                String::from_utf8_lossy(&reason.value)
+            )
+        })
+}
+
 fn header_fields() -> Fields {
     Fields::from(vec![
         Field::new("key", DataType::Utf8, false),

@@ -848,7 +848,7 @@ impl KafkaSource {
             .unwrap_or_default();
         if let Some(error) = error {
             headers.push(Header {
-                key: "mage-decode-error".into(),
+                key: mage_stream_ports::DECODE_ERROR_HEADER.into(),
                 value: error.into_bytes(),
             });
         }

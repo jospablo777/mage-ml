@@ -33,6 +33,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, B
 use tokio::net::{TcpListener, UnixListener};
 use tokio_util::sync::CancellationToken;
 
+use crate::keyed_state::Admitted;
 use crate::log::RunLog;
 use crate::python::PythonPool;
 use crate::service::Service;
@@ -727,60 +728,28 @@ impl TransformSession for RustStreamSession {
         batch: RecordBatch,
     ) -> BoxFuture<'_, Result<TransformOutput, TransformError>> {
         Box::pin(async move {
-            let envelopes =
+            let mut envelopes =
                 read_envelope(&batch).map_err(|e| TransformError::Protocol(e.to_string()))?;
-            let partition = envelopes.first().map_or(0, |e| e.partition);
             // Messages the source could not decode fail on their own, before any block.
-            let mut undecoded = Vec::new();
-            let mut rows = Vec::with_capacity(envelopes.len());
-            let mut values: Vec<Vec<u8>> = Vec::with_capacity(envelopes.len());
-            // With keyed state and offsets: messages the saved state already holds (read
-            // again after a restart) are done; they are not run again.
-            let first = envelopes
+            let Some(Admitted {
+                partition,
+                rows,
+                undecoded,
+                keys: batch_keys,
+                outgoing: state,
+            }) = self
+                .state
+                .admit(&envelopes)
+                .map_err(TransformError::Crash)?
+            else {
+                // Every message was held already, or a timer batch has nothing due: the
+                // program is not asked.
+                return Ok(TransformOutput::default());
+            };
+            let values: Vec<Vec<u8>> = rows
                 .iter()
-                .filter(|e| !mage_stream_ports::is_timer_tick(e))
-                .find_map(|e| e.position);
-            let held = self
-                .state
-                .held(partition, first)
-                .map_err(TransformError::Crash)?;
-            let mut batch_keys = self.state.batch();
-            // A timer batch's envelope: never a message; its partition's due timers fire
-            // (a chain passes it on with the messages of the run before).
-            let ticks = envelopes.iter().any(mage_stream_ports::is_timer_tick);
-            for (row, envelope) in envelopes.into_iter().enumerate() {
-                if mage_stream_ports::is_timer_tick(&envelope) {
-                    continue;
-                }
-                if let (Some(held), Some(position)) = (held, envelope.position)
-                    && position <= held
-                {
-                    continue;
-                }
-                self.state.note(&mut batch_keys, &envelope);
-                match crate::stream_python::decode_error(&envelope) {
-                    Some(error) => undecoded.push(RowError { row, error }),
-                    None => {
-                        rows.push(row);
-                        values.push(envelope.value);
-                    }
-                }
-            }
-            if values.is_empty() && !ticks && !self.state.is_empty() && undecoded.is_empty() {
-                // Every message was held already.
-                return Ok(TransformOutput::default());
-            }
-            self.state
-                .fire(partition, &mut batch_keys)
-                .map_err(TransformError::Crash)?;
-            if ticks && values.is_empty() && undecoded.is_empty() && !batch_keys.fires_any() {
-                // Nothing due: the program is not asked.
-                return Ok(TransformOutput::default());
-            }
-            let state = self
-                .state
-                .outgoing(partition, &batch_keys)
-                .map_err(TransformError::Crash)?;
+                .map(|&row| std::mem::take(&mut envelopes[row].value))
+                .collect();
             if self.live.is_none() {
                 self.live = Some(self.start().await.map_err(TransformError::Crash)?);
             }

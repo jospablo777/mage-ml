@@ -22,8 +22,8 @@ pub use arrow_array::RecordBatch;
 pub use batch::{BatchLimits, Batcher};
 pub use copy::CopyProgress;
 pub use envelope::{
-    Envelope, EnvelopeBuilder, Header, TIMER_TICK_HEADER, envelope_schema, is_timer_tick,
-    read_envelope, timer_tick,
+    DECODE_ERROR_HEADER, Envelope, EnvelopeBuilder, Header, TIMER_TICK_HEADER, decode_error,
+    envelope_schema, is_timer_tick, read_envelope, timer_tick,
 };
 pub use mage_stream_core::{AssignmentEpoch, BatchMeta, Commit, PartitionId, Position};
 

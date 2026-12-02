@@ -27,7 +27,7 @@ use std::sync::{Arc, RwLock};
 
 use mage_service_core::manifest::EventTime;
 use mage_stream_core::{EventClock, PartitionId};
-use mage_stream_ports::{Commit, Position};
+use mage_stream_ports::{Commit, Envelope, Position, RowError, decode_error, is_timer_tick};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -393,6 +393,19 @@ pub struct Outgoing {
     pub watermark: Option<i64>,
 }
 
+/// A batch's messages sorted for a block runner (stream_python.rs, stream_rust.rs).
+pub struct Admitted {
+    pub partition: u32,
+    /// The rows of the batch that run, in order.
+    pub rows: Vec<usize>,
+    /// The messages the source could not decode: they fail on their own, before any block.
+    pub undecoded: Vec<RowError>,
+    /// The keys the batch runs and the timers it fires, for `apply`.
+    pub keys: BatchKeys,
+    /// What the blocks with keyed state get; None without keyed state.
+    pub outgoing: Option<Outgoing>,
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -473,6 +486,54 @@ impl BlockStates {
             Some((_, _, store)) if self.stable => store.applied(partition),
             _ => Ok(None),
         }
+    }
+
+    /// Sorts a batch's envelopes for a block runner. A timer batch's envelope is not a
+    /// message: its partition's due timers fire (a chain passes it on with the messages of
+    /// the run before). With keyed state and stable positions, messages the saved state
+    /// holds already (read again after a restart) are done and do not run again. None when
+    /// nothing runs: every message was held already, or a timer batch has nothing due.
+    pub fn admit(&mut self, envelopes: &[Envelope]) -> Result<Option<Admitted>, String> {
+        let partition = envelopes.first().map_or(0, |e| e.partition);
+        let first = envelopes
+            .iter()
+            .filter(|e| !is_timer_tick(e))
+            .find_map(|e| e.position);
+        let held = self.held(partition, first)?;
+        let mut keys = self.batch();
+        let ticks = envelopes.iter().any(is_timer_tick);
+        let mut rows = Vec::with_capacity(envelopes.len());
+        let mut undecoded = Vec::new();
+        for (row, envelope) in envelopes.iter().enumerate() {
+            if is_timer_tick(envelope) {
+                continue;
+            }
+            if let (Some(held), Some(position)) = (held, envelope.position)
+                && position <= held
+            {
+                continue;
+            }
+            self.note(&mut keys, envelope);
+            match decode_error(envelope) {
+                Some(error) => undecoded.push(RowError { row, error }),
+                None => rows.push(row),
+            }
+        }
+        if rows.is_empty() && !ticks && !self.is_empty() && undecoded.is_empty() {
+            return Ok(None);
+        }
+        self.fire(partition, &mut keys)?;
+        if ticks && rows.is_empty() && undecoded.is_empty() && !keys.fires_any() {
+            return Ok(None);
+        }
+        let outgoing = self.outgoing(partition, &keys)?;
+        Ok(Some(Admitted {
+            partition,
+            rows,
+            undecoded,
+            keys,
+            outgoing,
+        }))
     }
 
     pub fn batch(&self) -> BatchKeys {
@@ -816,5 +877,89 @@ mod tests {
         assert_eq!(counts(&view), [(3, 1, 1)]);
         state.revoked(3);
         assert_eq!(lookup(&view, "a"), None);
+    }
+
+    fn message(position: i64, value: &str, decode_error: Option<&str>) -> Envelope {
+        Envelope {
+            key: None,
+            value: value.as_bytes().to_vec(),
+            headers: decode_error
+                .map(|reason| mage_stream_ports::Header {
+                    key: mage_stream_ports::DECODE_ERROR_HEADER.into(),
+                    value: reason.as_bytes().to_vec(),
+                })
+                .into_iter()
+                .collect(),
+            partition: 0,
+            position: Some(position),
+            timestamp: None,
+        }
+    }
+
+    fn keyed_states(dir: &std::path::Path, keyed: bool) -> BlockStates {
+        let configuration = if keyed {
+            json!({"state_key": "id"})
+        } else {
+            json!({})
+        };
+        let block: mage_service_core::manifest::Block = serde_json::from_value(json!({
+            "uuid": "count", "type": "transformer", "language": "python",
+            "file": "count.py", "sha256": "0", "configuration": configuration,
+        }))
+        .unwrap();
+        BlockStates::new(&[block], &dir.to_path_buf().into(), true, None)
+    }
+
+    #[test]
+    fn admit_skips_ticks_and_sets_undecoded_messages_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut states = keyed_states(dir.path(), false);
+        let batch = [
+            message(1, r#"{"id": "a"}"#, None),
+            mage_stream_ports::timer_tick(0),
+            message(2, "?", Some("not Avro")),
+            message(3, r#"{"id": "b"}"#, None),
+        ];
+        let admitted = states.admit(&batch).unwrap().expect("messages run");
+        assert_eq!(admitted.rows, vec![0, 3]);
+        assert_eq!(admitted.undecoded.len(), 1);
+        assert_eq!(admitted.undecoded[0].row, 2);
+        assert_eq!(
+            admitted.undecoded[0].error,
+            "the message could not be read: not Avro"
+        );
+        assert!(admitted.outgoing.is_none());
+        // A timer batch without keyed state has nothing due.
+        assert!(
+            states
+                .admit(&[mage_stream_ports::timer_tick(0)])
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn admit_skips_what_the_state_holds_and_sends_the_keys_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut states = keyed_states(dir.path(), true);
+        let first = [message(4, r#"{"id": "a"}"#, None)];
+        let admitted = states.admit(&first).unwrap().expect("runs");
+        let changes = BTreeMap::from([(
+            "count".to_string(),
+            Changes::from([("a".to_string(), Some(json!(1)))]),
+        )]);
+        states
+            .apply(0, &admitted.keys, &changes, &BTreeMap::new())
+            .unwrap();
+        // Read again after a restart: the held message is done, nothing runs.
+        assert!(states.admit(&first).unwrap().is_none());
+        let next = [
+            message(4, r#"{"id": "a"}"#, None),
+            message(5, r#"{"id": "a"}"#, None),
+        ];
+        let admitted = states.admit(&next).unwrap().expect("runs");
+        assert_eq!(admitted.rows, vec![1]);
+        let outgoing = admitted.outgoing.expect("keyed state");
+        assert_eq!(outgoing.state, json!({"count": {"a": 1}}));
     }
 }

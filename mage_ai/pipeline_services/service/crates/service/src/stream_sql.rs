@@ -527,7 +527,7 @@ impl TransformSession for SqlSession {
                 if mage_stream_ports::is_timer_tick(envelope) {
                     continue;
                 }
-                if let Some(error) = crate::stream_python::decode_error(envelope) {
+                if let Some(error) = mage_stream_ports::decode_error(envelope) {
                     row_errors.push(RowError { row, error });
                     continue;
                 }

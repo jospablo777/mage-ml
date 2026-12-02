@@ -22,6 +22,7 @@ use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
+use crate::keyed_state::Admitted;
 use crate::log::RunLog;
 use crate::python::{PythonPool, WorkerError};
 
@@ -186,21 +187,6 @@ impl PythonStreamSession {
 }
 
 /// The message's value as JSON for the worker, unparsed.
-/// Why the source could not decode the message (Avro), from its mage-decode-error header:
-/// its bytes are not the message, whatever they are.
-pub(crate) fn decode_error(envelope: &Envelope) -> Option<String> {
-    envelope
-        .headers
-        .iter()
-        .find(|h| h.key == "mage-decode-error")
-        .map(|reason| {
-            format!(
-                "the message could not be read: {}",
-                String::from_utf8_lossy(&reason.value)
-            )
-        })
-}
-
 fn message_value(envelope: &Envelope) -> Result<Box<RawValue>, TransformError> {
     let position = || {
         envelope
@@ -385,41 +371,26 @@ impl TransformSession for PythonStreamSession {
         Box::pin(async move {
             let envelopes =
                 read_envelope(&batch).map_err(|e| TransformError::Protocol(e.to_string()))?;
-            let partition = envelopes.first().map_or(0, |e| e.partition);
             // Messages the source could not decode fail on their own, before any block; the
             // others go to the worker, which counts its rows among them.
-            let mut undecoded = Vec::new();
-            let mut rows = Vec::with_capacity(envelopes.len());
-            let mut messages = Vec::with_capacity(envelopes.len());
-            // With keyed state and offsets: messages the saved state already holds (read
-            // again after a restart) are done; they are not run again.
-            let first = envelopes
-                .iter()
-                .filter(|e| !mage_stream_ports::is_timer_tick(e))
-                .find_map(|e| e.position);
-            let held = self
+            let Some(Admitted {
+                partition,
+                rows,
+                undecoded,
+                keys: batch_keys,
+                outgoing,
+            }) = self
                 .state
-                .held(partition, first)
-                .map_err(TransformError::Crash)?;
-            let mut batch_keys = self.state.batch();
-            // A timer batch's envelope: never a message; its partition's due timers fire
-            // (a chain passes it on with the messages of the run before).
-            let ticks = envelopes.iter().any(mage_stream_ports::is_timer_tick);
-            for (row, envelope) in envelopes.iter().enumerate() {
-                if mage_stream_ports::is_timer_tick(envelope) {
-                    continue;
-                }
-                if let (Some(held), Some(position)) = (held, envelope.position)
-                    && position <= held
-                {
-                    continue;
-                }
-                self.state.note(&mut batch_keys, envelope);
-                if let Some(reason) = decode_error(envelope) {
-                    undecoded.push(mage_stream_ports::RowError { row, error: reason });
-                    continue;
-                }
-                rows.push(row);
+                .admit(&envelopes)
+                .map_err(TransformError::Crash)?
+            else {
+                // Every message was held already, or a timer batch has nothing due: the
+                // worker is not asked.
+                return Ok(TransformOutput::default());
+            };
+            let mut messages = Vec::with_capacity(rows.len());
+            for &row in &rows {
+                let envelope = &envelopes[row];
                 messages.push(match self.shape {
                     MessageShape::Values => message_value(envelope)?,
                     MessageShape::RabbitmqPayload => rabbitmq_message(envelope)?,
@@ -445,21 +416,6 @@ impl TransformSession for PythonStreamSession {
                 None
             };
             let count = messages.len();
-            if count == 0 && !ticks && !self.state.is_empty() && undecoded.is_empty() {
-                // Every message was held already.
-                return Ok(TransformOutput::default());
-            }
-            self.state
-                .fire(partition, &mut batch_keys)
-                .map_err(TransformError::Crash)?;
-            if ticks && count == 0 && undecoded.is_empty() && !batch_keys.fires_any() {
-                // Nothing due: the worker is not asked.
-                return Ok(TransformOutput::default());
-            }
-            let outgoing = self
-                .state
-                .outgoing(partition, &batch_keys)
-                .map_err(TransformError::Crash)?;
             let sent: &[Box<RawValue>] = if file.is_some() { &[] } else { &messages };
             let shape = self.shape;
             let (chain, outputs, kwargs, isolate) =
