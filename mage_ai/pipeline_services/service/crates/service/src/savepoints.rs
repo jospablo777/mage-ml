@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::state_files::StateFiles;
 
+#[cfg_attr(not(feature = "kafka"), allow(dead_code))]
 pub const START_FROM: &str = "MAGE_SERVICE_START_FROM_SAVEPOINT";
 const FOLDER: &str = "savepoints";
 const RESTORED: &str = "restored.json";
@@ -38,6 +39,7 @@ struct Positions {
     partitions: BTreeMap<String, i64>,
 }
 
+#[cfg_attr(not(feature = "kafka"), allow(dead_code))]
 #[derive(Debug, Serialize, Deserialize)]
 struct Restored {
     savepoint: String,
@@ -111,6 +113,7 @@ pub fn take(
 /// Starts the stream from savepoint `name` unless it was restored already: its state files
 /// replace the stream's, and the returned start positions start each partition at the
 /// savepoint's offset when it is first assigned. None when it was restored before.
+#[cfg_attr(not(feature = "kafka"), allow(dead_code))]
 pub fn restore(state: &StateFiles, name: &str) -> Result<Option<Arc<dyn StartPositions>>, String> {
     check_name(name)?;
     if let Some(bytes) = state.read(RESTORED)?
@@ -152,6 +155,7 @@ pub fn restore(state: &StateFiles, name: &str) -> Result<Option<Arc<dyn StartPos
 
 /// Each partition at the savepoint's offset when it is first assigned; later assignments
 /// (a rebalance that gives it back) go on from the group's committed offset.
+#[cfg_attr(not(feature = "kafka"), allow(dead_code))]
 struct FromSavepoint {
     positions: HashMap<String, i64>,
     started: Mutex<HashSet<String>>,

@@ -24,6 +24,8 @@ use crate::stream::{self, SharedStatus, StreamParts, StreamState, StreamStatus};
 use crate::stream_python::{MessageShape, PythonStreamSession};
 
 /// The batch limits a stream's settings give its source.
+// Every source feature reads its batch limits through it; a build with none does not.
+#[allow(dead_code)]
 fn limits(batch: &BatchPolicy) -> BatchLimits {
     BatchLimits {
         max_records: batch.max_records,
@@ -261,6 +263,7 @@ fn kafka_source(
 
 /// With MAGE_SERVICE_START_FROM_SAVEPOINT, the stream's state as the savepoint kept it, and
 /// where its partitions start (savepoints.rs); None without it, or once it was restored.
+#[cfg_attr(not(feature = "kafka"), allow(dead_code))]
 fn from_savepoint(
     service: &Service,
     pipeline: &Pipeline,

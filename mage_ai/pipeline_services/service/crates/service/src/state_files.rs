@@ -173,6 +173,7 @@ impl StateFiles {
     }
 
     /// Removes a file; one that is not there is not an error.
+    #[cfg_attr(not(feature = "kafka"), allow(dead_code))]
     pub fn remove(&self, name: &str) -> Result<(), String> {
         match self {
             StateFiles::Local(dir) => match std::fs::remove_file(dir.join(name)) {

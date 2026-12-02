@@ -1980,9 +1980,11 @@ fn a_python_block_keeps_keyed_state_over_a_restart() {
     assert_eq!(seen(&service), [("a".into(), 4), ("b".into(), 2)]);
 }
 
+#[cfg(feature = "sql")]
 const SQL_BLOCK: &str = "-- High amounts, by the stream's threshold.\nSELECT card, amount, amount > threshold AS high\nFROM {{ df_1 }} CROSS JOIN broadcast\nWHERE country <> 'XX';\n";
 
 #[test]
+#[cfg(feature = "sql")]
 fn a_sql_block_runs_in_the_engine_with_the_broadcast_values() {
     let mut manifest = webhook_manifest(json!({}), 1 << 20);
     manifest["pipelines"][0]["blocks"][0] = json!({

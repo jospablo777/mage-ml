@@ -112,4 +112,6 @@ full = [
 ]
 
 [dev-dependencies]
+# Paused clocks in tests (tokio::time::pause), whatever features the build has.
+tokio = { version = "1.47", features = ["test-util"] }
 tempfile = "3"
