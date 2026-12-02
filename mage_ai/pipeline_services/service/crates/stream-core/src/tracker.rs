@@ -382,16 +382,6 @@ impl AckTracker {
         self.partitions.get(&partition).map_or(0, |s| s.bytes)
     }
 
-    /// The sinks that have not confirmed a batch yet.
-    pub fn pending_sinks(&self, id: BatchId) -> Vec<SinkId> {
-        self.partitions
-            .get(&id.partition)
-            .filter(|s| s.epoch == id.epoch)
-            .and_then(|s| s.in_flight.iter().find(|b| b.meta.id == id))
-            .map(|b| b.pending.iter().copied().collect())
-            .unwrap_or_default()
-    }
-
     /// True when nothing is in flight and every done position was confirmed.
     pub fn is_settled(&self) -> bool {
         self.partitions

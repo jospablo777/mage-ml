@@ -158,13 +158,6 @@ impl Plan {
             group.get(position + 1).map(String::as_str)
         })
     }
-
-    /// The segment the block belongs to, if any.
-    pub fn segment_of(&self, uuid: &str) -> Option<&Segment> {
-        self.segments
-            .iter()
-            .find(|s| s.blocks.iter().any(|b| b == uuid))
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

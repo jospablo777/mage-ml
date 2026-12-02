@@ -101,12 +101,6 @@ impl EventClock {
             .map(|latest| latest.saturating_sub(self.lateness_ms))
     }
 
-    /// Whether an event at `time` arrives after the partition's watermark passed it.
-    pub fn is_late(&self, partition: PartitionId, time: i64) -> bool {
-        self.watermark(partition)
-            .is_some_and(|watermark| time < watermark)
-    }
-
     /// Takes the events of a batch, in order: each is judged against the watermark as it
     /// stands when the event arrives, then moves it. Returns, per event, the watermark it was
     /// judged against when it was late, None when it was on time. A late event never moves
