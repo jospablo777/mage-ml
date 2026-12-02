@@ -272,14 +272,7 @@ pub(crate) fn savepoint_command(
             &Value::Object(stream.source.config.clone()),
             &lookup,
         );
-        #[cfg(feature = "kafka")]
-        let positions =
-            mage_connector_kafka::committed_positions(&config).map_err(|e| e.message)?;
-        #[cfg(not(feature = "kafka"))]
-        let positions: Vec<(String, i64)> = {
-            let _ = config;
-            return Err("savepoints need the engine built with Kafka (the kafka feature).".into());
-        };
+        let positions = savepoints::committed_positions(&config)?;
         let state = state_files::StateFiles::for_pipeline(
             store.as_ref(),
             data_dir(common)

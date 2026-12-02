@@ -173,6 +173,18 @@ impl StartPositions for FromSavepoint {
     }
 }
 
+/// The next offset of each partition the source's consumer group committed: what a savepoint
+/// keeps. Savepoints read Kafka positions only.
+#[cfg(feature = "kafka")]
+pub fn committed_positions(config: &serde_json::Value) -> Result<Vec<(String, i64)>, String> {
+    mage_connector_kafka::committed_positions(config).map_err(|e| e.message)
+}
+
+#[cfg(not(feature = "kafka"))]
+pub fn committed_positions(_config: &serde_json::Value) -> Result<Vec<(String, i64)>, String> {
+    Err("savepoints need the engine built with Kafka (the kafka feature).".into())
+}
+
 /// Why a savepoint of a running stream was not taken.
 #[derive(Debug)]
 pub enum Refusal {
@@ -277,16 +289,13 @@ pub async fn take_running(
     let state = service.state_files(pipeline);
     let name = name.to_string();
     let taken = tokio::task::spawn_blocking(move || -> Result<Taken, Refusal> {
-        #[cfg(feature = "kafka")]
-        let positions = mage_connector_kafka::committed_positions(&config)
-            .map_err(|e| Refusal::Failed(e.message))?;
-        #[cfg(not(feature = "kafka"))]
-        let positions: Vec<(String, i64)> = {
-            let _ = config;
-            return Err(Refusal::Invalid(
-                "savepoints need the engine built with Kafka (the kafka feature).".into(),
-            ));
-        };
+        let positions = committed_positions(&config).map_err(|e| {
+            if cfg!(feature = "kafka") {
+                Refusal::Failed(e)
+            } else {
+                Refusal::Invalid(e)
+            }
+        })?;
         take(&state, &name, positions).map_err(|e| {
             if e.contains("exists already") {
                 Refusal::Invalid(e)
