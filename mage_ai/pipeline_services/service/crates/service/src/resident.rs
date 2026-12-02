@@ -196,7 +196,15 @@ impl Residents {
             Served::Done => {
                 program.jobs += 1;
                 let failed = job_dir.join("error.json").exists();
-                self.give_back(key, program);
+                if failed && panicked(&job_dir) {
+                    // It reports the panic, marks the job done and exits (mage::serve_jobs).
+                    // Given back, the next job could take it before it exited and fail
+                    // without running (I-637); it is let go instead.
+                    let _ =
+                        tokio::time::timeout(Duration::from_secs(5), program.child.wait()).await;
+                } else {
+                    self.give_back(key, program);
+                }
                 Ok(ExitStatus::from_raw(if failed { 1 << 8 } else { 0 }))
             }
             // It exited: after a panic it wrote the error first.
@@ -207,6 +215,14 @@ impl Residents {
             }
         }
     }
+}
+
+/// Whether the job's error is a panic (mage::runtime writes `kind: "panic"`).
+fn panicked(job_dir: &Path) -> bool {
+    std::fs::read(job_dir.join("error.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .is_some_and(|error| error["kind"] == "panic")
 }
 
 enum Served {

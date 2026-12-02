@@ -1332,6 +1332,9 @@ for line in sys.stdin:
     print('\x1emage-job-done', flush=True)
     print('\x1emage-job-done', file=sys.stderr, flush=True)
     if outcome == 'panic':
+        # A program that is slow to exit after its markers: the next job must not get it
+        # (I-637).
+        time.sleep(0.5)
         sys.exit(1)
 "#;
 
