@@ -9,8 +9,8 @@ import Spacing from '@oracle/elements/Spacing';
 import Text from '@oracle/elements/Text';
 import api from '@api';
 import dark from '@oracle/styles/themes/dark';
-import { MONO_FONT_FAMILY_REGULAR } from '@oracle/styles/fonts/primary';
 import { UNIT } from '@oracle/styles/units/spacing';
+import LogStyle from './LogStyle';
 
 export type IncidentBlockType = {
   block_run_id: number;
@@ -56,25 +56,6 @@ export type IncidentType = {
   }[];
   upstream_partitions?: IncidentUpstreamPartitionType[];
 };
-
-const LogStyle = styled.pre`
-  font-family: ${MONO_FONT_FAMILY_REGULAR};
-  font-size: 12px;
-  line-height: 18px;
-  margin: 0;
-  max-height: ${UNIT * 40}px;
-  overflow: auto;
-  padding: ${UNIT}px;
-  white-space: pre-wrap;
-  word-break: break-word;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).codeArea};
-    border: 1px solid ${(props.theme.borders || dark.borders).light};
-    border-radius: ${UNIT / 2}px;
-    color: ${(props.theme.content || dark.content).default};
-  `}
-`;
 
 const BarStyle = styled.div<{ width: number; muted?: boolean }>`
   border-radius: ${UNIT / 2}px;
@@ -251,7 +232,7 @@ function Incident({ onRetry, pipelineRunId, retrying }: IncidentProps) {
               <Text muted small>
                 The end of its log, lines {block.log.first_line + 1} to {block.log.total_lines}
               </Text>
-              <LogStyle>{block.log.content}</LogStyle>
+              <LogStyle maxHeight={UNIT * 40}>{block.log.content}</LogStyle>
             </Spacing>
           ) : (
             <Spacing mt={1}>

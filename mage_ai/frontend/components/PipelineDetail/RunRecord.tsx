@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useMutation } from 'react-query';
-import styled from 'styled-components';
 
 import Button from '@oracle/elements/Button';
 import FlexContainer from '@oracle/components/FlexContainer';
@@ -9,12 +8,10 @@ import Spacing from '@oracle/elements/Spacing';
 import Text from '@oracle/elements/Text';
 import TextInput from '@oracle/elements/Inputs/TextInput';
 import api from '@api';
-import dark from '@oracle/styles/themes/dark';
-import { MONO_FONT_FAMILY_REGULAR } from '@oracle/styles/fonts/primary';
-import { UNIT } from '@oracle/styles/units/spacing';
 import { onSuccess } from '@api/utils/response';
 import { useError } from '@context/Error';
 import { sandboxedReport } from './sandboxedReport';
+import LogStyle from './LogStyle';
 
 type ChangesType = {
   added: string[];
@@ -124,23 +121,6 @@ type RunRecordType = {
   variables?: string[];
 };
 
-const PreStyle = styled.pre`
-  font-family: ${MONO_FONT_FAMILY_REGULAR};
-  font-size: 12px;
-  line-height: 18px;
-  margin: 0;
-  padding: ${UNIT}px;
-  white-space: pre-wrap;
-  word-break: break-word;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).codeArea};
-    border: 1px solid ${(props.theme.borders || dark.borders).light};
-    border-radius: ${UNIT / 2}px;
-    color: ${(props.theme.content || dark.content).default};
-  `}
-`;
-
 function Row({ label, children }: { children: any; label: string }) {
   return (
     <FlexContainer alignItems="flex-start">
@@ -209,7 +189,7 @@ function Comparison({ comparison }: { comparison: ComparisonType }) {
       ))}
       {Object.entries(code.diffs || {}).map(([path, diff]) => (
         <Spacing key={path} mt={1}>
-          <PreStyle>{diff}</PreStyle>
+          <LogStyle>{diff}</LogStyle>
         </Spacing>
       ))}
     </Spacing>
@@ -567,7 +547,7 @@ function RunRecord({ pipelineRunId }: RunRecordProps) {
             ))}
             {reproduction?.log && (
               <Spacing mt={1}>
-                <PreStyle>{reproduction.log}</PreStyle>
+                <LogStyle>{reproduction.log}</LogStyle>
               </Spacing>
             )}
           </Spacing>
