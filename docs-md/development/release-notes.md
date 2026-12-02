@@ -41,6 +41,13 @@
   service's values online against the offline store, compared in Rust by entity keys.
   Tested on a file registry and on a Feast with its registry in PostgreSQL.
 
+### Column lineage on datasets
+
+- A dataset shows where each column comes from: for a SQL block, the columns it is made of
+  in the blocks and tables it reads, from its query (sqlglot); for other blocks, whether
+  the column is a column of a block it reads, verified row for row on the run's stored
+  outputs, changed, or new.
+
 ## MageML 0.5.1 (2026-12-02)
 
 - Fixed: `mage run` in a project no server had started warned that the run could not be

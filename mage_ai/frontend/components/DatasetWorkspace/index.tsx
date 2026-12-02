@@ -40,11 +40,45 @@ type CoverageType = {
   total: number;
 };
 
+// Where a column comes from (data_preparation/column_lineage.py): its block's query, or the
+// run's stored data.
+type ColumnLineageType = {
+  basis: 'query' | 'data';
+  column: string;
+  kind: 'passed' | 'derived' | 'computed' | 'changed' | 'new' | 'unknown';
+  sources: { column: string; dataset?: string; table?: string }[];
+};
+
+function lineageText(lineage?: ColumnLineageType): string {
+  if (!lineage) {
+    return '';
+  }
+  const from = lineage.sources
+    .map(s => `${s.dataset || s.table}.${s.column}`)
+    .join(', ');
+  const basis = lineage.basis === 'query' ? 'query' : 'data';
+  switch (lineage.kind) {
+    case 'passed':
+      return `${from} as it is (${basis})`;
+    case 'derived':
+      return `from ${from} (${basis})`;
+    case 'changed':
+      return `${from}, changed (${basis})`;
+    case 'computed':
+      return `computed, no source column (${basis})`;
+    case 'new':
+      return `new: no input has it (${basis})`;
+    default:
+      return 'unknown: the query did not parse';
+  }
+}
+
 export type DatasetType = {
   block: string;
   block_run_id?: number;
   checks: { failing: string[]; state: 'passing' | 'failing' | 'unknown' };
   columns?: { name: string; type: string }[];
+  column_lineage?: ColumnLineageType[];
   coverage?: CoverageType;
   data_through?: string;
   dependencies?: {
@@ -318,6 +352,13 @@ function Detail({ id, select }: { id: string; select: (id: string) => void }) {
                 <tr key={column.name}>
                   <td><Text monospace small>{column.name}</Text></td>
                   <td><Spacing pl={2}><Text monospace muted small>{column.type}</Text></Spacing></td>
+                  <td>
+                    <Spacing pl={2}>
+                      <Text muted small>
+                        {lineageText(dataset.column_lineage?.find(c => c.column === column.name))}
+                      </Text>
+                    </Spacing>
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -301,6 +301,26 @@ def status(repo_path: str, entry: Dict[str, Any],
     )
 
 
+def column_lineage(repo_path: str, entry: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    """
+    Where each column of the published output comes from (column_lineage.py): from its
+    block's query, or verified on the run's stored data. None without a published output.
+    """
+    from mage_ai.data_preparation import column_lineage as lineage
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+
+    completed = next((r for r in _latest_runs(entry['pipeline'], entry['block'])
+                      if _status(r) == 'completed'), None)
+    if completed is None:
+        return None
+    try:
+        pipeline = Pipeline.get(entry['pipeline'], repo_path=repo_path, check_if_exists=True)
+        return lineage.columns(pipeline, entry['block'], entry['output'],
+                               completed.pipeline_run.execution_partition)
+    except Exception:
+        return None
+
+
 def _ancestors(pipeline, block_uuid: str) -> List[str]:
     seen, stack, found = set(), [block_uuid], []
     while stack:

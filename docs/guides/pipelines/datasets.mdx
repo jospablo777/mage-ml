@@ -14,12 +14,27 @@ datasets by name, owner or pipeline and shows each one's state:
 | Fresh or stale | Data through (or, without a time column, published) against `max_age` |
 | Checks passing or failing | The block's latest run and its [monitors](/guides/pipelines/monitoring) |
 | Rows and columns | The stored output's Parquet footer |
+| Where each column comes from | [Column lineage](#column-lineage): the block's query, or the run's data |
 | Reads, read by | Registered datasets upstream and downstream, through the pipeline's blocks and the [pipeline dependencies](/guides/pipelines/dependencies) |
 | The output | ColumnAtlas on the published run's output |
 | Partitions | For a [partitioned](/orchestration/partitions) pipeline: how many partitions are done, the latest ones as a strip, and the others as ranges by state (`Missing: 2026-11-25 to 2026-11-27 (3)`) |
 
 Freshness and checks are separate: data can be current and its checks failing, or a run
 can publish today the data of last week. Reading the state scans no rows.
+
+## Column lineage
+
+Next to each column, the dataset says where it comes from and what shows it:
+
+| Block | Shown | From |
+| --- | --- | --- |
+| SQL | `orders.amount as it is`, `from orders.amount, orders.fee`, or computed | The query, parsed (sqlglot): the columns each output column is made of, in the blocks it reads (`{{ df_1 }}`) or in database tables |
+| Python, R, Rust | `load.id as it is`, `load.value, changed`, or new | The published run's stored outputs: a column equal, row for row, to the column of the same name in a block it reads was passed through; one that differs was changed (computed, filtered or reordered); one no input has is new |
+
+Code that is not SQL is not read: what the data does not show is not claimed. A column
+that a SQL block's query does not let sqlglot trace says so. A SQL block that ran as a
+view of a [compiled chain](/production/pipeline-performance) has no stored output, and
+no column lineage.
 
 ## Register a dataset
 

@@ -1020,6 +1020,7 @@
      "block": {},
      "block_run_id": {},
      "checks": {},
+     "column_lineage": {},
      "columns": {},
      "coverage": {},
      "data_through": {},
