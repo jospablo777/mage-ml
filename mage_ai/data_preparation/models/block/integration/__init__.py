@@ -152,9 +152,17 @@ class IntegrationBlock(Block):
                 if not is_last_block_run:
                     query_data['_limit'] = batch_fetch_limit
 
-                args = [
-                    PYTHON_COMMAND,
+                from mage_ai.data_integrations import singer_runtime
+
+                # The engine's Rust program when it has the source and the stream (ADR-0050).
+                head = singer_runtime.program(
+                    'source',
+                    self.pipeline.source_uuid,
                     self.pipeline.source_file_path,
+                    self.pipeline.source_file_path,
+                    python_only=singer_runtime.needs_python(stream_catalog),
+                )
+                args = head + [
                     '--config_json',
                     config_json,
                     '--log_to_stdout',
@@ -173,10 +181,16 @@ class IntegrationBlock(Block):
                         json.dumps(selected_streams),
                     ]
 
+                engine = singer_runtime.is_engine(args)
+                if engine:
+                    # The engine writes the lines into the file itself; only logs come here.
+                    args += ['--output_file_path', source_output_file_path]
                 proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
                 for line in proc.stdout:
-                    f.write(line.decode())
+                    if not engine:
+                        f.write(line.decode())
+                        lines_in_file += 1
                     print_log_from_line(
                         line,
                         config=config,
@@ -184,7 +198,6 @@ class IntegrationBlock(Block):
                         logging_tags=logging_tags,
                         tags=tags,
                     )
-                    lines_in_file += 1
 
                 outputs.append(proc)
 
@@ -196,6 +209,10 @@ class IntegrationBlock(Block):
                     filter_out_config_values(cmd, config),
                 )
 
+            if engine:
+                with open(source_output_file_path, 'rb') as written:
+                    lines_in_file = sum(chunk.count(b'\n') for chunk in iter(
+                        lambda: written.read(1 << 20), b''))
             file_size = os.path.getsize(source_output_file_path)
             msg = f'Finished writing {file_size} bytes with {lines_in_file} lines to output '\
                 f'file {source_output_file_path}.'

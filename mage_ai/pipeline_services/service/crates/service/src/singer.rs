@@ -207,46 +207,88 @@ fn from_yaml(value: &yaml_rust2::Yaml) -> PyValue {
 }
 
 impl SingerArgs {
-    /// The config as the Python programs find it: `--config_json`, else `--config`, else
-    /// the settings file's `config`.
-    fn config(&self) -> Result<PyValue, SingerError> {
-        if let Some(text) = &self.config_json {
-            return PyValue::parse(text)
-                .map_err(|e| SingerError::Invalid(format!("--config_json is not JSON: {e}")));
+    /// The settings file (YAML, or JSON by its extension), read as the Python programs read
+    /// it.
+    fn settings_file(&self) -> Result<Option<PyValue>, SingerError> {
+        let Some(path) = &self.settings else {
+            return Ok(None);
+        };
+        let text = std::fs::read_to_string(path).map_err(|e| {
+            SingerError::Invalid(format!("reading the settings {}: {e}", path.display()))
+        })?;
+        if path.extension().is_some_and(|e| e == "json") {
+            return PyValue::parse(&text).map(Some).map_err(|e| {
+                SingerError::Invalid(format!("the settings {} are not JSON: {e}", path.display()))
+            });
         }
-        if let Some(path) = &self.config_path {
-            return read_json_file(path, "config");
-        }
-        if let Some(path) = &self.settings {
-            let text = std::fs::read_to_string(path).map_err(|e| {
-                SingerError::Invalid(format!("reading the settings {}: {e}", path.display()))
-            })?;
-            let documents = yaml_rust2::YamlLoader::load_from_str(&text).map_err(|e| {
-                SingerError::Invalid(format!("the settings {} are not YAML: {e}", path.display()))
-            })?;
-            if let Some(config) = documents
-                .first()
-                .map(from_yaml)
-                .and_then(|s| s.get("config").cloned())
-            {
-                return Ok(config);
-            }
-        }
-        Err(SingerError::Invalid(
-            "Config and config file path is missing.".into(),
-        ))
+        let documents = yaml_rust2::YamlLoader::load_from_str(&text).map_err(|e| {
+            SingerError::Invalid(format!("the settings {} are not YAML: {e}", path.display()))
+        })?;
+        Ok(documents.first().map(from_yaml))
     }
 
+    /// The config as the Python programs find it. A destination: `--config_json`, else
+    /// `--config`, else the settings' `config`. A source (`sources/utils.py` `parse_args`):
+    /// the settings' `config` (without `--config`), then `--config`, then `--config_json`
+    /// merged over it.
+    fn config(&self) -> Result<PyValue, SingerError> {
+        let settings = self.settings_file()?;
+        let from_settings = settings
+            .as_ref()
+            .and_then(|s| s.get("config"))
+            .filter(|c| c.truthy())
+            .cloned();
+        let json = self
+            .config_json
+            .as_ref()
+            .map(|text| {
+                PyValue::parse(text)
+                    .map_err(|e| SingerError::Invalid(format!("--config_json is not JSON: {e}")))
+            })
+            .transpose()?;
+        let file = self
+            .config_path
+            .as_ref()
+            .map(|path| read_json_file(path, "config"))
+            .transpose()?;
+        if self.role == Role::Source {
+            let mut merged = PyValue::Dict(Vec::new());
+            let parts = [from_settings.filter(|_| file.is_none()), file, json];
+            for part in parts.into_iter().flatten() {
+                for (key, value) in part.as_dict().unwrap_or_default() {
+                    merged.set(key, value.clone());
+                }
+            }
+            return Ok(merged);
+        }
+        json.or(file)
+            .or(from_settings)
+            .ok_or_else(|| SingerError::Invalid("Config and config file path is missing.".into()))
+    }
+
+    /// The catalog: `--catalog_json`, else `--catalog`, else (a source) the settings'
+    /// `data_integration.catalog` or `catalog`.
     fn catalog(&self) -> Result<Option<PyValue>, SingerError> {
         if let Some(text) = &self.catalog_json {
             return PyValue::parse(text)
                 .map(Some)
                 .map_err(|e| SingerError::Invalid(format!("--catalog_json is not JSON: {e}")));
         }
-        match &self.catalog_path {
-            Some(path) => read_json_file(path, "catalog").map(Some),
-            None => Ok(None),
+        if let Some(path) = &self.catalog_path {
+            return read_json_file(path, "catalog").map(Some);
         }
+        if self.role == Role::Source
+            && let Some(settings) = self.settings_file()?
+        {
+            let nested = settings
+                .get("data_integration")
+                .and_then(|d| d.get("catalog"))
+                .filter(|c| c.truthy());
+            return Ok(nested
+                .or_else(|| settings.get("catalog").filter(|c| c.truthy()))
+                .cloned());
+        }
+        Ok(None)
     }
 }
 
@@ -345,13 +387,10 @@ fn source(
     let catalog = args.catalog()?.ok_or_else(|| {
         SingerError::Invalid("The source needs a catalog (--catalog or --catalog_json).".into())
     })?;
-    let state = match parse_json(&args.state_json, "--state_json")? {
-        Some(state) => Some(state),
-        None => args
-            .state
-            .as_ref()
-            .map(|path| read_json_file(path, "state"))
-            .transpose()?,
+    // As parse_args: the --state file first, else --state_json.
+    let state = match &args.state {
+        Some(path) => Some(read_json_file(path, "state")?),
+        None => parse_json(&args.state_json, "--state_json")?,
     };
     let query = parse_json(&args.query_json, "--query_json")?.unwrap_or(PyValue::Dict(Vec::new()));
     let selected: Option<Vec<String>> =
