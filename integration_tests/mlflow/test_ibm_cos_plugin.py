@@ -18,10 +18,21 @@ PACKAGE = Path(__file__).resolve().parents[2] / 'packages' / 'mlflow-ibm-cos'
 
 @pytest.fixture(scope='module')
 def wheel(tmp_path_factory):
+    # The sdist, then the wheel built from it, as pip and uv build one from PyPI: a wheel
+    # built from the sdist once had none of the modules.
     out = tmp_path_factory.mktemp('dist')
-    subprocess.run(['uv', 'build', '--wheel', str(PACKAGE), '-o', str(out)], check=True,
+    subprocess.run(['uv', 'build', str(PACKAGE), '-o', str(out)], check=True,
                    capture_output=True)
     return next(out.glob('*.whl'))
+
+
+def test_the_wheel_holds_mageml_s_own_modules(wheel):
+    import zipfile
+
+    source = PACKAGE.parents[1] / 'mage_ai' / 'services' / 'ibm'
+    with zipfile.ZipFile(wheel) as archive:
+        for name in ('__init__.py', 'iam.py', 'cos.py', 'mlflow_cos.py'):
+            assert archive.read(f'mlflow_ibm_cos/{name}') == (source / name).read_bytes(), name
 
 
 def environment(tmp_path, wheel, mlflow):
