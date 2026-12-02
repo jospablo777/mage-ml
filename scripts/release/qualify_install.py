@@ -51,8 +51,10 @@ def free_port() -> int:
 
 
 class Qualification:
-    def __init__(self, wheels: Path, version: str, work: Path, extras: str):
+    def __init__(self, wheels: Path, version: str, work: Path, extras: str,
+                 python_version: str = '3.12'):
         self.wheels = wheels.resolve()
+        self.python_version = python_version
         self.version = version
         self.work = work
         self.extras = extras
@@ -82,7 +84,7 @@ class Qualification:
         uv = shutil.which('uv')
         if uv is None:
             raise RuntimeError('uv is required: https://docs.astral.sh/uv/')
-        self.run('create environment', [uv, 'venv', '--python', '3.12', self.env])
+        self.run('create environment', [uv, 'venv', '--python', self.python_version, self.env])
         requirement = f'mage-ml{self.extras}=={self.version}'
         # The maintained packages come only from the wheel directory, so a published
         # package with the same name can never stand in for the candidate.
@@ -168,11 +170,12 @@ def main() -> int:
     parser.add_argument('--extras', default='', help='for example [integrations]')
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--keep', action='store_true', help='keep the work directory')
+    parser.add_argument('--python', default='3.12', help='the Python to install on (3.12 to 3.14)')
     args = parser.parse_args()
     if not any(args.wheels.glob('mage_ml-*.whl')):
         parser.error(f'no mage_ml wheel in {args.wheels}')
     work = Path(tempfile.mkdtemp(prefix='mageml-qualify-'))
-    qualification = Qualification(args.wheels, args.version, work, args.extras)
+    qualification = Qualification(args.wheels, args.version, work, args.extras, args.python)
     error = None
     try:
         qualification.install()
@@ -182,7 +185,8 @@ def main() -> int:
     except Exception as exc:  # recorded in the report
         error = str(exc)[-4000:]
     report = dict(
-        version=args.version, extras=args.extras, passed=error is None, error=error,
+        version=args.version, extras=args.extras, python=args.python, passed=error is None,
+        error=error,
         platform=dict(system=platform.system(), machine=platform.machine(),
                       release=platform.release(), python=sys.version.split()[0]),
         wheels=sorted(p.name for p in args.wheels.glob('*.whl')),

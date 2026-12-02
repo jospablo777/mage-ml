@@ -394,10 +394,32 @@ Measured on 200 pipelines, 20,000 runs (development/gateway.md, The server at sc
   with block fusion and on the run engine, and a Kafka broker down for 330 s under a
   stream.
 
+### Dependencies
+
+- A plain install is lighter: dask (with locket, partd and toolz) and typing_extensions are
+  no longer core dependencies, since MageML does not import them. sqlparse and Werkzeug,
+  there only as minimum safe versions, moved to the `dbt` and `mlflow` extras that bring
+  them.
+
 ### Fixed
 
 - Exporting a stream with a window block to a folder failed with `KeyError: 'retry'` while
   writing `report.txt`; window blocks have no retries (I-531).
+- A project in a hidden folder (such as `~/.cache/...`) exported its pipelines without their
+  own files: the zip held the blocks but not each pipeline's settings, triggers or README
+  (I-636).
+- The import page kept Import off when a pipeline was to be created but all its files were
+  already in the project (I-635).
+- The Workers page could fail with an error while a worker was being added (I-634).
+- A run right after a resident Rust program panicked could fail without running (I-637).
+- Two SQL blocks that started together on a new DuckDB file could fail with "not a valid
+  DuckDB database file" (I-638).
+- With the Spark feature on, every editor polled AWS EMR every 5 s, about a second each,
+  even without an AWS account. EMR is used only when `emr_config` says more than the
+  template or AWS credentials are set, and its cluster list is reused for a minute (I-604).
+- `mage run` in two projects sharing one database, with pipelines of the same name, recorded
+  their runs under one trigger (I-630).
+- Each fusion verification left the previous one's log folder behind (I-633).
 
 ## MageML 0.4.0 (2026-11-19)
 

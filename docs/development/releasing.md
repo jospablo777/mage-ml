@@ -45,6 +45,8 @@ how to reproduce each check locally.
      uv build --package $p --wheel --no-sources --out-dir dist-release
    done
    python3 scripts/release/qualify_install.py dist-release --version X.Y.Z --report q.json
+   python3 scripts/release/qualify_install.py dist-release --version X.Y.Z --python 3.14 \
+     --report q314.json
    ```
 
 4. Commit, push, then tag that commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
@@ -65,5 +67,6 @@ how to reproduce each check locally.
 ## Supported platforms
 
 Linux x86-64 and ARM64 with glibc 2.28 or newer, macOS 12 or newer on Apple Silicon,
-CPython 3.12. macOS on Intel is excluded because cryptography no longer ships Intel macOS
+CPython 3.12 to 3.14 (ColumnAtlas is built for the stable ABI from 3.12, so one wheel serves
+them all; the release qualifies each platform on 3.12 and 3.14). macOS on Intel is excluded because cryptography no longer ships Intel macOS
 wheels.

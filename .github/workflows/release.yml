@@ -307,9 +307,13 @@ jobs:
       - name: Install and run the application from the wheels
         env:
           VERSION: ${{ needs.contract.outputs.version }}
+        # On every Python MageML supports: the wheels are the same (ColumnAtlas is built for
+        # the stable ABI from 3.12), so 3.14 installs them too.
         run: |
-          python3 scripts/release/qualify_install.py release-wheels --version "$VERSION" \
-            --report "reports/qualify-${{ matrix.id }}.json"
+          for python in 3.12 3.14; do
+            python3 scripts/release/qualify_install.py release-wheels --version "$VERSION" \
+              --python "$python" --report "reports/qualify-${{ matrix.id }}-py$python.json"
+          done
       - name: The integrations extra installs
         env:
           VERSION: ${{ needs.contract.outputs.version }}
