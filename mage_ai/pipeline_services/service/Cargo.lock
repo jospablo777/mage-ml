@@ -3834,7 +3834,6 @@ name = "mage-connector-activemq"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "mage-stream-core",
  "mage-stream-ports",
  "serde_json",
  "tokio",
@@ -3913,7 +3912,6 @@ dependencies = [
  "object_store 0.14.2",
  "serde",
  "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -3946,9 +3944,7 @@ name = "mage-connector-mongodb"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "chrono",
  "futures-util",
- "mage-stream-core",
  "mage-stream-ports",
  "mongodb",
  "serde",
@@ -3963,7 +3959,6 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "futures-util",
- "mage-stream-core",
  "mage-stream-ports",
  "mysql_async",
  "mysql_common",
@@ -3978,7 +3973,6 @@ dependencies = [
  "async-nats",
  "bytes",
  "futures-util",
- "mage-stream-core",
  "mage-stream-ports",
  "serde_json",
  "tokio",
@@ -4032,7 +4026,6 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "http",
- "mage-stream-core",
  "mage-stream-ports",
  "object_store 0.14.2",
  "serde_json",
@@ -4045,7 +4038,6 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "lapin",
- "mage-stream-core",
  "mage-stream-ports",
  "serde_json",
  "tokio",
@@ -4057,11 +4049,9 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "http",
- "mage-stream-core",
  "mage-stream-ports",
  "object_store 0.14.2",
  "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -4070,7 +4060,6 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "http",
- "mage-stream-core",
  "mage-stream-ports",
  "object_store 0.14.2",
  "serde_json",
@@ -4224,7 +4213,6 @@ name = "mage-stream-ports"
 version = "0.1.0"
 dependencies = [
  "arrow-array 60.2.0",
- "arrow-buffer 60.2.0",
  "arrow-schema 60.2.0",
  "mage-stream-core",
  "serde_json",
