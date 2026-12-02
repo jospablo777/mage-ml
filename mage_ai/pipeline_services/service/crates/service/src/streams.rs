@@ -240,10 +240,8 @@ pub struct HttpIngest {
     pub key_field: Option<String>,
 }
 
-/// With `MAGE_SERVICE_INSTANCE_ID` (a stable name per replica, such as a StatefulSet pod's),
-/// the consumer is a static group member (I-39): a restart within the session timeout keeps
-/// its partitions instead of moving every partition of the group twice.
-#[cfg(feature = "kafka")]
+/// The stream's Kafka source; with `starts`, each partition it is assigned starts where
+/// they say (a savepoint, or a sink that keeps the positions).
 #[cfg(feature = "kafka")]
 fn kafka_source(
     pipeline: &Pipeline,
@@ -278,6 +276,9 @@ fn from_savepoint(
         .map_err(|e| ConnectorError::fatal(format!("{}: {e}", crate::savepoints::START_FROM)))
 }
 
+/// With `MAGE_SERVICE_INSTANCE_ID` (a stable name per replica, such as a StatefulSet pod's),
+/// the consumer is a static group member (I-39): a restart within the session timeout keeps
+/// its partitions instead of moving every partition of the group twice.
 #[cfg(feature = "kafka")]
 fn static_membership(mut config: Value, pipeline: &str) -> Value {
     let Ok(instance) = std::env::var("MAGE_SERVICE_INSTANCE_ID") else {
@@ -799,6 +800,20 @@ fn kafka_to_kafka_parts(
     ))
 }
 
+/// Exactly-once into a sink that keeps the source's positions: each partition starts where
+/// the sink says, so a savepoint named by `start_from` would not apply.
+#[cfg(feature = "kafka")]
+fn without_savepoint(start_from: Option<&str>, into: &str, kept: &str) -> Result<(), String> {
+    match start_from {
+        Some(name) if !name.trim().is_empty() => Err(format!(
+            "{} with exactly-once delivery into {into}: the partitions start where {kept}, so \
+             a savepoint's offsets would not apply; start without it.",
+            crate::savepoints::START_FROM
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// PostgreSQL sinks on one database write through one PostgreSQL transaction that keeps the
 /// source's positions in `mageml_stream_positions`; the source starts each partition it is
 /// assigned where that table says (EXACTLY_ONCE_POSTGRES.md).
@@ -832,21 +847,16 @@ fn kafka_to_postgres_parts(
             ));
         }
     }
-    if std::env::var(crate::savepoints::START_FROM).is_ok_and(|n| !n.trim().is_empty()) {
-        return Err(format!(
-            "{} with exactly-once delivery into PostgreSQL: the partitions start where \
-             mageml_stream_positions says, so a savepoint's offsets would not apply; start \
-             without it.",
-            crate::savepoints::START_FROM
-        ));
-    }
+    without_savepoint(
+        std::env::var(crate::savepoints::START_FROM).ok().as_deref(),
+        "PostgreSQL",
+        "mageml_stream_positions says",
+    )?;
     let tap = tap_on();
     let transform = transform_session(service, pipeline, log, tap)?;
-    let batch = &stream.batch;
-    let source = mage_connector_kafka::KafkaSource::with_start_positions(
-        &static_membership(settings(service, &stream.source), &pipeline.uuid),
-        limits(batch),
-        in_flight_bytes(stream),
+    let source = kafka_source(
+        pipeline,
+        settings(service, &stream.source),
         Some(transaction.clone() as Arc<dyn mage_stream_ports::StartPositions>),
     )
     .map_err(|e| e.message)?;
@@ -877,20 +887,16 @@ fn kafka_to_iceberg_parts(
         &pipeline.uuid,
     )
     .map_err(|e| e.message)?;
-    if std::env::var(crate::savepoints::START_FROM).is_ok_and(|n| !n.trim().is_empty()) {
-        return Err(format!(
-            "{} with exactly-once delivery into Iceberg: the partitions start where the \
-             table's properties say, so a savepoint's offsets would not apply; start without it.",
-            crate::savepoints::START_FROM
-        ));
-    }
+    without_savepoint(
+        std::env::var(crate::savepoints::START_FROM).ok().as_deref(),
+        "Iceberg",
+        "the table's properties say",
+    )?;
     let tap = tap_on();
     let transform = transform_session(service, pipeline, log, tap)?;
-    let batch = &stream.batch;
-    let source = mage_connector_kafka::KafkaSource::with_start_positions(
-        &static_membership(settings(service, &stream.source), &pipeline.uuid),
-        limits(batch),
-        in_flight_bytes(stream),
+    let source = kafka_source(
+        pipeline,
+        settings(service, &stream.source),
         Some(transaction.clone() as Arc<dyn mage_stream_ports::StartPositions>),
     )
     .map_err(|e| e.message)?;
@@ -1506,5 +1512,27 @@ mod tests {
         assert_eq!(source_shape(&sqs), MessageShape::RawText);
         let activemq = connector(ConnectorKind::Activemq, serde_json::json!({}));
         assert_eq!(source_shape(&activemq), MessageShape::RawText);
+    }
+
+    #[cfg(feature = "kafka")]
+    #[test]
+    fn a_savepoint_is_refused_where_the_sink_keeps_the_positions() {
+        assert!(without_savepoint(None, "Iceberg", "the table's properties say").is_ok());
+        assert!(without_savepoint(Some("  "), "Iceberg", "the table's properties say").is_ok());
+        let error = without_savepoint(
+            Some("nightly"),
+            "PostgreSQL",
+            "mageml_stream_positions says",
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            format!(
+                "{} with exactly-once delivery into PostgreSQL: the partitions start where \
+                 mageml_stream_positions says, so a savepoint's offsets would not apply; start \
+                 without it.",
+                crate::savepoints::START_FROM
+            )
+        );
     }
 }
