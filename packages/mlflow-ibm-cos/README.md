@@ -1,4 +1,4 @@
-# mlflow-ibm-cos
+# mageml-mlflow-ibm-cos
 
 MLflow artifacts in IBM Cloud Object Storage (COS), for MLflow servers and clients.
 
@@ -10,7 +10,7 @@ MLflow artifacts in IBM Cloud Object Storage (COS), for MLflow servers and clien
 - boto3's default upload checksums, which COS fails, are turned off for COS.
 
 ```bash
-uv pip install "mlflow-ibm-cos @ git+https://github.com/jospablo777/mage-ml#subdirectory=packages/mlflow-ibm-cos"
+uv pip install mageml-mlflow-ibm-cos
 
 export IBM_COS_ENDPOINT=https://s3.us-south.cloud-object-storage.appdomain.cloud
 export IBM_CLOUD_API_KEY=...          # or IBM_COS_HMAC_ACCESS_KEY_ID and IBM_COS_HMAC_SECRET_ACCESS_KEY

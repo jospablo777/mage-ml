@@ -400,11 +400,11 @@ Measured on 200 pipelines, 20,000 runs (development/gateway.md, The server at sc
 - MageML is on PyPI: `pip install mage-ml` (and `mageml-engine`, `column-atlas-native`,
   `mage-integrations`, `mageml-singer-python`), the same wheels as the release and the
   package index, published by trusted publishing. The Airflow operator (`mageml-airflow`)
-  and the MLflow store for IBM Cloud Object Storage (`mlflow-ibm-cos`) are on PyPI too.
+  and the MLflow store for IBM Cloud Object Storage (`mageml-mlflow-ibm-cos`, imported as `mlflow_ibm_cos`) are on PyPI too.
 - MageML's copy of singer-python is now `mageml-singer-python` 5.13.0.post3: PyPI's
   singer-python is the upstream project, and PyPI takes no local versions. The import is
   still `singer`.
-- `mlflow-ibm-cos` installs from its source distribution too; its wheel built from the
+- The MLflow store installs from its source distribution too; its wheel built from the
   sdist had none of its modules.
 
 ### Dependencies

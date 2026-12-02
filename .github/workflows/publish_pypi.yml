@@ -2,7 +2,7 @@ name: Publish to PyPI
 
 # The packages that live on PyPI, for environments that do not install MageML: the Airflow
 # operator (packages/mageml-airflow) and the MLflow artifact store for IBM Cloud Object
-# Storage (packages/mlflow-ibm-cos). PyPI trusted publishing: no token is stored; PyPI
+# Storage (packages/mlflow-ibm-cos, on PyPI as mageml-mlflow-ibm-cos). PyPI trusted publishing: no token is stored; PyPI
 # accepts this workflow, in the `pypi` environment, for the projects registered to it.
 # Run it by hand; with `publish` off it only builds and checks.
 
@@ -15,7 +15,7 @@ on:
         type: choice
         options:
           - mageml-airflow
-          - mlflow-ibm-cos
+          - mageml-mlflow-ibm-cos
       publish:
         description: Upload to PyPI (off builds and checks only)
         required: true
@@ -38,15 +38,23 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Find the package's folder and module
+        id: package
+        run: |
+          case "${{ inputs.package }}" in
+            mageml-airflow) echo "folder=packages/mageml-airflow" >> "$GITHUB_OUTPUT"; echo "module=mageml_airflow" >> "$GITHUB_OUTPUT" ;;
+            mageml-mlflow-ibm-cos) echo "folder=packages/mlflow-ibm-cos" >> "$GITHUB_OUTPUT"; echo "module=mlflow_ibm_cos" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::unknown package ${{ inputs.package }}"; exit 1 ;;
+          esac
       - name: Build the wheel and the source distribution
         run: |
           python -m pip install --upgrade pip build twine
-          python -m build "packages/${{ inputs.package }}" --outdir dist
+          python -m build "${{ steps.package.outputs.folder }}" --outdir dist
           python -m twine check --strict dist/*
       - name: Refuse a version PyPI has already
         id: version
         run: |
-          version=$(python -c "import tomllib; print(tomllib.load(open('packages/${{ inputs.package }}/pyproject.toml', 'rb'))['project']['version'])")
+          version=$(python -c "import tomllib; print(tomllib.load(open('${{ steps.package.outputs.folder }}/pyproject.toml', 'rb'))['project']['version'])")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           code=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/${{ inputs.package }}/$version/json")
           if [ "$code" = 200 ]; then
@@ -57,8 +65,7 @@ jobs:
         run: |
           python -m venv /tmp/check
           /tmp/check/bin/pip install dist/*.whl
-          module=$(echo "${{ inputs.package }}" | tr '-' '_')
-          /tmp/check/bin/python -c "import $module; print('$module imports')"
+          /tmp/check/bin/python -c "import ${{ steps.package.outputs.module }}; print('imports')"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist

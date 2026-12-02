@@ -6,7 +6,7 @@ Releases are GitHub releases with wheels, a package index on GitHub Pages
 `mageml-singer-python`). No container image is published. The workflow is
 `.github/workflows/release.yml`; it runs only by hand. Its `pypi` job runs after the release
 is published, by PyPI trusted publishing (no stored token), and skips wheels PyPI has.
-`mageml-airflow` and `mlflow-ibm-cos` are published on their own with
+`mageml-airflow` and `mageml-mlflow-ibm-cos` are published on their own with
 `.github/workflows/publish_pypi.yml`.
 
 ## Once per repository

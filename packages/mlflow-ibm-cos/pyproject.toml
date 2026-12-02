@@ -6,7 +6,9 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "mlflow-ibm-cos"
+# On PyPI as mageml-mlflow-ibm-cos: mlflow-ibm-cos is too close to mlflow-ibmcos, another
+# project. The module is still mlflow_ibm_cos.
+name = "mageml-mlflow-ibm-cos"
 version = "0.1.0"
 description = "MLflow artifact store on IBM Cloud Object Storage with IAM API keys, trusted profiles or HMAC keys, on plain boto3"
 readme = "README.md"

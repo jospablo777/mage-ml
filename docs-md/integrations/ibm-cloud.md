@@ -166,7 +166,7 @@ export IBM_CLOUD_TRUSTED_PROFILE=Profile-...    # or IBM_CLOUD_API_KEY, or the H
 on boto3 and requests:
 
 ```bash
-uv pip install "mlflow-ibm-cos @ git+https://github.com/jospablo777/mage-ml#subdirectory=packages/mlflow-ibm-cos"
+uv pip install mageml-mlflow-ibm-cos
 mlflow server --artifacts-destination cos://models/mlflow --backend-store-uri postgresql://...
 ```
 
