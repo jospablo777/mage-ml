@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useMutation } from 'react-query';
-import styled from 'styled-components';
 
 import Button from '@oracle/elements/Button';
-import Checkbox from '@oracle/elements/Checkbox';
-import CopyToClipboard from '@oracle/components/CopyToClipboard';
 import FlexContainer from '@oracle/components/FlexContainer';
-import Link from '@oracle/elements/Link';
 import ModelPromotions from './ModelPromotions';
+import CheckSection from './CheckSection';
+import PipelinesSection from './PipelinesSection';
+import { AfterRunType } from './types';
+import SecretsSection from './SecretsSection';
+import { CheckRow, Section } from './Section';
 import ModelsSection, {
   ModelRowType,
   modelsOf,
@@ -24,15 +25,12 @@ import Spinner from '@oracle/components/Spinner';
 import Text from '@oracle/elements/Text';
 import TextInput from '@oracle/elements/Inputs/TextInput';
 import api from '@api';
-import dark from '@oracle/styles/themes/dark';
 import {
   AlertTriangle,
   Check,
   Close,
   CubeWithArrowDown,
-  Info,
 } from '@oracle/icons';
-import { BORDER_RADIUS, BORDER_RADIUS_SMALL } from '@oracle/styles/units/borders';
 import {
   CommandStyle,
   DEPLOY_URL,
@@ -43,19 +41,9 @@ import {
   PillStyle,
   ProblemLines,
   ServiceExportType,
-  ServiceStreamConnector,
-  TileStyle,
-  TilesStyle,
-  languagesOf,
-  modelProblem,
   plural,
   slugServiceName,
 } from '@components/PipelineServiceExport';
-import {
-  FONT_FAMILY_MEDIUM,
-  FONT_FAMILY_REGULAR,
-  MONO_FONT_FAMILY_REGULAR,
-} from '@oracle/styles/fonts/primary';
 import ImageSize, { ImageBuildType } from '@components/PipelineServiceExport/ImageSize';
 import { UNIT } from '@oracle/styles/units/spacing';
 import { initiateDownload } from '@utils/downloads';
@@ -63,17 +51,25 @@ import { onSuccess } from '@api/utils/response';
 import { timeAgo } from '@utils/models/compilation';
 import { useError } from '@context/Error';
 
+export type { AfterRunType } from './types';
+import {
+  ChipCloseStyle,
+  DescriptionInputStyle,
+  EmptyStyle,
+  HeaderStyle,
+  NameInputStyle,
+  PageStyle,
+  RailItemStyle,
+  RailStyle,
+  SectionStyle,
+  StatusPillStyle,
+  StepCardStyle,
+  StepsStyle,
+  TwoColumnsStyle,
+} from './index.style';
+
 const CHECK_DELAY_MS = 500;
 const POLL_MS = 300;
-
-export type AfterRunType = {
-  after: string;
-  // The database trigger, which can be removed here; triggers only in triggers.yaml have none.
-  id?: number;
-  name?: string;
-  run: string;
-  when: 'completed' | 'failed' | 'any';
-};
 
 type AfterRunTriggerType = {
   id: number;
@@ -117,327 +113,9 @@ type ExportListItem = {
   pipelines: string[];
 };
 
-const WHEN_LABELS = {
-  any: 'ends',
-  completed: 'completes',
-  failed: 'fails',
-};
 
 // The settings the service itself reads, from docs/production/pipeline-services.mdx.
-const SERVICE_VARIABLES = [
-  {
-    name: 'MAGE_SERVICE_TOKEN',
-    secret: true,
-    what: 'Token for every API call. Without it the service makes one at start and prints it in its log.',
-  },
-  {
-    name: 'MAGE_SERVICE_READ_TOKEN',
-    secret: true,
-    what: 'Optional read-only token, for dashboards and clients that only read.',
-  },
-  {
-    name: 'MAGE_SERVICE_SCHEDULES',
-    what: 'Set to on to run the schedules. Off by default, so a service and MageML never both run them.',
-  },
-  {
-    name: 'MAGE_SERVICE_LOG_FORMAT',
-    what: 'Set to json for log collectors.',
-  },
-  {
-    name: 'MAGE_SERVICE_RETENTION_DAYS',
-    what: 'Days runs, logs and outputs are kept. 30 by default.',
-  },
-  {
-    name: 'MAGE_SERVICE_STRICT_ENV',
-    what: 'Set to on to refuse to start while a variable the code requires is missing.',
-  },
-];
 
-const SECRET_SOURCES = [
-  ['Environment', '-e NAME=value, --env-file .env, Kubernetes secretKeyRef, ECS secrets'],
-  ['A file per secret', 'NAME_FILE=/run/secrets/name sets NAME from the file'],
-  ['A folder of files', 'MAGE_SERVICE_SECRETS_DIR=/run/secrets, one variable per file'],
-  ['A secrets manager', 'MAGE_SERVICE_SECRETS with ibm:, aws:, aws-ssm: or file: references'],
-];
-
-const PageStyle = styled.div`
-  display: grid;
-  gap: ${UNIT * 2}px;
-  grid-template-columns: ${UNIT * 34}px minmax(0, 1fr);
-  min-height: calc(100vh - ${UNIT * 16}px);
-
-  @media (max-width: 1000px) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-`;
-
-const RailStyle = styled.div`
-  border-radius: ${BORDER_RADIUS}px;
-  height: fit-content;
-  overflow: hidden;
-  position: sticky;
-  top: ${UNIT * 2}px;
-
-  ${props => `
-    border: 1px solid ${(props.theme.borders || dark.borders).light};
-  `}
-
-  @media (max-width: 1000px) {
-    position: static;
-  }
-`;
-
-const RailItemStyle = styled.button<{ selected: boolean }>`
-  background: none;
-  border: none;
-  cursor: pointer;
-  display: block;
-  padding: ${UNIT * 1.25}px ${UNIT * 1.5}px;
-  text-align: left;
-  width: 100%;
-
-  ${props => `
-    border-bottom: 1px solid ${(props.theme.borders || dark.borders).light};
-    background-color: ${props.selected
-      ? (props.theme.interactive || dark.interactive).defaultBackgroundTransparent
-      : 'transparent'};
-
-    &:hover {
-      background-color: ${(props.theme.interactive || dark.interactive).defaultBackgroundTransparent};
-    }
-  `}
-`;
-
-const SectionStyle = styled.section`
-  border-radius: ${BORDER_RADIUS}px;
-  padding: ${UNIT * 2.5}px;
-
-  ${props => `
-    border: 1px solid ${(props.theme.borders || dark.borders).light};
-  `}
-`;
-
-const TwoColumnsStyle = styled.div`
-  display: grid;
-  gap: ${UNIT * 2}px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-
-  @media (max-width: 1400px) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-`;
-
-const HeaderStyle = styled.div`
-  align-items: flex-start;
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${UNIT * 2}px;
-  justify-content: space-between;
-`;
-
-const NameInputStyle = styled.input`
-  background: none;
-  border: none;
-  border-bottom: 1px dashed transparent;
-  font-family: ${MONO_FONT_FAMILY_REGULAR};
-  font-size: 22px;
-  line-height: 32px;
-  outline: none;
-  padding: 0;
-  width: 100%;
-
-  ${props => `
-    color: ${(props.theme.content || dark.content).active || (props.theme.content || dark.content).default};
-
-    &:hover, &:focus {
-      border-bottom-color: ${(props.theme.borders || dark.borders).light};
-    }
-  `}
-`;
-
-const DescriptionInputStyle = styled.input`
-  background: none;
-  border: none;
-  font-family: ${FONT_FAMILY_REGULAR};
-  font-size: 14px;
-  outline: none;
-  padding: 0;
-  width: 100%;
-
-  ${props => `
-    color: ${(props.theme.content || dark.content).muted};
-  `}
-`;
-
-const StatusPillStyle = styled.span<{ tone: 'ok' | 'bad' | 'neutral' }>`
-  align-items: center;
-  border-radius: ${UNIT * 2}px;
-  display: inline-flex;
-  font-family: ${FONT_FAMILY_MEDIUM};
-  font-size: 12px;
-  gap: ${UNIT / 2}px;
-  line-height: 24px;
-  padding: 0 ${UNIT * 1.25}px;
-
-  ${props => `
-    border: 1px solid ${(props.theme.borders || dark.borders).light};
-    color: ${props.tone === 'bad'
-      ? (props.theme.accent || dark.accent).negative
-      : (props.theme.content || dark.content).default};
-  `}
-`;
-
-const PipelineRowStyle = styled.div`
-  display: grid;
-  gap: ${UNIT * 2}px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
-  padding: ${UNIT * 1.5}px 0;
-
-  ${props => `
-    border-bottom: 1px solid ${(props.theme.borders || dark.borders).light};
-  `}
-
-  &:last-child {
-    border-bottom: none;
-  }
-
-  @media (max-width: 760px) {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-`;
-
-const StartChipStyle = styled.span`
-  align-items: center;
-  border-radius: ${UNIT * 1.5}px;
-  display: inline-flex;
-  font-family: ${FONT_FAMILY_REGULAR};
-  font-size: 12px;
-  gap: ${UNIT / 2}px;
-  line-height: 22px;
-  margin: 0 ${UNIT / 2}px ${UNIT / 2}px 0;
-  padding: 0 ${UNIT}px;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).popup};
-    color: ${(props.theme.content || dark.content).default};
-  `}
-`;
-
-const ChipCloseStyle = styled.button`
-  background: none;
-  border: none;
-  cursor: pointer;
-  display: inline-flex;
-  padding: 0;
-`;
-
-const SelectStyle = styled.select`
-  border-radius: ${BORDER_RADIUS_SMALL}px;
-  font-family: ${MONO_FONT_FAMILY_REGULAR};
-  font-size: 12px;
-  height: ${UNIT * 3.5}px;
-  padding: 0 ${UNIT}px;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).popup};
-    border: 1px solid ${(props.theme.borders || dark.borders).light};
-    color: ${(props.theme.content || dark.content).default};
-  `}
-`;
-
-const FlowStyle = styled.div`
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${UNIT}px;
-  padding: ${UNIT / 2}px 0;
-`;
-
-const FlowNodeStyle = styled.span`
-  border-radius: ${BORDER_RADIUS_SMALL}px;
-  font-family: ${MONO_FONT_FAMILY_REGULAR};
-  font-size: 12px;
-  line-height: 26px;
-  padding: 0 ${UNIT}px;
-
-  ${props => `
-    border: 1px solid ${(props.theme.borders || dark.borders).light};
-    color: ${(props.theme.content || dark.content).default};
-  `}
-`;
-
-const CheckRowStyle = styled.div`
-  display: grid;
-  gap: ${UNIT * 1.25}px;
-  grid-template-columns: ${UNIT * 2.5}px minmax(0, 1fr);
-  padding: ${UNIT}px 0;
-`;
-
-const TableStyle = styled.table`
-  border-collapse: collapse;
-  width: 100%;
-
-  td, th {
-    padding: ${UNIT * 0.75}px ${UNIT}px ${UNIT * 0.75}px 0;
-    text-align: left;
-    vertical-align: top;
-    ${props => `border-bottom: 1px solid ${(props.theme.borders || dark.borders).light};`}
-  }
-`;
-
-const PickerStyle = styled.div`
-  border-radius: ${BORDER_RADIUS_SMALL}px;
-  margin-top: ${UNIT}px;
-  max-height: ${UNIT * 36}px;
-  overflow: auto;
-
-  ${props => `
-    border: 1px solid ${(props.theme.borders || dark.borders).light};
-  `}
-`;
-
-const PickerRowStyle = styled.div`
-  cursor: pointer;
-  display: flex;
-  gap: ${UNIT}px;
-  padding: ${UNIT * 0.75}px ${UNIT * 1.25}px;
-
-  ${props => `
-    border-bottom: 1px solid ${(props.theme.borders || dark.borders).light};
-
-    &:hover {
-      background-color: ${(props.theme.interactive || dark.interactive).defaultBackgroundTransparent};
-    }
-  `}
-`;
-
-const EmptyStyle = styled.div`
-  border-radius: ${BORDER_RADIUS}px;
-  padding: ${UNIT * 4}px;
-
-  ${props => `
-    border: 1px dashed ${(props.theme.borders || dark.borders).light};
-  `}
-`;
-
-const StepsStyle = styled.div`
-  display: grid;
-  gap: ${UNIT * 1.5}px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-
-  @media (max-width: 900px) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-`;
-
-const StepCardStyle = styled.div`
-  border-radius: ${BORDER_RADIUS_SMALL}px;
-  padding: ${UNIT * 2}px;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).popup};
-  `}
-`;
 
 function emptyDefinition(name: string): ServiceDefinitionType {
   return {
@@ -476,123 +154,6 @@ function comparable(definition: ServiceDefinitionType) {
   ]);
 }
 
-function envTemplate(
-  service: ServiceExportType,
-  hasSchedules: boolean,
-): string {
-  const lines = [
-    '# Settings of the service',
-    'MAGE_SERVICE_TOKEN=change-me',
-    ...(hasSchedules ? ['MAGE_SERVICE_SCHEDULES=on'] : []),
-    'MAGE_SERVICE_LOG_FORMAT=json',
-  ];
-  if (service?.environment?.length) {
-    lines.push('', '# What the pipelines read');
-    service.environment.forEach(({ name, required, secret }) => {
-      lines.push(`${name}=${secret ? '   # secret' : ''}${required && !secret ? '   # required' : ''}`);
-    });
-  }
-
-  return lines.join('\n');
-}
-
-// "kafka orders" or "stdout": what a stream reads or writes.
-function connectorLabel(connector: ServiceStreamConnector): string {
-  return [connector.kind, connector.topics?.join(', ')].filter(Boolean).join(' ');
-}
-
-// Chains of after-run triggers as paths, for the run flow: a -> b -> c.
-function flowPaths(afterRuns: AfterRunType[]): { node: string; when?: string }[][] {
-  const next: { [uuid: string]: AfterRunType[] } = {};
-  const started = new Set<string>();
-  afterRuns.forEach((a) => {
-    next[a.after] = [...(next[a.after] || []), a];
-    started.add(a.run);
-  });
-  const roots = Object.keys(next).filter(uuid => !started.has(uuid));
-  const paths = [];
-  const walk = (uuid: string, path: { node: string; when?: string }[], seen: Set<string>) => {
-    const outgoing = next[uuid] || [];
-    if (!outgoing.length || seen.has(uuid)) {
-      paths.push(path);
-      return;
-    }
-    outgoing.forEach((a) => {
-      walk(a.run, [...path, { node: a.run, when: a.when }], new Set([...seen, uuid]));
-    });
-  };
-  roots.forEach(root => walk(root, [{ node: root }], new Set()));
-
-  return paths;
-}
-
-function Section({
-  children,
-  right,
-  subtitle,
-  title,
-}: {
-  children: any;
-  right?: any;
-  subtitle?: string;
-  title: string;
-}) {
-  return (
-    <SectionStyle>
-      <FlexContainer alignItems="flex-start" justifyContent="space-between">
-        <div>
-          <Text bold large>{title}</Text>
-          {subtitle && (
-            <Spacing mt={0.5}><Text muted small>{subtitle}</Text></Spacing>
-          )}
-        </div>
-        {right && <div style={{ flexShrink: 0, marginLeft: UNIT * 2 }}>{right}</div>}
-      </FlexContainer>
-      <Spacing mt={2}>{children}</Spacing>
-    </SectionStyle>
-  );
-}
-
-function CheckRow({
-  children,
-  detail,
-  tone,
-  title,
-}: {
-  children?: any;
-  detail?: string;
-  tone: 'ok' | 'bad' | 'note';
-  title: string;
-}) {
-  return (
-    <CheckRowStyle>
-      <div style={{ paddingTop: 2 }}>
-        {tone === 'ok' && <Check size={UNIT * 2} success />}
-        {tone === 'bad' && <AlertTriangle danger size={UNIT * 2} />}
-        {tone === 'note' && <Info muted size={UNIT * 2} />}
-      </div>
-      <div>
-        <Text bold={tone !== 'note'} danger={tone === 'bad'}>{title}</Text>
-        {detail && <Text muted small>{detail}</Text>}
-        {children}
-      </div>
-    </CheckRowStyle>
-  );
-}
-
-function Expandable({ label, children }: { children: any; label: string }) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <>
-      <LinkButtonStyle onClick={() => setOpen(prev => !prev)} type="button">
-        {open ? 'Hide' : label}
-      </LinkButtonStyle>
-      {open && <Spacing mt={1}>{children}</Spacing>}
-    </>
-  );
-}
-
 function Workbench({
   definition: saved,
   isNew,
@@ -617,8 +178,6 @@ function Workbench({
   // as a loop, makes the current check fail.
   const [lastGoodCheck, setLastGoodCheck] = useState<ServiceExportType>(null);
   const [checking, setChecking] = useState<boolean>(false);
-  const [picking, setPicking] = useState<boolean>(false);
-  const [pickSearch, setPickSearch] = useState<string>('');
   const [includeInput, setIncludeInput] = useState<string>('');
   const [job, setJob] = useState<ServiceExportType>(null);
   const [shownProgress, setShownProgress] = useState<number>(0);
@@ -869,18 +428,6 @@ function Workbench({
 
   const problems = check?.problems || [];
   const checkPipelines = check?.pipelines || [];
-  const triggersByPipeline = useMemo(() => (lastGoodCheck?.pipelines || []).reduce(
-    (acc, p) => ({
-      ...acc,
-      [p.uuid]: p.triggers.filter(t => t.kind !== 'after_run'),
-    }),
-    {},
-  ), [lastGoodCheck]);
-  // Streams run from the service's start: no triggers, and no pipeline starts after them.
-  const streamsByPipeline = useMemo(() => (lastGoodCheck?.pipelines || []).reduce(
-    (acc, p) => (p.stream ? { ...acc, [p.uuid]: p.stream } : acc),
-    {} as { [uuid: string]: { sinks: ServiceStreamConnector[]; source: ServiceStreamConnector } },
-  ), [lastGoodCheck]);
   // The check lists what the service will run, triggers.yaml included; the database lists
   // the triggers that can be removed here.
   const afterRuns: AfterRunType[] = useMemo(() => {
@@ -897,14 +444,10 @@ function Workbench({
 
     return Object.values(merged).filter(a => draft.pipelines.includes(a.run));
   }, [draft.pipelines, fromDatabase, lastGoodCheck]);
-  const blocksTotal = checkPipelines.reduce((acc, p) => acc + p.blocks.length, 0);
-  const guarded = checkPipelines.flatMap(p => p.blocks.filter(b => b.conditions?.length));
   const schedules = checkPipelines.reduce(
     (acc, p) => acc + p.triggers.filter(t => t.kind === 'time' && t.active).length,
     0,
   );
-  const languages = languagesOf(checkPipelines.reduce((acc, p) => acc.concat(p.blocks), []));
-  const paths = flowPaths(afterRuns);
 
   let tone: 'ok' | 'bad' | 'neutral' = 'neutral';
   // Unfinished settings would be dropped on save: they hold saving and exporting.
@@ -927,8 +470,7 @@ function Workbench({
     }
   }
 
-  const candidates = pipelinesAll.filter(p => !draft.pipelines.includes(p.uuid)
-    && (!pickSearch || p.uuid.toLowerCase().includes(pickSearch.toLowerCase())));
+
 
   // @ts-ignore
   const addAfterRun = (run: string, after: string, when: AfterRunType['when']) => createAfterRun({
@@ -1041,377 +583,37 @@ function Workbench({
       )}
 
       <Spacing mt={2}>
-        <Section
-          right={(
-            <Button compact onClick={() => setPicking(prev => !prev)}>
-              {picking ? 'Done adding' : 'Add pipelines'}
-            </Button>
-          )}
-          subtitle="Each pipeline keeps its triggers. Start one after another's runs to make a flow: it adds a trigger to the pipeline, which MageML runs too."
-          title="Pipelines and how they start"
-        >
-          {picking && (
-            <Spacing mb={2}>
-              <TextInput
-                compact
-                fullWidth
-                monospace
-                onChange={e => setPickSearch(e.target.value)}
-                placeholder="Search pipelines to add"
-                value={pickSearch}
-              />
-              <PickerStyle>
-                {!candidates.length && (
-                  <Spacing p={1.5}><Text muted small>No other pipelines.</Text></Spacing>
-                )}
-                {candidates.map(p => (
-                  <PickerRowStyle
-                    key={p.uuid}
-                    onClick={() => update({ pipelines: [...draft.pipelines, p.uuid] })}
-                  >
-                    <div style={{ pointerEvents: 'none' }}><Checkbox checked={false} /></div>
-                    <div>
-                      <Text monospace small>{p.uuid}</Text>
-                      <Text muted xsmall>
-                        {[
-                          plural(p.blocks?.length || 0, 'block'),
-                          languagesOf(p.blocks || []).join(', '),
-                        ].filter(Boolean).join(' · ')}
-                      </Text>
-                    </div>
-                  </PickerRowStyle>
-                ))}
-              </PickerStyle>
-            </Spacing>
-          )}
-
-          {!draft.pipelines.length && (
-            <EmptyStyle>
-              <Text>A service runs one or more pipelines.</Text>
-              <Spacing mt={0.5}>
-                <Text muted small>
-                  For example one that loads raw data and computes features, and one that
-                  scores them with a model right after it.
-                </Text>
-              </Spacing>
-              <Spacing mt={1.5}>
-                <Button onClick={() => setPicking(true)} primary>Add pipelines</Button>
-              </Spacing>
-            </EmptyStyle>
-          )}
-
-          {draft.pipelines.map((uuid) => {
-            const pipeline = pipelinesByUUID[uuid];
-            const ownTriggers = triggersByPipeline[uuid] || [];
-            const startsAfter = afterRuns.filter(a => a.run === uuid);
-            const stream = streamsByPipeline[uuid];
-            const others = stream
-              ? []
-              : draft.pipelines.filter(p => p !== uuid && !streamsByPipeline[p]);
-
-            return (
-              <PipelineRowStyle key={uuid}>
-                <div style={{ minWidth: 0 }}>
-                  <Link href={`/pipelines/${uuid}/edit`} monospace>{uuid}</Link>
-                  <Text muted small>
-                    {pipeline
-                      ? [
-                        plural(pipeline.blocks?.length || 0, 'block'),
-                        languagesOf(pipeline.blocks || []).join(', '),
-                      ].filter(Boolean).join(' · ')
-                      : 'Not in the project'}
-                  </Text>
-                </div>
-                <div>
-                  {ownTriggers.map(t => (
-                    <StartChipStyle key={t.name} title={t.name}>
-                      {t.kind === 'time' ? `On schedule ${t.schedule}` : 'API'}
-                      {t.active ? '' : ' (inactive)'}
-                    </StartChipStyle>
-                  ))}
-                  {stream && (
-                    <StartChipStyle title={`Writes to ${stream.sinks.map(connectorLabel).join(', ')}`}>
-                      Stream from {connectorLabel(stream.source)}
-                    </StartChipStyle>
-                  )}
-                  {!stream && !ownTriggers.length && !startsAfter.length && lastGoodCheck && (
-                    <StartChipStyle>API calls only</StartChipStyle>
-                  )}
-                  {startsAfter.map(a => (
-                    <StartChipStyle
-                      key={`${a.run}:${a.name}`}
-                      title={a.id
-                        ? 'A trigger of this pipeline: MageML runs it too'
-                        : 'In the pipeline\'s triggers.yaml; edit it there'}
-                    >
-                      After {a.after} {WHEN_LABELS[a.when] || WHEN_LABELS.completed}
-                      {!a.id && <Text inline muted xsmall>&nbsp;triggers.yaml</Text>}
-                      {a.id && (
-                      <ChipCloseStyle
-                        aria-label={`Remove: after ${a.after}`}
-                        onClick={() => {
-                          if (typeof window === 'undefined' || window.confirm(
-                            `Delete the trigger that starts ${uuid} after ${a.after}? `
-                              + 'MageML stops running it too.',
-                          )) {
-                            // @ts-ignore
-                            deleteAfterRun(a.id);
-                          }
-                        }}
-                        type="button"
-                      >
-                        <Close muted size={UNIT * 1.25} />
-                      </ChipCloseStyle>
-                      )}
-                    </StartChipStyle>
-                  ))}
-                  {others.length >= 1 && (
-                    <StartAfter
-                      onAdd={(after, when) => addAfterRun(uuid, after, when)}
-                      options={others}
-                    />
-                  )}
-                </div>
-                <div>
-                  <Button
-                    compact
-                    iconOnly
-                    noBackground
-                    onClick={() => update({
-                      pipelines: draft.pipelines.filter(p => p !== uuid),
-                    })}
-                    title={`Remove ${uuid} from the service`}
-                  >
-                    <Close muted size={UNIT * 1.5} />
-                  </Button>
-                </div>
-              </PipelineRowStyle>
-            );
-          })}
-
-          {paths.length >= 1 && (
-            <Spacing mt={2}>
-              <Text muted small>Run flow</Text>
-              {paths.map(path => (
-                <FlowStyle key={path.map(p => p.node).join('>')}>
-                  {path.map((step, idx) => (
-                    <FlexContainer alignItems="center" key={`${step.node}-${idx}`}>
-                      {idx > 0 && (
-                        <Text muted small>
-                          &nbsp;{WHEN_LABELS[step.when]} &rarr;&nbsp;
-                        </Text>
-                      )}
-                      <FlowNodeStyle>{step.node}</FlowNodeStyle>
-                    </FlexContainer>
-                  ))}
-                </FlowStyle>
-              ))}
-            </Spacing>
-          )}
-        </Section>
+        <PipelinesSection
+          afterRuns={afterRuns}
+          lastGoodCheck={lastGoodCheck}
+          onAddAfterRun={addAfterRun}
+          onChange={pipelines => update({ pipelines })}
+          // @ts-ignore
+          onDeleteAfterRun={id => deleteAfterRun(id)}
+          pipelines={draft.pipelines}
+          pipelinesAll={pipelinesAll}
+          pipelinesByUUID={pipelinesByUUID}
+        />
       </Spacing>
 
       <Spacing mt={2}>
         <TwoColumnsStyle>
-          <Section
-            subtitle="The same checks the export runs, updated as you change the service."
-            title="Configuration check"
-          >
-            {!draft.pipelines.length && <Text muted>Add pipelines to check the service.</Text>}
-            {draft.pipelines.length >= 1 && !check && checking && (
-              <FlexContainer alignItems="center">
-                <Spinner inverted small />
-                <Spacing ml={1} />
-                <Text muted>Checking the pipelines</Text>
-              </FlexContainer>
-            )}
-            {problems.map((problem) => {
-              const model = modelProblem(problem);
+          <CheckSection
+            afterRuns={afterRuns.length}
+            check={check}
+            checking={checking}
+            pipelines={draft.pipelines.length}
+            problems={problems}
+            schedules={schedules}
+          />
 
-              return model ? (
-                <CheckRow
-                  detail={model.reason}
-                  key={problem}
-                  title={`The model ${model.model} could not be ${model.action}`}
-                  tone="bad"
-                />
-              ) : <CheckRow key={problem} title={problem} tone="bad" />;
-            })}
-            {check && !problems.length && (
-              <>
-                <TilesStyle>
-                  {[
-                    ['Pipelines', checkPipelines.length],
-                    ['Blocks', blocksTotal],
-                    ['Schedules', schedules],
-                    ['After-run', afterRuns.length],
-                  ].map(([label, value]) => (
-                    <TileStyle key={label as string}>
-                      <NumberStyle>{value}</NumberStyle>
-                      <Text muted xsmall>{label}</Text>
-                    </TileStyle>
-                  ))}
-                </TilesStyle>
-                <Spacing mt={1} />
-                <CheckRow
-                  detail={`${languages.join(', ')}: every block runs in the service.`}
-                  title={`${plural(blocksTotal, 'block')} supported`}
-                  tone="ok"
-                />
-                {guarded.length >= 1 && (
-                  <CheckRow
-                    detail={'When a condition returns False the block and the blocks after it '
-                      + 'are skipped, and the run still completes, as in MageML.'}
-                    title={`${plural(guarded.length, 'block')} ${guarded.length === 1 ? 'runs' : 'run'} only when ${guarded.length === 1 ? 'its condition holds' : 'their conditions hold'}`}
-                    tone="ok"
-                  >
-                    <Expandable label="Show conditions">
-                      {guarded.map(b => (
-                        <Text key={b.uuid} monospace xsmall>
-                          {b.uuid}: {b.conditions.join(', ')}
-                        </Text>
-                      ))}
-                    </Expandable>
-                  </CheckRow>
-                )}
-                <CheckRow
-                  detail="Modules the blocks import and files they name, copied into the image."
-                  title={plural(check.files?.length || 0, 'project file')}
-                  tone="ok"
-                >
-                  {check.files?.length >= 1 && (
-                    <Expandable label="Show files">
-                      {check.files.map(f => <Text key={f} monospace xsmall>{f}</Text>)}
-                    </Expandable>
-                  )}
-                </CheckRow>
-                <CheckRow
-                  detail="Only what the blocks import, pinned to the versions MageML runs with."
-                  title={plural(Object.keys(check.packages || {}).length, 'Python package')}
-                  tone="ok"
-                >
-                  {Object.keys(check.packages || {}).length >= 1 && (
-                    <Expandable label="Show packages">
-                      {Object.entries(check.packages).map(([n, v]) => (
-                        <Text key={n} monospace xsmall>{n}=={v}</Text>
-                      ))}
-                    </Expandable>
-                  )}
-                </CheckRow>
-                <CheckRow
-                  detail={afterRuns.length
-                    ? 'No loops: every flow ends.'
-                    : 'Every pipeline also starts from the API: POST /v1/pipelines/<name>/runs.'}
-                  title={schedules
-                    ? `${plural(schedules, 'schedule')} ${schedules === 1 ? 'runs' : 'run'} when MAGE_SERVICE_SCHEDULES=on`
-                    : 'Runs start from the API'}
-                  tone="ok"
-                />
-                {checkPipelines.some(p => p.stream) && (
-                  <CheckRow
-                    detail={checkPipelines.filter(p => p.stream).map(p => (
-                      `${p.uuid}: ${connectorLabel(p.stream.source)} to `
-                        + p.stream.sinks.map(connectorLabel).join(', ')
-                    )).join('; ')}
-                    title={`${plural(checkPipelines.filter(p => p.stream).length, 'stream')} run from the service's start`}
-                    tone="ok"
-                  />
-                )}
-                {(check.notes || []).map(note => (
-                  <CheckRow key={note} title={note} tone="note" />
-                ))}
-              </>
-            )}
-          </Section>
-
-          <Section
-            right={check && !problems.length ? (
-              <CopyToClipboard
-                copiedText={envTemplate(check, schedules > 0)}
-                linkText="Copy .env"
-                small
-                withCopyIcon
-              />
-            ) : null}
-            subtitle="Found in io_config.yaml (env_var) and in the blocks (os.getenv, os.environ, mage_secret_var). Give them to the container; values are never exported."
-            title="Secrets and environment variables"
-          >
-            <Text bold small>What the pipelines read</Text>
-            <Spacing mt={0.5}>
-              {!draft.pipelines.length && (
-                <Text muted small>Add pipelines to see the variables they read.</Text>
-              )}
-              {draft.pipelines.length >= 1 && !check && checking && (
-                <FlexContainer alignItems="center">
-                  <Spinner inverted small />
-                  <Spacing ml={1} />
-                  <Text muted small>Checking the pipelines</Text>
-                </FlexContainer>
-              )}
-              {draft.pipelines.length >= 1 && problems.length >= 1 && !check?.environment && (
-                <Text muted small>
-                  Fix the problems in the configuration check to see them.
-                </Text>
-              )}
-              {draft.pipelines.length >= 1 && check?.environment && !check.environment.length && (
-                <Text muted small>
-                  Nothing: the pipelines read no environment variable.
-                </Text>
-              )}
-              {check?.environment?.length >= 1 && (
-                <TableStyle>
-                  <tbody>
-                    {check.environment.map(v => (
-                      <tr key={v.name}>
-                        <td><Text monospace small>{v.name}</Text></td>
-                        <td>
-                          <Text muted small>
-                            {[v.secret ? 'secret' : null, v.required ? 'required' : 'optional']
-                              .filter(Boolean).join(', ')}
-                          </Text>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </TableStyle>
-              )}
-            </Spacing>
-
-            <Spacing mt={2}>
-              <Text bold small>What the service reads</Text>
-              <Spacing mt={0.5}>
-                <TableStyle>
-                  <tbody>
-                    {SERVICE_VARIABLES.map(v => (
-                      <tr key={v.name}>
-                        <td style={{ whiteSpace: 'nowrap', width: '1%' }}>
-                          <Text monospace small>{v.name}</Text>
-                          {v.secret && <Text muted xsmall>secret</Text>}
-                        </td>
-                        <td>
-                          <Text muted small>
-                            {v.name === 'MAGE_SERVICE_SCHEDULES' && schedules > 0
-                              ? `Set to on: this service has ${plural(schedules, 'schedule')}.`
-                              : v.what}
-                          </Text>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </TableStyle>
-              </Spacing>
-            </Spacing>
-
-            <Spacing mt={2}>
-              <Text bold small>Where secrets can come from</Text>
-              {SECRET_SOURCES.map(([title, how]) => (
-                <Spacing key={title} mt={0.75}>
-                  <Text small>{title}</Text>
-                  <Text monospace muted xsmall>{how}</Text>
-                </Spacing>
-              ))}
-            </Spacing>
-          </Section>
+          <SecretsSection
+            check={check}
+            checking={checking}
+            pipelines={draft.pipelines.length}
+            problems={problems}
+            schedules={schedules}
+          />
         </TwoColumnsStyle>
       </Spacing>
 
@@ -1633,64 +835,6 @@ export function airflowSnippet(pipeline: string, slug: string): string {
     '        deferrable=True,',
     '    )',
   ].join('\n');
-}
-
-function StartAfter({
-  onAdd,
-  options,
-}: {
-  onAdd: (after: string, when: AfterRunType['when']) => void;
-  options: string[];
-}) {
-  const [open, setOpen] = useState(false);
-  const [after, setAfter] = useState<string>(options[0]);
-  const [when, setWhen] = useState<AfterRunType['when']>('completed');
-
-  useEffect(() => {
-    if (!options.includes(after)) {
-      setAfter(options[0]);
-    }
-  }, [after, options]);
-
-  if (!open) {
-    return (
-      <LinkButtonStyle onClick={() => setOpen(true)} type="button">
-        + Start after another pipeline
-      </LinkButtonStyle>
-    );
-  }
-
-  return (
-    <FlexContainer alignItems="center" flexWrap="wrap">
-      <Text muted small>After&nbsp;</Text>
-      <SelectStyle aria-label="Pipeline to follow" onChange={e => setAfter(e.target.value)} value={after}>
-        {options.map(o => <option key={o} value={o}>{o}</option>)}
-      </SelectStyle>
-      <Spacing ml={1} />
-      <SelectStyle
-        aria-label="Which endings"
-        onChange={e => setWhen(e.target.value as AfterRunType['when'])}
-        value={when}
-      >
-        <option value="completed">completes</option>
-        <option value="failed">fails</option>
-        <option value="any">ends either way</option>
-      </SelectStyle>
-      <Spacing ml={1} />
-      <Button
-        compact
-        onClick={() => {
-          onAdd(after, when);
-          setOpen(false);
-        }}
-        primary
-      >
-        Add
-      </Button>
-      <Spacing ml={1} />
-      <LinkButtonStyle onClick={() => setOpen(false)} type="button">Cancel</LinkButtonStyle>
-    </FlexContainer>
-  );
 }
 
 // Services saved in the project, and a workbench to check, change and export one.

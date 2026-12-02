@@ -14,6 +14,7 @@ const SUFFIX = Date.now().toString(36);
 let apiContext: APIRequestContext;
 let api: MageApi;
 let pipelineUUID: string;
+let secondUUID: string;
 let serviceName: string;
 
 test.beforeAll(async ({ playwright }, testInfo) => {
@@ -22,12 +23,15 @@ test.beforeAll(async ({ playwright }, testInfo) => {
   });
   api = await MageApi.signIn(apiContext);
   pipelineUUID = await api.createPipeline(`ui_service_${SUFFIX}`);
+  secondUUID = await api.createPipeline(`ui_service_after_${SUFFIX}`);
   serviceName = pipelineUUID.replace(/_/g, '-');
 });
 
 test.afterAll(async () => {
   await api.call('DELETE', `pipeline_services/${serviceName}`).catch(() => null);
+  await api.call('DELETE', `pipeline_services/${secondUUID.replace(/_/g, '-')}`).catch(() => null);
   await api.deletePipeline(pipelineUUID);
+  await api.deletePipeline(secondUUID).catch(() => null);
   await apiContext.dispose();
 });
 
@@ -79,6 +83,43 @@ test('a pipeline becomes a service and its settings show it', async ({ page }) =
   await expect(page.getByText('Choose where the image runs.')).toHaveCount(0);
   await arm64.click();
   await expect(page.getByText('Choose where the image runs.')).toBeVisible();
+});
+
+test('pipelines are added, started after one another and taken out', async ({ page }) => {
+  // Where a pipeline's "Make it a service" goes: a new service with that pipeline.
+  await page.goto(`/services?new=${secondUUID}`);
+  await expect(page.getByRole('link', { exact: true, name: secondUUID })).toBeVisible();
+
+  // The picker adds the other pipeline.
+  await page.getByRole('button', { exact: true, name: 'Add pipelines' }).first().click();
+  await page.getByPlaceholder('Search pipelines to add').fill(pipelineUUID);
+  await page.getByText(pipelineUUID, { exact: true }).click();
+  await page.getByRole('button', { exact: true, name: 'Done adding' }).click();
+  await expect(page.getByRole('link', { exact: true, name: pipelineUUID })).toBeVisible();
+
+  // The check counts both pipelines; the service's own variables are listed.
+  await expect(page.getByText('Configuration check')).toBeVisible();
+  await expect(page.getByText('MAGE_SERVICE_TOKEN').first()).toBeVisible();
+
+  // Save, then start the second after the first: a trigger MageML runs too.
+  await page.getByRole('button', { exact: true, name: 'Save' }).last().click();
+  await expect(page.getByRole('button', { exact: true, name: 'Saved' })).toBeVisible();
+  const second = page.locator('div').filter({
+    has: page.getByRole('link', { exact: true, name: secondUUID }),
+  }).filter({ hasText: '+ Start after another pipeline' }).last();
+  await second.getByRole('button', { name: '+ Start after another pipeline' }).click();
+  const follow = page.getByLabel('Pipeline to follow');
+  await follow.selectOption(pipelineUUID);
+  await follow.locator('..').getByRole('button', { exact: true, name: 'Add' }).click();
+  await expect(page.getByText(`After ${pipelineUUID} completes`)).toBeVisible();
+  await expect(page.getByText('Run flow')).toBeVisible();
+
+  // Its chip deletes the trigger; the pipeline's row takes it out of the service.
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: `Remove: after ${pipelineUUID}` }).click();
+  await expect(page.getByText(`After ${pipelineUUID} completes`)).toHaveCount(0);
+  await page.getByRole('button', { name: `Remove ${pipelineUUID} from the service` }).click();
+  await expect(page.getByRole('link', { exact: true, name: pipelineUUID })).toHaveCount(0);
 });
 
 test('a moved model version is promoted from the service page', async ({ page }) => {
