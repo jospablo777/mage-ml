@@ -1601,6 +1601,16 @@ fn a_stream_with_event_time_counts_late_messages_and_shows_its_watermark() {
         (json!(1), json!(1)),
         "{detail}"
     );
+    // A stream that does not run here, and the tap (off outside development runs): 404.
+    let (status, missing) = service.get("/v1/streams/nowhere");
+    assert_eq!(status, 404, "{missing}");
+    assert!(
+        missing.to_string().contains("no stream nowhere"),
+        "{missing}"
+    );
+    let (status, tap) = service.get("/v1/streams/hooks/tap");
+    assert_eq!(status, 404, "{tap}");
+    assert!(tap.to_string().contains("The tap is off"), "{tap}");
     // With pass, every message went on to the sink.
     let log = std::fs::read_to_string(service.dir.path().join("service.log")).unwrap();
     assert_eq!(log.matches("tagged").count(), 4, "{log}");

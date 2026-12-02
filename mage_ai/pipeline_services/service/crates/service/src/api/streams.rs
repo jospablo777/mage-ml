@@ -206,6 +206,25 @@ pub(crate) struct TapQuery {
     limit: Option<usize>,
 }
 
+fn no_stream(pipeline: &str) -> ApiError {
+    ApiError(
+        StatusCode::NOT_FOUND,
+        format!("The service has no stream {pipeline}."),
+    )
+}
+
+/// A copy of the status of the stream of `pipeline`; 404 for a stream not running here.
+fn stream_status(state: &AppState, pipeline: &str) -> ApiResult<crate::stream::StreamStatus> {
+    let streams = state
+        .service
+        .streams
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    let shared = streams.get(pipeline).ok_or_else(|| no_stream(pipeline))?;
+    let status = shared.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    Ok(status)
+}
+
 /// The last messages at a tap point of a stream (`source` by default), oldest first, and the
 /// points there are. Only with MAGE_SERVICE_TAP=on, as development runs set it.
 pub(crate) async fn stream_tap(
@@ -215,22 +234,7 @@ pub(crate) async fn stream_tap(
     Query(query): Query<TapQuery>,
 ) -> ApiResult<Json<Value>> {
     authorize(&state, &headers, Access::Read)?;
-    let streams = state
-        .service
-        .streams
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let status = streams
-        .get(&pipeline)
-        .ok_or_else(|| {
-            ApiError(
-                StatusCode::NOT_FOUND,
-                format!("The service has no stream {pipeline}."),
-            )
-        })?
-        .lock()
-        .map(|s| s.clone())
-        .unwrap_or_default();
+    let status = stream_status(&state, &pipeline)?;
     if !status.tap_enabled {
         return Err(ApiError(
             StatusCode::NOT_FOUND,
@@ -260,22 +264,7 @@ pub(crate) async fn stream_detail(
     Path(pipeline): Path<String>,
 ) -> ApiResult<Json<Value>> {
     authorize(&state, &headers, Access::Read)?;
-    let streams = state
-        .service
-        .streams
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let status = streams
-        .get(&pipeline)
-        .ok_or_else(|| {
-            ApiError(
-                StatusCode::NOT_FOUND,
-                format!("The service has no stream {pipeline}."),
-            )
-        })?
-        .lock()
-        .map(|s| s.clone())
-        .unwrap_or_default();
+    let status = stream_status(&state, &pipeline)?;
     let mut value = json!(status);
     value["pipeline"] = json!(pipeline);
     Ok(Json(value))
@@ -340,10 +329,7 @@ pub(crate) fn stream_broadcast(
         .unwrap_or_else(|p| p.into_inner())
         .contains_key(pipeline);
     if !running {
-        return Err(ApiError(
-            StatusCode::NOT_FOUND,
-            format!("The service has no stream {pipeline}."),
-        ));
+        return Err(no_stream(pipeline));
     }
     state
         .service
