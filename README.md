@@ -175,6 +175,7 @@ Other ways:
 
 | How | Command |
 | --- | --- |
+| Into a uv project you already have (uv add) | `uv add mage-ml` |
 | A `mage` command for your user (uv tool) | `uv tool install mage-ml` |
 | Try it without installing (uvx) | `uvx --from mage-ml mage start my_project` |
 | Into an environment you already use (uv pip) | `uv pip install mage-ml` |
