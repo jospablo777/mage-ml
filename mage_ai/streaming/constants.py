@@ -26,6 +26,7 @@ class SinkType(StrEnum):
     AZURE_DATA_LAKE = 'azure_data_lake'
     BIGQUERY = 'bigquery'
     CLICKHOUSE = 'clickhouse'
+    DELTA = 'delta'
     DRUID = 'druid'
     DUCKDB = 'duckdb'
     DUMMY = 'dummy'

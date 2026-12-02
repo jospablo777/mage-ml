@@ -43,6 +43,7 @@ STREAM_SINKS = {
     # Amplitude's Batch Event Upload API: rows as events or user properties.
     'amplitude': 'amplitude',
     'iceberg': 'iceberg',
+    'delta': 'delta',
 }
 
 
@@ -635,8 +636,8 @@ INFLUXDB_SETTINGS = {'url', 'token', 'org', 'bucket', 'measurement', 'batch_size
 
 ICEBERG_SETTINGS = {'catalog', 'table', 'create_table', 'columns', 'partition_by',
                     'expire_snapshots'}
-# Catalog properties that hold credentials (a catalog may also vend the storage's).
-ICEBERG_SECRETS = re.compile(r'token|credential|secret|password|key', re.IGNORECASE)
+# Iceberg catalog properties and Delta storage options that hold credentials.
+TABLE_SECRETS = re.compile(r'token|credential|secret|password|key', re.IGNORECASE)
 
 
 def _iceberg_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
@@ -655,7 +656,7 @@ def _iceberg_connector(block, config: Dict, where: str, problems: List[str]) -> 
             'memory catalog lives in one process.'
         )
     for key, value in catalog.items():
-        if ICEBERG_SECRETS.search(key) and _literal(value):
+        if TABLE_SECRETS.search(key) and _literal(value):
             problems.append(
                 f"{where}: catalog.{key} is written in the file; use "
                 f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
@@ -688,6 +689,43 @@ def _iceberg_connector(block, config: Dict, where: str, problems: List[str]) -> 
         problems.append(f'{where}: {error}')
     settings = {k: v for k, v in config.items() if k in ICEBERG_SETTINGS}
     return dict(name=block.uuid, kind='iceberg', config=settings)
+
+
+DELTA_SETTINGS = {'table', 'storage_options', 'create_table', 'columns', 'partition_by'}
+
+
+def resolved(value):
+    """A value read from the environment ({'$parts': ...}), as the text it is when run."""
+    return 'text' if isinstance(value, dict) and '$parts' in value else value
+
+
+def _delta_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """MageML's Delta Lake sink: a table on object storage, or a folder."""
+    from mage_ai.streaming.sinks.delta import check_settings
+
+    unknown = sorted(set(config) - DELTA_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown Delta settings {", ".join(unknown)}.')
+    options = config.get('storage_options')
+    try:
+        check_settings({
+            **config,
+            'table': resolved(config.get('table')),
+            'storage_options': (
+                {k: resolved(v) for k, v in options.items()} if isinstance(options, dict)
+                else options
+            ),
+        })
+    except ValueError as error:
+        problems.append(f'{where}: {error}')
+    for key, value in (options.items() if isinstance(options, dict) else []):
+        if TABLE_SECRETS.search(key) and _literal(value):
+            problems.append(
+                f"{where}: storage_options.{key} is written in the file; use "
+                f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+            )
+    settings = {k: v for k, v in config.items() if k in DELTA_SETTINGS}
+    return dict(name=block.uuid, kind='delta', config=settings)
 
 
 def _influxdb_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
@@ -1006,24 +1044,30 @@ def _delivery(prefix: str, source: Dict, sinks: List[Dict], dead_letter: Optiona
             'crashes and rebalances. The sinks must write to one database as one user.'
         )
         return 'exactly_once'
-    if kinds == {'iceberg'}:
+    if kinds in ({'iceberg'}, {'delta'}):
+        table = 'Iceberg' if kinds == {'iceberg'} else 'Delta'
         if len(outputs) > 1:
             problems.append(
-                f'{prefix}: delivery: exactly_once into Iceberg commits one table with the '
-                'source\'s positions, so the stream has one Iceberg sink and no dead letters.'
+                f'{prefix}: delivery: exactly_once into {table} commits one table with the '
+                f'source\'s positions, so the stream has one {table} sink and no dead letters.'
             )
             return None
+        kept = (
+            'sets the source\'s next offsets as table properties' if table == 'Iceberg' else
+            'keeps the source\'s next offsets in the table\'s log (as application '
+            'transactions)'
+        )
         capture_.notes.append(
-            f'{prefix} writes exactly once: each Iceberg commit appends the batches\' data '
-            'files and sets the source\'s next offsets as table properties, and each '
-            'partition starts where the table says, through crashes and rebalances.'
+            f'{prefix} writes exactly once: each {table} commit appends the batches\' data '
+            f'files and {kept}, and each partition starts where the table says, through '
+            'crashes and rebalances.'
         )
         return 'exactly_once'
     listed = ', '.join(f'{c["name"]} ({c.get("kind")})' for c in outputs)
     problems.append(
         f'{prefix}: delivery: exactly_once needs every sink, dead letters included, to be '
         'Kafka (on the source\'s cluster), every one to be PostgreSQL (on one database), or '
-        'one Iceberg sink: '
+        'one Iceberg or Delta sink: '
         f'the outputs commit in one transaction with the source\'s positions; this stream '
         f'writes to {listed}.'
     )
@@ -1110,6 +1154,8 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
         return _influxdb_connector(block, config, where, problems)
     if kind == 'iceberg':
         return _iceberg_connector(block, config, where, problems)
+    if kind == 'delta':
+        return _delta_connector(block, config, where, problems)
     if kind == 'activemq':
         return _activemq_connector(block, role, config, where, problems)
     if kind == 'pubsub':

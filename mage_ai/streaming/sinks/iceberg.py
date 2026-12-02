@@ -11,7 +11,6 @@ With expire_snapshots ({older_than: 1d, keep: 100, every: 10m}), snapshots older
 older_than leave the table's metadata after a commit, at most once per every, but for the
 newest keep, as the engine does.
 """
-import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -19,7 +18,16 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from mage_ai.shared.config import BaseConfig
-from mage_ai.streaming.sinks.base import MESSAGE_FORMAT_V2_KEYS, BaseSink
+from mage_ai.streaming.sinks.base import BaseSink
+from mage_ai.streaming.sinks.table_rows import (
+    BOOLEAN,
+    DOUBLE,
+    LONG,
+    STRING,
+    arrow_rows,
+    inferred_columns,
+    object_rows,
+)
 
 TYPE_ALIASES = {'bigint': 'long', 'integer': 'long', 'text': 'string', 'varchar': 'string',
                 'bool': 'boolean'}
@@ -158,40 +166,15 @@ def inferred_schema(rows: List[Dict], columns: Dict):
         StringType,
     )
 
-    seen: Dict[str, object] = {}
-    for row in rows:
-        for name, value in row.items():
-            if value is None:
-                continue
-            if isinstance(value, bool):
-                kind = BooleanType()
-            elif isinstance(value, int):
-                kind = LongType()
-            elif isinstance(value, float):
-                kind = DoubleType()
-            else:
-                kind = StringType()
-            known = seen.get(name)
-            if known is None:
-                seen[name] = kind
-            elif known == kind or (known == DoubleType() and kind == LongType()):
-                pass
-            elif known == LongType() and kind == DoubleType():
-                seen[name] = kind
-            else:
-                seen[name] = StringType()
-    for name in columns:
-        seen.setdefault(name, StringType())
-    if not seen:
-        raise ValueError('Iceberg: the first messages have no fields to make the columns of.')
+    kinds = {LONG: LongType, DOUBLE: DoubleType, BOOLEAN: BooleanType, STRING: StringType}
     fields = [
         NestedField(
             field_id=i + 1,
             name=name,
-            field_type=_iceberg_type(name, columns[name]) if name in columns else kind,
+            field_type=_iceberg_type(name, columns[name]) if name in columns else kinds[kind](),
             required=False,
         )
-        for i, (name, kind) in enumerate(seen.items())
+        for i, (name, kind) in enumerate(inferred_columns(rows, columns, 'Iceberg').items())
     ]
     return Schema(*fields)
 
@@ -268,41 +251,12 @@ class IcebergSink(BaseSink):
             self.table = self.catalog.load_table(self.config.table)
         return self.table
 
-    def _arrow(self, rows: List[Dict]):
-        """The rows as the table's Arrow schema; text columns take nested values as JSON."""
-        import pyarrow as pa
-
-        schema = self.table.schema().as_arrow()
-        arrays = []
-        for column in schema:
-            values = [row.get(column.name) for row in rows]
-            if pa.types.is_string(column.type) or pa.types.is_large_string(column.type):
-                # Other values as their JSON text (true, 2.5, [1]), as the engine writes them.
-                values = [v if v is None or isinstance(v, str) else json.dumps(v) for v in values]
-                arrays.append(pa.array(values, type=column.type))
-                continue
-            try:
-                arrays.append(pa.array(values, type=column.type))
-            except (pa.ArrowInvalid, pa.ArrowTypeError, TypeError):
-                # Text such as timestamps and decimals: Arrow's cast reads them.
-                arrays.append(pa.array(
-                    [None if v is None else str(v) for v in values], type=pa.string(),
-                ).cast(column.type))
-        return pa.Table.from_arrays(arrays, schema=schema)
-
     def batch_write(self, messages: List[Dict]):
-        rows = []
-        for message in messages:
-            data = message
-            if isinstance(message, dict) and set(message) == MESSAGE_FORMAT_V2_KEYS:
-                data = message['data']
-            if not isinstance(data, dict):
-                raise ValueError('Iceberg: a message is not a JSON object; tables take objects.')
-            rows.append(data)
+        rows = object_rows(messages, 'Iceberg')
         if not rows:
             return
         self._open(rows)
-        self.table.append(self._arrow(rows))
+        self.table.append(arrow_rows(rows, self.table.schema().as_arrow()))
         self._print(f'Appended {len(rows)} rows to {self.config.table}.')
         if self.expire and (self.expired_at is None or time.monotonic() - self.expired_at
                             >= self.expire['every'].total_seconds()):

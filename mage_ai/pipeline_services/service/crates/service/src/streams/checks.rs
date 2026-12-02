@@ -75,6 +75,11 @@ async fn check_connector(
             Ok(found) => ConnectionReport::passed(format!("Reached the catalog: {found}.")),
             Err(error) => ConnectionReport::failed(error.message),
         },
+        #[cfg(feature = "delta")]
+        ConnectorKind::Delta => match mage_connector_delta::check(config).await {
+            Ok(found) => ConnectionReport::passed(format!("Reached the table: {found}.")),
+            Err(error) => ConnectionReport::failed(error.message),
+        },
         #[cfg(feature = "mysql")]
         ConnectorKind::Mysql => mage_connector_mysql::check_source(config).await,
         #[allow(unreachable_patterns)]

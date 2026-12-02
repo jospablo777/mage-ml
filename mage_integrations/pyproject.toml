@@ -15,7 +15,7 @@ dependencies = [
   "charset-normalizer",
   "clickhouse-sqlalchemy>=0.3.2,<0.4",
   "couchbase>=4.6.3,<5",
-  "deltalake==0.20.2",
+  "deltalake>=1.1,<2",
   "elasticsearch>=8.19.3,<9",
   "facebook_business==22.0.2",
   "fastjsonschema>=2.19,<3",

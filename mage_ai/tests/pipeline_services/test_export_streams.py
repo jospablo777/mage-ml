@@ -1998,3 +1998,61 @@ class StreamRefusalTest(StreamExportTestCase):
 
         self.assertIn('variable customer: 123456789012345678901234567890 is too large', problems)
         self.assertNotIn('variable fine', problems)
+
+
+class DeltaSinkExportTest(StreamExportTestCase):
+    DELTA = '''
+connector_type: delta
+table: s3://lake/scores
+storage_options:
+  AWS_REGION: us-east-1
+'''
+
+    def test_delta_sinks_export_to_the_delta_sink_with_its_feature(self):
+        self.stream(sink=textwrap.dedent('''
+            connector_type: delta
+            table: s3://lake/orders
+            storage_options:
+              AWS_REGION: us-east-1
+              AWS_ALLOW_HTTP: true
+              AWS_SECRET_ACCESS_KEY: "{{ env_var('AWS_SECRET_ACCESS_KEY') }}"
+            create_table: true
+            columns:
+              amount: decimal(10, 2)
+            partition_by: [region]
+        '''))
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        sink = captured.manifest['pipelines'][0]['stream']['sinks'][0]
+        self.assertEqual(sink['kind'], 'delta')
+        self.assertEqual(sink['config']['table'], 's3://lake/orders')
+        self.assertEqual(sink['config']['partition_by'], ['region'])
+        self.assertIn('delta', captured.engine_features)
+
+    def test_written_credentials_and_settings_delta_lacks_are_refused(self):
+        self.stream(sink=textwrap.dedent('''
+            connector_type: delta
+            table: s3://lake/orders
+            storage_options:
+              AWS_SECRET_ACCESS_KEY: plain-secret
+            columns:
+              id: uuid
+            partition_by: [day(ts)]
+            expire_snapshots: {older_than: 1d}
+        '''))  # pragma: allowlist secret
+        problems = self.problems()
+        self.assertIn('unknown Delta settings expire_snapshots', problems)
+        self.assertIn('storage_options.AWS_SECRET_ACCESS_KEY is written in the file', problems)
+        self.assertIn('uuid is not a type', problems)
+
+    def test_kafka_to_one_delta_table_exports_exactly_once(self):
+        self.stream(source=SOURCE + '    delivery: exactly_once\n', sink=self.DELTA)
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        [pipeline] = captured.manifest['pipelines']
+        self.assertEqual(pipeline['stream']['delivery'], 'exactly_once')
+        self.assertTrue(any("table's log" in note for note in captured.notes), captured.notes)
+
+    def test_two_delta_outputs_cannot_commit_exactly_once(self):
+        self.stream(source=SOURCE + '    delivery: exactly_once\n', sink=self.DELTA)
+        clean = self.pipeline.get_block(f'{self.pipeline.uuid}_clean')
+        self.add('more', 'data_exporter', self.DELTA, upstream=[clean], language='yaml')
+        self.assertIn('one Delta sink and no dead letters', self.problems())

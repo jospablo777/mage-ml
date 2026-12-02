@@ -57,6 +57,7 @@ const LAYERS: &[Layer] = &[
             "mage-checks",
             "mage-connector-activemq",
             "mage-connector-clickhouse",
+            "mage-connector-delta",
             "mage-connector-http",
             "mage-connector-ibmmq",
             "mage-connector-iceberg",

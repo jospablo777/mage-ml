@@ -404,6 +404,10 @@ pub(crate) fn sink(
         ConnectorKind::Iceberg => Ok(Arc::new(mage_connector_iceberg::IcebergSink::new(
             &_config, scope,
         )?)),
+        #[cfg(feature = "delta")]
+        ConnectorKind::Delta => Ok(Arc::new(mage_connector_delta::DeltaSink::new(
+            &_config, scope,
+        )?)),
         #[cfg(feature = "activemq")]
         ConnectorKind::Activemq => Ok(Arc::new(mage_connector_activemq::ActiveMqSink::new(
             &_config,
@@ -456,6 +460,7 @@ pub(crate) fn unavailable(kind: ConnectorKind) -> &'static str {
             "it was built without InfluxDB; build it with the influxdb feature"
         }
         ConnectorKind::Iceberg => "it was built without Iceberg; build it with the iceberg feature",
+        ConnectorKind::Delta => "it was built without Delta Lake; build it with the delta feature",
         ConnectorKind::Mysql => "it was built without MySQL; build it with the mysql feature",
         ConnectorKind::Http => "HTTP is built in",
         ConnectorKind::Stdout | ConnectorKind::Feast | ConnectorKind::Amplitude => {

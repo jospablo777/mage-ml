@@ -1,0 +1,19 @@
+connector_type: delta
+# Where the table is: s3://lake/events, gs://lake/events,
+# abfss://container@account.dfs.core.windows.net/events, or a folder.
+table: "s3://lake/events"
+# Credentials and endpoints, as delta-rs takes them.
+storage_options:
+  AWS_REGION: "us-east-1"
+  # AWS_ACCESS_KEY_ID: "{% raw %}{{ env_var('AWS_ACCESS_KEY_ID') }}{% endraw %}"
+  # AWS_SECRET_ACCESS_KEY: "{% raw %}{{ env_var('AWS_SECRET_ACCESS_KEY') }}{% endraw %}"
+  # AWS_ENDPOINT_URL: "http://localhost:9000"
+  # AWS_ALLOW_HTTP: true
+# Create the table from the first messages when it does not exist.
+create_table: false
+# columns:
+#   event_time: timestamp
+#   amount: decimal(10, 2)
+# Delta partitions by a column's values.
+# partition_by:
+#   - region

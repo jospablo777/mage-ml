@@ -262,7 +262,7 @@ def export_data(df, *args, **kwargs):
         uri,
         data=df,
         mode='append',          # append or overwrite
-        overwrite_schema=False, # set True to alter the schema when overwriting
+        schema_mode=None,       # 'merge' adds new columns; 'overwrite' replaces the schema
         partition_by=[],
         storage_options=storage_options,
     )

@@ -412,7 +412,7 @@ def load_table(*args, **kwargs):
 
     dt = DeltaTable(uri, storage_options=storage_options)
 
-    return dt.to_pandas()
+    return dt.to_pandas(engine='datafusion')
 
 @test
 def test_output(output, *args) -> None:
@@ -455,7 +455,7 @@ def load_table(*args, **kwargs):
 
     dt = DeltaTable(uri, storage_options=storage_options)
 
-    return dt.to_pandas()
+    return dt.to_pandas(engine='datafusion')
 
 @test
 def test_output(output, *args) -> None:
@@ -492,7 +492,7 @@ def load_table(*args, **kwargs):
 
     dt = DeltaTable(uri, storage_options=storage_options)
 
-    return dt.to_pandas()
+    return dt.to_pandas(engine='datafusion')
 
 @test
 def test_output(output, *args) -> None:

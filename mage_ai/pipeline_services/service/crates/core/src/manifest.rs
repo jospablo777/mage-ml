@@ -251,6 +251,9 @@ pub enum ExactlyOnceTarget {
     Postgres,
     /// Commits to one Iceberg table that keep the source's positions (ADR-0042).
     Iceberg,
+    /// Commits to one Delta table that keep the source's positions as application
+    /// transactions.
+    Delta,
 }
 
 impl Stream {
@@ -277,15 +280,23 @@ impl Stream {
                 return Ok(target);
             }
         }
-        if outputs.iter().all(|c| c.kind == ConnectorKind::Iceberg) {
-            if outputs.len() == 1 {
-                return Ok(ExactlyOnceTarget::Iceberg);
+        for (target, kind, label) in [
+            (
+                ExactlyOnceTarget::Iceberg,
+                ConnectorKind::Iceberg,
+                "Iceberg",
+            ),
+            (ExactlyOnceTarget::Delta, ConnectorKind::Delta, "Delta"),
+        ] {
+            if outputs.iter().all(|c| c.kind == kind) {
+                if outputs.len() == 1 {
+                    return Ok(target);
+                }
+                return Err(format!(
+                    "delivery: exactly_once into {label} commits one table with the source's \
+                     positions, so the stream has one {label} sink and no dead letters."
+                ));
             }
-            return Err(
-                "delivery: exactly_once into Iceberg commits one table with the source's \
-                 positions, so the stream has one Iceberg sink and no dead letters."
-                    .to_string(),
-            );
         }
         let names: Vec<String> = outputs
             .iter()
@@ -294,7 +305,7 @@ impl Stream {
         Err(format!(
             "delivery: exactly_once needs every sink, dead letters included, to be Kafka (on \
              the source's cluster), every one to be PostgreSQL (on one database), or one \
-             Iceberg sink: the \
+             Iceberg or Delta sink: the \
              outputs commit in one transaction with the source's positions; this stream \
              writes to {}.",
             names.join(", ")
@@ -399,6 +410,8 @@ pub enum ConnectorKind {
     Influxdb,
     /// Sink: an Apache Iceberg table through a REST catalog, data files appended in commits.
     Iceberg,
+    /// Sink: a Delta Lake table (object storage or a folder), data files appended in commits.
+    Delta,
     /// Source: changes read from the binary log, the position saved after the sinks.
     Mysql,
 }
@@ -424,6 +437,7 @@ impl ConnectorKind {
             ConnectorKind::Search => "search",
             ConnectorKind::Influxdb => "influxdb",
             ConnectorKind::Iceberg => "iceberg",
+            ConnectorKind::Delta => "delta",
             ConnectorKind::Mysql => "mysql",
         }
     }
@@ -465,6 +479,7 @@ impl ConnectorKind {
                 | ConnectorKind::Search
                 | ConnectorKind::Influxdb
                 | ConnectorKind::Iceberg
+                | ConnectorKind::Delta
         )
     }
 }
@@ -1683,6 +1698,17 @@ mod tests {
             two.exactly_once_target()
                 .unwrap_err()
                 .contains("one Iceberg sink and no dead letters")
+        );
+        let mut delta = stream.clone();
+        delta["sinks"][0]["kind"] = json!("delta");
+        let parsed: Stream = serde_json::from_value(delta.clone()).unwrap();
+        assert_eq!(parsed.exactly_once_target(), Ok(ExactlyOnceTarget::Delta));
+        delta["errors"] = json!({"dead_letter": {"name": "dl", "kind": "delta"}});
+        let two: Stream = serde_json::from_value(delta).unwrap();
+        assert!(
+            two.exactly_once_target()
+                .unwrap_err()
+                .contains("one Delta sink and no dead letters")
         );
         let mut from_http = stream.clone();
         from_http["source"]["kind"] = json!("http");

@@ -35,6 +35,7 @@ pipeline:
 - [Azure Data Lake](destinations/azure_data_lake.md)
 - [BigQuery](destinations/bigquery.md)
 - [ClickHouse](destinations/clickhouse.md)
+- [Delta Lake](destinations/delta.md)
 - [DuckDB](destinations/duckdb.md)
 - [Dummy](destinations/dummy.md)
 - [Elasticsearch](destinations/elasticsearch.md)

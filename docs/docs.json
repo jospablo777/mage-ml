@@ -450,6 +450,7 @@
                       "guides/streaming/destinations/amazon-s3",
                       "guides/streaming/destinations/bigquery",
                       "guides/streaming/destinations/clickhouse",
+                      "guides/streaming/destinations/delta",
                       "guides/streaming/destinations/duckdb",
                       "guides/streaming/destinations/dummy",
                       "guides/streaming/destinations/elasticsearch",

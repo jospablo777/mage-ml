@@ -1,5 +1,20 @@
 # Release notes
 
+## Next release (unreleased)
+
+### Delta Lake for streams
+
+- A `delta` sink appends a stream's messages to a Delta Lake table on S3, Google Cloud
+  Storage, Azure, or a folder. Exported services write with the engine (delta-rs, the
+  `delta` feature); the editor writes with deltalake. `create_table` makes the table from
+  the first messages, with `columns` and `partition_by`.
+- Exactly once from Kafka: each commit appends the batches' files and keeps the source's
+  next offsets in the table's log as application transactions, and each partition starts
+  there. Tested with the engine killed three times mid-stream: each message one row.
+- Fixed: the Delta Lake exporter template failed on deltalake 1.x (`overwrite_schema` was
+  removed); it takes `schema_mode`. deltalake moves to 1.x in the `streaming` extra and
+  in mage-integrations.
+
 ## MageML 0.5.0 (2026-12-02)
 
 ### Faster on large projects

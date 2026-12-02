@@ -245,6 +245,8 @@ streaming = [
   "influxdb_client>=1.50",
   # Iceberg sinks in editor runs; services write with the engine (ADR-0042).
   "pyiceberg[pyarrow,pyiceberg-core]>=0.12",
+  # Delta Lake sinks in editor runs; services write with the engine's delta-rs sink.
+  "deltalake[pyarrow]>=1.1,<2",
   "kafka-python>=2.3.2,<3",
   "nats-py>=2.16",
   "nkeys~=0.2.0",

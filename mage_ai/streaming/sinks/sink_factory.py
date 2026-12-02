@@ -20,6 +20,10 @@ class SinkFactory:
             from mage_ai.streaming.sinks.azure_data_lake import AzureDataLakeSink
 
             return AzureDataLakeSink(config, **kwargs)
+        elif connector_type == SinkType.DELTA:
+            from mage_ai.streaming.sinks.delta import DeltaSink
+
+            return DeltaSink(config, **kwargs)
         elif connector_type == SinkType.DUMMY:
             from mage_ai.streaming.sinks.dummy import DummySink
 

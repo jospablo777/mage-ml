@@ -52,6 +52,7 @@ const getDataSourceTypes = (
         DataSourceTypeEnum.AZURE_DATA_LAKE,
         DataSourceTypeEnum.BIGQUERY,
         DataSourceTypeEnum.CLICKHOUSE,
+        DataSourceTypeEnum.DELTA,
         DataSourceTypeEnum.DUCKDB,
         DataSourceTypeEnum.DUMMY,
         DataSourceTypeEnum.ELASTICSEARCH,

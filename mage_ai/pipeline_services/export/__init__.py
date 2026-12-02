@@ -100,7 +100,6 @@ from .connectors import (  # noqa: F401
     IBM_MQ_CLIENT_VERSION,
     IBM_MQ_SETTINGS,
     IBM_MQ_SOURCE_SETTINGS,
-    ICEBERG_SECRETS,
     ICEBERG_SETTINGS,
     INFLUXDB_SETTINGS,
     KAFKA_SETTINGS,
@@ -129,6 +128,7 @@ from .connectors import (  # noqa: F401
     STREAM_PLANNED,
     STREAM_SINKS,
     STREAM_SOURCES,
+    TABLE_SECRETS,
     WEBHOOK_SETTINGS,
     compile_stream_config,
 )

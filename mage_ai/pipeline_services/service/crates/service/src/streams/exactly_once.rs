@@ -25,6 +25,13 @@ pub(crate) fn exactly_once_parts(
             "delivery: exactly_once into Iceberg: this service {}.",
             unavailable(ConnectorKind::Iceberg)
         )),
+        #[cfg(feature = "delta")]
+        ExactlyOnceTarget::Delta => kafka_to_delta_parts(service, pipeline, log),
+        #[cfg(not(feature = "delta"))]
+        ExactlyOnceTarget::Delta => Err(format!(
+            "delivery: exactly_once into Delta: this service {}.",
+            unavailable(ConnectorKind::Delta)
+        )),
     }
 }
 
@@ -176,6 +183,46 @@ fn kafka_to_iceberg_parts(
         std::env::var(crate::savepoints::START_FROM).ok().as_deref(),
         "Iceberg",
         "the table's properties say",
+    )?;
+    let tap = tap_on();
+    let transform = transform_session(service, pipeline, log, tap)?;
+    let source = kafka_source(
+        pipeline,
+        settings(service, &stream.source),
+        Some(transaction.clone() as Arc<dyn mage_stream_ports::StartPositions>),
+    )
+    .map_err(|e| e.message)?;
+    transaction.name_positions_with(source.position_names());
+    let sink = Arc::new(transaction.sink()) as Arc<dyn Sink>;
+    Ok(parts_of(
+        pipeline,
+        Box::new(source),
+        vec![(sink, stream.sinks[0].after.clone())],
+        None,
+        transform,
+        tap,
+        Some(transaction as Arc<dyn mage_stream_ports::Transaction>),
+    ))
+}
+
+/// One Delta sink whose commits keep the source's positions as application transactions
+/// in the table's log; the source starts each partition it is assigned where the log says.
+#[cfg(all(feature = "kafka", feature = "delta"))]
+fn kafka_to_delta_parts(
+    service: &Arc<Service>,
+    pipeline: &Pipeline,
+    log: RunLog,
+) -> Result<StreamParts, String> {
+    let stream = pipeline.stream.as_ref().expect("a stream");
+    let transaction = mage_connector_delta::transaction::DeltaTransaction::new(
+        &settings(service, &stream.sinks[0]),
+        &pipeline.uuid,
+    )
+    .map_err(|e| e.message)?;
+    without_savepoint(
+        std::env::var(crate::savepoints::START_FROM).ok().as_deref(),
+        "Delta",
+        "the table's log says",
     )?;
     let tap = tap_on();
     let transform = transform_session(service, pipeline, log, tap)?;

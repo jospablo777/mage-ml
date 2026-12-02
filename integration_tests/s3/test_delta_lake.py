@@ -5,6 +5,7 @@ It failed to import since deltalake 0.20 (its vendored writer imported names del
 removed), and building the table URI raised TypeError before that. It now writes with
 deltalake's write_deltalake.
 """
+import pyarrow as pa
 import pytest
 
 SCHEMA = {'properties': {
@@ -52,8 +53,8 @@ def read(target):
     table = deltalake.DeltaTable(
         target.build_table_uri('orders'), storage_options=target.build_storage_options(),
     )
-    return table.schema().to_pyarrow(), sorted(
-        table.to_pyarrow_table().to_pylist(), key=lambda r: r['id'],
+    return pa.schema(table.schema().to_arrow()), sorted(
+        table.to_pyarrow_table(engine='datafusion').to_pylist(), key=lambda r: r['id'],
     )
 
 

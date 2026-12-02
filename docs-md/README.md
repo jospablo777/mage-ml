@@ -280,6 +280,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
     - [Amazon S3](guides/streaming/destinations/amazon-s3.md)
     - [BigQuery](guides/streaming/destinations/bigquery.md)
     - [ClickHouse](guides/streaming/destinations/clickhouse.md)
+    - [Delta Lake](guides/streaming/destinations/delta.md)
     - [DuckDB](guides/streaming/destinations/duckdb.md)
     - [Dummy](guides/streaming/destinations/dummy.md)
     - [Elasticsearch](guides/streaming/destinations/elasticsearch.md)

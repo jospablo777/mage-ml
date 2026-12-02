@@ -17,7 +17,7 @@ pipeline can also run on [Spark Structured Streaming](/production/spark-streams)
 | --- | --- |
 | Source | Kafka, Azure Event Hubs, webhooks, RabbitMQ, NATS JetStream, IBM MQ, ActiveMQ, Amazon SQS, Google Cloud Pub/Sub, MongoDB change streams, PostgreSQL changes (logical replication) |
 | Transformers | Python, [Rust](/guides/blocks/rust-blocks#stream-transformers) or [R](/guides/blocks/r-blocks#stream-transformers), mixed in one chain |
-| Sinks | Kafka, NATS JetStream, RabbitMQ, IBM MQ, ActiveMQ, Google Cloud Pub/Sub, MongoDB, PostgreSQL, ClickHouse, Elasticsearch, OpenSearch, InfluxDB, Apache Iceberg, object storage (S3, GCS, Azure, disk), HTTP, Feast, Amplitude; `dummy` prints each message |
+| Sinks | Kafka, NATS JetStream, RabbitMQ, IBM MQ, ActiveMQ, Google Cloud Pub/Sub, MongoDB, PostgreSQL, ClickHouse, Elasticsearch, OpenSearch, InfluxDB, Apache Iceberg, Delta Lake, object storage (S3, GCS, Azure, disk), HTTP, Feast, Amplitude; `dummy` prints each message |
 
 The export stops, with the reason, on what a service can't run the same way as MageML yet:
 Python sources and sinks, other connectors (Kinesis, Pulsar, InfluxDB, Elasticsearch,
@@ -50,6 +50,7 @@ Kafka stream, or Kafka to PostgreSQL, can be
 | [`elasticsearch`, `opensearch`](#elasticsearch-and-opensearch) | | | Bulk answer, every document written | Same `_id` replaces the document | Messages are the documents (0.2) |
 | [`influxdb`](#influxdb) | | | Write answered | Same measurement, tags and time replace the point | Each batch is one request; messages without a time get distinct nanoseconds |
 | [`iceberg`](#apache-iceberg) | | | Commit with the batch's data files landed | Exactly once from Kafka (positions in the table) | Commits group the batches ready |
+| [`delta`](#delta-lake) | | | Commit with the batch's data files landed | Exactly once from Kafka (positions in the table's log) | Commits group the batches ready |
 | [`object_storage`](#object-storage), `amazon_s3`, `google_cloud_storage` | | | Object written | Same object name | Buffers acknowledged after writing |
 | [`http`](#http-and-feast-sinks) | | | `2xx` | `Idempotency-Key`, for receivers that dedupe | |
 | [`feast`](#http-and-feast-sinks) | | | `2xx` | Online pushes are upserts | |
@@ -417,6 +418,28 @@ through crashes, restarts and rebalances.
   `timeout_ms`) make fewer, larger commits and files.
 - Tested with 20,000 messages and the engine killed (SIGKILL) three times mid-stream: each
   message one row (`integration_tests/iceberg/test_iceberg_stream.py`).
+
+#### Exactly once, Kafka to Delta Lake
+
+The same `delivery: exactly_once` on a Kafka source with one `delta` sink and no dead
+letters: each commit appends the data files of its batches and sets the source's next
+offsets as application transactions (`txn` actions) in the same Delta commit, so the table
+gets each message once through crashes, restarts and rebalances.
+
+- The offsets are application transactions with app id
+  `mageml-<pipeline>-<topic>/<partition>` and the next offset as version. When the stream
+  starts, or is assigned a partition, the partition starts there; one without starts as at
+  least once does. Spark reads the same actions for its own exactly-once writes
+  (`txnAppId`, `txnVersion`).
+- An instance remembers the offset it found or last committed for each partition. A commit
+  first reads the table's latest version and commits nothing when one of its partitions
+  moved since (another instance committed it). A commit that races another one setting
+  the same partition's offset is refused by Delta's conflict check, so two instances never
+  both commit a partition's rows.
+- Commits run about once a second while batches arrive. Larger batches (`batch_size`,
+  `timeout_ms`) make fewer, larger commits and files.
+- Tested with 20,000 messages and the engine killed (SIGKILL) three times mid-stream: each
+  message one row (`integration_tests/delta/test_delta_stream.py`).
 
 ### Webhooks
 
@@ -982,6 +1005,46 @@ partition_by: ["day(ts)", "bucket(16, customer_id)"]
   editor, the sink writes with pyiceberg and takes any catalog it loads.
 - The engine has Iceberg only when a stream needs it (the `iceberg` feature, about 6 MB).
 - `mage-service check-connections` loads the catalog and the table.
+
+### Delta Lake
+
+The `delta` sink appends to a Delta Lake table, on delta-rs: S3 and S3-compatible stores,
+Google Cloud Storage, Azure, or a folder. Data files are Parquet.
+
+```yaml
+connector_type: delta
+table: s3://lake/orders
+storage_options:
+  AWS_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: "{{ env_var('AWS_ACCESS_KEY_ID') }}"
+  AWS_SECRET_ACCESS_KEY: "{{ env_var('AWS_SECRET_ACCESS_KEY') }}"
+create_table: true                # create it from the first messages when missing
+columns:                          # optional: types for create_table
+  amount: decimal(10, 2)
+partition_by: [region]
+```
+
+- Each batch is written as data files when it arrives, one per partition it has rows in; a
+  commit appends every batch ready since the last one, and a batch is confirmed when the
+  commit with its files lands. A failed commit fails its batches, which are written again;
+  files of a failed commit are never part of the table.
+- Messages are JSON objects, read as the Iceberg sink reads them: fields the table does not
+  have are left out, columns a message does not have are null, a list or object in a text
+  column is its JSON text, and a value that does not fit its column stops the stream with
+  the reason.
+- `create_table` makes the table from the first batch: integers as `long`, other numbers
+  as `double`, booleans, the rest as `string`, in the order fields first appear; `columns`
+  sets any of them (`long`, `int`, `short`, `double`, `float`, `string`, `boolean`, `date`,
+  `timestamp`, `binary`, `decimal(10, 2)`). `partition_by` takes column names: Delta
+  partitions by a column's values, so `day(ts)` is refused; write the day as a field.
+- Each commit's info names the stream (`mageml.stream`) and its batches (`mageml.batches`).
+- Every commit is a version in the table's log; the sink writes a checkpoint every
+  `delta.checkpointInterval` versions (100 when the table does not set it). Compact small files and vacuum old ones with `OPTIMIZE` and `VACUUM` (Spark,
+  Databricks, or delta-rs) on a schedule.
+- Storage credentials (`storage_options` keys with `KEY`, `SECRET`, `TOKEN`, `PASSWORD`,
+  `CREDENTIAL`) come from the environment: written in the file, they stop the export.
+- The engine has Delta Lake only when a stream needs it (the `delta` feature).
+- `mage-service check-connections` loads the table and reports its version and columns.
 
 ### Object storage
 

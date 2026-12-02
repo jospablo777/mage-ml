@@ -37,6 +37,7 @@ mage-connector-activemq = { path = "../connector-activemq", optional = true }
 mage-connector-search = { path = "../connector-search", optional = true }
 mage-connector-influxdb = { path = "../connector-influxdb", optional = true }
 mage-connector-iceberg = { path = "../connector-iceberg", optional = true }
+mage-connector-delta = { path = "../connector-delta", optional = true }
 mage-connector-mysql = { path = "../connector-mysql", optional = true }
 # Data contracts on block outputs, checked by the checker of MageML runs; exports turn it
 # on when a block has a contract. It builds Polars.
@@ -103,6 +104,8 @@ influxdb = ["dep:mage-connector-influxdb"]
 # Iceberg sinks through REST catalogs (ADR-0042): +6 MB, exports turn it on when a stream
 # has one.
 iceberg = ["dep:mage-connector-iceberg"]
+# Delta Lake sinks (delta-rs): exports turn it on when a stream has one.
+delta = ["dep:mage-connector-delta"]
 checks = ["dep:mage-checks"]
 sql = ["dep:polars"]
 # The standard connectors: the engine the mageml-engine wheel ships (ADR-0017).
