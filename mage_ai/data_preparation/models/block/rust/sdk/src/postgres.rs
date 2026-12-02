@@ -447,6 +447,9 @@ fn take_parameter(url: &str, name: &str) -> (String, Option<String>) {
     (rest, Some(value))
 }
 
+// A copy of the engine's pg/src/tls.rs (the SDK builds alone in a block project, without the
+// engine's crates). Its certificate checks must stay the same as the engine's:
+// test_sdk_copies.py compares them.
 mod tls {
     use std::sync::Arc;
 
