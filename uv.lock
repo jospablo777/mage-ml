@@ -19,7 +19,7 @@ members = [
     "mage-integrations",
     "mage-ml",
     "mageml-engine",
-    "singer-python",
+    "mageml-singer-python",
 ]
 constraints = [
     { name = "pyopenssl", specifier = ">=25.1.0" },
@@ -4350,6 +4350,7 @@ dependencies = [
     { name = "httpx", extra = ["http2"] },
     { name = "kafka-python" },
     { name = "lxml" },
+    { name = "mageml-singer-python" },
     { name = "mysql-connector-python" },
     { name = "openpyxl" },
     { name = "opensearch-py" },
@@ -4366,7 +4367,6 @@ dependencies = [
     { name = "requests" },
     { name = "simple-salesforce" },
     { name = "simplejson" },
-    { name = "singer-python" },
     { name = "singer-sdk" },
     { name = "snowflake-connector-python" },
     { name = "sshtunnel" },
@@ -4405,6 +4405,7 @@ requires-dist = [
     { name = "httpx", extras = ["http2"], specifier = ">=0.27.0" },
     { name = "kafka-python", specifier = ">=2.3.2,<3" },
     { name = "lxml", specifier = ">=6.1,<7" },
+    { name = "mageml-singer-python", editable = "vendor/singer-python" },
     { name = "mysql-connector-python", specifier = ">=9.1,<10" },
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "opensearch-py", specifier = ">=2.8,<4" },
@@ -4421,7 +4422,6 @@ requires-dist = [
     { name = "requests", specifier = ">=2.33" },
     { name = "simple-salesforce", specifier = "~=1.12.5" },
     { name = "simplejson" },
-    { name = "singer-python", editable = "vendor/singer-python" },
     { name = "singer-sdk", specifier = ">=0.50,<1" },
     { name = "snowflake-connector-python", specifier = ">=4.0.0" },
     { name = "sshtunnel", specifier = "==0.4.0" },
@@ -4438,7 +4438,7 @@ requires-dist = [
 
 [[package]]
 name = "mage-ml"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
@@ -4934,6 +4934,29 @@ dev = [
 name = "mageml-engine"
 version = "0.2.2"
 source = { editable = "packages/mageml-engine" }
+
+[[package]]
+name = "mageml-singer-python"
+version = "5.13.0.post3"
+source = { editable = "vendor/singer-python" }
+dependencies = [
+    { name = "backoff" },
+    { name = "ciso8601" },
+    { name = "jsonschema" },
+    { name = "python-dateutil" },
+    { name = "pytz" },
+    { name = "simplejson" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "backoff", specifier = ">=2.2,<3" },
+    { name = "ciso8601", specifier = ">=2.3,<3" },
+    { name = "jsonschema", specifier = ">=4.25,<5" },
+    { name = "python-dateutil", specifier = ">=2.8,<3" },
+    { name = "pytz", specifier = ">=2018.4" },
+    { name = "simplejson", specifier = ">=3.19,<5" },
+]
 
 [[package]]
 name = "mako"
@@ -9056,29 +9079,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/f9/2f/e7eb1fc2f14787f2beae62bc9875515077cba0b6b302291add04f848cd1e/simplejson-4.2.0-cp314-cp314t-win32.whl", hash = "sha256:f5e049724de2f5a1e60706309629103d6797d2c2e820ed8fd82b49db6aa8e548", size = 93734, upload-time = "2026-10-03T03:33:15.453Z" },
     { url = "https://files.pythonhosted.org/packages/a2/3a/cb62fa5cea574c4c276d536d8e883b2ce04e4b0252ce2a0b71b8e542d31a/simplejson-4.2.0-cp314-cp314t-win_amd64.whl", hash = "sha256:95efb56258efeba8b5e3c502f499bfaef15e4f02bec71d2450a7f7954ac7f9ce", size = 96391, upload-time = "2026-10-03T03:33:16.835Z" },
     { url = "https://files.pythonhosted.org/packages/e9/4c/9acdf4ae4f41c09a09ad17427e5ee912f35aa56ea1d1723a9d927d659d4e/simplejson-4.2.0-py3-none-any.whl", hash = "sha256:c2a2e5f43287cbe3413f7b73b04d5a6f75c7bd93d783e628f5978853a2ef738d", size = 72826, upload-time = "2026-10-03T03:34:21.667Z" },
-]
-
-[[package]]
-name = "singer-python"
-version = "5.13.0+mage.3"
-source = { editable = "vendor/singer-python" }
-dependencies = [
-    { name = "backoff" },
-    { name = "ciso8601" },
-    { name = "jsonschema" },
-    { name = "python-dateutil" },
-    { name = "pytz" },
-    { name = "simplejson" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "backoff", specifier = ">=2.2,<3" },
-    { name = "ciso8601", specifier = ">=2.3,<3" },
-    { name = "jsonschema", specifier = ">=4.25,<5" },
-    { name = "python-dateutil", specifier = ">=2.8,<3" },
-    { name = "pytz", specifier = ">=2018.4" },
-    { name = "simplejson", specifier = ">=3.19,<5" },
 ]
 
 [[package]]

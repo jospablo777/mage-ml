@@ -77,7 +77,7 @@ uv sync
 uv run mage start my_project
 ```
 
-`mage-ml`, `column-atlas-native`, `mage-integrations` and MageML's `singer-python`
+`mage-ml`, `column-atlas-native`, `mage-integrations` and `mageml-singer-python`
 come from the `mageml` index, and the other packages from PyPI. `uv add` writes the
 same index, plus `mage-ml = { index = "mageml" }` under `[tool.uv.sources]`, which
 pins `mage-ml` to it.

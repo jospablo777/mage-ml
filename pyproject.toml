@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mage-ml"
-version = "0.4.0"
+version = "0.5.0"
 description = "Data and ML pipelines in Python, R, Rust and SQL, built for ML engineers. Based on Mage."
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
@@ -350,7 +350,7 @@ exclude = ["runtimes/*"]
 column-atlas-native = { workspace = true }
 mageml-engine = { workspace = true }
 mage-integrations = { workspace = true }
-singer-python = { workspace = true }
+mageml-singer-python = { workspace = true }
 
 [tool.setuptools.packages.find]
 where = ["."]

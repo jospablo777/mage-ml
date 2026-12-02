@@ -154,7 +154,7 @@ class ReleaseIndexTests(unittest.TestCase):
             self.generate()
 
     def test_metadata_name_must_match_filename(self) -> None:
-        wheel(self.wheels, metadata_name='singer-python')
+        wheel(self.wheels, metadata_name='mageml-singer-python')
         with self.assertRaisesRegex(index.ValidationError, 'METADATA Name'):
             self.generate()
 

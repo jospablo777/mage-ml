@@ -31,7 +31,9 @@ import time
 import urllib.request
 from pathlib import Path
 
-MAINTAINED = ('mage-ml', 'mage-integrations', 'singer-python', 'column-atlas-native')
+MAINTAINED = (
+    'mage-ml', 'mage-integrations', 'mageml-singer-python', 'column-atlas-native',
+)
 IMPORT_CHECK = '''
 import json, tempfile, os
 import mage_ai, pandas, polars, pyarrow, pyarrow.parquet as pq, column_atlas_native

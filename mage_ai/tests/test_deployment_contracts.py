@@ -162,8 +162,14 @@ class PublishWorkflowTest(unittest.TestCase):
         self.assertIn('--no-sources', text)
         self.assertIn('--release --locked', text)
         self.assertNotIn('--clobber', text)
-        self.assertNotIn('pypi', text.lower())
         self.assertEqual(workflow['jobs']['publish']['if'], 'inputs.publish')
+        # PyPI only after the release is published, by trusted publishing: no stored token.
+        pypi = workflow['jobs']['pypi']
+        self.assertIn('publish', pypi['needs'])
+        self.assertEqual(pypi['environment']['name'], 'pypi')
+        self.assertEqual(pypi['permissions'], {'id-token': 'write'})
+        self.assertNotIn('secrets.', str(pypi))
+        self.assertNotIn('password', str(pypi))
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
         uses = [step['uses'] for job in workflow['jobs'].values()
                 for step in job.get('steps', []) if 'uses' in step]

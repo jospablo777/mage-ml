@@ -39,7 +39,7 @@ def records() -> list[dict]:
     result = [
         artifact('mage-ml', '1.0.0'),
         artifact('mage-integrations', '1.0.0'),
-        artifact('singer-python', '5.13.0+mage.1'),
+        artifact('mageml-singer-python', '5.13.0.post1'),
     ]
     for platform in (
         'manylinux_2_28_x86_64',
@@ -56,7 +56,7 @@ OPTIONS = dict(
     native_version='0.2.0',
     targets=list(installer.TARGETS),
     integrations_version='1.0.0',
-    singer_version='5.13.0+mage.1',
+    singer_version='5.13.0.post1',
 )
 
 
@@ -130,8 +130,8 @@ class InstallerTests(unittest.TestCase):
         text = installer.render(records(), **OPTIONS)['integrations.txt']
         self.assertIn('mage-ml[integrations] @', text)
         self.assertIn('mage-integrations @', text)
-        self.assertIn('singer-python @', text)
-        self.assertIn('5.13.0%2Bmage.1', text)
+        self.assertIn('mageml-singer-python @', text)
+        self.assertIn('5.13.0.post1', text)
 
     def test_incomplete_or_ambiguous_native_matrix_fails(self) -> None:
         incomplete = records()[:-1]

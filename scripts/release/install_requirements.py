@@ -104,7 +104,7 @@ def render(
     result = {'base.txt': header + '\n'.join([reference(main), *native_lines]) + '\n'}
     if integrations_version and singer_version:
         integrations = universal(artifacts, 'mage-integrations', integrations_version)
-        singer = universal(artifacts, 'singer-python', singer_version)
+        singer = universal(artifacts, 'mageml-singer-python', singer_version)
         result['integrations.txt'] = (
             header
             + '\n'.join(

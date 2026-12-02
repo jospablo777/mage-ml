@@ -100,7 +100,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       uv sync --locked --no-editable --no-default-groups \
       --extra all --extra integrations --extra services \
       --reinstall-package mage-ml --reinstall-package mage-integrations \
-      --reinstall-package singer-python --reinstall-package column-atlas-native \
+      --reinstall-package mageml-singer-python --reinstall-package column-atlas-native \
       --reinstall-package mageml-engine && \
     uv pip check --python /opt/mage/bin/python && \
     /opt/mage/bin/python scripts/check_installed_source.py mage_ai && \

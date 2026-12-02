@@ -39,7 +39,7 @@ PACKAGES = {
         'mage_ai/pipeline_services/service/crates/core',
     ]),
     'mage-integrations': ('mage_integrations/pyproject.toml', ['mage_integrations']),
-    'singer-python': ('vendor/singer-python/pyproject.toml', ['vendor/singer-python']),
+    'mageml-singer-python': ('vendor/singer-python/pyproject.toml', ['vendor/singer-python']),
     'mageml-engine': (
         'packages/mageml-engine/pyproject.toml',
         ['packages/mageml-engine', 'mage_ai/pipeline_services/service'],

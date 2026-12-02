@@ -35,7 +35,9 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 PROJECTS = frozenset({
-    'mage-ml', 'column-atlas-native', 'mage-integrations', 'singer-python', 'mageml-engine',
+    'mage-ml', 'column-atlas-native', 'mage-integrations', 'mageml-engine',
+    # Its name until 0.5.0; the index keeps serving those wheels.
+    'singer-python', 'mageml-singer-python',
 })
 VERSION = re.compile(
     r'[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?(?:\+[a-z0-9]+(?:\.[a-z0-9]+)*)?\Z'

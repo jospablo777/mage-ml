@@ -1,9 +1,13 @@
 # Releasing MageML
 
-Releases are GitHub releases with wheels, and a package index on GitHub Pages
-(`https://jospablo777.github.io/mage-ml/simple/`) that uv and pip install from. Nothing is
-published to PyPI and no container image is published. The workflow is
-`.github/workflows/release.yml`; it runs only by hand.
+Releases are GitHub releases with wheels, a package index on GitHub Pages
+(`https://jospablo777.github.io/mage-ml/simple/`), and, from 0.5.0, the same wheels on PyPI
+(`mage-ml`, `mageml-engine`, `column-atlas-native`, `mage-integrations`,
+`mageml-singer-python`). No container image is published. The workflow is
+`.github/workflows/release.yml`; it runs only by hand. Its `pypi` job runs after the release
+is published, by PyPI trusted publishing (no stored token), and skips wheels PyPI has.
+`mageml-airflow` and `mlflow-ibm-cos` are published on their own with
+`.github/workflows/publish_pypi.yml`.
 
 ## Once per repository
 
@@ -41,7 +45,7 @@ how to reproduce each check locally.
 
    ```bash
    (cd mage_ai/frontend && yarn export_prod && yarn export_prod_base_path)
-   for p in mage-ml mage-integrations singer-python column-atlas-native; do
+   for p in mage-ml mage-integrations mageml-singer-python column-atlas-native; do
      uv build --package $p --wheel --no-sources --out-dir dist-release
    done
    python3 scripts/release/qualify_install.py dist-release --version X.Y.Z --report q.json

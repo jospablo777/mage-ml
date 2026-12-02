@@ -57,7 +57,7 @@ dependencies = [
   "xlsx2csv>=0.8.6",
   "xmltodict>=1.0",
   "zenpy>=2.0.57",
-  "singer-python==5.13.0+mage.3",
+  "mageml-singer-python==5.13.0.post3",
   "lxml>=6.1,<7",
   "async-timeout>=4,<6",
 ]

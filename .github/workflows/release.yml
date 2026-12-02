@@ -109,7 +109,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - name: Build the Python wheels
         run: |
-          for package in mage-ml mage-integrations singer-python; do
+          for package in mage-ml mage-integrations mageml-singer-python; do
             uv build --package "$package" --wheel --no-sources --out-dir release-wheels
           done
           ls -la release-wheels
@@ -504,3 +504,30 @@ jobs:
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  pypi:
+    name: Publish the wheels to PyPI
+    # After the GitHub release and the index, from the same qualified wheels. PyPI trusted
+    # publishing: no token is stored; PyPI accepts this workflow, in the `pypi` environment,
+    # for mage-ml, mageml-engine, column-atlas-native, mage-integrations and
+    # mageml-singer-python. A wheel PyPI has already (a package whose version did not
+    # change) is skipped.
+    needs: [contract, publish]
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/mage-ml/${{ needs.contract.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheels-*
+          path: release-wheels
+          merge-multiple: true
+      - name: List the wheels
+        run: ls -la release-wheels
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: release-wheels/
+          skip-existing: true

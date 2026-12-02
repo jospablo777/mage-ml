@@ -35,7 +35,7 @@ INDEX_SCRIPT = ROOT / 'scripts/release/release_index.py'
 VERSION = '99.0.0+fixture.1'
 # The fixtures and consumer projects allow the Pythons MageML does.
 REQUIRES_PYTHON = tomllib.loads((ROOT / 'pyproject.toml').read_text())['project']['requires-python']
-PROJECTS = ('mage-ml', 'column-atlas-native', 'mage-integrations', 'singer-python')
+PROJECTS = ('mage-ml', 'column-atlas-native', 'mage-integrations', 'mageml-singer-python')
 COMMANDS: list[dict] = []
 
 
@@ -151,8 +151,8 @@ class ConsumerTests(unittest.TestCase):
                 f'mage-integrations=={VERSION}; extra == "integrations"',
             ),
             'column-atlas-native': (),
-            'mage-integrations': (f'singer-python=={VERSION}',),
-            'singer-python': (),
+            'mage-integrations': (f'mageml-singer-python=={VERSION}',),
+            'mageml-singer-python': (),
         }
         cls.wheels = {
             name: write_wheel(assets, name, dependencies)
