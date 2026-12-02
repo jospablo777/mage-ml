@@ -649,9 +649,38 @@ fn parts(service: &Arc<Service>, pipeline: &Pipeline, log: RunLog) -> Result<Str
         None => None,
     };
     // Message data in memory, for the editor's tap: development runs only.
-    let tap = std::env::var("MAGE_SERVICE_TAP").is_ok_and(|v| v == "on" || v == "1");
+    let tap = tap_on();
     let transform = transform_session(service, pipeline, log, tap)?;
-    Ok(StreamParts {
+    Ok(parts_of(
+        pipeline,
+        source,
+        sinks,
+        dead_letter,
+        transform,
+        tap,
+        None,
+    ))
+}
+
+/// Whether the stream keeps the last messages at each tap point for the editor's tap
+/// (MAGE_SERVICE_TAP=on): development runs only.
+fn tap_on() -> bool {
+    std::env::var("MAGE_SERVICE_TAP").is_ok_and(|v| v == "on" || v == "1")
+}
+
+/// A stream's parts from what its delivery chose: its source, its sinks and dead letters,
+/// and the transaction they write through, if any.
+fn parts_of(
+    pipeline: &Pipeline,
+    source: Box<dyn Source>,
+    sinks: Vec<(Arc<dyn Sink>, Option<String>)>,
+    dead_letter: Option<Arc<dyn Sink>>,
+    transform: Option<Box<dyn TransformSession>>,
+    tap: bool,
+    transaction: Option<Arc<dyn mage_stream_ports::Transaction>>,
+) -> StreamParts {
+    let stream = pipeline.stream.as_ref().expect("a stream");
+    StreamParts {
         name: pipeline.uuid.clone(),
         source,
         sinks,
@@ -662,8 +691,31 @@ fn parts(service: &Arc<Service>, pipeline: &Pipeline, log: RunLog) -> Result<Str
         pause: None,
         tap,
         time: stream.time.clone().map(crate::stream_time::Lateness::new),
-        transaction: None,
-    })
+        transaction,
+    }
+}
+
+/// The stream's sinks and its dead-letter sink, each made by `sink` from its settings: one
+/// transaction's sinks, for exactly-once delivery.
+#[cfg(feature = "kafka")]
+#[allow(clippy::type_complexity)]
+fn sinks_through<S: Sink + 'static>(
+    service: &Arc<Service>,
+    stream: &mage_service_core::manifest::Stream,
+    sink: impl Fn(&Value) -> Result<S, ConnectorError>,
+) -> Result<(Vec<(Arc<dyn Sink>, Option<String>)>, Option<Arc<dyn Sink>>), String> {
+    let mut sinks = Vec::new();
+    for connector in &stream.sinks {
+        let made = sink(&settings(service, connector)).map_err(|e| e.message)?;
+        sinks.push((Arc::new(made) as Arc<dyn Sink>, connector.after.clone()));
+    }
+    let dead_letter = match &stream.errors.dead_letter {
+        Some(connector) => Some(Arc::new(
+            sink(&settings(service, connector)).map_err(|e| e.message)?,
+        ) as Arc<dyn Sink>),
+        None => None,
+    };
+    Ok((sinks, dead_letter))
 }
 
 /// Exactly-once delivery: a Kafka source whose sinks, dead letters included, write through
@@ -717,7 +769,7 @@ fn kafka_to_kafka_parts(
             ));
         }
     }
-    let tap = std::env::var("MAGE_SERVICE_TAP").is_ok_and(|v| v == "on" || v == "1");
+    let tap = tap_on();
     let transform = transform_session(service, pipeline, log, tap)?;
     let starts = from_savepoint(service, pipeline).map_err(|e| e.message)?;
     let source =
@@ -732,34 +784,16 @@ fn kafka_to_kafka_parts(
             &format!("mageml-{}-{}", pipeline.uuid, instance.trim()),
         )
         .map_err(|e| e.message)?;
-    let mut sinks = Vec::new();
-    for connector in &stream.sinks {
-        let sink = transaction
-            .sink(&settings(service, connector))
-            .map_err(|e| e.message)?;
-        sinks.push((Arc::new(sink) as Arc<dyn Sink>, connector.after.clone()));
-    }
-    let dead_letter = match &stream.errors.dead_letter {
-        Some(connector) => Some(Arc::new(
-            transaction
-                .sink(&settings(service, connector))
-                .map_err(|e| e.message)?,
-        ) as Arc<dyn Sink>),
-        None => None,
-    };
-    Ok(StreamParts {
-        name: pipeline.uuid.clone(),
-        source: Box::new(source),
+    let (sinks, dead_letter) = sinks_through(service, stream, |s| transaction.sink(s))?;
+    Ok(parts_of(
+        pipeline,
+        Box::new(source),
         sinks,
         dead_letter,
         transform,
-        config: runner_config(stream),
-        shutdown_deadline: Duration::from_secs(20),
-        pause: None,
         tap,
-        time: stream.time.clone().map(crate::stream_time::Lateness::new),
-        transaction: Some(Arc::new(transaction)),
-    })
+        Some(Arc::new(transaction)),
+    ))
 }
 
 /// PostgreSQL sinks on one database write through one PostgreSQL transaction that keeps the
@@ -803,7 +837,7 @@ fn kafka_to_postgres_parts(
             crate::savepoints::START_FROM
         ));
     }
-    let tap = std::env::var("MAGE_SERVICE_TAP").is_ok_and(|v| v == "on" || v == "1");
+    let tap = tap_on();
     let transform = transform_session(service, pipeline, log, tap)?;
     let batch = &stream.batch;
     let source = mage_connector_kafka::KafkaSource::with_start_positions(
@@ -814,34 +848,16 @@ fn kafka_to_postgres_parts(
     )
     .map_err(|e| e.message)?;
     transaction.name_positions_with(source.position_names());
-    let mut sinks = Vec::new();
-    for connector in &stream.sinks {
-        let sink = transaction
-            .sink(&settings(service, connector))
-            .map_err(|e| e.message)?;
-        sinks.push((Arc::new(sink) as Arc<dyn Sink>, connector.after.clone()));
-    }
-    let dead_letter = match &stream.errors.dead_letter {
-        Some(connector) => Some(Arc::new(
-            transaction
-                .sink(&settings(service, connector))
-                .map_err(|e| e.message)?,
-        ) as Arc<dyn Sink>),
-        None => None,
-    };
-    Ok(StreamParts {
-        name: pipeline.uuid.clone(),
-        source: Box::new(source),
+    let (sinks, dead_letter) = sinks_through(service, stream, |s| transaction.sink(s))?;
+    Ok(parts_of(
+        pipeline,
+        Box::new(source),
         sinks,
         dead_letter,
         transform,
-        config: runner_config(stream),
-        shutdown_deadline: Duration::from_secs(20),
-        pause: None,
         tap,
-        time: stream.time.clone().map(crate::stream_time::Lateness::new),
-        transaction: Some(transaction as Arc<dyn mage_stream_ports::Transaction>),
-    })
+        Some(transaction as Arc<dyn mage_stream_ports::Transaction>),
+    ))
 }
 
 /// One Iceberg sink whose commits keep the source's positions as table properties; the
@@ -865,7 +881,7 @@ fn kafka_to_iceberg_parts(
             crate::savepoints::START_FROM
         ));
     }
-    let tap = std::env::var("MAGE_SERVICE_TAP").is_ok_and(|v| v == "on" || v == "1");
+    let tap = tap_on();
     let transform = transform_session(service, pipeline, log, tap)?;
     let batch = &stream.batch;
     let source = mage_connector_kafka::KafkaSource::with_start_positions(
@@ -877,19 +893,15 @@ fn kafka_to_iceberg_parts(
     .map_err(|e| e.message)?;
     transaction.name_positions_with(source.position_names());
     let sink = Arc::new(transaction.sink()) as Arc<dyn Sink>;
-    Ok(StreamParts {
-        name: pipeline.uuid.clone(),
-        source: Box::new(source),
-        sinks: vec![(sink, stream.sinks[0].after.clone())],
-        dead_letter: None,
+    Ok(parts_of(
+        pipeline,
+        Box::new(source),
+        vec![(sink, stream.sinks[0].after.clone())],
+        None,
         transform,
-        config: runner_config(stream),
-        shutdown_deadline: Duration::from_secs(20),
-        pause: None,
         tap,
-        time: stream.time.clone().map(crate::stream_time::Lateness::new),
-        transaction: Some(transaction as Arc<dyn mage_stream_ports::Transaction>),
-    })
+        Some(transaction as Arc<dyn mage_stream_ports::Transaction>),
+    ))
 }
 
 #[cfg(not(feature = "kafka"))]
