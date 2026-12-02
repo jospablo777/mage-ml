@@ -14,7 +14,8 @@ import useProject from '@utils/models/project/useProject';
 import { AlertTriangle, Check, Close, CubeWithArrowDown } from '@oracle/icons';
 import { UNIT } from '@oracle/styles/units/spacing';
 import { onSuccess } from '@api/utils/response';
-import { GUIDE_URL, POLL_MS, PREVIEW_DELAY_MS, STAGE_CEILINGS, ServiceExportType } from './types';
+import useExportJob from './useExportJob';
+import { GUIDE_URL, PREVIEW_DELAY_MS, ServiceExportType } from './types';
 import {
   BodyStyle,
   CardStyle,
@@ -36,6 +37,7 @@ export * from './types';
 export * from './index.style';
 export * from './utils';
 export * from './parts';
+export { useExportJob };
 
 type PipelineServiceExportProps = {
   name?: string;
@@ -60,9 +62,11 @@ function PipelineServiceExport({
   const [showNotes, setShowNotes] = useState<boolean>(false);
   const [preview, setPreview] = useState<ServiceExportType>(null);
   const [previewing, setPreviewing] = useState<boolean>(false);
-  const [job, setJob] = useState<ServiceExportType>(null);
-  const [shownProgress, setShownProgress] = useState<number>(0);
   const [service, setService] = useState<ServiceExportType>(null);
+  const { follow, job, running, setJob, shownProgress } = useExportJob((latest) => {
+    setService(latest);
+    onExported?.(latest);
+  });
   const previewRequest = useRef<number>(0);
 
   const { data: dataPipelines } = api.pipelines.list({ _limit: 1000, include_schedules: 1 }, {
@@ -99,8 +103,7 @@ function PipelineServiceExport({
     {
       onSuccess: (response: any) => onSuccess(response, {
         callback: ({ pipeline_service_export: started }) => {
-          setShownProgress(started?.progress || 0.05);
-          setJob(started);
+          follow(started);
         },
         onErrorCallback: (response) => {
           setJob({
@@ -154,49 +157,6 @@ function PipelineServiceExport({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected.join(','), slug, maxRunsValue]);
 
-  const running = job?.state === 'running';
-
-  // Follow a running export.
-  const { data: dataJob } = api.pipeline_service_exports.detail(
-    running ? job?.name : null,
-    {},
-    { refreshInterval: running ? POLL_MS : 0 },
-  );
-  useEffect(() => {
-    const latest: ServiceExportType = dataJob?.pipeline_service_export;
-    if (!latest || !running || latest.name !== job?.name) {
-      return;
-    }
-    if (latest.state === 'completed') {
-      setShownProgress(1);
-      setTimeout(() => {
-        setService(latest);
-        setJob(null);
-        onExported?.(latest);
-      }, 350);
-    } else {
-      setJob(latest);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataJob]);
-
-  // Move the bar toward the end of the current stage while it runs.
-  useEffect(() => {
-    if (!running) {
-      return;
-    }
-    const interval = setInterval(() => {
-      setShownProgress((prev) => {
-        const reported = job?.progress || 0;
-        const [, ceiling] = STAGE_CEILINGS.find(([end]) => reported < end) || [1, 0.99];
-        const floor = Math.max(prev, reported);
-
-        return floor + Math.max(0, ceiling - floor) * 0.06;
-      });
-    }, 120);
-
-    return () => clearInterval(interval);
-  }, [running, job?.progress]);
 
   const problems = preview?.problems || [];
   const ready = !!preview && !problems.length && !previewing;

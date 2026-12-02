@@ -43,6 +43,7 @@ import {
   ServiceExportType,
   plural,
   slugServiceName,
+  useExportJob,
 } from '@components/PipelineServiceExport';
 import ImageSize, { ImageBuildType } from '@components/PipelineServiceExport/ImageSize';
 import { UNIT } from '@oracle/styles/units/spacing';
@@ -69,7 +70,6 @@ import {
 } from './index.style';
 
 const CHECK_DELAY_MS = 500;
-const POLL_MS = 300;
 
 type AfterRunTriggerType = {
   id: number;
@@ -179,9 +179,11 @@ function Workbench({
   const [lastGoodCheck, setLastGoodCheck] = useState<ServiceExportType>(null);
   const [checking, setChecking] = useState<boolean>(false);
   const [includeInput, setIncludeInput] = useState<string>('');
-  const [job, setJob] = useState<ServiceExportType>(null);
-  const [shownProgress, setShownProgress] = useState<number>(0);
   const [exported, setExported] = useState<ServiceExportType>(null);
+  const { follow, job, running, setJob, shownProgress } = useExportJob((latest) => {
+    setExported(latest);
+    onExported();
+  });
   const [modelRows, setModelRows] = useState<ModelRowType[]>(
     () => (saved.models || []).map(rowFromModel),
   );
@@ -355,8 +357,7 @@ function Workbench({
     {
       onSuccess: (response: any) => onSuccess(response, {
         callback: ({ pipeline_service_export: started }) => {
-          setShownProgress(started?.progress || 0.05);
-          setJob(started);
+          follow(started);
         },
         onErrorCallback: (response) => setJob({
           name: slug,
@@ -367,45 +368,6 @@ function Workbench({
     },
   );
 
-  const running = job?.state === 'running';
-  const { data: dataJob } = api.pipeline_service_exports.detail(
-    running ? job?.name : null,
-    {},
-    { refreshInterval: running ? POLL_MS : 0 },
-  );
-  useEffect(() => {
-    const latest: ServiceExportType = dataJob?.pipeline_service_export;
-    if (!latest || !running || latest.name !== job?.name) {
-      return;
-    }
-    if (latest.state === 'completed') {
-      setShownProgress(1);
-      setTimeout(() => {
-        setExported(latest);
-        setJob(null);
-        onExported();
-      }, 300);
-    } else {
-      setJob(latest);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataJob]);
-  useEffect(() => {
-    if (!running) {
-      return;
-    }
-    const interval = setInterval(() => {
-      setShownProgress((prev) => {
-        const reported = job?.progress || 0;
-        const ceiling = reported < 0.6 ? 0.55 : 0.95;
-        const floor = Math.max(prev, reported);
-
-        return floor + Math.max(0, ceiling - floor) * 0.06;
-      });
-    }, 120);
-
-    return () => clearInterval(interval);
-  }, [running, job?.progress]);
 
   const exportNow = async () => {
     if (dirty) {
