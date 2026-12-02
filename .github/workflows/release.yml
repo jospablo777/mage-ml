@@ -506,17 +506,21 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   pypi:
-    name: Publish the wheels to PyPI
+    name: Publish ${{ matrix.package }} to PyPI
     # After the GitHub release and the index, from the same qualified wheels. PyPI trusted
-    # publishing: no token is stored; PyPI accepts this workflow, in the `pypi` environment,
-    # for mage-ml, mageml-engine, column-atlas-native, mage-integrations and
-    # mageml-singer-python. A wheel PyPI has already (a package whose version did not
-    # change) is skipped.
+    # publishing: no token is stored. PyPI allows one pending publisher per workflow and
+    # environment, so each package uploads from its own job, in its own pypi-<package>
+    # environment. A wheel PyPI has already (a package whose version did not change) is
+    # skipped.
     needs: [contract, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [mage-ml, mageml-engine, column-atlas-native, mage-integrations, mageml-singer-python]
     runs-on: ubuntu-24.04
     environment:
-      name: pypi
-      url: https://pypi.org/project/mage-ml/${{ needs.contract.outputs.version }}/
+      name: pypi-${{ matrix.package }}
+      url: https://pypi.org/project/${{ matrix.package }}/
     permissions:
       id-token: write
     steps:
@@ -525,9 +529,15 @@ jobs:
           pattern: wheels-*
           path: release-wheels
           merge-multiple: true
-      - name: List the wheels
-        run: ls -la release-wheels
+      - name: Keep this package's wheels
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          prefix=$(echo "$PACKAGE" | tr '-' '_')
+          mkdir upload
+          mv release-wheels/"$prefix"-*.whl upload/
+          ls -la upload
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          packages-dir: release-wheels/
+          packages-dir: upload/
           skip-existing: true

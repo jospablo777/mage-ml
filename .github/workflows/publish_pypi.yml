@@ -2,8 +2,9 @@ name: Publish to PyPI
 
 # The packages that live on PyPI, for environments that do not install MageML: the Airflow
 # operator (packages/mageml-airflow) and the MLflow artifact store for IBM Cloud Object
-# Storage (packages/mlflow-ibm-cos, on PyPI as mageml-mlflow-ibm-cos). PyPI trusted publishing: no token is stored; PyPI
-# accepts this workflow, in the `pypi` environment, for the projects registered to it.
+# Storage (packages/mlflow-ibm-cos, on PyPI as mageml-mlflow-ibm-cos). PyPI trusted
+# publishing: no token is stored; PyPI accepts this workflow in each package's
+# `pypi-<package>` environment.
 # Run it by hand; with `publish` off it only builds and checks.
 
 on:
@@ -76,8 +77,10 @@ jobs:
     if: inputs.publish
     needs: build
     runs-on: ubuntu-24.04
+    # One environment per package: PyPI allows one pending publisher per workflow and
+    # environment, so each package's is pypi-<package>.
     environment:
-      name: pypi
+      name: pypi-${{ inputs.package }}
       url: https://pypi.org/project/${{ inputs.package }}/
     permissions:
       # PyPI trusted publishing.

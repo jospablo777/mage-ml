@@ -166,7 +166,8 @@ class PublishWorkflowTest(unittest.TestCase):
         # PyPI only after the release is published, by trusted publishing: no stored token.
         pypi = workflow['jobs']['pypi']
         self.assertIn('publish', pypi['needs'])
-        self.assertEqual(pypi['environment']['name'], 'pypi')
+        self.assertEqual(pypi['environment']['name'], 'pypi-${{ matrix.package }}')
+        self.assertEqual(len(pypi['strategy']['matrix']['package']), 5)
         self.assertEqual(pypi['permissions'], {'id-token': 'write'})
         self.assertNotIn('secrets.', str(pypi))
         self.assertNotIn('password', str(pypi))
