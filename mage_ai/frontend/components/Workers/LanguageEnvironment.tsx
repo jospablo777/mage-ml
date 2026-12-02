@@ -15,38 +15,21 @@ import Spinner from '@oracle/components/Spinner';
 import Text from '@oracle/elements/Text';
 import TextInput from '@oracle/elements/Inputs/TextInput';
 import api from '@api';
-import dark from '@oracle/styles/themes/dark';
-import { BORDER_RADIUS_SMALL } from '@oracle/styles/units/borders';
 import {
   CardStyle,
   MonoStyle,
   PillStyle,
+  plural,
   TableStyle,
   ToneType,
-  plural,
+  UsageTable,
   usageText,
 } from './shared';
 import { LanguageEnvironmentType } from './types';
-import { MONO_FONT_FAMILY_REGULAR } from '@oracle/styles/fonts/primary';
 import { UNIT } from '@oracle/styles/units/spacing';
 import { onSuccess } from '@api/utils/response';
 import { reloadLanguageEnvironments } from '@utils/models/blockEnvironment';
-
-const CodeStyle = styled.pre`
-  border-radius: ${BORDER_RADIUS_SMALL}px;
-  font-family: ${MONO_FONT_FAMILY_REGULAR};
-  font-size: 12px;
-  line-height: 1.7;
-  margin: 0;
-  overflow-x: auto;
-  padding: ${UNIT * 1.5}px;
-  white-space: pre;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).popup};
-    color: ${(props.theme.content || dark.content).default};
-  `}
-`;
+import CommandStyle from '@components/shared/CommandStyle';
 
 const ColumnsStyle = styled.div`
   display: grid;
@@ -96,32 +79,10 @@ function UsedBy({ environment }: { environment: LanguageEnvironmentType }) {
       )}
       {pipelines.length > 0 && (
         <Spacing mt={1}>
-          <TableStyle aria-label="Pipelines that use it">
-            <thead>
-              <tr><th>Pipeline</th><th>Blocks</th><th /></tr>
-            </thead>
-            <tbody>
-              {pipelines.map(usage => (
-                <tr key={usage.pipeline}>
-                  <td>
-                    <NextLink as={`/pipelines/${usage.pipeline}/edit`}
-                      href="/pipelines/[pipeline]/edit"
-                      legacyBehavior
-                      passHref
-                    >
-                      <Link>{usage.name}</Link>
-                    </NextLink>
-                  </td>
-                  <td><MonoStyle>{usage.blocks.join(', ')}</MonoStyle></td>
-                  <td>
-                    {usage.default && (
-                      <Text muted xsmall>the pipeline&apos;s choice for its blocks</Text>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </TableStyle>
+          <UsageTable
+            defaultNote="the pipeline's choice for its blocks"
+            usages={pipelines}
+          />
         </Spacing>
       )}
     </CardStyle>
@@ -359,7 +320,7 @@ function LanguageEnvironment({ language }: { language: string }) {
               <CopyToClipboard copiedText={commands} linkText="Copy" small withCopyIcon />
             </FlexContainer>
             <Spacing mt={1} />
-            <CodeStyle aria-label="Commands">{commands}</CodeStyle>
+            <CommandStyle aria-label="Commands">{commands}</CommandStyle>
           </CardStyle>
         </ColumnsStyle>
       </Spacing>

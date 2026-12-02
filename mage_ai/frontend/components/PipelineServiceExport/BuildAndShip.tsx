@@ -24,6 +24,7 @@ import {
   platformProgress,
   shipCommands,
 } from './registries';
+import CommandStyle from '@components/shared/CommandStyle';
 
 const POLL_MS = 700;
 
@@ -68,23 +69,7 @@ const GridStyle = styled.div`
   grid-template-columns: repeat(auto-fit, minmax(${UNIT * 22}px, 1fr));
 `;
 
-const CodeStyle = styled.pre`
-  border-radius: ${BORDER_RADIUS_SMALL}px;
-  font-family: ${MONO_FONT_FAMILY_REGULAR};
-  font-size: 12px;
-  line-height: 1.7;
-  margin: 0;
-  overflow-x: auto;
-  padding: ${UNIT * 1.5}px;
-  white-space: pre;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).popup};
-    color: ${(props.theme.content || dark.content).default};
-  `}
-`;
-
-const LogStyle = styled(CodeStyle)`
+const LogStyle = styled(CommandStyle)`
   max-height: ${UNIT * 40}px;
   overflow: auto;
   white-space: pre-wrap;
@@ -288,7 +273,7 @@ function BuildAndShip({ name }: { name: string }) {
           </Text>
           <CopyToClipboard copiedText={lines} linkText="Copy" small withCopyIcon />
         </FlexContainer>
-        <Spacing mt={1}><CodeStyle>{lines}</CodeStyle></Spacing>
+        <Spacing mt={1}><CommandStyle>{lines}</CommandStyle></Spacing>
         {problem && (
           <Spacing mt={1}><Text small warning>{problem}</Text></Spacing>
         )}

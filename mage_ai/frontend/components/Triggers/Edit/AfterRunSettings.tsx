@@ -15,8 +15,9 @@ import {
   PipelineScheduleSettingsType,
 } from '@interfaces/PipelineScheduleType';
 import { BORDER_RADIUS_SMALL } from '@oracle/styles/units/borders';
-import { FONT_FAMILY_MEDIUM, MONO_FONT_FAMILY_REGULAR } from '@oracle/styles/fonts/primary';
+import { MONO_FONT_FAMILY_REGULAR } from '@oracle/styles/fonts/primary';
 import { UNIT } from '@oracle/styles/units/spacing';
+import SegmentStyle from '@components/shared/SegmentStyle';
 
 const LANGUAGE_NAMES = { python: 'Python', r: 'R', rust: 'Rust', sql: 'SQL' };
 const ENDING_OPTIONS: { label: string; value: PipelineScheduleSettingsType['after_status'] }[] = [
@@ -79,36 +80,6 @@ const RadioStyle = styled.span<{ selected: boolean }>`
       ? (props.theme.interactive || dark.interactive).linkPrimary
       : (props.theme.content || dark.content).muted};
   `}
-`;
-
-const SegmentStyle = styled.button<{ selected: boolean }>`
-  cursor: pointer;
-  font-family: ${FONT_FAMILY_MEDIUM};
-  font-size: 13px;
-  line-height: ${UNIT * 4}px;
-  padding: 0 ${UNIT * 1.75}px;
-
-  ${props => `
-    background-color: ${props.selected
-      ? (props.theme.interactive || dark.interactive).defaultBackgroundTransparent
-      : 'transparent'};
-    border: 1px solid ${props.selected
-      ? (props.theme.content || dark.content).muted
-      : (props.theme.borders || dark.borders).light};
-    color: ${(props.theme.content || dark.content).default};
-  `}
-
-  &:first-child {
-    border-radius: ${BORDER_RADIUS_SMALL}px 0 0 ${BORDER_RADIUS_SMALL}px;
-  }
-
-  &:last-child {
-    border-radius: 0 ${BORDER_RADIUS_SMALL}px ${BORDER_RADIUS_SMALL}px 0;
-  }
-
-  & + & {
-    margin-left: -1px;
-  }
 `;
 
 const FlowStyle = styled.div`
@@ -241,7 +212,7 @@ function AfterRunSettings({
           />
         </Spacing>
         <Spacing mt={1}>
-          <ListStyle role="radiogroup" aria-label="Pipeline to follow">
+          <ListStyle aria-label="Pipeline to follow" role="radiogroup">
             {!data && <Spacing p={2}><Text muted small>Loading pipelines</Text></Spacing>}
             {data && !others.length && (
               <Spacing p={2}><Text muted small>No pipeline matches.</Text></Spacing>
@@ -278,7 +249,7 @@ function AfterRunSettings({
       <div>
         <Text bold>When its run</Text>
         <Spacing mt={1}>
-          <div role="radiogroup" aria-label="Which endings start it">
+          <div aria-label="Which endings start it" role="radiogroup">
             {ENDING_OPTIONS.map(option => (
               <SegmentStyle
                 aria-checked={ending === option.value}
@@ -286,6 +257,7 @@ function AfterRunSettings({
                 onClick={() => setSettings(prev => ({ ...prev, after_status: option.value }))}
                 role="radio"
                 selected={ending === option.value}
+                spacing={1.75}
                 type="button"
               >
                 {option.label}

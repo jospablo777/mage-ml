@@ -23,15 +23,16 @@ import TextInput from '@oracle/elements/Inputs/TextInput';
 import api from '@api';
 import {
   BarStyle,
-  FieldLabel,
   CardStyle,
   ChangesList,
+  FieldLabel,
+  formatBytes,
   MonoStyle,
   PillStyle,
-  TableStyle,
-  formatBytes,
   plural,
   securityState,
+  TableStyle,
+  UsageTable,
   usageText,
   workerState,
 } from './shared';
@@ -295,30 +296,7 @@ function UsedByTab({ worker }: { worker: WorkerType }) {
   }
   return (
     <CardStyle>
-      <TableStyle aria-label="Pipelines that use it">
-        <thead>
-          <tr><th>Pipeline</th><th>Blocks</th><th /></tr>
-        </thead>
-        <tbody>
-          {worker.used_by.map(usage => (
-            <tr key={usage.pipeline}>
-              <td>
-                <NextLink as={`/pipelines/${usage.pipeline}/edit`}
-                  href="/pipelines/[pipeline]/edit"
-                  legacyBehavior
-                  passHref
-                >
-                  <Link>{usage.name}</Link>
-                </NextLink>
-              </td>
-              <td><MonoStyle>{usage.blocks.join(', ')}</MonoStyle></td>
-              <td>
-                {usage.default && <Text muted xsmall>the pipeline&apos;s default worker</Text>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </TableStyle>
+      <UsageTable defaultNote="the pipeline's default worker" usages={worker.used_by} />
     </CardStyle>
   );
 }

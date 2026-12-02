@@ -7,7 +7,7 @@ import Text from '@oracle/elements/Text';
 import TextInput from '@oracle/elements/Inputs/TextInput';
 import dark from '@oracle/styles/themes/dark';
 import { AlertTriangle, Check, Close } from '@oracle/icons';
-import { BORDER_RADIUS, BORDER_RADIUS_SMALL } from '@oracle/styles/units/borders';
+import { BORDER_RADIUS } from '@oracle/styles/units/borders';
 import {
   CommandStyle,
   ServiceExportType,
@@ -15,8 +15,8 @@ import {
   describeModelVersion,
   modelProblem,
 } from '@components/PipelineServiceExport';
-import { FONT_FAMILY_MEDIUM } from '@oracle/styles/fonts/primary';
 import { UNIT } from '@oracle/styles/units/spacing';
+import SegmentStyle from '@components/shared/SegmentStyle';
 
 export type ModelSource = 'alias' | 'version' | 'uri';
 
@@ -156,36 +156,6 @@ const FieldsStyle = styled.div`
 
 const LabelStyle = styled.div`
   margin-bottom: ${UNIT * 0.5}px;
-`;
-
-const SegmentStyle = styled.button<{ selected: boolean }>`
-  cursor: pointer;
-  font-family: ${FONT_FAMILY_MEDIUM};
-  font-size: 13px;
-  line-height: ${UNIT * 4}px;
-  padding: 0 ${UNIT * 1.5}px;
-
-  ${props => `
-    background-color: ${props.selected
-      ? (props.theme.interactive || dark.interactive).defaultBackgroundTransparent
-      : 'transparent'};
-    border: 1px solid ${props.selected
-      ? (props.theme.content || dark.content).muted
-      : (props.theme.borders || dark.borders).light};
-    color: ${(props.theme.content || dark.content).default};
-  `}
-
-  &:first-child {
-    border-radius: ${BORDER_RADIUS_SMALL}px 0 0 ${BORDER_RADIUS_SMALL}px;
-  }
-
-  &:last-child {
-    border-radius: 0 ${BORDER_RADIUS_SMALL}px ${BORDER_RADIUS_SMALL}px 0;
-  }
-
-  & + & {
-    margin-left: -1px;
-  }
 `;
 
 const RemoveStyle = styled.button`

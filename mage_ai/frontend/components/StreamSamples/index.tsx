@@ -15,17 +15,7 @@ import dark from '@oracle/styles/themes/dark';
 import { BORDER_RADIUS } from '@oracle/styles/units/borders';
 import { UNIT } from '@oracle/styles/units/spacing';
 import { parseMessages, useStreamSample } from '@utils/streamSamples';
-
-const SectionStyle = styled.div`
-  border-radius: ${BORDER_RADIUS}px;
-  margin-bottom: ${UNIT * 1.5}px;
-  padding: ${UNIT * 1.5}px;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).panel};
-    border: 1px solid ${(props.theme.borders || dark.borders).light};
-  `}
-`;
+import PanelStyle from '@components/shared/PanelStyle';
 
 const RowStyle = styled.div<{ selected?: boolean }>`
   align-items: center;
@@ -195,7 +185,7 @@ function StreamSamples({ pipelineUUID }: StreamSamplesProps) {
       </Text>
       <Spacing mt={2} />
 
-      <SectionStyle>
+      <PanelStyle>
         <Text bold>Capture from the source</Text>
         <Spacing mt={1} />
         <FlexContainer alignItems="center" flexWrap="wrap">
@@ -248,9 +238,9 @@ function StreamSamples({ pipelineUUID }: StreamSamplesProps) {
             Capture {count || ''} messages
           </Button>
         </FlexContainer>
-      </SectionStyle>
+      </PanelStyle>
 
-      <SectionStyle>
+      <PanelStyle>
         <Text bold>Or paste messages</Text>
         <Text muted small>JSON lines, or one JSON array. Saved under the name above.</Text>
         <Spacing mt={1} />
@@ -265,7 +255,7 @@ function StreamSamples({ pipelineUUID }: StreamSamplesProps) {
         <Button disabled={busy || !pasted.trim() || !name} onClick={savePasted} secondary>
           Save as {name || 'sample'}
         </Button>
-      </SectionStyle>
+      </PanelStyle>
 
       {error && (
         <Spacing mb={2}><Text danger>{error}</Text></Spacing>

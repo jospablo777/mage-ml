@@ -11,9 +11,9 @@ import api from '@api';
 import { TableCopyType, copyHeadline, tableCopyWords } from './copy';
 import { publishStreamBlocks } from './badges';
 import dark from '@oracle/styles/themes/dark';
-import { BORDER_RADIUS } from '@oracle/styles/units/borders';
 import { MONO_FONT_FAMILY_REGULAR } from '@oracle/styles/fonts/primary';
 import { UNIT } from '@oracle/styles/units/spacing';
+import PanelStyle from '@components/shared/PanelStyle';
 
 // A stream on the local engine, from the editor: start it (naming its sinks), see what it
 // does (state, rates, lag, totals, the engine's log), pause, resume and stop it; and check
@@ -82,17 +82,6 @@ export type StreamTapType = {
   points?: string[];
   redacted?: { [path: string]: number };
 };
-
-const PanelStyle = styled.div`
-  border-radius: ${BORDER_RADIUS}px;
-  margin-bottom: ${UNIT * 1.5}px;
-  padding: ${UNIT * 1.5}px;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).panel};
-    border: 1px solid ${(props.theme.borders || dark.borders).light};
-  `}
-`;
 
 const NumbersStyle = styled.div`
   display: grid;

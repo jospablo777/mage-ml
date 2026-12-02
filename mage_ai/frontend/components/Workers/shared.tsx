@@ -1,5 +1,7 @@
+import NextLink from 'next/link';
 import styled from 'styled-components';
 
+import Link from '@oracle/elements/Link';
 import Text from '@oracle/elements/Text';
 import dark from '@oracle/styles/themes/dark';
 import { BORDER_RADIUS, BORDER_RADIUS_SMALL } from '@oracle/styles/units/borders';
@@ -224,5 +226,39 @@ export function FieldLabel({ children, htmlFor }: { children: any; htmlFor?: str
     <label htmlFor={htmlFor} style={{ display: 'block', marginBottom: UNIT / 2 }}>
       <Text bold small>{children}</Text>
     </label>
+  );
+}
+
+// The pipelines whose blocks run in a worker or an environment, with a note on the pipelines
+// that chose it for all their blocks.
+export function UsageTable({ defaultNote, usages }: {
+  defaultNote: string;
+  usages: WorkerUsageType[];
+}) {
+  return (
+    <TableStyle aria-label="Pipelines that use it">
+      <thead>
+        <tr><th>Pipeline</th><th>Blocks</th><th /></tr>
+      </thead>
+      <tbody>
+        {usages.map(usage => (
+          <tr key={usage.pipeline}>
+            <td>
+              <NextLink as={`/pipelines/${usage.pipeline}/edit`}
+                href="/pipelines/[pipeline]/edit"
+                legacyBehavior
+                passHref
+              >
+                <Link>{usage.name}</Link>
+              </NextLink>
+            </td>
+            <td><MonoStyle>{usage.blocks.join(', ')}</MonoStyle></td>
+            <td>
+              {usage.default && <Text muted xsmall>{defaultNote}</Text>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </TableStyle>
   );
 }

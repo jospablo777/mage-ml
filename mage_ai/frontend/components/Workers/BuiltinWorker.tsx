@@ -1,33 +1,13 @@
 import NextLink from 'next/link';
-import styled from 'styled-components';
 
 import CopyToClipboard from '@oracle/components/CopyToClipboard';
 import FlexContainer from '@oracle/components/FlexContainer';
 import Link from '@oracle/elements/Link';
 import Spacing from '@oracle/elements/Spacing';
 import Text from '@oracle/elements/Text';
-import dark from '@oracle/styles/themes/dark';
-import { BORDER_RADIUS_SMALL } from '@oracle/styles/units/borders';
 import { CardStyle, MonoStyle, PillStyle, TableStyle } from './shared';
-import { MONO_FONT_FAMILY_REGULAR } from '@oracle/styles/fonts/primary';
-import { UNIT } from '@oracle/styles/units/spacing';
 import { WorkerType } from './types';
-
-const CodeStyle = styled.pre`
-  border-radius: ${BORDER_RADIUS_SMALL}px;
-  font-family: ${MONO_FONT_FAMILY_REGULAR};
-  font-size: 12px;
-  line-height: 1.7;
-  margin: 0;
-  overflow-x: auto;
-  padding: ${UNIT * 1.5}px;
-  white-space: pre;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).popup};
-    color: ${(props.theme.content || dark.content).default};
-  `}
-`;
+import CommandStyle from '@components/shared/CommandStyle';
 
 const HOW = {
   docker: 'MageML runs from a Docker image: add packages in your own image, built from it.',
@@ -70,7 +50,7 @@ function BuiltinWorker({ worker }: { worker: WorkerType }) {
               <CopyToClipboard copiedText={commands} linkText="Copy" small withCopyIcon />
             </FlexContainer>
             <Spacing mt={0.5} />
-            <CodeStyle aria-label="Commands">{commands}</CodeStyle>
+            <CommandStyle aria-label="Commands">{commands}</CommandStyle>
           </Spacing>
           <Spacing mt={1.5}>
             <Text muted small>

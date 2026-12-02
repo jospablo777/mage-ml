@@ -3,6 +3,7 @@ import dark from '@oracle/styles/themes/dark';
 import { BORDER_RADIUS, BORDER_RADIUS_SMALL } from '@oracle/styles/units/borders';
 import { FONT_FAMILY_MEDIUM, MONO_FONT_FAMILY_REGULAR } from '@oracle/styles/fonts/primary';
 import { UNIT } from '@oracle/styles/units/spacing';
+export { default as CommandStyle } from '@components/shared/CommandStyle';
 
 export const DialogStyle = styled.div`
   border-radius: ${BORDER_RADIUS}px;
@@ -118,22 +119,6 @@ export const PillStyle = styled.span`
 
   ${props => `
     border: 1px solid ${(props.theme.borders || dark.borders).light};
-    color: ${(props.theme.content || dark.content).default};
-  `}
-`;
-
-export const CommandStyle = styled.pre`
-  border-radius: ${BORDER_RADIUS_SMALL}px;
-  font-family: ${MONO_FONT_FAMILY_REGULAR};
-  font-size: 12px;
-  line-height: 1.7;
-  margin: 0;
-  overflow-x: auto;
-  padding: ${UNIT * 1.5}px;
-  white-space: pre;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).popup};
     color: ${(props.theme.content || dark.content).default};
   `}
 `;

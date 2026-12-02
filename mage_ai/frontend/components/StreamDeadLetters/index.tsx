@@ -8,10 +8,10 @@ import Text from '@oracle/elements/Text';
 import TextInput from '@oracle/elements/Inputs/TextInput';
 import api from '@api';
 import dark from '@oracle/styles/themes/dark';
-import { BORDER_RADIUS } from '@oracle/styles/units/borders';
 import { MONO_FONT_FAMILY_REGULAR } from '@oracle/styles/fonts/primary';
 import { UNIT } from '@oracle/styles/units/spacing';
 import { positionText, targetNoun } from './positions';
+import PanelStyle from '@components/shared/PanelStyle';
 
 // A stream's dead letters: the messages a block failed on, with their errors; opened as a
 // sample to see the failure again with Run on sample, or replayed to the source once fixed.
@@ -33,17 +33,6 @@ type DeadLettersType = {
   topic?: string;
   total?: number;
 };
-
-const PanelStyle = styled.div`
-  border-radius: ${BORDER_RADIUS}px;
-  margin-bottom: ${UNIT * 1.5}px;
-  padding: ${UNIT * 1.5}px;
-
-  ${props => `
-    background-color: ${(props.theme.background || dark.background).panel};
-    border: 1px solid ${(props.theme.borders || dark.borders).light};
-  `}
-`;
 
 const LetterStyle = styled.div`
   padding: ${UNIT}px 0;
