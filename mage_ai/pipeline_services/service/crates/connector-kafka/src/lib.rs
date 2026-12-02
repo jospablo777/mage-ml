@@ -95,6 +95,37 @@ mod tests {
     }
 
     #[test]
+    fn a_transaction_commits_the_next_offset_of_partitions_still_assigned() {
+        let mut table = Table::default();
+        let id = table.id("orders", 2);
+        table.assign(id);
+        let epoch = table.epochs[&id];
+        let commit = |position, epoch| Commit {
+            partition: PartitionId(id),
+            epoch,
+            position,
+        };
+        assert_eq!(
+            table
+                .next_offsets(&[commit(Position::Offset(41), epoch)])
+                .unwrap(),
+            vec![("orders", 2, 42)]
+        );
+        // Reassigned since the batch was read: the transaction must not commit it.
+        let later = AssignmentEpoch(epoch.0 + 1);
+        assert!(
+            table
+                .next_offsets(&[commit(Position::Offset(41), later)])
+                .is_err()
+        );
+        assert!(
+            table
+                .next_offsets(&[commit(Position::Tag(41), epoch)])
+                .is_err()
+        );
+    }
+
+    #[test]
     fn a_coordinator_not_ready_yet_is_waited_for_and_other_errors_are_not() {
         for code in [
             RDKafkaErrorCode::NotCoordinator,

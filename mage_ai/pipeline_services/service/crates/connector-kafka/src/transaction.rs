@@ -14,6 +14,35 @@ impl KafkaSource {
     }
 }
 
+impl Table {
+    /// Each commit's topic, partition and next offset to read, for a transaction: an error
+    /// for a partition reassigned since the commit's batch was read.
+    pub(crate) fn next_offsets(
+        &self,
+        commits: &[Commit],
+    ) -> Result<Vec<(&str, i32, i64)>, ConnectorError> {
+        commits
+            .iter()
+            .map(|commit| {
+                let Position::Offset(last) = commit.position else {
+                    return Err(ConnectorError::fatal("Kafka commits offsets"));
+                };
+                if self.epochs.get(&commit.partition.0) != Some(&commit.epoch) {
+                    return Err(ConnectorError::fatal(format!(
+                        "partition {} was reassigned before its transaction committed",
+                        commit.partition.0
+                    )));
+                }
+                let (topic, partition) = self
+                    .names
+                    .get(commit.partition.0 as usize)
+                    .ok_or_else(|| ConnectorError::fatal("Kafka: a partition without a name"))?;
+                Ok((topic.as_str(), *partition, last + 1))
+            })
+            .collect()
+    }
+}
+
 pub(crate) struct KafkaPositions {
     table: Arc<Mutex<Table>>,
 }
@@ -21,25 +50,11 @@ pub(crate) struct KafkaPositions {
 impl PositionNames for KafkaPositions {
     fn named(&self, commits: &[Commit]) -> Result<Vec<(String, i64)>, ConnectorError> {
         let table = self.table.lock().unwrap_or_else(|p| p.into_inner());
-        commits
-            .iter()
-            .map(|commit| {
-                let Position::Offset(last) = commit.position else {
-                    return Err(ConnectorError::fatal("Kafka commits offsets"));
-                };
-                if table.epochs.get(&commit.partition.0) != Some(&commit.epoch) {
-                    return Err(ConnectorError::fatal(format!(
-                        "partition {} was reassigned before its transaction committed",
-                        commit.partition.0
-                    )));
-                }
-                let (topic, partition) = table
-                    .names
-                    .get(commit.partition.0 as usize)
-                    .ok_or_else(|| ConnectorError::fatal("Kafka: a partition without a name"))?;
-                Ok((partition_name(topic, *partition), last + 1))
-            })
-            .collect()
+        Ok(table
+            .next_offsets(commits)?
+            .into_iter()
+            .map(|(topic, partition, next)| (partition_name(topic, partition), next))
+            .collect())
     }
 
     fn committed(&self, named: &[(String, i64)]) {
@@ -92,21 +107,8 @@ impl KafkaTransaction {
     fn offsets(&self, commits: &[Commit]) -> Result<TopicPartitionList, ConnectorError> {
         let table = self.table.lock().unwrap_or_else(|p| p.into_inner());
         let mut list = TopicPartitionList::new();
-        for commit in commits {
-            let Position::Offset(last) = commit.position else {
-                return Err(ConnectorError::fatal("Kafka commits offsets"));
-            };
-            if table.epochs.get(&commit.partition.0) != Some(&commit.epoch) {
-                return Err(ConnectorError::fatal(format!(
-                    "partition {} was reassigned before its transaction committed",
-                    commit.partition.0
-                )));
-            }
-            let (topic, partition) = table
-                .names
-                .get(commit.partition.0 as usize)
-                .ok_or_else(|| ConnectorError::fatal("Kafka: a partition without a name"))?;
-            list.add_partition_offset(topic, *partition, Offset::Offset(last + 1))
+        for (topic, partition, next) in table.next_offsets(commits)? {
+            list.add_partition_offset(topic, partition, Offset::Offset(next))
                 .map_err(connector_error)?;
         }
         Ok(list)
