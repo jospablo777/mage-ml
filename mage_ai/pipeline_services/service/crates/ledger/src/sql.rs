@@ -239,45 +239,33 @@ fn sqlite_rows(
     Ok(out)
 }
 
-impl Db for rusqlite::Connection {
-    fn execute(&mut self, sql: &str, params: &[Cell]) -> Result<u64> {
-        let sql = rewrite(sql, Dialect::Sqlite);
-        let mut statement = self.prepare_cached(&sql)?;
-        Ok(statement.execute(rusqlite::params_from_iter(params.iter()))? as u64)
-    }
+/// A SQLite connection and a transaction on one run statements the same way.
+macro_rules! sqlite_db {
+    ($db:ty) => {
+        impl Db for $db {
+            fn execute(&mut self, sql: &str, params: &[Cell]) -> Result<u64> {
+                let sql = rewrite(sql, Dialect::Sqlite);
+                let mut statement = self.prepare_cached(&sql)?;
+                Ok(statement.execute(rusqlite::params_from_iter(params.iter()))? as u64)
+            }
 
-    fn query(&mut self, sql: &str, params: &[Cell]) -> Result<Vec<Row>> {
-        Ok(sqlite_rows(self, &rewrite(sql, Dialect::Sqlite), params)?)
-    }
+            fn query(&mut self, sql: &str, params: &[Cell]) -> Result<Vec<Row>> {
+                Ok(sqlite_rows(self, &rewrite(sql, Dialect::Sqlite), params)?)
+            }
 
-    fn batch(&mut self, sql: &str) -> Result<()> {
-        Ok(self.execute_batch(sql)?)
-    }
+            fn batch(&mut self, sql: &str) -> Result<()> {
+                Ok(self.execute_batch(sql)?)
+            }
 
-    fn lock(&mut self, _key: &str) -> Result<()> {
-        Ok(())
-    }
+            fn lock(&mut self, _key: &str) -> Result<()> {
+                Ok(())
+            }
+        }
+    };
 }
 
-impl Db for rusqlite::Transaction<'_> {
-    fn execute(&mut self, sql: &str, params: &[Cell]) -> Result<u64> {
-        let sql = rewrite(sql, Dialect::Sqlite);
-        let mut statement = self.prepare_cached(&sql)?;
-        Ok(statement.execute(rusqlite::params_from_iter(params.iter()))? as u64)
-    }
-
-    fn query(&mut self, sql: &str, params: &[Cell]) -> Result<Vec<Row>> {
-        Ok(sqlite_rows(self, &rewrite(sql, Dialect::Sqlite), params)?)
-    }
-
-    fn batch(&mut self, sql: &str) -> Result<()> {
-        Ok(self.execute_batch(sql)?)
-    }
-
-    fn lock(&mut self, _key: &str) -> Result<()> {
-        Ok(())
-    }
-}
+sqlite_db!(rusqlite::Connection);
+sqlite_db!(rusqlite::Transaction<'_>);
 
 // PostgreSQL.
 
