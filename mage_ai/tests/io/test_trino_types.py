@@ -147,3 +147,79 @@ class LoadTest(TestCase):
         ])
         self.assertEqual(table['at'][0].as_py(), dt.datetime(2024, 1, 1, 16,
                                                              tzinfo=dt.timezone.utc))
+
+
+class Row(tuple):
+    """A row of the trino client: a tuple whose fields have names."""
+
+    def __new__(cls, names, values):
+        row = super().__new__(cls, values)
+        row._names = names
+        return row
+
+
+class EveryLoadTypeTest(TestCase):
+    """Each Trino type of a query result as its Arrow column (Trino.load exact_types)."""
+
+    def test_each_trino_type_has_its_arrow_column(self):
+        description = [
+            ('flag', 'boolean'), ('small', 'smallint'), ('ratio', 'real'), ('value', 'double'),
+            ('name', 'varchar(10)'), ('raw', 'varbinary'), ('day', 'date'),
+            ('clock', 'time(6)'), ('at', 'timestamp(6)'), ('took', 'interval day to second'),
+            ('tags', 'array(varchar)'), ('attrs', 'map(varchar, integer)'),
+            ('point', 'row(x integer, y integer)'), ('doc', 'json'), ('odd', 'ipaddress'),
+        ]
+        rows = [[
+            True, 3, 1.5, 2.25, 'a', b'\x01', dt.date(2026, 1, 2), dt.time(8, 30),
+            dt.datetime(2026, 1, 2, 8, 30), dt.timedelta(seconds=90), ['x', None],
+            {'k': 1}, Row(('x', 'y'), (1, 2)), '{"a": 1}', '10.0.0.1',
+        ], [None] * 15]
+
+        table = trino_types.arrow_table(description, rows)
+
+        types = {field.name: str(field.type) for field in table.schema}
+        self.assertEqual(types, {
+            'flag': 'bool', 'small': 'int16', 'ratio': 'float', 'value': 'double',
+            'name': 'string', 'raw': 'binary', 'day': 'date32[day]', 'clock': 'time64[us]',
+            'at': 'timestamp[us]', 'took': 'duration[us]', 'tags': 'list<item: string>',
+            # A map as a struct of the keys its values hold.
+            'attrs': 'struct<k: int64>',
+            'point': 'struct<x: int64, y: int64>', 'doc': 'string', 'odd': 'string',
+        })
+        row = table.to_pylist()[0]
+        self.assertEqual(row['point'], {'x': 1, 'y': 2})
+        self.assertEqual(row['tags'], ['x', None])
+        self.assertEqual(row['odd'], '10.0.0.1')
+        self.assertEqual(table.to_pylist()[1], {name: None for name, _ in description})
+
+    def test_nested_values_arrow_cannot_hold_are_text(self):
+        # Mixed values in one array column: JSON text, not a failed load.
+        table = trino_types.arrow_table([('mixed', 'array(json)')], [[[1, 'a']], [[{'b': 2}]]])
+        self.assertEqual(str(table.schema.field('mixed').type), 'string')
+        self.assertEqual(table.column('mixed').to_pylist(), ['[1, "a"]', '[{"b": 2}]'])
+
+
+class ArrowColumnTypeTest(TestCase):
+    """Columns of Arrow-backed frames take the Trino type of their Arrow type."""
+
+    def test_arrow_columns(self):
+        def arrow(values, data_type):
+            return pd.Series(values, dtype=pd.ArrowDtype(data_type))
+
+        cases = [
+            (arrow([True], pa.bool_()), 'BOOLEAN'),
+            (arrow([1], pa.int8()), 'TINYINT'),
+            (arrow([1.5], pa.float32()), 'REAL'),
+            (arrow([1.5], pa.float64()), 'DOUBLE'),
+            (arrow([decimal.Decimal('1.25')], pa.decimal128(5, 2)), 'DECIMAL(5, 2)'),
+            (arrow([decimal.Decimal('1')], pa.decimal256(50, 0)), 'VARCHAR'),
+            (arrow([dt.date(2026, 1, 1)], pa.date32()), 'DATE'),
+            (arrow([dt.timedelta(seconds=1)], pa.duration('us')), 'BIGINT'),
+            (arrow([b'\x01'], pa.binary()), 'VARBINARY'),
+            (arrow(['a'], pa.string()), 'VARCHAR'),
+        ]
+        for series, expected in cases:
+            with self.subTest(expected=expected, dtype=str(series.dtype)):
+                self.assertEqual(trino_types.column_type(series), expected)
+        stamp = arrow([dt.datetime(2026, 1, 1)], pa.timestamp('us'))
+        self.assertTrue(trino_types.column_type(stamp).startswith('TIMESTAMP('))
