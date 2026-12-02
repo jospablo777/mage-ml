@@ -6,11 +6,13 @@
 //! Python's behavior is the specification: `tests/golden` holds what the Python functions
 //! give (scripts/singer/golden.py), and the tests here compare against it.
 
+pub mod destination;
 pub mod names;
 pub mod postgres;
 pub mod pyvalue;
 pub mod records;
 pub mod schema;
+pub mod validate;
 
 pub use pyvalue::PyValue;
 

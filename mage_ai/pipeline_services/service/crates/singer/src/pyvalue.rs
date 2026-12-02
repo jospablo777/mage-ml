@@ -49,6 +49,14 @@ impl PyValue {
         }
     }
 
+    /// Takes a dict's value at `key` out, leaving the rest.
+    pub fn take(self, key: &str) -> Option<PyValue> {
+        match self {
+            PyValue::Dict(pairs) => pairs.into_iter().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+
     /// Sets a dict's `key`, keeping its place when it is there.
     pub fn set(&mut self, key: &str, value: PyValue) {
         if let PyValue::Dict(pairs) = self {

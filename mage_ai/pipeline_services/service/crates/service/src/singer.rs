@@ -1,0 +1,349 @@
+//! `mage-service singer <role> <name>`: the Rust Singer programs (ADR-0050), drop-in for
+//! MageML's Python ones. They take the Python programs' flags (`--config_json`,
+//! `--input_file_path`, `--state`, ...), read and write the same lines and files, and log
+//! the same JSON lines (`{"caller", "level", "message", "tags", "timestamp", "uuid",
+//! "type": "LOG"}`) on standard output with `--log_to_stdout`, standard error without.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Args, ValueEnum};
+use mage_singer::destination::{Destination, Options, Output};
+use mage_singer::{PyValue, SingerError};
+
+#[derive(Clone, Copy, ValueEnum, PartialEq, Debug)]
+pub(crate) enum Role {
+    Source,
+    Destination,
+}
+
+/// The connectors the engine has, by role: the names MageML's integrations use.
+pub(crate) const DESTINATIONS: &[&str] = &["postgresql"];
+pub(crate) const SOURCES: &[&str] = &[];
+
+#[derive(Args, Debug)]
+pub(crate) struct SingerArgs {
+    /// source or destination.
+    #[arg(value_enum)]
+    pub(crate) role: Role,
+    /// The connector, as MageML names it (postgresql); `list` prints the ones the engine has.
+    pub(crate) name: String,
+    /// A JSON file with the connector's settings.
+    #[arg(long = "config")]
+    config_path: Option<PathBuf>,
+    /// The connector's settings as JSON.
+    #[arg(long = "config_json")]
+    config_json: Option<String>,
+    /// A YAML file whose `config` holds the settings (MageML's integration pipelines).
+    #[arg(long = "settings")]
+    settings: Option<PathBuf>,
+    /// The streams as a JSON catalog.
+    #[arg(long = "catalog_json")]
+    catalog_json: Option<String>,
+    /// A JSON file with the catalog.
+    #[arg(long = "catalog")]
+    catalog_path: Option<PathBuf>,
+    /// Destination: the Singer lines to write; standard input without it.
+    #[arg(long = "input_file_path")]
+    input_file_path: Option<PathBuf>,
+    /// Destination: where the state goes after each batch; standard output without it.
+    #[arg(long = "state")]
+    state: Option<PathBuf>,
+    /// Logs on standard output (any value, as the Python programs take it).
+    #[arg(long = "log_to_stdout")]
+    log_to_stdout: Option<String>,
+    #[arg(long)]
+    debug: bool,
+    /// Check the connection and exit.
+    #[arg(long = "test_connection")]
+    test_connection: bool,
+    /// Destination: empty the table before a FULL_TABLE sync, and exit.
+    #[arg(long = "truncate_table")]
+    truncate_table: bool,
+    /// Print the connector's config templates (the Python program's; not in the engine).
+    #[arg(long = "show_templates")]
+    show_templates: bool,
+}
+
+/// The log lines' writer: JSON lines as MageML's Python Logger writes them.
+struct Lines {
+    caller: String,
+    to_stdout: bool,
+    state_path: Option<PathBuf>,
+    counter: u64,
+}
+
+impl Lines {
+    fn uuid(&mut self) -> String {
+        // Unique per line; MageML only tells lines apart by it.
+        self.counter += 1;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let mut x = (now.as_nanos() as u64) ^ (u64::from(std::process::id()) << 32) ^ self.counter;
+        let mut out = String::with_capacity(32);
+        for _ in 0..2 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            out.push_str(&format!("{x:016x}"));
+        }
+        out
+    }
+
+    fn write_line(&self, line: &str) {
+        if self.to_stdout {
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "{line}");
+            let _ = out.flush();
+        } else {
+            eprintln!("{line}");
+        }
+    }
+}
+
+impl Output for Lines {
+    fn log(&mut self, level: &str, message: &str, tags: PyValue) {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let line = PyValue::Dict(vec![
+            ("caller".into(), PyValue::Str(self.caller.clone())),
+            ("level".into(), PyValue::Str(level.into())),
+            ("message".into(), PyValue::Str(message.into())),
+            ("tags".into(), tags),
+            ("timestamp".into(), PyValue::Int(timestamp.to_string())),
+            ("uuid".into(), PyValue::Str(self.uuid())),
+            ("type".into(), PyValue::Str("LOG".into())),
+        ]);
+        self.write_line(&line.dumps());
+    }
+
+    fn state(&mut self, state: &PyValue) -> Result<(), SingerError> {
+        let text = format!("{}\n", state.dumps());
+        match &self.state_path {
+            Some(path) => {
+                // Written whole: a reader finds the old state or the new one.
+                let temporary = path.with_extension("singer.tmp");
+                std::fs::write(&temporary, &text)
+                    .and_then(|_| std::fs::rename(&temporary, path))
+                    .map_err(|e| {
+                        SingerError::Invalid(format!("writing the state {}: {e}", path.display()))
+                    })
+            }
+            None => {
+                let mut out = std::io::stdout().lock();
+                out.write_all(text.as_bytes())
+                    .and_then(|_| out.flush())
+                    .map_err(|e| SingerError::Invalid(format!("writing the state: {e}")))
+            }
+        }
+    }
+}
+
+fn read_json_file(path: &PathBuf, what: &str) -> Result<PyValue, SingerError> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| SingerError::Invalid(format!("reading the {what} {}: {e}", path.display())))?;
+    PyValue::parse(&text).map_err(|e| {
+        SingerError::Invalid(format!("the {what} {} is not JSON: {e}", path.display()))
+    })
+}
+
+/// A YAML value as PyYAML's safe_load reads the settings: YAML 1.1's yes/no/on/off are
+/// booleans there.
+fn from_yaml(value: &yaml_rust2::Yaml) -> PyValue {
+    use yaml_rust2::Yaml;
+    match value {
+        Yaml::Null | Yaml::BadValue | Yaml::Alias(_) => PyValue::Null,
+        Yaml::Boolean(b) => PyValue::Bool(*b),
+        Yaml::Integer(i) => PyValue::Int(i.to_string()),
+        Yaml::Real(text) => text
+            .parse::<f64>()
+            .map(PyValue::Float)
+            .unwrap_or_else(|_| PyValue::Str(text.clone())),
+        Yaml::String(s) => match s.as_str() {
+            "yes" | "Yes" | "YES" | "on" | "On" | "ON" => PyValue::Bool(true),
+            "no" | "No" | "NO" | "off" | "Off" | "OFF" => PyValue::Bool(false),
+            _ => PyValue::Str(s.clone()),
+        },
+        Yaml::Array(items) => PyValue::List(items.iter().map(from_yaml).collect()),
+        Yaml::Hash(pairs) => PyValue::Dict(
+            pairs
+                .iter()
+                .map(|(k, v)| {
+                    let key = match k {
+                        Yaml::String(s) => s.clone(),
+                        other => from_yaml(other).py_str().unwrap_or_default(),
+                    };
+                    (key, from_yaml(v))
+                })
+                .collect(),
+        ),
+    }
+}
+
+impl SingerArgs {
+    /// The config as the Python programs find it: `--config_json`, else `--config`, else
+    /// the settings file's `config`.
+    fn config(&self) -> Result<PyValue, SingerError> {
+        if let Some(text) = &self.config_json {
+            return PyValue::parse(text)
+                .map_err(|e| SingerError::Invalid(format!("--config_json is not JSON: {e}")));
+        }
+        if let Some(path) = &self.config_path {
+            return read_json_file(path, "config");
+        }
+        if let Some(path) = &self.settings {
+            let text = std::fs::read_to_string(path).map_err(|e| {
+                SingerError::Invalid(format!("reading the settings {}: {e}", path.display()))
+            })?;
+            let documents = yaml_rust2::YamlLoader::load_from_str(&text).map_err(|e| {
+                SingerError::Invalid(format!("the settings {} are not YAML: {e}", path.display()))
+            })?;
+            if let Some(config) = documents
+                .first()
+                .map(from_yaml)
+                .and_then(|s| s.get("config").cloned())
+            {
+                return Ok(config);
+            }
+        }
+        Err(SingerError::Invalid(
+            "Config and config file path is missing.".into(),
+        ))
+    }
+
+    fn catalog(&self) -> Result<Option<PyValue>, SingerError> {
+        if let Some(text) = &self.catalog_json {
+            return PyValue::parse(text)
+                .map(Some)
+                .map_err(|e| SingerError::Invalid(format!("--catalog_json is not JSON: {e}")));
+        }
+        match &self.catalog_path {
+            Some(path) => read_json_file(path, "catalog").map(Some),
+            None => Ok(None),
+        }
+    }
+}
+
+/// Runs the program; blocks, so call it off the runtime's worker threads.
+pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode {
+    if args.name == "list" {
+        let names = match args.role {
+            Role::Source => SOURCES,
+            Role::Destination => DESTINATIONS,
+        };
+        println!("{}", names.join("\n"));
+        return ExitCode::SUCCESS;
+    }
+    let caller = match (args.role, args.name.as_str()) {
+        (Role::Destination, "postgresql") => "PostgreSQL",
+        (role, name) => {
+            eprintln!(
+                "The engine has no Singer {} named {name}; it has: {}.",
+                match role {
+                    Role::Source => "source",
+                    Role::Destination => "destination",
+                },
+                match role {
+                    Role::Source if SOURCES.is_empty() => "none yet".to_string(),
+                    Role::Source => SOURCES.join(", "),
+                    Role::Destination => DESTINATIONS.join(", "),
+                }
+            );
+            return ExitCode::from(2);
+        }
+    };
+    let mut lines = Lines {
+        caller: caller.to_string(),
+        to_stdout: args.log_to_stdout.is_some(),
+        state_path: args.state.clone(),
+        counter: 0,
+    };
+    let empty = PyValue::Dict(Vec::new());
+    lines.log("INFO", &format!("{caller} process started."), empty.clone());
+    match destination(&args, &mut lines, handle) {
+        Ok(()) => {
+            lines.log("INFO", &format!("{caller} process completed."), empty);
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            let message = format!("{caller} process failed with error {error}.");
+            lines.log(
+                "EXCEPTION",
+                &message,
+                PyValue::Dict(vec![
+                    ("error".into(), PyValue::Str(error.to_string())),
+                    ("errors".into(), PyValue::List(Vec::new())),
+                    ("message".into(), PyValue::Str(message.clone())),
+                ]),
+            );
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn destination(
+    args: &SingerArgs,
+    lines: &mut Lines,
+    handle: tokio::runtime::Handle,
+) -> Result<(), SingerError> {
+    if args.show_templates {
+        return Err(SingerError::Invalid(
+            "--show_templates: the config templates are the Python program's.".into(),
+        ));
+    }
+    let config = args.config()?;
+    let mut writer = mage_connector_postgres::singer::SingerPostgres::connect(handle, &config)?;
+    if args.test_connection {
+        lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));
+        return Ok(());
+    }
+    if args.truncate_table {
+        let message = writer.truncate()?;
+        lines.log("INFO", &message, PyValue::Dict(Vec::new()));
+        return Ok(());
+    }
+    let catalog = args.catalog()?;
+    let options = Options::from_config(&config, catalog);
+    let input: Box<dyn BufRead> = match &args.input_file_path {
+        Some(path) => {
+            let file = std::fs::File::open(path).map_err(|e| {
+                SingerError::Invalid(format!("reading the input {}: {e}", path.display()))
+            })?;
+            let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+            lines.log(
+                "INFO",
+                &format!(
+                    "Reading {size} bytes from input file path {}.",
+                    path.display()
+                ),
+                PyValue::Dict(Vec::new()),
+            );
+            Box::new(BufReader::with_capacity(1 << 20, file))
+        }
+        None => Box::new(BufReader::with_capacity(1 << 20, std::io::stdin())),
+    };
+    Destination::new(options, &mut writer, lines).run(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_yaml_reads_as_pyyaml_reads_it() {
+        let docs = yaml_rust2::YamlLoader::load_from_str(
+            "config:\n  host: db\n  port: 5432\n  lower_case: no\n  ratio: 1.5\n  tags: [a, b]\n",
+        )
+        .unwrap();
+        let config = from_yaml(&docs[0]).get("config").cloned().unwrap();
+        assert_eq!(
+            config.dumps(),
+            r#"{"host": "db", "port": 5432, "lower_case": false, "ratio": 1.5, "tags": ["a", "b"]}"#
+        );
+    }
+}

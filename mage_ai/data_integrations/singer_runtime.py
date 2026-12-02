@@ -1,0 +1,81 @@
+"""
+Which program runs a Singer source or destination (ADR-0050): the engine's Rust program when
+it has the connector, MageML's Python program otherwise. Both take the same flags and read and
+write the same files, so the caller only swaps the command's head.
+
+MAGE_SINGER_RUNTIME: auto (the default: Rust when an installed engine has the connector),
+rust (the engine's program or an error that says what is missing), or python.
+"""
+import functools
+import os
+import subprocess
+from typing import List, Optional, Tuple
+
+from mage_ai.data_preparation.models.constants import PYTHON_COMMAND
+
+RUNTIME_ENV = 'MAGE_SINGER_RUNTIME'
+RUNTIMES = ('auto', 'rust', 'python')
+
+
+class SingerRuntimeError(RuntimeError):
+    pass
+
+
+def runtime() -> str:
+    value = (os.getenv(RUNTIME_ENV) or 'auto').strip().lower()
+    if value not in RUNTIMES:
+        raise SingerRuntimeError(
+            f'{RUNTIME_ENV} is {value!r}; use auto, rust or python.'
+        )
+    return value
+
+
+@functools.lru_cache(maxsize=None)
+def _engine() -> Optional[str]:
+    from mage_ai.pipeline_services import engine
+
+    path = engine.installed_engine_path()
+    return str(path) if path else None
+
+
+@functools.lru_cache(maxsize=None)
+def engine_connectors(binary: str, role: str) -> Tuple[str, ...]:
+    """The connectors an engine has for a role; none for an engine without Singer programs."""
+    try:
+        result = subprocess.run(
+            [binary, 'singer', role, 'list'], capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    if result.returncode != 0:
+        return ()
+    return tuple(line.strip() for line in result.stdout.splitlines() if line.strip())
+
+
+def program(role: str, uuid: str, module_file_path: str,
+            standard_module_file_path: Optional[str] = None) -> List[str]:
+    """
+    The command's head for a Singer program: [engine, 'singer', role, uuid] or
+    [python, module_file_path]. A module other than MageML's own (a project's custom
+    connector) always runs as it is.
+    """
+    chosen = runtime()
+    if chosen == 'python':
+        return [PYTHON_COMMAND, module_file_path]
+    custom = (standard_module_file_path is not None and module_file_path
+              and os.path.abspath(module_file_path) != os.path.abspath(standard_module_file_path))
+    binary = _engine()
+    has = binary is not None and uuid in engine_connectors(binary, role)
+    if has and not custom:
+        return [binary, 'singer', role, uuid]
+    if chosen == 'rust':
+        if custom:
+            reason = f'{module_file_path} is a custom {role}, which runs as Python'
+        elif binary is None:
+            reason = ('no engine is installed: uv pip install "mage-ml[services]", or set '
+                      'MAGE_ENGINE_PATH')
+        else:
+            available = ', '.join(engine_connectors(binary, role)) or 'none'
+            reason = f'the engine at {binary} has no {role} {uuid} (it has: {available})'
+        raise SingerRuntimeError(f'{RUNTIME_ENV}=rust: {reason}.')
+    return [PYTHON_COMMAND, module_file_path]

@@ -1,0 +1,185 @@
+{
+ "columns": {
+  "properties": {
+   "i": {
+    "type": [
+     "null",
+     "integer"
+    ]
+   },
+   "n": {
+    "type": [
+     "null",
+     "number"
+    ],
+    "minimum": 0,
+    "maximum": 10
+   },
+   "x": {
+    "type": "number",
+    "exclusiveMinimum": true,
+    "minimum": 0,
+    "multipleOf": 0.5
+   },
+   "s": {
+    "type": [
+     "string"
+    ],
+    "minLength": 2,
+    "maxLength": 4,
+    "pattern": "^a"
+   },
+   "b": {
+    "type": "boolean"
+   },
+   "e": {
+    "enum": [
+     1,
+     "two",
+     null,
+     [
+      1,
+      2
+     ],
+     {
+      "k": 1
+     }
+    ]
+   },
+   "o": {
+    "type": [
+     "null",
+     "object"
+    ],
+    "properties": {
+     "x": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "x"
+    ]
+   },
+   "a": {
+    "type": [
+     "null",
+     "array"
+    ],
+    "items": {
+     "type": "integer"
+    },
+    "maxItems": 2
+   },
+   "so": {
+    "type": "string"
+   }
+  }
+ },
+ "combinators": {
+  "properties": {
+   "any": {
+    "anyOf": [
+     {
+      "type": "integer"
+     },
+     {
+      "type": "string",
+      "maxLength": 1
+     }
+    ]
+   },
+   "one": {
+    "oneOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "integer"
+     }
+    ]
+   },
+   "all": {
+    "allOf": [
+     {
+      "type": "string"
+     },
+     {
+      "pattern": "z$"
+     }
+    ]
+   },
+   "not": {
+    "not": {
+     "type": "string"
+    }
+   },
+   "ref": {
+    "$ref": "#/definitions/small"
+   }
+  },
+  "definitions": {
+   "small": {
+    "type": "integer",
+    "maximum": 3
+   }
+  }
+ },
+ "nested": {
+  "properties": {
+   "obj": {
+    "type": "string"
+   },
+   "deep": {
+    "properties": {
+     "p": {
+      "type": "integer"
+     }
+    },
+    "patternProperties": {
+     "^n_": {
+      "type": "number"
+     }
+    },
+    "additionalProperties": false,
+    "dependencies": {
+     "p": [
+      "q"
+     ]
+    },
+    "minProperties": 1,
+    "maxProperties": 3
+   },
+   "pos": {
+    "items": [
+     {
+      "type": "integer"
+     },
+     {
+      "type": "string"
+     }
+    ],
+    "additionalItems": false
+   },
+   "uniq": {
+    "uniqueItems": true
+   }
+  }
+ },
+ "odd_types": {
+  "properties": {
+   "objectish": {
+    "type": "object"
+   },
+   "arr": {
+    "type": "array"
+   }
+  }
+ },
+ "unknown_type": {
+  "properties": {
+   "t": {
+    "type": "decimal"
+   }
+  }
+ }
+}

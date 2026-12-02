@@ -11,7 +11,12 @@ import urllib.request
 
 import pytest
 
-from integration_tests.exported_services import TOKEN, RunningService, service_binary
+from integration_tests.exported_services import (
+    RUST_BUILD_TIMEOUT,
+    TOKEN,
+    RunningService,
+    service_binary,
+)
 from integration_tests.postgres.test_sql_block_matrix import block_uuid, build
 
 SCORE = '''
@@ -60,7 +65,7 @@ def request(port, pipeline, block, ids):
         return json.loads(response.read())
 
 
-@pytest.mark.timeout(1800)
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
 def test_a_challenger_scores_in_the_shadow_and_is_compared(mage_project, mlflow_url, tmp_path,
                                                             monkeypatch):
     from mage_ai.pipeline_services import export

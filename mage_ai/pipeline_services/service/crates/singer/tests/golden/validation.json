@@ -1,0 +1,546 @@
+[
+ {
+  "schema": "columns",
+  "record": "{}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"i\": 1}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"i\": 1.0}",
+  "ok": false,
+  "error": "data.i must be null or integer"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"i\": true}",
+  "ok": false,
+  "error": "data.i must be null or integer"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"i\": 1000000000000000000000000000000}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"i\": null}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"i\": \"1\"}",
+  "ok": false,
+  "error": "data.i must be null or integer"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"n\": 0}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"n\": -1}",
+  "ok": false,
+  "error": "data.n must be bigger than or equal to 0"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"n\": 10}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"n\": 10.5}",
+  "ok": false,
+  "error": "data.n must be smaller than or equal to 10"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"n\": true}",
+  "ok": false,
+  "error": "data.n must be null or number"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"n\": null}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"n\": 5.5}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"x\": 0}",
+  "ok": false,
+  "error": "data.x must be bigger than 0"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"x\": 0.5}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"x\": 0.75}",
+  "ok": false,
+  "error": "data.x must be multiple of 0.5"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"x\": 2}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"x\": 1e+300}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"s\": \"a\"}",
+  "ok": false,
+  "error": "data.s must be longer than or equal to 2 characters"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"s\": \"ab\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"s\": \"abcde\"}",
+  "ok": false,
+  "error": "data.s must be shorter than or equal to 4 characters"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"s\": \"ba\"}",
+  "ok": false,
+  "error": "data.s must match pattern ^a"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"s\": \"a\\u00e9\\ud83d\\ude80\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"b\": true}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"b\": 1}",
+  "ok": false,
+  "error": "data.b must be boolean"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"b\": \"true\"}",
+  "ok": false,
+  "error": "data.b must be boolean"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"e\": 1}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"e\": 1.0}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"e\": true}",
+  "ok": false,
+  "error": "data.e must be one of [1, 'two', None, [1, 2], {'k': 1}]"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"e\": \"two\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"e\": null}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"e\": [1, 2]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"e\": [1.0, 2]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"e\": {\"k\": 1}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"e\": {\"k\": true}}",
+  "ok": false,
+  "error": "data.e must be one of [1, 'two', None, [1, 2], {'k': 1}]"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"e\": 3}",
+  "ok": false,
+  "error": "data.e must be one of [1, 'two', None, [1, 2], {'k': 1}]"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"e\": [2, 1]}",
+  "ok": false,
+  "error": "data.e must be one of [1, 'two', None, [1, 2], {'k': 1}]"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"o\": {\"y\": \"no x\"}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"o\": [1]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"o\": \"text\"}",
+  "ok": false,
+  "error": "data.o must be null or object"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"o\": 1}",
+  "ok": false,
+  "error": "data.o must be null or object"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"o\": null}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"a\": [1, 2, 3]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"a\": [\"x\"]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"a\": \"not a list\"}",
+  "ok": false,
+  "error": "data.a must be null or array"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"a\": 1}",
+  "ok": false,
+  "error": "data.a must be null or array"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"a\": null}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "columns",
+  "record": "{\"so\": \"x\", \"extra\": 1}",
+  "ok": false,
+  "error": "Columns ['extra'] are not in the stream schema."
+ },
+ {
+  "schema": "columns",
+  "record": "{\"so\": null}",
+  "ok": false,
+  "error": "data.so must be string"
+ },
+ {
+  "schema": "columns",
+  "record": "{\"so\": 1}",
+  "ok": false,
+  "error": "data.so must be string"
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"any\": 1}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"any\": \"a\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"any\": \"ab\"}",
+  "ok": false,
+  "error": "data.any cannot be validated by any definition"
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"any\": 1.5}",
+  "ok": false,
+  "error": "data.any cannot be validated by any definition"
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"one\": 1.5}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"one\": 1}",
+  "ok": false,
+  "error": "data.one must be valid exactly by one definition (2 matches found)"
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"one\": \"x\"}",
+  "ok": false,
+  "error": "data.one must be valid exactly by one definition (0 matches found)"
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"all\": \"baz\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"all\": \"bar\"}",
+  "ok": false,
+  "error": "data.all must match pattern z$"
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"all\": 1}",
+  "ok": false,
+  "error": "data.all must be string"
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"not\": 1}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"not\": \"x\"}",
+  "ok": false,
+  "error": "data.not must NOT match a disallowed definition"
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"ref\": 3}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"ref\": 4}",
+  "ok": false,
+  "error": "data.ref must be smaller than or equal to 3"
+ },
+ {
+  "schema": "combinators",
+  "record": "{\"ref\": \"x\"}",
+  "ok": false,
+  "error": "data.ref must be integer"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"deep\": {\"p\": 1, \"q\": 2}}",
+  "ok": false,
+  "error": "data.deep must not contain {'q'} properties"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"deep\": {\"p\": 1}}",
+  "ok": false,
+  "error": "data.deep missing dependency q for p"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"deep\": {\"n_a\": 1.5}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "nested",
+  "record": "{\"deep\": {\"n_a\": \"x\"}}",
+  "ok": false,
+  "error": "data.deep.n_a must be number"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"deep\": {\"other\": 1}}",
+  "ok": false,
+  "error": "data.deep must not contain {'other'} properties"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"deep\": {}}",
+  "ok": false,
+  "error": "data.deep must contain at least 1 properties"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"deep\": {\"n_a\": 1, \"n_b\": 2, \"n_c\": 3, \"n_d\": 4}}",
+  "ok": false,
+  "error": "data.deep must contain less than or equal to 3 properties"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"deep\": \"not a dict\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "nested",
+  "record": "{\"pos\": [1, \"a\"]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "nested",
+  "record": "{\"pos\": [1, \"a\", 3]}",
+  "ok": false,
+  "error": "data.pos must contain only specified items"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"pos\": [\"a\", 1]}",
+  "ok": false,
+  "error": "data.pos[0] must be integer"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"pos\": [1]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "nested",
+  "record": "{\"uniq\": [1, 2]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "nested",
+  "record": "{\"uniq\": [1, 1.0]}",
+  "ok": false,
+  "error": "data.uniq must contain unique items"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"uniq\": [1, true]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "nested",
+  "record": "{\"uniq\": [[1], [1]]}",
+  "ok": false,
+  "error": "data.uniq must contain unique items"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"uniq\": [{\"a\": 1}, {\"a\": 1}]}",
+  "ok": false,
+  "error": "data.uniq must contain unique items"
+ },
+ {
+  "schema": "nested",
+  "record": "{\"uniq\": [\"1\", 1]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "odd_types",
+  "record": "{\"objectish\": {}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "odd_types",
+  "record": "{\"objectish\": []}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "odd_types",
+  "record": "{\"objectish\": \"x\"}",
+  "ok": false,
+  "error": "data.objectish must be object"
+ },
+ {
+  "schema": "odd_types",
+  "record": "{\"arr\": []}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "odd_types",
+  "record": "{\"arr\": {}}",
+  "ok": false,
+  "error": "data.arr must be array"
+ },
+ {
+  "schema": "odd_types",
+  "record": "{\"arr\": \"x\"}",
+  "ok": false,
+  "error": "data.arr must be array"
+ },
+ {
+  "schema": "unknown_type",
+  "compile_error": true
+ }
+]

@@ -408,6 +408,7 @@
             "pages": [
               "guides/load-api-data",
               "guides/data-integration-pipeline",
+              "guides/postgres-rust-destination",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

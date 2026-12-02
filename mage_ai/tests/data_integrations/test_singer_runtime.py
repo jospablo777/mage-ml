@@ -1,0 +1,79 @@
+"""Which program runs a Singer connector: the engine's Rust one, or MageML's Python one."""
+import os
+import stat
+import tempfile
+from unittest import TestCase
+from unittest.mock import patch
+
+from mage_ai.data_integrations import singer_runtime
+from mage_ai.data_preparation.models.constants import PYTHON_COMMAND
+
+MODULE = '/site-packages/mage_integrations/destinations/postgresql/__init__.py'
+
+
+def fake_engine(folder: str, destinations=('postgresql',), singer=True) -> str:
+    """An engine that answers `singer destination list` (or not, as an older one)."""
+    path = os.path.join(folder, 'mage-service')
+    listed = '\\n'.join(destinations)
+    if singer:
+        body = f'printf "{listed}\\n"; exit 0'
+    else:
+        body = 'echo "unrecognized subcommand" >&2; exit 2'
+    with open(path, 'w') as f:
+        f.write(f'#!/bin/sh\nif [ "$1" = singer ] && [ "$3" = list ]; then {body}; fi\nexit 1\n')
+    os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+    return path
+
+
+class SingerRuntimeTest(TestCase):
+    def setUp(self):
+        singer_runtime._engine.cache_clear()
+        singer_runtime.engine_connectors.cache_clear()
+        self.folder = tempfile.mkdtemp()
+
+    def run_with(self, runtime=None, engine=None, module=MODULE, standard=MODULE,
+                 uuid='postgresql'):
+        env = {k: v for k, v in os.environ.items()
+               if k not in ('MAGE_SINGER_RUNTIME', 'MAGE_ENGINE_PATH')}
+        if runtime:
+            env['MAGE_SINGER_RUNTIME'] = runtime
+        if engine:
+            env['MAGE_ENGINE_PATH'] = engine
+        with patch.dict(os.environ, env, clear=True), \
+                patch('mage_ai.pipeline_services.engine.shutil.which', return_value=None), \
+                patch('mage_ai.pipeline_services.engine._executable',
+                      side_effect=lambda p: str(p) == str(engine) and os.access(p, os.X_OK)):
+            singer_runtime._engine.cache_clear()
+            return singer_runtime.program('destination', uuid, module, standard)
+
+    def test_auto_runs_the_engines_program_when_it_has_the_connector(self):
+        engine = fake_engine(self.folder)
+        self.assertEqual(self.run_with(engine=engine),
+                         [engine, 'singer', 'destination', 'postgresql'])
+        self.assertEqual(self.run_with(engine=engine, uuid='snowflake'),
+                         [PYTHON_COMMAND, MODULE])
+
+    def test_auto_runs_python_without_an_engine_or_with_an_older_one(self):
+        self.assertEqual(self.run_with(), [PYTHON_COMMAND, MODULE])
+        older = fake_engine(self.folder, singer=False)
+        self.assertEqual(self.run_with(engine=older), [PYTHON_COMMAND, MODULE])
+
+    def test_a_projects_own_connector_runs_as_it_is(self):
+        engine = fake_engine(self.folder)
+        custom = '/project/custom/postgresql.py'
+        self.assertEqual(self.run_with(engine=engine, module=custom),
+                         [PYTHON_COMMAND, custom])
+        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'custom destination'):
+            self.run_with('rust', engine=engine, module=custom)
+
+    def test_python_and_rust_are_what_they_say(self):
+        engine = fake_engine(self.folder)
+        self.assertEqual(self.run_with('python', engine=engine), [PYTHON_COMMAND, MODULE])
+        self.assertEqual(self.run_with('RUST', engine=engine)[1:],
+                         ['singer', 'destination', 'postgresql'])
+        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'no engine is installed'):
+            self.run_with('rust')
+        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'it has: postgresql'):
+            self.run_with('rust', engine=engine, uuid='mysql')
+        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'use auto, rust'):
+            self.run_with('fast')

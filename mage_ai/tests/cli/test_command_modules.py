@@ -24,7 +24,8 @@ class CommandModulesTest(unittest.TestCase):
         command = typer.main.get_command(app)
         names = command.list_commands(None)
         for name in ('init', 'start', 'run', 'contract-check', 'spark-stream', 'verify-fusion',
-                     'r', 'rust', 'examples', 'export', 'service', 'data', 'workers', 'golden'):
+                     'r', 'rust', 'examples', 'export', 'service', 'data', 'workers', 'golden',
+                     'feature-store'):
             self.assertIn(name, names)
         # Commands in the order they are defined, core commands first.
         self.assertEqual(names[:3], ['init', 'start', 'run'])

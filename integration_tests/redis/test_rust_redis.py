@@ -11,6 +11,7 @@ import pytest
 import redis as redis_client
 
 from integration_tests import rust_features
+from integration_tests.exported_services import RUST_BUILD_TIMEOUT
 from integration_tests.mage_runner import execute_pipeline
 from integration_tests.postgres.test_sql_block_matrix import build, error_of, output
 
@@ -85,7 +86,7 @@ def redis_workspace(mage_project, redis_url):
         yield rust
 
 
-@pytest.mark.timeout(1800)
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
 def test_features_round_trip_through_redis_hashes(mage_project, redis_workspace, redis_url):
     prefix = f'it_{uuid.uuid4().hex[:8]}'
     client = redis_client.Redis.from_url(redis_url)

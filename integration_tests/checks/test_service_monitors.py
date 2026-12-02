@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from integration_tests.exported_services import (
+    RUST_BUILD_TIMEOUT,
     TOKEN,
     RunningService,
     checks_service_binary,
@@ -89,7 +90,7 @@ def checks(record):
     return [(c['check'], c['column'], c['result'], c['value']) for c in record['checks']]
 
 
-@pytest.mark.timeout(1800)
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
 def test_a_service_monitor_finds_the_drift_mageml_finds(mage_project, monitors_folder,
                                                         tmp_path):
     binary = checks_service_binary()
@@ -147,7 +148,7 @@ def test_a_service_monitor_finds_the_drift_mageml_finds(mage_project, monitors_f
         service.stop()
 
 
-@pytest.mark.timeout(1800)
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
 def test_a_failing_monitor_with_fail_block_fails_the_block_in_the_service(
     mage_project, monitors_folder, tmp_path,
 ):

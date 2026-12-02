@@ -11,6 +11,7 @@ import uuid
 import pytest
 
 from integration_tests import rust_features
+from integration_tests.exported_services import RUST_BUILD_TIMEOUT
 from integration_tests.mage_runner import execute_pipeline
 from integration_tests.postgres.test_sql_block_matrix import build, error_of, output
 
@@ -77,7 +78,7 @@ def clickhouse_workspace(mage_project):
         yield rust
 
 
-@pytest.mark.timeout(1800)
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
 def test_a_frame_round_trips_through_rust_blocks(mage_project, clickhouse_workspace, ch):
     pipeline = build(mage_project, [
         dict(uuid='frame', type='data_loader', code=FRAME),
@@ -153,7 +154,7 @@ def test_a_failing_query_says_why(mage_project, clickhouse_workspace, ch):
     assert 'no_such_table' in error_of(run, 'read')
 
 
-@pytest.mark.timeout(1800)
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
 def test_the_clickhouse_templates_write_and_read_back_a_table(
     mage_project, clickhouse_workspace, ch,
 ):

@@ -80,6 +80,9 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: LedgerCommand,
     },
+    /// Run a Singer source or destination as MageML's Python programs run (ADR-0050), with
+    /// their flags: `singer destination postgresql --config_json ... --input_file_path ...`.
+    Singer(crate::singer::SingerArgs),
     /// Exit 0 when the local service answers /healthz; for Docker's HEALTHCHECK.
     Health {
         /// MAGE_SERVICE_PORT, else the platform's PORT, else 8080.

@@ -40,6 +40,7 @@ mod scheduler;
 mod secrets;
 mod service;
 mod shadow;
+mod singer;
 mod state_files;
 mod stream;
 mod stream_chain;
@@ -106,6 +107,13 @@ fn main() -> ExitCode {
             Command::Validate => validate(&cli.common).map(|_| ExitCode::SUCCESS),
             Command::Info => info(&cli.common).map(|_| ExitCode::SUCCESS),
             Command::Health { port } => Ok(health(listen_port(port))),
+            Command::Singer(args) => {
+                log::to_stderr();
+                let handle = tokio::runtime::Handle::current();
+                tokio::task::spawn_blocking(move || singer::run(args, handle))
+                    .await
+                    .map_err(|e| format!("the Singer program stopped: {e}"))
+            }
             Command::Env => env_report(&cli.common),
             Command::Ledger { command } => ledger_command(&cli.common, command),
             Command::Savepoint { name, pipeline } => {

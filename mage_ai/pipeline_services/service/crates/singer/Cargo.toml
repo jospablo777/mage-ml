@@ -11,4 +11,5 @@ publish.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 ryu = "1"
+regex = "1"
 thiserror = { workspace = true }

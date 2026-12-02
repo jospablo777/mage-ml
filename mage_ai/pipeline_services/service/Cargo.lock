@@ -4997,6 +4997,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "mage-pg",
+ "mage-singer",
  "mage-stream-core",
  "mage-stream-ports",
  "postgres-protocol",
@@ -5161,6 +5162,7 @@ dependencies = [
  "mage-log-window",
  "mage-pg",
  "mage-service-core",
+ "mage-singer",
  "mage-stream-core",
  "mage-stream-ports",
  "polars",
@@ -5194,6 +5196,7 @@ dependencies = [
 name = "mage-singer"
 version = "0.1.0"
 dependencies = [
+ "regex",
  "ryu",
  "serde",
  "serde_json",

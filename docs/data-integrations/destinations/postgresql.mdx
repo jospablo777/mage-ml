@@ -41,6 +41,39 @@ Provide the following credentials when setting up PostgreSQL as a destination:
 
 ---
 
+## The Rust destination
+
+With the stream engine installed (`uv pip install "mage-ml[services]"`), MageML writes to
+PostgreSQL with the engine's Rust program instead of the Python one. It writes the same
+tables, columns, types and values, and the same state; only the speed and the memory change.
+Measured on 1M rows of 8 columns (PostgreSQL 17 in Docker, Apple silicon):
+
+| | Python | Rust |
+| --- | --- | --- |
+| Into a new table | 20.6 s | 2.5 s |
+| Again, every row updated by key | 22.5 s | 4.2 s |
+| Peak memory | 1.11 GB | 0.23 GB |
+
+- Each batch (up to `maximum_batch_size_mb`, 100 MB of lines by default) is one
+  transaction: it is written whole or not at all, and the state moves on only after it
+  commits. A run stopped in the middle of a batch leaves none of its rows; the next run
+  writes the batch again.
+- Rows go by `COPY`. With unique constraints they pass through a temporary table and
+  `INSERT ... ON CONFLICT`, as before; into an empty table they are copied straight in.
+- Batches of one stream running at the same time wait for each other's `CREATE TABLE`.
+- A column added to the stream's schema while a run is under way is added to the table
+  before its rows are written.
+- The connection reads `PGSSLMODE`, `PGSSLROOTCERT`, `PGTZ`, `PGDATESTYLE`, `PGOPTIONS`,
+  `PGCONNECT_TIMEOUT` and `PGPASSWORD`, as the Python program's driver did; `sslmode` and
+  `sslrootcert` in the config work too.
+- Each batch's log line `Export data completed.` says its rows (`records_inserted`) and its
+  time (`write_ms`).
+
+`MAGE_SINGER_RUNTIME` chooses: `auto` (the default: Rust when the installed engine has the
+destination), `rust` (an error when it cannot be used, which says why) or `python`. A
+project's own destination module always runs as it is. The [Rust destination
+tutorial](/guides/postgres-rust-destination) compares the two on your machine.
+
 ## Notes
 
 - Ensure the user has `CREATE TABLE`, `INSERT`, and optionally `CREATE SCHEMA` privileges.

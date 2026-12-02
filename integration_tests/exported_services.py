@@ -20,6 +20,12 @@ SERVICE = REPO / 'mage_ai' / 'pipeline_services' / 'service'
 BINARY = SERVICE / 'target' / 'debug' / 'mage-service'
 
 
+# The limit of a test that builds Rust blocks or the engine: a warm-up run that only fills
+# the build cache (make warm-rust) raises it, since a mark overrides pytest's --timeout and
+# a cold build with every feature takes longer (I-641).
+RUST_BUILD_TIMEOUT = int(os.getenv('MAGE_TEST_RUST_BUILD_TIMEOUT', '1800'))
+
+
 def service_binary() -> Path:
     # Always: cargo returns at once when the binary is current, and a stale one would test
     # old code.

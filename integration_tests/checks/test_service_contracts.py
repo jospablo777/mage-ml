@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from integration_tests.exported_services import (
+    RUST_BUILD_TIMEOUT,
     checks_service_binary,
     export_service,
     run_service,
@@ -74,7 +75,7 @@ def statuses(run) -> dict:
     return {b['block'].rsplit('_', 1)[0]: b['status'] for b in run['blocks']}
 
 
-@pytest.mark.timeout(1800)
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
 def test_a_broken_contract_fails_the_block_in_the_service_as_in_mageml(
     mage_project, contract, tmp_path,
 ):
@@ -110,7 +111,7 @@ def test_a_broken_contract_fails_the_block_in_the_service_as_in_mageml(
     assert set(statuses(run).values()) == {'completed'}
 
 
-@pytest.mark.timeout(1800)
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
 def test_a_warn_contract_logs_the_violation_and_the_run_goes_on(
     mage_project, contract, tmp_path,
 ):

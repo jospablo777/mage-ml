@@ -924,9 +924,15 @@ def __execute_destination(
     if not from_notebook or KEY_TABLE not in config:
         config[KEY_TABLE] = stream
 
-    args = [
-        PYTHON_COMMAND,
+    from mage_ai.data_integrations import singer_runtime
+
+    # The engine's Rust program when it has the destination (ADR-0050); same flags, same files.
+    args = singer_runtime.program(
+        'destination',
+        data_integration_uuid,
         module_file_path,
+        destination_module_file_path(data_integration_uuid),
+    ) + [
         '--log_to_stdout',
         '1',
     ]

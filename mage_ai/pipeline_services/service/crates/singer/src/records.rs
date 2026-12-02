@@ -18,27 +18,47 @@ pub fn prepare(
     schema: &PyValue,
     only_schema: bool,
 ) -> Result<PyValue, SingerError> {
-    let Some(pairs) = record.as_dict() else {
+    prepare_owned(record.clone(), schema, &array_columns(schema), only_schema)
+}
+
+/// The schema's columns whose arrays `__prepare_record` parses: those whose `type` is the
+/// string `array` or whose `anyOf` names it. Worked out once per schema.
+pub fn array_columns(schema: &PyValue) -> Vec<String> {
+    schema
+        .get("properties")
+        .and_then(PyValue::as_dict)
+        .unwrap_or_default()
+        .iter()
+        .filter(|(_, property)| mentions_array(property))
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// [`prepare`] on a record it may change in place; `array_columns` from [`array_columns`].
+pub fn prepare_owned(
+    record: PyValue,
+    schema: &PyValue,
+    array_columns: &[String],
+    only_schema: bool,
+) -> Result<PyValue, SingerError> {
+    let PyValue::Dict(mut pairs) = record else {
         return Err(SingerError::Invalid("A record is not an object.".into()));
     };
     let properties = schema.get("properties");
-    let mut adjusted: Vec<(String, PyValue)> = if only_schema {
-        pairs
-            .iter()
-            .filter(|(k, _)| properties.and_then(|p| p.get(k)).is_some())
-            .cloned()
-            .collect()
-    } else {
-        pairs.to_vec()
-    };
-    for (key, value) in pairs {
-        let Some(property) = properties.and_then(|p| p.get(key)) else {
-            continue;
-        };
-        if !mentions_array(property) || !value.truthy() {
+    if only_schema {
+        pairs.retain(|(k, _)| properties.and_then(|p| p.get(k)).is_some());
+    }
+    if array_columns.is_empty() {
+        return Ok(PyValue::Dict(pairs));
+    }
+    for (key, value) in pairs.iter_mut() {
+        if !array_columns.iter().any(|c| c == key) || !value.truthy() {
             continue;
         }
-        let new_value = match value {
+        let property = properties
+            .and_then(|p| p.get(key))
+            .expect("a schema column");
+        let new_value = match &*value {
             PyValue::List(items) => {
                 let Some(item_schema) = property.get("items").filter(|i| i.truthy()) else {
                     continue;
@@ -69,11 +89,9 @@ pub fn prepare(
             },
             _ => continue,
         };
-        if let Some(slot) = adjusted.iter_mut().find(|(k, _)| k == key) {
-            slot.1 = new_value;
-        }
+        *value = new_value;
     }
-    Ok(PyValue::Dict(adjusted))
+    Ok(PyValue::Dict(pairs))
 }
 
 /// Python's `'array' in prop_types`, where `prop_types` holds `type` as it is (a list is
@@ -162,6 +180,43 @@ pub fn cell(column: &Column, value: Option<&PyValue>) -> Result<Cell, SingerErro
     } else {
         value.py_str().expect("a scalar")
     }))
+}
+
+/// Appends a column's value to a COPY text row: the text [`cell`] gives, escaped, with no
+/// copy in between for the common values (numbers, booleans, text).
+pub fn write_cell(
+    column: &Column,
+    value: Option<&PyValue>,
+    out: &mut Vec<u8>,
+) -> Result<(), SingerError> {
+    let value = match value {
+        None | Some(PyValue::Null) => {
+            out.extend_from_slice(b"\\N");
+            return Ok(());
+        }
+        Some(value) => value,
+    };
+    if column.is_array() || column.singer_type == "object" {
+        return match cell(column, Some(value))? {
+            Cell::Null => {
+                out.extend_from_slice(b"\\N");
+                Ok(())
+            }
+            Cell::Text(text) | Cell::Array(text) => {
+                copy_text(Some(&text), out);
+                Ok(())
+            }
+        };
+    }
+    match value {
+        PyValue::Int(digits) => out.extend_from_slice(digits.as_bytes()),
+        PyValue::Bool(true) => out.extend_from_slice(b"True"),
+        PyValue::Bool(false) => out.extend_from_slice(b"False"),
+        PyValue::Float(f) => out.extend_from_slice(crate::pyvalue::float_str(*f).as_bytes()),
+        PyValue::Str(s) => copy_text(Some(s), out),
+        other => copy_text(Some(&other.dumps()), out),
+    }
+    Ok(())
 }
 
 /// `latest_by_key`: the last record of each key, in the order their last records came. A
@@ -784,6 +839,36 @@ mod tests {
                 assert_eq!(ours.map(|v| v.dumps()), Ok(dumps.to_string()), "{text:?}");
             } else {
                 assert!(ours.is_err(), "{text:?} Python: {}", case["error"]);
+            }
+        }
+    }
+
+    #[test]
+    fn writing_cells_directly_matches_the_cells() {
+        let fixtures: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/golden/postgres_values.json")).unwrap();
+        for (name, cases) in fixtures.as_object().unwrap() {
+            let stream_schema = schema(name);
+            let columns = columns(&stream_schema, &Postgres).unwrap();
+            for case in cases.as_array().unwrap() {
+                let Ok(record) = prepare(
+                    &PyValue::parse(case["json"].as_str().unwrap()).unwrap(),
+                    &stream_schema,
+                    false,
+                ) else {
+                    continue;
+                };
+                for column in &columns {
+                    let value = record.get(&column.name);
+                    let mut via_cell = Vec::new();
+                    match cell(column, value).unwrap() {
+                        Cell::Null => copy_text(None, &mut via_cell),
+                        Cell::Text(t) | Cell::Array(t) => copy_text(Some(&t), &mut via_cell),
+                    }
+                    let mut direct = Vec::new();
+                    write_cell(column, value, &mut direct).unwrap();
+                    assert_eq!(direct, via_cell, "{name} {}", column.name);
+                }
             }
         }
     }

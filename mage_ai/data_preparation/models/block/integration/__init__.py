@@ -410,9 +410,15 @@ class IntegrationBlock(Block):
                 override=override,
             )
 
-            destination_args = [
-                PYTHON_COMMAND,
+            from mage_ai.data_integrations import singer_runtime
+
+            # The engine's Rust program when it has the destination (ADR-0050).
+            destination_args = singer_runtime.program(
+                'destination',
+                self.pipeline.destination_uuid,
                 self.pipeline.destination_file_path,
+                self.pipeline.destination_file_path,
+            ) + [
                 '--config_json',
                 config_json,
                 '--log_to_stdout',

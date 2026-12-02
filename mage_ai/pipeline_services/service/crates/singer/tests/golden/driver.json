@@ -1,0 +1,596 @@
+{
+ "basic": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"s1\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 1, \"name\": \"a\"}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 2}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 3, \"name\": \"c\"}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"s1\": {\"id\": 3}}}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 4}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"s1\": {\"id\": 4}}}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [
+   {
+    "batch": 0,
+    "stream": "s1",
+    "records": [
+     {
+      "id": 1,
+      "name": "a"
+     },
+     {
+      "id": 2
+     },
+     {
+      "id": 3,
+      "name": "c"
+     },
+     {
+      "id": 4
+     }
+    ]
+   }
+  ],
+  "states": [
+   {
+    "bookmarks": {
+     "s1": {
+      "id": 4
+     }
+    }
+   }
+  ],
+  "error": null
+ },
+ "small_batches": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"s1\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 0, \"name\": \"xxxxxxxxxxxxxxxxxxxx\"}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 1, \"name\": \"xxxxxxxxxxxxxxxxxxxx\"}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 2, \"name\": \"xxxxxxxxxxxxxxxxxxxx\"}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"s1\": {\"id\": 2}}}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 3, \"name\": \"xxxxxxxxxxxxxxxxxxxx\"}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 4, \"name\": \"xxxxxxxxxxxxxxxxxxxx\"}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 5, \"name\": \"xxxxxxxxxxxxxxxxxxxx\"}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"s1\": {\"id\": 5}}}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 6, \"name\": \"xxxxxxxxxxxxxxxxxxxx\"}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 7, \"name\": \"xxxxxxxxxxxxxxxxxxxx\"}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 8, \"name\": \"xxxxxxxxxxxxxxxxxxxx\"}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"s1\": {\"id\": 8}}}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 9, \"name\": \"xxxxxxxxxxxxxxxxxxxx\"}}"
+  ],
+  "maximum_batch_size_mb": 0.0002,
+  "config": {},
+  "catalog": null,
+  "writes": [
+   {
+    "batch": 0,
+    "stream": "s1",
+    "records": [
+     {
+      "id": 0,
+      "name": "xxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "id": 1,
+      "name": "xxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "id": 2,
+      "name": "xxxxxxxxxxxxxxxxxxxx"
+     }
+    ]
+   },
+   {
+    "batch": 1,
+    "stream": "s1",
+    "records": [
+     {
+      "id": 3,
+      "name": "xxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "id": 4,
+      "name": "xxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "id": 5,
+      "name": "xxxxxxxxxxxxxxxxxxxx"
+     }
+    ]
+   },
+   {
+    "batch": 2,
+    "stream": "s1",
+    "records": [
+     {
+      "id": 6,
+      "name": "xxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "id": 7,
+      "name": "xxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "id": 8,
+      "name": "xxxxxxxxxxxxxxxxxxxx"
+     }
+    ]
+   },
+   {
+    "batch": 3,
+    "stream": "s1",
+    "records": [
+     {
+      "id": 9,
+      "name": "xxxxxxxxxxxxxxxxxxxx"
+     }
+    ]
+   }
+  ],
+  "states": [
+   {
+    "bookmarks": {
+     "s1": {
+      "id": 2
+     }
+    }
+   },
+   {
+    "bookmarks": {
+     "s1": {
+      "id": 5
+     }
+    }
+   },
+   {
+    "bookmarks": {
+     "s1": {
+      "id": 8
+     }
+    }
+   }
+  ],
+  "error": null
+ },
+ "noise": {
+  "lines": [
+   "not json",
+   "",
+   "   ",
+   "{\"level\": \"INFO\", \"message\": \"hello\", \"tags\": {\"a\": 1}}",
+   "{\"type\": \"LOG\", \"message\": \"ignored\"}",
+   "{\"type\": \"SCHEMA\", \"stream\": \"s1\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"ACTIVATE_VERSION\", \"stream\": \"s1\", \"version\": 7}",
+   "0",
+   "[]",
+   "{}",
+   "\"\"",
+   "null",
+   "false",
+   "{\"type\": \"RECORD\", \"stream\": \"s1\", \"record\": {\"id\": 1}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"s1\": {\"id\": 1}}}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [
+   {
+    "batch": 0,
+    "stream": "s1",
+    "records": [
+     {
+      "id": 1
+     }
+    ]
+   }
+  ],
+  "states": [
+   {
+    "bookmarks": {
+     "s1": {
+      "id": 1
+     }
+    }
+   }
+  ],
+  "error": null
+ },
+ "state_only": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"s1\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"s1\": {\"id\": 9}}}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [],
+  "states": [],
+  "error": null
+ },
+ "record_before_schema": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"ok\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"ok\", \"record\": {\"id\": 1}}",
+   "{\"type\": \"RECORD\", \"stream\": \"late\", \"record\": {\"id\": 2}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"ok\": {\"id\": 1}}}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"late\": {\"id\": 2}}}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [
+   {
+    "batch": 0,
+    "stream": "ok",
+    "records": [
+     {
+      "id": 1
+     }
+    ]
+   }
+  ],
+  "states": [
+   {
+    "bookmarks": {
+     "ok": {
+      "id": 1
+     }
+    }
+   }
+  ],
+  "error": "Exception: A record for stream late was encountered before a corresponding schema."
+ },
+ "two_streams": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"a\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"SCHEMA\", \"stream\": \"b\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"a\", \"record\": {\"id\": 1}}",
+   "{\"type\": \"RECORD\", \"stream\": \"b\", \"record\": {\"id\": 2}}",
+   "{\"type\": \"RECORD\", \"stream\": \"a\", \"record\": {\"id\": 3}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"a\": {\"id\": 3}, \"b\": {\"id\": 2}}}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [
+   {
+    "batch": 0,
+    "stream": "a",
+    "records": [
+     {
+      "id": 1
+     },
+     {
+      "id": 3
+     }
+    ]
+   },
+   {
+    "batch": 0,
+    "stream": "b",
+    "records": [
+     {
+      "id": 2
+     }
+    ]
+   }
+  ],
+  "states": [
+   {
+    "bookmarks": {
+     "a": {
+      "id": 3
+     },
+     "b": {
+      "id": 2
+     }
+    }
+   }
+  ],
+  "error": null
+ },
+ "currently_syncing": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"a\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"a\", \"record\": {\"id\": 1}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"a\": {\"id\": 1}}}, \"currently_syncing\": \"a\"}",
+   "{\"type\": \"STATE\", \"value\": {\"current_stream\": \"a\"}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [
+   {
+    "batch": 0,
+    "stream": "a",
+    "records": [
+     {
+      "id": 1
+     }
+    ]
+   }
+  ],
+  "states": [],
+  "error": "KeyError: 'bookmarks'"
+ },
+ "unknown_type": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"a\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"WHAT\", \"stream\": \"a\"}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [],
+  "states": [],
+  "error": "Exception: Unknown message type WHAT in message {'type': 'WHAT', 'stream': 'a'}."
+ },
+ "validation": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"v\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"], \"disable_column_type_check\": false}",
+   "{\"type\": \"RECORD\", \"stream\": \"v\", \"record\": {\"id\": 1}}",
+   "{\"type\": \"RECORD\", \"stream\": \"v\", \"record\": {\"id\": \"not an integer\"}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"v\": {\"id\": 1}}}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [],
+  "states": [],
+  "error": "JsonSchemaValueException: data.id must be integer"
+ },
+ "validation_off": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"v\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"v\", \"record\": {\"id\": \"text is fine\"}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"v\": {\"id\": 1}}}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [
+   {
+    "batch": 0,
+    "stream": "v",
+    "records": [
+     {
+      "id": "text is fine"
+     }
+    ]
+   }
+  ],
+  "states": [
+   {
+    "bookmarks": {
+     "v": {
+      "id": 1
+     }
+    }
+   }
+  ],
+  "error": null
+ },
+ "catalog": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"c\", \"schema\": {\"properties\": {\"other\": {\"type\": [\"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"c\", \"record\": {\"id\": 1, \"extra\": \"gone\"}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"c\": {\"id\": 1}}}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": {
+   "streams": [
+    {
+     "tap_stream_id": "c",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "integer"
+        ]
+       },
+       "name": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "_mage_created_at": {
+        "format": "date-time",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "_mage_updated_at": {
+        "format": "date-time",
+        "type": [
+         "null",
+         "string"
+        ]
+       }
+      }
+     },
+     "replication_method": "INCREMENTAL",
+     "key_properties": [
+      "id"
+     ],
+     "unique_constraints": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "writes": [
+   {
+    "batch": 0,
+    "stream": "c",
+    "records": [
+     {
+      "id": 1
+     }
+    ]
+   }
+  ],
+  "states": [
+   {
+    "bookmarks": {
+     "c": {
+      "id": 1
+     }
+    }
+   }
+  ],
+  "error": null
+ },
+ "overrides": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"o\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"o\", \"record\": {\"id\": 1, \"name\": \"n\"}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {
+   "_streams": {
+    "columns": {
+     "tenant": "acme"
+    },
+    "partition_keys": [
+     "tenant"
+    ]
+   }
+  },
+  "catalog": null,
+  "writes": [
+   {
+    "batch": 0,
+    "stream": "o",
+    "records": [
+     {
+      "id": 1,
+      "name": "n",
+      "tenant": "acme"
+     }
+    ]
+   }
+  ],
+  "states": [],
+  "error": null
+ },
+ "schema_change": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"s\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"id\": 1}}",
+   "{\"type\": \"SCHEMA\", \"stream\": \"s\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}, \"extra\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"id\": 2, \"extra\": \"e\"}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [
+   {
+    "batch": 0,
+    "stream": "s",
+    "records": [
+     {
+      "id": 1
+     },
+     {
+      "id": 2,
+      "extra": "e"
+     }
+    ]
+   }
+  ],
+  "states": [],
+  "error": null
+ },
+ "missing_type": {
+  "lines": [
+   "{\"stream\": \"s\", \"record\": {}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [],
+  "states": [],
+  "error": "Exception: Required key type is missing from row."
+ },
+ "list_row": {
+  "lines": [
+   "[1]"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [],
+  "states": [],
+  "error": "AttributeError: 'list' object has no attribute 'get'"
+ },
+ "state_names_unknown_stream": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"a\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"a\", \"record\": {\"id\": 1}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"a\": {\"id\": 1}, \"zz\": {\"x\": 1}}}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [],
+  "states": [],
+  "error": "KeyError: 'zz'"
+ },
+ "merged_states": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"a\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}, \"replication_method\": \"FULL_TABLE\", \"key_properties\": [\"id\"]}",
+   "{\"type\": \"RECORD\", \"stream\": \"a\", \"record\": {\"id\": 1}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"a\": {\"id\": 1, \"k\": \"x\"}}}}",
+   "{\"type\": \"RECORD\", \"stream\": \"a\", \"record\": {\"id\": 2}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"a\": {\"id\": 2}}}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"a\": 5}}}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"a\": {\"z\": 1}}}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [
+   {
+    "batch": 0,
+    "stream": "a",
+    "records": [
+     {
+      "id": 1
+     },
+     {
+      "id": 2
+     }
+    ]
+   }
+  ],
+  "states": [
+   {
+    "bookmarks": {
+     "a": {
+      "z": 1
+     }
+    }
+   }
+  ],
+  "error": null
+ },
+ "no_replication_method": {
+  "lines": [
+   "{\"type\": \"SCHEMA\", \"stream\": \"s\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}}}",
+   "{\"type\": \"RECORD\", \"stream\": \"s\", \"record\": {\"id\": 1}}"
+  ],
+  "maximum_batch_size_mb": 100,
+  "config": {},
+  "catalog": null,
+  "writes": [],
+  "states": [],
+  "error": "Exception: Replication method None not supported."
+ }
+}

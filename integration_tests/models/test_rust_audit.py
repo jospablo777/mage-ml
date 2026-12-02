@@ -13,6 +13,7 @@ import urllib.request
 import pytest
 
 from integration_tests.exported_services import (
+    RUST_BUILD_TIMEOUT,
     TOKEN,
     RunningService,
     build_rust_blocks,
@@ -51,7 +52,7 @@ def request(port, pipeline, block, ids):
         return json.loads(response.read())
 
 
-@pytest.mark.timeout(1800)
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
 def test_a_rust_block_records_its_decisions(mage_project, mlflow_url, tmp_path, monkeypatch):
     from mage_ai.pipeline_services import export
 

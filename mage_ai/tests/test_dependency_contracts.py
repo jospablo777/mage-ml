@@ -89,7 +89,8 @@ class CliContractTest(unittest.TestCase):
              'release-rollback', 'monitor-status', 'monitor-silence', 'partitions',
              'preview', 'spark-stream', 'verify-fusion',
              'project-export', 'project-import', 'r',
-             'rust', 'examples', 'export', 'service', 'data', 'workers', 'golden'],
+             'rust', 'examples', 'export', 'service', 'data', 'workers', 'golden',
+             'feature-store'],
         )
 
     def test_rust_commands(self):

@@ -1,0 +1,797 @@
+//! The destination's reading of Singer lines, as `destinations/base.py` `_process` reads
+//! them with `batch_processing` (how the SQL destinations run): lines grouped into batch
+//! sets of up to `maximum_batch_size_mb` of record lines; per set and stream, records
+//! prepared, validated when the stream asks for it, written; the set's states merged and
+//! written once its records are in; a stream's failure kept until the others' states are
+//! saved, then raised.
+//!
+//! Kept from Python: unparsable lines skipped with a log, `{"level", "message"}` lines
+//! logged through, falsy rows skipped, a STATE's stream from `current_stream`,
+//! `currently_syncing` or its first bookmark, states saved only for streams with records
+//! in the set, the catalog's schema before the lines'.
+//!
+//! Better than Python, on purpose: a stream's table is prepared on its own first batch and
+//! again after its schema changes (Python did it on the first batch set only, so a stream
+//! first seen later, or a column added mid-file, failed); `records` is tagged on one log
+//! line per batch (Python's several lines made the run metric a multiple of the count).
+
+use std::io::BufRead;
+use std::sync::{Arc, OnceLock};
+
+use crate::validate::RecordValidator;
+use crate::{PyValue, SingerError, records};
+
+pub const INTERNAL_CREATED_AT: &str = "_mage_created_at";
+pub const INTERNAL_UPDATED_AT: &str = "_mage_updated_at";
+pub const INTERNAL_DELETED_AT: &str = "_mage_deleted_at";
+pub const DEFAULT_MAXIMUM_BATCH_SIZE_MB: f64 = 100.0;
+
+/// A stream as its SCHEMA line (or catalog entry) set it up.
+#[derive(Debug)]
+pub struct StreamSchema {
+    pub name: String,
+    /// The schema with `_mage_created_at`, `_mage_updated_at` and override columns added.
+    pub schema: PyValue,
+    pub key_properties: Vec<String>,
+    pub unique_constraints: Vec<String>,
+    pub unique_conflict_method: Option<String>,
+    pub replication_method: Option<String>,
+    pub bookmark_properties: Vec<String>,
+    pub partition_keys: Vec<String>,
+    pub disable_column_type_check: bool,
+    /// Counts the schema's changes, so a writer knows to look at its table again.
+    pub generation: u64,
+    validator: OnceLock<Result<RecordValidator, SingerError>>,
+    array_columns: OnceLock<Vec<String>>,
+}
+
+impl StreamSchema {
+    /// The columns whose array values preparation parses.
+    pub fn array_columns(&self) -> &[String] {
+        self.array_columns
+            .get_or_init(|| records::array_columns(&self.schema))
+    }
+
+    fn validator(&self) -> Result<&RecordValidator, SingerError> {
+        self.validator
+            .get_or_init(|| RecordValidator::new(&self.schema))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+}
+
+/// A batch's records for one stream, prepared (`__prepare_record`), validated when the
+/// stream asks for it, with `_mage_created_at` and `_mage_updated_at` set. Each read parses
+/// the batch's lines again, so a batch costs its text in memory, not its parsed records.
+pub trait Records: Sync {
+    fn len(&self) -> usize;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    /// The record at `index`, read from its line: records may be read on several threads.
+    fn record(&self, index: usize) -> Result<PyValue, SingerError>;
+    fn iter(&self) -> Box<dyn Iterator<Item = Result<PyValue, SingerError>> + '_> {
+        Box::new((0..self.len()).map(move |i| self.record(i)))
+    }
+}
+
+/// What a destination does with a stream's records.
+pub trait Writer {
+    /// Writes one batch of a stream; the rows inserted or updated. `prepare` asks to create
+    /// the schema and table, or add the columns the table lacks, first: on the stream's
+    /// first batch and after its schema changed. A record that fails preparation or
+    /// validation fails the batch with nothing of it written.
+    fn write(
+        &mut self,
+        stream: &StreamSchema,
+        records: &dyn Records,
+        prepare: bool,
+        batch: u64,
+    ) -> Result<u64, SingerError>;
+}
+
+/// Where logs and the state go.
+pub trait Output {
+    fn log(&mut self, level: &str, message: &str, tags: PyValue);
+    /// The merged state, once a batch set's records are written (the `--state` file, or
+    /// standard output).
+    fn state(&mut self, state: &PyValue) -> Result<(), SingerError>;
+}
+
+pub struct Options {
+    pub maximum_batch_bytes: u64,
+    /// `--catalog_json`: streams whose schema and settings come from it.
+    pub catalog: Option<PyValue>,
+    /// The config's `_streams` (`columns` set on every record, `partition_keys`).
+    pub stream_overrides: Option<PyValue>,
+    /// The `_mage_created_at` and `_mage_updated_at` text: UTC `%Y-%m-%d %H:%M:%S.%f`.
+    pub now: fn() -> String,
+}
+
+impl Options {
+    pub fn from_config(config: &PyValue, catalog: Option<PyValue>) -> Options {
+        let megabytes = match config.get("maximum_batch_size_mb") {
+            Some(PyValue::Int(digits)) => digits
+                .parse::<f64>()
+                .unwrap_or(DEFAULT_MAXIMUM_BATCH_SIZE_MB),
+            Some(PyValue::Float(f)) => *f,
+            _ => DEFAULT_MAXIMUM_BATCH_SIZE_MB,
+        };
+        Options {
+            maximum_batch_bytes: (megabytes * 1024.0 * 1024.0).max(0.0) as u64,
+            catalog,
+            stream_overrides: config.get("_streams").cloned(),
+            now: utc_now_text,
+        }
+    }
+
+    fn catalog_stream(&self, stream: &str) -> Option<&PyValue> {
+        self.catalog
+            .as_ref()?
+            .get("streams")?
+            .as_list()?
+            .iter()
+            .find(|entry| {
+                let id = entry
+                    .get("tap_stream_id")
+                    .filter(|v| v.truthy())
+                    .or_else(|| entry.get("stream"));
+                id.and_then(PyValue::as_str) == Some(stream)
+            })
+    }
+}
+
+/// The current UTC time as `%Y-%m-%d %H:%M:%S.%f`.
+pub fn utc_now_text() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let seconds = now.as_secs() as i64;
+    let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    // Days to a civil date (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}.{:06}",
+        rest / 3600,
+        (rest % 3600) / 60,
+        rest % 60,
+        now.subsec_micros()
+    )
+}
+
+fn strings(value: Option<&PyValue>) -> Vec<String> {
+    value
+        .and_then(PyValue::as_list)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
+}
+
+fn dict(pairs: Vec<(&str, PyValue)>) -> PyValue {
+    PyValue::Dict(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+}
+
+fn text(s: &str) -> PyValue {
+    PyValue::Str(s.to_string())
+}
+
+fn int(n: u64) -> PyValue {
+    PyValue::Int(n.to_string())
+}
+
+/// A line's type and stream, read without the rest.
+#[derive(serde::Deserialize)]
+struct Envelope {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    stream: Option<String>,
+}
+
+struct Pending {
+    stream: String,
+    /// Each record with its stream's schema at its line (None before any schema: the
+    /// stream fails when its records are written, as in Python).
+    records: Vec<(Option<Arc<StreamSchema>>, String)>,
+    states: Vec<PyValue>,
+}
+
+pub struct Destination<'a> {
+    options: Options,
+    writer: &'a mut dyn Writer,
+    output: &'a mut dyn Output,
+    schemas: Vec<Arc<StreamSchema>>,
+    /// The generation each stream's table was last prepared for.
+    prepared: Vec<(String, u64)>,
+    generations: u64,
+    pub versions: Vec<(String, PyValue)>,
+}
+
+impl<'a> Destination<'a> {
+    pub fn new(options: Options, writer: &'a mut dyn Writer, output: &'a mut dyn Output) -> Self {
+        Destination {
+            options,
+            writer,
+            output,
+            schemas: Vec::new(),
+            prepared: Vec::new(),
+            generations: 0,
+            versions: Vec::new(),
+        }
+    }
+
+    /// A stream the catalog has takes its schema from there before its first line.
+    fn adopt_catalog_stream(&mut self, name: &str) {
+        if self.schema_of(name).is_none()
+            && let Some(entry) = self.options.catalog_stream(name).cloned()
+        {
+            let schema = entry.get("schema").cloned().unwrap_or(PyValue::Null);
+            self.set_schema(name, &schema, &entry);
+        }
+    }
+
+    fn schema_of(&self, stream: &str) -> Option<Arc<StreamSchema>> {
+        self.schemas.iter().find(|s| s.name == stream).cloned()
+    }
+
+    /// `process_schema`: the stream's settings from its SCHEMA line or catalog entry, and its
+    /// schema with the internal and override columns.
+    fn set_schema(&mut self, stream: &str, schema: &PyValue, row: &PyValue) {
+        let mut schema = schema.clone();
+        let mut properties: Vec<(String, PyValue)> = schema
+            .get("properties")
+            .and_then(PyValue::as_dict)
+            .unwrap_or_default()
+            .to_vec();
+        let datetime = dict(vec![
+            ("format", text("date-time")),
+            ("type", PyValue::List(vec![text("null"), text("string")])),
+        ]);
+        let mut add =
+            |name: &str, value: PyValue| match properties.iter_mut().find(|(k, _)| k == name) {
+                Some(slot) => slot.1 = value,
+                None => properties.push((name.to_string(), value)),
+            };
+        add(INTERNAL_CREATED_AT, datetime.clone());
+        add(INTERNAL_UPDATED_AT, datetime);
+        let overrides = self.options.stream_overrides.clone();
+        if let Some(columns) = overrides
+            .as_ref()
+            .and_then(|o| o.get("columns"))
+            .and_then(PyValue::as_dict)
+        {
+            for (name, _) in columns {
+                add(
+                    name,
+                    dict(vec![("type", PyValue::List(vec![text("string")]))]),
+                );
+            }
+        }
+        schema.set("properties", PyValue::Dict(properties));
+        let mut partition_keys = strings(row.get("partition_keys"));
+        partition_keys.extend(strings(
+            overrides.as_ref().and_then(|o| o.get("partition_keys")),
+        ));
+        self.generations += 1;
+        let entry = Arc::new(StreamSchema {
+            name: stream.to_string(),
+            schema,
+            key_properties: strings(row.get("key_properties")),
+            unique_constraints: strings(row.get("unique_constraints")),
+            unique_conflict_method: row
+                .get("unique_conflict_method")
+                .and_then(PyValue::as_str)
+                .map(str::to_string),
+            replication_method: row
+                .get("replication_method")
+                .and_then(PyValue::as_str)
+                .map(str::to_string),
+            bookmark_properties: strings(row.get("bookmark_properties")),
+            partition_keys,
+            disable_column_type_check: match row.get("disable_column_type_check") {
+                None | Some(PyValue::Null) => true,
+                Some(value) => value.truthy(),
+            },
+            generation: self.generations,
+            validator: OnceLock::new(),
+            array_columns: OnceLock::new(),
+        });
+        self.schemas.retain(|s| s.name != stream);
+        self.schemas.push(entry);
+    }
+
+    /// Reads every line, writing batch sets as they fill and the rest at the end.
+    pub fn run(&mut self, input: impl BufRead) -> Result<(), SingerError> {
+        let mut batch_number: u64 = 0;
+        let mut pending: Vec<Pending> = Vec::new();
+        let mut bytes: u64 = 0;
+        for line in lines(input) {
+            let line = line?;
+            // Most lines are RECORDs: their type and stream are read without building the
+            // record, which is parsed when it is written. Anything serde does not read as
+            // a plain object (NaN, a repeated key, a non-object) takes the full path.
+            if let Ok(envelope) = serde_json::from_str::<Envelope>(&line)
+                && envelope.kind.as_deref() == Some("RECORD")
+                && let Some(name) = envelope.stream.filter(|s| !s.is_empty())
+            {
+                self.adopt_catalog_stream(&name);
+                let schema = self.schema_of(&name);
+                bytes += line.len() as u64 + 1;
+                match pending.iter_mut().find(|p| p.stream == name) {
+                    Some(slot) => slot.records.push((schema, line)),
+                    None => pending.push(Pending {
+                        stream: name,
+                        records: vec![(schema, line)],
+                        states: Vec::new(),
+                    }),
+                }
+                if bytes >= self.options.maximum_batch_bytes {
+                    self.write_set(std::mem::take(&mut pending), batch_number, bytes)?;
+                    bytes = 0;
+                    batch_number += 1;
+                }
+                continue;
+            }
+            let row = match PyValue::parse(&line) {
+                Ok(row) => row,
+                Err(_) => {
+                    self.output
+                        .log("INFO", &format!("Unable to parse: {line}"), dict(vec![]));
+                    continue;
+                }
+            };
+            if !row.truthy() {
+                self.output.log(
+                    "INFO",
+                    &format!("No valid row data {} for line: {line}", row.dumps()),
+                    dict(vec![]),
+                );
+                continue;
+            }
+            if !matches!(row, PyValue::Dict(_)) {
+                return Err(SingerError::Invalid(format!(
+                    "A line is not a message: {}",
+                    row.dumps()
+                )));
+            }
+            let row_type = row
+                .get("type")
+                .filter(|t| t.truthy())
+                .and_then(PyValue::as_str);
+            let Some(row_type) = row_type else {
+                if row.get("level").is_some_and(PyValue::truthy)
+                    && row.get("message").is_some_and(PyValue::truthy)
+                {
+                    let level = row.get("level").and_then(PyValue::as_str).unwrap_or("INFO");
+                    let message = row
+                        .get("message")
+                        .and_then(PyValue::py_str)
+                        .unwrap_or_default();
+                    let tags = row
+                        .get("tags")
+                        .cloned()
+                        .unwrap_or(PyValue::Dict(Vec::new()));
+                    self.output.log(&level.to_uppercase(), &message, tags);
+                    continue;
+                }
+                return Err(SingerError::Invalid(
+                    "Required key type is missing from row.".into(),
+                ));
+            };
+            let row_type = row_type.to_string();
+            let mut stream = row
+                .get("stream")
+                .and_then(PyValue::as_str)
+                .map(str::to_string);
+            if row_type == "STATE" {
+                let value = row
+                    .get("value")
+                    .ok_or_else(|| SingerError::Invalid("A STATE message has no value.".into()))?;
+                if !matches!(value, PyValue::Dict(_)) {
+                    return Err(SingerError::Invalid(format!(
+                        "A STATE message's value is not an object: {}",
+                        value.dumps()
+                    )));
+                }
+                if let Some(current) = value.get("current_stream").filter(|v| v.truthy()) {
+                    stream = current.as_str().map(str::to_string);
+                } else if let Some(bookmarks) = value.get("bookmarks").filter(|v| v.truthy()) {
+                    stream = match row.get("currently_syncing") {
+                        Some(current) => current.as_str().map(str::to_string),
+                        None => bookmarks
+                            .as_dict()
+                            .and_then(|b| b.first())
+                            .map(|(k, _)| k.clone()),
+                    };
+                } else if let Some((first, _)) = value.as_dict().and_then(|v| v.first()) {
+                    stream = Some(first.clone());
+                } else {
+                    continue;
+                }
+            }
+            if let Some(name) = &stream {
+                self.adopt_catalog_stream(name);
+            }
+            if let Some(name) = &stream
+                && !pending.iter().any(|p| &p.stream == name)
+            {
+                pending.push(Pending {
+                    stream: name.clone(),
+                    records: Vec::new(),
+                    states: Vec::new(),
+                });
+            }
+            let mut record_line = false;
+            match row_type.as_str() {
+                "ACTIVATE_VERSION" => {
+                    let name = stream.clone().unwrap_or_default();
+                    let version = row.get("version").cloned().unwrap_or(PyValue::Null);
+                    self.versions.retain(|(s, _)| *s != name);
+                    self.versions.push((name, version));
+                }
+                "LOG" => continue,
+                "SCHEMA" => {
+                    let name = stream.clone().ok_or_else(|| {
+                        SingerError::Invalid("Required key stream is missing from row.".into())
+                    })?;
+                    if self.options.catalog_stream(&name).is_none() {
+                        let schema = row.get("schema").cloned().ok_or_else(|| {
+                            SingerError::Invalid(format!(
+                                "The SCHEMA of stream {name} has no schema."
+                            ))
+                        })?;
+                        self.set_schema(&name, &schema, &row);
+                    } else {
+                        self.output.log(
+                            "INFO",
+                            &format!("Schema for stream {name} already exists from catalog JSON."),
+                            dict(vec![("stream", text(&name))]),
+                        );
+                    }
+                }
+                "RECORD" => {
+                    let name = stream.clone().ok_or_else(|| {
+                        SingerError::Invalid("Required key stream is missing from row.".into())
+                    })?;
+                    let schema = self.schema_of(&name);
+                    let slot = pending
+                        .iter_mut()
+                        .find(|p| p.stream == name)
+                        .expect("pending");
+                    // The line, not its parsed record: parsed again when written.
+                    slot.records.push((schema, line.clone()));
+                    record_line = true;
+                }
+                "STATE" => {
+                    let names: Vec<String> = match row.get("value").and_then(|v| v.get("bookmarks"))
+                    {
+                        Some(PyValue::Dict(bookmarks)) => {
+                            bookmarks.iter().map(|(k, _)| k.clone()).collect()
+                        }
+                        Some(other) => {
+                            return Err(SingerError::Invalid(format!(
+                                "A STATE's bookmarks are not an object: {}",
+                                other.dumps()
+                            )));
+                        }
+                        None => stream.iter().cloned().collect(),
+                    };
+                    for name in names {
+                        let Some(slot) = pending.iter_mut().find(|p| p.stream == name) else {
+                            return Err(SingerError::Invalid(format!(
+                                "A STATE names stream {name}, which has no messages before it in \
+                                 this batch."
+                            )));
+                        };
+                        slot.states.push(row.clone());
+                    }
+                }
+                other => {
+                    return Err(SingerError::Invalid(format!(
+                        "Unknown message type {other} in message {}.",
+                        row.dumps()
+                    )));
+                }
+            }
+            if record_line {
+                bytes += line.len() as u64 + 1;
+                if bytes >= self.options.maximum_batch_bytes {
+                    self.write_set(std::mem::take(&mut pending), batch_number, bytes)?;
+                    bytes = 0;
+                    batch_number += 1;
+                }
+            }
+        }
+        self.write_set(pending, batch_number, bytes)
+    }
+
+    /// `__process_batch_set`.
+    fn write_set(
+        &mut self,
+        pending: Vec<Pending>,
+        batch: u64,
+        bytes: u64,
+    ) -> Result<(), SingerError> {
+        let set_tags = || dict(vec![("batch", int(batch)), ("batch_byte_size", int(bytes))]);
+        self.output
+            .log("INFO", "Process batch set started.", set_tags());
+        let mut errors: Vec<SingerError> = Vec::new();
+        let mut merged_by_stream: Vec<PyValue> = Vec::new();
+        let mut final_record: Option<PyValue> = None;
+        for slot in pending {
+            if slot.records.is_empty() {
+                continue;
+            }
+            match self.write_stream(&slot, batch) {
+                Ok(last) => {
+                    final_record = last.or(final_record);
+                    match merge_states(&slot.states) {
+                        Ok(Some(merged)) => merged_by_stream.push(merged),
+                        Ok(None) => {}
+                        Err(error) => errors.push(error),
+                    }
+                }
+                Err(error) => {
+                    self.output.log(
+                        "EXCEPTION",
+                        &format!("Stream {} failed: {error}", slot.stream),
+                        dict(vec![
+                            ("error", text(&error.to_string())),
+                            ("stream", text(&slot.stream)),
+                        ]),
+                    );
+                    errors.push(error);
+                }
+            }
+        }
+        let mut final_state = None;
+        if !merged_by_stream.is_empty() {
+            let mut bookmarks = PyValue::Dict(Vec::new());
+            for merged in merged_by_stream {
+                for (k, v) in merged.as_dict().unwrap_or_default() {
+                    bookmarks.set(k, v.clone());
+                }
+            }
+            let state = dict(vec![("bookmarks", bookmarks)]);
+            self.output.state(&state)?;
+            final_state = Some(state);
+        }
+        if let Some(state) = final_state {
+            self.output.log(
+                "INFO",
+                "Final state for bookmark properties update completed.",
+                dict(vec![("batch", int(batch)), ("state", state)]),
+            );
+        }
+        if let Some(record) = final_record {
+            self.output.log(
+                "INFO",
+                "Final record processing completed.",
+                dict(vec![("batch", int(batch)), ("record", record)]),
+            );
+        }
+        if let Some(error) = errors.into_iter().next() {
+            return Err(error);
+        }
+        self.output
+            .log("INFO", "Process batch set completed.", set_tags());
+        Ok(())
+    }
+
+    /// One stream's records of a batch set: prepared, validated, written. Returns the last
+    /// record, prepared, for the log.
+    fn write_stream(&mut self, slot: &Pending, batch: u64) -> Result<Option<PyValue>, SingerError> {
+        let only_schema = self.options.catalog_stream(&slot.stream).is_some();
+        let overrides: Vec<(String, PyValue)> = self
+            .options
+            .stream_overrides
+            .as_ref()
+            .and_then(|o| o.get("columns"))
+            .and_then(PyValue::as_dict)
+            .unwrap_or_default()
+            .to_vec();
+        let records = BatchRecords {
+            stream: &slot.stream,
+            lines: &slot.records,
+            only_schema,
+            overrides: &overrides,
+            now: None,
+        };
+        // A record before any schema fails the stream before anything else, as in Python.
+        if slot.records.iter().any(|(schema, _)| schema.is_none()) {
+            return Err(SingerError::Invalid(format!(
+                "A record for stream {} was encountered before a corresponding schema.",
+                slot.stream
+            )));
+        }
+        let stream = self.schema_of(&slot.stream).expect("a schema");
+        match stream.replication_method.as_deref() {
+            Some("FULL_TABLE" | "INCREMENTAL" | "LOG_BASED") => {}
+            other => {
+                return Err(SingerError::Invalid(format!(
+                    "Replication method {} not supported.",
+                    other.unwrap_or("None")
+                )));
+            }
+        }
+        let count = slot.records.len() as u64;
+        self.output.log(
+            "INFO",
+            &format!("Process record data for stream {} started.", slot.stream),
+            dict(vec![
+                ("batch", int(batch)),
+                ("records", int(count)),
+                ("stream", text(&slot.stream)),
+            ]),
+        );
+        let records = BatchRecords {
+            now: Some((self.options.now)()),
+            ..records
+        };
+        let prepare = !self
+            .prepared
+            .iter()
+            .any(|(name, generation)| *name == stream.name && *generation == stream.generation);
+        let started = std::time::Instant::now();
+        let written = self.writer.write(&stream, &records, prepare, batch)?;
+        let write_ms = started.elapsed().as_millis() as u64;
+        if prepare {
+            self.prepared.retain(|(name, _)| *name != stream.name);
+            self.prepared.push((stream.name.clone(), stream.generation));
+        }
+        self.output.log(
+            "INFO",
+            "Export data completed.",
+            dict(vec![
+                ("batch", int(batch)),
+                ("records_affected", int(0)),
+                ("records_inserted", int(written)),
+                ("records_updated", int(0)),
+                ("stream", text(&slot.stream)),
+                ("write_ms", int(write_ms)),
+            ]),
+        );
+        // Logged as Python logs it: prepared again from its line, without internal columns.
+        let last = slot
+            .records
+            .last()
+            .map(|(schema, line)| records.prepare_line(schema.as_ref().expect("checked"), line))
+            .transpose()?;
+        Ok(last)
+    }
+}
+
+/// A batch's lines for one stream, read as prepared records.
+struct BatchRecords<'a> {
+    stream: &'a str,
+    lines: &'a [(Option<Arc<StreamSchema>>, String)],
+    only_schema: bool,
+    overrides: &'a [(String, PyValue)],
+    /// The internal columns' time; None leaves them out.
+    now: Option<String>,
+}
+
+impl BatchRecords<'_> {
+    fn prepare_line(&self, schema: &StreamSchema, line: &str) -> Result<PyValue, SingerError> {
+        let row = PyValue::parse(line)?;
+        let record = row.take("record").filter(|r| !r.is_null()).ok_or_else(|| {
+            SingerError::Invalid(format!("A RECORD of stream {} has no record.", self.stream))
+        })?;
+        let mut record = records::prepare_owned(
+            record,
+            &schema.schema,
+            schema.array_columns(),
+            self.only_schema,
+        )?;
+        for (k, v) in self.overrides {
+            record.set(k, v.clone());
+        }
+        if !schema.disable_column_type_check {
+            schema
+                .validator()?
+                .validate(&record)
+                .map_err(|e| SingerError::Invalid(format!("Stream {}: {e}", self.stream)))?;
+        }
+        Ok(record)
+    }
+}
+
+impl Records for BatchRecords<'_> {
+    fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    fn record(&self, index: usize) -> Result<PyValue, SingerError> {
+        let (schema, line) = &self.lines[index];
+        let schema = schema.as_ref().ok_or_else(|| {
+            SingerError::Invalid(format!(
+                "A record for stream {} was encountered before a corresponding schema.",
+                self.stream
+            ))
+        })?;
+        let mut record = self.prepare_line(schema, line)?;
+        if let Some(now) = &self.now {
+            record.set(INTERNAL_CREATED_AT, text(now));
+            record.set(INTERNAL_UPDATED_AT, text(now));
+        }
+        Ok(record)
+    }
+}
+
+/// The bookmarks of a set's states for one stream, merged as `__process_batch_set` merges
+/// them (a stream's dict merged key by key, other values replaced).
+fn merge_states(states: &[PyValue]) -> Result<Option<PyValue>, SingerError> {
+    if states.is_empty() {
+        return Ok(None);
+    }
+    let mut merged = PyValue::Dict(Vec::new());
+    for state in states {
+        let bookmarks = state
+            .get("value")
+            .and_then(|v| v.get("bookmarks"))
+            .and_then(PyValue::as_dict)
+            .ok_or_else(|| SingerError::Invalid("A STATE message has no bookmarks.".into()))?;
+        for (key, value) in bookmarks {
+            match (merged.get(key), value) {
+                (Some(PyValue::Dict(_)), PyValue::Dict(new_pairs)) => {
+                    let mut combined = merged.get(key).cloned().expect("present");
+                    for (k, v) in new_pairs {
+                        combined.set(k, v.clone());
+                    }
+                    merged.set(key, combined);
+                }
+                _ => merged.set(key, value.clone()),
+            }
+        }
+    }
+    Ok(Some(merged))
+}
+
+/// Lines as Python's text files give them: split at `\n`, `\r\n` and `\r` (universal
+/// newlines), UTF-8 or an error.
+fn lines(input: impl BufRead) -> impl Iterator<Item = Result<String, SingerError>> {
+    let mut input = input;
+    let mut queue: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+    std::iter::from_fn(move || {
+        loop {
+            if let Some(line) = queue.pop_front() {
+                return Some(Ok(line));
+            }
+            let mut buffer = Vec::new();
+            match input.read_until(b'\n', &mut buffer) {
+                Ok(0) => return None,
+                Ok(_) => {}
+                Err(e) => {
+                    return Some(Err(SingerError::Invalid(format!("reading the input: {e}"))));
+                }
+            }
+            if buffer.last() == Some(&b'\n') {
+                buffer.pop();
+            }
+            let text = match String::from_utf8(buffer) {
+                Ok(text) => text,
+                Err(e) => {
+                    return Some(Err(SingerError::Invalid(format!(
+                        "The input is not UTF-8: {e}"
+                    ))));
+                }
+            };
+            if !text.contains('\r') {
+                return Some(Ok(text));
+            }
+            let text = text.strip_suffix('\r').unwrap_or(&text);
+            queue.extend(text.split('\r').map(str::to_string));
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests;

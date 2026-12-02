@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from integration_tests import rust_features
+from integration_tests.exported_services import RUST_BUILD_TIMEOUT
 from integration_tests.mage_runner import execute_pipeline
 from integration_tests.postgres.test_sql_block_matrix import build, error_of
 
@@ -78,7 +79,7 @@ def get(s3, bucket, key) -> bytes:
     return s3.get_object(Bucket=bucket, Key=key)['Body'].read()
 
 
-@pytest.mark.timeout(1800)
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
 def test_rust_blocks_scan_and_write_object_storage(
     mage_project, storage_workspace, s3, bucket,
 ):
