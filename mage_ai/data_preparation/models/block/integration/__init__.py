@@ -28,7 +28,7 @@ from mage_ai.data_preparation.models.block.integration.records import (
     records_frame,
     records_per_call,
 )
-from mage_ai.data_preparation.models.constants import PYTHON_COMMAND, BlockType
+from mage_ai.data_preparation.models.constants import BlockType
 from mage_ai.data_preparation.shared.stream import StreamToLogger
 from mage_ai.shared.hash import merge_dict
 from mage_ai.shared.pandas_utils import missing_as_none
