@@ -319,3 +319,48 @@ class ParentCheckTest(unittest.TestCase):
         self.assertFalse(processes._parent_alive(parent + 1, created))
         with mock.patch.object(psutil, 'Process', side_effect=psutil.NoSuchProcess(parent)):
             self.assertFalse(processes._parent_alive(parent, created))
+
+
+class RunPrintingTest(unittest.TestCase):
+    def test_lines_arrive_as_printed_with_the_exit_code(self):
+        from mage_ai.shared.processes import run_printing
+
+        lines = []
+        code, timed_out = run_printing(
+            [sys.executable, '-c', 'import sys; print("a"); print("b", file=sys.stderr); '
+                                   'sys.exit(3)'],
+            lines.append,
+        )
+        self.assertEqual((code, timed_out), (3, False))
+        self.assertEqual(sorted(line.strip() for line in lines), ['a', 'b'])
+
+    def test_a_silent_process_past_its_timeout_stops_with_its_children(self):
+        from mage_ai.shared.processes import run_printing
+
+        child = ('import subprocess, sys, time; '
+                 'p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]); '
+                 'print(p.pid, flush=True); time.sleep(60)')
+        lines = []
+        started = time.monotonic()
+        code, timed_out = run_printing([sys.executable, '-c', child], lines.append, timeout=1)
+        self.assertTrue(timed_out)
+        self.assertLess(time.monotonic() - started, 30)
+        grandchild = int(lines[0])
+        time.sleep(0.5)
+        self.assertFalse(psutil.pid_exists(grandchild) and
+                         psutil.Process(grandchild).status() != psutil.STATUS_ZOMBIE)
+
+    def test_an_interrupted_caller_leaves_nothing_running(self):
+        from mage_ai.shared.processes import run_printing
+
+        pids = []
+
+        def interrupt(line):
+            pids.append(int(line))
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            run_printing([sys.executable, '-c', 'import os, time; print(os.getpid(), flush=True); '
+                                                'time.sleep(60)'], interrupt)
+        self.assertFalse(psutil.pid_exists(pids[0]) and
+                         psutil.Process(pids[0]).status() != psutil.STATUS_ZOMBIE)

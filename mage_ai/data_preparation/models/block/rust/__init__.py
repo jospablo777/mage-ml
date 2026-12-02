@@ -11,10 +11,8 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
-import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
@@ -27,7 +25,7 @@ from mage_ai.data_preparation.models.block.rust import inputs as rust_inputs
 from mage_ai.data_preparation.models.block.rust.source import RustSourceError
 from mage_ai.data_preparation.models.constants import BlockType
 from mage_ai.shared.error_hints import describe_exit
-from mage_ai.shared.processes import HAS_PROCESS_GROUPS, stop_process_group
+from mage_ai.shared.processes import run_printing
 
 BLOCK_TYPES = (
     BlockType.CUSTOM, BlockType.DATA_EXPORTER, BlockType.DATA_LOADER, BlockType.TRANSFORMER,
@@ -75,40 +73,14 @@ def _run_binary(
     extra_env: Optional[Dict[str, str]] = None,
 ) -> int:
     """Runs the block, printing its output as it comes; stops it with its children."""
-    process = subprocess.Popen(
+    code, timed_out = run_printing(
         [binary, job_dir],
+        lambda line: sys.stdout.write(relabel(line)),
         cwd=cwd,
         env={**_process_env(), **(extra_env or {})},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding='utf-8',
-        errors='replace',
-        start_new_session=HAS_PROCESS_GROUPS,
+        timeout=timeout,
     )
-    timed_out = threading.Event()
-    timer = None
-    if timeout:
-        def stop():
-            timed_out.set()
-            stop_process_group(process)
-
-        # A timer, not a check between lines: a block can compute without printing.
-        timer = threading.Timer(timeout, stop)
-        timer.daemon = True
-        timer.start()
-    try:
-        for line in process.stdout:
-            sys.stdout.write(relabel(line))
-        code = process.wait()
-    except BaseException:
-        # An interrupted or failed run leaves no Rust process computing.
-        stop_process_group(process)
-        raise
-    finally:
-        if timer is not None:
-            timer.cancel()
-    if timed_out.is_set():
+    if timed_out:
         raise RustBlockError(f'The Rust block ran longer than {timeout} seconds and was stopped.')
     return code
 

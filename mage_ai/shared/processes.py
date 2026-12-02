@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
-from typing import Callable, Iterator, List, Optional, Sequence
+from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 import psutil
 
@@ -189,6 +189,68 @@ def stop_process_group(process: subprocess.Popen) -> None:
     except (ProcessLookupError, PermissionError):
         pass
     process.wait()
+
+
+@contextmanager
+def process_deadline(
+    process: subprocess.Popen, seconds: Optional[float],
+) -> Iterator[threading.Event]:
+    """
+    Stops the process, with the processes it started, once it has run `seconds` (none: no
+    limit). A timer, not a check between output lines: a process can compute, or wait on the
+    network, without printing. The event yielded says whether it was stopped.
+    """
+    timed_out = threading.Event()
+    timer = None
+    if seconds:
+        def stop():
+            timed_out.set()
+            stop_process_group(process)
+
+        timer = threading.Timer(seconds, stop)
+        timer.daemon = True
+        timer.start()
+    try:
+        yield timed_out
+    finally:
+        if timer is not None:
+            timer.cancel()
+
+
+def run_printing(
+    command: Sequence[str],
+    on_line: Callable[[str], None],
+    cwd=None,
+    env: Optional[Dict[str, str]] = None,
+    timeout: Optional[float] = None,
+) -> Tuple[int, bool]:
+    """
+    Runs `command` in its own process group and hands each line it prints (stdout and stderr)
+    to `on_line` as it comes, so a block's logs show it live. The process stops, with the
+    processes it started, when it runs past `timeout` or the caller is interrupted. Returns
+    its exit code and whether it was stopped for the timeout.
+    """
+    process = subprocess.Popen(
+        list(command),
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding='utf-8',
+        errors='replace',
+        start_new_session=HAS_PROCESS_GROUPS,
+    )
+    with process_deadline(process, timeout) as timed_out:
+        try:
+            for line in process.stdout:
+                on_line(line)
+            code = process.wait()
+        except BaseException:
+            # An interrupted run leaves nothing computing.
+            stop_process_group(process)
+            raise
+    return code, timed_out.is_set()
 
 
 def freeze_imports() -> None:

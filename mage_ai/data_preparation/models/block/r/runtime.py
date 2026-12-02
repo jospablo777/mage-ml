@@ -40,6 +40,8 @@ from typing import Dict, List, Optional
 
 from mage_ai.shared.processes import (
     HAS_PROCESS_GROUPS,
+    process_deadline,
+    run_printing,
     stop_process_group,
     supervised_command,
 )
@@ -838,41 +840,17 @@ def run_rscript(
     return its exit code. R stops, with the processes it started, when the run times out,
     is interrupted, or the process running it is gone.
     """
-    process = subprocess.Popen(
+    # An interrupted run, such as one stopped in the notebook, leaves no R computing.
+    code, timed_out = run_printing(
         supervised_command(
             [_executable(config.rscript, 'Rscript'), '--vanilla', str(script), *args],
         ),
+        lambda line: sys.stdout.write(readable_marker(line)),
         cwd=cwd,
         env=tool_env(config, env),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding='utf-8',
-        errors='replace',
-        start_new_session=HAS_PROCESS_GROUPS,
+        timeout=config.timeout,
     )
-    timed_out = threading.Event()
-    timer = None
-    if config.timeout:
-        def stop():
-            timed_out.set()
-            stop_process_group(process)
-
-        timer = threading.Timer(config.timeout, stop)
-        timer.daemon = True
-        timer.start()
-    try:
-        for line in process.stdout:
-            sys.stdout.write(readable_marker(line))
-        code = process.wait()
-    except BaseException:
-        # An interrupted run, such as one stopped in the notebook, leaves no R computing.
-        stop_process_group(process)
-        raise
-    finally:
-        if timer is not None:
-            timer.cancel()
-    if timed_out.is_set():
+    if timed_out:
         raise TimeoutError(f'The R block ran longer than {config.timeout:g} seconds.')
     return code
 
@@ -945,34 +923,22 @@ def run_r_job(
             )
             session = _Session(process=process)
             _sessions[key] = session
-        timed_out = threading.Event()
-        timer = None
-        if config.timeout:
-            def stop():
-                timed_out.set()
-                stop_process_group(session.process)
-
-            timer = threading.Timer(config.timeout, stop)
-            timer.daemon = True
-            timer.start()
         process = session.process
-        try:
-            process.stdin.write(f'{job_dir}\n')
-            process.stdin.flush()
-            done = False
-            for line in process.stdout:
-                if line.rstrip('\n') == JOB_DONE:
-                    done = True
-                    break
-                sys.stdout.write(readable_marker(line))
-        except BrokenPipeError:
-            done = False
-        except BaseException:
-            _stop_session(key)
-            raise
-        finally:
-            if timer is not None:
-                timer.cancel()
+        with process_deadline(process, config.timeout) as timed_out:
+            try:
+                process.stdin.write(f'{job_dir}\n')
+                process.stdin.flush()
+                done = False
+                for line in process.stdout:
+                    if line.rstrip('\n') == JOB_DONE:
+                        done = True
+                        break
+                    sys.stdout.write(readable_marker(line))
+            except BrokenPipeError:
+                done = False
+            except BaseException:
+                _stop_session(key)
+                raise
         if timed_out.is_set():
             _stop_session(key)
             raise TimeoutError(f'The R block ran longer than {config.timeout:g} seconds.')

@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from mage_ai.shared.processes import HAS_PROCESS_GROUPS, stop_process_group
+from mage_ai.shared.processes import run_printing
 
 from .base import (
     BUILD_TIMEOUT_SECONDS,
@@ -124,33 +124,17 @@ def _run(command: List[str], log) -> None:
 
 
 def _run_with_env(command: List[str], log, env: Optional[Dict[str, str]]) -> None:
-    process = subprocess.Popen(
-        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-        encoding='utf-8', errors='replace', start_new_session=HAS_PROCESS_GROUPS,
-        env=uv_env(env),
-    )
-    timed_out = threading.Event()
-
-    def stop():
-        timed_out.set()
-        stop_process_group(process)
-
-    # A timer: uv can wait on the network without printing or closing its output.
-    timer = threading.Timer(BUILD_TIMEOUT_SECONDS, stop)
-    timer.daemon = True
-    timer.start()
     lines = []
-    try:
-        for line in process.stdout:
-            lines.append(line.rstrip())
-            log(line.rstrip())
-        code = process.wait()
-    except BaseException:
-        stop_process_group(process)
-        raise
-    finally:
-        timer.cancel()
-    if timed_out.is_set():
+
+    def on_line(line: str) -> None:
+        lines.append(line.rstrip())
+        log(line.rstrip())
+
+    # uv can wait on the network without printing: the deadline is a timer.
+    code, timed_out = run_printing(
+        command, on_line, env=uv_env(env), timeout=BUILD_TIMEOUT_SECONDS,
+    )
+    if timed_out:
         raise PipelineEnvironmentError(
             f'Building the environment took longer than {BUILD_TIMEOUT_SECONDS} seconds.'
         )
