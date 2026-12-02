@@ -29,6 +29,29 @@ To set up the PostgreSQL source, provide the following connection parameters:
 
 <br/>
 
+## The Rust source
+
+With the stream engine installed (`uv pip install "mage-ml[services]"`), FULL_TABLE and
+INCREMENTAL streams are read by the engine's Rust program instead of the Python one. Its
+output is the same, line for line; it is faster and lighter, and it heals. Measured on 1M
+rows of 8 columns (PostgreSQL 17 in Docker, Apple silicon):
+
+| | Python | Rust |
+| --- | --- | --- |
+| 1M rows | 30.1 s, 229 MB | 1.2 s, 20 MB |
+| 10 rows | 0.31 s, 142 MB | 0.01 s, 18 MB |
+
+- A batch's rows are read with one `COPY (SELECT ...) TO STDOUT`, without pages or pauses
+  between them, and written into the block's output file directly.
+- When the connection is lost (a failover, a restart), it connects again after 1, 2, 4, 8
+  and 16 seconds and continues after the last row it wrote, when the stream has key or
+  unique columns to order by; each retry is a WARNING line with its cause.
+  `MAGE_SINGER_RETRIES` and `MAGE_SINGER_RETRY_SECONDS` change how many and how soon.
+- A value it cannot read names its stream, row and column. Range columns (`int4range`,
+  `daterange`, ...) are written as their text; the Python source failed on them.
+- `LOG_BASED` streams and streams with `auto_add_new_fields` run on the Python source.
+  `MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`.
+
 ## Change Data Capture (CDC)
 
 MageML supports 2 types of change data capture with PostgreSQL:

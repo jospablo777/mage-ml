@@ -1,10 +1,10 @@
-# Faster loads into PostgreSQL with the Rust destination
+# Faster PostgreSQL syncs on the Rust engine
 
-*Sync a million rows from one PostgreSQL table into another with a data integration pipeline, once with the Python destination and once with the engine's Rust destination, and compare.*
+*Sync a million rows from one PostgreSQL table into another with a data integration pipeline, once with the Python source and destination and once with the engine's Rust ones, and compare.*
 
 You build a data integration pipeline that copies a table of a million rows from one
-PostgreSQL database into another, run it with the Python destination and then with the Rust
-one, and check that both wrote the same rows. It takes about fifteen minutes.
+PostgreSQL database into another, run it with the Python source and destination and then with
+the Rust ones, and check that both wrote the same rows. It takes about fifteen minutes.
 
 ## Before you start
 
@@ -58,9 +58,9 @@ Start MageML (`mage start rust_demo`), then follow
 
 Start MageML with `PGPASSWORD=mage` in its environment.
 
-## 3. Run it with the Python destination
+## 3. Run it with the Python programs
 
-Stop MageML and start it again with the Python destination:
+Stop MageML and start it again with the Python source and destination:
 
 ```bash
 MAGE_SINGER_RUNTIME=python PGPASSWORD=mage mage start rust_demo
@@ -69,7 +69,7 @@ MAGE_SINGER_RUNTIME=python PGPASSWORD=mage mage start rust_demo
 Run the pipeline once (**Run@once** in its triggers). When it completes, open the
 destination block's logs: the run time is in the block run's duration.
 
-## 4. Run it with the Rust destination
+## 4. Run it on the Rust engine
 
 Change the destination's `schema` to `copy_rust`, and start MageML with the default runtime:
 
@@ -77,10 +77,11 @@ Change the destination's `schema` to `copy_rust`, and start MageML with the defa
 PGPASSWORD=mage mage start rust_demo
 ```
 
-Run the pipeline again. The destination's log lines come from the engine now: each batch's
-`Export data completed.` line has `records_inserted` and `write_ms`, the batch's write time
-in milliseconds. To be sure the Rust destination is the one that runs, start MageML with
-`MAGE_SINGER_RUNTIME=rust`: a run that cannot use it fails and says why.
+Run the pipeline again. The source and the destination run on the engine now: the
+source's `Load data for stream orders completed.` line has `rows_per_second`, and each of
+the destination's `Export data completed.` lines has `records_inserted` and `write_ms`, the
+batch's write time in milliseconds. To be sure the Rust programs are the ones that run, start
+MageML with `MAGE_SINGER_RUNTIME=rust`: a run that cannot use them fails and says why.
 
 ## 5. Compare the tables
 
@@ -106,6 +107,7 @@ docker rm -f postgres
 
 ## Next
 
-- [PostgreSQL destination](../data-integrations/destinations/postgresql.md#the-rust-destination):
-  what the Rust destination does differently (one transaction per batch, COPY) and its
+- [PostgreSQL destination](../data-integrations/destinations/postgresql.md#the-rust-destination)
+  and [PostgreSQL source](../data-integrations/sources/postgresql.md#the-rust-source): what the
+  Rust programs do differently (one transaction per batch, COPY, retries) and their
   settings.

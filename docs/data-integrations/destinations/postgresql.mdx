@@ -68,6 +68,13 @@ Measured on 1M rows of 8 columns (PostgreSQL 17 in Docker, Apple silicon):
   `sslrootcert` in the config work too.
 - Each batch's log line `Export data completed.` says its rows (`records_inserted`) and its
   time (`write_ms`).
+- A batch that fails because the connection was lost, the server restarted, or a deadlock
+  or serialization failure ended its transaction is written again on a new connection,
+  after 1, 2, 4, 8 and 16 seconds; each retry is a WARNING line with its cause. A batch is
+  one transaction, so a retry writes nothing twice. `MAGE_SINGER_RETRIES` (5) and
+  `MAGE_SINGER_RETRY_SECONDS` (1) change how many and how soon.
+- Errors carry PostgreSQL's own detail, hint and place (for a value it refuses, the line and
+  column of the batch).
 
 `MAGE_SINGER_RUNTIME` chooses: `auto` (the default: Rust when the installed engine has the
 destination), `rust` (an error when it cannot be used, which says why) or `python`. A

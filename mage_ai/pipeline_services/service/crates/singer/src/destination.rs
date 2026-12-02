@@ -19,7 +19,7 @@ use std::io::BufRead;
 use std::sync::{Arc, OnceLock};
 
 use crate::validate::RecordValidator;
-use crate::{PyValue, SingerError, records};
+use crate::{PyValue, RetryPolicy, SingerError, records};
 
 pub const INTERNAL_CREATED_AT: &str = "_mage_created_at";
 pub const INTERNAL_UPDATED_AT: &str = "_mage_updated_at";
@@ -88,6 +88,11 @@ pub trait Writer {
         prepare: bool,
         batch: u64,
     ) -> Result<u64, SingerError>;
+
+    /// Opens a new connection after a retryable failure, before the batch is written again.
+    fn reconnect(&mut self) -> Result<(), SingerError> {
+        Ok(())
+    }
 }
 
 /// Where logs and the state go.
@@ -106,6 +111,9 @@ pub struct Options {
     pub stream_overrides: Option<PyValue>,
     /// The `_mage_created_at` and `_mage_updated_at` text: UTC `%Y-%m-%d %H:%M:%S.%f`.
     pub now: fn() -> String,
+    /// How a batch that fails with a retryable error is written again.
+    pub retry: RetryPolicy,
+    pub sleep: fn(std::time::Duration),
 }
 
 impl Options {
@@ -122,6 +130,8 @@ impl Options {
             catalog,
             stream_overrides: config.get("_streams").cloned(),
             now: utc_now_text,
+            retry: RetryPolicy::from_env(),
+            sleep: std::thread::sleep,
         }
     }
 
@@ -540,8 +550,10 @@ impl<'a> Destination<'a> {
                     }
                 }
                 Err(error) => {
+                    // INFO: MageML stops reading at an ERROR line, and the other streams'
+                    // states are still to come; the error is raised at the end.
                     self.output.log(
-                        "EXCEPTION",
+                        "INFO",
                         &format!("Stream {} failed: {error}", slot.stream),
                         dict(vec![
                             ("error", text(&error.to_string())),
@@ -641,7 +653,7 @@ impl<'a> Destination<'a> {
             .iter()
             .any(|(name, generation)| *name == stream.name && *generation == stream.generation);
         let started = std::time::Instant::now();
-        let written = self.writer.write(&stream, &records, prepare, batch)?;
+        let written = self.write_with_retries(&stream, &records, prepare, batch)?;
         let write_ms = started.elapsed().as_millis() as u64;
         if prepare {
             self.prepared.retain(|(name, _)| *name != stream.name);
@@ -666,6 +678,82 @@ impl<'a> Destination<'a> {
             .map(|(schema, line)| records.prepare_line(schema.as_ref().expect("checked"), line))
             .transpose()?;
         Ok(last)
+    }
+}
+
+impl Destination<'_> {
+    /// Writes a batch; a retryable failure (a lost connection, a restarting server, a
+    /// deadlock) is logged and the batch written again on a new connection, after a pause
+    /// that doubles. A batch is one transaction, so a retry writes nothing twice.
+    fn write_with_retries(
+        &mut self,
+        stream: &StreamSchema,
+        records: &BatchRecords<'_>,
+        prepare: bool,
+        batch: u64,
+    ) -> Result<u64, SingerError> {
+        let policy = self.options.retry;
+        let mut attempt: u32 = 0;
+        let mut reconnect = false;
+        loop {
+            let result = if reconnect {
+                self.writer.reconnect().and_then(|_| {
+                    reconnect = false;
+                    self.writer.write(stream, records, prepare, batch)
+                })
+            } else {
+                self.writer.write(stream, records, prepare, batch)
+            };
+            match result {
+                Ok(written) => {
+                    if attempt > 0 {
+                        self.output.log(
+                            "INFO",
+                            &format!(
+                                "Batch {batch} of stream {} was written after {attempt} \
+                                 {}.",
+                                stream.name,
+                                if attempt == 1 { "retry" } else { "retries" }
+                            ),
+                            dict(vec![
+                                ("batch", int(batch)),
+                                ("retries", int(u64::from(attempt))),
+                                ("stream", text(&stream.name)),
+                            ]),
+                        );
+                    }
+                    return Ok(written);
+                }
+                Err(error) if error.is_retryable() && attempt < policy.retries => {
+                    attempt += 1;
+                    reconnect = true;
+                    let wait = policy.wait(attempt);
+                    self.output.log(
+                        "WARNING",
+                        &format!(
+                            "Batch {batch} of stream {} failed and is tried again in {:.1} s \
+                             (retry {attempt} of {}): {error}",
+                            stream.name,
+                            wait.as_secs_f64(),
+                            policy.retries
+                        ),
+                        dict(vec![
+                            ("batch", int(batch)),
+                            ("retry", int(u64::from(attempt))),
+                            ("stream", text(&stream.name)),
+                        ]),
+                    );
+                    (self.options.sleep)(wait);
+                }
+                Err(error) if error.is_retryable() && attempt > 0 => {
+                    return Err(SingerError::Invalid(format!(
+                        "{error} (still failing after {attempt} retries; MAGE_SINGER_RETRIES \
+                         sets how many)"
+                    )));
+                }
+                Err(error) => return Err(error),
+            }
+        }
     }
 }
 

@@ -93,17 +93,26 @@ pub struct StreamPlan {
     pub query: String,
     pub limit: Option<u64>,
     pub offset: u64,
+    /// Whether the rows' order is total (key or unique columns in the ORDER BY): a read cut
+    /// short can then continue after its last row.
+    pub total_order: bool,
 }
 
 impl StreamPlan {
     /// The query of the batch: one LIMIT for all its rows.
     pub fn batch_query(&self) -> String {
+        self.batch_query_after(0)
+    }
+
+    /// The batch's query past its first `read` rows, to continue a read cut short.
+    pub fn batch_query_after(&self, read: u64) -> String {
         let mut query = self.query.clone();
+        let offset = self.offset + read;
         if let Some(limit) = self.limit {
-            query.push_str(&format!("\nLIMIT {limit}"));
+            query.push_str(&format!("\nLIMIT {}", limit.saturating_sub(read)));
         }
-        if self.offset > 0 || self.limit.is_some() {
-            query.push_str(&format!(" OFFSET {}", self.offset));
+        if offset > 0 || self.limit.is_some() {
+            query.push_str(&format!(" OFFSET {offset}"));
         }
         query
     }
@@ -503,6 +512,7 @@ fn plan_stream(
         query: sql,
         limit: fetch.limit,
         offset: fetch.offset,
+        total_order: !key_columns.is_empty() || unique.as_ref().is_some_and(|u| !u.is_empty()),
     })
 }
 
@@ -583,6 +593,7 @@ mod tests {
             query: String::new(),
             limit: None,
             offset: 0,
+            total_order: true,
         };
         let mut out = String::new();
         plan.row_lines(

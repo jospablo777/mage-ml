@@ -370,7 +370,7 @@ fn source(
         query: &query,
         selected_streams: selected.as_deref(),
     };
-    let mut log = |message: &str, tags: PyValue| lines.log("INFO", message, tags);
+    let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
     let counts = match &args.output_file_path {
         Some(path) => {
             let file = std::fs::File::create(path)

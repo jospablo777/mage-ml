@@ -36,16 +36,72 @@ fn error(context: &str, e: impl std::fmt::Display) -> SingerError {
 }
 
 /// A database error with PostgreSQL's own message and detail, as psycopg2 shows them.
-fn db_error(context: &str, e: tokio_postgres::Error) -> SingerError {
-    match e.as_db_error() {
+/// PostgreSQL's error codes for failures that pass: connection exceptions (08), the server
+/// shutting down or starting (57P01 to 57P03), too many connections and out of memory
+/// (53300, 53200), serialization failures and deadlocks (40001, 40P01).
+fn transient_code(code: &str) -> bool {
+    code.starts_with("08")
+        || matches!(
+            code,
+            "57P01" | "57P02" | "57P03" | "53300" | "53200" | "40001" | "40P01"
+        )
+}
+
+/// Whether a client error may pass on its own: a lost or refused connection, a timeout,
+/// or one of [`transient_code`]'s codes.
+pub(crate) fn is_transient(e: &tokio_postgres::Error) -> bool {
+    if let Some(db) = e.as_db_error() {
+        return transient_code(db.code().code());
+    }
+    if e.is_closed() {
+        return true;
+    }
+    let mut source = std::error::Error::source(e);
+    while let Some(cause) = source {
+        if cause.downcast_ref::<std::io::Error>().is_some() {
+            return true;
+        }
+        source = cause.source();
+    }
+    // A timeout, or the connection ending mid-message.
+    let text = e.to_string();
+    text.contains("timed out")
+        || text.contains("connection closed")
+        || text.contains("unexpected EOF")
+}
+
+/// An error with what PostgreSQL said: its message, detail, hint and where (for COPY, the
+/// line and column). Retryable when it may pass on its own.
+pub(crate) fn db_error(context: &str, e: tokio_postgres::Error) -> SingerError {
+    let transient = is_transient(&e);
+    let message = match e.as_db_error() {
         Some(db) => {
             let mut message = format!("{context}: {}", db.message());
             if let Some(detail) = db.detail() {
-                message.push_str(&format!(" ({detail})"));
+                message.push_str(&format!(" Detail: {detail}"));
             }
-            SingerError::Invalid(message)
+            if let Some(hint) = db.hint() {
+                message.push_str(&format!(" Hint: {hint}"));
+            }
+            if let Some(place) = db.where_() {
+                message.push_str(&format!(" Where: {place}"));
+            }
+            message
         }
-        None => error(context, e),
+        None => {
+            let mut message = format!("{context}: {e}");
+            let mut source = std::error::Error::source(&e);
+            while let Some(cause) = source {
+                message.push_str(&format!(": {cause}"));
+                source = cause.source();
+            }
+            message
+        }
+    };
+    if transient {
+        SingerError::Retryable(message)
+    } else {
+        SingerError::Invalid(message)
     }
 }
 
@@ -113,15 +169,10 @@ pub async fn connect(config: &PyValue) -> Result<Client, SingerError> {
         .map_err(|e| SingerError::Invalid(e.message))?;
     let connector = mage_pg::tls::connector(check, root.as_deref()).map_err(|e| error("TLS", e))?;
     pg.ssl_mode(mode);
-    let (client, connection) = pg.connect(connector).await.map_err(|e| {
-        let mut message = format!("connecting to PostgreSQL at {host}:{port}: {e}");
-        let mut source = std::error::Error::source(&e);
-        while let Some(cause) = source {
-            message.push_str(&format!(": {cause}"));
-            source = cause.source();
-        }
-        SingerError::Invalid(message)
-    })?;
+    let (client, connection) = pg
+        .connect(connector)
+        .await
+        .map_err(|e| db_error(&format!("connecting to PostgreSQL at {host}:{port}"), e))?;
     tokio::spawn(async move {
         let _ = connection.await;
     });
@@ -132,6 +183,8 @@ pub async fn connect(config: &PyValue) -> Result<Client, SingerError> {
 pub struct SingerPostgres {
     handle: Handle,
     client: Client,
+    /// Kept to connect again after a lost connection.
+    config: PyValue,
     schema: String,
     table: String,
     naming: Naming,
@@ -181,6 +234,7 @@ impl SingerPostgres {
         Ok(SingerPostgres {
             handle,
             client,
+            config: config.clone(),
             schema,
             table,
             naming: Naming {
@@ -831,6 +885,11 @@ impl Drop for StopOnDrop<'_> {
 }
 
 impl Writer for SingerPostgres {
+    fn reconnect(&mut self) -> Result<(), SingerError> {
+        self.client = self.handle.block_on(connect(&self.config))?;
+        Ok(())
+    }
+
     fn write(
         &mut self,
         stream: &StreamSchema,

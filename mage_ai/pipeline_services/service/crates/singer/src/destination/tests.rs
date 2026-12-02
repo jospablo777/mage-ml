@@ -200,3 +200,121 @@ fn utc_now_text_has_python_layout() {
     assert_eq!(&now[10..11], " ");
     assert_eq!(&now[19..20], ".");
 }
+
+/// Fails with a retryable error the first `failures` times, then writes.
+struct Flaky {
+    failures: u32,
+    reconnects: u32,
+    writes: u32,
+}
+
+impl Writer for Flaky {
+    fn write(
+        &mut self,
+        _stream: &StreamSchema,
+        records: &dyn Records,
+        _prepare: bool,
+        _batch: u64,
+    ) -> Result<u64, SingerError> {
+        self.writes += 1;
+        if self.writes <= self.failures {
+            return Err(SingerError::Retryable("connection reset by peer".into()));
+        }
+        Ok(records.len() as u64)
+    }
+
+    fn reconnect(&mut self) -> Result<(), SingerError> {
+        self.reconnects += 1;
+        Ok(())
+    }
+}
+
+fn no_sleep(_: std::time::Duration) {}
+
+fn one_record() -> String {
+    [
+        r#"{"type": "SCHEMA", "stream": "s", "schema": {"properties": {"id": {"type": "integer"}}}, "replication_method": "FULL_TABLE"}"#,
+        r#"{"type": "RECORD", "stream": "s", "record": {"id": 1}}"#,
+        r#"{"type": "STATE", "value": {"bookmarks": {"s": {"id": 1}}}}"#,
+    ]
+    .join("\n")
+}
+
+#[test]
+fn a_retryable_failure_is_written_again_on_a_new_connection() {
+    let mut options = Options::from_config(&PyValue::Dict(vec![]), None);
+    options.now = fixed_now;
+    options.sleep = no_sleep;
+    options.retry = crate::RetryPolicy {
+        retries: 3,
+        first_wait: std::time::Duration::from_millis(10),
+        max_wait: std::time::Duration::from_millis(40),
+    };
+    let mut writer = Flaky {
+        failures: 2,
+        reconnects: 0,
+        writes: 0,
+    };
+    let mut output = Collected::default();
+    Destination::new(options, &mut writer, &mut output)
+        .run(one_record().as_bytes())
+        .unwrap();
+    assert_eq!((writer.writes, writer.reconnects), (3, 2));
+    let warnings: Vec<&str> = output
+        .logs
+        .iter()
+        .filter(|(level, _, _)| level == "WARNING")
+        .map(|(_, m, _)| m.as_str())
+        .collect();
+    assert_eq!(warnings.len(), 2);
+    assert!(warnings[0].contains("retry 1 of 3") && warnings[0].contains("connection reset"));
+    // The state moves on once the batch is in.
+    assert_eq!(output.states.len(), 1);
+    assert!(
+        output
+            .logs
+            .iter()
+            .any(|(_, m, _)| m.contains("written after 2 retries"))
+    );
+    assert!(
+        output
+            .logs
+            .iter()
+            .all(|(level, _, _)| level != "EXCEPTION" && level != "ERROR")
+    );
+}
+
+#[test]
+fn retries_end_and_other_failures_are_not_retried() {
+    let policy = crate::RetryPolicy {
+        retries: 2,
+        first_wait: std::time::Duration::from_millis(1),
+        max_wait: std::time::Duration::from_millis(1),
+    };
+    let mut options = Options::from_config(&PyValue::Dict(vec![]), None);
+    options.sleep = no_sleep;
+    options.retry = policy;
+    let mut writer = Flaky {
+        failures: 10,
+        reconnects: 0,
+        writes: 0,
+    };
+    let mut output = Collected::default();
+    let error = Destination::new(options, &mut writer, &mut output)
+        .run(one_record().as_bytes())
+        .unwrap_err();
+    assert_eq!(writer.writes, 3);
+    assert!(
+        error.to_string().contains("still failing after 2 retries"),
+        "{error}"
+    );
+    assert!(output.states.is_empty(), "no state without its rows");
+    assert_eq!(policy.wait(1), std::time::Duration::from_millis(1));
+    let doubling = crate::RetryPolicy {
+        retries: 9,
+        first_wait: std::time::Duration::from_secs(1),
+        max_wait: std::time::Duration::from_secs(30),
+    };
+    let waits: Vec<u64> = (1..=7).map(|a| doubling.wait(a).as_secs()).collect();
+    assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
+}
