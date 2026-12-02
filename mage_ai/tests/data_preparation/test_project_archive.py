@@ -147,3 +147,27 @@ class ProjectArchiveTest(AsyncDBTestCase):
         self.assertEqual(planned['pipelines'][0]['action'], 'skip')
         refused = await call(action='plan', content='not base64!')
         self.assertEqual(refused['error']['code'], 400)
+
+
+class PipelineFilesTest(AsyncDBTestCase):
+    def test_a_project_under_a_hidden_folder_exports_its_pipeline_folders(self):
+        # A project at ~/.cache/... exported its pipelines without their own files: the test
+        # for hidden folders looked at the whole path (I-636).
+        from types import SimpleNamespace
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        repo_path = os.path.join(root, '.cache', 'project')
+        folder = os.path.join(repo_path, 'pipelines', 'orders')
+        os.makedirs(os.path.join(folder, '.checkpoints'))
+        os.makedirs(os.path.join(folder, '__pycache__'))
+        Path(folder, 'metadata.yaml').write_text('uuid: orders\n')
+        Path(folder, 'triggers.yaml').write_text('triggers: []\n')
+        Path(folder, '.checkpoints', 'state.json').write_text('{}')
+        Path(folder, '__pycache__', 'x.pyc').write_bytes(b'')
+        pipeline = SimpleNamespace(repo_path=repo_path, dir_path=folder, blocks_by_uuid={})
+
+        self.assertEqual(project_archive.pipeline_files(pipeline), [
+            'pipelines/orders/metadata.yaml',
+            'pipelines/orders/triggers.yaml',
+        ])

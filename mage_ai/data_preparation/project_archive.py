@@ -54,9 +54,11 @@ def pipeline_files(pipeline) -> List[str]:
 
     repo_path = pipeline.repo_path
     files = set()
-    for root, _dirs, names in os.walk(pipeline.dir_path):
-        if '__pycache__' in root or '/.' in root.replace(os.sep, '/'):
-            continue
+    for root, dirs, names in os.walk(pipeline.dir_path):
+        # Hidden folders and caches inside the pipeline's folder are not part of it. Only those
+        # are looked at: a test of the whole path skipped every folder of a project under a
+        # hidden one (~/.cache/...), and its pipelines exported without their own files (I-636).
+        dirs[:] = [d for d in dirs if not d.startswith('.') and d != '__pycache__']
         for name in names:
             if name.endswith('.pyc'):
                 continue
