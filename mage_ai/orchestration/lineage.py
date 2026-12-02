@@ -17,16 +17,14 @@ OpenMetadata) show the project's pipelines and the data between their blocks.
 one thread; a slow or absent backend drops them. A block run's process waits at most 5 s at
 its end for its events to go out.
 """
-import atexit
 import json
 import os
-import queue
-import threading
-import time
 import urllib.request
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
+
+from mage_ai.shared.background_poster import BackgroundPoster, PerProcess
 
 SCHEMA_URL = 'https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent'
 PARENT_URL = 'https://openlineage.io/spec/facets/1-1-0/ParentRunFacet.json#/$defs/ParentRunFacet'
@@ -55,74 +53,34 @@ def config() -> Optional[Dict]:
     )
 
 
-class Sender:
-    """One thread posting events in order from a bounded queue."""
+class Sender(BackgroundPoster):
+    """One thread posting events in order, one per request (as OpenLineage's API takes them)."""
 
-    def __init__(self, settings: Dict):
-        self.settings = settings
-        self.queue: 'queue.Queue' = queue.Queue(maxsize=QUEUE)
-        self.sent = self.failed = self.dropped = 0
-        self._warned_at = 0.0
-        threading.Thread(target=self._loop, name='mage-lineage', daemon=True).start()
+    queue_size = QUEUE
+    thread_name = 'mage-lineage'
 
-    def emit(self, event: Dict) -> None:
-        try:
-            self.queue.put_nowait(event)
-        except queue.Full:
-            self.dropped += 1
-
-    def flush(self, seconds: float = FLUSH_SECONDS) -> None:
-        deadline = time.monotonic() + seconds
-        while self.queue.unfinished_tasks and time.monotonic() < deadline:
-            time.sleep(0.02)
-
-    def _loop(self) -> None:
-        while True:
-            event = self.queue.get()
-            try:
-                self._post(event)
-                self.sent += 1
-            except Exception as error:
-                self.failed += 1
-                # One line a minute: a backend that is down does not flood the log.
-                if time.monotonic() - self._warned_at > 60:
-                    self._warned_at = time.monotonic()
-                    print(f'[Lineage] An event was not sent to {self.settings["url"]}: {error}')
-            finally:
-                self.queue.task_done()
-
-    def _post(self, event: Dict) -> None:
+    def post(self, batch: List[Dict]) -> None:
         headers = {'Content-Type': 'application/json'}
         if self.settings.get('api_key'):
             headers['Authorization'] = f"Bearer {self.settings['api_key']}"
-        request = urllib.request.Request(
-            self.settings['url'], data=json.dumps(event).encode(), headers=headers,
-            method='POST',
-        )
-        with urllib.request.urlopen(request, timeout=REQUEST_SECONDS) as response:
-            response.read()
+        for event in batch:
+            request = urllib.request.Request(
+                self.settings['url'], data=json.dumps(event).encode(), headers=headers,
+                method='POST',
+            )
+            with urllib.request.urlopen(request, timeout=REQUEST_SECONDS) as response:
+                response.read()
+
+    def failure(self, batch: List[Dict], error: Exception) -> str:
+        return f'[Lineage] An event was not sent to {self.settings["url"]}: {error}'
 
 
-_sender: Optional[Sender] = None
-_lock = threading.Lock()
+_senders = PerProcess(Sender, FLUSH_SECONDS)
 
 
 def sender() -> Optional[Sender]:
     """The process's sender; started at the first event (a forked process starts its own)."""
-    global _sender
-    settings = config()
-    if settings is None:
-        return None
-    with _lock:
-        if _sender is None or _sender.settings != settings or _sender.pid != os.getpid():
-            _sender = Sender(settings)
-            _sender.pid = os.getpid()
-            atexit.register(_sender.flush)
-            # Block runs run in multiprocessing children, which end without atexit.
-            from multiprocessing import util
-
-            util.Finalize(None, _sender.flush, exitpriority=10)
-    return _sender
+    return _senders.get(config())
 
 
 def run_id(project: str, kind: str, *parts) -> str:
@@ -198,8 +156,7 @@ def emit(event_: Dict) -> None:
 
 
 def flush(seconds: float = FLUSH_SECONDS) -> None:
-    if _sender is not None:
-        _sender.flush(seconds)
+    _senders.flush(seconds)
 
 
 # What a pipeline run's status says in an event.

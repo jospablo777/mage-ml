@@ -16,18 +16,17 @@ its own spans over gRPC to OTEL_EXPORTER_OTLP_ENDPOINT), with `OTEL_EXPORTER_OTL
 `OTEL_TRACES_SAMPLER=traceidratio` with `OTEL_TRACES_SAMPLER_ARG`. Without an endpoint nothing
 starts. Spans go out from one thread; a block run's process waits at most 5 s at its end.
 """
-import atexit
 import hashlib
 import json
 import os
-import queue
 import random
-import threading
 import time
 import urllib.parse
 import urllib.request
 from datetime import timezone
 from typing import Dict, List, Optional, Tuple
+
+from mage_ai.shared.background_poster import BackgroundPoster, PerProcess
 
 BATCH = 512
 FLUSH_SECONDS = 5
@@ -122,49 +121,15 @@ def _attribute(key: str, value) -> Dict:
     return dict(key=key, value=dict(stringValue=str(value)))
 
 
-class Exporter:
-    def __init__(self, settings: Dict):
-        self.settings = settings
-        self.queue: 'queue.Queue' = queue.Queue(maxsize=QUEUE)
-        self.sent = self.failed = self.dropped = 0
-        self._warned_at = 0.0
-        self.pid = os.getpid()
-        threading.Thread(target=self._loop, name='mage-traces', daemon=True).start()
+class Exporter(BackgroundPoster):
+    """Posts spans in batches of up to BATCH, waiting up to a second for a batch to fill."""
 
-    def emit(self, value: Dict) -> None:
-        try:
-            self.queue.put_nowait(value)
-        except queue.Full:
-            self.dropped += 1
+    batch_size = BATCH
+    batch_wait = 1.0
+    queue_size = QUEUE
+    thread_name = 'mage-traces'
 
-    def flush(self, seconds: float = FLUSH_SECONDS) -> None:
-        deadline = time.monotonic() + seconds
-        while self.queue.unfinished_tasks and time.monotonic() < deadline:
-            time.sleep(0.02)
-
-    def _loop(self) -> None:
-        while True:
-            batch = [self.queue.get()]
-            deadline = time.monotonic() + 1
-            while len(batch) < BATCH:
-                try:
-                    batch.append(self.queue.get(timeout=max(0.0, deadline - time.monotonic())))
-                except queue.Empty:
-                    break
-            try:
-                self._post(batch)
-                self.sent += len(batch)
-            except Exception as error:
-                self.failed += len(batch)
-                if time.monotonic() - self._warned_at > 60:
-                    self._warned_at = time.monotonic()
-                    print(f'[Traces] {len(batch)} span(s) not sent to '
-                          f'{self.settings["endpoint"]}: {error}')
-            finally:
-                for _ in batch:
-                    self.queue.task_done()
-
-    def _post(self, spans: List[Dict]) -> None:
+    def post(self, spans: List[Dict]) -> None:
         body = dict(resourceSpans=[dict(
             resource=dict(attributes=[
                 _attribute(k, v) for k, v in self.settings['resource'].items()
@@ -179,26 +144,16 @@ class Exporter:
         with urllib.request.urlopen(request, timeout=10) as response:
             response.read()
 
+    def failure(self, batch: List[Dict], error: Exception) -> str:
+        return f'[Traces] {len(batch)} span(s) not sent to {self.settings["endpoint"]}: {error}'
 
-_exporter: Optional[Exporter] = None
-_lock = threading.Lock()
+
+_exporters = PerProcess(Exporter, FLUSH_SECONDS)
 
 
 def exporter() -> Optional[Exporter]:
     """The process's exporter; started at the first span (a forked process starts its own)."""
-    global _exporter
-    settings = config()
-    if settings is None:
-        return None
-    with _lock:
-        if _exporter is None or _exporter.settings != settings or _exporter.pid != os.getpid():
-            _exporter = Exporter(settings)
-            atexit.register(_exporter.flush)
-            # Block runs run in multiprocessing children, which end without atexit.
-            from multiprocessing import util
-
-            util.Finalize(None, _exporter.flush, exitpriority=10)
-    return _exporter
+    return _exporters.get(config())
 
 
 def emit(value: Dict) -> None:
@@ -208,8 +163,7 @@ def emit(value: Dict) -> None:
 
 
 def flush(seconds: float = FLUSH_SECONDS) -> None:
-    if _exporter is not None:
-        _exporter.flush(seconds)
+    _exporters.flush(seconds)
 
 
 def pipeline_run_ended(pipeline_run, status) -> None:
