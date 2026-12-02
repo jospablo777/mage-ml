@@ -23,6 +23,19 @@ pub fn trimmed(config: &Value, key: &str) -> Option<String> {
     }
 }
 
+/// A setting that names one thing or several (`key: id` or `key: [id, day]`); None when it
+/// is missing, empty, or a list holds something other than names.
+pub fn names(value: &Value) -> Option<Vec<String>> {
+    match value {
+        Value::String(one) if !one.is_empty() => Some(vec![one.clone()]),
+        Value::Array(items) if !items.is_empty() => items
+            .iter()
+            .map(|v| v.as_str().filter(|s| !s.is_empty()).map(str::to_string))
+            .collect(),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -40,6 +53,13 @@ mod tests {
         assert_eq!(trimmed(&config, "tls"), None);
         assert_eq!(text(&config, "blank").as_deref(), Some("  "));
         assert_eq!(trimmed(&config, "blank"), None);
+        assert_eq!(names(&json!("id")), Some(vec!["id".to_string()]));
+        assert_eq!(
+            names(&json!(["id", "day"])),
+            Some(vec!["id".into(), "day".into()])
+        );
+        assert_eq!(names(&json!(["id", 1])), None);
+        assert_eq!(names(&json!([])), None);
         for missing in ["empty", "list", "absent"] {
             assert_eq!(text(&config, missing), None);
             assert_eq!(trimmed(&config, missing), None);

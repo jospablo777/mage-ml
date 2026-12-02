@@ -38,16 +38,7 @@ pub(crate) struct Mirror {
     keys: Keys,
 }
 
-fn names(value: &Value) -> Option<Vec<String>> {
-    match value {
-        Value::String(one) if !one.is_empty() => Some(vec![one.clone()]),
-        Value::Array(items) if !items.is_empty() => items
-            .iter()
-            .map(|v| v.as_str().filter(|s| !s.is_empty()).map(str::to_string))
-            .collect(),
-        _ => None,
-    }
-}
+use mage_stream_ports::settings::names;
 
 impl Mirror {
     pub fn from_config(config: &Value) -> Result<Option<Mirror>, ConnectorError> {
