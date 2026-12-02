@@ -241,7 +241,9 @@ warm-rust:
 	cd .. && for project in $(WARM_PROJECTS); do \
 		$(PYTHON) -m mage_ai.cli.main rust build $$project || exit 1; \
 	done
-	cd .. && $(PYTHON) -m pytest -p no:cacheprovider -q $(WARM_TESTS)
+	# A warm-up only builds: a cold build with every feature (the ml group's) passed the tests'
+	# 30 min limit (I-641); the job's own limit still applies.
+	cd .. && $(PYTHON) -m pytest -p no:cacheprovider -q --timeout=3600 $(WARM_TESTS)
 
 # CI fails on any skipped test, so a service that is not configured cannot pass silently.
 ci: up r-env ci-tests
