@@ -409,6 +409,7 @@
               "guides/load-api-data",
               "guides/data-integration-pipeline",
               "guides/postgres-rust-destination",
+              "guides/mysql-rust-source",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

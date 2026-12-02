@@ -20,6 +20,9 @@ pub(crate) enum Role {
 
 /// The connectors the engine has, by role: the names MageML's integrations use.
 pub(crate) const DESTINATIONS: &[&str] = &["postgresql"];
+#[cfg(feature = "mysql")]
+pub(crate) const SOURCES: &[&str] = &["mysql", "postgresql"];
+#[cfg(not(feature = "mysql"))]
 pub(crate) const SOURCES: &[&str] = &["postgresql"];
 
 #[derive(Args, Debug)]
@@ -304,6 +307,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
     }
     let caller = match (args.role, args.name.as_str()) {
         (Role::Destination, "postgresql") | (Role::Source, "postgresql") => "PostgreSQL",
+        (Role::Source, "mysql") if SOURCES.contains(&"mysql") => "MySQL",
         (role, name) => {
             eprintln!(
                 "The engine has no Singer {} named {name}; it has: {}.",
@@ -402,7 +406,7 @@ fn source(
                     .collect()
             })
         });
-    let request = mage_connector_postgres::singer_source::SourceRequest {
+    let request = Request {
         config: &config,
         catalog: &catalog,
         state: state.as_ref(),
@@ -410,13 +414,13 @@ fn source(
         selected_streams: selected.as_deref(),
     };
     let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
+    let name = args.name.as_str();
     let counts = match &args.output_file_path {
         Some(path) => {
             let file = std::fs::File::create(path)
                 .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
             let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
-            let counts =
-                mage_connector_postgres::singer_source::sync(&handle, request, &mut out, &mut log)?;
+            let counts = sync_source(name, &handle, request, &mut out, &mut log)?;
             out.flush()
                 .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
             counts
@@ -424,7 +428,7 @@ fn source(
         None => {
             let stdout = std::io::stdout();
             let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
-            mage_connector_postgres::singer_source::sync(&handle, request, &mut out, &mut log)?
+            sync_source(name, &handle, request, &mut out, &mut log)?
         }
     };
     for (stream, count) in counts {
@@ -438,6 +442,49 @@ fn source(
         );
     }
     Ok(())
+}
+
+/// What a source sync reads.
+struct Request<'a> {
+    config: &'a PyValue,
+    catalog: &'a PyValue,
+    state: Option<&'a PyValue>,
+    query: &'a PyValue,
+    selected_streams: Option<&'a [String]>,
+}
+
+fn sync_source(
+    name: &str,
+    handle: &tokio::runtime::Handle,
+    r: Request<'_>,
+    out: &mut dyn Write,
+    log: mage_singer::source::Log<'_>,
+) -> Result<mage_singer::source::Counts, SingerError> {
+    match name {
+        #[cfg(feature = "mysql")]
+        "mysql" => {
+            use mage_connector_mysql::singer_source::{SourceRequest, sync};
+            let request = SourceRequest {
+                config: r.config,
+                catalog: r.catalog,
+                state: r.state,
+                query: r.query,
+                selected_streams: r.selected_streams,
+            };
+            sync(handle, request, out, log)
+        }
+        _ => {
+            use mage_connector_postgres::singer_source::{SourceRequest, sync};
+            let request = SourceRequest {
+                config: r.config,
+                catalog: r.catalog,
+                state: r.state,
+                query: r.query,
+                selected_streams: r.selected_streams,
+            };
+            sync(handle, request, out, log)
+        }
+    }
 }
 
 fn destination(

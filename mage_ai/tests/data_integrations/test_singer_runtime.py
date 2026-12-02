@@ -92,3 +92,12 @@ class SingerRuntimeTest(TestCase):
                          ['singer', 'source', 'postgresql'])
         with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'LOG_BASED'):
             self.run_with('rust', engine=engine, role='source', python_only=reason)
+
+    def test_configs_only_the_python_client_takes_run_on_python(self):
+        stream = dict(replication_method='FULL_TABLE')
+        self.assertIn('ssh_tunnel', singer_runtime.needs_python(
+            stream, dict(connection_method='ssh_tunnel')))
+        self.assertIn('conn_kwargs', singer_runtime.needs_python(
+            stream, dict(conn_kwargs=dict(ssl_ca='/ca.pem'))))
+        self.assertIsNone(singer_runtime.needs_python(
+            stream, dict(connection_method='direct', conn_kwargs={})))

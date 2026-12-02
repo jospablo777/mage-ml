@@ -96,6 +96,59 @@ pub struct StreamPlan {
     /// Whether the rows' order is total (key or unique columns in the ORDER BY): a read cut
     /// short can then continue after its last row.
     pub total_order: bool,
+    /// Whether an OFFSET needs a LIMIT before it (MySQL's grammar).
+    pub offset_needs_limit: bool,
+    /// What every row's lines repeat, rendered on the first row.
+    render: std::sync::OnceLock<Render>,
+}
+
+/// The parts of a stream's RECORD and STATE lines that are the same on every row.
+#[derive(Debug, Clone)]
+struct Render {
+    /// `{"type": "RECORD", "stream": "<id>", "record": {`
+    record: String,
+    /// Each column's `"<name>": `, with `, ` before all but the first.
+    keys: Vec<String>,
+    objects: Vec<bool>,
+    /// `{"type": "STATE", "value": {"bookmarks": {"<id>": {`
+    state: String,
+    /// Each bookmark's key as `keys`, and its column's index (None: not selected).
+    bookmarks: Vec<(String, Option<usize>)>,
+}
+
+impl Render {
+    fn new(plan: &StreamPlan) -> Render {
+        let quoted = |text: &str| {
+            let mut out = String::new();
+            PyValue::Str(text.to_string()).simplejson_into(&mut out);
+            out
+        };
+        let key = |index: usize, name: &str| {
+            format!("{}{}: ", if index == 0 { "" } else { ", " }, quoted(name))
+        };
+        let stream = quoted(&plan.tap_stream_id);
+        Render {
+            record: format!(r#"{{"type": "RECORD", "stream": {stream}, "record": {{"#),
+            keys: plan
+                .columns
+                .iter()
+                .enumerate()
+                .map(|(i, c)| key(i, c))
+                .collect(),
+            objects: plan
+                .columns
+                .iter()
+                .map(|c| plan.object_columns.contains(c))
+                .collect(),
+            state: format!(r#"{{"type": "STATE", "value": {{"bookmarks": {{{stream}: {{"#),
+            bookmarks: plan
+                .bookmark_properties
+                .iter()
+                .enumerate()
+                .map(|(i, b)| (key(i, b), plan.columns.iter().position(|c| c == b)))
+                .collect(),
+        }
+    }
 }
 
 impl StreamPlan {
@@ -110,6 +163,9 @@ impl StreamPlan {
         let offset = self.offset + read;
         if let Some(limit) = self.limit {
             query.push_str(&format!("\nLIMIT {}", limit.saturating_sub(read)));
+        } else if offset > 0 && self.offset_needs_limit {
+            // MySQL's own words for no limit.
+            query.push_str("\nLIMIT 18446744073709551615");
         }
         if offset > 0 || self.limit.is_some() {
             query.push_str(&format!(" OFFSET {offset}"));
@@ -120,73 +176,127 @@ impl StreamPlan {
     /// A RECORD line for a row's values (in `columns` order), and its STATE line when the
     /// stream keeps bookmarks.
     pub fn row_lines(&self, values: Vec<PyValue>, out: &mut String) {
-        let mut record: Vec<(String, PyValue)> = Vec::with_capacity(self.columns.len());
-        for (column, value) in self.columns.iter().zip(values) {
-            let value = match value {
-                PyValue::Str(text) if self.object_columns.iter().any(|c| c == column) => {
-                    // As the Python source: JSON text in an object column is its value.
-                    PyValue::parse(&text).unwrap_or(PyValue::Str(text))
+        let render = self.render.get_or_init(|| Render::new(self));
+        let mut values = values;
+        out.push_str(&render.record);
+        for (index, value) in values.iter_mut().enumerate().take(render.keys.len()) {
+            if render.objects[index]
+                && let PyValue::Str(text) = value
+                && let Ok(parsed) = PyValue::parse(text)
+            {
+                // As the Python source: JSON text in an object column is its value.
+                *value = parsed;
+            }
+            out.push_str(&render.keys[index]);
+            value.simplejson_into(out);
+        }
+        out.push_str("}}\n");
+        if !render.bookmarks.is_empty() {
+            out.push_str(&render.state);
+            for (key, index) in &render.bookmarks {
+                out.push_str(key);
+                match index.and_then(|i| values.get(i)) {
+                    Some(value) => value.simplejson_into(out),
+                    None => out.push_str("null"),
                 }
-                other => other,
-            };
-            record.push((column.clone(), value));
-        }
-        out.push_str(r#"{"type": "RECORD", "stream": "#);
-        PyValue::Str(self.tap_stream_id.clone()).simplejson_into(out);
-        out.push_str(r#", "record": "#);
-        let record = PyValue::Dict(record);
-        record.simplejson_into(out);
-        out.push_str("}\n");
-        if !self.bookmark_properties.is_empty() {
-            let bookmarks: Vec<(String, PyValue)> = self
-                .bookmark_properties
-                .iter()
-                .map(|c| (c.clone(), record.get(c).cloned().unwrap_or(PyValue::Null)))
-                .collect();
-            let state = PyValue::Dict(vec![(
-                "bookmarks".into(),
-                PyValue::Dict(vec![(self.tap_stream_id.clone(), PyValue::Dict(bookmarks))]),
-            )]);
-            out.push_str(r#"{"type": "STATE", "value": "#);
-            state.simplejson_into(out);
-            out.push_str("}\n");
+            }
+            out.push_str("}}}}\n");
         }
     }
 }
 
-/// `wrap_column_in_quotes`: in double quotes unless the name has a quote of its own.
-fn quote_column(column: &str) -> String {
-    if column.contains('\'') || column.contains('"') {
-        column.to_string()
-    } else {
-        format!("\"{column}\"")
+/// The database a source reads: how it names tables and columns, casts compared values
+/// and writes literals.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SqlDialect {
+    /// The tables of a schema.
+    Postgres { schema: String },
+    /// The tables of the connection's database.
+    MySql,
+}
+
+impl SqlDialect {
+    /// A table: `"schema"."table"`, or `` `table` `` in MySQL (Python wrote it bare, which
+    /// failed on names that need quotes).
+    fn table(&self, table: &str) -> String {
+        match self {
+            SqlDialect::Postgres { schema } => format!("\"{schema}\".\"{table}\""),
+            SqlDialect::MySql => format!("`{}`", table.replace('`', "``")),
+        }
+    }
+
+    /// A column in the select list and ORDER BY (`update_column_names`).
+    fn column(&self, column: &str) -> String {
+        match self {
+            SqlDialect::Postgres { .. } => format!("\"{column}\""),
+            SqlDialect::MySql => self.compared_column(column),
+        }
+    }
+
+    /// A column in a comparison (`wrap_column_in_quotes`): PostgreSQL leaves a name with a
+    /// quote as it is; MySQL wraps it in backticks unless it has one.
+    fn compared_column(&self, column: &str) -> String {
+        match self {
+            SqlDialect::Postgres { .. } if column.contains('\'') || column.contains('"') => {
+                column.to_string()
+            }
+            SqlDialect::Postgres { .. } => format!("\"{column}\""),
+            SqlDialect::MySql if column.contains('`') => column.to_string(),
+            SqlDialect::MySql => format!("`{column}`"),
+        }
+    }
+
+    /// `column_type_mapping` for comparisons; None writes an untyped literal.
+    fn cast(&self, property: &PyValue) -> Option<&'static str> {
+        let format = property.get("format").and_then(PyValue::as_str);
+        let first = crate::schema::types_of(property.get("type"))
+            .into_iter()
+            .find(|t| t != "null");
+        match self {
+            SqlDialect::Postgres { .. } => {
+                if format == Some("date-time") {
+                    return None;
+                }
+                if format == Some("uuid") {
+                    return Some("UUID");
+                }
+                Some(match first.as_deref() {
+                    Some("boolean") => "BOOL",
+                    Some("integer") => "BIGINT",
+                    Some("number") => "DECIMAL",
+                    Some("object") => "TEXT",
+                    _ => "VARCHAR",
+                })
+            }
+            SqlDialect::MySql => {
+                if format == Some("date-time") {
+                    return Some("DATETIME");
+                }
+                Some(match first.as_deref() {
+                    Some("integer") => "DECIMAL(20, 0)",
+                    Some("number") => "DECIMAL(65, 30)",
+                    Some("boolean") => "SIGNED",
+                    _ => "CHAR",
+                })
+            }
+        }
+    }
+
+    /// A value's text inside a literal: Python's str(), quotes doubled; MySQL's backslashes
+    /// doubled and booleans as 1 and 0.
+    fn literal(&self, value: &PyValue) -> Option<String> {
+        let text = match (self, value) {
+            (SqlDialect::MySql, PyValue::Bool(b)) => i32::from(*b).to_string(),
+            (SqlDialect::MySql, PyValue::Str(s)) => s.replace('\\', "\\\\"),
+            _ => value.py_str()?,
+        };
+        Some(text.replace('\'', "''"))
     }
 }
 
-/// The PostgreSQL source's `column_type_mapping` for comparisons: date-times as untyped
-/// literals (read as the column's type), UUID, BOOL, BIGINT, DECIMAL, TEXT, else VARCHAR.
-fn comparison_type(property: &PyValue) -> Option<&'static str> {
-    let format = property.get("format").and_then(PyValue::as_str);
-    if format == Some("date-time") {
-        return None;
-    }
-    if format == Some("uuid") {
-        return Some("UUID");
-    }
-    let first = crate::schema::types_of(property.get("type"))
-        .into_iter()
-        .find(|t| t != "null");
-    Some(match first.as_deref() {
-        Some("boolean") => "BOOL",
-        Some("integer") => "BIGINT",
-        Some("number") => "DECIMAL",
-        Some("object") => "TEXT",
-        _ => "VARCHAR",
-    })
-}
-
-/// `build_comparison_statement`: `"col" op CAST('value' AS type)`, quotes doubled.
+/// `build_comparison_statement`: `col op CAST('value' AS type)`.
 fn comparison(
+    dialect: &SqlDialect,
     column: &str,
     value: &PyValue,
     properties: &PyValue,
@@ -198,16 +308,13 @@ fn comparison(
         ))
     })?;
     // Python formats the value with str(): a list or dict as its repr, which we refuse.
-    let text = value
-        .py_str()
-        .ok_or_else(|| invalid(format!("A bookmark or filter of {column} is not a scalar.")))?
-        .replace('\'', "''");
-    Ok(match comparison_type(property) {
-        Some(kind) => format!(
-            "{} {operator} CAST('{text}' AS {kind})",
-            quote_column(column)
-        ),
-        None => format!("{} {operator} '{text}'", quote_column(column)),
+    let text = dialect
+        .literal(value)
+        .ok_or_else(|| invalid(format!("A bookmark or filter of {column} is not a scalar.")))?;
+    let column = dialect.compared_column(column);
+    Ok(match dialect.cast(property) {
+        Some(kind) => format!("{column} {operator} CAST('{text}' AS {kind})"),
+        None => format!("{column} {operator} '{text}'"),
     })
 }
 
@@ -247,7 +354,7 @@ pub fn plan(
     state: Option<&PyValue>,
     query: &PyValue,
     selected_streams: Option<&[String]>,
-    db_schema: &str,
+    dialect: &SqlDialect,
     fetch: Batch,
 ) -> Result<Vec<StreamPlan>, SingerError> {
     let mut streams: Vec<&PyValue> = catalog
@@ -294,9 +401,7 @@ pub fn plan(
                 "Run this stream with the Python source: {why}."
             )));
         }
-        plans.push(plan_stream(
-            entry, metadata, state, query, db_schema, fetch,
-        )?);
+        plans.push(plan_stream(entry, metadata, state, query, dialect, fetch)?);
     }
     Ok(plans)
 }
@@ -327,7 +432,7 @@ fn plan_stream(
     metadata: &[PyValue],
     state: Option<&PyValue>,
     query: &PyValue,
-    db_schema: &str,
+    dialect: &SqlDialect,
     fetch: Batch,
 ) -> Result<StreamPlan, SingerError> {
     let tap_stream_id = text_of(entry.get("tap_stream_id"))
@@ -452,12 +557,13 @@ fn plan_stream(
         }
     }
     let mut sql = format!(
-        "SELECT\n{}\nFROM \"{db_schema}\".\"{tap_stream_id}\"",
+        "SELECT\n{}\nFROM {}",
         columns
             .iter()
-            .map(|c| format!("\"{c}\""))
+            .map(|c| dialect.column(c))
             .collect::<Vec<_>>()
-            .join("\n, ")
+            .join("\n, "),
+        dialect.table(&tap_stream_id)
     );
     let mut conditions: Vec<String> = Vec::new();
     let bookmarks = if method == "INCREMENTAL" || method == "LOG_BASED" {
@@ -477,18 +583,24 @@ fn plan_stream(
             None if unique.as_ref().is_some_and(|u| u.contains(column)) => ">",
             None => ">=",
         };
-        conditions.push(comparison(column, value, &full_properties, operator)?);
+        conditions.push(comparison(
+            dialect,
+            column,
+            value,
+            &full_properties,
+            operator,
+        )?);
     }
     for (column, value) in query.as_dict().unwrap_or_default() {
         if columns.contains(column) {
-            conditions.push(comparison(column, value, &full_properties, "=")?);
+            conditions.push(comparison(dialect, column, value, &full_properties, "=")?);
         }
     }
     if !conditions.is_empty() {
         sql.push_str(&format!("\nWHERE {}", conditions.join(" AND ")));
     }
     if !order_by.is_empty() {
-        let quoted: Vec<String> = order_by.iter().map(|c| format!("\"{c}\"")).collect();
+        let quoted: Vec<String> = order_by.iter().map(|c| dialect.column(c)).collect();
         sql.push_str(&format!("\nORDER BY {}", quoted.join(", ")));
     }
     let object_columns: Vec<String> = full_properties
@@ -513,7 +625,213 @@ fn plan_stream(
         limit: fetch.limit,
         offset: fetch.offset,
         total_order: !key_columns.is_empty() || unique.as_ref().is_some_and(|u| !u.is_empty()),
+        offset_needs_limit: matches!(dialect, SqlDialect::MySql),
+        render: std::sync::OnceLock::new(),
     })
+}
+
+/// How many rows each stream wrote.
+pub type Counts = Vec<(String, u64)>;
+
+/// A log line: its level, message and tags.
+pub type Log<'a> = &'a mut dyn FnMut(&str, &str, PyValue);
+
+/// Lines buffered before a write.
+const FLUSH_BYTES: usize = 1 << 20;
+
+/// A database's side of a sync: sessions, and the rows of a batch.
+pub trait SourceSession {
+    /// Opens a session, or a new one after a lost one.
+    fn open(&mut self) -> Result<(), SingerError>;
+    /// Writes the lines of the stream's batch past its first `rows.read()` rows.
+    fn read(&mut self, stream: &StreamPlan, rows: &mut RowLines<'_>) -> Result<(), SingerError>;
+}
+
+/// The lines of a batch's rows, written in blocks: `read` counts the rows whose lines are
+/// written, so a read cut short continues after them.
+pub struct RowLines<'a> {
+    stream: &'a StreamPlan,
+    out: &'a mut dyn std::io::Write,
+    read: u64,
+    buffered: u64,
+    lines: String,
+}
+
+impl RowLines<'_> {
+    /// Rows whose lines are written.
+    pub fn read(&self) -> u64 {
+        self.read
+    }
+
+    /// The number of the next row in the batch, from 1.
+    pub fn next_row(&self) -> u64 {
+        self.read + self.buffered + 1
+    }
+
+    /// A row's values, in the stream's column order.
+    pub fn row(&mut self, values: Vec<PyValue>) -> Result<(), SingerError> {
+        self.stream.row_lines(values, &mut self.lines);
+        self.buffered += 1;
+        if self.lines.len() >= FLUSH_BYTES {
+            self.write()?;
+        }
+        Ok(())
+    }
+
+    /// A row's values, or the index of the column a value failed in.
+    pub fn row_or_column(
+        &mut self,
+        values: Result<Vec<PyValue>, (usize, SingerError)>,
+    ) -> Result<(), SingerError> {
+        match values {
+            Ok(values) => self.row(values),
+            Err((index, e)) => {
+                let column = self.stream.columns.get(index).map_or("?", String::as_str);
+                Err(invalid(format!(
+                    "Stream {}, row {}: column {column}: {e}",
+                    self.stream.tap_stream_id,
+                    self.next_row()
+                )))
+            }
+        }
+    }
+
+    /// Writes the buffered lines.
+    pub fn write(&mut self) -> Result<(), SingerError> {
+        self.out
+            .write_all(self.lines.as_bytes())
+            .and_then(|()| self.out.flush())
+            .map_err(|e| invalid(format!("writing the lines: {e}")))?;
+        self.lines.clear();
+        self.read += self.buffered;
+        self.buffered = 0;
+        Ok(())
+    }
+}
+
+/// Opens a session, retrying a lost connection or a server that is not up yet.
+fn open(
+    session: &mut dyn SourceSession,
+    policy: crate::RetryPolicy,
+    log: Log<'_>,
+    sleep: &dyn Fn(std::time::Duration),
+) -> Result<(), SingerError> {
+    let mut attempt = 0u32;
+    loop {
+        match session.open() {
+            Ok(()) => return Ok(()),
+            Err(error) if error.is_retryable() && attempt < policy.retries => {
+                attempt += 1;
+                let wait = policy.wait(attempt);
+                log(
+                    "WARNING",
+                    &format!(
+                        "Connecting failed and is tried again in {:.1} s (retry {attempt} of \
+                         {}): {error}",
+                        wait.as_secs_f64(),
+                        policy.retries
+                    ),
+                    PyValue::Dict(vec![("retry".into(), PyValue::Int(attempt.to_string()))]),
+                );
+                sleep(wait);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Syncs the planned streams: their SCHEMA, RECORD and STATE lines into `out`, with the
+/// Python source's log lines. A lost connection (or a server restarting) is retried after a
+/// pause that doubles; a read cut short continues after its last written row when the rows'
+/// order is total, and fails when it is not.
+pub fn sync(
+    plans: &[StreamPlan],
+    session: &mut dyn SourceSession,
+    out: &mut dyn std::io::Write,
+    log: Log<'_>,
+    policy: crate::RetryPolicy,
+    sleep: &dyn Fn(std::time::Duration),
+) -> Result<Counts, SingerError> {
+    open(session, policy, log, sleep)?;
+    let mut counts = Vec::new();
+    for stream in plans {
+        out.write_all(format!("{}\n", stream.schema_line).as_bytes())
+            .map_err(|e| invalid(format!("writing the lines: {e}")))?;
+        log(
+            "INFO",
+            &format!("Load data for stream {} started.", stream.tap_stream_id),
+            PyValue::Dict(vec![
+                ("query".into(), PyValue::Str(stream.batch_query())),
+                ("stream".into(), PyValue::Str(stream.tap_stream_id.clone())),
+            ]),
+        );
+        let started = std::time::Instant::now();
+        let mut read = 0u64;
+        let mut attempt = 0u32;
+        loop {
+            let mut rows = RowLines {
+                stream,
+                out: &mut *out,
+                read,
+                buffered: 0,
+                lines: String::with_capacity(FLUSH_BYTES + 64 * 1024),
+            };
+            let result = session.read(stream, &mut rows).and_then(|()| rows.write());
+            read = rows.read;
+            match result {
+                Ok(()) => break,
+                Err(error) if error.is_retryable() && attempt < policy.retries => {
+                    if read > 0 && !stream.total_order {
+                        return Err(invalid(format!(
+                            "{error} (after {read} rows of {}, whose rows have no key to \
+                             continue from: run the batch again)",
+                            stream.tap_stream_id
+                        )));
+                    }
+                    attempt += 1;
+                    let wait = policy.wait(attempt);
+                    log(
+                        "WARNING",
+                        &format!(
+                            "Reading stream {} failed after {read} rows and continues in \
+                             {:.1} s (retry {attempt} of {}): {error}",
+                            stream.tap_stream_id,
+                            wait.as_secs_f64(),
+                            policy.retries
+                        ),
+                        PyValue::Dict(vec![
+                            ("retry".into(), PyValue::Int(attempt.to_string())),
+                            ("stream".into(), PyValue::Str(stream.tap_stream_id.clone())),
+                        ]),
+                    );
+                    sleep(wait);
+                    open(session, policy, log, sleep)?;
+                }
+                Err(error) if error.is_retryable() && attempt > 0 => {
+                    return Err(invalid(format!(
+                        "{error} (still failing after {attempt} retries; MAGE_SINGER_RETRIES \
+                         sets how many)"
+                    )));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let seconds = started.elapsed().as_secs_f64();
+        log(
+            "INFO",
+            &format!("Load data for stream {} completed.", stream.tap_stream_id),
+            PyValue::Dict(vec![
+                ("records".into(), PyValue::Int(read.to_string())),
+                (
+                    "rows_per_second".into(),
+                    PyValue::Int(((read as f64) / seconds.max(1e-6)).round().to_string()),
+                ),
+                ("stream".into(), PyValue::Str(stream.tap_stream_id.clone())),
+            ]),
+        );
+        counts.push((stream.tap_stream_id.clone(), read));
+    }
+    Ok(counts)
 }
 
 #[cfg(test)]
@@ -522,8 +840,25 @@ mod tests {
 
     #[test]
     fn plans_match_the_python_source() {
+        check_plans(
+            include_str!("../tests/golden/source_plans.json"),
+            &SqlDialect::Postgres {
+                schema: "shop".into(),
+            },
+        );
+    }
+
+    #[test]
+    fn mysql_plans_match_the_python_source() {
+        check_plans(
+            include_str!("../tests/golden/source_plans_mysql.json"),
+            &SqlDialect::MySql,
+        );
+    }
+
+    fn check_plans(fixture: &str, dialect: &SqlDialect) {
         // Read with PyValue: key order matters in the lines, and serde_json sorts keys.
-        let scenarios = PyValue::parse(include_str!("../tests/golden/source_plans.json")).unwrap();
+        let scenarios = PyValue::parse(fixture).unwrap();
         for (name, scenario) in scenarios.as_dict().unwrap() {
             let catalog = scenario.get("catalog").unwrap().clone();
             let state = scenario.get("state").filter(|s| !s.is_null()).cloned();
@@ -537,7 +872,7 @@ mod tests {
                 state.as_ref(),
                 &query,
                 selected.as_deref(),
-                "shop",
+                dialect,
                 Batch::from_query(&query),
             );
             if let Some(error) = scenario.get("error").and_then(PyValue::as_str) {
@@ -564,6 +899,15 @@ mod tests {
                 .collect();
             assert_eq!(plans.len(), queries.len(), "{name}");
             for (plan, python) in plans.iter().zip(queries) {
+                // MySQL: Python named the table bare, which failed on names that need
+                // quotes; ours is in backticks.
+                let python = match dialect {
+                    SqlDialect::MySql => {
+                        let table = &plan.tap_stream_id;
+                        python.replacen(&format!("FROM {table}\n"), &format!("FROM `{table}`\n"), 1)
+                    }
+                    SqlDialect::Postgres { .. } => python.to_string(),
+                };
                 // Python's first page: the query, then its LIMIT line.
                 let (body, limit) = python.rsplit_once('\n').unwrap();
                 assert_eq!(plan.query, body.trim_end_matches('\n'), "{name}: query");
@@ -594,6 +938,8 @@ mod tests {
             limit: None,
             offset: 0,
             total_order: true,
+            offset_needs_limit: false,
+            render: std::sync::OnceLock::new(),
         };
         let mut out = String::new();
         plan.row_lines(

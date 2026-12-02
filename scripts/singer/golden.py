@@ -841,7 +841,7 @@ SOURCE_SCENARIOS = {
 }
 
 
-def source_plans():
+def source_plans(source_class=None, config=None):
     """
     What the PostgreSQL source writes and asks for in each scenario, without a database:
     its lines (SCHEMA, STATE) and the query of its first page, with LIMIT and OFFSET apart.
@@ -850,7 +850,11 @@ def source_plans():
     import io
 
     from mage_integrations.sources.catalog import Catalog
-    from mage_integrations.sources.postgresql import PostgreSQL as Source
+    from mage_integrations.sources.postgresql import PostgreSQL
+
+    Source = source_class or PostgreSQL
+    config = config or dict(database='db', host='h', password='p', port=5432, username='u',
+                            schema='shop')
 
     out = {}
     for name, (streams, state, query, selected) in SOURCE_SCENARIOS.items():
@@ -867,8 +871,7 @@ def source_plans():
 
         source = Source(
             catalog=Catalog.from_dict(json.loads(json.dumps(catalog))),
-            config=dict(database='db', host='h', password='p', port=5432, username='u',
-                        schema='shop'),
+            config=dict(config),
             query=dict(query), selected_streams=selected, state=state, verbose=0,
         )
         recorder = Recorder(queries)
@@ -886,6 +889,99 @@ def source_plans():
     return out
 
 
+MYSQL_TABLE = """
+CREATE TABLE golden (
+  ti tinyint, tib tinyint(1), tu tinyint unsigned, si smallint, mi mediumint, i int,
+  iu int unsigned, bi bigint, bu bigint unsigned, d decimal(10,2), dz decimal(30,10),
+  dbig decimal(65,30), f float, db double, b1 bit(1), b9 bit(9), b64 bit(64), y year,
+  dt date, dtm datetime, dtm6 datetime(6), ts timestamp(3) NULL, tm time, tm6 time(6),
+  ch char(5), vc varchar(40), tx text, bn binary(4), vb varbinary(10), bl blob,
+  en enum('a','b'), st set('x','y','z'), js json, vbin varchar(10) COLLATE utf8mb4_bin,
+  st2 set('z','a'), dbad datetime, dleap date
+)"""
+
+MYSQL_ROWS = [
+    "(-128, 1, 255, -32768, -8388608, -2147483648, 4294967295, -9223372036854775808, "
+    "18446744073709551615, -12.50, 0.0000001000, 1.000000000000000000000000000001, "
+    "3.4e38, 1e16, b'1', b'100000001', b'1111111111111111111111111111111111111111111111111111"
+    "111111111111', 2155, '9999-12-31', '1000-01-01 00:00:00', "
+    "'2026-01-02 03:04:05.000001', '2038-01-19 03:14:07.999', '-838:59:59', "
+    "'838:59:59.999999', 'ab', 'Zürich 🚀', 'it''s \\\\ tab\\t nl\\n', x'00ff1000', "
+    "x'c3a9', x'e29c93', 'b', 'z,x,y', "
+    "'{\"b\": 1.10, \"a\": [1, \"z\"], \"big\": 123456789012345678901234567890, "
+    "\"u\": \"\\\\u00fc\"}', 'Bin', 'a,z', '2026-02-30 10:00:00', '2024-02-29')",
+    "(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1, 0.30000000000000004, b'0', b'0', b'0', 1901, "
+    "'0000-00-00', '0000-00-00 00:00:00', '2026-01-02 00:00:00', NULL, '00:00:00', "
+    "'-00:00:00.000001', '', '', '', x'61626364', x'', x'ff', 'a', '', 'null', '', '', "
+    "'2023-02-29 00:00:00', '2023-02-29')",
+    "(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, -1.5e-7, -0.0, "
+    "NULL, NULL, NULL, 0, '2026-00-00', '2026-02-28 23:59:59', NULL, "
+    "'1970-01-01 00:00:01', '-01:02:03.5', '12:00:00.5', NULL, NULL, NULL, NULL, NULL, NULL, "
+    "NULL, 'x', '[1, 2.5, \"t\", {\"k\": null}]', NULL, NULL, NULL, NULL)",
+]
+
+
+def mysql_values():
+    """
+    MySQL's text-protocol bytes of odd values by column type, and what the Python source
+    writes for each (or its error). Reads MAGE_SINGER_GOLDEN_MYSQL (host:port:user:password);
+    keeps the fixture as it is without it.
+    """
+    import os
+
+    spec = os.getenv('MAGE_SINGER_GOLDEN_MYSQL')
+    if not spec:
+        return None
+    from mysql.connector import FieldType, connect
+    from singer.messages import RecordMessage
+
+    from mage_integrations.sources.messages import format_message
+
+    host, port, user, password = spec.split(':')
+    connection = connect(host=host, port=int(port), user=user, password=password,
+                         time_zone='+00:00')
+    cursor = connection.cursor()
+    cursor.execute("SET SESSION sql_mode = 'ALLOW_INVALID_DATES'")
+    cursor.execute('CREATE DATABASE IF NOT EXISTS singer_golden')
+    cursor.execute('USE singer_golden')
+    cursor.execute('DROP TABLE IF EXISTS golden')
+    cursor.execute(MYSQL_TABLE)
+    for row in MYSQL_ROWS:
+        cursor.execute(f'INSERT INTO golden VALUES {row}')
+    connection.commit()
+    raw_cursor = connection.cursor(raw=True)
+    raw_cursor.execute('SELECT * FROM golden')
+    raw_rows = raw_cursor.fetchall()
+    description = raw_cursor.description
+    cursor.execute('SELECT * FROM golden')
+    rows = cursor.fetchall()
+    cells = []
+    for raw_row, row in zip(raw_rows, rows):
+        for index, column in enumerate(description):
+            value = row[index]
+            raw = raw_row[index]
+            cell = dict(column=column[0], type=column[1], type_name=FieldType.get_info(column[1]),
+                        flags=column[7], binary=isinstance(value, (bytes, bytearray)),
+                        raw=None if raw is None else bytes(raw).hex())
+            try:
+                line = format_message(RecordMessage(stream='s', record={'v': value}))
+                cell['value'] = line[len('{"type": "RECORD", "stream": "s", "record": {"v": '):-2]
+            except Exception as error:
+                cell['error'] = type(error).__name__
+            cells.append(cell)
+    cursor.execute('DROP DATABASE singer_golden')
+    connection.close()
+    return cells
+
+
+def source_plans_mysql():
+    """The same scenarios through the MySQL source."""
+    from mage_integrations.sources.mysql import MySQL
+
+    return source_plans(MySQL, dict(database='shop', host='h', password='p', port=3306,
+                                    username='u'))
+
+
 def main():
     GOLDEN.mkdir(parents=True, exist_ok=True)
     write_word_table()
@@ -896,10 +992,14 @@ def main():
         postgres_values=postgres_values(), literals=literals(),
         validation_schemas=VALIDATION_SCHEMAS, validation=validation(), driver=driver(),
         source_plans=source_plans(),
+        source_plans_mysql=source_plans_mysql(),
     )
     pg_text = postgres_text_values()
     if pg_text is not None:
         fixtures['postgres_text_values'] = pg_text
+    mysql = mysql_values()
+    if mysql is not None:
+        fixtures['mysql_values'] = mysql
     for name, data in fixtures.items():
         # The floats are many: one compact line each.
         indent = None if name == 'floats' else 1

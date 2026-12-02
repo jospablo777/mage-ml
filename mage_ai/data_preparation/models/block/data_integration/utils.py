@@ -514,6 +514,7 @@ def execute_data_integration(
             source_module_file_path(data_integration_uuid),
             python_only=singer_runtime.needs_python(
                 stream_entries[0] if stream_entries else None,
+                config,
             ),
         ) + [
             '--config_json',

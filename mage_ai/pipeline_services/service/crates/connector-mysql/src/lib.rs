@@ -29,6 +29,7 @@ use serde_json::Value;
 pub mod cdc;
 mod ddl;
 mod gtid;
+pub mod singer_source;
 mod values;
 
 pub use cdc::{BatchLimits, MySqlCdcSource, PositionRecord};
@@ -189,6 +190,9 @@ impl Settings {
 /// A connection, with TLS as `sslmode` says; `prefer` falls back to plain when the server has
 /// no TLS.
 pub(crate) async fn connect(s: &Settings) -> Result<Conn, ConnectorError> {
+    // mysql_async takes rustls's process default, which is unset when more than one
+    // provider is linked (the engine's full build has two): set it, if no one has.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let attempt = |ssl| {
         let options = s.options(ssl);
         async move {

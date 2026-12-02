@@ -34,3 +34,33 @@ To set up the MySQL source, provide the following configuration parameters:
 | `batch_fetch_limit` | Number of rows to fetch per batch (defaults to 50,000). Adjust higher if your instance has more memory. | `50000`      |
 
 <br/>
+
+## The Rust source
+
+With the stream engine installed (`uv pip install "mage-ml[services]"`), FULL_TABLE and
+INCREMENTAL streams are read by the engine's Rust program instead of the Python one. Its
+output is the same, line for line; it is faster and lighter, and it heals. Measured on 1M
+rows of 8 columns (MySQL 8.4 in Docker, Apple silicon):
+
+| | Python | Rust |
+| --- | --- | --- |
+| 1M rows, `batch_fetch_limit` 50,000 (the default) | 30.2 s, 243 MB | 1.1 s, 22 MB |
+| 1M rows, `batch_fetch_limit` 1,000,000 | 9.2 s, 928 MB | 1.1 s, 22 MB |
+| 10 rows | 1.48 s, 167 MB | 0.02 s, 20 MB |
+
+- A batch's rows are read with one query, streamed as the server sends them, without pages
+  or pauses between them, and written into the block's output file directly. Memory stays
+  the same whatever `batch_fetch_limit` is.
+- When the connection is lost (a failover, a restart, a killed query), it connects again
+  after 1, 2, 4, 8 and 16 seconds and continues after the last row it wrote, when the
+  stream has key or unique columns to order by; each retry is a WARNING line with its
+  cause. `MAGE_SINGER_RETRIES` and `MAGE_SINGER_RETRY_SECONDS` change how many and how
+  soon.
+- A value it cannot read names its stream, row and column.
+- It connects with TLS when the server offers it, as the Python source does.
+- Sources with `connection_method: ssh_tunnel` or `conn_kwargs`, `LOG_BASED` streams and
+  streams with `auto_add_new_fields` run on the Python source. `MAGE_SINGER_RUNTIME`
+  chooses: `auto` (the default), `rust` or `python`.
+
+The [Rust MySQL source tutorial](/guides/mysql-rust-source) compares the two on your
+machine.

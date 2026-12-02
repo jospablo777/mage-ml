@@ -52,8 +52,16 @@ def engine_connectors(binary: str, role: str) -> Tuple[str, ...]:
     return tuple(line.strip() for line in result.stdout.splitlines() if line.strip())
 
 
-def needs_python(stream: Optional[dict]) -> Optional[str]:
-    """Why a source stream runs on the Python program whatever the runtime: None if not."""
+def needs_python(stream: Optional[dict], config: Optional[dict] = None) -> Optional[str]:
+    """
+    Why a source stream (or its source's config) runs on the Python program whatever the
+    runtime: None if not.
+    """
+    if isinstance(config, dict):
+        if config.get('connection_method') == 'ssh_tunnel':
+            return 'connection_method ssh_tunnel opens the tunnel in Python'
+        if config.get('conn_kwargs'):
+            return 'conn_kwargs are arguments of the Python database client'
     if not stream:
         return None
     if stream.get('replication_method') == 'LOG_BASED':

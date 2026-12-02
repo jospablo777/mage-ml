@@ -1,0 +1,1001 @@
+[
+ {
+  "column": "ti",
+  "type": 1,
+  "type_name": "TINY",
+  "flags": 32768,
+  "binary": false,
+  "raw": "2d313238",
+  "value": "-128"
+ },
+ {
+  "column": "tib",
+  "type": 1,
+  "type_name": "TINY",
+  "flags": 32768,
+  "binary": false,
+  "raw": "31",
+  "value": "1"
+ },
+ {
+  "column": "tu",
+  "type": 1,
+  "type_name": "TINY",
+  "flags": 32800,
+  "binary": false,
+  "raw": "323535",
+  "value": "255"
+ },
+ {
+  "column": "si",
+  "type": 2,
+  "type_name": "SHORT",
+  "flags": 32768,
+  "binary": false,
+  "raw": "2d3332373638",
+  "value": "-32768"
+ },
+ {
+  "column": "mi",
+  "type": 9,
+  "type_name": "INT24",
+  "flags": 32768,
+  "binary": false,
+  "raw": "2d38333838363038",
+  "value": "-8388608"
+ },
+ {
+  "column": "i",
+  "type": 3,
+  "type_name": "LONG",
+  "flags": 32768,
+  "binary": false,
+  "raw": "2d32313437343833363438",
+  "value": "-2147483648"
+ },
+ {
+  "column": "iu",
+  "type": 3,
+  "type_name": "LONG",
+  "flags": 32800,
+  "binary": false,
+  "raw": "34323934393637323935",
+  "value": "4294967295"
+ },
+ {
+  "column": "bi",
+  "type": 8,
+  "type_name": "LONGLONG",
+  "flags": 32768,
+  "binary": false,
+  "raw": "2d39323233333732303336383534373735383038",
+  "value": "-9223372036854775808"
+ },
+ {
+  "column": "bu",
+  "type": 8,
+  "type_name": "LONGLONG",
+  "flags": 32800,
+  "binary": false,
+  "raw": "3138343436373434303733373039353531363135",
+  "value": "18446744073709551615"
+ },
+ {
+  "column": "d",
+  "type": 246,
+  "type_name": "NEWDECIMAL",
+  "flags": 32768,
+  "binary": false,
+  "raw": "2d31322e3530",
+  "value": "-12.50"
+ },
+ {
+  "column": "dz",
+  "type": 246,
+  "type_name": "NEWDECIMAL",
+  "flags": 32768,
+  "binary": false,
+  "raw": "302e30303030303031303030",
+  "value": "1.000E-7"
+ },
+ {
+  "column": "dbig",
+  "type": 246,
+  "type_name": "NEWDECIMAL",
+  "flags": 32768,
+  "binary": false,
+  "raw": "312e303030303030303030303030303030303030303030303030303030303031",
+  "value": "1.000000000000000000000000000001"
+ },
+ {
+  "column": "f",
+  "type": 4,
+  "type_name": "FLOAT",
+  "flags": 32768,
+  "binary": false,
+  "raw": "332e34653338",
+  "value": "3.4e+38"
+ },
+ {
+  "column": "db",
+  "type": 5,
+  "type_name": "DOUBLE",
+  "flags": 32768,
+  "binary": false,
+  "raw": "31653136",
+  "value": "1e+16"
+ },
+ {
+  "column": "b1",
+  "type": 16,
+  "type_name": "BIT",
+  "flags": 32,
+  "binary": false,
+  "raw": "01",
+  "value": "1"
+ },
+ {
+  "column": "b9",
+  "type": 16,
+  "type_name": "BIT",
+  "flags": 32,
+  "binary": false,
+  "raw": "0101",
+  "value": "257"
+ },
+ {
+  "column": "b64",
+  "type": 16,
+  "type_name": "BIT",
+  "flags": 32,
+  "binary": false,
+  "raw": "ffffffffffffffff",
+  "value": "18446744073709551615"
+ },
+ {
+  "column": "y",
+  "type": 13,
+  "type_name": "YEAR",
+  "flags": 32864,
+  "binary": false,
+  "raw": "32313535",
+  "value": "2155"
+ },
+ {
+  "column": "dt",
+  "type": 10,
+  "type_name": "DATE",
+  "flags": 128,
+  "binary": false,
+  "raw": "393939392d31322d3331",
+  "value": "\"9999-12-31\""
+ },
+ {
+  "column": "dtm",
+  "type": 12,
+  "type_name": "DATETIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "313030302d30312d30312030303a30303a3030",
+  "value": "\"1000-01-01T00:00:00\""
+ },
+ {
+  "column": "dtm6",
+  "type": 12,
+  "type_name": "DATETIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "323032362d30312d30322030333a30343a30352e303030303031",
+  "value": "\"2026-01-02T03:04:05.000001\""
+ },
+ {
+  "column": "ts",
+  "type": 7,
+  "type_name": "TIMESTAMP",
+  "flags": 128,
+  "binary": false,
+  "raw": "323033382d30312d31392030333a31343a30372e393939",
+  "value": "\"2038-01-19T03:14:07.999000\""
+ },
+ {
+  "column": "tm",
+  "type": 11,
+  "type_name": "TIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "2d3833383a35393a3539",
+  "value": "\"-838:59:59\""
+ },
+ {
+  "column": "tm6",
+  "type": 11,
+  "type_name": "TIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "3833383a35393a35392e303030303030",
+  "value": "\"838:59:59\""
+ },
+ {
+  "column": "ch",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 0,
+  "binary": false,
+  "raw": "6162",
+  "value": "\"ab\""
+ },
+ {
+  "column": "vc",
+  "type": 253,
+  "type_name": "VAR_STRING",
+  "flags": 0,
+  "binary": false,
+  "raw": "5ac3bc7269636820f09f9a80",
+  "value": "\"Z\\u00fcrich \\ud83d\\ude80\""
+ },
+ {
+  "column": "tx",
+  "type": 252,
+  "type_name": "BLOB",
+  "flags": 16,
+  "binary": false,
+  "raw": "69742773205c2074616209206e6c0a",
+  "value": "\"it's \\\\ tab\\t nl\\n\""
+ },
+ {
+  "column": "bn",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 128,
+  "binary": true,
+  "raw": "00ff1000",
+  "value": "\"\\\\x00ff1000\""
+ },
+ {
+  "column": "vb",
+  "type": 253,
+  "type_name": "VAR_STRING",
+  "flags": 128,
+  "binary": true,
+  "raw": "c3a9",
+  "value": "\"\\u00e9\""
+ },
+ {
+  "column": "bl",
+  "type": 252,
+  "type_name": "BLOB",
+  "flags": 144,
+  "binary": true,
+  "raw": "e29c93",
+  "value": "\"\\u2713\""
+ },
+ {
+  "column": "en",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 256,
+  "binary": false,
+  "raw": "62",
+  "value": "\"b\""
+ },
+ {
+  "column": "st",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 2048,
+  "binary": false,
+  "raw": "782c792c7a",
+  "value": "\"x,y,z\""
+ },
+ {
+  "column": "js",
+  "type": 245,
+  "type_name": "JSON",
+  "flags": 144,
+  "binary": false,
+  "raw": "7b2261223a205b312c20227a225d2c202262223a20312e312c202275223a2022c3bc222c2022626967223a20312e323334353637383930313233343536366532397d",
+  "value": "\"{\\\"a\\\": [1, \\\"z\\\"], \\\"b\\\": 1.1, \\\"u\\\": \\\"\\u00fc\\\", \\\"big\\\": 1.2345678901234566e29}\""
+ },
+ {
+  "column": "vbin",
+  "type": 253,
+  "type_name": "VAR_STRING",
+  "flags": 128,
+  "binary": false,
+  "raw": "42696e",
+  "value": "\"Bin\""
+ },
+ {
+  "column": "st2",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 2048,
+  "binary": false,
+  "raw": "7a2c61",
+  "value": "\"a,z\""
+ },
+ {
+  "column": "dbad",
+  "type": 12,
+  "type_name": "DATETIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "323032362d30322d33302031303a30303a3030",
+  "value": "null"
+ },
+ {
+  "column": "dleap",
+  "type": 10,
+  "type_name": "DATE",
+  "flags": 128,
+  "binary": false,
+  "raw": "323032342d30322d3239",
+  "value": "\"2024-02-29\""
+ },
+ {
+  "column": "ti",
+  "type": 1,
+  "type_name": "TINY",
+  "flags": 32768,
+  "binary": false,
+  "raw": "30",
+  "value": "0"
+ },
+ {
+  "column": "tib",
+  "type": 1,
+  "type_name": "TINY",
+  "flags": 32768,
+  "binary": false,
+  "raw": "30",
+  "value": "0"
+ },
+ {
+  "column": "tu",
+  "type": 1,
+  "type_name": "TINY",
+  "flags": 32800,
+  "binary": false,
+  "raw": "30",
+  "value": "0"
+ },
+ {
+  "column": "si",
+  "type": 2,
+  "type_name": "SHORT",
+  "flags": 32768,
+  "binary": false,
+  "raw": "30",
+  "value": "0"
+ },
+ {
+  "column": "mi",
+  "type": 9,
+  "type_name": "INT24",
+  "flags": 32768,
+  "binary": false,
+  "raw": "30",
+  "value": "0"
+ },
+ {
+  "column": "i",
+  "type": 3,
+  "type_name": "LONG",
+  "flags": 32768,
+  "binary": false,
+  "raw": "30",
+  "value": "0"
+ },
+ {
+  "column": "iu",
+  "type": 3,
+  "type_name": "LONG",
+  "flags": 32800,
+  "binary": false,
+  "raw": "30",
+  "value": "0"
+ },
+ {
+  "column": "bi",
+  "type": 8,
+  "type_name": "LONGLONG",
+  "flags": 32768,
+  "binary": false,
+  "raw": "30",
+  "value": "0"
+ },
+ {
+  "column": "bu",
+  "type": 8,
+  "type_name": "LONGLONG",
+  "flags": 32800,
+  "binary": false,
+  "raw": "30",
+  "value": "0"
+ },
+ {
+  "column": "d",
+  "type": 246,
+  "type_name": "NEWDECIMAL",
+  "flags": 32768,
+  "binary": false,
+  "raw": "302e3030",
+  "value": "0.00"
+ },
+ {
+  "column": "dz",
+  "type": 246,
+  "type_name": "NEWDECIMAL",
+  "flags": 32768,
+  "binary": false,
+  "raw": "302e30303030303030303030",
+  "value": "0E-10"
+ },
+ {
+  "column": "dbig",
+  "type": 246,
+  "type_name": "NEWDECIMAL",
+  "flags": 32768,
+  "binary": false,
+  "raw": "302e303030303030303030303030303030303030303030303030303030303030",
+  "value": "0E-30"
+ },
+ {
+  "column": "f",
+  "type": 4,
+  "type_name": "FLOAT",
+  "flags": 32768,
+  "binary": false,
+  "raw": "302e31",
+  "value": "0.1"
+ },
+ {
+  "column": "db",
+  "type": 5,
+  "type_name": "DOUBLE",
+  "flags": 32768,
+  "binary": false,
+  "raw": "302e3330303030303030303030303030303034",
+  "value": "0.30000000000000004"
+ },
+ {
+  "column": "b1",
+  "type": 16,
+  "type_name": "BIT",
+  "flags": 32,
+  "binary": false,
+  "raw": "00",
+  "value": "0"
+ },
+ {
+  "column": "b9",
+  "type": 16,
+  "type_name": "BIT",
+  "flags": 32,
+  "binary": false,
+  "raw": "0000",
+  "value": "0"
+ },
+ {
+  "column": "b64",
+  "type": 16,
+  "type_name": "BIT",
+  "flags": 32,
+  "binary": false,
+  "raw": "0000000000000000",
+  "value": "0"
+ },
+ {
+  "column": "y",
+  "type": 13,
+  "type_name": "YEAR",
+  "flags": 32864,
+  "binary": false,
+  "raw": "31393031",
+  "value": "1901"
+ },
+ {
+  "column": "dt",
+  "type": 10,
+  "type_name": "DATE",
+  "flags": 128,
+  "binary": false,
+  "raw": "303030302d30302d3030",
+  "value": "null"
+ },
+ {
+  "column": "dtm",
+  "type": 12,
+  "type_name": "DATETIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "303030302d30302d30302030303a30303a3030",
+  "value": "null"
+ },
+ {
+  "column": "dtm6",
+  "type": 12,
+  "type_name": "DATETIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "323032362d30312d30322030303a30303a30302e303030303030",
+  "value": "\"2026-01-02T00:00:00\""
+ },
+ {
+  "column": "ts",
+  "type": 7,
+  "type_name": "TIMESTAMP",
+  "flags": 128,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "tm",
+  "type": 11,
+  "type_name": "TIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "30303a30303a3030",
+  "value": "\"0:00:00\""
+ },
+ {
+  "column": "tm6",
+  "type": 11,
+  "type_name": "TIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "2d30303a30303a30302e303030303031",
+  "value": "\"-0:00:00.000001\""
+ },
+ {
+  "column": "ch",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 0,
+  "binary": false,
+  "raw": "",
+  "value": "\"\""
+ },
+ {
+  "column": "vc",
+  "type": 253,
+  "type_name": "VAR_STRING",
+  "flags": 0,
+  "binary": false,
+  "raw": "",
+  "value": "\"\""
+ },
+ {
+  "column": "tx",
+  "type": 252,
+  "type_name": "BLOB",
+  "flags": 16,
+  "binary": false,
+  "raw": "",
+  "value": "\"\""
+ },
+ {
+  "column": "bn",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 128,
+  "binary": true,
+  "raw": "61626364",
+  "value": "\"abcd\""
+ },
+ {
+  "column": "vb",
+  "type": 253,
+  "type_name": "VAR_STRING",
+  "flags": 128,
+  "binary": true,
+  "raw": "",
+  "value": "\"\""
+ },
+ {
+  "column": "bl",
+  "type": 252,
+  "type_name": "BLOB",
+  "flags": 144,
+  "binary": true,
+  "raw": "ff",
+  "value": "\"\\\\xff\""
+ },
+ {
+  "column": "en",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 256,
+  "binary": false,
+  "raw": "61",
+  "value": "\"a\""
+ },
+ {
+  "column": "st",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 2048,
+  "binary": false,
+  "raw": "",
+  "value": "\"\""
+ },
+ {
+  "column": "js",
+  "type": 245,
+  "type_name": "JSON",
+  "flags": 144,
+  "binary": false,
+  "raw": "6e756c6c",
+  "value": "\"null\""
+ },
+ {
+  "column": "vbin",
+  "type": 253,
+  "type_name": "VAR_STRING",
+  "flags": 128,
+  "binary": false,
+  "raw": "",
+  "value": "\"\""
+ },
+ {
+  "column": "st2",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 2048,
+  "binary": false,
+  "raw": "",
+  "value": "\"\""
+ },
+ {
+  "column": "dbad",
+  "type": 12,
+  "type_name": "DATETIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "323032332d30322d32392030303a30303a3030",
+  "value": "null"
+ },
+ {
+  "column": "dleap",
+  "type": 10,
+  "type_name": "DATE",
+  "flags": 128,
+  "binary": false,
+  "raw": "323032332d30322d3239",
+  "value": "null"
+ },
+ {
+  "column": "ti",
+  "type": 1,
+  "type_name": "TINY",
+  "flags": 32768,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "tib",
+  "type": 1,
+  "type_name": "TINY",
+  "flags": 32768,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "tu",
+  "type": 1,
+  "type_name": "TINY",
+  "flags": 32800,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "si",
+  "type": 2,
+  "type_name": "SHORT",
+  "flags": 32768,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "mi",
+  "type": 9,
+  "type_name": "INT24",
+  "flags": 32768,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "i",
+  "type": 3,
+  "type_name": "LONG",
+  "flags": 32768,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "iu",
+  "type": 3,
+  "type_name": "LONG",
+  "flags": 32800,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "bi",
+  "type": 8,
+  "type_name": "LONGLONG",
+  "flags": 32768,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "bu",
+  "type": 8,
+  "type_name": "LONGLONG",
+  "flags": 32800,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "d",
+  "type": 246,
+  "type_name": "NEWDECIMAL",
+  "flags": 32768,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "dz",
+  "type": 246,
+  "type_name": "NEWDECIMAL",
+  "flags": 32768,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "dbig",
+  "type": 246,
+  "type_name": "NEWDECIMAL",
+  "flags": 32768,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "f",
+  "type": 4,
+  "type_name": "FLOAT",
+  "flags": 32768,
+  "binary": false,
+  "raw": "2d302e3030303030303135",
+  "value": "-1.5e-07"
+ },
+ {
+  "column": "db",
+  "type": 5,
+  "type_name": "DOUBLE",
+  "flags": 32768,
+  "binary": false,
+  "raw": "30",
+  "value": "0.0"
+ },
+ {
+  "column": "b1",
+  "type": 16,
+  "type_name": "BIT",
+  "flags": 32,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "b9",
+  "type": 16,
+  "type_name": "BIT",
+  "flags": 32,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "b64",
+  "type": 16,
+  "type_name": "BIT",
+  "flags": 32,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "y",
+  "type": 13,
+  "type_name": "YEAR",
+  "flags": 32864,
+  "binary": false,
+  "raw": "30303030",
+  "value": "0"
+ },
+ {
+  "column": "dt",
+  "type": 10,
+  "type_name": "DATE",
+  "flags": 128,
+  "binary": false,
+  "raw": "323032362d30302d3030",
+  "value": "null"
+ },
+ {
+  "column": "dtm",
+  "type": 12,
+  "type_name": "DATETIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "323032362d30322d32382032333a35393a3539",
+  "value": "\"2026-02-28T23:59:59\""
+ },
+ {
+  "column": "dtm6",
+  "type": 12,
+  "type_name": "DATETIME",
+  "flags": 128,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "ts",
+  "type": 7,
+  "type_name": "TIMESTAMP",
+  "flags": 128,
+  "binary": false,
+  "raw": "313937302d30312d30312030303a30303a30312e303030",
+  "value": "\"1970-01-01T00:00:01\""
+ },
+ {
+  "column": "tm",
+  "type": 11,
+  "type_name": "TIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "2d30313a30323a3034",
+  "value": "\"-1:02:04\""
+ },
+ {
+  "column": "tm6",
+  "type": 11,
+  "type_name": "TIME",
+  "flags": 128,
+  "binary": false,
+  "raw": "31323a30303a30302e353030303030",
+  "value": "\"12:00:00.500000\""
+ },
+ {
+  "column": "ch",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 0,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "vc",
+  "type": 253,
+  "type_name": "VAR_STRING",
+  "flags": 0,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "tx",
+  "type": 252,
+  "type_name": "BLOB",
+  "flags": 16,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "bn",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 128,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "vb",
+  "type": 253,
+  "type_name": "VAR_STRING",
+  "flags": 128,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "bl",
+  "type": 252,
+  "type_name": "BLOB",
+  "flags": 144,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "en",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 256,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "st",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 2048,
+  "binary": false,
+  "raw": "78",
+  "value": "\"x\""
+ },
+ {
+  "column": "js",
+  "type": 245,
+  "type_name": "JSON",
+  "flags": 144,
+  "binary": false,
+  "raw": "5b312c20322e352c202274222c207b226b223a206e756c6c7d5d",
+  "value": "\"[1, 2.5, \\\"t\\\", {\\\"k\\\": null}]\""
+ },
+ {
+  "column": "vbin",
+  "type": 253,
+  "type_name": "VAR_STRING",
+  "flags": 128,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "st2",
+  "type": 254,
+  "type_name": "STRING",
+  "flags": 2048,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "dbad",
+  "type": 12,
+  "type_name": "DATETIME",
+  "flags": 128,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ },
+ {
+  "column": "dleap",
+  "type": 10,
+  "type_name": "DATE",
+  "flags": 128,
+  "binary": false,
+  "raw": null,
+  "value": "null"
+ }
+]

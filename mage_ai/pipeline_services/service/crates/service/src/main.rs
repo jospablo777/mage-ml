@@ -82,6 +82,9 @@ use run_once::*;
 use serving::*;
 
 fn main() -> ExitCode {
+    // One TLS provider for every client that takes the process default (MySQL's, among
+    // others); with ring and aws-lc-rs both linked, rustls cannot pick and panics.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let cli = Cli::parse();
     log::init(match cli.common.log_format {
         LogFormat::Text => log::Format::Text,

@@ -8,12 +8,14 @@ publish.workspace = true
 
 [dependencies]
 mage-stream-ports = { path = "../stream-ports" }
+mage-singer = { path = "../singer" }
 serde_json = { workspace = true }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["alloc", "clock"] }
 futures-util = { version = "0.3", default-features = false }
 tokio = { version = "1.47", features = ["rt", "time", "sync", "macros"] }
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust", "rustls-tls", "ring", "tls12", "binlog"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 mysql_common = { version = "0.37", default-features = false, features = ["binlog"] }
 
 [dev-dependencies]
