@@ -111,14 +111,7 @@ pub(crate) fn message_decoder(config: &Value) -> Result<Option<avro::AvroDecoder
     }
 }
 
-pub(crate) fn text(config: &Value, key: &str) -> Option<String> {
-    match config.get(key)? {
-        Value::String(s) if !s.is_empty() => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        Value::Bool(b) => Some(b.to_string()),
-        _ => None,
-    }
-}
+pub(crate) use mage_stream_ports::settings::text;
 
 /// How long a client that knows no usable broker waits before it reads `bootstrap.servers`
 /// again (librdkafka: 5 minutes). A broker in a controlled shutdown can answer metadata with

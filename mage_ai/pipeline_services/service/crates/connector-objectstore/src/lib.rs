@@ -50,12 +50,9 @@ impl Format {
     }
 }
 
-fn text(config: &Value, key: &str) -> Option<String> {
-    match config.get(key)? {
-        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
-        _ => None,
-    }
-}
+// Settings here are read trimmed of the spaces around them (host, database and table
+// names), as `text` throughout this crate.
+use mage_stream_ports::settings::trimmed as text;
 
 pub struct ObjectSink {
     store: Arc<dyn ObjectStore>,

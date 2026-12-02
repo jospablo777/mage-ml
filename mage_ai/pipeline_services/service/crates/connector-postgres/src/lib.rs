@@ -54,13 +54,9 @@ fn exact(kind: Option<Kind>, raw: &str, change_capture: bool) -> Option<Kind> {
     }
 }
 
-fn text(config: &Value, key: &str) -> Option<String> {
-    match config.get(key)? {
-        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
+// Settings here are read trimmed of the spaces around them (host, database and table
+// names), as `text` throughout this crate.
+use mage_stream_ports::settings::trimmed as text;
 
 fn flag(config: &Value, key: &str, default: bool) -> bool {
     match config.get(key) {

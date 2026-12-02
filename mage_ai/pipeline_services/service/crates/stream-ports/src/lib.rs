@@ -9,6 +9,7 @@ mod batch;
 pub mod check;
 mod copy;
 mod envelope;
+pub mod settings;
 
 use std::future::Future;
 use std::pin::Pin;

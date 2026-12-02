@@ -35,13 +35,7 @@ const SUBSCRIPTION: &str = "mage";
 
 pub use mage_stream_ports::BatchLimits;
 
-fn text(config: &Value, key: &str) -> Option<String> {
-    match config.get(key)? {
-        Value::String(s) if !s.is_empty() => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
+use mage_stream_ports::settings::text;
 
 fn settings(config: &Value) -> Result<(stomp::Settings, String), ConnectorError> {
     let need = |key: &str| {

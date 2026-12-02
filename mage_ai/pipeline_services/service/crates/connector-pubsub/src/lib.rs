@@ -48,13 +48,7 @@ const CALLS_AT_ONCE: usize = 8;
 
 pub use mage_stream_ports::BatchLimits;
 
-fn text(config: &Value, key: &str) -> Option<String> {
-    match config.get(key)? {
-        Value::String(s) if !s.is_empty() => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
+use mage_stream_ports::settings::text;
 
 fn need(config: &Value, key: &str) -> Result<String, ConnectorError> {
     text(config, key).ok_or_else(|| ConnectorError::fatal(format!("Pub/Sub settings need {key}.")))

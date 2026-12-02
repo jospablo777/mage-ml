@@ -39,13 +39,7 @@ const CALLS_AT_ONCE: usize = 16;
 
 pub use mage_stream_ports::BatchLimits;
 
-fn text(config: &Value, key: &str) -> Option<String> {
-    match config.get(key)? {
-        Value::String(s) if !s.is_empty() => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
+use mage_stream_ports::settings::text;
 
 fn number(config: &Value, key: &str) -> Result<Option<u64>, ConnectorError> {
     match text(config, key) {

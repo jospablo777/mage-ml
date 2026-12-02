@@ -12,3 +12,4 @@ mage-stream-core = { path = "../stream-core" }
 arrow-array = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }
 arrow-buffer = { version = "60", default-features = false }
+serde_json.workspace = true

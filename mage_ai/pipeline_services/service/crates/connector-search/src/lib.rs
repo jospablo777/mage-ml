@@ -33,13 +33,7 @@ use serde_json::{Value, json};
 const MAX_DOCUMENTS: usize = 5_000;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 
-fn text(config: &Value, key: &str) -> Option<String> {
-    match config.get(key)? {
-        Value::String(s) if !s.is_empty() => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
+use mage_stream_ports::settings::text;
 
 enum Auth {
     None,

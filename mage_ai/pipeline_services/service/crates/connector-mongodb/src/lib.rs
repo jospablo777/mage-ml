@@ -37,13 +37,7 @@ const CHECKPOINTS: &str = "_mage_stream_checkpoints";
 
 pub use mage_stream_ports::BatchLimits;
 
-fn text(config: &Value, key: &str) -> Option<String> {
-    match config.get(key)? {
-        Value::String(s) if !s.is_empty() => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
+use mage_stream_ports::settings::text;
 
 fn mongo_error(label: &str, error: mongodb::error::Error) -> ConnectorError {
     ConnectorError::retryable(format!("MongoDB {label}: {error}"))
