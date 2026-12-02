@@ -751,6 +751,30 @@ fn ordered(old: &Value, new: &Value) -> Option<std::cmp::Ordering> {
     }
 }
 
+/// Whether a changed bound accepts more: a lower minimum, a higher maximum, or the bound
+/// gone. Bounds that do not compare (a number and a date) count as wider.
+fn widened<T>(
+    was: Option<T>,
+    is: Option<T>,
+    lower: bool,
+    order: impl Fn(&T, &T) -> Option<std::cmp::Ordering>,
+) -> bool {
+    let wider = if lower {
+        std::cmp::Ordering::Greater
+    } else {
+        std::cmp::Ordering::Less
+    };
+    match (&was, &is) {
+        (Some(_), None) => true,
+        (Some(a), Some(b)) => order(a, b).is_none_or(|o| o == wider),
+        _ => false,
+    }
+}
+
+fn shown_bound(value: Option<impl std::fmt::Display>) -> String {
+    value.map_or("none".into(), |v| v.to_string())
+}
+
 fn shown(value: &Option<Value>) -> String {
     match value {
         None => "none".into(),
@@ -845,24 +869,8 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
             if was == is {
                 continue;
             }
-            // Wider is breaking: a lower min, a higher max, or the bound gone.
-            let breaking = match (was, is) {
-                (Some(_), None) => true,
-                (None, Some(_)) => false,
-                (Some(a), Some(b)) => match ordered(a, b) {
-                    Some(order) => {
-                        if lower {
-                            order == std::cmp::Ordering::Greater
-                        } else {
-                            order == std::cmp::Ordering::Less
-                        }
-                    }
-                    None => true,
-                },
-                (None, None) => false,
-            };
             change(
-                breaking,
+                widened(was.as_ref(), is.as_ref(), lower, |a, b| ordered(a, b)),
                 Some(name),
                 format!(
                     "the {rule} of {name} changed from {} to {}",
@@ -903,25 +911,13 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
             if was == is {
                 continue;
             }
-            let breaking = match (was, is) {
-                (Some(_), None) => true,
-                (None, Some(_)) => false,
-                (Some(a), Some(b)) => {
-                    if lower {
-                        b < a
-                    } else {
-                        b > a
-                    }
-                }
-                (None, None) => false,
-            };
             change(
-                breaking,
+                widened(was, is, lower, |a, b| a.partial_cmp(b)),
                 Some(name),
                 format!(
                     "the {rule} of {name} changed from {} to {}",
-                    was.map_or("none".into(), |v| v.to_string()),
-                    is.map_or("none".into(), |v| v.to_string())
+                    shown_bound(was),
+                    shown_bound(is)
                 ),
             );
         }
@@ -989,25 +985,13 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
         if was == is {
             continue;
         }
-        let breaking = match (was, is) {
-            (Some(_), None) => true,
-            (None, Some(_)) => false,
-            (Some(a), Some(b)) => {
-                if lower {
-                    b < a
-                } else {
-                    b > a
-                }
-            }
-            (None, None) => false,
-        };
         change(
-            breaking,
+            widened(was, is, lower, |a, b| a.partial_cmp(b)),
             None,
             format!(
                 "{rule} changed from {} to {}",
-                was.map_or("none".into(), |v| v.to_string()),
-                is.map_or("none".into(), |v| v.to_string())
+                shown_bound(was),
+                shown_bound(is)
             ),
         );
     }
@@ -1255,6 +1239,45 @@ mod tests {
             json!({"name": "score", "type": "float", "nullable": true})
         );
         assert_eq!(columns[4]["type"], "date");
+    }
+
+    #[test]
+    fn wider_length_and_row_bounds_are_breaking_and_narrower_ones_are_not() {
+        let old = json!({"name": "scores", "version": "1.0.0", "min_rows": 5, "max_rows": 50,
+            "columns": [{"name": "code", "type": "string", "min_length": 2, "max_length": 8}]});
+        let check = |new: Value| -> Vec<(bool, String)> {
+            compatibility(&old.to_string(), &new.to_string())
+                .unwrap()
+                .changes
+                .into_iter()
+                .map(|c| (c.breaking, c.message))
+                .collect()
+        };
+        let narrower = check(json!({"name": "scores", "version": "1.1.0", "min_rows": 6,
+            "max_rows": 40, "columns": [{"name": "code", "type": "string", "min_length": 3,
+            "max_length": 7}]}));
+        assert_eq!(narrower.len(), 4, "{narrower:?}");
+        assert!(
+            narrower.iter().all(|(breaking, _)| !breaking),
+            "{narrower:?}"
+        );
+        let wider = check(json!({"name": "scores", "version": "1.1.0", "min_rows": 4,
+            "columns": [{"name": "code", "type": "string", "min_length": 1, "max_length": 9}]}));
+        assert_eq!(
+            wider,
+            vec![
+                (
+                    true,
+                    "the min_length of code changed from 2 to 1".to_string()
+                ),
+                (
+                    true,
+                    "the max_length of code changed from 8 to 9".to_string()
+                ),
+                (true, "min_rows changed from 5 to 4".to_string()),
+                (true, "max_rows changed from 50 to none".to_string()),
+            ]
+        );
     }
 
     #[test]
