@@ -50,6 +50,8 @@
   in the blocks and tables it reads, from its query (sqlglot); for other blocks, whether
   the column is a column of a block it reads, verified row for row on the run's stored
   outputs, changed, or new.
+- OpenLineage events carry it as the `columnLineage` facet of each block's output, so
+  catalogs show column lineage between MageML's datasets.
 
 ## MageML 0.5.1 (2026-12-02)
 

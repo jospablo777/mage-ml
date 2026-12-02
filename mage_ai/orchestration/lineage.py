@@ -7,7 +7,9 @@ OpenMetadata) show the project's pipelines and the data between their blocks.
   `<pipeline>.<block>` whose run has the pipeline run as its parent facet. Each gets START,
   then COMPLETE, FAIL or ABORT.
 - A block's output is the dataset `<pipeline>.<block>`, with its columns (a schema facet)
-  from its stored Parquet output; its inputs are its upstream blocks'.
+  from its stored Parquet output, and where each comes from in the blocks it reads (a
+  column lineage facet, data_preparation/column_lineage.py); its inputs are its upstream
+  blocks'.
 - Run ids are UUIDs derived from the project and the run's id, so every process names a run
   the same way.
 
@@ -32,6 +34,10 @@ SCHEMA_FACET_URL = \
     'https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet'
 ERROR_FACET_URL = 'https://openlineage.io/spec/facets/1-0-1/ErrorMessageRunFacet.json' \
     '#/$defs/ErrorMessageRunFacet'
+COLUMN_LINEAGE_URL = 'https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json' \
+    '#/$defs/ColumnLineageDatasetFacet'
+# Column lineage from data (not SQL) reads whole columns: only for outputs up to this size.
+COLUMN_LINEAGE_MAX_ROWS = 1_000_000
 PRODUCER = 'https://github.com/jospablo777/mage-ml'
 QUEUE = 4096
 FLUSH_SECONDS = 5
@@ -176,6 +182,33 @@ def pipeline_run_status(pipeline_run, status) -> None:
         project, pipeline_run.pipeline_uuid, run_id(project, 'pipeline_run', pipeline_run.id),
         outcome=None if outcome == 'START' else outcome,
     ))
+
+
+def with_column_lineage(dataset: Dict, project: str,
+                        found: Optional[List[Dict]]) -> Dict:
+    """
+    `dataset` with the columnLineage facet: each column's input fields in the MageML
+    datasets it reads, passed as they are (IDENTITY) or made of them (TRANSFORMATION).
+    Database tables a SQL block reads are left out: their names here have no namespace.
+    """
+    fields = {}
+    for column in found or []:
+        inputs = [
+            dict(namespace=namespace(project), name=source['dataset'], field=source['column'],
+                 transformations=[dict(
+                     type='DIRECT',
+                     subtype='IDENTITY' if column['kind'] == 'passed' else 'TRANSFORMATION',
+                 )])
+            for source in column['sources'] if source.get('dataset')
+        ]
+        if inputs:
+            fields[column['column']] = dict(inputFields=inputs)
+    if not fields:
+        return dataset
+    facets = dict(dataset.get('facets') or {})
+    facets['columnLineage'] = dict(_producer=PRODUCER, _schemaURL=COLUMN_LINEAGE_URL,
+                                   fields=fields)
+    return dict(dataset, facets=facets)
 
 
 def _project_name() -> str:

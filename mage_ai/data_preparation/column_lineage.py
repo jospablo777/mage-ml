@@ -39,14 +39,22 @@ def _names(path: str) -> List[str]:
     return [n for n in pq.read_schema(path).names if not n.startswith('__index_level_')]
 
 
-def columns(pipeline, block_uuid: str, output: str, partition: Optional[str]
-            ) -> Optional[List[Dict[str, Any]]]:
-    """Each column of the block's stored output and where it comes from; None without one."""
+def columns(pipeline, block_uuid: str, output: str, partition: Optional[str],
+            max_rows: Optional[int] = None) -> Optional[List[Dict[str, Any]]]:
+    """
+    Each column of the block's stored output and where it comes from; None without one, or
+    when the lineage would read the data (not a SQL block) of more than max_rows rows.
+    """
+    import pyarrow.parquet as pq
+
     from mage_ai.data_preparation.models.constants import BlockLanguage
 
     block = pipeline.get_block(block_uuid)
     path = _parquet(pipeline, block_uuid, output, partition)
     if block is None or path is None:
+        return None
+    if max_rows is not None and block.language != BlockLanguage.SQL and \
+            pq.read_metadata(path).num_rows > max_rows:
         return None
     names = _names(path)[:MAX_COLUMNS]
     upstream = []

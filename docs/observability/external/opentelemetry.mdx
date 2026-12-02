@@ -82,7 +82,10 @@ OpenLineage events of its pipeline runs and block runs, as exported services do
   the same way;
 - each attempt of a block run is a job `<pipeline>.<block>` with the pipeline run as its
   parent, the upstream blocks' outputs as inputs and its own output as output, with the
-  columns of its stored Parquet output;
+  columns of its stored Parquet output and, as a `columnLineage` facet, where each comes
+  from in the blocks it reads ([column lineage](/guides/pipelines/datasets#column-lineage):
+  a SQL block's from its query, other blocks' verified on the run's outputs up to a million
+  rows; `IDENTITY` for a column passed as it is, `TRANSFORMATION` for one made of others);
 - a failed attempt carries its error.
 - a SQL block also names the database tables it reads and writes, as OpenLineage's naming
   spec does (`postgres://host:port` with `database.schema.table`, `mysql://host:port` with

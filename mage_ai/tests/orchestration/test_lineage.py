@@ -30,6 +30,8 @@ SCHEMA_URLS = {
         'https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json',
     'ErrorMessageRunFacet-1-0-1.json':
         'https://openlineage.io/spec/facets/1-0-1/ErrorMessageRunFacet.json',
+    'ColumnLineageDatasetFacet-1-2-0.json':
+        'https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json',
 }
 
 
@@ -131,6 +133,14 @@ class LineageTest(DBTestCase):
         self.assertEqual(total['inputs'], [{'namespace': 'shop', 'name': f'{name}.{name}_load'}])
         columns = [f['name'] for f in total['outputs'][0]['facets']['schema']['fields']]
         self.assertEqual(columns, ['id', 'amount', 'total'])
+        # Where each column comes from, verified on the run's outputs: id and amount passed
+        # through from load; total is new.
+        load_dataset = f'{name}.{name}_load'
+        fields = total['outputs'][0]['facets']['columnLineage']['fields']
+        self.assertEqual(sorted(fields), ['amount', 'id'])
+        self.assertEqual(fields['id']['inputFields'], [dict(
+            namespace='shop', name=load_dataset, field='id',
+            transformations=[dict(type='DIRECT', subtype='IDENTITY')])])
 
     def test_a_failed_block_sends_fail_with_its_error(self):
         self.block('broken', 'data_loader', '''

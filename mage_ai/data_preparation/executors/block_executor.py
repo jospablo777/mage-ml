@@ -914,6 +914,17 @@ class BlockExecutor:
                 VARIABLE_DIR, self.execution_partition or '', self.block_uuid, 'output_0',
                 DATAFRAME_FILE,
             ))
+            try:
+                from mage_ai.data_preparation import column_lineage
+
+                output = lineage.with_column_lineage(output, attempt['project'],
+                                                     column_lineage.columns(
+                    self.pipeline, self.block_uuid, 'output_0', self.execution_partition,
+                    max_rows=lineage.COLUMN_LINEAGE_MAX_ROWS,
+                ))
+            except Exception:
+                # Lineage never fails a run.
+                pass
         lineage.emit(lineage.event(
             attempt['project'], attempt['job'], attempt['run'], outcome=outcome,
             parent=attempt['parent'], error=error, inputs=attempt['inputs'],
