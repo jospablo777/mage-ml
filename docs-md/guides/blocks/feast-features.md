@@ -130,6 +130,58 @@ The timestamp column must be a datetime with a time zone; `push` refuses integer
 timestamps with the reason. `get_online_features_service`, `write_to_online_store` and
 `materialize` work as in Python.
 
+## Training and serving parity
+
+A model is trained on a feature service's features and served by them. `mage
+feature-store` checks that what serves is what the model was trained on. It reads the
+registry with Feast's own SDK, whatever `feature_store.yaml` names (a registry file, a SQL
+registry, a remote one), in a Python worker that has Feast:
+
+```bash
+mage workers new feast --template feast   # once: a worker with Feast and pandas 2
+```
+
+```yaml
+feature_store:
+  repo: feature_repo   # the folder with feature_store.yaml, in the project
+  worker: feast
+```
+
+| Command | What it says |
+| --- | --- |
+| `mage feature-store registry` | The project's feature views, on demand views and services, and the registry's digest |
+| `mage feature-store signature driver_model --save driver_model.json` | What a model trained on the service depends on; keep the file with the model |
+| `mage feature-store compare driver_model.json` | What changed since, component by component; exits with 1 when anything did |
+| `mage feature-store skew driver_model --entity driver_id=1001,1002` | The service's values online against the offline store now; exits with 1 when they differ |
+
+A signature holds the features in their order with their types, the entity keys and their
+types, and for each view its TTL, its source (name, type, timestamp columns) and whether it
+serves online; for an on demand view, a hash of its transformation's code. `compare` names
+each change:
+
+```text
+driver_model changed since the model was trained on it:
+  feature driver_stats:rating is Float32, was Float64
+  view driver_stats: its TTL changed (604800.0 to 86400.0)
+  view rating_scaled: its transformation code changed
+```
+
+A change to a view the service does not read is a note, not a difference. `skew` reads the
+entities' features with `get_online_features` and `get_historical_features` at this moment,
+and compares them in Rust by the entity keys, as [change
+previews](../pipelines/change-previews.md) compare outputs: a materialization that is
+behind, a push that reached one store only, or values written by different code show as
+changed rows, with the columns that differ:
+
+```text
+driver_model: online differs from offline (offline is before, online now):
+  0 added, 0 removed, 1 changed (driver_stats__trips 1), 1 unchanged, by driver_id
+```
+
+From Python, `mage_ai.feature_stores.parity` has `registry`, `signature`, `compare` and
+`skew`; a training pipeline can save the signature with the model, and a release check can
+compare it before the model serves.
+
 ## Exported services
 
 Blocks that use `FeastClient` run the same way in a [pipeline

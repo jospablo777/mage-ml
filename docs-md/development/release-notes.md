@@ -27,6 +27,15 @@
   after it read the preview's table, it is compared with the block's own table over all
   rows, and the tables are dropped with the preview.
 
+### Training and serving parity with Feast
+
+- `mage feature-store` reads a Feast registry with Feast's SDK in the project's Feast worker,
+  whatever `feature_store.yaml` names: the registry and its digest, a feature service's
+  signature to keep with a model (features in order with types, entity keys, each view's
+  TTL and source, on demand transformations), what changed since one was saved, and the
+  service's values online against the offline store, compared in Rust by entity keys.
+  Tested on a file registry and on a Feast with its registry in PostgreSQL.
+
 ## MageML 0.5.1 (2026-12-02)
 
 - Fixed: `mage run` in a project no server had started warned that the run could not be

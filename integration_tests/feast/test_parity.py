@@ -1,0 +1,179 @@
+"""
+Feature-store parity with Feast's own SDK, in a Python worker with Feast: the registry of
+a repository with a file registry (made here) and of the compose Feast's SQL registry in
+PostgreSQL, a feature service's signature and what changed since one was saved, and
+online values against the offline store.
+"""
+import json
+import os
+import shutil
+import subprocess
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from integration_tests.workers.test_worker_pipelines import write_worker
+
+pytestmark = pytest.mark.skipif(shutil.which('uv') is None, reason='uv is not installed')
+
+# The compose Feast's version, with its PostgreSQL registry and stores.
+FEAST = ['feast[postgres]==0.66.0', 'pandas>=2.2,<3', 'pyarrow']
+COMPOSE_REPO = Path(__file__).parents[1] / 'services' / 'feast' / 'feature_repo'
+
+DEFINITIONS = '''
+from datetime import timedelta
+
+from feast import Entity, FeatureService, FeatureView, Field, FileSource
+from feast.types import Float64, Int64
+
+driver = Entity(name='driver', join_keys=['driver_id'])
+stats = FileSource(path='{data}', timestamp_field='event_timestamp')
+driver_stats = FeatureView(
+    name='driver_stats', entities=[driver], ttl=timedelta(days=3650),
+    schema=[Field(name='trips', dtype={trips_type}), Field(name='rating', dtype=Float64)],
+    source=stats,
+)
+driver_model = FeatureService(name='driver_model', features=[driver_stats])
+'''
+
+SETUP = '''
+import importlib.util
+import sys
+from datetime import datetime, timezone
+
+import pandas as pd
+from feast import FeatureStore
+
+repo, data, action = sys.argv[1], sys.argv[2], sys.argv[3]
+store = FeatureStore(repo_path=repo)
+if action == 'apply':
+    pd.DataFrame({
+        'driver_id': [1, 2, 1],
+        'trips': [10, 20, 11],
+        'rating': [4.5, 3.9, 4.6],
+        'event_timestamp': pd.to_datetime(
+            ['2026-11-17 10:00', '2026-11-17 10:00', '2026-11-17 12:00'], utc=True),
+    }).to_parquet(data)
+    spec = importlib.util.spec_from_file_location('definitions', f'{repo}/definitions.py')
+    definitions = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(definitions)
+    store.apply([definitions.driver, definitions.driver_stats, definitions.driver_model])
+    store.materialize(start_date=datetime(2026, 11, 16, tzinfo=timezone.utc),
+                      end_date=datetime(2026, 11, 18, tzinfo=timezone.utc))
+elif action == 'skew':
+    # Driver 2 online only: as if a push reached the online store and not the offline one.
+    store.write_to_online_store('driver_stats', pd.DataFrame({
+        'driver_id': [2], 'trips': [99], 'rating': [3.9],
+        'event_timestamp': pd.to_datetime(['2026-11-17 13:00'], utc=True),
+    }))
+'''
+
+
+@pytest.fixture(scope='module')
+def feast_project(mage_project, tmp_path_factory):
+    """The project with a Python worker that has the compose Feast's version."""
+    from mage_ai.data_preparation import environments
+
+    previous = os.environ.get(environments.ENVIRONMENTS_DIR_ENV)
+    os.environ[environments.ENVIRONMENTS_DIR_ENV] = str(tmp_path_factory.mktemp('prepared'))
+    folder = Path(mage_project, environments.WORKERS_DIR, 'feast_parity')
+    write_worker(folder, 'feast_parity', '>=3.12', FEAST)
+    worker = environments.named_workers(mage_project)[environments.normalized_alias('feast_parity')]
+    environments.prepare(worker, log=lambda _: None)
+    yield mage_project, worker
+    shutil.rmtree(folder, ignore_errors=True)
+    if previous is None:
+        os.environ.pop(environments.ENVIRONMENTS_DIR_ENV, None)
+    else:
+        os.environ[environments.ENVIRONMENTS_DIR_ENV] = previous
+
+
+def file_repo(tmp_path, worker, trips_type='Int64'):
+    from mage_ai.data_preparation import environments
+
+    repo = tmp_path / 'feature_repo'
+    repo.mkdir(exist_ok=True)
+    data = repo / 'stats.parquet'
+    (repo / 'feature_store.yaml').write_text(textwrap.dedent(f'''
+        project: shop
+        registry: {repo}/registry.db
+        provider: local
+        online_store:
+          type: sqlite
+          path: {repo}/online.db
+        entity_key_serialization_version: 3
+    '''))
+    (repo / 'definitions.py').write_text(DEFINITIONS.format(data=data, trips_type=trips_type))
+    (repo / 'setup_repo.py').write_text(SETUP)
+    python = str(environments.ensure(worker, log=lambda _: None))
+
+    def act(action):
+        subprocess.run([python, str(repo / 'setup_repo.py'), str(repo), str(data), action],
+                       check=True, capture_output=True, cwd=repo)
+
+    act('apply')
+    return repo, act
+
+
+def test_a_file_registry_reads_signs_compares_and_finds_skew(feast_project, tmp_path):
+    from mage_ai.feature_stores import parity
+
+    project, worker = feast_project
+    repo, act = file_repo(tmp_path, worker)
+    found = parity.registry(project, str(repo), worker.alias)
+    assert found['project'] == 'shop'
+    assert [f['name'] for f in found['feature_views'][0]['features']] == ['trips', 'rating']
+    assert found['feature_services'][0]['projections'][0]['features'] == ['trips', 'rating']
+    # The digest is the registry's, not the moment's.
+    assert parity.registry(project, str(repo), worker.alias)['digest'] == found['digest']
+
+    trained = parity.signature(found, 'driver_model')
+    assert [f['ref'] for f in trained['features']] == [
+        'driver_stats:trips', 'driver_stats:rating']
+    assert trained['entities'] == {'driver_id': 'Int64'}
+
+    # Materialized: online and offline agree.
+    rows = [dict(driver_id=1), dict(driver_id=2)]
+    result = parity.skew(project, 'driver_model', rows, str(repo), worker.alias)
+    assert result['same'], result['diff']
+
+    # A write to the online store alone is serving skew.
+    act('skew')
+    result = parity.skew(project, 'driver_model', rows, str(repo), worker.alias)
+    assert not result['same']
+    assert (result['diff']['changed'], result['diff']['unchanged']) == (1, 1)
+    assert result['diff']['columns'] == {'driver_stats__trips': 1}
+
+    # The view changes the type of a feature the model reads.
+    (repo / 'definitions.py').write_text(
+        DEFINITIONS.format(data=repo / 'stats.parquet', trips_type='Float64'))
+    act('apply')
+    compared = parity.compare(
+        trained, parity.signature(parity.registry(project, str(repo), worker.alias),
+                                  'driver_model'))
+    assert compared['differences'] == ['feature driver_stats:trips is Float64, was Int64']
+
+
+def test_the_compose_feast_sql_registry_reads_through_the_sdk(feast_project, feast_url,
+                                                              postgres_settings, monkeypatch):
+    from mage_ai.feature_stores import parity
+
+    project, worker = feast_project
+    # feature_store.yaml reads the database from the environment, as the server does.
+    for name, value in dict(
+        FEAST_PG_HOST=postgres_settings['host'], FEAST_PG_PORT=str(postgres_settings['port']),
+        FEAST_PG_DB='feast', FEAST_PG_USER=postgres_settings['user'],
+        FEAST_PG_PASSWORD=postgres_settings['password'],
+    ).items():
+        monkeypatch.setenv(name, value)
+    found = parity.registry(project, str(COMPOSE_REPO), worker.alias)
+    assert found['project'] == 'mage_it'
+    assert found['feast_version'] == '0.66.0'
+    views = {v['name']: v for v in found['feature_views']}
+    assert [f['name'] for f in views['driver_hourly_stats']['features']] == [
+        'conv_rate', 'acc_rate', 'avg_daily_trips', 'city', 'active']
+    signed = parity.signature(found, 'driver_activity')
+    assert signed['entities'] == {'driver_id': 'Int64'}
+    assert signed['features'][0] == dict(ref='driver_hourly_stats:conv_rate', dtype='Float32')
+    assert json.loads(json.dumps(signed)) == signed

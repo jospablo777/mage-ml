@@ -479,6 +479,7 @@ import mage_ai.cli.services  # noqa: E402,F401
 import mage_ai.cli.data  # noqa: E402,F401
 import mage_ai.cli.workers  # noqa: E402,F401
 import mage_ai.cli.golden  # noqa: E402,F401
+import mage_ai.cli.feature_stores  # noqa: E402,F401
 # isort: on
 
 if __name__ == '__main__':

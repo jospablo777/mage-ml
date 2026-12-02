@@ -166,6 +166,8 @@ class RepoConfig:
             )
             # Change previews: SQL blocks on or off, and their schema (preview_tables.py).
             self.previews = repo_config.get('previews') or dict()
+            # The Feast repository and worker for parity checks (feature_stores/parity.py).
+            self.feature_store = repo_config.get('feature_store') or dict()
         except Exception as err:
             traceback.print_exc()
             if is_debug():
