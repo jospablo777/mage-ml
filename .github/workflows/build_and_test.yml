@@ -187,6 +187,11 @@ jobs:
         working-directory: mage_ai/pipeline_services/service
         # --all-features includes the Kafka connector (librdkafka, built with cmake).
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      # An exported service builds the engine with only the features its pipelines need; the
+      # smallest build must stay clean too (I-627).
+      - name: Pipeline service clippy without default features
+        working-directory: mage_ai/pipeline_services/service
+        run: cargo clippy --locked -p mage-service --all-targets --no-default-features -- -D warnings
       # The change capture tests make a replication slot: logical replication, which a
       # service container can only get by a setting and a restart.
       - name: Logical replication on the test PostgreSQL
