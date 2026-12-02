@@ -279,9 +279,8 @@ def resolve(
 
 def run(plan: Plan, block, execution_partition: Optional[str] = None):
     """Runs a plan's chain; returns the run: the last block's outputs and the tests."""
-    from mage_ai.data_preparation.models.constants import BlockType
-
     from mage_ai.data_preparation import block_environments
+    from mage_ai.data_preparation.models.constants import BlockType
 
     steps = plan.steps
     if plan.language == 'rust':

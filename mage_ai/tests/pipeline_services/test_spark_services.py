@@ -7,7 +7,10 @@ import shutil
 
 from mage_ai.pipeline_services import definitions, deploy, lifecycle
 from mage_ai.tests.pipeline_services.test_deploy import FakeDocker
-from mage_ai.tests.pipeline_services.test_export_streams import PRINT, StreamExportTestCase
+from mage_ai.tests.pipeline_services.test_export_streams import (
+    PRINT,
+    StreamExportTestCase,
+)
 
 
 class SparkServiceTest(StreamExportTestCase):

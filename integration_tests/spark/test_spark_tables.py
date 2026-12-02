@@ -13,7 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from integration_tests.iceberg.test_iceberg_stream import catalog, iceberg_uri  # noqa: F401
+from integration_tests.iceberg.test_iceberg_stream import (  # noqa: F401
+    catalog,
+    iceberg_uri,
+)
 from integration_tests.kafka.test_exported_stream import (  # noqa: F401 - fixtures
     produce,
     stream_pipeline,

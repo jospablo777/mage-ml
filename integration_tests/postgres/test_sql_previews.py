@@ -45,7 +45,6 @@ def test_a_changed_sql_block_previews_into_its_own_schema_and_leaves_the_tables_
 ):
     from mage_ai.data_preparation.models.pipeline import Pipeline
     from mage_ai.orchestration import preview_tables, previews
-
     from mage_ai.orchestration.fusion_verify import run_in_process
     from mage_ai.orchestration.triggers.api import trigger_pipeline
 
