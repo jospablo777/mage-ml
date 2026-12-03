@@ -9,7 +9,10 @@ import simplejson as json
 import sqlalchemy.types
 from clickhouse_sqlalchemy import Table, engines
 from clickhouse_sqlalchemy import types as ch_types
-from singer_sdk.connectors import SQLConnector
+try:
+    from singer_sdk.sql import SQLConnector
+except ImportError:  # an older singer-sdk: the old path, which 0.57 removes
+    from singer_sdk.connectors import SQLConnector
 from sqlalchemy import Column, MetaData, create_engine
 
 from mage_integrations.destinations.sqlsink import SQLSink

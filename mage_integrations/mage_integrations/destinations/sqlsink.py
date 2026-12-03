@@ -10,7 +10,12 @@ from textwrap import dedent
 
 import sqlalchemy
 from pendulum import now
-from singer_sdk.connectors import SQLConnector
+
+try:
+    from singer_sdk.sql import SQLConnector
+except ImportError:  # an older singer-sdk: the old path, which 0.57 removes
+    from singer_sdk.connectors import SQLConnector
+
 from singer_sdk.exceptions import ConformedNameClashException
 from singer_sdk.helpers._conformers import replace_leading_digit
 from sqlalchemy.sql.expression import bindparam
