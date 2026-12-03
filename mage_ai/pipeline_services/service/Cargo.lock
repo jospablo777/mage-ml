@@ -5461,9 +5461,8 @@ name = "mage-connector-kinesis"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "http",
+ "mage-aws",
  "mage-stream-ports",
- "object_store 0.14.2",
  "serde_json",
  "tokio",
 ]
@@ -5640,9 +5639,8 @@ name = "mage-connector-sqs"
 version = "0.1.0"
 dependencies = [
  "futures-util",
- "http",
+ "mage-aws",
  "mage-stream-ports",
- "object_store 0.14.2",
  "serde_json",
  "tokio",
 ]

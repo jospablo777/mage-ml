@@ -8,11 +8,9 @@ publish.workspace = true
 
 [dependencies]
 mage-stream-ports = { path = "../stream-ports" }
+mage-aws = { path = "../aws" }
 serde_json.workspace = true
 tokio = { version = "1.47", features = ["rt", "time", "sync", "macros"] }
-# The AWS credential chain and SigV4 of the object storage sink, as the SQS source uses them.
-object_store = { version = "0.14", default-features = false, features = ["aws"] }
-http = "1"
 base64 = "0.22"
 
 [dev-dependencies]

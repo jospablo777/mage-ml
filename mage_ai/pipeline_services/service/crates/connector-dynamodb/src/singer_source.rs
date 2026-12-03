@@ -40,6 +40,17 @@ const PROTOCOL: Protocol = Protocol {
     signing_name: "dynamodb",
     target: "DynamoDB_20120810",
     json_version: "1.0",
+    retryable: &[
+        "ProvisionedThroughputExceededException",
+        "ThrottlingException",
+        "RequestLimitExceeded",
+        "LimitExceededException",
+        "TransactionInProgressException",
+        "ExpiredTokenException",
+        "InternalServerError",
+        "InternalFailure",
+        "ServiceUnavailable",
+    ],
 };
 /// Tries per call, as the Python source configured botocore (standard mode).
 const ATTEMPTS: u32 = 10;

@@ -87,6 +87,9 @@ pub struct Protocol {
     pub target: &'static str,
     /// The protocol's version (`1.0`).
     pub json_version: &'static str,
+    /// Error types worth trying again (throttling, capacity, the service's own failures),
+    /// besides any 5xx and 429.
+    pub retryable: &'static [&'static str],
 }
 
 /// An error answer or a failed call.
@@ -107,24 +110,9 @@ impl std::fmt::Display for CallError {
     }
 }
 
-/// Error types AWS documents as worth trying again (throttling, capacity, the service's own
-/// failures), besides any 5xx and 429.
-const RETRYABLE: &[&str] = &[
-    "ProvisionedThroughputExceededException",
-    "ThrottlingException",
-    "Throttling",
-    "RequestLimitExceeded",
-    "LimitExceededException",
-    "TransactionInProgressException",
-    "ExpiredTokenException",
-    "InternalFailure",
-    "InternalServerError",
-    "ServiceUnavailable",
-    "KMSThrottlingException",
-];
-
 /// The error an answer that is not 2xx gives.
-pub fn answer_error(name: &str, action: &str, status: u16, body: &[u8]) -> CallError {
+pub fn answer_error(protocol: &Protocol, action: &str, status: u16, body: &[u8]) -> CallError {
+    let name = protocol.name;
     let text = String::from_utf8_lossy(body);
     // `{"__type": "com.amazonaws.dynamodb.v20120810#ResourceNotFoundException", "message"}`
     let field = |key: &str| -> Option<String> {
@@ -156,7 +144,7 @@ pub fn answer_error(name: &str, action: &str, status: u16, body: &[u8]) -> CallE
     let message = field("message")
         .or_else(|| field("Message"))
         .unwrap_or_else(|| text.chars().take(500).collect());
-    let retryable = status >= 500 || status == 429 || RETRYABLE.contains(&kind.as_str());
+    let retryable = status >= 500 || status == 429 || protocol.retryable.contains(&kind.as_str());
     CallError {
         message: format!("{name} {action}: {kind} {message} (HTTP {status})").replace("  ", " "),
         kind,
@@ -246,7 +234,12 @@ impl JsonApi {
         if status.is_success() {
             return Ok(bytes);
         }
-        Err(answer_error(name, action, status.as_u16(), &bytes))
+        Err(answer_error(
+            &self.protocol,
+            action,
+            status.as_u16(),
+            &bytes,
+        ))
     }
 }
 
@@ -254,10 +247,18 @@ impl JsonApi {
 mod tests {
     use super::*;
 
+    const DYNAMODB: Protocol = Protocol {
+        name: "DynamoDB",
+        signing_name: "dynamodb",
+        target: "DynamoDB_20120810",
+        json_version: "1.0",
+        retryable: &["ProvisionedThroughputExceededException"],
+    };
+
     #[test]
     fn errors_say_their_type_and_whether_to_try_again() {
         let throttled = answer_error(
-            "DynamoDB",
+            &DYNAMODB,
             "Scan",
             400,
             br#"{"__type":"com.amazonaws.dynamodb.v20120810#ProvisionedThroughputExceededException","message":"Rate of requests exceeds the \"allowed\" throughput"}"#,
@@ -270,14 +271,14 @@ mod tests {
              the \"allowed\" throughput (HTTP 400)"
         );
         let missing = answer_error(
-            "DynamoDB",
+            &DYNAMODB,
             "DescribeTable",
             400,
             br#"{"__type":"com.amazonaws.dynamodb.v20120810#ResourceNotFoundException","Message":"Requested resource not found"}"#,
         );
         assert!(!missing.retryable);
         assert!(missing.message.contains("Requested resource not found"));
-        assert!(answer_error("DynamoDB", "Scan", 503, b"busy").retryable);
+        assert!(answer_error(&DYNAMODB, "Scan", 503, b"busy").retryable);
     }
 
     #[test]

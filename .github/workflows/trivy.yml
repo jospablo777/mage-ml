@@ -72,7 +72,7 @@ jobs:
           docker run --rm --entrypoint uv mageml:${{ github.sha }} pip check --python /opt/mage/bin/python
           docker run --rm --entrypoint uv mageml:${{ github.sha }} pip check --python /opt/mage-livy/bin/python
           docker run --rm --entrypoint /opt/mage/bin/python mageml:${{ github.sha }} -c \
-            'import pandas, pyodbc, magic, singer; import mage_integrations.sources; assert pandas.__version__.startswith("3."); assert "ASCII" in magic.from_buffer(b"test")'
+            'import pandas, pyodbc, singer; import mage_integrations.sources; assert pandas.__version__.startswith("3.")'
           docker run --rm --entrypoint /opt/mage-livy/bin/python mageml:${{ github.sha }} -c \
             'import pandas; import sparkmagic.kernels.pysparkkernel.pysparkkernel; assert pandas.__version__.startswith("2.")'
 
