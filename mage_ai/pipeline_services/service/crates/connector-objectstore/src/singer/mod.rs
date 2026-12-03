@@ -7,10 +7,10 @@
 //! from the records ([`frame`]): the same columns, types, values and pandas metadata in
 //! Parquet, the same text in CSV.
 //!
-//! Different on purpose: a Python S3 config that assumes a role (`role_arn` without keys)
-//! runs on the Python program, as object_store does not call STS AssumeRole with the default
-//! credentials; Unicode digits in text that an integer column converts are kept as text.
+//! A `role_arn` without keys is assumed through STS ([`assume_role`]). Different on purpose:
+//! Unicode digits in text that an integer column converts are kept as text.
 
+pub mod assume_role;
 pub mod frame;
 pub mod iso;
 
@@ -145,11 +145,30 @@ fn store(
             let mut builder = object_store::aws::AmazonS3Builder::from_env()
                 .with_bucket_name(bucket)
                 .with_region(text(config, "aws_region").unwrap_or_else(|| "us-west-2".into()));
-            if let Some(key) = text(config, "aws_access_key_id") {
-                builder = builder.with_access_key_id(key);
-            }
-            if let Some(secret) = text(config, "aws_secret_access_key") {
-                builder = builder.with_secret_access_key(secret);
+            let key = text(config, "aws_access_key_id");
+            let secret = text(config, "aws_secret_access_key");
+            match (
+                key,
+                secret,
+                text(config, "role_arn").filter(|r| !r.is_empty()),
+            ) {
+                // A role and no keys: the role's credentials, as the Python program assumed it.
+                (None, None, Some(role)) => {
+                    let region = text(config, "aws_region").unwrap_or_else(|| "us-west-2".into());
+                    let session = text(config, "role_session_name")
+                        .unwrap_or_else(|| "mage-data-integration".into());
+                    let role =
+                        assume_role::AssumedRole::new(&role, &session, &region).map_err(invalid)?;
+                    builder = builder.with_credentials(Arc::new(role));
+                }
+                (key, secret, _) => {
+                    if let Some(key) = key {
+                        builder = builder.with_access_key_id(key);
+                    }
+                    if let Some(secret) = secret {
+                        builder = builder.with_secret_access_key(secret);
+                    }
+                }
             }
             if let Some(endpoint) = text(config, "aws_endpoint").filter(|e| !e.is_empty()) {
                 builder = builder

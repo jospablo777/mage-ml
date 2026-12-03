@@ -528,6 +528,34 @@ pub(crate) fn sink(
     }
 }
 
+/// Whether this build has the connector: an engine without it can only refuse the stream.
+pub(crate) fn compiled(kind: ConnectorKind) -> bool {
+    match kind {
+        ConnectorKind::Kafka => cfg!(feature = "kafka"),
+        ConnectorKind::Rabbitmq => cfg!(feature = "rabbitmq"),
+        ConnectorKind::IbmMq => cfg!(feature = "ibm-mq"),
+        ConnectorKind::Nats => cfg!(feature = "nats"),
+        ConnectorKind::Mongodb => cfg!(feature = "mongodb"),
+        ConnectorKind::ObjectStorage => cfg!(feature = "object-store"),
+        ConnectorKind::Postgres => cfg!(feature = "postgres"),
+        ConnectorKind::Clickhouse => cfg!(feature = "clickhouse"),
+        ConnectorKind::Sqs => cfg!(feature = "sqs"),
+        ConnectorKind::Pubsub => cfg!(feature = "pubsub"),
+        ConnectorKind::Activemq => cfg!(feature = "activemq"),
+        ConnectorKind::Search => cfg!(feature = "search"),
+        ConnectorKind::Influxdb => cfg!(feature = "influxdb"),
+        ConnectorKind::Iceberg => cfg!(feature = "iceberg"),
+        ConnectorKind::Delta => cfg!(feature = "delta"),
+        ConnectorKind::Mysql => cfg!(feature = "mysql"),
+        ConnectorKind::Kinesis => cfg!(feature = "kinesis"),
+        ConnectorKind::Http
+        | ConnectorKind::Python
+        | ConnectorKind::Stdout
+        | ConnectorKind::Feast
+        | ConnectorKind::Amplitude => true,
+    }
+}
+
 pub(crate) fn unavailable(kind: ConnectorKind) -> &'static str {
     match kind {
         ConnectorKind::Kafka => "it was built without Kafka; build it with the kafka feature",

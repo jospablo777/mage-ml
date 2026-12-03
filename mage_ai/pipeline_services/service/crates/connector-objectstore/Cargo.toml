@@ -20,6 +20,8 @@ arrow-array = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }
 arrow-buffer = { version = "60", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+http = "1"
+async-trait = "0.1"
 arrow-json = { version = "60", default-features = false }
 arrow-csv = { version = "60", default-features = false }
 serde = { workspace = true }

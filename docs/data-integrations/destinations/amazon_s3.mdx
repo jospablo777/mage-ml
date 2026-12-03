@@ -58,8 +58,10 @@ Files will be written directly into the specified path without date-based folder
 ### What if both `role_arn` and access keys are set?
 
 The access keys are used and `role_arn` is not. The role is assumed only when no keys are
-given, with the credentials of the environment (an instance profile, `AWS_*` variables).
-Such a config runs on the Python program.
+given, with the credentials of the environment (an instance profile, `AWS_*` variables);
+`role_session_name` names the session (`mage-data-integration` by default). The Rust
+destination asks for the role's keys again five minutes before they expire, so a long sync
+does not fail after the first hour.
 
 ---
 
@@ -88,8 +90,7 @@ MinIO (Apple silicon):
 | 1M records, Parquet | 12.1 s, 1.6 GB | 2.6 s, 610 MB |
 | 1M records, CSV | 15.6 s, 1.7 GB | 2.4 s, 615 MB |
 
-A config with `role_arn` and no keys runs on the Python program. `MAGE_SINGER_RUNTIME`
-chooses: `auto` (the default), `rust` or `python`.
+`MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`.
 
 ---
 

@@ -259,3 +259,14 @@ class RunningService:
         self.process.send_signal(signal.SIGTERM)
         code = self.process.wait(timeout=60)
         assert code == 0, f'exit {code}:\n{self.log.read_text()[-4000:]}'
+
+
+def use_test_engine_for_streams(monkeypatch) -> None:
+    """
+    Triggered and editor stream runs use the engine the tests build, with every connector:
+    the first engine found was a source build another test made with fewer, which refused
+    Kafka, NATS and IBM MQ streams (I-693). Only where a test engine is designated (CI, or
+    MAGE_TEST_SERVICE_BINARY), so nothing is built for it.
+    """
+    if os.getenv('MAGE_TEST_SERVICE_BINARY') or os.getenv('MAGE_TEST_STREAM_RELEASE') == '1':
+        monkeypatch.setenv('MAGE_ENGINE_PATH', str(stream_service_binary()))

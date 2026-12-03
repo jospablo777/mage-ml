@@ -25,6 +25,39 @@ pub(crate) fn load_manifest(common: &Common) -> Result<Manifest, String> {
 pub(crate) fn validate(common: &Common) -> Result<(), String> {
     let manifest = load_manifest(common)?;
     for pipeline in &manifest.pipelines {
+        // A build without a stream's connector or SQL can only refuse it when it starts:
+        // refused here, a caller picks another engine (or Python) before anything runs.
+        if let Some(stream) = &pipeline.stream {
+            let connectors = std::iter::once((&stream.source, "source"))
+                .chain(stream.sinks.iter().map(|s| (s, "sink")))
+                .chain(
+                    stream
+                        .errors
+                        .dead_letter
+                        .iter()
+                        .map(|s| (s, "dead letter sink")),
+                );
+            for (connector, role) in connectors {
+                if !crate::streams::connectors::compiled(connector.kind) {
+                    return Err(format!(
+                        "Pipeline {}: this engine cannot run its {} {role} {}: {}.",
+                        pipeline.uuid,
+                        connector.kind.as_str(),
+                        connector.name,
+                        crate::streams::connectors::unavailable(connector.kind)
+                    ));
+                }
+            }
+            if !cfg!(feature = "sql")
+                && let Some(block) = pipeline.blocks.iter().find(|b| b.language == Language::Sql)
+            {
+                return Err(format!(
+                    "Pipeline {}: this engine cannot run its SQL block {}: it was built without \
+                     stream SQL; build it with the sql feature.",
+                    pipeline.uuid, block.uuid
+                ));
+            }
+        }
         for trigger in &pipeline.triggers {
             if trigger.kind == TriggerKind::Time {
                 scheduler::Schedule::new(pipeline, trigger).map_err(|e| e.to_string())?;

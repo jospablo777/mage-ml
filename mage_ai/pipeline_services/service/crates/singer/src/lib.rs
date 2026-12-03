@@ -9,6 +9,7 @@
 pub mod clickhouse;
 pub mod datelike;
 pub mod destination;
+pub mod discovery;
 pub mod mysql;
 pub mod mysqltext;
 pub mod names;

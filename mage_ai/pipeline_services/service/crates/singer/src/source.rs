@@ -91,6 +91,8 @@ pub struct StreamPlan {
     pub bookmark_properties: Vec<String>,
     /// The query, without LIMIT and OFFSET.
     pub query: String,
+    /// `--count_records`' query: the rows the sync would read, counted.
+    pub count_query: String,
     pub limit: Option<u64>,
     pub offset: u64,
     /// Whether the rows' order is total (key or unique columns in the ORDER BY): a read cut
@@ -338,12 +340,6 @@ fn predicate(name: &str) -> Result<&'static str, SingerError> {
 pub fn needs_python(entry: &PyValue) -> Option<&'static str> {
     if entry.get("replication_method").and_then(PyValue::as_str) == Some("LOG_BASED") {
         return Some("LOG_BASED streams read the write-ahead log");
-    }
-    if entry
-        .get("auto_add_new_fields")
-        .is_some_and(PyValue::truthy)
-    {
-        return Some("auto_add_new_fields discovers the table again");
     }
     None
 }
@@ -596,9 +592,16 @@ fn plan_stream(
             conditions.push(comparison(dialect, column, value, &full_properties, "=")?);
         }
     }
+    let mut count_query = format!(
+        "SELECT\nCOUNT(*) AS number_of_records\nFROM {}",
+        dialect.table(&tap_stream_id)
+    );
     if !conditions.is_empty() {
         sql.push_str(&format!("\nWHERE {}", conditions.join(" AND ")));
+        count_query.push_str(&format!("\nWHERE {}", conditions.join(" AND ")));
     }
+    // Python joins the query with an empty ORDER BY line.
+    count_query.push('\n');
     if !order_by.is_empty() {
         let quoted: Vec<String> = order_by.iter().map(|c| dialect.column(c)).collect();
         sql.push_str(&format!("\nORDER BY {}", quoted.join(", ")));
@@ -622,6 +625,7 @@ fn plan_stream(
         object_columns,
         bookmark_properties,
         query: sql,
+        count_query,
         limit: fetch.limit,
         offset: fetch.offset,
         total_order: !key_columns.is_empty() || unique.as_ref().is_some_and(|u| !u.is_empty()),
@@ -935,6 +939,7 @@ mod tests {
             object_columns: vec!["doc".into()],
             bookmark_properties: vec!["at".into()],
             query: String::new(),
+            count_query: String::new(),
             limit: None,
             offset: 0,
             total_order: true,

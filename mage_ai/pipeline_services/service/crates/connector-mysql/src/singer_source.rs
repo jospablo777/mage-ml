@@ -149,6 +149,89 @@ fn decode_row(
         .collect()
 }
 
+/// `--discover` and `--discover_streams`: the rows of the source's discovery query, for
+/// the named tables or all of them ([`mage_singer::discovery`] builds the catalog).
+pub fn discover_rows(
+    handle: &Handle,
+    config: &PyValue,
+    streams: Option<&[String]>,
+) -> Result<Vec<mage_singer::discovery::ColumnRow>, SingerError> {
+    let settings = settings(config)?;
+    let query = mage_singer::discovery::mysql_query(&settings.database, streams);
+    handle.block_on(async {
+        let mut conn = open(&settings).await?;
+        let rows: Vec<mysql_async::Row> = conn
+            .query(query)
+            .await
+            .map_err(|e| error("discovering the tables", e))?;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), conn.disconnect()).await;
+        Ok(rows
+            .into_iter()
+            .map(|mut row| {
+                let mut text = |i: usize| -> Option<String> {
+                    match row.take::<Value, usize>(i) {
+                        Some(Value::NULL) | None => None,
+                        Some(Value::Bytes(b)) => Some(String::from_utf8_lossy(&b).into_owned()),
+                        Some(other) => Some(other.as_sql(true).trim_matches('\'').to_string()),
+                    }
+                };
+                mage_singer::discovery::ColumnRow {
+                    table: text(0).unwrap_or_default(),
+                    default: text(1),
+                    key: text(2),
+                    name: text(3).unwrap_or_default(),
+                    data_type: text(4).unwrap_or_default(),
+                    nullable: text(5),
+                }
+            })
+            .collect())
+    })
+}
+
+/// `--test_connection`: a connection opens with these settings.
+pub fn test_connection(handle: &Handle, config: &PyValue) -> Result<(), SingerError> {
+    let settings = settings(config)?;
+    handle.block_on(async {
+        let conn = open(&settings).await?;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), conn.disconnect()).await;
+        Ok(())
+    })
+}
+
+/// `--count_records`: each selected stream's rows, as its sync would read them (a
+/// `LOG_BASED` stream counts 1, as in Python).
+pub fn count_records(
+    handle: &Handle,
+    request: SourceRequest<'_>,
+) -> Result<Vec<(String, u64)>, SingerError> {
+    let settings = settings(request.config)?;
+    let plans = plan(
+        request.catalog,
+        request.state,
+        request.query,
+        request.selected_streams,
+        &SqlDialect::MySql,
+        Batch::from_query(request.query),
+    )?;
+    handle.block_on(async {
+        let mut conn = open(&settings).await?;
+        let mut counts = Vec::new();
+        for stream in &plans {
+            if stream.replication_method == "LOG_BASED" {
+                counts.push((stream.tap_stream_id.clone(), 1));
+                continue;
+            }
+            let count: Option<u64> = conn
+                .query_first(&stream.count_query)
+                .await
+                .map_err(|e| error("counting the rows", e))?;
+            counts.push((stream.tap_stream_id.clone(), count.unwrap_or(0)));
+        }
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), conn.disconnect()).await;
+        Ok(counts)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

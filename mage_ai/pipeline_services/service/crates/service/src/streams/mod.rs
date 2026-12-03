@@ -28,7 +28,7 @@ use crate::stream::{self, SharedStatus, StreamParts, StreamState, StreamStatus};
 use crate::stream_python::{MessageShape, PythonStreamSession};
 
 mod checks;
-mod connectors;
+pub(crate) mod connectors;
 mod exactly_once;
 #[cfg(feature = "object-store")]
 mod file_log;

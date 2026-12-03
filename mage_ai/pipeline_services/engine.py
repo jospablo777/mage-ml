@@ -9,7 +9,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 ENGINE_NAME = 'mage-service'
 SOURCE_ENGINE = Path(__file__).resolve().parent / 'service' / 'target'
@@ -40,6 +40,23 @@ def engine_path() -> Path:
         'mage_ai/pipeline_services/service and set MAGE_ENGINE_PATH to the binary, or run '
         'the service in Docker with `mage service build <name> --image`.'
     )
+
+
+def engine_paths() -> List[Path]:
+    """
+    Every engine there is, in engine_path's order: MAGE_ENGINE_PATH alone when it is set.
+    A caller that needs connectors an engine was built without tries the next (I-693).
+    """
+    configured = os.getenv('MAGE_ENGINE_PATH')
+    if configured:
+        return [engine_path()]
+    found = []
+    for candidate in _candidates():
+        if candidate is not None and _executable(candidate) and candidate not in found:
+            found.append(candidate)
+    if not found:
+        engine_path()
+    return found
 
 
 def installed_engine_path() -> Optional[Path]:

@@ -608,7 +608,7 @@ class TriggerRuntimeTest(KafkaPipelineCase):
                 printed.append(text)
 
         pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
-        with patch.object(engine, 'engine_path', return_value=fake), \
+        with patch.object(engine, 'engine_paths', return_value=[fake]), \
                 patch.object(local_run, '_validate'), \
                 patch('mage_ai.streaming.sources.source_factory.SourceFactory.get_source') \
                 as python_source:
@@ -637,7 +637,7 @@ class TriggerRuntimeTest(KafkaPipelineCase):
         fake = Path(self.repo_path) / 'fake-engine'
         fake.write_text('#!/bin/sh\nexit 0\n')
         fake.chmod(0o755)
-        with patch.object(engine, 'engine_path', return_value=fake), \
+        with patch.object(engine, 'engine_paths', return_value=[fake]), \
                 patch.object(local_run, '_validate'):
             first = trigger_run.prepare(self.repo_path, self.pipeline.uuid)
             # A second run at once (executor_count) gets a slot of its own.
@@ -654,3 +654,21 @@ class TriggerRuntimeTest(KafkaPipelineCase):
             self.assertEqual(third.env['MAGE_SERVICE_DATA'], str(folder / '0' / 'data'))
             second.lock.close()
             third.lock.close()
+
+
+class EngineChoiceTest(unittest.TestCase):
+    """I-693: an engine built without a pipeline's connectors is passed over."""
+
+    def test_the_first_engine_that_validates_runs_the_pipeline(self):
+        from mage_ai.pipeline_services import local_run
+        from mage_ai.streaming import trigger_run
+
+        def validate(binary, env):
+            if binary == 'old':
+                raise local_run.LocalRunError('old: built without Kafka')
+
+        with patch.object(local_run, '_validate', side_effect=validate):
+            self.assertEqual(trigger_run._first_engine(['old', 'full'], {}), 'full')
+            with self.assertRaises(trigger_run.EngineUnavailable) as raised:
+                trigger_run._first_engine(['old'], {})
+        self.assertEqual(raised.exception.problems, ['old: built without Kafka'])

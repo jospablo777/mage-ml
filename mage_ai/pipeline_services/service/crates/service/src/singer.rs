@@ -405,29 +405,14 @@ fn source(
     lines: &mut Lines,
     handle: tokio::runtime::Handle,
 ) -> Result<(), SingerError> {
-    if args.discover
-        || args.discover_streams
-        || args.count_records
-        || args.load_sample_data
-        || args.test_connection
-        || args.show_templates
-    {
+    if args.load_sample_data || args.show_templates {
         return Err(SingerError::Invalid(
-            "The engine's source syncs; discovery, counts, samples, connection tests and \
+            "The engine's source syncs, discovers, counts and tests connections; samples and \
              templates run on the Python program."
                 .into(),
         ));
     }
     let config = args.config()?;
-    let catalog = args.catalog()?.ok_or_else(|| {
-        SingerError::Invalid("The source needs a catalog (--catalog or --catalog_json).".into())
-    })?;
-    // As parse_args: the --state file first, else --state_json.
-    let state = match &args.state {
-        Some(path) => Some(read_json_file(path, "state")?),
-        None => parse_json(&args.state_json, "--state_json")?,
-    };
-    let query = parse_json(&args.query_json, "--query_json")?.unwrap_or(PyValue::Dict(Vec::new()));
     let selected: Option<Vec<String>> =
         parse_json(&args.selected_streams_json, "--selected_streams_json")?.and_then(|s| {
             s.as_list().map(|items| {
@@ -437,6 +422,37 @@ fn source(
                     .collect()
             })
         });
+    let name = args.name.as_str();
+    if args.test_connection {
+        return source_mode(name, &handle, &config, Mode::TestConnection);
+    }
+    if args.discover {
+        let mode = if args.discover_streams {
+            Mode::Streams
+        } else {
+            Mode::Catalog(selected.as_deref())
+        };
+        return source_mode(name, &handle, &config, mode);
+    }
+    let mut catalog = args.catalog()?.ok_or_else(|| {
+        SingerError::Invalid("The source needs a catalog (--catalog or --catalog_json).".into())
+    })?;
+    // auto_add_new_fields: the streams that ask are discovered again and gain new columns.
+    let adding = mage_singer::discovery::streams_adding_fields(&catalog);
+    if !adding.is_empty() {
+        let (discover, _) = source_programs(name);
+        let rows = discover(&handle, &config, Some(&adding))?;
+        mage_singer::discovery::add_new_fields(
+            &mut catalog,
+            &mage_singer::discovery::catalog(&rows),
+        );
+    }
+    // As parse_args: the --state file first, else --state_json.
+    let state = match &args.state {
+        Some(path) => Some(read_json_file(path, "state")?),
+        None => parse_json(&args.state_json, "--state_json")?,
+    };
+    let query = parse_json(&args.query_json, "--query_json")?.unwrap_or(PyValue::Dict(Vec::new()));
     let request = Request {
         config: &config,
         catalog: &catalog,
@@ -444,8 +460,28 @@ fn source(
         query: &query,
         selected_streams: selected.as_deref(),
     };
+    if args.count_records {
+        // As Python prints them: [{"count", "id", "stream"}, ...].
+        let counts = count_source(name, &handle, request)?;
+        let list = PyValue::List(
+            counts
+                .into_iter()
+                .map(|(stream, count)| {
+                    PyValue::Dict(vec![
+                        ("count".into(), PyValue::Int(count.to_string())),
+                        ("id".into(), PyValue::Str(stream.clone())),
+                        ("stream".into(), PyValue::Str(stream)),
+                    ])
+                })
+                .collect(),
+        );
+        let mut stdout = std::io::stdout().lock();
+        return stdout
+            .write_all(list.dumps().as_bytes())
+            .and_then(|_| stdout.flush())
+            .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")));
+    }
     let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
-    let name = args.name.as_str();
     let counts = match &args.output_file_path {
         Some(path) => {
             let file = std::fs::File::create(path)
@@ -475,6 +511,58 @@ fn source(
     Ok(())
 }
 
+/// A source mode other than a sync.
+enum Mode<'a> {
+    TestConnection,
+    /// `--discover`: the catalog of these streams, or of all.
+    Catalog(Option<&'a [String]>),
+    /// `--discover --discover_streams`: every stream's name.
+    Streams,
+}
+
+type Discover = fn(
+    &tokio::runtime::Handle,
+    &PyValue,
+    Option<&[String]>,
+) -> Result<Vec<mage_singer::discovery::ColumnRow>, SingerError>;
+type TestConnection = fn(&tokio::runtime::Handle, &PyValue) -> Result<(), SingerError>;
+
+/// A source's discovery and connection test.
+fn source_programs(name: &str) -> (Discover, TestConnection) {
+    match name {
+        #[cfg(feature = "mysql")]
+        "mysql" => (
+            mage_connector_mysql::singer_source::discover_rows,
+            mage_connector_mysql::singer_source::test_connection,
+        ),
+        _ => (
+            mage_connector_postgres::singer_source::discover_rows,
+            mage_connector_postgres::singer_source::test_connection,
+        ),
+    }
+}
+
+/// Runs `mode`, printing what the Python source prints on standard output.
+fn source_mode(
+    name: &str,
+    handle: &tokio::runtime::Handle,
+    config: &PyValue,
+    mode: Mode<'_>,
+) -> Result<(), SingerError> {
+    use mage_singer::discovery::{catalog, dumps_indented, stream_list};
+    let (discover, test) = source_programs(name);
+    let text = match mode {
+        Mode::TestConnection => return test(handle, config),
+        Mode::Catalog(streams) => dumps_indented(&catalog(&discover(handle, config, streams)?)),
+        Mode::Streams => stream_list(&discover(handle, config, None)?).dumps(),
+    };
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(text.as_bytes())
+        .and_then(|_| stdout.flush())
+        .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
+}
+
 /// What a source sync reads.
 struct Request<'a> {
     config: &'a PyValue,
@@ -482,6 +570,42 @@ struct Request<'a> {
     state: Option<&'a PyValue>,
     query: &'a PyValue,
     selected_streams: Option<&'a [String]>,
+}
+
+fn count_source(
+    name: &str,
+    handle: &tokio::runtime::Handle,
+    r: Request<'_>,
+) -> Result<Vec<(String, u64)>, SingerError> {
+    match name {
+        #[cfg(feature = "mysql")]
+        "mysql" => {
+            use mage_connector_mysql::singer_source::{SourceRequest, count_records};
+            count_records(
+                handle,
+                SourceRequest {
+                    config: r.config,
+                    catalog: r.catalog,
+                    state: r.state,
+                    query: r.query,
+                    selected_streams: r.selected_streams,
+                },
+            )
+        }
+        _ => {
+            use mage_connector_postgres::singer_source::{SourceRequest, count_records};
+            count_records(
+                handle,
+                SourceRequest {
+                    config: r.config,
+                    catalog: r.catalog,
+                    state: r.state,
+                    query: r.query,
+                    selected_streams: r.selected_streams,
+                },
+            )
+        }
+    }
 }
 
 fn sync_source(

@@ -83,6 +83,24 @@ def take_slot(base: Path):
     raise EngineUnavailable([f'{MAX_SLOTS} runs of this pipeline already run on the engine.'])
 
 
+def _first_engine(binaries, env):
+    """
+    The first engine that validates the box: a build without one of the pipeline's
+    connectors refused it only when the stream started (I-693). EngineUnavailable with each
+    engine's reason when none does.
+    """
+    from mage_ai.pipeline_services import local_run
+
+    problems = []
+    for binary in binaries:
+        try:
+            local_run._validate(binary, env)
+            return binary
+        except local_run.LocalRunError as error:
+            problems.append(str(error))
+    raise EngineUnavailable(problems)
+
+
 def prepare(
     repo_path: str,
     pipeline_uuid: str,
@@ -100,7 +118,7 @@ def prepare(
     from mage_ai.streaming.development import for_development_manifest
 
     try:
-        binary = engine.engine_path()
+        binaries = engine.engine_paths()
     except engine.EngineNotFound as error:
         raise EngineUnavailable([str(error)]) from None
     try:
@@ -130,7 +148,7 @@ def prepare(
             MAGE_SERVICE_STRICT_ENV='on',
             MAGE_SERVICE_PARENT_PID=str(os.getpid()),
         )
-        local_run._validate(binary, env)
+        binary = _first_engine(binaries, env)
     except BaseException:
         lock.close()
         raise

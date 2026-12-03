@@ -58,9 +58,12 @@ rows of 8 columns (MySQL 8.4 in Docker, Apple silicon):
   soon.
 - A value it cannot read names its stream, row and column.
 - It connects with TLS when the server offers it, as the Python source does.
-- Sources with `connection_method: ssh_tunnel` or `conn_kwargs`, `LOG_BASED` streams and
-  streams with `auto_add_new_fields` run on the Python source. `MAGE_SINGER_RUNTIME`
-  chooses: `auto` (the default), `rust` or `python`.
+- Discovery (the streams and their columns), record counts and connection tests run on
+  the engine too, and streams with `auto_add_new_fields` are discovered again at the start
+  of each sync, their new columns added and selected.
+- Sources with `connection_method: ssh_tunnel` or `conn_kwargs` and `LOG_BASED` streams
+  run on the Python source. `MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or
+  `python`.
 
 The [Rust MySQL sync tutorial](/guides/mysql-rust-sync) compares the two on your
 machine.

@@ -186,64 +186,108 @@ def test_failures_fail_both(clickhouse_settings, clickhouse_database, ch, tmp_pa
         assert 'tried again' not in rust[2], name
 
 
-def test_the_rust_destination_writes_through_a_server_restart(
-    clickhouse_settings, clickhouse_database, ch, tmp_path,
-):
-    container = os.getenv('MAGE_TEST_CLICKHOUSE_CONTAINER', 'bench_ch')
-    if subprocess.run(['docker', 'inspect', container], capture_output=True).returncode:
-        pytest.skip(f'no {container} container to restart')
-    lines = [schema_line('s', {'id': {'type': ['integer']}, 'v': {'type': ['string']}})]
-    lines += [record('s', id=i, v='x' * 50) for i in range(400000)]
+IMAGE = 'clickhouse/clickhouse-server:25.8'
 
+
+def free_port():
+    import socket
+
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+
+@pytest.fixture
+def restartable_clickhouse():
+    """
+    A ClickHouse of the compose image on a free port, to restart: restarting the shared
+    one cut the other tests running beside these (and these skipped in CI, which has no
+    bench_ch container). Removed after the test.
+    """
+    import urllib.request
+
+    if subprocess.run(['docker', 'version'], capture_output=True).returncode != 0:
+        pytest.skip('Docker is not available')
+    for attempt in range(5):
+        port = free_port()
+        name = f'it-clickhouse-restart-{os.getpid()}-{attempt}'
+        started = subprocess.run([
+            'docker', 'run', '-d', '--name', name, '-p', f'127.0.0.1:{port}:8123',
+            '-e', 'CLICKHOUSE_USER=mage', '-e', 'CLICKHOUSE_PASSWORD=test',
+            '-e', 'CLICKHOUSE_DB=test', '-e', 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1',
+            # The container's own storage: a tmpfs is emptied by the restart.
+            IMAGE,
+        ], capture_output=True, text=True)
+        if started.returncode == 0:
+            break
+        subprocess.run(['docker', 'rm', '-f', name], capture_output=True)
+        if 'address already in use' not in started.stderr or attempt == 4:
+            raise AssertionError(f'ClickHouse did not start: {started.stderr}')
+    settings = dict(host='127.0.0.1', port=port, username='mage', password='test')
+    try:
+        deadline = time.monotonic() + 120
+        while True:
+            try:
+                urllib.request.urlopen(f'http://127.0.0.1:{port}/ping', timeout=2).read()
+                break
+            except OSError:
+                assert time.monotonic() < deadline, 'ClickHouse did not answer'
+                time.sleep(1)
+        yield name, settings
+    finally:
+        subprocess.run(['docker', 'rm', '-f', name], capture_output=True)
+
+
+def wait_for_rows(settings, table):
+    """The table's (count, distinct ids) once the restarted server answers."""
+    import clickhouse_connect
+
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        try:
+            client = clickhouse_connect.get_client(database='test', **settings)
+            count = client.query(f'SELECT count(), uniqExact(id) FROM {table}').result_rows[0]
+            client.close()
+            return count
+        except Exception:
+            time.sleep(1)
+    raise AssertionError('the restarted server did not answer')
+
+
+def rows(count):
+    lines = [schema_line('s', {'id': {'type': ['integer']}, 'v': {'type': ['string']}})]
+    return lines + [record('s', id=i, v='x' * 50) for i in range(count)]
+
+
+def restart_soon(container):
     def restart():
         time.sleep(1.5)
         subprocess.run(['docker', 'restart', '-t', '0', container], capture_output=True)
 
-    restarter = threading.Thread(target=restart)
-    restarter.start()
+    thread = threading.Thread(target=restart)
+    thread.start()
+    return thread
+
+
+def test_the_rust_destination_writes_through_a_server_restart(restartable_clickhouse, tmp_path):
+    container, settings = restartable_clickhouse
+    restarter = restart_soon(container)
     try:
-        rust = write('rust', clickhouse_settings, clickhouse_database, 'healed', lines,
-                     tmp_path, env=dict(MAGE_SINGER_RETRY_SECONDS='1', MAGE_SINGER_RETRIES='8'))
+        rust = write('rust', settings, 'test', 'healed', rows(400000), tmp_path,
+                     env=dict(MAGE_SINGER_RETRY_SECONDS='1', MAGE_SINGER_RETRIES='8'))
     finally:
         restarter.join()
     assert rust[0] == 0, rust[2][-3000:]
-    import clickhouse_connect
-
-    # The fixture's client went with the server: a new one.
-    count = None
-    deadline = time.monotonic() + 60
-    while count is None and time.monotonic() < deadline:
-        try:
-            client = clickhouse_connect.get_client(database=clickhouse_database,
-                                                   **clickhouse_settings)
-            count = client.query('SELECT count(), uniqExact(id) FROM healed').result_rows[0]
-            client.close()
-        except Exception:
-            time.sleep(1)
     # Every row; one an insert the restart cut may hold twice.
-    assert count[1] == 400000
+    assert wait_for_rows(settings, 'healed')[1] == 400000
 
 
-def test_the_python_destination_fails_on_the_same_restart(
-    clickhouse_settings, clickhouse_database, ch, tmp_path,
-):
-    container = os.getenv('MAGE_TEST_CLICKHOUSE_CONTAINER', 'bench_ch')
-    if subprocess.run(['docker', 'inspect', container], capture_output=True).returncode:
-        pytest.skip(f'no {container} container to restart')
-    lines = [schema_line('s', {'id': {'type': ['integer']}, 'v': {'type': ['string']}})]
-    lines += [record('s', id=i, v='x' * 50) for i in range(400000)]
-
-    def restart():
-        # Python takes about 4 s for these rows: the restart lands in the middle.
-        time.sleep(1.5)
-        subprocess.run(['docker', 'restart', '-t', '0', container], capture_output=True)
-
-    restarter = threading.Thread(target=restart)
-    restarter.start()
+def test_the_python_destination_fails_on_the_same_restart(restartable_clickhouse, tmp_path):
+    container, settings = restartable_clickhouse
+    # Python takes about 4 s for these rows: the restart lands in the middle.
+    restarter = restart_soon(container)
     try:
-        python = write('python', clickhouse_settings, clickhouse_database, 'broken', lines,
-                       tmp_path)
+        python = write('python', settings, 'test', 'broken', rows(400000), tmp_path)
     finally:
         restarter.join()
-        time.sleep(5)
     assert python[0] != 0

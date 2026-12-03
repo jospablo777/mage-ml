@@ -62,10 +62,6 @@ def needs_python(stream: Optional[dict], config: Optional[dict] = None) -> Optio
             return 'connection_method ssh_tunnel opens the tunnel in Python'
         if config.get('conn_kwargs'):
             return 'conn_kwargs are arguments of the Python database client'
-        if config.get('role_arn') and not (
-            config.get('aws_access_key_id') or config.get('aws_secret_access_key')
-        ):
-            return 'role_arn is assumed through STS by the Python program'
         for key in ('stream_maps', 'add_record_metadata', 'datetime_error_treatment'):
             if config.get(key):
                 return f'{key} is read by the Python program'
@@ -81,8 +77,6 @@ def needs_python(stream: Optional[dict], config: Optional[dict] = None) -> Optio
         return None
     if stream.get('replication_method') == 'LOG_BASED':
         return 'LOG_BASED streams read the write-ahead log, which the engine does not yet'
-    if stream.get('auto_add_new_fields'):
-        return 'auto_add_new_fields discovers the table again on each run'
     return None
 
 
@@ -120,3 +114,33 @@ def program(role: str, uuid: str, module_file_path: str,
             reason = f'the engine at {binary} has no {role} {uuid} (it has: {available})'
         raise SingerRuntimeError(f'{RUNTIME_ENV}=rust: {reason}.')
     return [PYTHON_COMMAND, module_file_path]
+
+
+# The modes the engine's programs run besides a sync; the others run on Python.
+ENGINE_MODES = {
+    'source': ('--discover', '--discover_streams', '--test_connection', '--count_records'),
+    'destination': ('--test_connection', '--truncate_table'),
+}
+MODES = ('--discover', '--discover_streams', '--test_connection', '--count_records',
+         '--load_sample_data', '--show_templates', '--truncate_table')
+
+
+def command(role: str, uuid: str, module_file_path: str, arguments: List[str],
+            python_only: Optional[str] = None) -> List[str]:
+    """
+    The whole command for a Singer program run with `arguments`: the engine's program when
+    it has the connector and runs the mode the arguments ask for (discovery, a connection
+    test), MageML's Python program otherwise.
+    """
+    modes = [a for a in arguments if a in MODES]
+    if any(mode not in ENGINE_MODES[role] for mode in modes):
+        return [PYTHON_COMMAND, module_file_path, *arguments]
+    if python_only is None and '--config_json' in arguments:
+        import json
+
+        try:
+            config = json.loads(arguments[arguments.index('--config_json') + 1])
+        except (IndexError, ValueError):
+            config = None
+        python_only = needs_python(None, config)
+    return [*program(role, uuid, module_file_path, python_only=python_only), *arguments]

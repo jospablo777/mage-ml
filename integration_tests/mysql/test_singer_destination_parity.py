@@ -491,13 +491,10 @@ def run_rust(mysql_settings, database, table, lines, tmp_path, timeout=300, **en
                           env=dict(os.environ, **env))
 
 
-def test_a_server_that_refuses_load_data(mysql_settings, my, mysql_database, tmp_path,
-                                         write_path):
+def test_a_server_that_refuses_load_data(mysql_settings, my, mysql_database, tmp_path):
     """LOAD DATA tried (MAGE_SINGER_MYSQL_LOAD_DATA=on) on a server with local_infile off:
     the server refuses it before asking for the rows, and the batch goes by INSERT. The
     rows' channel stayed on the connection and the destination hung."""
-    if write_path == 'insert':
-        pytest.skip('one run is enough')
     lines = [schema_line('s', {'id': {'type': ['integer']}, 'v': {'type': ['string']}})]
     lines += [record('s', id=i, v='x' * 50) for i in range(20000)]
     with my.cursor() as cursor:

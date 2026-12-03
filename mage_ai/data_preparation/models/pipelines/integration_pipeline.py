@@ -183,17 +183,23 @@ class IntegrationPipeline(Pipeline):
         config_interpolated = interpolate_variables(config, self.__global_variables())
         try:
             if file_path:
-                run_args = [
-                    PYTHON,
+                from mage_ai.data_integrations import singer_runtime
+
+                is_source = BlockType.DATA_LOADER == block_type
+                run_args = singer_runtime.command(
+                    'source' if is_source else 'destination',
+                    self.source_uuid if is_source else self.destination_uuid,
                     file_path,
-                    '--config_json',
-                    simplejson.dumps(
-                        config_interpolated,
-                        default=encode_complex,
-                        ignore_nan=True,
-                    ),
-                    '--test_connection',
-                ]
+                    [
+                        '--config_json',
+                        simplejson.dumps(
+                            config_interpolated,
+                            default=encode_complex,
+                            ignore_nan=True,
+                        ),
+                        '--test_connection',
+                    ],
+                )
 
                 proc = subprocess.run(
                     run_args,
@@ -314,11 +320,11 @@ class IntegrationPipeline(Pipeline):
                     self.data_loader.file_path,
                     self.__global_variables(),
                 )
+                from mage_ai.data_integrations import singer_runtime
+
                 arr += json.loads(
                     self.__run_in_subprocess(
-                        [
-                            PYTHON,
-                            self.source_file_path,
+                        singer_runtime.command('source', self.source_uuid, self.source_file_path, [
                             '--config_json',
                             config_json,
                             '--settings',
@@ -331,7 +337,7 @@ class IntegrationPipeline(Pipeline):
                             '--selected_streams_json',
                             json.dumps([tap_stream_id]),
                             '--count_records',
-                        ],
+                        ]),
                         config=config,
                     )
                 )
@@ -344,13 +350,9 @@ class IntegrationPipeline(Pipeline):
                 self.data_loader.file_path,
                 self.__global_variables(),
             )
-            run_args = [
-                PYTHON,
-                self.source_file_path,
-                '--config_json',
-                config_json,
-                '--discover',
-            ]
+            from mage_ai.data_integrations import singer_runtime
+
+            run_args = ['--config_json', config_json, '--discover']
             if streams:
                 run_args += [
                     '--selected_streams_json',
@@ -358,7 +360,9 @@ class IntegrationPipeline(Pipeline):
                 ]
             return json.loads(
                 self.__run_in_subprocess(
-                    run_args,
+                    singer_runtime.command(
+                        'source', self.source_uuid, self.source_file_path, run_args,
+                    ),
                     config=config,
                 )
             )
@@ -369,16 +373,16 @@ class IntegrationPipeline(Pipeline):
                 self.data_loader.file_path,
                 self.__global_variables(),
             )
+            from mage_ai.data_integrations import singer_runtime
+
             return json.loads(
                 self.__run_in_subprocess(
-                    [
-                        PYTHON,
-                        self.source_file_path,
+                    singer_runtime.command('source', self.source_uuid, self.source_file_path, [
                         '--config_json',
                         config_json,
                         '--discover',
                         '--discover_streams',
-                    ],
+                    ]),
                     config=config,
                 )
             )

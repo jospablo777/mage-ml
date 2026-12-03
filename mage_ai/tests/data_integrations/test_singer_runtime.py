@@ -84,8 +84,8 @@ class SingerRuntimeTest(TestCase):
         reason = singer_runtime.needs_python(dict(replication_method='LOG_BASED'))
         self.assertIn('LOG_BASED', reason)
         self.assertIsNone(singer_runtime.needs_python(dict(replication_method='INCREMENTAL')))
-        self.assertIn('auto_add_new_fields',
-                      singer_runtime.needs_python(dict(auto_add_new_fields=True)))
+        # The engine discovers again the streams that add new fields.
+        self.assertIsNone(singer_runtime.needs_python(dict(auto_add_new_fields=True)))
         self.assertEqual(self.run_with(engine=engine, role='source', python_only=reason),
                          [PYTHON_COMMAND, MODULE])
         self.assertEqual(self.run_with(engine=engine, role='source')[1:],
@@ -109,9 +109,36 @@ class SingerRuntimeTest(TestCase):
         self.assertIsNone(singer_runtime.needs_python(
             stream, dict(sqlalchemy_url='clickhouse+http://u:p@h:8123/d?protocol=https')))
 
-    def test_an_s3_role_without_keys_runs_on_python(self):
-        self.assertIn('role_arn', singer_runtime.needs_python(
-            None, dict(bucket='b', role_arn='arn:aws:iam::1:role/r')))
+    def test_an_s3_role_runs_on_the_engine(self):
         self.assertIsNone(singer_runtime.needs_python(
-            None, dict(bucket='b', role_arn='arn:aws:iam::1:role/r', aws_access_key_id='k',
-                       aws_secret_access_key='s')))
+            None, dict(bucket='b', role_arn='arn:aws:iam::1:role/r')))
+
+    def test_commands_run_the_modes_the_engine_has_on_it(self):
+        engine = fake_engine(self.folder)
+        source = '/site-packages/mage_integrations/sources/postgresql/__init__.py'
+        env = {k: v for k, v in os.environ.items()
+               if k not in ('MAGE_SINGER_RUNTIME', 'MAGE_ENGINE_PATH')}
+        env['MAGE_ENGINE_PATH'] = engine
+        with patch.dict(os.environ, env, clear=True), \
+                patch('mage_ai.pipeline_services.engine.shutil.which', return_value=None), \
+                patch('mage_ai.pipeline_services.engine._executable',
+                      side_effect=lambda p: str(p) == str(engine) and os.access(p, os.X_OK)):
+            singer_runtime._engine.cache_clear()
+            config = '{"schema": "s"}'
+
+            def command(role, *arguments):
+                return singer_runtime.command(role, 'postgresql',
+                                              source if role == 'source' else MODULE,
+                                              ['--config_json', config, *arguments])
+
+            for flags in (['--discover'], ['--discover', '--discover_streams'],
+                          ['--test_connection'], ['--count_records']):
+                self.assertEqual(command('source', *flags)[:4],
+                                 [engine, 'singer', 'source', 'postgresql'], flags)
+            self.assertEqual(command('destination', '--test_connection')[:3],
+                             [engine, 'singer', 'destination'])
+            # Samples run on Python, as does a config only Python takes.
+            self.assertEqual(command('source', '--load_sample_data')[:2],
+                             [PYTHON_COMMAND, source])
+            config = '{"connection_method": "ssh_tunnel"}'
+            self.assertEqual(command('source', '--discover')[:2], [PYTHON_COMMAND, source])

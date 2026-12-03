@@ -1268,9 +1268,9 @@ def convert_outputs_to_data(
 
 
 def discover(source_uuid: str, config: Dict, streams: List[str] = None) -> Dict:
+    from mage_ai.data_integrations import singer_runtime
+
     run_args = [
-        PYTHON_COMMAND,
-        source_module_file_path(source_uuid),
         '--config_json',
         simplejson.dumps(
             config,
@@ -1292,18 +1292,20 @@ def discover(source_uuid: str, config: Dict, streams: List[str] = None) -> Dict:
 
     return json.loads(
         __run_in_subprocess(
-            run_args,
+            singer_runtime.command(
+                'source', source_uuid, source_module_file_path(source_uuid), run_args,
+            ),
             config=config,
         )
     )
 
 
 def discover_streams(source_uuid: str, config: Dict) -> List[str]:
+    from mage_ai.data_integrations import singer_runtime
+
     return json.loads(
         __run_in_subprocess(
-            [
-                PYTHON_COMMAND,
-                source_module_file_path(source_uuid),
+            singer_runtime.command('source', source_uuid, source_module_file_path(source_uuid), [
                 '--config_json',
                 simplejson.dumps(
                     config,
@@ -1312,7 +1314,7 @@ def discover_streams(source_uuid: str, config: Dict) -> List[str]:
                 ),
                 '--discover',
                 '--discover_streams',
-            ],
+            ]),
             config=config,
         )
     )
@@ -1354,10 +1356,10 @@ def count_records(
 ) -> List[Dict]:
     arr = []
 
+    from mage_ai.data_integrations import singer_runtime
+
     for stream in streams:
         args = [
-            PYTHON_COMMAND,
-            source_module_file_path(source_uuid),
             '--config_json',
             simplejson.dumps(
                 config,
@@ -1433,7 +1435,10 @@ def count_records(
                 ),
             ]
 
-        arr += json.loads(__run_in_subprocess(args, config=config))
+        command = singer_runtime.command(
+            'source', source_uuid, source_module_file_path(source_uuid), args,
+        )
+        arr += json.loads(__run_in_subprocess(command, config=config))
 
     return arr
 
@@ -1457,17 +1462,22 @@ def test_connection(block) -> None:
 
     try:
         if module_file_path:
-            run_args = [
-                PYTHON_COMMAND,
+            from mage_ai.data_integrations import singer_runtime
+
+            run_args = singer_runtime.command(
+                'source' if is_source else 'destination',
+                data_integration_uuid,
                 module_file_path,
-                '--config_json',
-                simplejson.dumps(
-                    config,
-                    default=encode_complex,
-                    ignore_nan=True,
-                ),
-                '--test_connection',
-            ]
+                [
+                    '--config_json',
+                    simplejson.dumps(
+                        config,
+                        default=encode_complex,
+                        ignore_nan=True,
+                    ),
+                    '--test_connection',
+                ],
+            )
 
             proc = subprocess.run(
                 run_args,

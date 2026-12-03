@@ -229,6 +229,94 @@ fn unescape(field: &[u8]) -> Result<String, SingerError> {
     String::from_utf8(out).map_err(|e| invalid("a value is not UTF-8", e))
 }
 
+/// `--discover` and `--discover_streams`: the rows of the source's discovery query, for
+/// the named tables or all of them ([`mage_singer::discovery`] builds the catalog).
+pub fn discover_rows(
+    handle: &Handle,
+    config: &PyValue,
+    streams: Option<&[String]>,
+) -> Result<Vec<mage_singer::discovery::ColumnRow>, SingerError> {
+    let schema = match config.get("schema") {
+        Some(PyValue::Str(s)) => s.clone(),
+        _ => {
+            return Err(SingerError::Invalid(
+                "The PostgreSQL source needs schema in its config.".into(),
+            ));
+        }
+    };
+    let query = mage_singer::discovery::postgres_query(&schema, streams);
+    handle.block_on(async {
+        let client = connect(config).await?;
+        let messages = client
+            .simple_query(&query)
+            .await
+            .map_err(|e| db_error("discovering the tables", e))?;
+        Ok(messages
+            .into_iter()
+            .filter_map(|m| match m {
+                tokio_postgres::SimpleQueryMessage::Row(row) => {
+                    let text = |i: usize| row.get(i).map(str::to_string);
+                    Some(mage_singer::discovery::ColumnRow {
+                        table: text(0).unwrap_or_default(),
+                        default: text(1),
+                        key: text(2),
+                        name: text(3).unwrap_or_default(),
+                        data_type: text(4).unwrap_or_default(),
+                        nullable: text(5),
+                    })
+                }
+                _ => None,
+            })
+            .collect())
+    })
+}
+
+/// `--test_connection`: a connection opens with these settings.
+pub fn test_connection(handle: &Handle, config: &PyValue) -> Result<(), SingerError> {
+    handle.block_on(async { connect(config).await.map(drop) })
+}
+
+/// `--count_records`: each selected stream's rows, as its sync would read them (a
+/// `LOG_BASED` stream counts 1, as in Python).
+pub fn count_records(
+    handle: &Handle,
+    request: SourceRequest<'_>,
+) -> Result<Vec<(String, u64)>, SingerError> {
+    let schema = match request.config.get("schema") {
+        Some(PyValue::Str(s)) => s.clone(),
+        _ => {
+            return Err(SingerError::Invalid(
+                "The PostgreSQL source needs schema in its config.".into(),
+            ));
+        }
+    };
+    let plans = plan(
+        request.catalog,
+        request.state,
+        request.query,
+        request.selected_streams,
+        &SqlDialect::Postgres { schema },
+        Batch::from_query(request.query),
+    )?;
+    handle.block_on(async {
+        let client = connect(request.config).await?;
+        let mut counts = Vec::new();
+        for stream in &plans {
+            if stream.replication_method == "LOG_BASED" {
+                counts.push((stream.tap_stream_id.clone(), 1));
+                continue;
+            }
+            let row = client
+                .query_one(&stream.count_query, &[])
+                .await
+                .map_err(|e| db_error("counting the rows", e))?;
+            let count: i64 = row.get(0);
+            counts.push((stream.tap_stream_id.clone(), count.max(0) as u64));
+        }
+        Ok(counts)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

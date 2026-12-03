@@ -1213,6 +1213,118 @@ def source_plans_mysql():
                                     username='u'))
 
 
+
+# (table, default, key, name, type, nullable) as the discovery queries return them.
+DISCOVERY_ROWS = {
+    'postgresql': [
+        ('orders', "nextval('orders_id_seq'::regclass)", 'PRIMARY KEY', 'id', 'bigint', 'NO'),
+        ('orders', None, 'UNIQUE', 'code', 'character varying(20)', 'NO'),
+        ('orders', None, 'FOREIGN KEY', 'customer_id', 'integer', 'YES'),
+        ('orders', None, None, 'amount', 'numeric(12,2)', 'YES'),
+        ('orders', None, None, 'ratio', 'double precision', 'YES'),
+        ('orders', None, None, 'r', 'real', 'YES'),
+        ('orders', None, None, 'paid', 'boolean', 'YES'),
+        ('orders', 'now()', None, 'created', 'timestamp with time zone', 'NO'),
+        ('orders', None, None, 'day', 'date', 'YES'),
+        ('orders', None, None, 'local', 'timestamp without time zone', 'YES'),
+        ('orders', None, None, 'tm', 'time without time zone', 'YES'),
+        ('orders', None, None, 'wait', 'interval', 'YES'),
+        ('orders', None, None, 'at', 'point', 'YES'),
+        ('orders', None, None, 'doc', 'jsonb', 'YES'),
+        ('orders', None, None, 'raw', 'json', 'YES'),
+        ('orders', None, None, 'uid', 'uuid', 'YES'),
+        ('orders', None, None, 'note', 'text', 'YES'),
+        ('orders', None, None, 'tags', 'text[]', 'YES'),
+        ('orders', None, None, 'nums', 'integer[]', 'YES'),
+        ('orders', None, None, 'ids', 'uuid[]', 'YES'),
+        ('orders', None, None, 'times', 'timestamp with time zone[]', 'YES'),
+        ('orders', None, None, 'flags', 'boolean[]', 'YES'),
+        ('orders', None, None, 'bin', 'bytea', 'YES'),
+        ('orders', None, None, 'small', 'smallint', 'YES'),
+        ('orders', None, None, 'Mixed Case', 'TEXT', 'YES'),
+        ('orders', None, None, 'año', 'text', 'YES'),
+        # A column in two constraints comes twice.
+        ('pairs', None, 'PRIMARY KEY', 'a', 'integer', 'NO'),
+        ('pairs', None, 'UNIQUE', 'a', 'integer', 'NO'),
+        ('pairs', None, 'PRIMARY KEY', 'b', 'text', 'NO'),
+        ('pairs', None, None, 'c', 'money', None),
+        ('empty_key', None, None, 'only', 'text', 'YES'),
+    ],
+    'mysql': [
+        ('orders', None, 'PRI', 'id', 'bigint unsigned', 'NO'),
+        ('orders', None, 'UNI', 'code', 'varchar(20)', 'NO'),
+        ('orders', None, 'MUL', 'customer_id', 'int', 'YES'),
+        ('orders', None, '', 'amount', 'decimal(12,2)', 'YES'),
+        ('orders', None, '', 'f', 'float', 'YES'),
+        ('orders', None, '', 'd', 'double', 'YES'),
+        ('orders', None, '', 'flag', 'tinyint(1)', 'YES'),
+        ('orders', None, '', 'small', 'smallint unsigned', 'YES'),
+        ('orders', 'CURRENT_TIMESTAMP', '', 'created', 'timestamp', 'NO'),
+        ('orders', None, '', 'dt', 'datetime(6)', 'YES'),
+        ('orders', None, '', 'day', 'date', 'YES'),
+        ('orders', None, '', 'y', 'year', 'YES'),
+        ('orders', None, '', 'tm', 'time', 'YES'),
+        ('orders', None, '', 'doc', 'json', 'YES'),
+        ('orders', None, '', 'note', 'text', 'YES'),
+        ('orders', None, '', 'e', "enum('a','b')", 'YES'),
+        ('orders', None, '', 'b', 'bit(1)', 'YES'),
+        ('orders', None, '', 'blob', 'blob', 'YES'),
+        ('orders', None, '', 'point', 'point', 'YES'),
+        ('orders', None, '', 'bi', 'BIGINT', 'YES'),
+        ('t2', None, 'PRI', 'a', 'int', 'NO'),
+        ('t2', None, 'PRI', 'b', 'int', 'NO'),
+    ],
+}
+
+
+def discovery():
+    """
+    What the PostgreSQL and MySQL sources' discovery asks for and builds from the rows its
+    query returns, without a database: the query (all streams, some), the catalog, and the
+    text `--discover` and `--discover --discover_streams` print.
+    """
+    import contextlib
+    import io
+
+    from mage_integrations.sources.mysql import MySQL
+    from mage_integrations.sources.postgresql import PostgreSQL
+
+    sources = {
+        'postgresql': (PostgreSQL, dict(database='db', host='h', password='p', port=5432,
+                                        username='u', schema='shop')),
+        'mysql': (MySQL, dict(database='shop', host='h', password='p', port=3306,
+                              username='u')),
+    }
+    out = {}
+    for name, (Source, config) in sources.items():
+        rows = DISCOVERY_ROWS[name]
+        for streams in (None, ['orders', 'pairs', 't2']):
+            queries = []
+
+            class Recorder:
+                def load(self, sql, queries=queries, rows=rows):
+                    # A database answers the query: only the tables it names, if it names any.
+                    queries.append(sql)
+                    named = 'relname IN (' in sql or 'TABLE_NAME IN (' in sql
+                    return [r for r in rows if not named or f"'{r[0]}'" in sql]
+
+            def run(Source=Source, config=config, streams=streams, **modes):
+                source = Source(config=dict(config), selected_streams=streams, verbose=0,
+                                **modes)
+                source.build_connection = lambda *a, **k: Recorder()
+                buffer = io.StringIO()
+                with contextlib.redirect_stdout(buffer):
+                    source.process()
+                return buffer.getvalue()
+
+            discovered = run(discover_mode=True)
+            listed = run(discover_mode=True, discover_streams_mode=True)
+            key = f'{name}_{"some" if streams else "all"}'
+            out[key] = dict(source=name, config=config, streams=streams, rows=[
+                list(r) for r in rows], queries=queries, discover=discovered,
+                discover_streams=listed)
+    return out
+
 def main():
     GOLDEN.mkdir(parents=True, exist_ok=True)
     write_word_table()
@@ -1226,7 +1338,7 @@ def main():
         source_plans_mysql=source_plans_mysql(),
         mysql_schemas=MYSQL_SCHEMAS, mysql_names=mysql_names(), mysql_ddl=mysql_ddl(),
         mysql_cells=mysql_cells(), sdk_names=sdk_names(), clickhouse_types=clickhouse_types(),
-        sdk_dates=sdk_dates(),
+        sdk_dates=sdk_dates(), discovery=discovery(),
     )
     pg_text = postgres_text_values()
     if pg_text is not None:
