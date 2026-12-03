@@ -3,14 +3,16 @@
 //! ([`singer_destination`]), values read as [`values`] converts them.
 //!
 //! Settings: `host`, `port` (1433), `database`, `username`, `password`, `schema`;
-//! `encrypt` (true: TLS, as the Python programs' `ENCRYPT=yes`; false for a server without
-//! TLS, such as Babelfish for PostgreSQL), `trust_server_certificate` (true, as their
+//! `encrypt` (true: TLS, as the Python programs' `ENCRYPT=yes`; `optional`: TLS when the
+//! server offers it, as FreeTDS; false for a server without TLS),
+//! `trust_server_certificate` (true, as their
 //! `TrustServerCertificate=yes`). SQL Server logins only: `authentication` other than
 //! `SqlPassword` is refused (the ODBC driver's Azure AD modes need it).
 
 pub mod bulk;
 pub mod singer_destination;
 pub mod singer_source;
+pub mod sink;
 pub mod values;
 
 #[cfg(test)]
@@ -57,7 +59,7 @@ pub struct Settings {
     pub database: String,
     pub username: String,
     pub password: String,
-    pub encrypt: bool,
+    pub encrypt: EncryptionLevel,
     pub trust_server_certificate: bool,
 }
 
@@ -84,7 +86,14 @@ impl Settings {
             database: needs("database")?,
             username: needs("username")?,
             password: text(config, "password").unwrap_or_default(),
-            encrypt: flag(config, "encrypt", true),
+            encrypt: match text(config, "encrypt")
+                .map(|e| e.trim().to_lowercase())
+                .as_deref()
+            {
+                Some("optional" | "request") => EncryptionLevel::On,
+                _ if flag(config, "encrypt", true) => EncryptionLevel::Required,
+                _ => EncryptionLevel::NotSupported,
+            },
             trust_server_certificate: flag(config, "trust_server_certificate", true),
         })
     }
@@ -96,11 +105,7 @@ impl Settings {
         config.database(&self.database);
         config.authentication(AuthMethod::sql_server(&self.username, &self.password));
         config.application_name("mage-service");
-        config.encryption(if self.encrypt {
-            EncryptionLevel::Required
-        } else {
-            EncryptionLevel::NotSupported
-        });
+        config.encryption(self.encrypt);
         if self.trust_server_certificate {
             config.trust_cert();
         }

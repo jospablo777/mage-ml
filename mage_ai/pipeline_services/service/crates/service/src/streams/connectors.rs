@@ -480,6 +480,10 @@ pub(crate) fn sink(
         ConnectorKind::Mysql => Ok(Arc::new(mage_connector_mysql::sink::MySqlSink::new(
             &_config,
         )?)),
+        #[cfg(feature = "mssql")]
+        ConnectorKind::Mssql => Ok(Arc::new(mage_connector_mssql::sink::MsSqlSink::new(
+            &_config,
+        )?)),
         #[cfg(feature = "kinesis")]
         ConnectorKind::Kinesis => Ok(Arc::new(mage_connector_kinesis::KinesisSink::new(
             &_config,
@@ -548,6 +552,7 @@ pub(crate) fn compiled(kind: ConnectorKind) -> bool {
         ConnectorKind::Delta => cfg!(feature = "delta"),
         ConnectorKind::Mysql => cfg!(feature = "mysql"),
         ConnectorKind::Kinesis => cfg!(feature = "kinesis"),
+        ConnectorKind::Mssql => cfg!(feature = "mssql"),
         ConnectorKind::Http
         | ConnectorKind::Python
         | ConnectorKind::Stdout
@@ -589,6 +594,7 @@ pub(crate) fn unavailable(kind: ConnectorKind) -> &'static str {
         ConnectorKind::Delta => "it was built without Delta Lake; build it with the delta feature",
         ConnectorKind::Mysql => "it was built without MySQL; build it with the mysql feature",
         ConnectorKind::Kinesis => "it was built without Kinesis; build it with the kinesis feature",
+        ConnectorKind::Mssql => "it was built without SQL Server; build it with the mssql feature",
         ConnectorKind::Http => "HTTP is built in",
         ConnectorKind::Python => "it runs in the stream's Python worker",
         ConnectorKind::Stdout | ConnectorKind::Feast | ConnectorKind::Amplitude => {

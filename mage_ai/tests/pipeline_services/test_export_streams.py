@@ -1517,6 +1517,77 @@ class MySqlSinkExportTest(StreamExportTestCase):
         self.assertIn('the MySQL sink needs config.table_name', problems)
 
 
+class MsSqlSinkExportTest(StreamExportTestCase):
+    def io_config(self, driver='pymssql'):
+        (Path(self.repo_path) / 'io_config.yaml').write_text(textwrap.dedent(f'''
+            warehouse:
+              MSSQL_HOST: db.example.com
+              MSSQL_PORT: 1433
+              MSSQL_USER: writer
+              MSSQL_PASSWORD: "{{{{ env_var('MSSQL_PASSWORD') }}}}"
+              MSSQL_DATABASE: shop
+              MSSQL_SCHEMA: dbo
+              MSSQL_DRIVER: {driver}
+        '''))
+
+    def test_the_sql_server_sink_exports_its_profile_and_table(self):
+        self.io_config()
+        self.stream(sink=textwrap.dedent('''
+            connector_type: mssql
+            profile: warehouse
+            config:
+              table_name: orders
+              schema_name: analytics
+              unique_constraints: [order_id]
+              unique_conflict_method: UPDATE
+        '''))
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        [sink] = captured.manifest['pipelines'][0]['stream']['sinks']
+        self.assertEqual(sink['kind'], 'mssql')
+        config = sink['config']
+        self.assertEqual(config['host'], 'db.example.com')
+        self.assertEqual(config['username'], 'writer')
+        self.assertEqual(config['password'], {'$parts': [{'env': 'MSSQL_PASSWORD'}]})
+        self.assertEqual(config['schema'], 'analytics')
+        self.assertEqual(config['table'], 'orders')
+        # FreeTDS encrypts when the server offers TLS; the engine does the same.
+        self.assertEqual(config['encrypt'], 'optional')
+        self.assertEqual(config['unique_constraints'], ['order_id'])
+        self.assertIn('mssql', captured.engine_features)
+
+    def test_an_odbc_profile_always_encrypts(self):
+        self.io_config(driver='"ODBC Driver 18 for SQL Server"')
+        self.stream(sink=textwrap.dedent('''
+            connector_type: mssql
+            profile: warehouse
+            config:
+              table_name: orders
+        '''))
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        [sink] = captured.manifest['pipelines'][0]['stream']['sinks']
+        self.assertIs(sink['config']['encrypt'], True)
+        self.assertEqual(sink['config']['schema'], 'dbo')
+
+    def test_sql_server_sink_settings_say_what_to_fix(self):
+        self.io_config()
+        self.stream(sink=textwrap.dedent('''
+            connector_type: mssql
+            profile: warehouse
+            table: wrong_place
+            config:
+              if_exists: replace
+              unique_conflict_method: MERGE
+              index: true
+        '''))
+        problems = self.problems()
+        self.assertIn('unknown SQL Server sink settings table', problems)
+        self.assertIn('services do not take these SQL Server export settings: index', problems)
+        self.assertIn('if_exists is append', problems)
+        self.assertIn('unique_conflict_method is UPDATE or IGNORE, not MERGE', problems)
+        self.assertIn('unique_conflict_method needs unique_constraints', problems)
+        self.assertIn('the SQL Server sink needs config.table_name', problems)
+
+
 class AzureDataLakeExportTest(StreamExportTestCase):
     def test_the_azure_data_lake_sink_is_the_engines_delta_sink(self):
         self.stream(sink=textwrap.dedent('''

@@ -52,6 +52,9 @@ STREAM_SINKS = {
     'delta': 'delta',
     # MageML's MySQL sink (mage_ai.io.mysql's export): an io_config.yaml profile.
     'mysql': 'mysql',
+    # MageML's SQL Server sink (mage_ai.io.mssql's export): the engine's SQL Server
+    # destination writer, bulk load without an ODBC driver.
+    'mssql': 'mssql',
     # A Delta table on Azure Data Lake Storage, written by the engine's Delta sink.
     'azure_data_lake': 'delta',
     'kinesis': 'kinesis',
@@ -1158,6 +1161,81 @@ def _mysql_sink_settings(config: Dict, capture_: Capture, where: str,
     return {k: v for k, v in settings.items() if v is not None}
 
 
+# What the engine's SQL Server sink takes from the export config of MageML's sink.
+MSSQL_EXPORT_SETTINGS = {
+    'table_name', 'schema_name', 'unique_constraints', 'unique_conflict_method', 'if_exists',
+}
+
+
+def _mssql_sink_settings(config: Dict, capture_: Capture, where: str,
+                         problems: List[str]) -> Dict:
+    """
+    MageML's SQL Server sink names an io_config.yaml profile and export settings (`config:
+    {table_name: ...}`): the profile's connection, its variables kept as references, and the
+    table become the engine's sink settings. A profile on pymssql (FreeTDS) encrypts when the
+    server offers TLS, as FreeTDS does; others always, as ODBC's ENCRYPT=yes.
+    """
+    unknown = sorted(set(config) - {'profile', 'config'})
+    if unknown:
+        problems.append(f'{where}: unknown SQL Server sink settings {", ".join(unknown)}.')
+    export_config = config.get('config') or {}
+    extra = sorted(set(export_config) - MSSQL_EXPORT_SETTINGS)
+    if extra:
+        problems.append(
+            f'{where}: services do not take these SQL Server export settings: '
+            f'{", ".join(extra)}.'
+        )
+    if str(export_config.get('if_exists') or 'append').lower() != 'append':
+        problems.append(f'{where}: a stream appends to its SQL Server table; if_exists is append.')
+    method = export_config.get('unique_conflict_method')
+    if method is not None and str(method).upper() not in ('UPDATE', 'IGNORE'):
+        problems.append(f'{where}: unique_conflict_method is UPDATE or IGNORE, not {method}.')
+    if method is not None and not export_config.get('unique_constraints'):
+        problems.append(f'{where}: unique_conflict_method needs unique_constraints.')
+    if not export_config.get('table_name'):
+        problems.append(f'{where}: the SQL Server sink needs config.table_name.')
+    profile = config.get('profile') or 'default'
+    path = capture_.project / 'io_config.yaml'
+    try:
+        connection = compile_io_config(path.read_text(), profile) if path.is_file() else None
+    except ValueError as error:
+        problems.append(f'{where}: {error}')
+        connection = None
+    if connection is None:
+        problems.append(f'{where}: io_config.yaml has no profile {profile}.')
+        connection = {}
+    authentication = str(connection.get('MSSQL_AUTHENTICATION') or '').strip()
+    if authentication and authentication.lower() != 'sqlpassword':
+        problems.append(
+            f'{where}: MSSQL_AUTHENTICATION {authentication}: services connect with a SQL '
+            'Server login.'
+        )
+    if _literal(connection.get('MSSQL_PASSWORD')):
+        problems.append(
+            f"{where}: profile {profile} writes MSSQL_PASSWORD in io_config.yaml; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    driver = str(connection.get('MSSQL_DRIVER') or '').strip().lower()
+    settings = {
+        'host': connection.get('MSSQL_HOST'),
+        'port': connection.get('MSSQL_PORT'),
+        'database': connection.get('MSSQL_DATABASE'),
+        'username': connection.get('MSSQL_USER'),
+        'password': connection.get('MSSQL_PASSWORD'),
+        'schema': (export_config.get('schema_name') or connection.get('MSSQL_SCHEMA')
+                   or 'dbo'),
+        'table': export_config.get('table_name'),
+        'encrypt': 'optional' if driver in ('', 'pymssql', 'freetds') else True,
+        **{k: export_config[k] for k in ('unique_constraints', 'unique_conflict_method')
+           if k in export_config},
+    }
+    for key, name in (('host', 'MSSQL_HOST'), ('username', 'MSSQL_USER'),
+                      ('database', 'MSSQL_DATABASE')):
+        if not settings[key]:
+            problems.append(f'{where}: profile {profile} has no {name}.')
+    return {k: v for k, v in settings.items() if v is not None}
+
+
 def _clickhouse_mirror(config: Dict, settings: Dict, where: str, problems: List[str]) -> None:
     mirror = config.get('mirror')
     if mirror is None:
@@ -1486,6 +1564,9 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
     if kind == 'mysql':
         return dict(name=block.uuid, kind='mysql',
                     config=_mysql_sink_settings(config, capture_, where, problems))
+    if kind == 'mssql':
+        return dict(name=block.uuid, kind='mssql',
+                    config=_mssql_sink_settings(config, capture_, where, problems))
     if kind == 'postgres':
         return dict(name=block.uuid, kind='postgres',
                     config=_postgres_sink_settings(config, where, problems))

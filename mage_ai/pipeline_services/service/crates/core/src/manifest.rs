@@ -430,6 +430,9 @@ pub enum ConnectorKind {
     /// Source: an Amazon Kinesis data stream's shards, positions saved after the sinks. Sink:
     /// PutRecords with refused records sent again.
     Kinesis,
+    /// Sink: a SQL Server table by bulk load, one transaction per batch, as the SQL Server
+    /// destination writes it.
+    Mssql,
     /// Source: a source block written in Python, run in a Python worker. Sink: MageML's own
     /// sink class, run in a Python worker, for targets the engine has no connector for.
     Python,
@@ -459,6 +462,7 @@ impl ConnectorKind {
             ConnectorKind::Delta => "delta",
             ConnectorKind::Mysql => "mysql",
             ConnectorKind::Kinesis => "kinesis",
+            ConnectorKind::Mssql => "mssql",
             ConnectorKind::Python => "python",
         }
     }
@@ -507,6 +511,7 @@ impl ConnectorKind {
                 | ConnectorKind::Delta
                 | ConnectorKind::Mysql
                 | ConnectorKind::Kinesis
+                | ConnectorKind::Mssql
                 | ConnectorKind::Python
         )
     }

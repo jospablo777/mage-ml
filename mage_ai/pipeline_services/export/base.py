@@ -230,6 +230,7 @@ ENGINE_FEATURES = {
     'nats': 'nats', 'mongodb': 'mongodb', 'sqs': 'sqs',
     'pubsub': 'pubsub', 'activemq': 'activemq', 'search': 'search', 'influxdb': 'influxdb',
     'iceberg': 'iceberg', 'delta': 'delta', 'mysql': 'mysql', 'kinesis': 'kinesis',
+    'mssql': 'mssql',
 }
 
 

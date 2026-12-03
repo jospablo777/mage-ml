@@ -5542,6 +5542,8 @@ dependencies = [
  "chrono",
  "futures-util",
  "mage-singer",
+ "mage-stream-ports",
+ "serde_json",
  "tiberius",
  "tokio",
  "tokio-util",

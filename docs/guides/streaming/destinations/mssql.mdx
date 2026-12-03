@@ -11,22 +11,37 @@ config:
   table_name: table_name
 ```
 
-## Optional fields
-
-These keys go under `config`.
+Export settings in `config`: `table_name`, `schema_name` (the profile's `MSSQL_SCHEMA`
+otherwise, then `dbo`), and `unique_constraints` with `unique_conflict_method`: `UPDATE`
+(rows with a key already in the table are updated) or `IGNORE` (they are kept). A stream
+appends: `if_exists` is `append`.
 
 ```yaml
+connector_type: mssql
+profile: default
 config:
-  table_name: table_name
-  schema_name: schema_name    # Override the schema name. Default schema is "dbo"
+  table_name: orders
+  unique_constraints: [order_id]
+  unique_conflict_method: UPDATE
 ```
 
 ## On the engine
 
-Triggered runs, the editor, and [exported services](/production/stream-services#python-sources-and-sinks)
-run this sink as MageML's own sink class, in a Python worker of its own, which keeps its
-connection between batches. The engine hands it each batch and moves the stream's positions
-on once the batch is written; a batch that fails is written again. An exported service gets
-the sink's `io_config.yaml` profile in its settings (only that profile), with
-`"{{ env_var('NAME') }}"` kept as references it fills in from its environment; a secret
-written as a value stops the export. The service's Python needs the driver this sink uses.
+Triggered runs, the editor, and [exported services](/production/stream-services) run this
+sink in the Rust engine, over SQL Server's protocol with no ODBC driver. It writes as the
+[SQL Server destination](/data-integrations/destinations/mssql) of data integration
+pipelines does:
+
+- Each batch is one transaction: all its rows or none. Rows go by bulk load.
+- The table is made from the messages' values: integers `BIGINT`, numbers `FLOAT`,
+  booleans `BIT`, text, objects and arrays (as JSON) `NVARCHAR(MAX)`. A field whose values
+  mix integers and numbers is a number; any other mix is text.
+- Column names are cleaned: lower case, characters other than letters, digits and `_`
+  made `_`, and `_` before a reserved word (`name` is `_name`).
+- A field the table does not have is added as a column; MageML's Python sink stopped on it.
+- Upserts stage the batch in a temporary table, then update or keep the rows whose key
+  matches and insert the others; a key's last message in the batch wins.
+
+The profile connects as the Python client does: encrypted, or, for a profile whose
+`MSSQL_DRIVER` is `pymssql`, encrypted when the server offers TLS. Logins are SQL Server
+logins.

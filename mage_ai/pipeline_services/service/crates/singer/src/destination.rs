@@ -46,6 +46,31 @@ pub struct StreamSchema {
 }
 
 impl StreamSchema {
+    /// A stream that no SCHEMA line set up, such as a stream sink's batches typed from their
+    /// values: `schema` as written, the key's columns unique.
+    pub fn new(
+        name: impl Into<String>,
+        schema: PyValue,
+        unique_constraints: Vec<String>,
+        unique_conflict_method: Option<String>,
+        generation: u64,
+    ) -> StreamSchema {
+        StreamSchema {
+            name: name.into(),
+            schema,
+            key_properties: Vec::new(),
+            unique_constraints,
+            unique_conflict_method,
+            replication_method: None,
+            bookmark_properties: Vec::new(),
+            partition_keys: Vec::new(),
+            disable_column_type_check: true,
+            generation,
+            validator: OnceLock::new(),
+            array_columns: OnceLock::new(),
+        }
+    }
+
     /// The columns whose array values preparation parses.
     pub fn array_columns(&self) -> &[String] {
         self.array_columns

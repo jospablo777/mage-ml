@@ -94,6 +94,9 @@
   pyarrow-backed or Polars columns with SQL Server's types, without pymssql or an ODBC
   driver.
 - Tutorial: [SQL Server in Rust blocks and Polars](../guides/sqlserver-rust-blocks.md).
+- The SQL Server stream sink runs in the engine with the SQL Server destination's writer:
+  bulk load, a transaction per batch, new fields added as columns, `UPDATE` and `IGNORE`
+  upserts. It ran in a Python worker through pandas and SQLAlchemy.
 - Native loads (PostgreSQL by binary COPY, MySQL, SQL Server) hand their frames to Python
   through the Arrow C stream interface instead of Arrow IPC bytes: 1M rows of nine columns
   from SQL Server peak at 82 MB over the frame's 61 MB, down from 456 MB, at the same speed.
