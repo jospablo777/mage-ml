@@ -430,6 +430,9 @@ pub enum ConnectorKind {
     /// Source: an Amazon Kinesis data stream's shards, positions saved after the sinks. Sink:
     /// PutRecords with refused records sent again.
     Kinesis,
+    /// Source: a source block written in Python, run in a Python worker. Sink: MageML's own
+    /// sink class, run in a Python worker, for targets the engine has no connector for.
+    Python,
 }
 
 impl ConnectorKind {
@@ -456,6 +459,7 @@ impl ConnectorKind {
             ConnectorKind::Delta => "delta",
             ConnectorKind::Mysql => "mysql",
             ConnectorKind::Kinesis => "kinesis",
+            ConnectorKind::Python => "python",
         }
     }
 
@@ -476,6 +480,7 @@ impl ConnectorKind {
                 | ConnectorKind::ObjectStorage
                 | ConnectorKind::Kinesis
                 | ConnectorKind::Influxdb
+                | ConnectorKind::Python
         )
     }
 
@@ -502,6 +507,7 @@ impl ConnectorKind {
                 | ConnectorKind::Delta
                 | ConnectorKind::Mysql
                 | ConnectorKind::Kinesis
+                | ConnectorKind::Python
         )
     }
 }
@@ -1091,6 +1097,25 @@ fn safe_relative(path: &str) -> bool {
 }
 
 impl Pipeline {
+    /// Whether the service needs a Python worker for this pipeline: Python or R blocks, SQL
+    /// blocks outside streams (streams run SQL in the engine), or a stream source or sink
+    /// written in Python or run as MageML's own sink class.
+    pub fn needs_python(&self) -> bool {
+        let blocks = self.blocks.iter().any(|b| {
+            matches!(b.language, Language::Python | Language::R)
+                || (b.language == Language::Sql && self.stream.is_none())
+        });
+        let sinks = self.stream.as_ref().is_some_and(|stream| {
+            stream
+                .sinks
+                .iter()
+                .chain(stream.errors.dead_letter.iter())
+                .chain(std::iter::once(&stream.source))
+                .any(|connector| connector.kind == ConnectorKind::Python)
+        });
+        blocks || sinks
+    }
+
     fn validate_stream(&self, stream: &Stream) -> Vec<String> {
         let name = &self.uuid;
         let mut problems = Vec::new();

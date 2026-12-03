@@ -38,14 +38,20 @@ class GenericIOConfig(BaseConfig):
     profile: str = 'default'
     # Extra config used in export method
     config: Dict = field(default_factory=dict)
+    # The profile's settings themselves, in place of io_config.yaml (an exported service
+    # gets them in its manifest, the secrets filled in from its environment).
+    io_config: Dict = None
 
 
 class GenericIOSink(BaseSink):
     config_class = GenericIOConfig
 
     def init_client(self):
-        config_path = os.path.join(get_repo_path(), 'io_config.yaml')
-        config_file_loader = ConfigFileLoader(config_path, self.config.profile)
+        if self.config.io_config:
+            config_file_loader = ConfigFileLoader(config=dict(self.config.io_config))
+        else:
+            config_path = os.path.join(get_repo_path(), 'io_config.yaml')
+            config_file_loader = ConfigFileLoader(config_path, self.config.profile)
 
         self.io_client = self.__io_class().with_config(config_file_loader)
         if hasattr(self.io_client, 'open') and callable(self.io_client.open):

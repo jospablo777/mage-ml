@@ -1608,6 +1608,59 @@ class InfluxDbSourceExportTest(StreamExportTestCase):
         self.assertIn('unknown InfluxDB source settings query', problems)
 
 
+class PythonSinkExportTest(StreamExportTestCase):
+    def test_a_warehouse_sink_runs_as_mageml_s_sink_with_its_profile_inline(self):
+        (Path(self.repo_path) / 'io_config.yaml').write_text(textwrap.dedent('''
+            other:
+              POSTGRES_PASSWORD: never-copied
+            lake:
+              DUCKDB_DATABASE: /data/lake.duckdb
+              SNOWFLAKE_PASSWORD: "{{ env_var('SF_PASSWORD') }}"
+              GOOGLE_SERVICE_ACC_KEY_FILEPATH: /secrets/key.json
+        '''))  # pragma: allowlist secret
+        self.stream(sink=textwrap.dedent('''
+            connector_type: duckdb
+            profile: lake
+            config:
+              table_name: events
+        '''))
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        [sink] = captured.manifest['pipelines'][0]['stream']['sinks']
+        self.assertEqual(sink['kind'], 'python')
+        settings = sink['config']['sink']
+        self.assertEqual(settings['connector_type'], 'duckdb')
+        self.assertEqual(settings['config'], dict(table_name='events'))
+        self.assertEqual(settings['io_config']['DUCKDB_DATABASE'], '/data/lake.duckdb')
+        self.assertEqual(settings['io_config']['SNOWFLAKE_PASSWORD'],
+                         {'$parts': [{'env': 'SF_PASSWORD'}]})
+        # Only the profile the sink names goes into the manifest.
+        self.assertNotIn('never-copied', json.dumps(captured.manifest))
+
+    def test_a_secret_written_in_the_profile_stops_the_export(self):
+        (Path(self.repo_path) / 'io_config.yaml').write_text(
+            'lake:\n  SNOWFLAKE_PASSWORD: hunter2\n')  # pragma: allowlist secret
+        self.stream(sink='connector_type: snowflake\nprofile: lake\nconfig:\n  table_name: t\n')
+        self.assertIn('profile lake writes SNOWFLAKE_PASSWORD in io_config.yaml', self.problems())
+
+    def test_a_sink_written_in_python_runs_its_code_in_the_worker(self):
+        self.add('source', 'data_loader', SOURCE, language='yaml')
+        source = self.pipeline.get_block(f'{self.pipeline.uuid}_source')
+        block = self.add('custom', 'data_exporter', textwrap.dedent('''
+            from mage_ai.streaming.sinks.base_python import BasePythonSink
+
+            @streaming_sink
+            class Sink(BasePythonSink):
+                def batch_write(self, messages):
+                    pass
+        '''), upstream=[source], language='python')
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        [sink] = captured.manifest['pipelines'][0]['stream']['sinks']
+        self.assertEqual(sink['kind'], 'python')
+        self.assertEqual(sink['config']['block'], block.uuid)
+        self.assertTrue(sink['config']['file'].endswith(f'{block.uuid}.py'))
+        self.assertIn(Path(block.file_path).resolve(), captured.files)
+
+
 class FileSourceExportTest(StreamExportTestCase):
     def test_a_file_source_exports_to_the_engines_source(self):
         self.stream(source=textwrap.dedent('''
@@ -1990,8 +2043,8 @@ class StreamRefusalTest(StreamExportTestCase):
             problems,
         )
 
-    def test_python_sources_are_refused(self):
-        self.stream(source='''
+    def test_a_source_written_in_python_runs_its_code_in_the_worker(self):
+        block = self.stream(source='''
             from mage_ai.streaming.sources.base_python import BasePythonSource
 
             @streaming_source
@@ -1999,7 +2052,12 @@ class StreamRefusalTest(StreamExportTestCase):
                 def batch_read(self, handler):
                     handler([{'a': 1}])
         ''', source_language='python')
-        self.assertIn('Custom Python sources come later', self.problems())
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        source = captured.manifest['pipelines'][0]['stream']['source']
+        self.assertEqual(source['kind'], 'python')
+        self.assertEqual(source['config']['block'], block.uuid)
+        self.assertIn(Path(block.file_path).resolve(), captured.files)
+        self.assertTrue(captured.needs_python)
 
     def test_a_password_written_in_the_file_is_refused(self):
         self.stream(source=SOURCE.replace(

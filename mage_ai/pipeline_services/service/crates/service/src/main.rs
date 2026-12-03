@@ -47,6 +47,8 @@ mod stream_chain;
 mod stream_lookup;
 mod stream_pattern;
 mod stream_python;
+mod stream_python_sink;
+mod stream_python_source;
 mod stream_rust;
 #[cfg(feature = "sql")]
 mod stream_sql;

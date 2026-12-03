@@ -1507,6 +1507,139 @@ def _project_modules() -> List[Tuple[str, str]]:
     return owned
 
 
+# ---- stream sinks ---------------------------------------------------------------------
+# A stream sink the engine has no connector for runs as MageML's own sink class: made once
+# per worker (its connection kept) and given each batch the engine hands it.
+
+_STREAM_SINKS: Dict[str, Any] = {}
+
+
+def _stream_sink(request: Dict) -> Dict:
+    """
+    Writes a batch with MageML's sink of the request: `sink` (its settings, YAML sinks) or
+    `file` (the code of a sink written in Python), for the block `block`.
+    """
+    sink_config = request.get('sink')
+    file = request.get('file')
+    key = json.dumps(dict(block=request.get('block'), sink=sink_config, file=file),
+                     sort_keys=True, default=str)
+    sink = _STREAM_SINKS.get(key)
+    if sink is None:
+        from mage_ai.streaming.sinks.sink_factory import SinkFactory
+
+        try:
+            if file:
+                with open(file, encoding='utf-8') as code:
+                    sink = SinkFactory.get_python_sink(code.read())
+            else:
+                buffer = os.path.join(os.environ.get('MAGE_SERVICE_DATA') or os.getcwd(),
+                                      'sink-buffers', str(request.get('block') or 'sink'))
+                sink = SinkFactory.get_sink(dict(sink_config), buffer_path=buffer)
+        except Exception as error:
+            raise BlockError('load', f'Sink {request.get("block")} could not start: {error}',
+                             _user_traceback(), request.get('block')) from None
+        _STREAM_SINKS[key] = sink
+    messages = request.get('messages') or []
+    try:
+        sink.batch_write(messages)
+    except Exception as error:
+        # The connection may be what failed: the next batch makes the sink again.
+        _STREAM_SINKS.pop(key, None)
+        raise BlockError('run', f'Sink {request.get("block")} failed: {error}',
+                         _user_traceback(), request.get('block')) from None
+    return dict(written=len(messages))
+
+
+# ---- stream sources written in Python -----------------------------------------------------
+# A source block's class runs as in MageML's executor (batch_read, read or read_async with a
+# handler), on a thread of the worker; each `stream_source` request takes the messages its
+# handler was given since the last one.
+
+
+class _RunningSource:
+    def __init__(self, source):
+        import queue
+        import threading
+
+        self.messages = queue.Queue()
+        self.error = None
+        self.thread = threading.Thread(target=self._run, args=(source,), daemon=True)
+        self.thread.start()
+
+    def _run(self, source):
+        import asyncio
+
+        from mage_ai.streaming.sources.base import SourceConsumeMethod
+
+        def batch(messages):
+            for message in messages or []:
+                self.messages.put(message)
+
+        def one(message):
+            self.messages.put(message)
+
+        async def one_async(message):
+            self.messages.put(message)
+
+        try:
+            method = getattr(source, 'consume_method', SourceConsumeMethod.BATCH_READ)
+            if method == SourceConsumeMethod.READ:
+                source.read(handler=one)
+            elif method == SourceConsumeMethod.READ_ASYNC:
+                asyncio.run(source.read_async(handler=one_async))
+            else:
+                source.batch_read(handler=batch)
+            self.error = 'the source stopped reading'
+        except BaseException as error:  # noqa: B036 - reported to the engine
+            self.error = f'{type(error).__name__}: {error}'
+
+    def take(self, limit: int, wait: float) -> List:
+        import queue
+
+        taken = []
+        deadline = time.monotonic() + wait
+        while len(taken) < limit:
+            remaining = deadline - time.monotonic()
+            try:
+                taken.append(self.messages.get(timeout=max(remaining, 0)) if remaining > 0
+                             else self.messages.get_nowait())
+            except queue.Empty:
+                break
+        return taken
+
+
+_STREAM_SOURCES: Dict[str, _RunningSource] = {}
+
+
+def _stream_source(request: Dict) -> Dict:
+    """
+    The messages the source block `file` handed on since the last request: up to
+    `max_messages`, waiting up to `wait_ms` for the first ones. A source that stopped or
+    failed is reported (the engine starts it again).
+    """
+    file = request['file']
+    key = f'{request.get("block")}:{file}'
+    running = _STREAM_SOURCES.get(key)
+    if running is None:
+        from mage_ai.streaming.sources.source_factory import SourceFactory
+
+        try:
+            with open(file, encoding='utf-8') as code:
+                source = SourceFactory.get_python_source(code.read())
+        except Exception as error:
+            raise BlockError('load', f'Source {request.get("block")} could not start: {error}',
+                             _user_traceback(), request.get('block')) from None
+        running = _RunningSource(source)
+        _STREAM_SOURCES[key] = running
+    messages = running.take(int(request.get('max_messages') or 1000),
+                            float(request.get('wait_ms') or 500) / 1000)
+    if not messages and running.error and not running.thread.is_alive():
+        _STREAM_SOURCES.pop(key, None)
+        raise BlockError('run', f'Source {request.get("block")}: {running.error}',
+                         '', request.get('block'))
+    return dict(messages=messages)
+
+
 def serve(requests=None, channel=None) -> None:
     # Requests come on the descriptor MAGE_WORKER_REQUEST_FD names (the service uses 4 and
     # gives the worker /dev/null as stdin), or on stdin when it is not set.
@@ -1559,6 +1692,10 @@ def serve(requests=None, channel=None) -> None:
                 result = stream.stream_command(os.environ.get('MAGE_REPO_PATH') or os.getcwd(),
                                                supervised=False,
                                                environment=request.get('r_environment'))
+            elif request.get('op') == 'stream_sink':
+                result = _stream_sink(request)
+            elif request.get('op') == 'stream_source':
+                result = _stream_source(request)
             elif request.get('op') == 'stream_load':
                 # Compiles a stream's blocks (their top-level code runs) without a batch,
                 # and says what each takes: the engine sends a table's rows as a file.

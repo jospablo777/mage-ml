@@ -12,13 +12,12 @@ pipeline can also run on [Spark Structured Streaming](spark-streams.md).
 
 | Part | What services run |
 | --- | --- |
-| Source | Kafka, Azure Event Hubs, webhooks, RabbitMQ, NATS JetStream, IBM MQ, ActiveMQ, Amazon SQS, Google Cloud Pub/Sub, MongoDB change streams, PostgreSQL changes (logical replication) |
+| Source | Kafka, Azure Event Hubs, webhooks, RabbitMQ, NATS JetStream, IBM MQ, ActiveMQ, Amazon SQS, Google Cloud Pub/Sub, Amazon Kinesis, MongoDB change streams, PostgreSQL changes (logical replication), MySQL changes (binary log), InfluxDB, files, sources written in Python ([Python sources](#python-sources-and-sinks)) |
 | Transformers | Python, [Rust](../guides/blocks/rust-blocks.md#stream-transformers) or [R](../guides/blocks/r-blocks.md#stream-transformers), mixed in one chain |
-| Sinks | Kafka, NATS JetStream, RabbitMQ, IBM MQ, ActiveMQ, Google Cloud Pub/Sub, MongoDB, PostgreSQL, ClickHouse, Elasticsearch, OpenSearch, InfluxDB, Apache Iceberg, Delta Lake, object storage (S3, GCS, Azure, disk), HTTP, Feast, Amplitude; `dummy` prints each message |
+| Sinks | Kafka, NATS JetStream, RabbitMQ, IBM MQ, ActiveMQ, Google Cloud Pub/Sub, Amazon Kinesis, MongoDB, PostgreSQL, MySQL, ClickHouse, Elasticsearch, OpenSearch, InfluxDB, Apache Iceberg, Delta Lake (Azure Data Lake included), object storage (S3, GCS, Azure, disk), HTTP, Feast, Amplitude; BigQuery, Snowflake, Redshift, SQL Server, DuckDB, Trino, Oracle and sinks written in Python as [Python sinks](#python-sources-and-sinks); `dummy` prints each message |
 
 The export stops, with the reason, on what a service can't run the same way as MageML yet:
-Python sources and sinks, other connectors (Kinesis, Pulsar, InfluxDB, Elasticsearch,
-OpenSearch), Protobuf messages, and passwords written in the file.
+Pulsar, Protobuf messages, and passwords written in the file.
 
 ## Connectors at a glance
 
@@ -56,6 +55,7 @@ Kafka stream, or Kafka to PostgreSQL, can be
 | [`object_storage`](#object-storage), `amazon_s3`, `google_cloud_storage` | | | Object written | Same object name | Buffers acknowledged after writing |
 | [`http`](#http-and-feast-sinks) | | | `2xx` | `Idempotency-Key`, for receivers that dedupe | |
 | [`feast`](#http-and-feast-sinks) | | | `2xx` | Online pushes are upserts | |
+| [Python sinks](#python-sources-and-sinks): `bigquery`, `snowflake`, `redshift`, `mssql`, `duckdb`, `trino`, `oracledb`, `@streaming_sink` | | | The sink's `batch_write` returned | No | Each in a Python worker of its own |
 | [`amplitude`](#amplitude-sink) | | | `2xx` from the Batch Event Upload API | Each event's `insert_id`, kept 7 days | Up to 2,000 events a request |
 
 ## How a stream runs
@@ -1163,6 +1163,28 @@ to: online                 # online, offline or online_and_offline
 - Values are sent exactly as the blocks made them: large integers keep every digit.
 - Headers whose names look like credentials (`Authorization`, tokens, keys) must be
   `env_var()` references.
+
+### Python sources and sinks
+
+A source block written in Python (`@streaming_source`) runs in a Python worker of its own,
+as MageML runs it: its `batch_read`, `read` or `read_async` on a thread, the messages its
+handler gets passed to the engine, which batches them as any source's. Such a source keeps
+its own place (a consumer group, a cursor it saves); what the worker handed on counts as
+read, as in MageML. A source that stops or fails is started again.
+
+Sinks the engine has no connector for run as MageML's own sink classes: BigQuery,
+Snowflake, Redshift, SQL Server, DuckDB and Trino (through `mage_ai.io`, as `generic_io`),
+Oracle, and sinks written in Python (`@streaming_sink`). Each runs in a Python worker of its
+own, which keeps the sink and its connection between batches; the engine hands it each
+batch as the list of messages Python sinks take, and the stream's positions move on once
+the worker answers. A batch that fails is written again, with the sink made again; a sink
+that cannot start (bad settings, a missing driver) stops the stream with the reason.
+
+For `generic_io` sinks the export puts the sink's `io_config.yaml` profile in its settings,
+only that profile, with `env_var()` kept as references the service fills in; a secret
+written as a value in the profile, or in the sink's settings, stops the export. The
+service's Python needs the sink's driver (`snowflake-connector-python`, `pymssql`, ...):
+list it in the project's `requirements.txt`.
 
 ### Amplitude sink
 

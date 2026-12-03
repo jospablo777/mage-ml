@@ -1169,3 +1169,144 @@ class PickledInputsTest(WorkerTestCase):
             worker.run_r_block(request, dict(uuid='plot', type='transformer', file='x.R'), [])
         self.assertIn('a Python object R cannot read', str(caught.exception))
         self.assertIn('datetime', str(caught.exception))
+
+
+class StreamSinkTest(TestCase):
+    """op stream_sink: a batch written by MageML's own sink class, made once per worker."""
+
+    def setUp(self):
+        super().setUp()
+        worker._STREAM_SINKS.clear()
+        self.directory = tempfile.mkdtemp()
+
+    def serve(self, requests):
+        channel = io.StringIO()
+        worker.serve(io.StringIO('\n'.join(json.dumps(r) for r in requests) + '\n'), channel)
+        return [json.loads(line) for line in channel.getvalue().splitlines()][1:]
+
+    def test_a_python_sink_writes_each_batch_with_one_instance(self):
+        out = os.path.join(self.directory, 'out.jsonl')
+        code = os.path.join(self.directory, 'sink.py')
+        with open(code, 'w') as file:
+            file.write(textwrap.dedent(f'''
+                import json
+                from mage_ai.streaming.sinks.base_python import BasePythonSink
+
+                @streaming_sink
+                class Sink(BasePythonSink):
+                    made = 0
+
+                    def init_client(self):
+                        type(self).made += 1
+
+                    def batch_write(self, messages):
+                        with open({out!r}, 'a') as out:
+                            for message in messages:
+                                out.write(json.dumps(dict(message, made=type(self).made)) + '\\n')
+            '''))
+        replies = self.serve([
+            dict(op='stream_sink', id='1', block='s', file=code, messages=[{'id': 1}]),
+            dict(op='stream_sink', id='2', block='s', file=code, messages=[{'id': 2}, {'id': 3}]),
+        ])
+        self.assertEqual([r['ok'] for r in replies], [True, True])
+        self.assertEqual([r['written'] for r in replies], [1, 2])
+        with open(out) as file:
+            rows = [json.loads(line) for line in file]
+        self.assertEqual(rows, [dict(id=1, made=1), dict(id=2, made=1), dict(id=3, made=1)])
+
+    def test_a_failing_batch_makes_the_sink_again_and_bad_settings_fail_loading(self):
+        code = os.path.join(self.directory, 'sink.py')
+        with open(code, 'w') as file:
+            file.write(textwrap.dedent('''
+                from mage_ai.streaming.sinks.base_python import BasePythonSink
+
+                @streaming_sink
+                class Sink(BasePythonSink):
+                    def batch_write(self, messages):
+                        raise RuntimeError('the warehouse is down')
+            '''))
+        replies = self.serve([
+            dict(op='stream_sink', id='1', block='s', file=code, messages=[{'id': 1}]),
+            dict(op='stream_sink', id='2', block='x', sink=dict(connector_type='kafka'),
+                 messages=[{'id': 1}]),
+        ])
+        self.assertEqual(replies[0]['error']['phase'], 'run')
+        self.assertIn('the warehouse is down', replies[0]['error']['message'])
+        self.assertEqual(worker._STREAM_SINKS, {})
+        self.assertEqual(replies[1]['error']['phase'], 'load')
+
+
+class StreamSourceTest(TestCase):
+    """op stream_source: a source block's class runs on a worker thread, as in MageML's
+    executor; each request takes the messages its handler was given."""
+
+    def setUp(self):
+        super().setUp()
+        worker._STREAM_SOURCES.clear()
+        self.directory = tempfile.mkdtemp()
+
+    def source(self, body):
+        path = os.path.join(self.directory, f'source_{len(os.listdir(self.directory))}.py')
+        with open(path, 'w') as file:
+            file.write(textwrap.dedent(body))
+        return path
+
+    def serve(self, requests):
+        channel = io.StringIO()
+        worker.serve(io.StringIO('\n'.join(json.dumps(r) for r in requests) + '\n'), channel)
+        return [json.loads(line) for line in channel.getvalue().splitlines()][1:]
+
+    def test_batches_and_single_messages_reach_the_engine(self):
+        batches = self.source('''
+            import time
+            from mage_ai.streaming.sources.base_python import BasePythonSource
+
+            @streaming_source
+            class Numbers(BasePythonSource):
+                def batch_read(self, handler):
+                    handler([{'id': 1}, {'id': 2}])
+                    handler([{'id': 3}])
+                    time.sleep(60)
+        ''')
+        singles = self.source('''
+            import time
+            from mage_ai.streaming.sources.base import SourceConsumeMethod
+            from mage_ai.streaming.sources.base_python import BasePythonSource
+
+            @streaming_source
+            class Letters(BasePythonSource):
+                consume_method = SourceConsumeMethod.READ
+
+                def read(self, handler):
+                    for letter in 'ab':
+                        handler({'letter': letter})
+                    time.sleep(60)
+        ''')
+        replies = self.serve([
+            dict(op='stream_source', id='1', block='n', file=batches, max_messages=2,
+                 wait_ms=2000),
+            dict(op='stream_source', id='2', block='n', file=batches, wait_ms=200),
+            dict(op='stream_source', id='3', block='l', file=singles, wait_ms=2000),
+        ])
+        self.assertEqual([r['messages'] for r in replies], [
+            [{'id': 1}, {'id': 2}], [{'id': 3}], [{'letter': 'a'}, {'letter': 'b'}],
+        ])
+
+    def test_a_source_that_fails_is_reported_after_its_messages(self):
+        failing = self.source('''
+            from mage_ai.streaming.sources.base_python import BasePythonSource
+
+            @streaming_source
+            class Failing(BasePythonSource):
+                def batch_read(self, handler):
+                    handler([{'id': 1}])
+                    raise ConnectionError('the queue went away')
+        ''')
+        replies = self.serve([
+            dict(op='stream_source', id='1', block='f', file=failing, wait_ms=2000),
+            dict(op='stream_source', id='2', block='f', file=failing, wait_ms=500),
+        ])
+        self.assertEqual(replies[0]['messages'], [{'id': 1}])
+        self.assertFalse(replies[1]['ok'])
+        self.assertIn('the queue went away', replies[1]['error']['message'])
+        self.assertEqual(worker._STREAM_SOURCES, {})

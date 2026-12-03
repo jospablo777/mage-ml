@@ -71,19 +71,36 @@ pub(crate) fn parts(
     if stream.delivery == mage_service_core::manifest::Delivery::ExactlyOnce {
         return exactly_once_parts(service, pipeline, log);
     }
-    let source = source(service, pipeline, &stream.source).map_err(|e| e.message)?;
+    let source: Box<dyn Source> = if stream.source.kind == ConnectorKind::Python {
+        Box::new(
+            crate::stream_python_source::PythonSource::new(
+                service,
+                &super::connectors::settings(service, &stream.source),
+                super::connectors::limits(&stream.batch),
+                log.clone(),
+            )
+            .map_err(|e| e.message)?,
+        )
+    } else {
+        source(service, pipeline, &stream.source).map_err(|e| e.message)?
+    };
     let scope = sink_scope(&pipeline.uuid, source.capabilities().durable_positions);
+    // A Python sink runs in the stream's Python worker and logs to the stream's log.
+    let made = |connector: &Connector| -> Result<Arc<dyn Sink>, String> {
+        if connector.kind == ConnectorKind::Python {
+            let config = super::connectors::settings(service, connector);
+            return crate::stream_python_sink::PythonSink::new(service, &config, log.clone())
+                .map(|sink| Arc::new(sink) as Arc<dyn Sink>)
+                .map_err(|e| e.message);
+        }
+        sink(service, &own_scope(&scope, connector), connector).map_err(|e| e.message)
+    };
     let mut sinks = Vec::new();
     for connector in &stream.sinks {
-        sinks.push((
-            sink(service, &own_scope(&scope, connector), connector).map_err(|e| e.message)?,
-            connector.after.clone(),
-        ));
+        sinks.push((made(connector)?, connector.after.clone()));
     }
     let dead_letter = match &stream.errors.dead_letter {
-        Some(connector) => {
-            Some(sink(service, &own_scope(&scope, connector), connector).map_err(|e| e.message)?)
-        }
+        Some(connector) => Some(made(connector)?),
         None => None,
     };
     // Message data in memory, for the editor's tap: development runs only.

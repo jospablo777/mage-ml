@@ -3,8 +3,9 @@ The Python worker (pipeline_services/runtime/worker.py) runs blocks in named Pyt
 workers, whose environments pin their own packages (pandas 2 for Feast, for example).
 It must not load MageML there (I-19): it imports MageML only in the SQL and R runners,
 whose blocks always run in the base environment (and in _lineage_datasets for a
-SQL block's lineage), and in execute_block for the audit
-context of models.predict, which needs only the standard library.
+SQL block's lineage), in execute_block for the audit
+context of models.predict, which needs only the standard library, and for stream sources and
+sinks that run MageML's own classes.
 """
 import ast
 import sys
@@ -20,6 +21,11 @@ ALLOWED = {
     ('execute_block', 'mage_ai.pipeline_services'),
     # The tables a SQL block read and wrote, for lineage: only for SQL blocks.
     ('_lineage_datasets', 'mage_ai.pipeline_services.runtime'),
+    # Stream sources and sinks the engine has no connector for are MageML's own classes:
+    # loaded only by those requests, in a worker that has MageML.
+    ('_stream_sink', 'mage_ai.streaming.sinks.sink_factory'),
+    ('_stream_source', 'mage_ai.streaming.sources.source_factory'),
+    ('_run', 'mage_ai.streaming.sources.base'),
 }
 
 

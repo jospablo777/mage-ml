@@ -128,7 +128,7 @@ AMPLITUDE_COLUMN_FIELDS = {'user_id', 'device_id', 'time', 'insert_id'}
 # Header names whose values are credentials: written as env_var() references.
 CREDENTIAL_HEADER = re.compile(r'auth|token|key|secret|password|cookie', re.IGNORECASE)
 # What comes next, for the message that names an unsupported connector.
-STREAM_PLANNED = 'Kinesis and Pulsar come next'
+STREAM_PLANNED = 'Pulsar comes next'
 # A webhook source's settings: requests signed with an HMAC of the body, and how long a
 # caller waits and a retry's key is remembered.
 WEBHOOK_SETTINGS = {
@@ -1310,6 +1310,69 @@ def _delivery(prefix: str, source: Dict, sinks: List[Dict], dead_letter: Optiona
     return None
 
 
+def _python_sink_types() -> Set[str]:
+    from mage_ai.streaming.constants import SinkType
+
+    return {sink_type.value for sink_type in SinkType}
+
+
+# Sink types MageML's Python executor writes, for the engine's Python sink.
+PYTHON_SINK_TYPES = _python_sink_types()
+
+
+def _python_sink_connector(block, connector_type: str, config: Dict, capture_: Capture,
+                           where: str, problems: List[str]) -> Dict:
+    """
+    A sink the engine has no connector for: MageML's own sink class, run in the service's
+    Python worker. A generic_io sink (a warehouse through mage_ai.io) gets its io_config.yaml
+    profile in its settings, env_var() kept as references the service fills in, so neither
+    the file nor its other profiles go into the service. Secrets written as values stop the
+    export.
+    """
+    settings = dict(config, connector_type=connector_type)
+    from mage_ai.streaming.constants import GENERIC_IO_SINK_TYPES
+
+    def secret(key) -> bool:
+        # A key file's path or an access key's id is not the secret itself.
+        name = str(key).upper()
+        return bool(TABLE_SECRETS.search(name)) and not name.endswith(('_ID', 'PATH'))
+
+    if connector_type in {str(getattr(t, 'value', t)) for t in GENERIC_IO_SINK_TYPES}:
+        profile = config.get('profile') or 'default'
+        path = capture_.project / 'io_config.yaml'
+        try:
+            profile_settings = (
+                compile_io_config(path.read_text(), profile) if path.is_file() else None
+            )
+        except ValueError as error:
+            problems.append(f'{where}: {error}')
+            profile_settings = {}
+        if profile_settings is None:
+            problems.append(f'{where}: io_config.yaml has no profile {profile}.')
+            profile_settings = {}
+        for key, value in profile_settings.items():
+            if secret(key) and _literal(value):
+                problems.append(
+                    f"{where}: profile {profile} writes {key} in io_config.yaml; use "
+                    f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+                )
+        settings['io_config'] = profile_settings
+    for key, value in config.items():
+        if secret(key) and _literal(value):
+            problems.append(
+                f"{where}: {key} is written in the file; use \"{{{{ env_var('NAME') }}}}\" "
+                "and set NAME in the service's environment."
+            )
+    return dict(name=block.uuid, kind='python', config=dict(block=block.uuid, sink=settings))
+
+
+def _project_relative(path: Path, capture_: Capture) -> str:
+    try:
+        return str(path.relative_to(capture_.project.resolve()))
+    except ValueError:
+        return str(path)
+
+
 def _marked_dead_letter(block, pipeline) -> bool:
     """Whether a YAML sink sets `dead_letter: true`."""
     try:
@@ -1324,13 +1387,19 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
                                capture_: Capture, problems: List[str]) -> Optional[Dict]:
     where = f'Pipeline {pipeline.uuid}, {role} {block.uuid}'
     language = str(getattr(block.language, 'value', block.language))
+    path = Path(block.file_path).resolve()
+    if language == 'python' and path.is_file():
+        # A source or sink written in Python runs in a Python worker of its own
+        # (stream_python_source, stream_python_sink).
+        capture_.files.add(path)
+        return dict(name=block.uuid, kind='python', config=dict(
+            block=block.uuid, file=_project_relative(path, capture_)))
     if language != 'yaml':
         problems.append(
             f'{where} is written in {language}; services run stream {role}s set up in YAML '
             f'({", ".join(sorted(kinds))}). Custom Python {role}s come later.'
         )
         return None
-    path = Path(block.file_path).resolve()
     if not path.is_file():
         problems.append(f'{where}: its file {path} is missing.')
         return None
@@ -1347,6 +1416,8 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
     config.pop('event_time', None)
     # Read by sample capture, which redacts them; not a connector setting.
     config.pop('secret_fields', None)
+    if connector_type not in kinds and role != 'source' and connector_type in PYTHON_SINK_TYPES:
+        return _python_sink_connector(block, connector_type, config, capture_, where, problems)
     if connector_type not in kinds:
         problems.append(
             f'{where} uses the {connector_type or "unnamed"} connector; services run '

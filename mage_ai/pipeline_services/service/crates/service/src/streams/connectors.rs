@@ -562,6 +562,7 @@ pub(crate) fn unavailable(kind: ConnectorKind) -> &'static str {
         ConnectorKind::Mysql => "it was built without MySQL; build it with the mysql feature",
         ConnectorKind::Kinesis => "it was built without Kinesis; build it with the kinesis feature",
         ConnectorKind::Http => "HTTP is built in",
+        ConnectorKind::Python => "it runs in the stream's Python worker",
         ConnectorKind::Stdout | ConnectorKind::Feast | ConnectorKind::Amplitude => {
             "it is a sink only"
         }

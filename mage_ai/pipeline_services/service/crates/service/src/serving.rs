@@ -121,12 +121,7 @@ pub(crate) async fn start_service(
         ));
     }
     // A stream's SQL blocks run in the engine; other SQL blocks in the Python worker.
-    let needs_python = manifest.pipelines.iter().any(|p| {
-        p.blocks.iter().any(|b| {
-            matches!(b.language, Language::Python | Language::R)
-                || (b.language == Language::Sql && p.stream.is_none())
-        })
-    });
+    let needs_python = manifest.pipelines.iter().any(|p| p.needs_python());
     let python = if needs_python {
         let worker = common.worker.clone().unwrap_or_else(|| {
             common
@@ -227,12 +222,10 @@ pub(crate) async fn start_service(
                 }
             }
             WarmPython::WithRunOf(pipeline) => {
-                let needs_python = service.manifest.pipeline(&pipeline).is_some_and(|p| {
-                    p.blocks.iter().any(|b| {
-                        matches!(b.language, Language::Python | Language::R)
-                            || (b.language == Language::Sql && p.stream.is_none())
-                    })
-                });
+                let needs_python = service
+                    .manifest
+                    .pipeline(&pipeline)
+                    .is_some_and(|p| p.needs_python());
                 if needs_python {
                     python.warm_in_background().await;
                 }

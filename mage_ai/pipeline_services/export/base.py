@@ -171,10 +171,17 @@ class Capture:
     def needs_python(self) -> bool:
         # The Python worker runs R blocks too, with Mage's R runner, and SQL blocks; a
         # stream's SQL blocks run in the engine.
+        # Stream sinks the engine has no connector for run MageML's sink classes there too.
         return any(
             b['language'] in ('python', 'r')
             for p in self.manifest['pipelines'] for b in p['blocks']
-        ) or any(b['language'] == 'sql' for b in _batch_blocks(self.manifest))
+        ) or any(b['language'] == 'sql' for b in _batch_blocks(self.manifest)) or any(
+            connector.get('kind') == 'python'
+            for p in self.manifest['pipelines'] if p.get('stream')
+            for connector in [*(p['stream'].get('sinks') or []),
+                              (p['stream'].get('errors') or {}).get('dead_letter') or {},
+                              p['stream'].get('source') or {}]
+        )
 
 
 def _digest(path: Path) -> str:

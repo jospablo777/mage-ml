@@ -99,6 +99,16 @@ impl PythonPool {
         })
     }
 
+    /// A pool of one worker with this pool's settings, for what keeps state in its process
+    /// between requests (a stream sink's connection): every request goes to that worker,
+    /// which ends with the pool (its process is killed on drop).
+    pub fn dedicated(&self) -> Arc<PythonPool> {
+        PythonPool::new(PythonConfig {
+            max_workers: 1,
+            ..self.config.clone()
+        })
+    }
+
     /// Starts one worker while the run's first blocks run: a run whose first blocks are
     /// Rust does not wait for Python to start. A worker that cannot start fails the first
     /// block that needs it, with the reason.

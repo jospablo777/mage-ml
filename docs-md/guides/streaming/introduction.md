@@ -833,8 +833,10 @@ groups, NATS durable consumers, PostgreSQL slots, queues) continue where the run
 stopped, also one that ran on Python. Stopping the run stops the engine, also when the
 run's process is killed.
 
-A pipeline the engine cannot run (the Oracle, BigQuery, Snowflake, Redshift, SQL Server,
-DuckDB, Trino or Druid sinks, a source or sink written in Python)
+Sinks the engine has no connector for (BigQuery, Snowflake, Redshift, SQL Server, DuckDB,
+Trino, Oracle, and sinks written in Python) run there as MageML's own sink classes, and
+sources written in Python as MageML runs them, each in a Python worker of its own. A
+pipeline the engine cannot run (a Pulsar source, Protobuf messages)
 runs on MageML's Python executor, and the run's log says why. `MAGE_STREAM_RUNTIME` on the
 server changes that: `auto` (the default), `engine` (fail such runs instead), or `python`
 (every triggered run on Python, as before).
