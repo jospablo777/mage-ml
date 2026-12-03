@@ -12,13 +12,18 @@
 //! as Polars typed it ([`mage_singer::polars_csv`]); Excel's first sheet as pandas'
 //! `read_excel` read it; the columns as pandas' `infer_dtype` typed the rows.
 //!
+//! The answer is downloaded to a temporary file. CSV (gunzipped into another one) is read
+//! from it in two passes, the columns' types then the rows, a row at a time in memory; a
+//! JSON answer's text and an Excel workbook are read whole.
+//!
 //! Different on purpose: an answer other than 2xx fails with its status (Python read any
 //! answer's body as data); a URL's own query is kept (Python wrote `a=1` as `a=['1']`); TLS
 //! certificates are checked unless `verify_ssl` is false (Python never checked them); a JSON
 //! object answer is one row (Python failed on it); a payload is sent as JSON when the
 //! headers' Content-Type says JSON (Python sent a form under that header).
 
-use std::io::Read;
+use std::fs::File;
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::time::Duration;
 
 use mage_singer::polars_csv;
@@ -29,6 +34,8 @@ use mage_singer::{PyValue, SingerError};
 pub const STREAM: &str = "api";
 /// The browser the Python source said it was.
 const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko)              Chrome/86.0.4240.111 Safari/537.36";
+/// Bytes read or written at a time.
+const CHUNK: usize = 1 << 18;
 /// requests' timeout of the Python source.
 const TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -55,25 +62,44 @@ enum Kind {
     Unreadable(&'static str),
 }
 
-/// `_check_response_type`: libmagic's reading of the answer's bytes.
-fn kind_of(body: &[u8]) -> Kind {
-    if body.is_empty() {
-        return Kind::Unreadable("application/x-empty");
+/// Bytes of an answer's start that tell its kind.
+const HEAD: usize = 1 << 16;
+
+/// `_check_response_type`: libmagic's reading of the answer's bytes, read from its file a
+/// chunk at a time.
+fn kind_of(file: &mut File) -> Result<Kind, String> {
+    let fail = |e: std::io::Error| format!("reading the answer: {e}");
+    file.seek(SeekFrom::Start(0)).map_err(fail)?;
+    let mut head = Vec::with_capacity(HEAD);
+    (&mut *file)
+        .take(HEAD as u64)
+        .read_to_end(&mut head)
+        .map_err(fail)?;
+    if head.is_empty() {
+        return Ok(Kind::Unreadable("application/x-empty"));
     }
-    if body.starts_with(&[0x1f, 0x8b]) {
-        return Kind::Gzip;
+    if head.starts_with(&[0x1f, 0x8b]) {
+        return Ok(Kind::Gzip);
     }
-    if body.starts_with(b"PK\x03\x04") {
-        return Kind::Excel;
+    if head.starts_with(b"PK\x03\x04") {
+        return Ok(Kind::Excel);
     }
-    let Ok(text) = std::str::from_utf8(body) else {
-        return Kind::Unreadable("application/octet-stream");
+    file.seek(SeekFrom::Start(0)).map_err(fail)?;
+    if !polars_csv::is_utf8(&mut *file)? {
+        return Ok(Kind::Unreadable("application/octet-stream"));
+    }
+    // The head's whole characters.
+    let text = match std::str::from_utf8(&head) {
+        Ok(text) => text,
+        Err(e) => std::str::from_utf8(&head[..e.valid_up_to()]).unwrap_or_default(),
     };
     let trimmed = text.trim_start();
-    if (trimmed.starts_with('{') || trimmed.starts_with('['))
-        && serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok()
-    {
-        return Kind::Json;
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        file.seek(SeekFrom::Start(0)).map_err(fail)?;
+        let reader = std::io::BufReader::with_capacity(CHUNK, &mut *file);
+        if serde_json::from_reader::<_, serde::de::IgnoredAny>(reader).is_ok() {
+            return Ok(Kind::Json);
+        }
     }
     let head: String = trimmed
         .chars()
@@ -81,16 +107,16 @@ fn kind_of(body: &[u8]) -> Kind {
         .collect::<String>()
         .to_lowercase();
     if head.starts_with("<?xml") {
-        return Kind::Unreadable("text/xml");
+        return Ok(Kind::Unreadable("text/xml"));
     }
     if head.starts_with('<')
         && ["<!doctype html", "<html", "<head", "<body", "<title"]
             .iter()
             .any(|tag| head.contains(tag))
     {
-        return Kind::Unreadable("text/html");
+        return Ok(Kind::Unreadable("text/html"));
     }
-    Kind::Csv
+    Ok(Kind::Csv)
 }
 
 /// The column types of rows, as `infer_dtype` and `convert_data_type` typed the frame
@@ -347,27 +373,26 @@ fn excel_rows(body: &[u8], has_header: bool) -> Result<Vec<PyValue>, SingerError
         .collect())
 }
 
-/// CSV text as Polars read it, as records.
-fn csv_rows(text: &str, separator: u8, has_header: bool) -> Result<Vec<PyValue>, SingerError> {
+/// A CSV answer as Polars read it: its columns typed by a first pass over the file.
+fn csv_answer(file: File, separator: u8, has_header: bool) -> Result<Answer, SingerError> {
     let options = polars_csv::Options {
         separator,
         has_header,
     };
-    let header = polars_csv::header_with(text, options).map_err(invalid)?;
-    let mut rows = Vec::new();
-    polars_csv::for_each_row_with(text, &header, options, |values| {
-        rows.push(PyValue::Dict(
-            header
-                .names
-                .iter()
-                .cloned()
-                .zip(values.iter().cloned())
-                .collect(),
-        ));
-        Ok(())
+    let header = polars_csv::header_from(reader_of(&file)?, options).map_err(invalid)?;
+    Ok(Answer::Csv {
+        file,
+        header,
+        options,
     })
-    .map_err(invalid)?;
-    Ok(rows)
+}
+
+/// A reader of a file from its start.
+fn reader_of(file: &File) -> Result<BufReader<File>, SingerError> {
+    let fail = |e: std::io::Error| invalid(format!("reading the answer: {e}"));
+    let mut file = file.try_clone().map_err(fail)?;
+    file.seek(SeekFrom::Start(0)).map_err(fail)?;
+    Ok(BufReader::with_capacity(CHUNK, file))
 }
 
 /// requests' form encoding of a payload: scalars as `str()`, lists repeated, None left out.
@@ -397,6 +422,12 @@ fn form(payload: &PyValue) -> Option<String> {
 /// An answer's rows.
 pub enum Answer {
     Rows(Vec<PyValue>),
+    /// CSV text in a temporary file, read a row at a time.
+    Csv {
+        file: File,
+        header: polars_csv::Header,
+        options: polars_csv::Options,
+    },
     /// A JSON answer: its text, where each row is in it, and the names of rows that are
     /// not objects (lists or values).
     Json {
@@ -414,6 +445,29 @@ impl Answer {
     ) -> Result<(), SingerError> {
         match self {
             Answer::Rows(rows) => rows.into_iter().try_for_each(each),
+            Answer::Csv {
+                file,
+                header,
+                options,
+            } => {
+                let mut failure = None;
+                polars_csv::for_each_row_from(reader_of(&file)?, &header, options, |values| {
+                    let row = PyValue::Dict(
+                        header
+                            .names
+                            .iter()
+                            .cloned()
+                            .zip(values.iter().cloned())
+                            .collect(),
+                    );
+                    each(row).map_err(|e| {
+                        let message = e.to_string();
+                        failure = Some(e);
+                        message
+                    })
+                })
+                .map_err(|e| failure.take().unwrap_or_else(|| invalid(e)))
+            }
             Answer::Json {
                 text,
                 spans,
@@ -566,8 +620,8 @@ impl ApiSource {
         Ok(url.to_string())
     }
 
-    /// The answer's status and body.
-    fn fetch(&self) -> Result<(u16, Vec<u8>), SingerError> {
+    /// The answer's status and body, in a temporary file.
+    fn fetch(&self) -> Result<(u16, File), SingerError> {
         let url = self.url()?;
         let verify = self
             .config
@@ -639,15 +693,21 @@ impl ApiSource {
             match answer {
                 Ok(mut response) => {
                     let status = response.status().as_u16();
-                    let mut bytes = Vec::new();
-                    response
-                        .body_mut()
-                        .with_config()
-                        .limit(u64::MAX)
-                        .reader()
-                        .read_to_end(&mut bytes)
+                    let fail = |e: std::io::Error| {
+                        invalid(format!(
+                            "Reading the answer of {url} into a temporary file: {e}"
+                        ))
+                    };
+                    let mut out = std::io::BufWriter::with_capacity(
+                        CHUNK,
+                        tempfile::tempfile().map_err(fail)?,
+                    );
+                    let mut body = response.body_mut().with_config().limit(u64::MAX).reader();
+                    std::io::copy(&mut body, &mut out)
                         .map_err(|e| invalid(format!("Reading the answer of {url}: {e}")))?;
-                    return Ok((status, bytes));
+                    out.flush().map_err(fail)?;
+                    let file = out.into_inner().map_err(|e| fail(e.into_error()))?;
+                    return Ok((status, file));
                 }
                 // A connection that failed is tried again, as requests' adapter retried it.
                 Err(e)
@@ -675,12 +735,18 @@ impl ApiSource {
 
     /// `load_data`: the answer's rows.
     pub fn answer(&self) -> Result<Answer, SingerError> {
-        let (status, body) = self.fetch()?;
+        let (status, mut body) = self.fetch()?;
         let url = text(&self.config, "url").unwrap_or_default();
+        let fail = |e: std::io::Error| invalid(format!("reading the answer of {url}: {e}"));
         if !(200..300).contains(&status) {
+            let mut start = Vec::new();
+            reader_of(&body)?
+                .take(1200)
+                .read_to_end(&mut start)
+                .map_err(fail)?;
             return Err(invalid(format!(
                 "The API answered {status} to {url}: {}",
-                String::from_utf8_lossy(&body)
+                String::from_utf8_lossy(&start)
                     .chars()
                     .take(300)
                     .collect::<String>()
@@ -696,33 +762,46 @@ impl ApiSource {
             }
         };
         let has_header = self.config.get("has_header").is_some_and(PyValue::truthy);
-        let utf8 = |bytes: &[u8]| {
-            String::from_utf8(bytes.to_vec())
-                .map_err(|e| invalid(format!("The answer of {url} is not UTF-8 text: {e}")))
+        let csv = |file: File, separator: u8| {
+            if !polars_csv::is_utf8(reader_of(&file)?).map_err(invalid)? {
+                return Err(invalid(format!("The answer of {url} is not UTF-8 text.")));
+            }
+            csv_answer(file, separator, has_header)
+        };
+        let bytes = |file: &File| -> Result<Vec<u8>, SingerError> {
+            let mut bytes = Vec::new();
+            reader_of(file)?.read_to_end(&mut bytes).map_err(fail)?;
+            Ok(bytes)
         };
         if url.starts_with("https://docs.google") {
             return if url.ends_with("output=csv") {
-                csv_rows(&utf8(&body)?, separator, has_header).map(Answer::Rows)
+                csv(body, separator)
             } else if url.ends_with("output=tsv") {
-                csv_rows(&utf8(&body)?, b'\t', has_header).map(Answer::Rows)
+                csv(body, b'\t')
             } else if url.ends_with("output=xlsx") {
-                excel_rows(&body, has_header).map(Answer::Rows)
+                excel_rows(&bytes(&body)?, has_header).map(Answer::Rows)
             } else {
                 Err(invalid("Extension not allowed, please use CSV,TSV or XLSX"))
             };
         }
-        match kind_of(&body) {
-            Kind::Csv => csv_rows(&utf8(&body)?, separator, has_header).map(Answer::Rows),
+        match kind_of(&mut body).map_err(invalid)? {
+            Kind::Csv => csv_answer(body, separator, has_header),
             Kind::Gzip => {
-                let mut text = Vec::new();
-                flate2::read::MultiGzDecoder::new(&body[..])
-                    .read_to_end(&mut text)
-                    .map_err(|e| invalid(format!("The gzipped answer of {url}: {e}")))?;
-                csv_rows(&utf8(&text)?, separator, has_header).map(Answer::Rows)
+                // Gunzipped into another temporary file.
+                let mut out =
+                    std::io::BufWriter::with_capacity(CHUNK, tempfile::tempfile().map_err(fail)?);
+                std::io::copy(
+                    &mut flate2::bufread::MultiGzDecoder::new(reader_of(&body)?),
+                    &mut out,
+                )
+                .map_err(|e| invalid(format!("The gzipped answer of {url}: {e}")))?;
+                let text = out.into_inner().map_err(|e| fail(e.into_error()))?;
+                csv(text, separator)
             }
-            Kind::Excel => excel_rows(&body, has_header).map(Answer::Rows),
+            // A workbook is read whole, as pandas read it.
+            Kind::Excel => excel_rows(&bytes(&body)?, has_header).map(Answer::Rows),
             Kind::Json => {
-                let text = String::from_utf8(body).map_err(|e| invalid(e.to_string()))?;
+                let text = String::from_utf8(bytes(&body)?).map_err(|e| invalid(e.to_string()))?;
                 self.json_answer(text)
             }
             Kind::Unreadable(kind) => Err(invalid(format!(
@@ -1015,6 +1094,11 @@ mod tests {
 
     #[test]
     fn answers_are_told_apart_as_libmagic_told_them() {
+        let kind_of = |bytes: &[u8]| {
+            let mut file = tempfile::tempfile().unwrap();
+            file.write_all(bytes).unwrap();
+            super::kind_of(&mut file).unwrap()
+        };
         assert_eq!(kind_of(b"a,b\n1,2\n"), Kind::Csv);
         assert_eq!(kind_of(b"[{\"a\": 1}]"), Kind::Json);
         assert_eq!(kind_of(b"  {\"a\": 1}"), Kind::Json);

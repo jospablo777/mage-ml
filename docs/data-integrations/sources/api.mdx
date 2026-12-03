@@ -41,6 +41,9 @@ Python program wrote, which it replaced.
   first sheet as pandas read it (a column of numbers with a blank becomes decimal numbers,
   dates become ISO 8601 text); JSON rows keep their values, nested ones too. Column types:
   integer, number, boolean, object, array, or text for anything else or a mix.
+- The answer downloads to a temporary file in `TMPDIR`. CSV answers are read from it a row
+  at a time, so memory does not grow with their size; JSON answers' text and Excel
+  workbooks are read whole.
 - `query` is added to the URL's own parameters (the config's win). A `payload` is a form,
   or JSON when `headers` has a JSON `Content-Type`.
 - Different from the Python program: an answer other than 2xx fails with its status (it

@@ -25,6 +25,8 @@ calamine = { version = "0.39", default-features = false, features = ["dates"] }
 url = "2"
 # The api source's gzipped CSV answers.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# The api source's answer, read from a temporary file rather than held in memory.
+tempfile = "3"
 
 [dev-dependencies]
 tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "time", "sync"] }

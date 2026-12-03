@@ -19,7 +19,9 @@
 //! Objects are CSV or Parquet: the config's `file_type` (S3), else `.parquet` or `.csv` in
 //! the key; other objects have no rows. CSV is typed as Polars typed it for the Python
 //! programs ([`csv`]), Parquet values written as pandas wrote them ([`values`]). Each object
-//! is read whole, the next one downloading while it is read.
+//! is downloaded to a temporary file, the next one downloading while it is read; Parquet is
+//! read a batch at a time, CSV in two passes (the columns' types, then the values), so an
+//! object's size never sets the memory used.
 //!
 //! As the Python programs: a STATE line after each record of an INCREMENTAL stream, counts
 //! of 0, a sample of each stream's first object. Different on purpose: a missing `prefix`
@@ -34,7 +36,6 @@ mod tests;
 
 use std::sync::Arc;
 
-use bytes::Bytes;
 use futures_util::StreamExt;
 use mage_singer::source::{Counts, Log, RowLines, SourceSession, StreamPlan};
 use mage_singer::{PyValue, SingerError};
@@ -288,18 +289,37 @@ impl FileSource {
         }
     }
 
-    fn fetch(&self, object: &Object) -> JoinHandle<Result<Bytes, object_store::Error>> {
+    /// Starts downloading an object into a temporary file, a chunk at a time (deleted when
+    /// the file is dropped).
+    fn fetch(&self, object: &Object) -> JoinHandle<Result<std::fs::File, String>> {
         let store = self.store.clone();
         let location = object.location.clone();
-        self.handle
-            .spawn(async move { store.get(&location).await?.bytes().await })
+        self.handle.spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            let mut chunks = store
+                .get(&location)
+                .await
+                .map_err(|e| e.to_string())?
+                .into_stream();
+            let file = tempfile::tempfile().map_err(|e| format!("a temporary file: {e}"))?;
+            let mut out = tokio::fs::File::from_std(file);
+            while let Some(chunk) = chunks.next().await {
+                out.write_all(&chunk.map_err(|e| e.to_string())?)
+                    .await
+                    .map_err(|e| format!("a temporary file: {e}"))?;
+            }
+            out.flush()
+                .await
+                .map_err(|e| format!("a temporary file: {e}"))?;
+            Ok(out.into_std().await)
+        })
     }
 
     fn wait(
         &self,
         object: &Object,
-        download: JoinHandle<Result<Bytes, object_store::Error>>,
-    ) -> Result<Bytes, SingerError> {
+        download: JoinHandle<Result<std::fs::File, String>>,
+    ) -> Result<std::fs::File, SingerError> {
         self.handle
             .block_on(download)
             .map_err(|e| invalid(format!("{}: {e}", self.url(&object.key))))?
@@ -352,19 +372,23 @@ impl FileSource {
                     .collect())
             }
             Format::Csv => {
-                let bytes = self.wait(object, self.fetch(object))?;
-                self.columns(object, &bytes)
+                let file = self.wait(object, self.fetch(object))?;
+                self.columns(object, &file)
             }
             Format::Other => Ok(Vec::new()),
         }
     }
 
     /// A file's columns, as discovery types them.
-    pub fn columns(&self, object: &Object, bytes: &[u8]) -> Result<Columns, SingerError> {
+    pub fn columns(&self, object: &Object, file: &std::fs::File) -> Result<Columns, SingerError> {
         let fail = |e: String| invalid(format!("{}: {e}", self.url(&object.key)));
+        let file = || file.try_clone().map_err(|e| fail(e.to_string()));
         match self.format(&object.key) {
             Format::Csv => {
-                let header = csv::header(&csv::decoded(bytes)).map_err(fail)?;
+                let text = csv::text(file()?).map_err(fail)?;
+                let header =
+                    csv::header_from(text.reader().map_err(fail)?, csv::Options::default())
+                        .map_err(fail)?;
                 Ok(header
                     .names
                     .into_iter()
@@ -372,9 +396,8 @@ impl FileSource {
                     .collect())
             }
             Format::Parquet => {
-                let builder =
-                    ParquetRecordBatchReaderBuilder::try_new(Bytes::copy_from_slice(bytes))
-                        .map_err(|e| fail(e.to_string()))?;
+                let builder = ParquetRecordBatchReaderBuilder::try_new(file()?)
+                    .map_err(|e| fail(e.to_string()))?;
                 Ok(builder
                     .schema()
                     .fields()
@@ -391,7 +414,7 @@ impl FileSource {
     pub fn rows(
         &self,
         object: &Object,
-        bytes: Bytes,
+        file: std::fs::File,
         names: &[String],
         each: &mut dyn FnMut(Vec<PyValue>) -> Result<(), SingerError>,
     ) -> Result<(), SingerError> {
@@ -422,10 +445,13 @@ impl FileSource {
         let mut failure: Option<SingerError> = None;
         match self.format(&object.key) {
             Format::Csv => {
-                let text = csv::decoded(&bytes);
-                let header = csv::header(&text).map_err(fail)?;
+                // Two passes over the file: the columns' types, then the values.
+                let text = csv::text(file).map_err(fail)?;
+                let options = csv::Options::default();
+                let header =
+                    csv::header_from(text.reader().map_err(fail)?, options).map_err(fail)?;
                 let from = sources(&header.names);
-                csv::for_each_row(&text, &header, |row| {
+                csv::for_each_row_from(text.reader().map_err(fail)?, &header, options, |row| {
                     let values = from
                         .iter()
                         .map(|f| match f {
@@ -443,7 +469,7 @@ impl FileSource {
                 .map_err(|e| failure.take().unwrap_or_else(|| fail(e)))?;
             }
             Format::Parquet => {
-                let builder = ParquetRecordBatchReaderBuilder::try_new(bytes)
+                let builder = ParquetRecordBatchReaderBuilder::try_new(file)
                     .map_err(|e| fail(e.to_string()))?;
                 let zones = zones(builder.metadata().file_metadata().key_value_metadata());
                 let reader = builder
@@ -565,9 +591,9 @@ impl FileSource {
                 samples.push((stream.clone(), Vec::new()));
                 continue;
             };
-            let bytes = self.wait(first, self.fetch(first))?;
+            let file = self.wait(first, self.fetch(first))?;
             let mut names: Vec<String> = self
-                .columns(first, &bytes)?
+                .columns(first, &file)?
                 .into_iter()
                 .map(|(n, _)| n)
                 .collect();
@@ -575,7 +601,7 @@ impl FileSource {
                 names.push(MODIFIED.into());
             }
             let mut records = Vec::new();
-            self.rows(first, bytes, &names, &mut |values| {
+            self.rows(first, file, &names, &mut |values| {
                 records.push(PyValue::Dict(names.iter().cloned().zip(values).collect()));
                 Ok(())
             })?;
@@ -772,9 +798,9 @@ impl SourceSession for Session<'_> {
         let mut next = objects.first().map(|o| source.fetch(o));
         for (index, object) in objects.iter().enumerate() {
             let download = next.take().expect("each object's download is started");
-            let bytes = source.wait(object, download)?;
+            let file = source.wait(object, download)?;
             next = objects.get(index + 1).map(|o| source.fetch(o));
-            source.rows(object, bytes, &names, &mut |values| rows.row(values))?;
+            source.rows(object, file, &names, &mut |values| rows.row(values))?;
         }
         Ok(())
     }

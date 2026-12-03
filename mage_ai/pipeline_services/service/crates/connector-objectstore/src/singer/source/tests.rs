@@ -143,6 +143,25 @@ fn text_that_is_not_utf8_is_decoded() {
 }
 
 #[test]
+fn text_is_read_a_chunk_at_a_time() {
+    // A character cut by the end of the first chunk (1 << 18 bytes) is still UTF-8.
+    let mut text = String::from("a\n");
+    text.push_str(&"x".repeat((1 << 18) - text.len() - 1));
+    text.push_str("é\n");
+    assert_eq!(csv::decoded(text.as_bytes()), text);
+    // Latin-1 longer than a chunk is decoded whole, its characters kept across chunks.
+    let latin: Vec<u8> = b"a\n"
+        .iter()
+        .copied()
+        .chain(b"caf\xe9\n".repeat(100_000))
+        .collect();
+    let decoded = csv::decoded(&latin);
+    assert_eq!(decoded.len(), 2 + "café\n".len() * 100_000);
+    assert!(decoded.ends_with("café\ncafé\n"));
+    assert_eq!(csv::decoded(b""), "");
+}
+
+#[test]
 fn decimals_print_as_python_prints_them() {
     use mage_singer::pyvalue::decimal_string;
     assert_eq!(decimal_string(false, "150", -2), "1.50");

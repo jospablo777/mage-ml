@@ -82,6 +82,9 @@ MageML's Python program (tap-sftp) wrote, which it replaced.
   where text is allowed; numbers lose their commas (`1,000` is 1000 in an integer column).
 - A sync reads the files modified after the stream's `modified_since` bookmark (else
   `start_date`), oldest first, and writes a STATE after each file.
+- Memory does not grow with a file's size. Each file downloads to a temporary file in
+  `TMPDIR` (decrypted into another), then is read a row at a time, through gzip and zip
+  members too.
 - Different from the Python program: files are read oldest first (it followed the server's
   listing order, and its bookmark could move back); NaN and infinite numbers are null (it
   failed); GPG files are decrypted (its GnuPG package did not match the code, so it always

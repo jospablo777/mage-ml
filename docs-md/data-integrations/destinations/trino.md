@@ -43,6 +43,7 @@ To avoid residual files when MageML creates temp tables, set:
 
 ```yaml
 ignore_location_for_temp_tables: true
+```
 
 ## How the destination writes
 
@@ -60,3 +61,5 @@ wrote, which it replaced.
   `IGNORE` keeps it); other connectors append.
 - `--truncate_table` (before a `FULL_TABLE` sync) runs `DELETE FROM`, or `TRUNCATE TABLE`
   where the connector deletes no rows (memory).
+
+The [PostgreSQL to Trino tutorial](../../guides/postgres-to-trino.md) loads a table.

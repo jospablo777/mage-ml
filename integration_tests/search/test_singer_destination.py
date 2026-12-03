@@ -104,12 +104,13 @@ def test_index_names_with_the_templates_dates(cluster, tmp_path):
     assert names == [f'{prefix}-2024.03-{year}', f'{prefix}-2025.12-{year}']
 
 
+# Elasticsearch only: OpenSearch has no _op_type setting (a skip would fail CI's no-skips
+# check).
+@pytest.mark.parametrize('cluster', ['elasticsearch'], indirect=True)
 def test_updates_send_the_record_as_doc(cluster, tmp_path):
     """Elasticsearch's _op_type update: the record's fields update the document (the Python
     program sent the record as a whole document, which the cluster refused)."""
-    name, url, table = cluster
-    if name != 'elasticsearch':
-        pytest.skip('OpenSearch has no _op_type setting')
+    _, url, table = cluster
     properties = {'guid': {'type': ['string']}, 'a': {'type': ['null', 'integer']},
                   'b': {'type': ['null', 'integer']}}
     keyed = {'s': {'_id': 'guid'}}

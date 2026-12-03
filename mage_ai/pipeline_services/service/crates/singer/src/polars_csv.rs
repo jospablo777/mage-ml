@@ -118,7 +118,8 @@ impl<'a> Rows<'a> {
                 let after = (at + 1).min(bytes.len());
                 let end = field_end(bytes, after, self.separator);
                 if end > after {
-                    let rest = trim_cr(&self.text[after..end], bytes.get(end) == Some(&b'\n'));
+                    let at_line_end = end >= bytes.len() || bytes[end] == b'\n';
+                    let rest = trim_cr(&self.text[after..end], at_line_end);
                     text.to_mut().push_str(rest);
                 }
                 fields.push(Field { text, quoted: true });
@@ -312,6 +313,105 @@ impl Default for Options {
     }
 }
 
+/// Whether `reader`'s bytes are UTF-8, read a chunk at a time (a character cut by a
+/// chunk's end is carried into the next).
+pub fn is_utf8(mut reader: impl std::io::Read) -> Result<bool, String> {
+    let mut buffer = vec![0u8; 1 << 18];
+    // Bytes of a character the last chunk's end cut, at the buffer's start.
+    let mut carried = 0;
+    loop {
+        let read = reader
+            .read(&mut buffer[carried..])
+            .map_err(|e| format!("reading the text: {e}"))?;
+        if read == 0 {
+            return Ok(carried == 0);
+        }
+        let filled = carried + read;
+        match std::str::from_utf8(&buffer[..filled]) {
+            Ok(_) => carried = 0,
+            Err(e) if e.error_len().is_none() => {
+                let valid = e.valid_up_to();
+                buffer.copy_within(valid..filled, 0);
+                carried = filled - valid;
+            }
+            Err(_) => return Ok(false),
+        }
+    }
+}
+
+/// The records of a CSV text read from `reader`, one at a time: a record is a line, or
+/// several when a quoted value holds line ends. Memory holds one record.
+pub struct RecordReader<R> {
+    reader: R,
+    record: String,
+    separator: u8,
+}
+
+impl<R: std::io::BufRead> RecordReader<R> {
+    pub fn new(reader: R, separator: u8) -> RecordReader<R> {
+        RecordReader {
+            reader,
+            record: String::new(),
+            separator,
+        }
+    }
+
+    /// The next record's text without its line end, or None at the end.
+    pub fn next_record(&mut self) -> Result<Option<&str>, String> {
+        #[derive(Clone, Copy, PartialEq)]
+        enum State {
+            FieldStart,
+            Unquoted,
+            Quoted,
+            QuoteInQuoted,
+        }
+        self.record.clear();
+        let mut state = State::FieldStart;
+        loop {
+            let start = self.record.len();
+            let read = self
+                .reader
+                .read_line(&mut self.record)
+                .map_err(|e| format!("reading the CSV: {e}"))?;
+            if read == 0 {
+                return Ok((!self.record.is_empty()).then_some(self.record.as_str()));
+            }
+            let mut ended = false;
+            for &byte in &self.record.as_bytes()[start..] {
+                state = match (state, byte) {
+                    (State::Quoted, b'"') => State::QuoteInQuoted,
+                    (State::Quoted, _) => State::Quoted,
+                    (State::QuoteInQuoted, b'"') => State::Quoted,
+                    (_, b'\n') => {
+                        ended = true;
+                        break;
+                    }
+                    (_, b) if b == self.separator => State::FieldStart,
+                    (State::FieldStart, b'"') => State::Quoted,
+                    _ => State::Unquoted,
+                };
+            }
+            if ended {
+                self.record.pop();
+                return Ok(Some(self.record.as_str()));
+            }
+        }
+    }
+}
+
+/// A record's fields (a blank line is one empty field: a row of nulls).
+fn fields_of<'a>(record: &'a str, separator: u8, out: &mut Vec<Field<'a>>) {
+    out.clear();
+    if record.is_empty() {
+        out.push(Field {
+            text: Cow::Borrowed(""),
+            quoted: false,
+        });
+        return;
+    }
+    Rows::with_separator(record, separator).next_into(out);
+}
+
 /// The columns of `text`, typed by every row.
 pub fn header(text: &str) -> Result<Header, String> {
     header_with(text, Options::default())
@@ -319,25 +419,37 @@ pub fn header(text: &str) -> Result<Header, String> {
 
 /// The columns of `text` read with `options`, typed by every row.
 pub fn header_with(text: &str, options: Options) -> Result<Header, String> {
-    let mut rows = Rows::with_separator(text, options.separator);
-    let mut fields = Vec::new();
-    if text.is_empty() || !rows.next_into(&mut fields) {
-        return Err("empty CSV".into());
-    }
-    let names = if options.has_header {
-        names(&fields)
-    } else {
-        (1..=fields.len()).map(|i| format!("column_{i}")).collect()
-    };
-    let mut kinds = vec![Kind::Null; names.len()];
-    if !options.has_header {
-        for (kind, field) in kinds.iter_mut().zip(&fields) {
-            *kind = kind.merge(kind_of(field));
+    header_from(std::io::Cursor::new(text.as_bytes()), options)
+}
+
+/// The columns of the CSV text `reader` gives, typed by every row, one row in memory.
+pub fn header_from(reader: impl std::io::BufRead, options: Options) -> Result<Header, String> {
+    let mut records = RecordReader::new(reader, options.separator);
+    let names;
+    let mut kinds;
+    {
+        let mut fields = Vec::new();
+        let Some(first) = records.next_record()? else {
+            return Err("empty CSV".into());
+        };
+        fields_of(first, options.separator, &mut fields);
+        names = if options.has_header {
+            self::names(&fields)
+        } else {
+            (1..=fields.len()).map(|i| format!("column_{i}")).collect()
+        };
+        kinds = vec![Kind::Null; names.len()];
+        if !options.has_header {
+            for (kind, field) in kinds.iter_mut().zip(&fields) {
+                *kind = kind.merge(kind_of(field));
+            }
         }
     }
     let mut row = 1u64;
-    while rows.next_into(&mut fields) {
+    while let Some(record) = records.next_record()? {
         row += 1;
+        let mut fields = Vec::with_capacity(names.len());
+        fields_of(record, options.separator, &mut fields);
         if fields.len() > names.len() {
             return Err(too_long(row, fields.len(), names.len()));
         }
@@ -368,17 +480,28 @@ pub fn for_each_row_with(
     text: &str,
     header: &Header,
     options: Options,
+    each: impl FnMut(&[PyValue]) -> Result<(), String>,
+) -> Result<(), String> {
+    for_each_row_from(std::io::Cursor::new(text.as_bytes()), header, options, each)
+}
+
+/// Each row's values of the CSV text `reader` gives, one row in memory.
+pub fn for_each_row_from(
+    reader: impl std::io::BufRead,
+    header: &Header,
+    options: Options,
     mut each: impl FnMut(&[PyValue]) -> Result<(), String>,
 ) -> Result<(), String> {
-    let mut rows = Rows::with_separator(text, options.separator);
-    let mut fields = Vec::new();
+    let mut records = RecordReader::new(reader, options.separator);
     if options.has_header {
-        rows.next_into(&mut fields);
+        records.next_record()?;
     }
     let mut values = Vec::with_capacity(header.names.len());
     let mut row = u64::from(options.has_header);
-    while rows.next_into(&mut fields) {
+    while let Some(record) = records.next_record()? {
         row += 1;
+        let mut fields = Vec::with_capacity(header.names.len());
+        fields_of(record, options.separator, &mut fields);
         if fields.len() > header.names.len() {
             return Err(too_long(row, fields.len(), header.names.len()));
         }
@@ -435,5 +558,43 @@ mod tests {
             values,
             vec![vec![PyValue::Int("1".into()), PyValue::Str("a\tb".into())]]
         );
+    }
+
+    #[test]
+    fn utf8_is_checked_a_chunk_at_a_time() {
+        let mut text = "x".repeat((1 << 18) - 1).into_bytes();
+        text.extend("é".as_bytes());
+        assert!(is_utf8(&text[..]).unwrap());
+        text.push(0xe9);
+        assert!(!is_utf8(&text[..]).unwrap());
+        assert!(!is_utf8(&b"caf\xc3"[..]).unwrap());
+        assert!(is_utf8(&b""[..]).unwrap());
+    }
+
+    #[test]
+    fn records_are_read_one_at_a_time() {
+        let s = |text: &str| PyValue::Str(text.into());
+        // CRLF line ends, a quoted value holding one, a blank line, no last line end.
+        let text = "a,b\r\n1,\"y\r\nz\"\r\n\r\n2,\"q\"x\r\n3,w";
+        let (header, values) = rows(text, Options::default());
+        assert_eq!(header.kinds, [Kind::Integer, Kind::Text]);
+        assert_eq!(
+            values,
+            vec![
+                vec![PyValue::Int("1".into()), s("y\r\nz")],
+                vec![PyValue::Null, PyValue::Null],
+                vec![PyValue::Int("2".into()), s("qx")],
+                vec![PyValue::Int("3".into()), s("w")],
+            ]
+        );
+        // The same text read through a small buffer: records cut by its end stay whole.
+        let reader = std::io::BufReader::with_capacity(4, text.as_bytes());
+        let mut out = Vec::new();
+        for_each_row_from(reader, &header, Options::default(), |row| {
+            out.push(row.to_vec());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(out, values);
     }
 }

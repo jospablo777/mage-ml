@@ -51,6 +51,9 @@ which it replaced.
 - `FULL_TABLE` reads every object. `INCREMENTAL` with `_s3_last_modified` as the
   replication key reads only the objects written after the bookmark, and writes a STATE line
   after each record, so the next run starts after the last object read.
-- Each object is read whole; the next one downloads while it is read.
+- Memory does not grow with an object's size. Each object downloads to a temporary file
+  (the next one downloads while it is read). Parquet is read 8,192 rows at a time, CSV in
+  two passes: the columns' types, then the rows. A 128 MB object syncs in under 80 MB.
+  The temporary files go to `TMPDIR` and are deleted after each object.
 
 The [S3 files tutorial](../../guides/s3-files-incremental.md) loads new files into PostgreSQL.

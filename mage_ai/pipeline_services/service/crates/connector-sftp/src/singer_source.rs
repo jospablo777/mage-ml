@@ -23,6 +23,9 @@
 //! `decryption_configs`, files are decrypted by `gpg` with the private key kept in AWS SSM
 //! (`SSM_key_name`), imported into `gnupghome`.
 //!
+//! Each file is downloaded to a temporary file (decrypted into another), then read a chunk
+//! at a time, a row at a time in memory: a file's size never sets the memory used.
+//!
 //! Different on purpose: files are read oldest first, so the bookmark only moves forward
 //! (Python followed the server's listing order and could keep an older file's time); NaN and
 //! infinite numbers are written as null (Python failed the sync); a decrypted file's
@@ -43,6 +46,8 @@ const META_COLUMNS: [&str; 3] = [SOURCE_FILE, SOURCE_LINENO, SOURCE_LAST_MODIFIE
 const BOOKMARK: &str = "modified_since";
 /// Rows of the newest file that type a table's columns.
 const SAMPLE_ROWS: usize = 1000;
+/// Bytes read or written at a time.
+const CHUNK: usize = 1 << 18;
 
 fn invalid(message: impl Into<String>) -> SingerError {
     SingerError::Invalid(message.into())
@@ -311,33 +316,51 @@ impl SftpSource {
         Ok(files)
     }
 
-    /// A file's text parts: decrypted, then gunzipped or unzipped, each with the name it is
-    /// read as.
-    fn contents(&self, file: &RemoteFile) -> Result<(String, Vec<Vec<u8>>), SingerError> {
-        let mut bytes = self
+    /// A file downloaded to a temporary file, decrypted when the source decrypts, with the
+    /// name it is read as.
+    fn download(&self, file: &RemoteFile) -> Result<(String, std::fs::File), SingerError> {
+        let fail = |e: String| invalid(format!("{}: {e}", file.path));
+        let local = self
             .handle
-            .block_on(self.sftp.read(file.path.as_str()))
-            .map_err(|e| invalid(format!("{}: {e}", file.path)))?;
+            .block_on(async {
+                use tokio::io::AsyncWriteExt;
+                let mut remote = self
+                    .sftp
+                    .open(file.path.as_str())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let local = tempfile::tempfile().map_err(|e| format!("a temporary file: {e}"))?;
+                let mut local =
+                    tokio::io::BufWriter::with_capacity(CHUNK, tokio::fs::File::from_std(local));
+                tokio::io::copy(&mut remote, &mut local)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                local.flush().await.map_err(|e| e.to_string())?;
+                remote.close().await.map_err(|e| e.to_string())?;
+                Ok(local.into_inner().into_std().await)
+            })
+            .map_err(fail)?;
         let mut name = file.path.clone();
-        if let Some(decryption) = &self.decryption {
-            bytes = self.decrypt(decryption, &file.path, &bytes)?;
-            // os.path.splitext: the name without its last extension.
-            if let Some((stem, _)) = name.rsplit_once('.')
-                && !stem.ends_with('/')
-                && !stem.is_empty()
-            {
-                name = stem.to_string();
-            }
+        let Some(decryption) = &self.decryption else {
+            return Ok((name, local));
+        };
+        let local = self.decrypt(decryption, &file.path, local)?;
+        // os.path.splitext: the name without its last extension.
+        if let Some((stem, _)) = name.rsplit_once('.')
+            && !stem.ends_with('/')
+            && !stem.is_empty()
+        {
+            name = stem.to_string();
         }
-        Ok((name.clone(), decompress(&name, bytes)?))
+        Ok((name, local))
     }
 
     fn decrypt(
         &self,
         decryption: &Decryption,
         path: &str,
-        bytes: &[u8],
-    ) -> Result<Vec<u8>, SingerError> {
+        file: std::fs::File,
+    ) -> Result<std::fs::File, SingerError> {
         if self.key_imported.get().is_none() {
             let key = self
                 .handle
@@ -345,26 +368,31 @@ impl SftpSource {
             gpg_import(&decryption.gnupghome, &key)?;
             let _ = self.key_imported.set(());
         }
-        gpg_decrypt(&decryption.gnupghome, &decryption.passphrase, bytes)
+        gpg_decrypt(&decryption.gnupghome, &decryption.passphrase, file)
             .map_err(|e| invalid(format!("Decryption of file failed: {path}: {e}")))
     }
 
     /// The rows of a file's parts, as `DictReader` read them, with the header checks of
-    /// `get_row_iterator`; `each` gets the row's (name, value) pairs.
+    /// `get_row_iterator`; `each` gets the row's (name, value) pairs and says whether to go
+    /// on. A row at a time is in memory.
     fn rows(
         &self,
         table: &TableSpec,
         name: &str,
-        parts: &[Vec<u8>],
+        file: std::fs::File,
         mut each: impl FnMut(Vec<(String, PyValue)>) -> Result<bool, SingerError>,
     ) -> Result<Vec<String>, SingerError> {
+        let fail = |e: String| invalid(format!("{name}: {e}"));
         let mut fieldnames = Vec::new();
-        for part in parts {
-            let part = skip_lines(part, table.skip_rows);
-            let decoded =
-                decode(part, &table.encoding).map_err(|e| invalid(format!("{name}: {e}")))?;
-            let text = pycsv::universal_newlines(&decoded);
-            let mut reader = DictReader::new(&text, table.delimiter);
+        each_part(name, file, &mut |part| {
+            skip_lines(part, table.skip_rows).map_err(fail)?;
+            let mut chars = pycsv::Decoded::new(part, &table.encoding).map_err(fail)?;
+            let error = chars.error();
+            let failed = || error.get().map(|e| fail(e.clone()));
+            let mut reader = DictReader::new(&mut chars, table.delimiter);
+            if let Some(e) = failed() {
+                return Err(e);
+            }
             if table.sanitize_header {
                 reader.fieldnames = reader
                     .fieldnames
@@ -384,8 +412,8 @@ impl SftpSource {
                 .filter(|k| !headers.contains(&k.as_str()))
                 .collect();
             if !missing.is_empty() {
-                return Err(invalid(format!(
-                    "{name}: CSV file missing required headers: {missing:?}"
+                return Err(fail(format!(
+                    "CSV file missing required headers: {missing:?}"
                 )));
             }
             let missing: Vec<&String> = table
@@ -394,17 +422,25 @@ impl SftpSource {
                 .filter(|k| !headers.contains(&k.as_str()))
                 .collect();
             if !missing.is_empty() {
-                return Err(invalid(format!(
-                    "{name}: CSV file missing date_overrides headers: {missing:?}"
+                return Err(fail(format!(
+                    "CSV file missing date_overrides headers: {missing:?}"
                 )));
             }
             fieldnames = reader.fieldnames.clone();
             while let Some(row) = reader.next_row() {
+                // A row the decoding error cut is not a row.
+                if let Some(e) = failed() {
+                    return Err(e);
+                }
                 if !each(row)? {
-                    return Ok(fieldnames);
+                    return Ok(false);
                 }
             }
-        }
+            match failed() {
+                Some(e) => Err(e),
+                None => Ok(true),
+            }
+        })?;
         Ok(fieldnames)
     }
 
@@ -418,9 +454,9 @@ impl SftpSource {
         else {
             return Ok(PyValue::Dict(Vec::new()));
         };
-        let (name, parts) = self.contents(newest)?;
+        let (name, local) = self.download(newest)?;
         let mut samples: Vec<Vec<(String, PyValue)>> = Vec::new();
-        let fieldnames = self.rows(table, &name, &parts, |mut row| {
+        let fieldnames = self.rows(table, &name, local, |mut row| {
             row.retain(|(k, _)| k != pycsv::EXTRA);
             samples.push(row);
             Ok(samples.len() < SAMPLE_ROWS)
@@ -545,9 +581,9 @@ impl SftpSource {
             let files = self.files(table)?;
             let mut records = Vec::new();
             if let Some(newest) = files.last() {
-                let (file_name, parts) = self.contents(newest)?;
+                let (file_name, local) = self.download(newest)?;
                 let mut lineno = 2u64;
-                self.rows(table, &file_name, &parts, |row| {
+                self.rows(table, &file_name, local, |row| {
                     records.push(converter.record(row, &file_name, lineno, newest)?);
                     lineno += 1;
                     Ok(records.len() < SAMPLE_ROWS)
@@ -627,9 +663,9 @@ impl SftpSource {
             let mut synced = 0u64;
             let mut lines = String::with_capacity(1 << 20);
             for file in &files {
-                let (file_name, parts) = self.contents(file)?;
+                let (file_name, local) = self.download(file)?;
                 let started = synced;
-                self.rows(table, &file_name, &parts, |row| {
+                self.rows(table, &file_name, local, |row| {
                     // sync_file's count of the file's records, from 2 (the header's line).
                     let lineno = synced - started + 2;
                     let record = converter.record(row, &file_name, lineno, file)?;
@@ -681,73 +717,56 @@ fn shellexpand_home(path: &str) -> String {
 }
 
 /// The first `n` lines (by `\n`) left out, as `iterable.__next__()` skipped them.
-fn skip_lines(bytes: &[u8], n: usize) -> &[u8] {
-    let mut rest = bytes;
+fn skip_lines(reader: &mut dyn std::io::BufRead, n: usize) -> Result<(), String> {
+    let mut line = Vec::new();
     for _ in 0..n {
-        match rest.iter().position(|&b| b == b'\n') {
-            Some(at) => rest = &rest[at + 1..],
-            None => return &[],
+        line.clear();
+        if reader
+            .read_until(b'\n', &mut line)
+            .map_err(|e| e.to_string())?
+            == 0
+        {
+            break;
         }
     }
-    rest
+    Ok(())
 }
 
-/// A part decoded with Python's codec name (`utf-8` keeps a byte order mark as text;
-/// `utf-8-sig` drops it), failing on bytes the encoding has no character for.
-pub fn decode(bytes: &[u8], encoding: &str) -> Result<String, String> {
-    let label = encoding.trim().to_lowercase().replace('_', "-");
-    if matches!(label.as_str(), "utf-8-sig" | "utf8-sig") {
-        let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-        return String::from_utf8(bytes.to_vec())
-            .map_err(|e| format!("'utf-8-sig' codec can't decode the file: {e}"));
-    }
-    let label = match label.as_str() {
-        "latin-1" | "latin1" | "l1" => "iso-8859-1",
-        "utf8" => "utf-8",
-        other => other,
-    };
-    let encoding_found = encoding_rs::Encoding::for_label(label.as_bytes())
-        .ok_or_else(|| format!("unknown encoding: {encoding}"))?;
-    encoding_found
-        .decode_without_bom_handling_and_without_replacement(bytes)
-        .map(|text| text.into_owned())
-        .ok_or_else(|| format!("'{encoding}' codec can't decode the file"))
-}
-
-/// `compression.infer`: a `.gz` file gunzipped, each member of a `.zip` file, else the file.
-pub fn decompress(name: &str, bytes: Vec<u8>) -> Result<Vec<Vec<u8>>, SingerError> {
-    use std::io::Read;
+/// `compression.infer`: `each` reads a `.gz` file gunzipped, each member of a `.zip` file,
+/// else the file, a chunk at a time, and says whether to go on.
+pub fn each_part(
+    name: &str,
+    file: std::fs::File,
+    each: &mut dyn FnMut(&mut dyn std::io::BufRead) -> Result<bool, SingerError>,
+) -> Result<(), SingerError> {
+    use std::io::{BufReader, Seek};
+    let fail = |e: String| invalid(format!("{name}: {e}"));
+    let mut file = file;
+    file.seek(std::io::SeekFrom::Start(0))
+        .map_err(|e| fail(e.to_string()))?;
     if name.ends_with(".tar.gz") {
-        return Err(invalid(format!("{name}: tar.gz not supported")));
+        return Err(fail("tar.gz not supported".into()));
     }
     if name.ends_with(".gz") {
-        let mut text = Vec::new();
-        flate2::read::MultiGzDecoder::new(&bytes[..])
-            .read_to_end(&mut text)
-            .map_err(|e| invalid(format!("{name}: {e}")))?;
-        return Ok(vec![text]);
+        let gz = flate2::bufread::MultiGzDecoder::new(BufReader::with_capacity(CHUNK, file));
+        each(&mut BufReader::with_capacity(CHUNK, gz))?;
+        return Ok(());
     }
     if name.ends_with(".zip") {
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
-            .map_err(|e| invalid(format!("{name}: {e}")))?;
-        let mut parts = Vec::new();
+        let mut archive = zip::ZipArchive::new(file).map_err(|e| fail(e.to_string()))?;
         for index in 0..archive.len() {
-            let mut member = archive
-                .by_index(index)
-                .map_err(|e| invalid(format!("{name}: {e}")))?;
+            let member = archive.by_index(index).map_err(|e| fail(e.to_string()))?;
             if member.is_dir() {
                 continue;
             }
-            let mut text = Vec::new();
-            member.read_to_end(&mut text).map_err(|e| {
-                let member = member.name().map(|n| n.into_owned()).unwrap_or_default();
-                invalid(format!("{name}: {member}: {e}"))
-            })?;
-            parts.push(text);
+            if !each(&mut BufReader::with_capacity(CHUNK, member))? {
+                break;
+            }
         }
-        return Ok(parts);
+        return Ok(());
     }
-    Ok(vec![bytes])
+    each(&mut BufReader::with_capacity(CHUNK, file))?;
+    Ok(())
 }
 
 /// `infer`: the kind of a sampled value, as Python's `int()` and `float()` read it.
@@ -1144,56 +1163,71 @@ fn gpg(gnupghome: &str) -> std::process::Command {
     command
 }
 
+/// Runs gpg with `input` on its standard input; its standard output in a temporary file.
 fn run_gpg(
     mut command: std::process::Command,
-    input: &[u8],
+    input: std::process::Stdio,
     what: &str,
-) -> Result<Vec<u8>, String> {
-    use std::io::Write;
+) -> Result<std::fs::File, String> {
+    use std::io::{Read, Seek};
     use std::process::Stdio;
+    let output = tempfile::tempfile().map_err(|e| format!("{what}: a temporary file: {e}"))?;
     let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+        .stdin(input)
+        .stdout(output.try_clone().map_err(|e| format!("{what}: {e}"))?)
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("{what}: gpg could not be run ({e}); install GnuPG"))?;
-    let mut stdin = child.stdin.take().expect("piped stdin");
-    let input = input.to_vec();
-    let writer = std::thread::spawn(move || stdin.write_all(&input));
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("{what}: {e}"))?;
-    let _ = writer.join();
-    if !output.status.success() {
-        return Err(format!(
-            "{what}: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
+    let mut stderr = String::new();
+    if let Some(mut pipe) = child.stderr.take() {
+        let _ = pipe.read_to_string(&mut stderr);
     }
-    Ok(output.stdout)
+    let status = child.wait().map_err(|e| format!("{what}: {e}"))?;
+    if !status.success() {
+        return Err(format!("{what}: {}", stderr.trim()));
+    }
+    let mut output = output;
+    output
+        .seek(std::io::SeekFrom::Start(0))
+        .map_err(|e| format!("{what}: {e}"))?;
+    Ok(output)
 }
 
 /// `gpg.import_keys(key)` into `gnupghome`.
 fn gpg_import(gnupghome: &str, key: &str) -> Result<(), SingerError> {
+    use std::io::{Seek, Write};
     std::fs::create_dir_all(gnupghome)
         .map_err(|e| invalid(format!("gnupghome {gnupghome}: {e}")))?;
+    let mut input = tempfile::tempfile().map_err(|e| invalid(e.to_string()))?;
+    input
+        .write_all(key.as_bytes())
+        .and_then(|()| input.seek(std::io::SeekFrom::Start(0)))
+        .map_err(|e| invalid(e.to_string()))?;
     let mut command = gpg(gnupghome);
     command.arg("--import");
-    run_gpg(command, key.as_bytes(), "Importing the decryption key").map_err(invalid)?;
+    run_gpg(command, input.into(), "Importing the decryption key").map_err(invalid)?;
     Ok(())
 }
 
-/// `gpg.decrypt_file(..., passphrase=...)`: the file's bytes decrypted.
-fn gpg_decrypt(gnupghome: &str, passphrase: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
+/// `gpg.decrypt_file(..., passphrase=...)`: the file decrypted, into a temporary file.
+fn gpg_decrypt(
+    gnupghome: &str,
+    passphrase: &str,
+    file: std::fs::File,
+) -> Result<std::fs::File, String> {
+    use std::io::Seek;
     // The passphrase by a file descriptor of its own: the file goes on standard input.
     let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
     let secret = folder.path().join("passphrase");
     std::fs::write(&secret, passphrase).map_err(|e| e.to_string())?;
+    let mut file = file;
+    file.seek(std::io::SeekFrom::Start(0))
+        .map_err(|e| e.to_string())?;
     let mut command = gpg(gnupghome);
     command.args(["--pinentry-mode", "loopback", "--passphrase-file"]);
     command.arg(&secret);
     command.args(["--decrypt"]);
-    run_gpg(command, bytes, "Decrypting")
+    run_gpg(command, file.into(), "Decrypting")
 }
 
 #[cfg(test)]
@@ -1276,8 +1310,13 @@ mod conversion_tests {
         assert_eq!(file.isoformat(), "2024-01-01T00:00:00+00:00");
         assert_eq!(utc_seconds("2024-01-01T12:00:00Z"), Some(1_704_110_400.0));
         assert_eq!(utc_seconds("2024-01-01"), Some(1_704_067_200.0));
-        assert_eq!(skip_lines(b"a\nb\nc\n", 2), b"c\n");
-        assert_eq!(skip_lines(b"a\n", 5), b"");
+        let skipped = |text: &[u8], n| {
+            let mut reader = text;
+            skip_lines(&mut reader, n).unwrap();
+            reader.to_vec()
+        };
+        assert_eq!(skipped(b"a\nb\nc\n", 2), b"c\n");
+        assert_eq!(skipped(b"a\n", 5), b"");
     }
 
     #[test]
