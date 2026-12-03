@@ -13,6 +13,7 @@ from mage_integrations.utils.frames import (
     batch_file_name,
     frame_from_records,
     nested_values_as_json,
+    parquet_frame,
 )
 
 
@@ -62,7 +63,7 @@ class GoogleCloudStorage(Destination):
         buffer = BytesIO()
         if self.file_type == 'parquet':
             # Microseconds keep what pandas stores; milliseconds dropped them.
-            df.to_parquet(
+            parquet_frame(df).to_parquet(
                 buffer,
                 coerce_timestamps='us',
                 allow_truncated_timestamps=True,

@@ -16,7 +16,35 @@ from mage_integrations.utils.frames import (
     batch_file_name,
     frame_from_records,
     nested_values_as_json,
+    parquet_frame,
 )
+
+
+def datetime_column(column: pd.Series, name: str) -> pd.Series:
+    """
+    A date-time column's ISO 8601 text as timestamps: in UTC when its values carry an offset,
+    naive when none does. Values with different offsets (local times across a daylight
+    saving change), or naive ones with aware ones, failed the batch; one offset gave each
+    batch's file its own time zone; and text that is not ISO 8601 was guessed by dateutil
+    (01/02/2026 as January or February), and a number was read as nanoseconds since 1970.
+    I-689.
+    """
+    for value in column:
+        if not (value is None or isinstance(value, str) or value is pd.NA
+                or (isinstance(value, float) and value != value)):
+            raise ValueError(f'Column {name}: {value!r} is not ISO 8601 text.')
+    try:
+        try:
+            parsed = pd.to_datetime(column, format='ISO8601')
+        except ValueError as error:
+            if 'Mixed timezones' not in str(error):
+                raise
+            parsed = pd.to_datetime(column, format='ISO8601', utc=True)
+    except ValueError as error:
+        raise ValueError(f'Column {name}: {error}') from error
+    if parsed.dt.tz is not None:
+        parsed = parsed.dt.tz_convert('UTC')
+    return parsed
 
 
 class AmazonS3(Destination):
@@ -108,11 +136,8 @@ class AmazonS3(Destination):
         # Convert data types
         schema = self.schemas[stream]
         for column, column_settings in schema['properties'].items():
-            if COLUMN_FORMAT_DATETIME == column_settings.get('format'):
-                try:
-                    df[column] = pd.to_datetime(df[column])
-                except Exception:
-                    df[column] = pd.to_datetime(df[column], format='mixed')
+            if COLUMN_FORMAT_DATETIME == column_settings.get('format') and column in df:
+                df[column] = datetime_column(df[column], column)
 
         column_header_format = self.config.get('column_header_format')
         if column_header_format:
@@ -127,7 +152,7 @@ class AmazonS3(Destination):
         buffer = BytesIO()
         if self.file_type == 'parquet':
             # Microseconds keep what pandas stores; milliseconds dropped them.
-            df.to_parquet(
+            parquet_frame(df).to_parquet(
                 buffer,
                 coerce_timestamps='us',
                 allow_truncated_timestamps=True,

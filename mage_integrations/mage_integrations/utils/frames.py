@@ -52,13 +52,25 @@ def frame_from_records(records: List[Dict], properties: Dict = None) -> pd.DataF
         integers = bool(present) and all(
             isinstance(value, int) and not isinstance(value, bool) for value in present
         )
-        if 'integer' in types or (not types and integers):
+        # pd.array saturates 2**63 to 2**63 - 1 (I-690): out-of-range integers keep pandas'
+        # inferred type.
+        in_range = all(
+            -2**63 <= value < 2**63 for value in present
+            if isinstance(value, int) and not isinstance(value, bool)
+        )
+        if in_range and ('integer' in types or (not types and integers)):
             try:
                 columns[name] = pd.array(values, dtype='Int64')
                 continue
             except (TypeError, ValueError, OverflowError):
                 # Values that are not int64 integers keep pandas' inferred type.
                 pass
+        if not in_range and len(present) < len(values) and not any(
+            isinstance(value, float) for value in present
+        ):
+            # pandas made these floats, rounding them (I-690).
+            columns[name] = pd.array(values, dtype=object)
+            continue
         columns[name] = values
     return pd.DataFrame(columns, index=pd.RangeIndex(len(records)))
 
@@ -74,8 +86,56 @@ def nested_values_as_json(df: pd.DataFrame) -> pd.DataFrame:
         return value
 
     result = df.copy(deep=False)
-    for name in result.select_dtypes(include='object', exclude='str').columns:
-        result[name] = result[name].map(as_json, na_action='ignore')
+    for position, dtype in enumerate(result.dtypes):
+        if not pd.api.types.is_object_dtype(dtype):
+            continue
+        column = result.iloc[:, position]
+        # Built as objects: Series.map inferred a type again, making integers past int64
+        # with nulls rounded floats (I-690).
+        result.isetitem(position, pd.Series(
+            [value if value is None else as_json(value) for value in column.tolist()],
+            index=column.index, dtype=object,
+        ))
+    return result
+
+
+def _as_text(value):
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, default=str)
+    return str(value)
+
+
+def _parquet_writable(arrow_type) -> bool:
+    """Whether Parquet can store the type: a struct needs a field (I-691)."""
+    if pa.types.is_struct(arrow_type):
+        return arrow_type.num_fields > 0 and all(
+            _parquet_writable(arrow_type.field(i).type) for i in range(arrow_type.num_fields))
+    if pa.types.is_list(arrow_type) or pa.types.is_large_list(arrow_type):
+        return _parquet_writable(arrow_type.value_type)
+    return True
+
+
+def parquet_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    df with each column pyarrow cannot type as text: JSON for dicts and lists, str() for the
+    rest. Strings with numbers, dicts with strings, booleans with integers, and integers
+    past 64 bits failed the whole batch in to_parquet (I-688), and so did objects that are
+    all empty (I-691).
+    """
+    result = df
+    for position in range(df.shape[1]):
+        column = df.iloc[:, position]
+        if not pd.api.types.is_object_dtype(column.dtype):
+            continue
+        try:
+            if not _parquet_writable(pa.array(column, from_pandas=True).type):
+                raise pa.ArrowInvalid('Parquet cannot store a struct without fields')
+        except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
+            if result is df:
+                result = df.copy(deep=False)
+            result.isetitem(position, pd.Series(
+                column.map(_as_text, na_action='ignore'), index=column.index, dtype='str',
+            ))
     return result
 
 
