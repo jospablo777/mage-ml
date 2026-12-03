@@ -69,6 +69,18 @@ print_intervals: false
 filter_fn: 'true'
 ```
 
-## In an exported service
+## On the engine
 
-[Exported services](../../../production/stream-services.md) do not run this connector yet: exporting a pipeline that uses it stops and says so. It runs in MageML as described above.
+Triggered runs, the editor, and [exported services](../../../production/stream-services.md) read the
+points in the Rust engine, with the same query and the same messages:
+`{"data": {field: value}, "metadata": {"time": ms, "measurement": m, "tags": {...}}}`.
+Write `token` as `"{{ env_var('NAME') }}"`; a token written in the file stops the export.
+
+- Every `timeout_ms` the source asks for the points of the window since the last one, moved
+  back by `time_delay`. Keep `time_delay` above the time points take to be written: a
+  window does not look back.
+- The end of the last window the sinks took is saved in the stream's state. A restart reads
+  from there, so points written while the stream was stopped are read; the Python source
+  started from the time it started. A long gap is read an hour at a time.
+- `measurement` and `print_intervals` do nothing (`filter_fn` picks the measurement).
+  `batch_size` is the stream's batch size.

@@ -44,6 +44,7 @@ Kafka stream, or Kafka to PostgreSQL, can be
 | [`google_cloud_pubsub`](#google-cloud-pub/sub) | Acked after the sinks; deadlines extended | Competing subscribers | Publish answered | No | |
 | [`mongodb`](#mongodb) | Resume token saved in the database | One | Bulk write | Upserts with `unique_constraints` | |
 | [`postgres`](#postgresql-changes) (source) | End LSN confirmed to the slot | One | | | Position kept in the slot |
+| [`influxdb`](/guides/streaming/sources/influxdb#on-the-engine) (source) | End of the last window saved in the stream's state after the sinks | One | | | Windows moved back by `time_delay` |
 | [`kinesis`](/guides/streaming/sources/kinesis#on-the-engine) (source) | Each shard's last sequence saved in the stream's state after the sinks | One | | | Reshards followed; first start at the latest records |
 | [`mysql`](#mysql-changes) (source) | Transaction end saved in the stream's state | One | | | Engine only |
 | [`object_storage`](#files) (source) | Next row saved in the stream's state, or in the table under exactly once | One | | Exactly once into PostgreSQL, Iceberg or Delta | Engine only |

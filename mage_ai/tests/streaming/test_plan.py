@@ -63,13 +63,13 @@ class StreamPlanTest(DBTestCase):
         self.assertIn('scoring-dev-', found['development'][0])
 
     def test_problems_that_stop_the_stream_are_shown_before_start(self):
-        # An InfluxDB source: the engine does not run one.
-        source = self.add('source', 'data_loader', 'connector_type: influxdb\nbucket: x\n')
+        # A connector the engine does not run.
+        source = self.add('source', 'data_loader', 'connector_type: carrier_pigeon\n')
         self.add('out', 'data_exporter', 'connector_type: dummy\n', [source])
 
         found = plan.stream_plan(Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path))
 
-        self.assertTrue(any('influxdb' in p for p in found['problems']), found)
+        self.assertTrue(any('carrier_pigeon' in p for p in found['problems']), found)
 
     def test_languages_split_into_runs_with_boundaries(self):
         self.assertEqual(

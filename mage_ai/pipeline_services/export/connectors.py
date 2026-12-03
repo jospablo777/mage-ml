@@ -36,6 +36,8 @@ STREAM_SOURCES = {
     'object_storage': 'object_storage',
     # Shards read with positions saved after the sinks.
     'kinesis': 'kinesis',
+    # Points of each time window, the window saved after the sinks.
+    'influxdb': 'influxdb',
 }
 STREAM_SINKS = {
     'kafka': 'kafka', 'dummy': 'stdout', 'http': 'http', 'feast': 'feast', 'rabbitmq': 'rabbitmq',
@@ -877,6 +879,40 @@ def _influxdb_connector(block, config: Dict, where: str, problems: List[str]) ->
     return dict(name=block.uuid, kind='influxdb', config=settings)
 
 
+INFLUXDB_SOURCE_SETTINGS = {
+    'url', 'token', 'org', 'bucket', 'measurement', 'batch_size', 'timeout_ms', 'time_delay',
+    'print_intervals', 'filter_fn',
+}
+
+
+def _influxdb_source_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """
+    MageML's InfluxDB source: the points of each time window (timeout_ms long, moved back by
+    time_delay), the window saved after the sinks. measurement and print_intervals do
+    nothing, as in MageML; batch_size is the stream's.
+    """
+    unknown = sorted(set(config) - INFLUXDB_SOURCE_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown InfluxDB source settings {", ".join(unknown)}.')
+    for key in ('url', 'token', 'org'):
+        if not config.get(key):
+            problems.append(f'{where}: InfluxDB source settings need {key}.')
+    if _literal(config.get('token')):
+        problems.append(
+            f"{where}: token is written in the file; use \"{{{{ env_var('NAME') }}}}\" and "
+            "set NAME in the service's environment."
+        )
+    settings = {
+        k: v for k, v in config.items()
+        if k in INFLUXDB_SOURCE_SETTINGS
+        and k not in ('measurement', 'print_intervals', 'batch_size')
+    }
+    connector = dict(name=block.uuid, kind='influxdb', config=settings)
+    if config.get('batch_size'):
+        connector['batch_size'] = config['batch_size']
+    return connector
+
+
 def _activemq_connector(block, role: str, config: Dict, where: str,
                         problems: List[str]) -> Dict:
     """MageML's ActiveMQ source and sink, over STOMP."""
@@ -1352,6 +1388,8 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
         return _object_storage_connector(block, connector_type, config, where, problems)
     if kind == 'search':
         return _search_connector(block, connector_type, config, where, problems)
+    if kind == 'influxdb' and role == 'source':
+        return _influxdb_source_connector(block, config, where, problems)
     if kind == 'influxdb':
         return _influxdb_connector(block, config, where, problems)
     if kind == 'iceberg':

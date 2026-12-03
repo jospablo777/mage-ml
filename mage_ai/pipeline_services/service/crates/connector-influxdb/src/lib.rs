@@ -11,6 +11,10 @@
 //!
 //! Settings: `url`, `token`, `org`, `bucket` (data), `measurement` (default).
 
+pub mod source;
+
+pub use source::{InfluxDbSource, WindowRecord};
+
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mage_stream_ports::{

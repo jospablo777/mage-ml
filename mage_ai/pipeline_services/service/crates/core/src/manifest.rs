@@ -417,6 +417,7 @@ pub enum ConnectorKind {
     Activemq,
     /// Sink: Elasticsearch or OpenSearch through the bulk API.
     Search,
+    /// Source: InfluxDB 2 points of each time window, the window saved after the sinks.
     /// Sink: InfluxDB 2 as line protocol.
     Influxdb,
     /// Sink: an Apache Iceberg table through a REST catalog, data files appended in commits.
@@ -474,6 +475,7 @@ impl ConnectorKind {
                 | ConnectorKind::Activemq
                 | ConnectorKind::ObjectStorage
                 | ConnectorKind::Kinesis
+                | ConnectorKind::Influxdb
         )
     }
 

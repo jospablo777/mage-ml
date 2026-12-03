@@ -13,3 +13,5 @@ serde_json.workspace = true
 # The HTTP client of the object storage sink.
 object_store = { version = "0.14", default-features = false, features = ["http"] }
 http = "1"
+# The source waits between queries.
+tokio = { version = "1.47", features = ["time"] }

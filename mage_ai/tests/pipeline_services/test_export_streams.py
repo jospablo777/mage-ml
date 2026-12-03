@@ -1576,6 +1576,38 @@ class KinesisSourceExportTest(StreamExportTestCase):
         self.assertIn('the Kinesis source needs stream_name', problems)
 
 
+class InfluxDbSourceExportTest(StreamExportTestCase):
+    def test_the_influxdb_source_exports_to_the_engines_source(self):
+        self.stream(source=textwrap.dedent('''
+            connector_type: influxdb
+            url: http://influx:8086
+            token: "{{ env_var('INFLUX_TOKEN') }}"
+            org: mage
+            bucket: metrics
+            filter_fn: r._measurement == "cpu"
+            time_delay: 1m
+            timeout_ms: 2000
+            batch_size: 500
+            measurement: ignored
+        '''))
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        stream = captured.manifest['pipelines'][0]['stream']
+        source = stream['source']
+        self.assertEqual(source['kind'], 'influxdb')
+        self.assertEqual(source['config']['token'], {'$parts': [{'env': 'INFLUX_TOKEN'}]})
+        self.assertEqual(source['config']['time_delay'], '1m')
+        self.assertNotIn('measurement', source['config'])
+        self.assertEqual(stream['batch']['max_records'], 500)
+
+    def test_influxdb_source_settings_say_what_to_fix(self):
+        self.stream(source='connector_type: influxdb\nurl: http://influx:8086\n'
+                           'token: plain\nquery: x\n')  # pragma: allowlist secret
+        problems = self.problems()
+        self.assertIn('token is written in the file', problems)
+        self.assertIn('InfluxDB source settings need org', problems)
+        self.assertIn('unknown InfluxDB source settings query', problems)
+
+
 class FileSourceExportTest(StreamExportTestCase):
     def test_a_file_source_exports_to_the_engines_source(self):
         self.stream(source=textwrap.dedent('''
@@ -1948,12 +1980,12 @@ class ClickHouseSinkExportTest(StreamExportTestCase):
 
 class StreamRefusalTest(StreamExportTestCase):
     def test_unsupported_connectors_name_what_runs_now(self):
-        self.stream(source='connector_type: influxdb\nbucket: orders\n')
+        self.stream(source='connector_type: carrier_pigeon\nloft: orders\n')
         problems = self.problems()
         self.assertIn(
-            'uses the influxdb connector; services run activemq, amazon_sqs, amplitude, '
-            'azure_event_hub, google_cloud_pubsub, ibm_mq, kafka, kinesis, mongodb, mysql, '
-            'nats, nats_js, object_storage, postgres, rabbitmq, webhook '
+            'uses the carrier_pigeon connector; services run activemq, amazon_sqs, amplitude, '
+            'azure_event_hub, google_cloud_pubsub, ibm_mq, influxdb, kafka, kinesis, mongodb, '
+            'mysql, nats, nats_js, object_storage, postgres, rabbitmq, webhook '
             'sources now',
             problems,
         )

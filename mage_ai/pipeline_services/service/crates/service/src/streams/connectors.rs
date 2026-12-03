@@ -137,6 +137,17 @@ pub(crate) fn source(
                     ))),
             ))
         }
+        #[cfg(feature = "influxdb")]
+        ConnectorKind::Influxdb => {
+            let stream = pipeline.stream.as_ref().expect("a stream");
+            let batch = &stream.batch;
+            Ok(Box::new(
+                mage_connector_influxdb::InfluxDbSource::new(&_config, limits(batch))?
+                    .with_window_record(Arc::new(InfluxDbWindow(
+                        service.state_files(&pipeline.uuid),
+                    ))),
+            ))
+        }
         #[cfg(feature = "kinesis")]
         ConnectorKind::Kinesis => {
             let stream = pipeline.stream.as_ref().expect("a stream");
@@ -388,6 +399,27 @@ impl mage_connector_mysql::PositionRecord for PositionFile {
     fn save(&self, position: &str) -> Result<(), ConnectorError> {
         self.0
             .write(Self::NAME, position.as_bytes())
+            .map_err(ConnectorError::retryable)
+    }
+}
+
+/// Where an InfluxDB stream keeps the end of the last window the sinks took: a file in the
+/// pipeline's state.
+#[cfg(feature = "influxdb")]
+struct InfluxDbWindow(crate::state_files::StateFiles);
+
+#[cfg(feature = "influxdb")]
+impl mage_connector_influxdb::WindowRecord for InfluxDbWindow {
+    fn load(&self) -> Result<Option<String>, ConnectorError> {
+        self.0
+            .read("influxdb-window.json")
+            .map(|found| found.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
+            .map_err(ConnectorError::retryable)
+    }
+
+    fn save(&self, window: &str) -> Result<(), ConnectorError> {
+        self.0
+            .write("influxdb-window.json", window.as_bytes())
             .map_err(ConnectorError::retryable)
     }
 }
