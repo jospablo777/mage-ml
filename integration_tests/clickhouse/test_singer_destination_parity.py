@@ -379,9 +379,9 @@ def rows(count):
     return lines + [record('s', id=i, v='x' * 50) for i in range(count)]
 
 
-def restart_soon(container):
+def restart_soon(container, after=1.5):
     def restart():
-        time.sleep(1.5)
+        time.sleep(after)
         subprocess.run(['docker', 'restart', '-t', '0', container], capture_output=True)
 
     thread = threading.Thread(target=restart)
@@ -400,3 +400,19 @@ def test_the_rust_destination_writes_through_a_server_restart(restartable_clickh
     assert rust[0] == 0, rust[2][-3000:]
     # Every row; one an insert the restart cut may hold twice.
     assert wait_for_rows(settings, 'healed')[1] == 400000
+
+
+def test_a_table_prepared_while_the_server_restarts(restartable_clickhouse, tmp_path):
+    """The restart lands as the destination starts, while it makes the table: that is
+    tried again too (it failed the sync, I-706)."""
+    container, settings = restartable_clickhouse
+    restarter = restart_soon(container, after=0)
+    try:
+        rust = write('rust', settings, 'test', 'prepared', rows(1000), tmp_path,
+                     env=dict(MAGE_SINGER_RETRY_SECONDS='1', MAGE_SINGER_RETRIES='8'))
+    finally:
+        restarter.join()
+    assert rust[0] == 0, rust[2][-3000:]
+    assert 'Preparing the table of stream s failed and is tried again' in rust[2], \
+        rust[2][-3000:]
+    assert wait_for_rows(settings, 'prepared') == (1000, 1000)

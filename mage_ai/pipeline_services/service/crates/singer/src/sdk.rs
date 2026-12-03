@@ -479,7 +479,10 @@ impl<'a> SdkRun<'a> {
             self.options.record_metadata,
         )?;
         self.log(&format!("Initializing target sink for stream {stream} ..."));
-        self.writer.setup(&sink)?;
+        self.retried(
+            &format!("Preparing the table of stream {stream}"),
+            |writer| writer.setup(&sink),
+        )?;
         self.sinks.push(Pending {
             sink,
             records: Vec::new(),
@@ -590,7 +593,13 @@ impl<'a> SdkRun<'a> {
             schema,
         });
         let sink = sink.clone();
-        self.writer.setup(&sink)
+        self.retried(
+            &format!(
+                "Adding {VERSION_COLUMN} to the table of stream {}",
+                sink.stream
+            ),
+            |writer| writer.setup(&sink),
+        )
     }
 
     /// ACTIVATE_VERSION: the stream's records written, then its older versions removed.
@@ -618,26 +627,43 @@ impl<'a> SdkRun<'a> {
         self.drain(&sink, &mut records)?;
         self.version_column(at)?;
         let sink = self.sinks[at].sink.clone();
+        self.retried(
+            &format!("Activating version {version} of stream {stream}"),
+            |writer| writer.activate_version(&sink, version),
+        )?;
+        self.log(&format!(
+            "Activated version {version} of stream {stream}: rows of older versions removed."
+        ));
+        Ok(())
+    }
+
+    /// A step on the destination, tried again after a lost connection or a busy server (a
+    /// new connection first), as writes are.
+    fn retried(
+        &mut self,
+        doing: &str,
+        mut step: impl FnMut(&mut dyn SdkWriter) -> Result<(), SingerError>,
+    ) -> Result<(), SingerError> {
         let policy = self.options.retry;
         let mut attempt = 0u32;
         loop {
             let result = if attempt > 0 {
                 self.writer
                     .reconnect()
-                    .and_then(|()| self.writer.activate_version(&sink, version))
+                    .and_then(|()| step(&mut *self.writer))
             } else {
-                self.writer.activate_version(&sink, version)
+                step(&mut *self.writer)
             };
             match result {
-                Ok(()) => break,
+                Ok(()) => return Ok(()),
                 Err(error) if error.is_retryable() && attempt < policy.retries => {
                     attempt += 1;
                     let wait = policy.wait(attempt);
                     self.output.log(
                         "WARNING",
                         &format!(
-                            "Activating version {version} of stream {stream} failed and is \
-                             tried again in {:.1} s (retry {attempt} of {}): {error}",
+                            "{doing} failed and is tried again in {:.1} s (retry {attempt} of \
+                             {}): {error}",
                             wait.as_secs_f64(),
                             policy.retries
                         ),
@@ -648,10 +674,6 @@ impl<'a> SdkRun<'a> {
                 Err(error) => return Err(error),
             }
         }
-        self.log(&format!(
-            "Activated version {version} of stream {stream}: rows of older versions removed."
-        ));
-        Ok(())
     }
 
     fn drain_all(&mut self) -> Result<(), SingerError> {
@@ -747,10 +769,15 @@ mod tests {
         activations: Vec<(String, i64, usize)>,
         writes: Vec<(String, Vec<String>)>,
         fail_once: bool,
+        fail_setup_once: bool,
     }
 
     impl SdkWriter for Memory {
         fn setup(&mut self, sink: &SdkSink) -> Result<(), SingerError> {
+            if self.fail_setup_once {
+                self.fail_setup_once = false;
+                return Err(SingerError::Retryable("restarting".into()));
+            }
             self.setups.push(sink.table.clone());
             self.columns
                 .push(sink.columns.iter().map(|c| c.conformed.clone()).collect());
@@ -1046,5 +1073,29 @@ mod tests {
             let error = error.to_string();
             assert!(error.contains(message), "{error}");
         }
+    }
+
+    #[test]
+    fn a_table_prepared_while_the_server_restarts_is_prepared_again() {
+        let input = [
+            r#"{"type": "SCHEMA", "stream": "s", "schema": {"properties": {"id": {"type": "integer"}}}}"#,
+            r#"{"type": "RECORD", "stream": "s", "record": {"id": 1}}"#,
+        ]
+        .join("\n");
+        let mut writer = Memory {
+            fail_setup_once: true,
+            ..Memory::default()
+        };
+        let lines = run(&input, &mut writer, 10).unwrap();
+        assert_eq!(writer.setups, ["s"]);
+        assert_eq!(writer.writes.len(), 1);
+        assert!(
+            lines
+                .logs
+                .iter()
+                .any(|l| l.contains("Preparing the table of stream s failed and is tried again")),
+            "{:?}",
+            lines.logs
+        );
     }
 }
