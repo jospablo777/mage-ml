@@ -4,6 +4,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from mage_ai.data_cleaner.analysis import native
 from mage_ai.data_cleaner.column_types.column_type_detector import find_syntax_errors
 from mage_ai.data_cleaner.column_types.constants import NUMBER_TYPES, ColumnType
 from mage_ai.data_cleaner.shared.utils import clean_dataframe
@@ -285,6 +286,11 @@ class StatisticsCalculator:
                     dates.sort_values().iloc[math.floor(len(dates) / 2)].isoformat()
                 )
                 data[f'{col}/min'] = dates.min().isoformat()
+            elif column_type == ColumnType.TEXT and (
+                text_statistics := native.text_statistics(series_non_null)
+            ) is not native.UNAVAILABLE:
+                for key, value in text_statistics.items():
+                    data[f'{col}/{key}'] = value
             elif column_type == ColumnType.TEXT:
                 text_series = series_non_null
                 string_length = text_series.str.len()

@@ -120,3 +120,31 @@ def time_series(df: pd.DataFrame, features: List[Dict], datetime_column: str):
                 point['value_counts'] = _counts(point['value_counts'])
         charts[feature['uuid']] = chart
     return charts
+
+
+def text_statistics(series: pd.Series):
+    """
+    The TEXT statistics of StatisticsCalculator for a column of text with no nulls, as
+    {name: value} in the order Python sets them, or UNAVAILABLE.
+    """
+    if not enabled() or len(series) == 0:
+        return UNAVAILABLE
+    kernels = _kernels()
+    if kernels is None or not hasattr(kernels, 'analysis_text_statistics'):
+        return UNAVAILABLE
+    try:
+        array = arrow_column(series)
+        if array is None or not pa.types.is_large_string(array.type) or array.null_count:
+            return UNAVAILABLE
+        table = pa.Table.from_arrays([array], names=['c0'])
+        sink = pa.BufferOutputStream()
+        with pa.ipc.new_stream(sink, table.schema) as writer:
+            writer.write_table(table)
+        result = kernels.analysis_text_statistics(sink.getvalue().to_pybytes())
+    except Exception:
+        return UNAVAILABLE
+    if result is None:
+        return UNAVAILABLE
+    statistics = json.loads(result)
+    statistics['word_distribution'] = _counts(statistics['word_distribution'])
+    return statistics

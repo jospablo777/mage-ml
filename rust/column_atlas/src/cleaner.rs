@@ -518,6 +518,143 @@ pub fn time_series(
     serde_json::to_string(&charts).map(Some).map_err(engine)
 }
 
+/// Python's `str.isspace` (what `re`'s `\\s` matches in a str pattern).
+fn python_space(c: char) -> bool {
+    matches!(
+        c,
+        '\t'..='\r'
+            | '\x1c'..='\x1f'
+            | ' '
+            | '\u{85}'
+            | '\u{a0}'
+            | '\u{1680}'
+            | '\u{2000}'..='\u{200a}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202f}'
+            | '\u{205f}'
+            | '\u{3000}'
+    )
+}
+
+/// The characters Python (3.12, Unicode 15) and pyarrow (pandas' str columns) lowercase
+/// differently: 'İ' (two characters in Python), 'Σ' (by context in Python), and letters
+/// newer than Unicode 15. Their whitespace is the same (`python_space`).
+fn engines_differ(c: char) -> bool {
+    matches!(
+        c,
+        '\u{130}'
+            | '\u{3a3}'
+            | '\u{1c89}'
+            | '\u{a7cb}'
+            | '\u{a7cc}'
+            | '\u{a7ce}'
+            | '\u{a7d2}'
+            | '\u{a7d4}'
+            | '\u{a7da}'
+            | '\u{a7dc}'
+            | '\u{10d50}'..='\u{10d65}'
+            | '\u{16ea0}'..='\u{16eb8}'
+    )
+}
+
+/// The punctuation `StatisticsCalculator` replaces with a space before counting words.
+fn punctuation(c: char) -> bool {
+    matches!(
+        c,
+        ':' | ';'
+            | '.'
+            | ','
+            | '/'
+            | '\\'
+            | '&'
+            | '`'
+            | '"'
+            | '\''
+            | '('
+            | ')'
+            | '['
+            | ']'
+            | '{'
+            | '}'
+    )
+}
+
+#[derive(Serialize)]
+struct TextStatistics {
+    avg_string_length: Value,
+    min_character_count: usize,
+    max_character_count: usize,
+    max_word_count: usize,
+    avg_word_count: Value,
+    min_word_count: usize,
+    /// [[word, count], ...], the 20 most frequent.
+    word_distribution: Vec<(String, u64)>,
+}
+
+/// The TEXT statistics of `StatisticsCalculator` for a column of text with no nulls:
+/// lengths in characters; words after punctuation becomes spaces, lowercasing, stripping
+/// and splitting on whitespace runs; the 20 most frequent words. None when a value has a
+/// character on which pandas' engines disagree (the caller runs Python).
+pub fn text_statistics(values: &[&str]) -> Result<Option<String>, AtlasError> {
+    if values.is_empty() {
+        return Err(AtlasError::Invalid("no values".into()));
+    }
+    let mut lengths = Vec::with_capacity(values.len());
+    let mut word_counts = Vec::with_capacity(values.len());
+    let mut words: PlHashMap<String, usize> = PlHashMap::default();
+    let mut distribution: Vec<(String, u64)> = Vec::new();
+    let mut text = String::new();
+    for value in values {
+        if value.chars().any(engines_differ) {
+            return Ok(None);
+        }
+        lengths.push(value.chars().count() as i64);
+        text.clear();
+        for c in value.chars() {
+            if punctuation(c) {
+                text.push(' ');
+            } else {
+                text.extend(c.to_lowercase());
+            }
+        }
+        let trimmed = text.trim_matches(python_space);
+        // re.split(r'\s+', ...): an empty text is one empty word.
+        let mut count = 0i64;
+        let mut add = |word: &str| {
+            count += 1;
+            match words.get(word) {
+                Some(&position) => distribution[position].1 += 1,
+                None => {
+                    words.insert(word.to_string(), distribution.len());
+                    distribution.push((word.to_string(), 1));
+                }
+            }
+        };
+        if trimmed.is_empty() {
+            add("");
+        } else {
+            for word in trimmed.split(python_space).filter(|w| !w.is_empty()) {
+                add(word);
+            }
+        }
+        word_counts.push(count);
+    }
+    distribution.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    distribution.truncate(20);
+    let mean = |v: &[i64]| float_json(numpy_sum_ints(v) / v.len() as f64);
+    let statistics = TextStatistics {
+        avg_string_length: mean(&lengths),
+        min_character_count: *lengths.iter().min().unwrap() as usize,
+        max_character_count: *lengths.iter().max().unwrap() as usize,
+        max_word_count: *word_counts.iter().max().unwrap() as usize,
+        avg_word_count: mean(&word_counts),
+        min_word_count: *word_counts.iter().min().unwrap() as usize,
+        word_distribution: distribution,
+    };
+    serde_json::to_string(&statistics).map(Some).map_err(engine)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -536,6 +673,41 @@ mod tests {
         assert_eq!(python_round(2.5, 0), 2.0);
         assert_eq!(python_round(0.125, 2), 0.12);
         assert_eq!(median(vec![3.0, 1.0, 2.0, 4.0]), 2.5);
+    }
+
+    #[test]
+    fn lowercase_is_pythons_where_the_engines_agree() {
+        let table = include_str!("../tests/golden/python_lower.txt");
+        let mut python: std::collections::HashMap<char, char> = std::collections::HashMap::new();
+        for line in table.lines().filter(|l| !l.starts_with('#')) {
+            let (from, to) = line.split_once(' ').unwrap();
+            let code = |hex: &str| char::from_u32(u32::from_str_radix(hex, 16).unwrap()).unwrap();
+            python.insert(code(from), code(to));
+        }
+        for c in (0..=0x10ffffu32).filter_map(char::from_u32) {
+            if engines_differ(c) {
+                continue;
+            }
+            let lower: String = c.to_lowercase().collect();
+            let expected = python.get(&c).copied().unwrap_or(c).to_string();
+            assert_eq!(lower, expected, "U+{:04X}", c as u32);
+        }
+    }
+
+    #[test]
+    fn words_are_counted_as_python_counts_them() {
+        let json = text_statistics(&["Hello, World!", "  a\u{a0}b\x1cc ", "...", "x"])
+            .unwrap()
+            .unwrap();
+        let value: Value = serde_json::from_str(&json).unwrap();
+        // "hello  world!" -> 2 words; "a b c" -> 3; "" -> 1 (re.split of ''); "x" -> 1.
+        assert_eq!(value["max_word_count"], 3);
+        assert_eq!(value["min_word_count"], 1);
+        assert_eq!(
+            value["word_distribution"][0],
+            serde_json::json!(["hello", 1])
+        );
+        assert!(text_statistics(&["İ"]).unwrap().is_none());
     }
 
     #[test]

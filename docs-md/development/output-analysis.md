@@ -16,12 +16,20 @@ column or fails.
 | Kernel | Python function | 100,000 rows, 5 datetime and 30 feature columns |
 | --- | --- | --- |
 | `analysis_time_series` | `charts.build_time_series_data` | 0.99 s to 0.11 s |
+| `analysis_text_statistics` | the TEXT statistics of `StatisticsCalculator` | statistics stage 1.24 s to 0.70 s (5 of the 50 columns TEXT) |
 
 Columns the kernels take: int64, float64 and bool; datetime64 of any resolution, with or
 without a time zone; pandas `str` columns; object columns holding only str (or only
 bool), checked with `pd.api.types.infer_dtype`. Other columns (int32, float32, nullable
 extension types, lists, mixed objects) run the Python function. So does a feature listed
 twice.
+
+Text: lengths in characters; words after the punctuation becomes spaces, lowercasing,
+stripping and splitting on whitespace. Python's whitespace (`str.isspace`) and pyarrow's
+(pandas `str` columns) are the same set, checked on every code point. Their lowercase
+differs on 'İ', on 'Σ' (Python lowers it by context) and on letters newer than Python
+3.12's Unicode 15; a column holding one of them runs Python. Elsewhere Rust's lowercase
+is Python's, checked on every code point against `tests/golden/python_lower.txt`.
 
 `MAGE_ANALYSIS_NATIVE=off` turns the kernels off.
 

@@ -135,3 +135,58 @@ class TimeSeriesKernelTest(TestCase):
             with python_only():
                 expected = stored(charts.build_time_series_data(df, features, 'at'))
             self.assertEqual(stored(charts.build_time_series_data(df, features, 'at')), expected)
+
+
+WORDS = [
+    'Hello', 'world', 'ZÜRICH', 'straße', 'Ελλάδα', 'σοφία', 'Москва', '東京', '🚀', 'naïve',
+    'it\'s', 'a.b', '(x)', '[y]', '{z}', 'c/d', 'e\\f', 'g&h', '`q`', '"r"', 'é', 'Ǆ',
+    'ǅ', 'ﬃ', '',
+]
+SPACES = [' ', '  ', '\t', '\n', '\xa0', '　', '\x1c', '\x85', ' ', ' \r\n ']
+
+
+def texts(rows: int, seed: int) -> list:
+    rng = np.random.default_rng(seed)
+    values = []
+    for _ in range(rows):
+        count = int(rng.integers(0, 7))
+        parts = []
+        for _ in range(count):
+            parts.append(str(rng.choice(WORDS)))
+            parts.append(str(rng.choice(SPACES)))
+        values.append(str(rng.choice(['', ' ', '...', ','])) + ''.join(parts))
+    return values
+
+
+class TextStatisticsKernelTest(TestCase):
+    def assert_same(self, series):
+        from mage_ai.data_cleaner.statistics.calculator import StatisticsCalculator
+
+        calculator = StatisticsCalculator({'t': ColumnType.TEXT})
+        rust = calculator.statistics_overview(series, 't')
+        with python_only():
+            python = calculator.statistics_overview(series, 't')
+        self.assertEqual(stored(rust), stored(python))
+        return rust
+
+    def test_matches_python_on_str_and_object_columns(self):
+        for rows, seed in [(1, 1), (7, 2), (300, 3), (20_000, 4)]:
+            values = texts(rows, seed)
+            for dtype in ('str', object):
+                with self.subTest(rows=rows, seed=seed, dtype=str(dtype)):
+                    series = pd.Series(values, dtype=dtype)
+                    self.assertIsNot(
+                        native.text_statistics(series), native.UNAVAILABLE, 'the kernel did not run'
+                    )
+                    self.assert_same(series)
+
+    def test_nulls_and_characters_python_lowercases_by_context(self):
+        for dtype in ('str', object):
+            series = pd.Series(['ΣΑΣ ok', None, 'İstanbul', 'plain words'], dtype=dtype)
+            self.assertIs(native.text_statistics(series.dropna()), native.UNAVAILABLE)
+            self.assert_same(series)
+
+    def test_mixed_objects_run_python(self):
+        series = pd.Series(['a b', 3, 'c'], dtype=object)
+        self.assertIs(native.text_statistics(series), native.UNAVAILABLE)
+        self.assert_same(series)
