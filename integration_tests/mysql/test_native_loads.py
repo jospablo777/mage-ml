@@ -1,7 +1,8 @@
 """
-MySQL.load with exact_types or polars through the Rust blocks' client (column_atlas_native)
-against mysql-connector: the same column types and values for every MySQL type, odd values
-included. MAGE_MYSQL_NATIVE_LOADS=off is the Python path.
+MySQL.load through the Rust blocks' client (column_atlas_native) against mysql-connector:
+the same column types and values for every MySQL type, odd values included, with
+exact_types, with polars, and by default (pandas read_sql's frame). MAGE_MYSQL_NATIVE_LOADS=off
+is the Python path.
 """
 import pandas as pd
 import polars as pl
@@ -98,3 +99,52 @@ def test_decimals_past_38_digits(mage_mysql, odd, monkeypatch):
     assert rust.schema['dbig'] == pl.String
     assert rust.equals(load(mage_mysql, monkeypatch, False, query, polars=True),
                        null_equal=True)
+
+
+DEFAULT_QUERIES = QUERIES + [
+    'SELECT * FROM odd WHERE id < 3 ORDER BY id',
+    'SELECT * FROM odd WHERE id = 3',
+    "SELECT CAST('2026-02-31' AS DATE) AS bad, CAST(18446744073709551615 AS UNSIGNED) AS big,"
+    " b'1111111111111111111111111111111111111111111111111111111111111111' + 0 AS bits,"
+    " 0.1 + 0.2 AS dec_sum, 1e300 * 10 AS big_double",
+    'SELECT bu FROM odd WHERE id < 3 UNION ALL SELECT 5',
+]
+
+
+def same_frames(rust, python):
+    assert list(rust.dtypes) == list(python.dtypes)
+    pd.testing.assert_frame_equal(rust, python, check_exact=True)
+    for name in python.columns:
+        if python[name].dtype == object:
+            assert [type(v) for v in rust[name]] == [type(v) for v in python[name]], name
+
+
+@pytest.mark.parametrize('query', DEFAULT_QUERIES)
+def test_default_load_is_read_sql(mage_mysql, mysql_source, odd, monkeypatch, query):
+    rust = load(mage_mysql, monkeypatch, True, query)
+    assert getattr(mage_mysql, '_native', None) is not None, 'the native path did not run'
+    python = load(mage_mysql, monkeypatch, False, query)
+    mage_mysql.conn.rollback()
+    same_frames(rust, python)
+
+
+def test_default_load_reads_timestamps_in_the_session_time_zone(mage_mysql, odd, monkeypatch):
+    query = 'SELECT id, ts FROM odd ORDER BY id'
+    for zone in ('+05:30', '-08:00', '+00:00', 'SYSTEM'):
+        with mage_mysql.conn.cursor() as cursor:
+            cursor.execute('SET time_zone = %s', (zone,))
+        rust = load(mage_mysql, monkeypatch, True, query)
+        python = load(mage_mysql, monkeypatch, False, query)
+        mage_mysql.conn.rollback()
+        same_frames(rust, python)
+    # The exact types still read TIMESTAMP in UTC on the same native connection.
+    rust = load(mage_mysql, monkeypatch, True, query, exact_types=True)
+    assert str(rust['ts'][0]) == '2038-01-19 03:14:07.999000+00:00'
+
+
+def test_default_load_passes_read_sql_arguments_to_read_sql(mage_mysql, odd, monkeypatch):
+    mage_mysql._native = None
+    frame = load(mage_mysql, monkeypatch, True, 'SELECT id, dtm FROM odd ORDER BY id',
+                 index_col='id')
+    assert getattr(mage_mysql, '_native', None) is None
+    assert frame.index.name == 'id'

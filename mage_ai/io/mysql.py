@@ -257,6 +257,20 @@ class MySQL(BaseSQL):
                     return __load_nullable()
             return __load_nullable()
         if not (exact_types or polars):
+            if not kwargs:
+                query = self._enforce_limit(self._clean_query(query_string), limit)
+
+                def __load_default():
+                    frame = self.__load_native_pandas(query)
+                    if frame is None:
+                        frame = super(MySQL, self).load(query_string, limit=limit, verbose=False)
+                    return frame
+
+                if verbose:
+                    shown = shown_query(display_query or query_string)
+                    with self.printer.print_msg(f'Loading data with query\n\n{shown}\n\n'):
+                        return __load_default()
+                return __load_default()
             return super().load(
                 query_string,
                 limit=limit,
@@ -298,6 +312,61 @@ class MySQL(BaseSQL):
                 return __load()
         return __load()
 
+    def __native_connection(self):
+        """
+        The Rust blocks' MySQL client (column_atlas_native) kept for the next loads, or None
+        when it does not apply: MAGE_MYSQL_NATIVE_LOADS=off, other connection settings, or
+        a transaction open on this client's connection, whose changes it would not see.
+        """
+        if (os.getenv('MAGE_MYSQL_NATIVE_LOADS') or '').strip().lower() in ('off', '0', 'false'):
+            return None
+        if self.conn.in_transaction or set(self.settings) - NATIVE_SETTINGS:
+            return None
+        if getattr(self, '_native', None) is None:
+            try:
+                import column_atlas_native
+
+                self._native = column_atlas_native.MySqlConnection(json.dumps(dict(
+                    MYSQL_HOST=self.settings['host'],
+                    MYSQL_PORT=str(self.settings.get('port') or 3306),
+                    MYSQL_USER=self.settings['user'],
+                    MYSQL_PASSWORD=self.settings.get('password') or '',
+                    MYSQL_DATABASE=self.settings.get('database') or '',
+                )))
+            except Exception:
+                self._native = None
+        return self._native
+
+    def __load_native_pandas(self, query: str) -> Union[DataFrame, None]:
+        """
+        The frame pandas read_sql builds, through the Rust blocks' MySQL client: the same
+        columns and values (pandas infers them from mysql-connector's values, which the
+        Rust side reproduces), TIMESTAMP in this connection's session time zone. None when
+        the native client does not apply or fails; read_sql then runs.
+        """
+        native = self.__native_connection()
+        if native is None:
+            return None
+        try:
+            with self.conn.cursor() as cursor:
+                cursor.execute('SELECT @@session.time_zone')
+                time_zone = cursor.fetchone()[0]
+            data, sets = native.query_pandas(query, time_zone)
+        except Exception:
+            self._native = None
+            return None
+        table = pa.ipc.open_stream(data).read_all()
+        frame = table.to_pandas()
+        for name in json.loads(sets):
+            # mysql-connector's sets of the members ('' the empty set).
+            frame[name] = pd.Series(
+                [None if value is None else set(value.split(',')) - {''}
+                 for value in table.column(name).to_pylist()],
+                dtype=object,
+                index=frame.index,
+            )
+        return frame
+
     def __load_native(self, query: str, polars: bool):
         """
         The rows through the Rust blocks' MySQL client (column_atlas_native), in the types
@@ -307,22 +376,11 @@ class MySQL(BaseSQL):
         changes the other connection would not see) or fails; the query then runs here.
         MAGE_MYSQL_NATIVE_LOADS=off turns it off.
         """
-        if (os.getenv('MAGE_MYSQL_NATIVE_LOADS') or '').strip().lower() in ('off', '0', 'false'):
-            return None
-        if self.conn.in_transaction or set(self.settings) - NATIVE_SETTINGS:
+        native = self.__native_connection()
+        if native is None:
             return None
         try:
-            import column_atlas_native
-
-            if getattr(self, '_native', None) is None:
-                self._native = column_atlas_native.MySqlConnection(json.dumps(dict(
-                    MYSQL_HOST=self.settings['host'],
-                    MYSQL_PORT=str(self.settings.get('port') or 3306),
-                    MYSQL_USER=self.settings['user'],
-                    MYSQL_PASSWORD=self.settings.get('password') or '',
-                    MYSQL_DATABASE=self.settings.get('database') or '',
-                )))
-            data, wide = self._native.query(query)
+            data, wide = native.query(query)
         except Exception:
             self._native = None
             return None

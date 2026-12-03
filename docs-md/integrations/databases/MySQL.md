@@ -185,8 +185,11 @@ def export_data_to_mysql(df: DataFrame, **kwargs) -> None:
 MySQL column types (integers with NULLs stay integers, DECIMAL stays exact, TIMESTAMP is in
 UTC), and `load(query, polars=True)` a Polars frame of the same types. These loads read
 through MageML's Rust MySQL client (in `column-atlas-native`): about 3.5 times as fast on
-large results, with the same columns and values.
-`MAGE_MYSQL_NATIVE_LOADS=off` keeps them on mysql-connector.
+large results, with the same columns and values. The default `load(query)` reads the same
+way and returns the frame pandas `read_sql` builds (same dtypes and values, `TIMESTAMP` in
+the session time zone), about 3 times as fast; with other `read_sql` arguments
+(`params`, `index_col`, ...) it calls `read_sql`.
+`MAGE_MYSQL_NATIVE_LOADS=off` keeps all loads on mysql-connector.
 
 ### Method arguments
 

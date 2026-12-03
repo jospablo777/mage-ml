@@ -275,6 +275,25 @@ impl MySqlConnection {
             .map_err(to_python)?;
         Ok((pyo3::types::PyBytes::new(py, &bytes), wide))
     }
+
+    /// The result of a query as an Arrow IPC stream in pandas read_sql's columns, with
+    /// TIMESTAMP values in `time_zone`, and its SET columns as JSON (`[name, ...]`).
+    fn query_pandas<'py>(
+        &self,
+        py: Python<'py>,
+        sql: String,
+        time_zone: String,
+    ) -> PyResult<(Bound<'py, pyo3::types::PyBytes>, String)> {
+        let (bytes, sets) = py
+            .detach(|| {
+                self.connection
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .query_pandas(&sql, &time_zone)
+            })
+            .map_err(to_python)?;
+        Ok((pyo3::types::PyBytes::new(py, &bytes), sets))
+    }
 }
 
 /// For a frame as an Arrow IPC stream: the column types binary COPY writes and the COPY data.

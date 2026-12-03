@@ -98,6 +98,20 @@ connection (the other connection would not see its changes), and when the Rust c
 fails. `MAGE_MYSQL_NATIVE_LOADS=off` turns it off. Test:
 `integration_tests/mysql/test_native_loads.py`, both paths on every type.
 
+The default `load()` without `read_sql` arguments reads the same way
+(`MySqlConnection.query_pandas`) and builds the frame pandas infers from mysql-connector's
+values: 0.77 s against 2.30 s for 1 million rows of nine columns, the same peak memory.
+The Rust side gives each column the type pandas infers: a column with no value (or no rows)
+`Null`, which pandas makes object of `None`; integers int64 (uint64 past int64), float64
+when one is NULL; `DECIMAL` float64 parsed from its exact text, as `float(Decimal)` rounds;
+`DATETIME` and `TIMESTAMP` naive microseconds; `TIME` a duration; `DATE` date32 (pandas
+object of `datetime.date`); strings `str`; bytes object. `SET` columns come as text and
+Python makes the sets. `TIMESTAMP` values are in the Python connection's session time zone:
+the load reads `@@session.time_zone` there (it opens no transaction) and sets it on the
+native connection when it differs. Test: `test_default_load_is_read_sql` (dtypes, values
+and the Python type of each object value),
+`test_default_load_reads_timestamps_in_the_session_time_zone`.
+
 ### Transactions
 
 A load left its transaction open. MySQL's default isolation, REPEATABLE READ, kept that
