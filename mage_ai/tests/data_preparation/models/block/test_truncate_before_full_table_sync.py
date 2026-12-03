@@ -28,7 +28,20 @@ class ShouldTruncateTest(TestCase):
         self.assertFalse(should_truncate(None, 'FULL_TABLE'))
 
 
-class IntegrationPipelineTest(TestCase):
+class PythonRuntime:
+    """
+    The Python programs, whether or not an engine is installed: the patched Popen would
+    also answer the engine's connector list (CI installs the engine with the integrations).
+    """
+
+    def setUp(self):
+        super().setUp()
+        runtime = patch.dict(os.environ, MAGE_SINGER_RUNTIME='python')
+        runtime.start()
+        self.addCleanup(runtime.stop)
+
+
+class IntegrationPipelineTest(PythonRuntime, TestCase):
     """A stream's batches run in order in an integration pipeline: the first truncates."""
 
     def run_exporter(self, index: int, config: dict, replication_method='FULL_TABLE'):
@@ -74,7 +87,7 @@ class IntegrationPipelineTest(TestCase):
         )
 
 
-class BatchPipelineTest(TestCase):
+class BatchPipelineTest(PythonRuntime, TestCase):
     """Batches run in parallel in a batch pipeline: the stream's controller truncates."""
 
     def block(self, config: dict, replication_method='FULL_TABLE'):
