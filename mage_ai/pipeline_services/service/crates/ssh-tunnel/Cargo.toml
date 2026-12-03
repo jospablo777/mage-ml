@@ -1,0 +1,16 @@
+[package]
+name = "mage-ssh-tunnel"
+description = "SSH tunnels to databases behind a bastion host: a local port forwarded through the bastion, the host key checked, the session opened again when it drops"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+russh = { version = "0.65", default-features = false, features = ["ring", "rsa"] }
+tokio = { version = "1.47", features = ["rt", "net", "io-util", "sync", "time", "macros"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+rand = { version = "0.10", features = ["thread_rng"] }

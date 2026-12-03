@@ -12,14 +12,20 @@
 //! `table` in `database`; none: every table of `database`), `server_id` (a replica id unique
 //! on the server; a random one when unset), `snapshot` (`initial` copies the tables first;
 //! `never`), `sslmode` (`disable`, `prefer`, `require`, `verify-ca`, `verify-full`),
-//! `sslrootcert`, `connect_timeout`.
+//! `sslrootcert`, `connect_timeout`; through a bastion host, `connection_method:
+//! ssh_tunnel` with `ssh_host`, `ssh_port` (22), `ssh_username`, `ssh_password` or `ssh_pkey`
+//! (a key file or its text) and `ssh_pkey_passphrase`, and the bastion's host key as
+//! `ssh_host_key` (a `SHA256:` fingerprint or a public key line) or `ssh_known_hosts` (a
+//! file) ([`mage_ssh_tunnel`]).
 //!
 //! The server needs `log_bin`, `binlog_format=ROW`, `binlog_row_image=FULL`,
 //! `binlog_row_metadata=FULL` and `binlog_transaction_compression=OFF`; the user REPLICATION
 //! SLAVE, REPLICATION CLIENT and SELECT. [`check_source`] says what is missing.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use mage_ssh_tunnel::{Auth, HostKey, Tunnel, TunnelSettings};
 use mage_stream_ports::ConnectorError;
 use mage_stream_ports::check::ConnectionReport;
 use mysql_async::prelude::Queryable;
@@ -36,6 +42,8 @@ pub mod sink;
 mod values;
 
 pub use cdc::{BatchLimits, MySqlCdcSource, PositionRecord};
+/// What the SSH tunnels opened so far have to say, for the program's log.
+pub use mage_ssh_tunnel::take_notices as tunnel_notices;
 
 // Settings here are read trimmed of the spaces around them (host, database and table
 // names), as `text` throughout this crate.
@@ -75,6 +83,85 @@ pub(crate) struct Settings {
     /// The session's time zone: times are read and written in it (UTC by default).
     pub time_zone: String,
     pub connect_timeout: Duration,
+    /// `connection_method: ssh_tunnel`: connections go through the bastion, one tunnel for
+    /// every clone of these settings.
+    pub tunnel: Option<Arc<TunnelSlot>>,
+}
+
+/// A tunnel's settings, and the tunnel once the first connection opened it.
+pub(crate) struct TunnelSlot {
+    settings: TunnelSettings,
+    open: tokio::sync::OnceCell<Tunnel>,
+}
+
+impl std::fmt::Debug for TunnelSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "TunnelSlot({}@{}:{})",
+            self.settings.user, self.settings.host, self.settings.port
+        )
+    }
+}
+
+/// `connection_method`: the SSH tunnel's settings, or None for a direct connection.
+fn tunnel_settings(
+    config: &Value,
+    connect_timeout: Duration,
+) -> Result<Option<TunnelSettings>, ConnectorError> {
+    match text(config, "connection_method").as_deref() {
+        None | Some("direct") => return Ok(None),
+        Some("ssh_tunnel") => {}
+        Some(other) => {
+            return Err(ConnectorError::fatal(format!(
+                "MySQL connection_method is direct or ssh_tunnel, not {other}."
+            )));
+        }
+    }
+    let need = |key: &str| {
+        text(config, key).ok_or_else(|| {
+            ConnectorError::fatal(format!("connection_method ssh_tunnel needs {key}."))
+        })
+    };
+    // A password or a key is taken as written: spaces may belong to it.
+    let raw = |key: &str| {
+        config
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|v| !v.trim().is_empty())
+            .map(str::to_string)
+    };
+    let auth = match (raw("ssh_pkey"), raw("ssh_password")) {
+        (Some(key), _) => Auth::Key {
+            key: key.trim().to_string(),
+            passphrase: raw("ssh_pkey_passphrase"),
+        },
+        (None, Some(password)) => Auth::Password(password),
+        (None, None) => {
+            return Err(ConnectorError::fatal(
+                "connection_method ssh_tunnel needs ssh_password or ssh_pkey.",
+            ));
+        }
+    };
+    let host_key = match (
+        text(config, "ssh_host_key"),
+        text(config, "ssh_known_hosts"),
+    ) {
+        (Some(key), _) => HostKey::Pinned(key),
+        (None, Some(path)) => HostKey::KnownHosts(path.into()),
+        (None, None) => HostKey::Any,
+    };
+    Ok(Some(TunnelSettings {
+        host: need("ssh_host")?,
+        port: text(config, "ssh_port")
+            .unwrap_or_else(|| "22".into())
+            .parse()
+            .map_err(|_| ConnectorError::fatal("ssh_port is a port number."))?,
+        user: need("ssh_username")?,
+        auth,
+        host_key,
+        connect_timeout,
+    }))
 }
 
 impl Settings {
@@ -127,6 +214,11 @@ impl Settings {
                 )));
             }
         };
+        let connect_timeout = Duration::from_secs(
+            text(config, "connect_timeout")
+                .and_then(|t| t.parse().ok())
+                .unwrap_or(10),
+        );
         Ok(Settings {
             host: need("host")?,
             port,
@@ -166,11 +258,13 @@ impl Settings {
                     )));
                 }
             },
-            connect_timeout: Duration::from_secs(
-                text(config, "connect_timeout")
-                    .and_then(|t| t.parse().ok())
-                    .unwrap_or(10),
-            ),
+            connect_timeout,
+            tunnel: tunnel_settings(config, connect_timeout)?.map(|settings| {
+                Arc::new(TunnelSlot {
+                    settings,
+                    open: tokio::sync::OnceCell::new(),
+                })
+            }),
         })
     }
 
@@ -178,10 +272,34 @@ impl Settings {
         format!("{}:{}/{}", self.host, self.port, self.database)
     }
 
-    fn options(&self, ssl: Option<SslOpts>) -> OptsBuilder {
+    /// The address to connect to: the server, or the tunnel's local end.
+    async fn address(&self) -> Result<(String, u16), ConnectorError> {
+        let Some(slot) = &self.tunnel else {
+            return Ok((self.host.clone(), self.port));
+        };
+        let tunnel = slot
+            .open
+            .get_or_try_init(|| async {
+                let tunnel = Tunnel::open(slot.settings.clone(), &self.host, self.port)
+                    .await
+                    .map_err(|e| {
+                        if e.retryable {
+                            ConnectorError::retryable(e.message)
+                        } else {
+                            ConnectorError::fatal(e.message)
+                        }
+                    })?;
+                Ok::<_, ConnectorError>(tunnel)
+            })
+            .await?;
+        let local = tunnel.local_addr();
+        Ok((local.ip().to_string(), local.port()))
+    }
+
+    fn options(&self, address: &(String, u16), ssl: Option<SslOpts>) -> OptsBuilder {
         OptsBuilder::default()
-            .ip_or_hostname(self.host.clone())
-            .tcp_port(self.port)
+            .ip_or_hostname(address.0.clone())
+            .tcp_port(address.1)
             .user(Some(self.user.clone()))
             .pass(self.password.clone())
             .db_name(Some(self.database.clone()))
@@ -209,7 +327,7 @@ impl Settings {
             )),
             _ => None,
         };
-        let opts = match self.sslmode {
+        let mut opts = match self.sslmode {
             SslMode::Disable => return None,
             SslMode::Prefer | SslMode::Require => {
                 SslOpts::default().with_danger_accept_invalid_certs(true)
@@ -219,6 +337,11 @@ impl Settings {
                 .with_danger_skip_domain_validation(true),
             SslMode::VerifyFull => SslOpts::default().with_root_certs(roots()),
         };
+        if self.tunnel.is_some() {
+            // Through the tunnel the client connects to 127.0.0.1: the certificate is
+            // checked against the server's own name.
+            opts = opts.with_danger_tls_hostname_override(Some(self.host.clone()));
+        }
         Some(opts.with_client_identity(identity))
     }
 }
@@ -229,8 +352,9 @@ pub(crate) async fn connect(s: &Settings) -> Result<Conn, ConnectorError> {
     // mysql_async takes rustls's process default, which is unset when more than one
     // provider is linked (the engine's full build has two): set it, if no one has.
     let _ = rustls::crypto::ring::default_provider().install_default();
+    let address = s.address().await?;
     let attempt = |ssl| {
-        let options = s.options(ssl);
+        let options = s.options(&address, ssl);
         async move {
             tokio::time::timeout(s.connect_timeout, Conn::new(options))
                 .await
@@ -244,12 +368,25 @@ pub(crate) async fn connect(s: &Settings) -> Result<Conn, ConnectorError> {
                 .map_err(|e| classify(&format!("connecting to {}", s.label()), e))
         }
     };
-    match attempt(s.ssl()).await {
+    let result = match attempt(s.ssl()).await {
         Err(error) if s.sslmode == SslMode::Prefer && error.message.contains("SSL") => {
             attempt(None).await
         }
         found => found,
-    }
+    };
+    // Through a tunnel, a closed connection may stand for a channel the bastion refused.
+    result.map_err(|error| {
+        match s
+            .tunnel
+            .as_ref()
+            .and_then(|slot| slot.open.get())
+            .and_then(Tunnel::take_failure)
+        {
+            Some(failure) if failure.retryable => ConnectorError::retryable(failure.message),
+            Some(failure) => ConnectorError::fatal(failure.message),
+            None => error,
+        }
+    })
 }
 
 /// A server error that retrying cannot fix (access, a missing table, bad settings) is fatal;

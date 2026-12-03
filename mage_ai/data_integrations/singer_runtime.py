@@ -52,14 +52,11 @@ def engine_connectors(binary: str, role: str) -> Tuple[str, ...]:
     return tuple(line.strip() for line in result.stdout.splitlines() if line.strip())
 
 
-def needs_python(stream: Optional[dict], config: Optional[dict] = None) -> Optional[str]:
+def needs_python(stream: Optional[dict]) -> Optional[str]:
     """
-    Why a source stream (or its source's config) runs on the Python program whatever the
-    runtime: None if not.
+    Why a source stream runs on the Python program whatever the runtime: None if not. Every
+    config runs on the engine (SSH tunnels, mysql-connector arguments, S3 roles).
     """
-    if isinstance(config, dict):
-        if config.get('connection_method') == 'ssh_tunnel':
-            return 'connection_method ssh_tunnel opens the tunnel in Python'
     if not stream:
         return None
     if stream.get('replication_method') == 'LOG_BASED':
@@ -164,12 +161,4 @@ def command(role: str, uuid: str, module_file_path: str, arguments: List[str],
     modes = [a for a in arguments if a in MODES]
     if any(mode not in ENGINE_MODES[role] for mode in modes) and not engine_only(role, uuid):
         return [PYTHON_COMMAND, module_file_path, *arguments]
-    if python_only is None and '--config_json' in arguments:
-        import json
-
-        try:
-            config = json.loads(arguments[arguments.index('--config_json') + 1])
-        except (IndexError, ValueError):
-            config = None
-        python_only = needs_python(None, config)
     return [*program(role, uuid, module_file_path, python_only=python_only), *arguments]

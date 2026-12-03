@@ -33,6 +33,9 @@ You must provide the following parameters when configuring the MySQL destination
 | `ssh_username`       | *(Optional)* SSH username for authentication.                                                                                     | `username`                                     | ❌        |
 | `ssh_password`       | *(Optional)* SSH password. Required if not using a private key.                                                                   | `password`                                     | ❌        |
 | `ssh_pkey`           | *(Optional)* Path to or content of the private key file used for SSH authentication.                                              | `/path/to/private/key.pem`                    | ❌        |
+| `ssh_pkey_passphrase` | *(Optional)* The private key's passphrase.                                                                                       | `phrase`                                       | ❌        |
+| `ssh_host_key`       | *(Optional)* The bastion's host key: its `SHA256:` fingerprint or its public key line.                                            | `SHA256:3W5mTYzK...`                           | ❌        |
+| `ssh_known_hosts`    | *(Optional)* A known_hosts file that lists the bastion.                                                                           | `~/.ssh/known_hosts`                           | ❌        |
 | `conn_kwargs`        | *(Optional)* Additional [MySQL connection parameters](https://dev.mysql.com/doc/connector-python/en/connector-python-connectargs.html) in dictionary format. | `{"ssl_ca": "CARoot.pem"}`       | ❌        |
 
 ---
@@ -89,7 +92,8 @@ in Docker, Apple silicon):
   `ssl_verify_cert`, `ssl_verify_identity`, `connection_timeout`, `time_zone` and a UTF-8
   `charset` (`use_pure`, `buffered`, `compress` and `autocommit` change nothing); any other
   argument stops the run, naming it.
-- Configurations with `connection_method: ssh_tunnel` run on the Python program.
+- `connection_method: ssh_tunnel` runs on the engine: see
+  [Through an SSH bastion](/data-integrations/sources/mysql#through-an-ssh-bastion).
 
 `MAGE_SINGER_RUNTIME` chooses: `auto` (the default: Rust when the installed engine has the
 destination), `rust` (an error when it cannot be used, which says why) or `python`. A

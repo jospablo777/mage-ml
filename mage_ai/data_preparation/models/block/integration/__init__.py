@@ -160,7 +160,7 @@ class IntegrationBlock(Block):
                     self.pipeline.source_uuid,
                     self.pipeline.source_file_path,
                     self.pipeline.source_file_path,
-                    python_only=singer_runtime.needs_python(stream_catalog, config),
+                    python_only=singer_runtime.needs_python(stream_catalog),
                 )
                 args = head + [
                     '--config_json',
@@ -435,7 +435,6 @@ class IntegrationBlock(Block):
                 self.pipeline.destination_uuid,
                 self.pipeline.destination_file_path,
                 self.pipeline.destination_file_path,
-                python_only=singer_runtime.needs_python(None, config),
             ) + [
                 '--config_json',
                 config_json,

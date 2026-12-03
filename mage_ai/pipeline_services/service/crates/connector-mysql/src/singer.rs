@@ -6,14 +6,6 @@ use mysql_async::Conn;
 
 use crate::{Settings, connect};
 
-/// Why a config runs on the Python program, if it does.
-pub fn needs_python(config: &PyValue) -> Option<&'static str> {
-    if config.get("connection_method").and_then(PyValue::as_str) == Some("ssh_tunnel") {
-        return Some("connection_method ssh_tunnel is the Python program's");
-    }
-    None
-}
-
 /// `conn_kwargs`, mysql-connector's arguments, as the engine's settings: TLS (`ssl_ca`,
 /// `ssl_cert`, `ssl_key`, `ssl_disabled`, `ssl_verify_cert`, `ssl_verify_identity`),
 /// `connection_timeout`, `time_zone`, and the ones that change nothing here (`charset` for
@@ -102,13 +94,9 @@ fn connection_arguments(
 }
 
 /// The connection settings of a Python program's config (`host`, `port`, `database`,
-/// `username`, `password`), refusing what only the Python program does.
+/// `username`, `password`, `conn_kwargs`, and the SSH tunnel's `connection_method` and
+/// `ssh_*` keys).
 pub(crate) fn settings(config: &PyValue) -> Result<Settings, SingerError> {
-    if let Some(reason) = needs_python(config) {
-        return Err(SingerError::Invalid(format!(
-            "{reason}: run it with MAGE_SINGER_RUNTIME=python."
-        )));
-    }
     let mut json: serde_json::Value = serde_json::from_str(&config.dumps())
         .map_err(|e| SingerError::Invalid(format!("The config: {e}")))?;
     if let Some(arguments) = config.get("conn_kwargs").filter(|a| a.truthy())
@@ -173,16 +161,81 @@ mod tests {
     use super::*;
 
     #[test]
-    fn configs_the_python_programs_keep() {
-        let config = |text: &str| PyValue::parse(text).unwrap();
-        assert!(needs_python(&config(r#"{"connection_method": "ssh_tunnel"}"#)).is_some());
-        assert!(needs_python(&config(r#"{"conn_kwargs": {"ssl_ca": "x"}}"#)).is_none());
-        assert!(
-            needs_python(&config(
-                r#"{"conn_kwargs": {}, "connection_method": "direct"}"#
-            ))
-            .is_none()
+    fn ssh_tunnel_settings_are_read_as_the_python_programs_read_them() {
+        use mage_ssh_tunnel::{Auth, HostKey};
+
+        let read = |extra: &str| {
+            settings(
+                &PyValue::parse(&format!(
+                    r#"{{"host": "db", "database": "d", "username": "u", {extra}}}"#
+                ))
+                .unwrap(),
+            )
+        };
+        // The template's empty keys are absent (Python read an empty ssh_pkey as a key).
+        let template = read(
+            r#""connection_method": "ssh_tunnel", "ssh_host": "bastion", "ssh_port": 2222,
+               "ssh_username": "me", "ssh_password": " pass word ", "ssh_pkey": """#,
+        )
+        .unwrap();
+        let tunnel = &template.tunnel.as_ref().unwrap().settings;
+        assert_eq!((tunnel.host.as_str(), tunnel.port), ("bastion", 2222));
+        assert_eq!(tunnel.user, "me");
+        assert_eq!(tunnel.auth, Auth::Password(" pass word ".into()));
+        assert_eq!(tunnel.host_key, HostKey::Any);
+        let keyed = read(
+            r#""connection_method": "ssh_tunnel", "ssh_host": "b", "ssh_username": "me",
+               "ssh_pkey": "/keys/id", "ssh_pkey_passphrase": "p", "ssh_password": "x",
+               "ssh_host_key": "SHA256:abc""#,
+        )
+        .unwrap();
+        let tunnel = &keyed.tunnel.as_ref().unwrap().settings;
+        assert_eq!(tunnel.port, 22);
+        assert_eq!(
+            tunnel.auth,
+            Auth::Key {
+                key: "/keys/id".into(),
+                passphrase: Some("p".into())
+            }
         );
+        assert_eq!(tunnel.host_key, HostKey::Pinned("SHA256:abc".into()));
+        let known = read(
+            r#""connection_method": "ssh_tunnel", "ssh_host": "b", "ssh_username": "me",
+               "ssh_password": "x", "ssh_known_hosts": "/home/me/.ssh/known_hosts""#,
+        )
+        .unwrap();
+        assert_eq!(
+            known.tunnel.as_ref().unwrap().settings.host_key,
+            HostKey::KnownHosts("/home/me/.ssh/known_hosts".into())
+        );
+        assert!(
+            read(r#""connection_method": "direct""#)
+                .unwrap()
+                .tunnel
+                .is_none()
+        );
+        for (extra, says) in [
+            (
+                r#""connection_method": "ssh_tunnel", "ssh_username": "me", "ssh_password": "x""#,
+                "needs ssh_host",
+            ),
+            (
+                r#""connection_method": "ssh_tunnel", "ssh_host": "b", "ssh_password": "x""#,
+                "needs ssh_username",
+            ),
+            (
+                r#""connection_method": "ssh_tunnel", "ssh_host": "b", "ssh_username": "me""#,
+                "ssh_password or ssh_pkey",
+            ),
+            (
+                r#""connection_method": "ssh_tunnel", "ssh_host": "b", "ssh_username": "me", "ssh_password": "x", "ssh_port": "ssh""#,
+                "ssh_port",
+            ),
+            (r#""connection_method": "vpn""#, "direct or ssh_tunnel"),
+        ] {
+            let error = read(extra).unwrap_err().to_string();
+            assert!(error.contains(says), "{error}");
+        }
     }
 
     fn with(arguments: &str) -> Result<Settings, SingerError> {

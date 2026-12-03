@@ -513,7 +513,6 @@ def execute_data_integration(
             source_module_file_path(data_integration_uuid),
             python_only=singer_runtime.needs_python(
                 stream_entries[0] if stream_entries else None,
-                config,
             ),
         ) + [
             '--config_json',
@@ -963,7 +962,6 @@ def __execute_destination(
         data_integration_uuid,
         module_file_path,
         destination_module_file_path(data_integration_uuid),
-        python_only=singer_runtime.needs_python(None, config),
     ) + [
         '--log_to_stdout',
         '1',

@@ -51,7 +51,7 @@ const LAYERS: &[Layer] = &[
     },
     Layer {
         name: "support",
-        crates: &["mage-log", "mage-log-window", "mage-pg"],
+        crates: &["mage-log", "mage-log-window", "mage-pg", "mage-ssh-tunnel"],
         may_depend_on: &["domain"],
         isolated: true,
         banned: &[],

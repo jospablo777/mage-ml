@@ -130,6 +130,18 @@ services:
       timeout: 5s
       retries: 60
 
+  # OpenSSH in front of the databases: connection_method ssh_tunnel reaches MySQL as
+  # mysql:3306 through it.
+  ssh-bastion:
+    build: services/ssh-bastion
+    ports:
+      - "${MAGE_TEST_SSH_PORT:-12222}:22"
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "22"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
   # ClickHouse 25.8, an LTS release. Clients use the HTTP interface.
   clickhouse:
     image: clickhouse/clickhouse-server:25.8

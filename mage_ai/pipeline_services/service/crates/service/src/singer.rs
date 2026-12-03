@@ -370,13 +370,25 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         Role::Destination => destination(&args, &mut lines, handle),
         Role::Source => source(&args, &mut lines, handle),
     };
+    // An SSH tunnel's unchecked host key, to be pinned.
+    #[cfg(feature = "mysql")]
+    for notice in mage_connector_mysql::tunnel_notices() {
+        lines.log("WARNING", &notice, empty.clone());
+    }
     match result {
         Ok(()) => {
             lines.log("INFO", &format!("{caller} process completed."), empty);
             ExitCode::SUCCESS
         }
         Err(error) => {
-            let message = format!("{caller} process failed with error {error}.");
+            // As Python wrote it, without a second period after a sentence.
+            let text = error.to_string();
+            let end = if text.ends_with(['.', '!', '?']) {
+                ""
+            } else {
+                "."
+            };
+            let message = format!("{caller} process failed with error {text}{end}");
             lines.log(
                 "EXCEPTION",
                 &message,
@@ -509,8 +521,9 @@ fn source(
                 .collect(),
         );
         let mut stdout = std::io::stdout().lock();
+        // A line of its own: log lines may follow it on standard output.
         return stdout
-            .write_all(list.dumps().as_bytes())
+            .write_all(format!("{}\n", list.dumps()).as_bytes())
             .and_then(|_| stdout.flush())
             .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")));
     }
@@ -590,8 +603,9 @@ fn source_mode(
         Mode::Streams => stream_list(&discover(handle, config, None)?).dumps(),
     };
     let mut stdout = std::io::stdout().lock();
+    // Ended by a newline: log lines may follow it on standard output (--log_to_stdout).
     stdout
-        .write_all(text.as_bytes())
+        .write_all(format!("{text}\n").as_bytes())
         .and_then(|_| stdout.flush())
         .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
 }

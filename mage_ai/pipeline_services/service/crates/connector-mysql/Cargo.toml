@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 mage-stream-ports = { path = "../stream-ports" }
 mage-singer = { path = "../singer" }
+mage-ssh-tunnel = { path = "../ssh-tunnel" }
 serde_json = { workspace = true }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["alloc", "clock"] }

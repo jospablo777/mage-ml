@@ -93,24 +93,6 @@ class SingerRuntimeTest(TestCase):
         with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'LOG_BASED'):
             self.run_with('rust', engine=engine, role='source', python_only=reason)
 
-    def test_configs_only_the_python_client_takes_run_on_python(self):
-        stream = dict(replication_method='FULL_TABLE')
-        self.assertIn('ssh_tunnel', singer_runtime.needs_python(
-            stream, dict(connection_method='ssh_tunnel')))
-        # The engine takes mysql-connector's TLS, timeout and time zone arguments.
-        self.assertIsNone(singer_runtime.needs_python(
-            stream, dict(conn_kwargs=dict(ssl_ca='/ca.pem'))))
-        self.assertIsNone(singer_runtime.needs_python(
-            stream, dict(connection_method='direct', conn_kwargs={})))
-        # ClickHouse runs only on the engine, which refuses what it does not take.
-        for config in (dict(sqlalchemy_url='clickhouse+native://h/d'),
-                       dict(stream_maps={'s': None}), dict(add_record_metadata=True)):
-            self.assertIsNone(singer_runtime.needs_python(stream, config), config)
-
-    def test_an_s3_role_runs_on_the_engine(self):
-        self.assertIsNone(singer_runtime.needs_python(
-            None, dict(bucket='b', role_arn='arn:aws:iam::1:role/r')))
-
     def test_commands_run_the_modes_the_engine_has_on_it(self):
         engine = fake_engine(self.folder)
         source = '/site-packages/mage_integrations/sources/postgresql/__init__.py'
@@ -135,11 +117,15 @@ class SingerRuntimeTest(TestCase):
                                  [engine, 'singer', 'source', 'postgresql'], flags)
             self.assertEqual(command('destination', '--test_connection')[:3],
                              [engine, 'singer', 'destination'])
-            # Templates run on Python, as does a config only Python takes.
+            # Templates run on Python; every config runs on the engine (SSH tunnels,
+            # mysql-connector arguments, S3 roles), which refuses what it does not take.
             self.assertEqual(command('source', '--show_templates')[:2],
                              [PYTHON_COMMAND, source])
-            config = '{"connection_method": "ssh_tunnel"}'
-            self.assertEqual(command('source', '--discover')[:2], [PYTHON_COMMAND, source])
+            for config in ('{"connection_method": "ssh_tunnel"}',
+                           '{"conn_kwargs": {"ssl_ca": "/ca.pem"}}',
+                           '{"role_arn": "arn:aws:iam::1:role/r"}'):
+                self.assertEqual(command('source', '--discover')[:2], [engine, 'singer'],
+                                 config)
 
     def test_a_connector_that_runs_only_on_the_engine_never_falls_back(self):
         engine = fake_engine(self.folder, destinations=('postgresql', 'kafka'))

@@ -273,6 +273,23 @@ def connector_config(s3_settings, bucket):
     )
 
 
+@pytest.fixture(scope='session')
+def ssh_bastion():
+    """The compose SSH bastion: host, port, user, password, and its container (to add keys)."""
+    host, port = os.getenv('MAGE_TEST_SSH_HOST'), os.getenv('MAGE_TEST_SSH_PORT')
+    if not host or not port:
+        pytest.skip('The SSH bastion is not configured: MAGE_TEST_SSH_HOST or '
+                    'MAGE_TEST_SSH_PORT unset')
+    import subprocess
+
+    container = subprocess.run(
+        ['docker', 'ps', '-q', '--filter', 'label=com.docker.compose.service=ssh-bastion'],
+        capture_output=True, text=True,
+    ).stdout.split()
+    return dict(host=host, port=int(port), user='mage', password='bastion-pass',
+                container=container[0] if container else None)
+
+
 MYSQL_ENV = {
     'host': 'MAGE_TEST_MYSQL_HOST',
     'port': 'MAGE_TEST_MYSQL_PORT',

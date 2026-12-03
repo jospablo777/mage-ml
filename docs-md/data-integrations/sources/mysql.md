@@ -21,7 +21,10 @@ To set up the MySQL source, provide the following configuration parameters:
 | `ssh_port`         | (Optional) Port of the bastion server. Default is `22`.                                                       | `22`                                   |
 | `ssh_username`     | (Optional) Username used to connect to the bastion server.                                                    | `username`                             |
 | `ssh_password`     | (Optional) Password for bastion authentication (if using password).                                           | `password`                             |
-| `ssh_pkey`         | (Optional) Path to the private key file for bastion authentication (if using a private key).                  | `/path/to/private/key`                 |
+| `ssh_pkey`         | (Optional) The private key's file, or its text, for bastion authentication (if using a private key).          | `/path/to/private/key`                 |
+| `ssh_pkey_passphrase` | (Optional) The private key's passphrase.                                                                   | `phrase`                               |
+| `ssh_host_key`     | (Optional) The bastion's host key: its `SHA256:` fingerprint or its public key line.                          | `SHA256:3W5mTYzK...`                   |
+| `ssh_known_hosts`  | (Optional) A known_hosts file that lists the bastion.                                                         | `~/.ssh/known_hosts`                   |
 
 <br/>
 
@@ -65,8 +68,32 @@ rows of 8 columns (MySQL 8.4 in Docker, Apple silicon):
   `ssl_verify_cert`, `ssl_verify_identity`, `connection_timeout`, `time_zone` and a UTF-8
   `charset` (`use_pure`, `buffered`, `compress` and `autocommit` change nothing); any other
   argument stops the run, naming it.
-- Sources with `connection_method: ssh_tunnel` and `LOG_BASED` streams run on the Python
-  source. `MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`.
+- `LOG_BASED` streams run on the Python source. `MAGE_SINGER_RUNTIME` chooses: `auto` (the
+  default), `rust` or `python`.
 
 The [Rust MySQL sync tutorial](../../guides/mysql-rust-sync.md) compares the two on your
 machine.
+
+## Through an SSH bastion
+
+With `connection_method: ssh_tunnel`, the engine signs in to the bastion (`ssh_host`,
+`ssh_port`, `ssh_username`) with `ssh_password` or `ssh_pkey`, and every MySQL connection
+goes through it: `host` and `port` are MySQL's address as the bastion sees it (a private
+name works).
+
+- `ssh_pkey` is the private key's file or its text: OpenSSH or PEM, ed25519, ECDSA or RSA.
+  A key with a passphrase takes `ssh_pkey_passphrase`.
+- The bastion's host key is checked against `ssh_host_key` (its `SHA256:` fingerprint, or
+  its public key line `ssh-ed25519 AAAA...`) or a known_hosts file in `ssh_known_hosts`.
+  Without either, any key is taken and the log says which, as `The SSH bastion host:22 has
+  the host key SHA256:..., taken unchecked`: copy it into `ssh_host_key` to refuse any
+  other.
+- The tunnel listens on a free port of 127.0.0.1 only. With `sslmode` checks (`conn_kwargs`
+  `ssl_verify_identity`), the certificate is checked against `host`, MySQL's own name.
+- Keepalives every 15 seconds hold the tunnel open through long queries. When the bastion
+  drops the session, the next connection signs in again, so a sync that loses its
+  connection continues as it does without a tunnel.
+- A bastion that does not forward (sshd's `AllowTcpForwarding no`), a refused password or
+  key, and a changed host key stop the sync with the reason.
+
+The [MySQL through an SSH bastion tutorial](../../guides/mysql-ssh-tunnel.md) sets one up.
