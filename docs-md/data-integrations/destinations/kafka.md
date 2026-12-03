@@ -64,7 +64,7 @@ key, value and partition as before. Measured on 1M records into a topic of 3 par
   `certfile`, `keyfile`, `password`, `check_hostname`) and `librdkafka` (any librdkafka
   property). `api_version` is not needed: the client and the broker agree on one.
 
-`MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`.
+`MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`. The [Rust Kafka
 
 ---
 

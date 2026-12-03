@@ -254,6 +254,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [How to build a data integration pipeline](guides/data-integration-pipeline.md)
 - [Faster PostgreSQL syncs on the Rust engine](guides/postgres-rust-destination.md)
 - [Faster MySQL syncs on the Rust engine](guides/mysql-rust-sync.md)
+- [Faster Kafka exports on the Rust engine](guides/kafka-rust-destination.md)
 - **Amplitude**
   - [Amplitude](guides/amplitude/overview.md)
   - [Amplitude events in a warehouse](guides/amplitude/warehouse.md)

@@ -410,6 +410,7 @@
               "guides/data-integration-pipeline",
               "guides/postgres-rust-destination",
               "guides/mysql-rust-sync",
+              "guides/kafka-rust-destination",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",
