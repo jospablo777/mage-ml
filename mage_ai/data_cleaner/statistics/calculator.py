@@ -74,6 +74,9 @@ class StatisticsCalculator:
             yield prev
 
     def statistics_overview(self, series, col):
+        statistics = native.column_statistics(series, self.column_types.get(col))
+        if statistics is not native.UNAVAILABLE:
+            return {f'{col}/{name}': value for name, value in statistics}
         try:
             return self.__statistics_overview(series, col)
         except Exception as err:

@@ -52,7 +52,6 @@ def frame(rows: int, seed: int, unit: str = 'us', tz='UTC') -> pd.DataFrame:
         'amount': amount,
         'qty': rng.integers(-5, 5, rows).astype(np.int64),
         'big': rng.integers(2**61, 2**62, rows).astype(np.int64),
-        # numpy's min and max between -0.0 and 0.0 differ by platform: no -0.0 here.
         'ratio': rng.choice([0.1, 0.2, 0.30000000000000004, 0.0, 1e-7, 1e300], rows),
         'category': pd.Series(rng.choice(['x', 'y', 'z'], rows), dtype='str'),
         'text': text,
@@ -116,6 +115,18 @@ class TimeSeriesKernelTest(TestCase):
         df['amount'] = np.nan
         df['text'] = None
         self.assert_same(df, FEATURES)
+
+    def test_a_number_column_holding_minus_zero_runs_python(self):
+        # numpy's min and max between -0.0 and 0.0 differ by platform.
+        df = frame(30, 14)
+        df['ratio'] = -0.0
+        features = [dict(uuid='ratio', column_type=ColumnType.NUMBER_WITH_DECIMALS)]
+        self.assertIs(native.time_series(df, features, 'at'), native.UNAVAILABLE)
+        self.assertIsNot(native.time_series(df, [FEATURES[0]], 'at'), native.UNAVAILABLE)
+        self.assertIs(
+            native.column_statistics(df['ratio'], ColumnType.NUMBER_WITH_DECIMALS),
+            native.UNAVAILABLE,
+        )
 
     def test_a_feature_named_twice_runs_python(self):
         features = [FEATURES[0], FEATURES[0]]
@@ -327,3 +338,65 @@ class CapitalizationKernelTest(TestCase):
                         python.evaluate('c')
                     self.assertEqual((rust.uppercase, rust.lowercase),
                                      (python.uppercase, python.lowercase))
+
+
+def statistics_cases():
+    rng = np.random.default_rng(41)
+    n = 500
+    normal = rng.normal(100, 30, n)
+    normal[:5] = [1000, -900, 5000, 100, 100]
+    with_nan = normal.copy()
+    with_nan[rng.random(n) < 0.2] = np.nan
+    stamps = pd.Series(pd.Timestamp('2026-01-01 00:00:00.123456') + pd.to_timedelta(
+        rng.integers(0, 10**6, n), unit='s'))
+    nanos = pd.Series(pd.Timestamp('2026-01-01') + pd.to_timedelta(
+        rng.integers(0, 10**12, n), unit='ns'))
+    T = ColumnType
+    text = pd.Series(rng.choice(['red', 'green', 'blue', None], n), dtype=object)
+    nan_text = pd.Series(rng.choice(['red', 'green', 'blue'], n), dtype=object)
+    nan_text[rng.random(n) < 0.3] = np.nan
+    return {
+        'ints': (pd.Series(rng.integers(-1000, 1000, n)), T.NUMBER),
+        'int_outliers': (pd.Series(normal.round().astype(np.int64)), T.NUMBER),
+        'big_ints': (pd.Series(rng.integers(2**60, 2**62, n)), T.NUMBER),
+        'floats': (pd.Series(normal), T.NUMBER_WITH_DECIMALS),
+        'floats_nan': (pd.Series(with_nan), T.NUMBER_WITH_DECIMALS),
+        'constant': (pd.Series([7] * 20), T.NUMBER),
+        'one': (pd.Series([3.5]), T.NUMBER_WITH_DECIMALS),
+        'two': (pd.Series([1, 2]), T.NUMBER),
+        'all_outliers': (pd.Series([5, 5, 5, 5, 6]), T.NUMBER),
+        'all_nan': (pd.Series([np.nan, np.nan]), T.NUMBER_WITH_DECIMALS),
+        'float_keys': (pd.Series(rng.choice([0.1, 1e-7, 1e16, 100.0, np.nan], n)), T.CATEGORY),
+        'nan_mode': (pd.Series([1.0, np.nan, np.nan, 2.0]), T.CATEGORY),
+        'zero_mode': (pd.Series([0, 0, 1]), T.TRUE_OR_FALSE),
+        'bools': (pd.Series(rng.integers(0, 2, n).astype(bool)), T.TRUE_OR_FALSE),
+        'false_mode': (pd.Series([False, False, True]), T.TRUE_OR_FALSE),
+        'str_category': (pd.Series(rng.choice(['x', 'y', 'z', None], n), dtype='str'),
+                         T.CATEGORY),
+        'object_none': (text, T.CATEGORY_HIGH_CARDINALITY),
+        'object_nan': (nan_text, T.CATEGORY),
+        'null_first_one_value': (pd.Series(['a', None, None], dtype='str'), T.CATEGORY),
+        'sentences': (pd.Series(texts(300, 42), dtype='str'), T.TEXT),
+        'utc': (stamps.dt.tz_localize('UTC'), T.DATETIME),
+        'naive': (stamps, T.DATETIME),
+        'zone': (stamps.dt.tz_localize('America/Costa_Rica'), T.DATETIME),
+        'nanoseconds': (nanos.dt.tz_localize('UTC'), T.DATETIME),
+        'with_nat': (stamps.where(rng.random(n) > 0.2).dt.tz_localize('UTC'), T.DATETIME),
+        'all_nat': (pd.Series([pd.NaT, pd.NaT], dtype='datetime64[ns, UTC]'), T.DATETIME),
+    }
+
+
+class ColumnStatisticsKernelTest(TestCase):
+    def test_matches_python(self):
+        from mage_ai.data_cleaner.statistics.calculator import StatisticsCalculator
+
+        for name, (series, column_type) in statistics_cases().items():
+            with self.subTest(name):
+                calculator = StatisticsCalculator({name: column_type})
+                self.assertIsNot(
+                    native.column_statistics(series, column_type), native.UNAVAILABLE
+                )
+                rust = calculator.statistics_overview(series, name)
+                with python_only():
+                    python = calculator.statistics_overview(series, name)
+                self.assertEqual(stored(rust), stored(python))

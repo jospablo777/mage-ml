@@ -203,3 +203,65 @@ def capitalization(series: pd.Series, unfiltered_length):
         return kernels.analysis_capitalization(_single_column_ipc(array), int(unfiltered_length))
     except Exception:
         return UNAVAILABLE
+
+
+# Statistics Python keeps as dicts; the kernel gives them as [[key, value], ...].
+DICT_STATISTICS = frozenset([
+    'value_counts', 'box_plot_data', 'word_distribution', 'invalid_value_distribution',
+])
+
+
+def _null_semantics(series: pd.Series):
+    """
+    How the column's nulls show in Python's statistics: str() of the null as a value-count
+    key, and whether `null in [None, np.nan]` holds (the mode skips it). None when the
+    nulls are of several kinds.
+    """
+    dtype = series.dtype
+    if isinstance(dtype, pd.DatetimeTZDtype) or (isinstance(dtype, np.dtype) and dtype.kind == 'M'):
+        return 'NaT', False
+    if isinstance(dtype, pd.StringDtype):
+        return 'nan', True
+    if isinstance(dtype, np.dtype) and dtype.kind == 'O':
+        nulls = series[series.isna()]
+        if len(nulls) == 0:
+            return 'nan', True
+        if all(value is None for value in nulls):
+            return 'None', True
+        if all(value is np.nan for value in nulls):
+            return 'nan', True
+        if all(isinstance(value, float) for value in nulls):
+            return 'nan', False
+        return None
+    return 'nan', False
+
+
+def column_statistics(series: pd.Series, column_type):
+    """
+    StatisticsCalculator's statistics of one column as [(name, value), ...] in Python's
+    order, or UNAVAILABLE.
+    """
+    if not enabled() or column_type is None or len(series) == 0:
+        return UNAVAILABLE
+    kernels = _kernels()
+    if kernels is None or not hasattr(kernels, 'analysis_column_statistics'):
+        return UNAVAILABLE
+    try:
+        nulls = _null_semantics(series)
+        array = arrow_column(series)
+        if nulls is None or array is None:
+            return UNAVAILABLE
+        result = kernels.analysis_column_statistics(
+            _single_column_ipc(array),
+            ColumnType(column_type).value,
+            nulls[0],
+            nulls[1],
+        )
+    except Exception:
+        return UNAVAILABLE
+    if result is None:
+        return UNAVAILABLE
+    return [
+        (name, _counts(value) if name in DICT_STATISTICS else value)
+        for name, value in json.loads(result)
+    ]

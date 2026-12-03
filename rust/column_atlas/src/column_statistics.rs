@@ -1,0 +1,699 @@
+//! The statistics of one column in the output analysis (`StatisticsCalculator` in
+//! mage_ai/data_cleaner/statistics/calculator.py), with the values pandas gives: numpy's
+//! sums, pandas' variance and skew, quantiles by numpy's 'nearest', value counts by count
+//! with ties in order of first appearance, keys as Python's `str` writes them.
+
+use polars::prelude::*;
+use serde_json::{json, Value};
+
+use crate::cleaner::{
+    engine, float_json, max_min, median, numpy_sum, numpy_sum_ints, text_statistics_of,
+};
+use crate::error::AtlasError;
+
+const VALUE_COUNT_LIMIT: usize = 20;
+const OUTLIER_SAMPLE_COUNT: usize = 100;
+const OUTLIER_ZSCORE_THRESHOLD: f64 = 3.0;
+
+/// Python's `repr` of a float: the shortest text that reads back the same, fixed between
+/// 1e-4 and 1e16, else with an exponent of at least two digits.
+pub fn python_float_repr(value: f64) -> String {
+    if value.is_nan() {
+        return "nan".into();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 { "inf" } else { "-inf" }.into();
+    }
+    if value == 0.0 {
+        return if value.is_sign_negative() {
+            "-0.0"
+        } else {
+            "0.0"
+        }
+        .into();
+    }
+    // Rust's shortest digits, as "d.ddde-x".
+    let scientific = format!("{:e}", value.abs());
+    let (mantissa, exponent) = scientific.split_once('e').unwrap();
+    let exponent: i32 = exponent.parse().unwrap();
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let sign = if value < 0.0 { "-" } else { "" };
+    if (-4..16).contains(&exponent) {
+        let text = if exponent >= 0 {
+            let point = exponent as usize + 1;
+            if digits.len() <= point {
+                format!("{digits}{}.0", "0".repeat(point - digits.len()))
+            } else {
+                format!("{}.{}", &digits[..point], &digits[point..])
+            }
+        } else {
+            format!("0.{}{digits}", "0".repeat((-exponent - 1) as usize))
+        };
+        format!("{sign}{text}")
+    } else {
+        let mantissa = if digits.len() > 1 {
+            format!("{}.{}", &digits[..1], &digits[1..])
+        } else {
+            digits
+        };
+        let exponent_sign = if exponent < 0 { '-' } else { '+' };
+        format!("{sign}{mantissa}e{exponent_sign}{:02}", exponent.abs())
+    }
+}
+
+/// A timestamp as nanoseconds since the epoch (i128: microsecond columns reach past 2262).
+fn timestamp_text(nanos: i128, separator: char) -> Option<String> {
+    let seconds = nanos.div_euclid(1_000_000_000);
+    let sub = nanos.rem_euclid(1_000_000_000) as u32;
+    let time = chrono::DateTime::from_timestamp(i64::try_from(seconds).ok()?, sub)?;
+    let naive = time.naive_utc();
+    let year = chrono::Datelike::year(&naive);
+    // pandas pads years below 1000 its own way: Python decides.
+    if !(1000..=9999).contains(&year) {
+        return None;
+    }
+    let fraction = if !sub.is_multiple_of(1000) {
+        format!(".{sub:09}")
+    } else if sub != 0 {
+        format!(".{:06}", sub / 1000)
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "{}{separator}{}{fraction}+00:00",
+        naive.format("%Y-%m-%d"),
+        naive.format("%H:%M:%S")
+    ))
+}
+
+/// A column, nulls apart.
+enum Column<'a> {
+    Int(Vec<i64>),
+    Float(Vec<f64>),
+    Bool(Vec<bool>),
+    Text(Vec<Option<&'a str>>),
+    /// Nanoseconds since the epoch, UTC.
+    Time(Vec<Option<i128>>),
+}
+
+/// A value of a column, typed as Python holds it.
+#[derive(Clone, Copy)]
+enum Item<'a> {
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+    Text(&'a str),
+    Time(i128),
+    Null,
+}
+
+impl Item<'_> {
+    /// `str(value)` (value-count keys).
+    fn key(&self, null_key: &str) -> Option<String> {
+        Some(match self {
+            Item::Int(v) => v.to_string(),
+            Item::Float(v) => python_float_repr(*v),
+            Item::Bool(v) => if *v { "True" } else { "False" }.into(),
+            Item::Text(v) => v.to_string(),
+            Item::Time(v) => timestamp_text(*v, ' ')?,
+            Item::Null => null_key.to_string(),
+        })
+    }
+
+    fn json(&self) -> Option<Value> {
+        Some(match self {
+            Item::Int(v) => Value::from(*v),
+            Item::Float(v) => float_json(*v),
+            Item::Bool(v) => Value::from(*v),
+            Item::Text(v) => Value::from(*v),
+            Item::Time(v) => Value::from(timestamp_text(*v, 'T')?),
+            Item::Null => Value::Null,
+        })
+    }
+
+    /// Python's truth value (`if mode`).
+    fn truthy(&self) -> bool {
+        match self {
+            Item::Int(v) => *v != 0,
+            Item::Float(v) => *v != 0.0,
+            Item::Bool(v) => *v,
+            Item::Text(v) => !v.is_empty(),
+            Item::Time(_) => true,
+            Item::Null => false,
+        }
+    }
+}
+
+/// A hashable identity of a value: floats by bits, -0.0 as 0.0.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Identity<'a> {
+    Int(i64),
+    Float(u64),
+    Bool(bool),
+    Text(&'a str),
+    Time(i128),
+    Null,
+}
+
+impl<'a> Column<'a> {
+    fn from_series(series: &'a Series) -> Result<Self, AtlasError> {
+        let unsupported = || {
+            AtlasError::Invalid(format!(
+                "statistics do not take a {} column",
+                series.dtype()
+            ))
+        };
+        Ok(match series.dtype() {
+            DataType::Int64 if series.null_count() == 0 => {
+                Column::Int(series.i64().map_err(engine)?.into_no_null_iter().collect())
+            }
+            DataType::Float64 => Column::Float(
+                series
+                    .f64()
+                    .map_err(engine)?
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN))
+                    .collect(),
+            ),
+            DataType::Boolean if series.null_count() == 0 => {
+                Column::Bool(series.bool().map_err(engine)?.iter().flatten().collect())
+            }
+            DataType::String => Column::Text(series.str().map_err(engine)?.iter().collect()),
+            DataType::Datetime(unit, _) => {
+                let to_nanos: i128 = match unit {
+                    TimeUnit::Nanoseconds => 1,
+                    TimeUnit::Microseconds => 1_000,
+                    TimeUnit::Milliseconds => 1_000_000,
+                };
+                Column::Time(
+                    series
+                        .to_physical_repr()
+                        .i64()
+                        .map_err(engine)?
+                        .iter()
+                        .map(|v| v.map(|v| v as i128 * to_nanos))
+                        .collect(),
+                )
+            }
+            _ => return Err(unsupported()),
+        })
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Column::Int(v) => v.len(),
+            Column::Float(v) => v.len(),
+            Column::Bool(v) => v.len(),
+            Column::Text(v) => v.len(),
+            Column::Time(v) => v.len(),
+        }
+    }
+
+    fn item(&self, row: usize) -> Item<'a> {
+        match self {
+            Column::Int(v) => Item::Int(v[row]),
+            Column::Float(v) if v[row].is_nan() => Item::Null,
+            Column::Float(v) => Item::Float(v[row]),
+            Column::Bool(v) => Item::Bool(v[row]),
+            Column::Text(v) => v[row].map_or(Item::Null, Item::Text),
+            Column::Time(v) => v[row].map_or(Item::Null, Item::Time),
+        }
+    }
+}
+
+fn identity<'a>(item: &Item<'a>) -> Identity<'a> {
+    match *item {
+        Item::Int(v) => Identity::Int(v),
+        Item::Float(v) => Identity::Float(if v == 0.0 { 0.0f64 } else { v }.to_bits()),
+        Item::Bool(v) => Identity::Bool(v),
+        Item::Text(v) => Identity::Text(v),
+        Item::Time(v) => Identity::Time(v),
+        Item::Null => Identity::Null,
+    }
+}
+
+/// Value counts of the items: (first item of each value, count), by count, ties in order
+/// of first appearance.
+fn value_counts<'a>(items: impl Iterator<Item = Item<'a>>) -> Vec<(Item<'a>, u64)> {
+    let mut index: PlHashMap<Identity<'a>, usize> = PlHashMap::default();
+    let mut counts: Vec<(Item<'a>, u64)> = Vec::new();
+    for item in items {
+        match index.get(&identity(&item)) {
+            Some(&position) => counts[position].1 += 1,
+            None => {
+                index.insert(identity(&item), counts.len());
+                counts.push((item, 1));
+            }
+        }
+    }
+    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    counts
+}
+
+fn keyed_counts(counts: &[(Item, u64)], null_key: &str) -> Option<Value> {
+    let pairs: Option<Vec<Value>> = counts
+        .iter()
+        .take(VALUE_COUNT_LIMIT)
+        .map(|(item, count)| Some(json!([item.key(null_key)?, count])))
+        .collect();
+    pairs.map(Value::from)
+}
+
+/// The index numpy's 'nearest' method takes for quantile `q` of `n` sorted values: the
+/// virtual index (n - 1) * q rounded half to even.
+fn nearest_index(n: usize, q: f64) -> usize {
+    let virtual_index = (n - 1) as f64 * q;
+    let below = virtual_index.floor();
+    let gamma = virtual_index - below;
+    let below = below as usize;
+    let index = if gamma > 0.5 || (gamma == 0.5 && below % 2 == 1) {
+        below + 1
+    } else {
+        below
+    };
+    index.min(n - 1)
+}
+
+/// pandas' variance (nanvar, ddof 1) of float values with no NaN.
+fn variance(values: &[f64]) -> f64 {
+    let count = values.len() as f64;
+    if count <= 1.0 {
+        return f64::NAN;
+    }
+    let average = numpy_sum(values) / count;
+    let squares: Vec<f64> = values
+        .iter()
+        .map(|v| (average - v) * (average - v))
+        .collect();
+    numpy_sum(&squares) / (count - 1.0)
+}
+
+/// pandas' skew (nanskew) of float values with no NaN.
+fn skew(values: &[f64]) -> f64 {
+    let count = values.len() as f64;
+    let mean = numpy_sum(values) / count;
+    let adjusted: Vec<f64> = values.iter().map(|v| v - mean).collect();
+    let adjusted2: Vec<f64> = adjusted.iter().map(|a| a * a).collect();
+    let adjusted3: Vec<f64> = adjusted2
+        .iter()
+        .zip(&adjusted)
+        .map(|(a2, a)| a2 * a)
+        .collect();
+    let mut m2 = numpy_sum(&adjusted2);
+    let mut m3 = numpy_sum(&adjusted3);
+    let max_abs = values.iter().fold(0.0f64, |max, v| max.max(v.abs()));
+    let tolerance = f64::EPSILON * max_abs;
+    if m2.abs() < tolerance.powf(2.0) * count {
+        m2 = 0.0;
+    }
+    if m3.abs() < tolerance.powf(3.0) * count {
+        m3 = 0.0;
+    }
+    let result = (count * (count - 1.0).powf(0.5) / (count - 2.0)) * (m3 / m2.powf(1.5));
+    if count < 3.0 {
+        f64::NAN
+    } else if m2 == 0.0 {
+        0.0
+    } else {
+        result
+    }
+}
+
+/// Number statistics: the keys after the head, in Python's order.
+fn number_statistics(column: &Column, size: usize, out: &mut Vec<(String, Value)>) -> Option<()> {
+    let mut push = |key: &str, value: Value| out.push((key.to_string(), value));
+    // Values as f64 for the float formulas, and typed items in row order.
+    let (floats, items): (Vec<f64>, Vec<Item>) = match column {
+        Column::Int(v) => (
+            v.iter().map(|&x| x as f64).collect(),
+            v.iter().map(|&x| Item::Int(x)).collect(),
+        ),
+        Column::Float(v) => {
+            let present: Vec<f64> = v.iter().copied().filter(|x| !x.is_nan()).collect();
+            (
+                present.clone(),
+                present.into_iter().map(Item::Float).collect(),
+            )
+        }
+        _ => return None,
+    };
+    let count = floats.len();
+    let ints = matches!(column, Column::Int(_));
+    let average = match column {
+        Column::Int(v) => numpy_sum_ints(v) / count as f64,
+        _ => numpy_sum(&floats) / count as f64,
+    };
+    let (max, min, sum) = match column {
+        Column::Int(v) => (
+            Value::from(*v.iter().max()?),
+            Value::from(*v.iter().min()?),
+            Value::from(v.iter().fold(0i64, |s, x| s.wrapping_add(*x))),
+        ),
+        _ => {
+            let (max, min) = max_min(&floats);
+            (
+                float_json(max),
+                float_json(min),
+                float_json(numpy_sum(&floats)),
+            )
+        }
+    };
+    let middle = median(floats.clone());
+    let std = variance(&floats).sqrt();
+    push("average", float_json(average));
+    push("max", max.clone());
+    push("median", float_json(middle));
+    push("min", min.clone());
+    push("sum", sum);
+    push("skew", float_json(skew(&floats)));
+    push("std", float_json(std));
+    if std == 0.0 {
+        push("outlier_count", Value::from(0));
+    } else {
+        let outliers: Vec<&Item> = floats
+            .iter()
+            .zip(&items)
+            .filter(|(x, _)| ((*x - average) / std).abs() >= OUTLIER_ZSCORE_THRESHOLD)
+            .map(|(_, item)| item)
+            .collect();
+        push("outlier_count", Value::from(outliers.len()));
+        push(
+            "outlier_ratio",
+            float_json(outliers.len() as f64 / size as f64),
+        );
+        push(
+            "outliers",
+            Value::from(
+                outliers
+                    .iter()
+                    .take(OUTLIER_SAMPLE_COUNT)
+                    .map(|item| item.json())
+                    .collect::<Option<Vec<_>>>()?,
+            ),
+        );
+    }
+    // Quantiles by numpy's 'nearest', typed as the column.
+    let (first, third, lower, upper) = if ints {
+        let Column::Int(v) = column else { return None };
+        let mut sorted = v.clone();
+        sorted.sort_unstable();
+        let q1 = sorted[nearest_index(count, 0.25)];
+        let q3 = sorted[nearest_index(count, 0.75)];
+        let iqr = q3.wrapping_sub(q1) as f64;
+        (
+            Item::Int(q1),
+            Item::Int(q3),
+            q1 as f64 - 1.5 * iqr,
+            q3 as f64 + 1.5 * iqr,
+        )
+    } else {
+        let mut sorted = floats.clone();
+        sorted.sort_unstable_by(f64::total_cmp);
+        let q1 = sorted[nearest_index(count, 0.25)];
+        let q3 = sorted[nearest_index(count, 0.75)];
+        let iqr = q3 - q1;
+        (
+            Item::Float(q1),
+            Item::Float(q3),
+            q1 - 1.5 * iqr,
+            q3 + 1.5 * iqr,
+        )
+    };
+    let outside = |x: f64| x <= lower || x >= upper;
+    let mut seen: PlHashSet<Identity> = PlHashSet::default();
+    let mut box_outliers: Vec<Value> = Vec::new();
+    let mut inside: Vec<usize> = Vec::new();
+    for (index, (x, item)) in floats.iter().zip(&items).enumerate() {
+        if outside(*x) {
+            if seen.insert(identity(item)) && box_outliers.len() < OUTLIER_SAMPLE_COUNT {
+                box_outliers.push(item.json()?);
+            }
+        } else {
+            inside.push(index);
+        }
+    }
+    let (box_min, box_max) = if seen.is_empty() {
+        (min, max)
+    } else if inside.is_empty() {
+        (Value::Null, Value::Null)
+    } else {
+        match column {
+            Column::Int(v) => (
+                Value::from(inside.iter().map(|&i| v[i]).min()?),
+                Value::from(inside.iter().map(|&i| v[i]).max()?),
+            ),
+            _ => {
+                let kept: Vec<f64> = inside.iter().map(|&i| floats[i]).collect();
+                let (max, min) = max_min(&kept);
+                (float_json(min), float_json(max))
+            }
+        }
+    };
+    push(
+        "box_plot_data",
+        json!([
+            ["outliers", box_outliers],
+            ["min", box_min],
+            ["first_quartile", first.json()?],
+            ["median", float_json(middle)],
+            ["third_quartile", third.json()?],
+            ["max", box_max],
+        ]),
+    );
+    Some(())
+}
+
+/// `StatisticsCalculator.__statistics_overview` for one column of the types this kernel
+/// takes: number columns (int64, float64), categories and true-or-false (int64, float64,
+/// bool, text), text and datetime columns. JSON `[[name, value], ...]` in Python's order;
+/// the names Python keeps as dicts (value_counts, box_plot_data, ...) hold
+/// `[[key, value], ...]`. None when Python has to compute them.
+///
+/// `null_key` is `str()` of the column's null as value counts show it ('nan', 'None',
+/// 'NaT'); `mode_skips_null` whether `null in [None, np.nan]` holds for it.
+pub fn column_statistics(
+    series: &Series,
+    column_type: &str,
+    null_key: &str,
+    mode_skips_null: bool,
+) -> Result<Option<String>, AtlasError> {
+    let column = Column::from_series(series)?;
+    let size = column.len();
+    if size == 0 {
+        return Ok(None);
+    }
+    // numpy picks either zero for quartiles, minimums and maximums by its partition and
+    // the platform: a column holding -0.0 runs Python.
+    if let Column::Float(values) = &column {
+        if values.iter().any(|v| *v == 0.0 && v.is_sign_negative()) {
+            return Ok(None);
+        }
+    }
+    let number = matches!(column_type, "number" | "number_with_decimals");
+    let supported = matches!(
+        (&column, column_type),
+        (
+            Column::Int(_) | Column::Float(_),
+            "number" | "number_with_decimals"
+        ) | (
+            Column::Int(_) | Column::Float(_) | Column::Bool(_) | Column::Text(_),
+            "category" | "category_high_cardinality" | "true_or_false",
+        ) | (Column::Text(_), "text")
+            | (Column::Time(_), "datetime")
+    );
+    if !supported {
+        return Ok(None);
+    }
+    let items: Vec<Item> = (0..size).map(|row| column.item(row)).collect();
+    let all_counts = value_counts(items.iter().copied());
+    let null_count = items.iter().filter(|i| matches!(i, Item::Null)).count();
+    let count = size - null_count;
+    let count_unique = all_counts.len() - usize::from(null_count > 0);
+
+    let mut out: Vec<(String, Value)> = Vec::new();
+    out.push(("count".into(), Value::from(count)));
+    out.push(("count_distinct".into(), Value::from(count_unique)));
+    out.push(("null_value_count".into(), Value::from(null_count)));
+    let Some(counts_json) = keyed_counts(&all_counts, null_key) else {
+        return Ok(None);
+    };
+    out.push(("value_counts".into(), counts_json));
+    out.push((
+        "null_value_rate".into(),
+        float_json(null_count as f64 / size as f64),
+    ));
+    out.push((
+        "unique_value_rate".into(),
+        float_json(count_unique as f64 / size as f64),
+    ));
+    // max(null_seq_gen(...)): a run of nulls after a value counts its length, a leading
+    // run one less.
+    let max_null_seq = if count == 0 {
+        size as i64
+    } else {
+        let mut previous = -1i64;
+        let mut max = i64::MIN;
+        for item in &items {
+            previous = if matches!(item, Item::Null) {
+                previous + 1
+            } else {
+                0
+            };
+            max = max.max(previous);
+        }
+        max
+    };
+    out.push(("max_null_seq".into(), Value::from(max_null_seq)));
+
+    let mut date_counts: Option<Vec<(Item, u64)>> = None;
+    if count > 0 {
+        if number {
+            if number_statistics(&column, size, &mut out).is_none() {
+                return Ok(None);
+            }
+        } else if let Column::Time(values) = &column {
+            let mut sorted: Vec<i128> = values.iter().flatten().copied().collect();
+            sorted.sort_unstable();
+            let text = |v: i128| timestamp_text(v, 'T').map(Value::from);
+            let (Some(max), Some(middle), Some(min)) = (
+                text(*sorted.last().unwrap()),
+                text(sorted[sorted.len() / 2]),
+                text(sorted[0]),
+            ) else {
+                return Ok(None);
+            };
+            out.push(("max".into(), max));
+            out.push(("median".into(), middle));
+            out.push(("min".into(), min));
+            date_counts = Some(value_counts(
+                items.iter().copied().filter(|i| !matches!(i, Item::Null)),
+            ));
+        } else if column_type == "text" {
+            let Column::Text(values) = &column else {
+                return Ok(None);
+            };
+            let present: Vec<&str> = values.iter().flatten().copied().collect();
+            let Some(text) = text_statistics_of(&present) else {
+                return Ok(None);
+            };
+            for (key, value) in text.pairs() {
+                out.push((key.to_string(), value));
+            }
+        }
+    }
+
+    if !number {
+        let counts = match &date_counts {
+            Some(dates) => {
+                // The value counts of the dates replace the first (same place in the dict).
+                let Some(json) = keyed_counts(dates, null_key) else {
+                    return Ok(None);
+                };
+                out[3].1 = json;
+                dates
+            }
+            None => &all_counts,
+        };
+        // Python: the first index not in [None, np.nan], looking at most count_unique far.
+        let mut mode: Option<(Item, u64)> = None;
+        let mut index = 0;
+        while index < count_unique
+            && matches!(counts[index].0, Item::Null)
+            && (date_counts.is_some() || mode_skips_null)
+        {
+            index += 1;
+        }
+        if index < count_unique {
+            mode = Some(counts[index]);
+        }
+        let total: u64 = counts.iter().map(|(_, c)| c).sum();
+        match mode {
+            None => {
+                out.push(("mode".into(), Value::Null));
+                out.push(("mode_ratio".into(), Value::from(0)));
+            }
+            Some((item, mode_count)) => {
+                let Some(json) = item.json() else {
+                    return Ok(None);
+                };
+                out.push(("mode".into(), json));
+                out.push((
+                    "mode_ratio".into(),
+                    if item.truthy() || matches!(item, Item::Null) {
+                        float_json(mode_count as f64 / total as f64)
+                    } else {
+                        Value::from(0)
+                    },
+                ));
+            }
+        }
+    }
+
+    // No pattern checks for these types and dtypes: no invalid values.
+    out.push(("invalid_value_count".into(), Value::from(0)));
+    out.push(("invalid_values".into(), json!([])));
+    out.push(("invalid_indices".into(), json!([])));
+    out.push(("invalid_value_distribution".into(), json!([])));
+    out.push(("invalid_value_rate".into(), float_json(0.0)));
+    let completeness = 1.0 - null_count as f64 / size as f64;
+    out.push(("completeness".into(), float_json(completeness)));
+    let validity = completeness - 0.0;
+    out.push(("validity".into(), float_json(validity)));
+    out.push((
+        "quality".into(),
+        Value::from(if validity >= 0.8 { "Good" } else { "Bad" }),
+    ));
+    serde_json::to_string(&out).map(Some).map_err(engine)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn floats_print_as_python_prints_them() {
+        for (value, text) in [
+            (0.1, "0.1"),
+            (1e-7, "1e-07"),
+            (1e16, "1e+16"),
+            (1e15, "1000000000000000.0"),
+            (100.0, "100.0"),
+            (0.0001, "0.0001"),
+            (0.00001, "1e-05"),
+            (-2.5, "-2.5"),
+            (123456789.123, "123456789.123"),
+            (1.5e300, "1.5e+300"),
+            (5e-324, "5e-324"),
+            (f64::NAN, "nan"),
+            (-0.0, "-0.0"),
+        ] {
+            assert_eq!(python_float_repr(value), text);
+        }
+    }
+
+    #[test]
+    fn nearest_quantiles_round_half_to_even() {
+        assert_eq!(nearest_index(6, 0.25), 1);
+        assert_eq!(nearest_index(6, 0.75), 4);
+        assert_eq!(nearest_index(3, 0.25), 0);
+        assert_eq!(nearest_index(3, 0.75), 2);
+        assert_eq!(nearest_index(1, 0.75), 0);
+    }
+
+    #[test]
+    fn timestamps_print_as_pandas_prints_them() {
+        let second = 1_767_225_600i128 * 1_000_000_000;
+        assert_eq!(
+            timestamp_text(second, ' ').unwrap(),
+            "2026-01-01 00:00:00+00:00"
+        );
+        assert_eq!(
+            timestamp_text(second + 123_456_000, 'T').unwrap(),
+            "2026-01-01T00:00:00.123456+00:00"
+        );
+        assert_eq!(
+            timestamp_text(second + 1, 'T').unwrap(),
+            "2026-01-01T00:00:00.000000001+00:00"
+        );
+    }
+}

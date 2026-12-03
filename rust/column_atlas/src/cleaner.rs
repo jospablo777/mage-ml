@@ -63,7 +63,7 @@ pub fn numpy_sum_ints(values: &[i64]) -> f64 {
 
 /// numpy's median of values with no NaN: the mean (numpy's, from 0.0) of the middle value
 /// or of the two middle values.
-fn median(mut values: Vec<f64>) -> f64 {
+pub(crate) fn median(mut values: Vec<f64>) -> f64 {
     let n = values.len();
     if n == 0 {
         return f64::NAN;
@@ -82,9 +82,9 @@ fn median(mut values: Vec<f64>) -> f64 {
     }
 }
 
-/// The largest and smallest of values with no NaN, -0.0 below 0.0 (numpy on arm64; on
-/// x86_64 numpy's choice between the two zeros follows the order of the values).
-fn max_min(values: &[f64]) -> (f64, f64) {
+/// The largest and smallest of values with no NaN (callers refuse -0.0, whose order numpy
+/// leaves to the platform).
+pub(crate) fn max_min(values: &[f64]) -> (f64, f64) {
     let max = values
         .iter()
         .copied()
@@ -232,7 +232,7 @@ impl Counter {
     }
 }
 
-fn engine(error: impl std::fmt::Display) -> AtlasError {
+pub(crate) fn engine(error: impl std::fmt::Display) -> AtlasError {
     AtlasError::Engine(error.to_string())
 }
 
@@ -258,7 +258,7 @@ impl Key<'_> {
 }
 
 /// A float as JSON; NaN and infinities null, as simplejson writes them with ignore_nan.
-fn float_json(value: f64) -> Value {
+pub(crate) fn float_json(value: f64) -> Value {
     serde_json::Number::from_f64(value)
         .map(Value::Number)
         .unwrap_or(Value::Null)
@@ -448,6 +448,18 @@ pub fn time_series(
         {
             return Err(AtlasError::Invalid(format!("{name} is not numeric")));
         }
+        // numpy's minimum and maximum between -0.0 and 0.0 differ by platform: Python.
+        if summary == Summary::Number
+            && series.dtype() == &DataType::Float64
+            && series
+                .f64()
+                .map_err(engine)?
+                .iter()
+                .flatten()
+                .any(|v| v == 0.0 && v.is_sign_negative())
+        {
+            return Err(AtlasError::Invalid(format!("{name} holds -0.0")));
+        }
         columns.push((name.as_str(), series, summary));
     }
 
@@ -581,7 +593,7 @@ fn punctuation(c: char) -> bool {
 }
 
 #[derive(Serialize)]
-struct TextStatistics {
+pub(crate) struct TextStatistics {
     avg_string_length: Value,
     min_character_count: usize,
     max_character_count: usize,
@@ -600,6 +612,37 @@ pub fn text_statistics(values: &[&str]) -> Result<Option<String>, AtlasError> {
     if values.is_empty() {
         return Err(AtlasError::Invalid("no values".into()));
     }
+    match text_statistics_of(values) {
+        None => Ok(None),
+        Some(statistics) => serde_json::to_string(&statistics).map(Some).map_err(engine),
+    }
+}
+
+impl TextStatistics {
+    /// The statistics as (name, value) in the order Python sets them.
+    pub(crate) fn pairs(self) -> Vec<(&'static str, Value)> {
+        vec![
+            ("avg_string_length", self.avg_string_length),
+            ("min_character_count", Value::from(self.min_character_count)),
+            ("max_character_count", Value::from(self.max_character_count)),
+            ("max_word_count", Value::from(self.max_word_count)),
+            ("avg_word_count", self.avg_word_count),
+            ("min_word_count", Value::from(self.min_word_count)),
+            (
+                "word_distribution",
+                Value::from(
+                    self.word_distribution
+                        .into_iter()
+                        .map(|(word, count)| serde_json::json!([word, count]))
+                        .collect::<Vec<_>>(),
+                ),
+            ),
+        ]
+    }
+}
+
+/// `text_statistics` for at least one value, None when Python has to compute them.
+pub(crate) fn text_statistics_of(values: &[&str]) -> Option<TextStatistics> {
     let mut lengths = Vec::with_capacity(values.len());
     let mut word_counts = Vec::with_capacity(values.len());
     let mut words: PlHashMap<String, usize> = PlHashMap::default();
@@ -607,7 +650,7 @@ pub fn text_statistics(values: &[&str]) -> Result<Option<String>, AtlasError> {
     let mut text = String::new();
     for value in values {
         if value.chars().any(engines_differ) {
-            return Ok(None);
+            return None;
         }
         lengths.push(value.chars().count() as i64);
         text.clear();
@@ -643,7 +686,7 @@ pub fn text_statistics(values: &[&str]) -> Result<Option<String>, AtlasError> {
     distribution.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     distribution.truncate(20);
     let mean = |v: &[i64]| float_json(numpy_sum_ints(v) / v.len() as f64);
-    let statistics = TextStatistics {
+    Some(TextStatistics {
         avg_string_length: mean(&lengths),
         min_character_count: *lengths.iter().min().unwrap() as usize,
         max_character_count: *lengths.iter().max().unwrap() as usize,
@@ -651,8 +694,7 @@ pub fn text_statistics(values: &[&str]) -> Result<Option<String>, AtlasError> {
         avg_word_count: mean(&word_counts),
         min_word_count: *word_counts.iter().min().unwrap() as usize,
         word_distribution: distribution,
-    };
-    serde_json::to_string(&statistics).map(Some).map_err(engine)
+    })
 }
 
 /// A pattern of `column_type_detector` as pandas matches it on a str column

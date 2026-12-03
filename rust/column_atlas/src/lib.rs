@@ -3,6 +3,7 @@
 //! sources and hands this crate a local file path.
 
 pub mod cleaner;
+pub mod column_statistics;
 pub mod contract;
 pub mod diff;
 pub mod engine;

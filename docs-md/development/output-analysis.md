@@ -18,6 +18,7 @@ column or fails.
 | `analysis_time_series` | `charts.build_time_series_data` | 0.99 s to 0.11 s |
 | `analysis_text_statistics` | the TEXT statistics of `StatisticsCalculator` | statistics stage 1.24 s to 0.70 s (5 of the 50 columns TEXT) |
 | `analysis_infer_text_type` | `column_type_detector.infer_object_type` | type inference 0.54 s to 0.07 s (25 of the 50 columns text) |
+| `analysis_column_statistics` | `StatisticsCalculator.statistics_overview`, per column | statistics 1.22 s to 0.51 s (with the text kernel inside) |
 | `analysis_capitalization` | `StandardizeCapitalizationSubRule.evaluate` (suggestions) | suggestions 0.58 s to 0.14 s (20 of the 50 columns category, text or email) |
 
 Columns the kernels take: int64, float64 and bool; datetime64 of any resolution, with or
@@ -43,6 +44,17 @@ cast.
 
 Golden fixtures: `python scripts/analysis/golden.py` writes them from Python and pandas.
 
+Column statistics: number columns (int64, float64), categories and true-or-false
+(int64, float64, bool, text), text and datetime columns; email, phone, zip code and list
+columns run Python (pattern checks of invalid values). Value-count keys are Python's
+`str` of each value: floats by `repr`, timestamps as pandas prints them (UTC, the
+fraction to 6 or 9 digits). The mode follows Python's `in [None, np.nan]`, which holds
+for None and the `np.nan` object only: a float column whose most frequent value is NaN
+has NaN as its mode; a `str` column skips it. A falsy mode (0, False) has a mode ratio
+of 0. Quartiles are numpy's 'nearest' (the virtual index rounded half to even). Skew and
+variance follow pandas' `nanskew` and `nanvar`; integer means sum in numpy's cast
+buffers, integer variances on float64 values.
+
 `MAGE_ANALYSIS_NATIVE=off` turns the kernels off.
 
 ## Matching pandas exactly
@@ -56,8 +68,8 @@ Golden fixtures: `python scripts/analysis/golden.py` writes them from Python and
   one value, shown as the first that appeared.
 - `Timestamp.timestamp()` is `round(value / units per second, 6)`; bucket edges are
   `build_buckets`'s, with Python's `round` (half to even on the exact binary value).
-- Between `-0.0` and `0.0`, numpy's `min` and `max` differ by platform (arm64 orders
-  `-0.0` first, x86_64 follows the order of the values); the kernel orders `-0.0` first.
+- Between `-0.0` and `0.0`, numpy's `min`, `max` and quartiles pick either zero, by its
+  partition and the platform: a float column holding `-0.0` runs Python.
 
 Test: `mage_ai/tests/data_cleaner/test_native_kernels.py` compares the stored JSON of
 both paths on random frames (every column kind, nulls, ties, overflowing sums, every
