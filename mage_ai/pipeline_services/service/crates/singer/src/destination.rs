@@ -132,7 +132,9 @@ impl Options {
             _ => DEFAULT_MAXIMUM_BATCH_SIZE_MB,
         };
         Options {
-            maximum_batch_bytes: (megabytes * 1024.0 * 1024.0).max(0.0) as u64,
+            // Python compares whole bytes with the float (`>= mb * 1024 * 1024`): its
+            // ceiling, not the truncation that cut batches a record early (I-692).
+            maximum_batch_bytes: (megabytes * 1024.0 * 1024.0).max(0.0).ceil() as u64,
             catalog,
             stream_overrides: config.get("_streams").cloned(),
             now: utc_now_text,

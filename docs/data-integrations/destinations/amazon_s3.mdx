@@ -47,7 +47,9 @@ Yes. Set the `aws_endpoint` field to your custom endpoint URL (e.g., `https://pl
 
 ### How are files named in S3?
 
-MageML handles file naming using table names and batch metadata. Your `object_key_path` acts as the prefix under which the files are written.
+Each batch is one file:
+`<object_key_path>/<table>/[<date_partition_format>/]<YYYYMMDD-HHMMSS-microseconds>-<8 hex>.<file_type>`,
+the time being the batch's, in UTC.
 
 ### What happens if I don’t set `date_partition_format`?
 
@@ -55,7 +57,39 @@ Files will be written directly into the specified path without date-based folder
 
 ### What if both `role_arn` and access keys are set?
 
-MageML attempts to assume the IAM role using the provided access key credentials. This is helpful in cross-account setups or for short-lived access via STS.
+The access keys are used and `role_arn` is not. The role is assumed only when no keys are
+given, with the credentials of the environment (an instance profile, `AWS_*` variables).
+Such a config runs on the Python program.
+
+---
+
+## Columns
+
+Each batch's columns are its records' fields, in the order they first appear, typed from
+the values: a column the schema types as integer, or whose values are all integers, is a
+nullable 64-bit integer; numbers are doubles; text is text; objects and arrays are Parquet
+structs and lists. A column whose values mix kinds pyarrow cannot store together (text and
+numbers, objects and text, booleans and integers, integers past 64 bits) is written as
+text: JSON for objects and arrays.
+
+Columns with `format: date-time` are timestamps read as ISO 8601: in UTC when the values
+carry an offset, without a time zone when none does. Text that is not ISO 8601 fails the
+batch, naming the column. In CSV files, objects and arrays are JSON.
+
+## The Rust destination
+
+With the stream engine installed (`uv pip install "mage-ml[services]"`), MageML writes the
+files with the engine's Rust program instead of the Python one: the same columns, types,
+values and pandas metadata in Parquet, the same text in CSV. Measured on 1M records into
+MinIO (Apple silicon):
+
+| | Python | Rust |
+| --- | --- | --- |
+| 1M records, Parquet | 12.1 s, 1.6 GB | 2.6 s, 610 MB |
+| 1M records, CSV | 15.6 s, 1.7 GB | 2.4 s, 615 MB |
+
+A config with `role_arn` and no keys runs on the Python program. `MAGE_SINGER_RUNTIME`
+chooses: `auto` (the default), `rust` or `python`.
 
 ---
 

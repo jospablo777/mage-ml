@@ -20,12 +20,16 @@ pub(crate) enum Role {
 
 /// The connectors the engine has, by role: the names MageML's integrations use.
 pub(crate) const DESTINATIONS: &[&str] = &[
+    #[cfg(feature = "object-store")]
+    "amazon_s3",
     #[cfg(feature = "clickhouse")]
     "clickhouse",
     #[cfg(feature = "delta")]
     "delta_lake_azure",
     #[cfg(feature = "delta")]
     "delta_lake_s3",
+    #[cfg(feature = "object-store")]
+    "google_cloud_storage",
     #[cfg(feature = "kafka")]
     "kafka",
     #[cfg(feature = "mysql")]
@@ -323,6 +327,12 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         (Role::Destination, "mysql") if DESTINATIONS.contains(&"mysql") => "MySQL",
         (Role::Destination, "kafka") if DESTINATIONS.contains(&"kafka") => "Kafka",
         (Role::Destination, "clickhouse") if DESTINATIONS.contains(&"clickhouse") => "Clickhouse",
+        (Role::Destination, "amazon_s3") if DESTINATIONS.contains(&"amazon_s3") => "AmazonS3",
+        (Role::Destination, "google_cloud_storage")
+            if DESTINATIONS.contains(&"google_cloud_storage") =>
+        {
+            "GoogleCloudStorage"
+        }
         (Role::Destination, "delta_lake_s3") if DESTINATIONS.contains(&"delta_lake_s3") => {
             "DeltaLakeS3"
         }
@@ -522,6 +532,26 @@ fn destination(
     match args.name.as_str() {
         #[cfg(feature = "clickhouse")]
         "clickhouse" => clickhouse_destination(args, lines, &config),
+        #[cfg(feature = "object-store")]
+        "amazon_s3" | "google_cloud_storage" => {
+            use mage_connector_objectstore::singer::{Program, SingerObjects};
+            let (program, caller) = if args.name == "amazon_s3" {
+                (Program::AmazonS3, "AmazonS3")
+            } else {
+                (Program::GoogleCloudStorage, "GoogleCloudStorage")
+            };
+            let mut writer = SingerObjects::connect(handle, program, &config)?;
+            if args.test_connection {
+                lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));
+                return writer.check();
+            }
+            if args.truncate_table {
+                return Err(SingerError::Invalid(format!(
+                    "{caller} cannot truncate its table before a FULL_TABLE sync."
+                )));
+            }
+            write_destination(args, lines, &config, &mut writer, |_| Ok(String::new()))
+        }
         #[cfg(feature = "delta")]
         "delta_lake_s3" | "delta_lake_azure" => {
             use mage_connector_delta::singer_destination::SingerDelta;

@@ -108,3 +108,10 @@ class SingerRuntimeTest(TestCase):
             self.assertIsNotNone(singer_runtime.needs_python(stream, config), config)
         self.assertIsNone(singer_runtime.needs_python(
             stream, dict(sqlalchemy_url='clickhouse+http://u:p@h:8123/d?protocol=https')))
+
+    def test_an_s3_role_without_keys_runs_on_python(self):
+        self.assertIn('role_arn', singer_runtime.needs_python(
+            None, dict(bucket='b', role_arn='arn:aws:iam::1:role/r')))
+        self.assertIsNone(singer_runtime.needs_python(
+            None, dict(bucket='b', role_arn='arn:aws:iam::1:role/r', aws_access_key_id='k',
+                       aws_secret_access_key='s')))

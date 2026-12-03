@@ -413,6 +413,7 @@
               "guides/kafka-rust-destination",
               "guides/clickhouse-rust-destination",
               "guides/delta-rust-destination",
+              "guides/s3-rust-destination",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

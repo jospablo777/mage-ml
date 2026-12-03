@@ -10,6 +10,7 @@ publish.workspace = true
 mage-stream-core = { path = "../stream-core" }
 mage-stream-ports = { path = "../stream-ports" }
 mage-service-core = { path = "../core" }
+mage-singer = { path = "../singer" }
 serde_json.workspace = true
 tokio = { version = "1.47", features = ["rt", "time", "sync", "macros"] }
 object_store = { version = "0.14", default-features = false, features = ["aws", "gcp", "azure", "fs"] }
@@ -17,6 +18,8 @@ object_store = { version = "0.14", default-features = false, features = ["aws", 
 parquet = { version = "60", default-features = false, features = ["arrow", "zstd", "snap", "lz4", "flate2-rust_backend"] }
 arrow-array = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }
+arrow-buffer = { version = "60", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 arrow-json = { version = "60", default-features = false }
 arrow-csv = { version = "60", default-features = false }
 serde = { workspace = true }
@@ -25,5 +28,6 @@ bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+arrow-select = { version = "60", default-features = false }
 tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "time", "sync"] }
 tempfile = "3"

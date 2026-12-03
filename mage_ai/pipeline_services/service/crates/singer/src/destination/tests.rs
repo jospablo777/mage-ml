@@ -318,3 +318,18 @@ fn retries_end_and_other_failures_are_not_retried() {
     let waits: Vec<u64> = (1..=7).map(|a| doubling.wait(a).as_secs()).collect();
     assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
 }
+
+#[test]
+fn a_fractional_batch_size_is_compared_as_python_compares_it() {
+    // 0.1 MB is 104857.6 bytes: a batch of 104857 bytes is not full yet (I-692).
+    let config = PyValue::parse(r#"{"maximum_batch_size_mb": 0.1}"#).unwrap();
+    assert_eq!(
+        Options::from_config(&config, None).maximum_batch_bytes,
+        104_858
+    );
+    let whole = PyValue::parse(r#"{"maximum_batch_size_mb": 2}"#).unwrap();
+    assert_eq!(
+        Options::from_config(&whole, None).maximum_batch_bytes,
+        2 * 1_048_576
+    );
+}

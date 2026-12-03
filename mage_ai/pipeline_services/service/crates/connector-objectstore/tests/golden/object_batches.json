@@ -1,0 +1,4353 @@
+[
+ {
+  "name": "scalars",
+  "records": [
+   "{\"i\": 1, \"f\": 1.5, \"b\": true, \"s\": \"a\", \"n\": null}",
+   "{\"i\": 2, \"f\": null, \"b\": false, \"s\": null, \"n\": null}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "i",
+    "type": "int64",
+    "values": [
+     1,
+     2
+    ]
+   },
+   {
+    "name": "f",
+    "type": "double",
+    "values": [
+     1.5,
+     null
+    ]
+   },
+   {
+    "name": "b",
+    "type": "bool",
+    "values": [
+     true,
+     false
+    ]
+   },
+   {
+    "name": "s",
+    "type": "large_string",
+    "values": [
+     "a",
+     null
+    ]
+   },
+   {
+    "name": "n",
+    "type": "null",
+    "values": [
+     null,
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "i",
+     "field_name": "i",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    },
+    {
+     "name": "f",
+     "field_name": "f",
+     "pandas_type": "float64",
+     "numpy_type": "float64",
+     "metadata": null
+    },
+    {
+     "name": "b",
+     "field_name": "b",
+     "pandas_type": "bool",
+     "numpy_type": "bool",
+     "metadata": null
+    },
+    {
+     "name": "s",
+     "field_name": "s",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    },
+    {
+     "name": "n",
+     "field_name": "n",
+     "pandas_type": "empty",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "i,f,b,s,n\n1,1.5,True,a,\n2,,False,,\n"
+ },
+ {
+  "name": "integers_with_nulls",
+  "records": [
+   "{\"i\": 9007199254740993}",
+   "{\"i\": null}",
+   "{\"i\": -9223372036854775808}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "i",
+    "type": "int64",
+    "values": [
+     9007199254740993,
+     null,
+     -9223372036854775808
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 3,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "i",
+     "field_name": "i",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "i\n9007199254740993\n\"\"\n-9223372036854775808\n"
+ },
+ {
+  "name": "integer_schema_floats",
+  "records": [
+   "{\"i\": 2.0}",
+   "{\"i\": 3}"
+  ],
+  "properties": {
+   "i": {
+    "type": [
+     "integer"
+    ]
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "i",
+    "type": "int64",
+    "values": [
+     2,
+     3
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "i",
+     "field_name": "i",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "i\n2\n3\n"
+ },
+ {
+  "name": "integer_schema_fraction",
+  "records": [
+   "{\"i\": 2.5}",
+   "{\"i\": 3}"
+  ],
+  "properties": {
+   "i": {
+    "type": [
+     "integer"
+    ]
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "i",
+    "type": "double",
+    "values": [
+     2.5,
+     3.0
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "i",
+     "field_name": "i",
+     "pandas_type": "float64",
+     "numpy_type": "float64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "i\n2.5\n3.0\n"
+ },
+ {
+  "name": "number_schema_ints",
+  "records": [
+   "{\"x\": 1}",
+   "{\"x\": 2}"
+  ],
+  "properties": {
+   "x": {
+    "type": [
+     "number"
+    ]
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "int64",
+    "values": [
+     1,
+     2
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "int64",
+     "numpy_type": "int64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n1\n2\n"
+ },
+ {
+  "name": "number_schema_ints_null",
+  "records": [
+   "{\"x\": 1}",
+   "{\"x\": null}"
+  ],
+  "properties": {
+   "x": {
+    "type": [
+     "number"
+    ]
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "double",
+    "values": [
+     1.0,
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "float64",
+     "numpy_type": "float64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n1.0\n\"\"\n"
+ },
+ {
+  "name": "ints_and_floats",
+  "records": [
+   "{\"x\": 1}",
+   "{\"x\": 2.5}",
+   "{\"x\": null}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "double",
+    "values": [
+     1.0,
+     2.5,
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 3,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "float64",
+     "numpy_type": "float64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n1.0\n2.5\n\"\"\n"
+ },
+ {
+  "name": "big_ints",
+  "records": [
+   "{\"x\": 18446744073709551616}",
+   "{\"x\": 1}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "18446744073709551616",
+     "1"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n18446744073709551616\n1\n"
+ },
+ {
+  "name": "big_ints_typed",
+  "records": [
+   "{\"x\": 18446744073709551616}",
+   "{\"x\": 1}"
+  ],
+  "properties": {
+   "x": {
+    "type": [
+     "integer"
+    ]
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "18446744073709551616",
+     "1"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n18446744073709551616\n1\n"
+ },
+ {
+  "name": "booleans_with_nulls",
+  "records": [
+   "{\"x\": true}",
+   "{\"x\": null}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "bool",
+    "values": [
+     true,
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "bool",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\nTrue\n\"\"\n"
+ },
+ {
+  "name": "strings",
+  "records": [
+   "{\"x\": \"\\u00f1 \\\"q\\\"\\n,\"}",
+   "{\"x\": \"\"}",
+   "{\"x\": null}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "ñ \"q\"\n,",
+     "",
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 3,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"ñ \"\"q\"\"\n,\"\n\"\"\n\"\"\n"
+ },
+ {
+  "name": "dicts",
+  "records": [
+   "{\"x\": {\"a\": 1, \"n\": {\"z\": [1.5]}}}",
+   "{\"x\": {\"b\": \"y\", \"a\": null}}",
+   "{\"x\": {}}",
+   "{\"x\": null}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "struct<a: int64, n: struct<z: list<element: double>>, b: string>",
+    "values": [
+     {
+      "a": 1,
+      "n": {
+       "z": [
+        1.5
+       ]
+      },
+      "b": null
+     },
+     {
+      "a": null,
+      "n": null,
+      "b": "y"
+     },
+     {
+      "a": null,
+      "n": null,
+      "b": null
+     },
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 4,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"{\"\"a\"\": 1, \"\"n\"\": {\"\"z\"\": [1.5]}}\"\n\"{\"\"b\"\": \"\"y\"\", \"\"a\"\": null}\"\n{}\n\"\"\n"
+ },
+ {
+  "name": "lists",
+  "records": [
+   "{\"x\": [1, 2]}",
+   "{\"x\": []}",
+   "{\"x\": null}",
+   "{\"x\": [3, null]}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "list<element: int64>",
+    "values": [
+     [
+      1,
+      2
+     ],
+     [],
+     null,
+     [
+      3,
+      null
+     ]
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 4,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "list[int64]",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"[1, 2]\"\n[]\n\"\"\n\"[3, null]\"\n"
+ },
+ {
+  "name": "lists_of_dicts",
+  "records": [
+   "{\"x\": [{\"a\": 1}, {\"b\": 2.5}]}",
+   "{\"x\": []}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "list<element: struct<a: int64, b: double>>",
+    "values": [
+     [
+      {
+       "a": 1,
+       "b": null
+      },
+      {
+       "a": null,
+       "b": 2.5
+      }
+     ],
+     []
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "list[object]",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"[{\"\"a\"\": 1}, {\"\"b\"\": 2.5}]\"\n[]\n"
+ },
+ {
+  "name": "lists_ints_floats",
+  "records": [
+   "{\"x\": [1, 2.5]}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "list<element: double>",
+    "values": [
+     [
+      1.0,
+      2.5
+     ]
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "list[float64]",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"[1, 2.5]\"\n"
+ },
+ {
+  "name": "all_null",
+  "records": [
+   "{\"x\": null}",
+   "{\"x\": null}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "null",
+    "values": [
+     null,
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "empty",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"\"\n\"\"\n"
+ },
+ {
+  "name": "mixed_text",
+  "records": [
+   "{\"x\": \"a\"}",
+   "{\"x\": 1.5}",
+   "{\"x\": true}",
+   "{\"x\": {\"k\": [1]}}",
+   "{\"x\": null}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "a",
+     "1.5",
+     "True",
+     "{\"k\": [1]}",
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 5,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\na\n1.5\nTrue\n\"{\"\"k\"\": [1]}\"\n\"\"\n"
+ },
+ {
+  "name": "bool_and_int",
+  "records": [
+   "{\"x\": true}",
+   "{\"x\": 1}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "True",
+     "1"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\nTrue\n1\n"
+ },
+ {
+  "name": "dict_and_list",
+  "records": [
+   "{\"x\": {\"a\": 1}}",
+   "{\"x\": [1]}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "{\"a\": 1}",
+     "[1]"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"{\"\"a\"\": 1}\"\n[1]\n"
+ },
+ {
+  "name": "nested_mixed",
+  "records": [
+   "{\"x\": {\"a\": 1}}",
+   "{\"x\": {\"a\": \"b\"}}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "{\"a\": 1}",
+     "{\"a\": \"b\"}"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"{\"\"a\"\": 1}\"\n\"{\"\"a\"\": \"\"b\"\"}\"\n"
+ },
+ {
+  "name": "missing_keys",
+  "records": [
+   "{\"a\": 1}",
+   "{\"b\": \"x\"}",
+   "{\"a\": 2, \"c\": true}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "a",
+    "type": "int64",
+    "values": [
+     1,
+     null,
+     2
+    ]
+   },
+   {
+    "name": "b",
+    "type": "large_string",
+    "values": [
+     null,
+     "x",
+     null
+    ]
+   },
+   {
+    "name": "c",
+    "type": "bool",
+    "values": [
+     null,
+     null,
+     true
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 3,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "a",
+     "field_name": "a",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    },
+    {
+     "name": "b",
+     "field_name": "b",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    },
+    {
+     "name": "c",
+     "field_name": "c",
+     "pandas_type": "bool",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "a,b,c\n1,,\n,x,\n2,,True\n"
+ },
+ {
+  "name": "floats",
+  "records": [
+   "{\"x\": 0.1}",
+   "{\"x\": -0.0}",
+   "{\"x\": 1e+300}",
+   "{\"x\": 5e-324}",
+   "{\"x\": 1e+16}",
+   "{\"x\": 123456789.123}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "double",
+    "values": [
+     0.1,
+     -0.0,
+     1e+300,
+     5e-324,
+     1e+16,
+     123456789.123
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 6,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "float64",
+     "numpy_type": "float64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n0.1\n-0.0\n1e+300\n5e-324\n1e+16\n123456789.123\n"
+ },
+ {
+  "name": "internal_columns",
+  "records": [
+   "{\"id\": 1, \"_mage_created_at\": \"2026-12-03 00:00:00.000000\", \"_mage_updated_at\": \"2026-12-03 00:00:00.000000\"}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "id",
+    "type": "int64",
+    "values": [
+     1
+    ]
+   },
+   {
+    "name": "_mage_created_at",
+    "type": "large_string",
+    "values": [
+     "2026-12-03 00:00:00.000000"
+    ]
+   },
+   {
+    "name": "_mage_updated_at",
+    "type": "large_string",
+    "values": [
+     "2026-12-03 00:00:00.000000"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "field_name": "id",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    },
+    {
+     "name": "_mage_created_at",
+     "field_name": "_mage_created_at",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    },
+    {
+     "name": "_mage_updated_at",
+     "field_name": "_mage_updated_at",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "id,_mage_created_at,_mage_updated_at\n1,2026-12-03 00:00:00.000000,2026-12-03 00:00:00.000000\n"
+ },
+ {
+  "name": "s3_dates_utc",
+  "records": [
+   "{\"at\": \"2026-03-08T01:00:00-05:00\"}",
+   "{\"at\": \"2026-03-08T03:00:00-04:00\"}",
+   "{\"at\": null}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "null",
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "timestamp[us, tz=UTC]",
+    "values": [
+     "2026-03-08T06:00:00+00:00",
+     "2026-03-08T07:00:00+00:00",
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 3,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetimetz",
+     "numpy_type": "datetime64[us]",
+     "metadata": {
+      "timezone": "UTC"
+     }
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n2026-03-08 06:00:00+00:00\n2026-03-08 07:00:00+00:00\n\"\"\n"
+ },
+ {
+  "name": "s3_dates_naive",
+  "records": [
+   "{\"at\": \"2026-01-01\"}",
+   "{\"at\": \"2026-01-01 05:06:07.123456789\"}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "timestamp[us]",
+    "values": [
+     "2026-01-01T00:00:00",
+     "2026-01-01T05:06:07.123456"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetime",
+     "numpy_type": "datetime64[ns]",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n2026-01-01 00:00:00.000000000\n2026-01-01 05:06:07.123456789\n"
+ },
+ {
+  "name": "s3_dates_null",
+  "records": [
+   "{\"at\": null}",
+   "{\"at\": null}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "null",
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "timestamp[us]",
+    "values": [
+     null,
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetime",
+     "numpy_type": "datetime64[s]",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n\"\"\n\"\"\n"
+ },
+ {
+  "name": "s3_dates_bad",
+  "records": [
+   "{\"at\": \"01/02/2026\"}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "error": "ValueError: Column at: Time data 01/02/2026 is not ISO8601 format. You might want to try:\n    - passing `format` if your strings hav"
+ },
+ {
+  "name": "s3_dates_missing_column",
+  "records": [
+   "{\"id\": 1}"
+  ],
+  "properties": {
+   "id": {
+    "type": [
+     "integer"
+    ]
+   },
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "id",
+    "type": "int64",
+    "values": [
+     1
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "field_name": "id",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "id\n1\n"
+ },
+ {
+  "name": "s3_dates_midnight",
+  "records": [
+   "{\"at\": \"2026-01-01\"}",
+   "{\"at\": \"2026-01-02T00:00:00\"}",
+   "{\"at\": null}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "timestamp[us]",
+    "values": [
+     "2026-01-01T00:00:00",
+     "2026-01-02T00:00:00",
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 3,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetime",
+     "numpy_type": "datetime64[us]",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n2026-01-01\n2026-01-02\n\"\"\n"
+ },
+ {
+  "name": "s3_dates_seconds",
+  "records": [
+   "{\"at\": \"2026-01-01T05:06:07\"}",
+   "{\"at\": \"2026-01-02\"}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "timestamp[us]",
+    "values": [
+     "2026-01-01T05:06:07",
+     "2026-01-02T00:00:00"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetime",
+     "numpy_type": "datetime64[us]",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n2026-01-01 05:06:07\n2026-01-02 00:00:00\n"
+ },
+ {
+  "name": "s3_dates_micros",
+  "records": [
+   "{\"at\": \"2026-01-01T05:06:07.5\"}",
+   "{\"at\": \"2026-01-02\"}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "timestamp[us]",
+    "values": [
+     "2026-01-01T05:06:07.500000",
+     "2026-01-02T00:00:00"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetime",
+     "numpy_type": "datetime64[us]",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n2026-01-01 05:06:07.500\n2026-01-02 00:00:00.000\n"
+ },
+ {
+  "name": "s3_dates_millis",
+  "records": [
+   "{\"at\": \"2026-01-01T05:06:07.123\"}",
+   "{\"at\": \"2026-01-02\"}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "timestamp[us]",
+    "values": [
+     "2026-01-01T05:06:07.123000",
+     "2026-01-02T00:00:00"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetime",
+     "numpy_type": "datetime64[us]",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n2026-01-01 05:06:07.123\n2026-01-02 00:00:00.000\n"
+ },
+ {
+  "name": "s3_dates_utc_midnight",
+  "records": [
+   "{\"at\": \"2026-01-01T00:00:00Z\"}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "timestamp[us, tz=UTC]",
+    "values": [
+     "2026-01-01T00:00:00+00:00"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetimetz",
+     "numpy_type": "datetime64[us]",
+     "metadata": {
+      "timezone": "UTC"
+     }
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n2026-01-01 00:00:00+00:00\n"
+ },
+ {
+  "name": "s3_dates_utc_fraction",
+  "records": [
+   "{\"at\": \"2026-01-01T00:00:00.25Z\"}",
+   "{\"at\": \"2026-01-01T00:00:00Z\"}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "timestamp[us, tz=UTC]",
+    "values": [
+     "2026-01-01T00:00:00.250000+00:00",
+     "2026-01-01T00:00:00+00:00"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetimetz",
+     "numpy_type": "datetime64[us]",
+     "metadata": {
+      "timezone": "UTC"
+     }
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n2026-01-01 00:00:00.250000+00:00\n2026-01-01 00:00:00+00:00\n"
+ },
+ {
+  "name": "s3_dates_utc_nanos",
+  "records": [
+   "{\"at\": \"2026-01-01T00:00:00.123456789+01:00\"}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "timestamp[us, tz=UTC]",
+    "values": [
+     "2025-12-31T23:00:00.123456+00:00"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetimetz",
+     "numpy_type": "datetime64[ns]",
+     "metadata": {
+      "timezone": "UTC"
+     }
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n2025-12-31 23:00:00.123456789+00:00\n"
+ },
+ {
+  "name": "s3_dates_before_1970",
+  "records": [
+   "{\"at\": \"1969-12-31T23:59:59.999999999Z\"}",
+   "{\"at\": \"1900-01-01\"}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "timestamp[us, tz=UTC]",
+    "values": [
+     "1970-01-01T00:00:00+00:00",
+     "1900-01-01T00:00:00+00:00"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetimetz",
+     "numpy_type": "datetime64[ns]",
+     "metadata": {
+      "timezone": "UTC"
+     }
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n1969-12-31 23:59:59.999999999+00:00\n1900-01-01 00:00:00+00:00\n"
+ },
+ {
+  "name": "s3_dates_with_other_columns",
+  "records": [
+   "{\"id\": 1, \"at\": \"2026-01-01T00:00:00Z\", \"v\": \"x\"}"
+  ],
+  "properties": {
+   "id": {
+    "type": [
+     "integer"
+    ]
+   },
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   },
+   "v": {
+    "type": [
+     "string"
+    ]
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "id",
+    "type": "int64",
+    "values": [
+     1
+    ]
+   },
+   {
+    "name": "at",
+    "type": "timestamp[us, tz=UTC]",
+    "values": [
+     "2026-01-01T00:00:00+00:00"
+    ]
+   },
+   {
+    "name": "v",
+    "type": "large_string",
+    "values": [
+     "x"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "field_name": "id",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    },
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "datetimetz",
+     "numpy_type": "datetime64[us]",
+     "metadata": {
+      "timezone": "UTC"
+     }
+    },
+    {
+     "name": "v",
+     "field_name": "v",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "id,at,v\n1,2026-01-01 00:00:00+00:00,x\n"
+ },
+ {
+  "name": "unsigned",
+  "records": [
+   "{\"x\": 9223372036854775808}",
+   "{\"x\": 1}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "uint64",
+    "values": [
+     9223372036854775808,
+     1
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "uint64",
+     "numpy_type": "uint64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n9223372036854775808\n1\n"
+ },
+ {
+  "name": "unsigned_null",
+  "records": [
+   "{\"x\": 9223372036854775808}",
+   "{\"x\": null}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "9223372036854775808",
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n9223372036854775808\n\"\"\n"
+ },
+ {
+  "name": "unsigned_max_null",
+  "records": [
+   "{\"x\": 18446744073709551615}",
+   "{\"x\": null}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "18446744073709551615",
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n18446744073709551615\n\"\"\n"
+ },
+ {
+  "name": "unsigned_max",
+  "records": [
+   "{\"x\": 18446744073709551615}",
+   "{\"x\": 1}"
+  ],
+  "properties": {
+   "x": {
+    "type": [
+     "integer"
+    ]
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "uint64",
+    "values": [
+     18446744073709551615,
+     1
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "uint64",
+     "numpy_type": "uint64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n18446744073709551615\n1\n"
+ },
+ {
+  "name": "past_uint64",
+  "records": [
+   "{\"x\": 18446744073709551616}",
+   "{\"x\": 1}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "18446744073709551616",
+     "1"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n18446744073709551616\n1\n"
+ },
+ {
+  "name": "below_int64",
+  "records": [
+   "{\"x\": -9223372036854775809}",
+   "{\"x\": 1}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "-9223372036854775809",
+     "1"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n-9223372036854775809\n1\n"
+ },
+ {
+  "name": "unsigned_negative",
+  "records": [
+   "{\"x\": 9223372036854775808}",
+   "{\"x\": -1}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "9223372036854775808",
+     "-1"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n9223372036854775808\n-1\n"
+ },
+ {
+  "name": "unsigned_float",
+  "records": [
+   "{\"x\": 9223372036854775808}",
+   "{\"x\": 1.5}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "double",
+    "values": [
+     9.223372036854776e+18,
+     1.5
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "float64",
+     "numpy_type": "float64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n9.223372036854776e+18\n1.5\n"
+ },
+ {
+  "name": "ints_only",
+  "records": [
+   "{\"x\": 1}",
+   "{\"x\": -2}"
+  ],
+  "properties": {
+   "x": {
+    "type": [
+     "number"
+    ]
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "int64",
+    "values": [
+     1,
+     -2
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "int64",
+     "numpy_type": "int64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n1\n-2\n"
+ },
+ {
+  "name": "lists_of_strings",
+  "records": [
+   "{\"x\": [\"a\", null]}",
+   "{\"x\": [\"b\"]}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "list<element: string>",
+    "values": [
+     [
+      "a",
+      null
+     ],
+     [
+      "b"
+     ]
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "list[unicode]",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"[\"\"a\"\", null]\"\n\"[\"\"b\"\"]\"\n"
+ },
+ {
+  "name": "lists_of_lists",
+  "records": [
+   "{\"x\": [[1], []]}",
+   "{\"x\": [[null]]}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "list<element: list<element: int64>>",
+    "values": [
+     [
+      [
+       1
+      ],
+      []
+     ],
+     [
+      [
+       null
+      ]
+     ]
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "list[list[int64]]",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"[[1], []]\"\n[[null]]\n"
+ },
+ {
+  "name": "lists_of_bools",
+  "records": [
+   "{\"x\": [true, null]}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "list<element: bool>",
+    "values": [
+     [
+      true,
+      null
+     ]
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "list[bool]",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"[true, null]\"\n"
+ },
+ {
+  "name": "lists_all_null",
+  "records": [
+   "{\"x\": [null]}",
+   "{\"x\": []}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "list<element: null>",
+    "values": [
+     [
+      null
+     ],
+     []
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "list[empty]",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n[null]\n[]\n"
+ },
+ {
+  "name": "lists_empty",
+  "records": [
+   "{\"x\": []}",
+   "{\"x\": null}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "list<element: null>",
+    "values": [
+     [],
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "list[empty]",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n[]\n\"\"\n"
+ },
+ {
+  "name": "dict_strings",
+  "records": [
+   "{\"x\": {\"s\": \"a\", \"b\": true, \"n\": null}}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "struct<s: string, b: bool, n: null>",
+    "values": [
+     {
+      "s": "a",
+      "b": true,
+      "n": null
+     }
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"{\"\"s\"\": \"\"a\"\", \"\"b\"\": true, \"\"n\"\": null}\"\n"
+ },
+ {
+  "name": "dict_nested_list_mixed",
+  "records": [
+   "{\"x\": {\"l\": [1, \"a\"]}}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "{\"l\": [1, \"a\"]}"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"{\"\"l\"\": [1, \"\"a\"\"]}\"\n"
+ },
+ {
+  "name": "dict_empty_only",
+  "records": [
+   "{\"x\": {}}",
+   "{\"x\": null}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "{}",
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n{}\n\"\"\n"
+ },
+ {
+  "name": "dict_big_int",
+  "records": [
+   "{\"x\": {\"n\": 18446744073709551616}}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "{\"n\": 18446744073709551616}"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"{\"\"n\"\": 18446744073709551616}\"\n"
+ },
+ {
+  "name": "dict_int_float",
+  "records": [
+   "{\"x\": {\"n\": 1}}",
+   "{\"x\": {\"n\": 2.5}}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "struct<n: double>",
+    "values": [
+     {
+      "n": 1.0
+     },
+     {
+      "n": 2.5
+     }
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "object",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"{\"\"n\"\": 1}\"\n\"{\"\"n\"\": 2.5}\"\n"
+ },
+ {
+  "name": "list_int_bool",
+  "records": [
+   "{\"x\": [1, true]}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "[1, true]"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n\"[1, true]\"\n"
+ },
+ {
+  "name": "floats_nan_text",
+  "records": [
+   "{\"x\": 1.5}",
+   "{\"x\": \"NaN\"}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "large_string",
+    "values": [
+     "1.5",
+     "NaN"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n1.5\nNaN\n"
+ },
+ {
+  "name": "csv_quoting",
+  "records": [
+   "{\"a\": \"x,y\", \"b\": \"q\\\"\", \"c\": \"line\\rbreak\", \"d\": \" lead\", \"e\": \"\"}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "a",
+    "type": "large_string",
+    "values": [
+     "x,y"
+    ]
+   },
+   {
+    "name": "b",
+    "type": "large_string",
+    "values": [
+     "q\""
+    ]
+   },
+   {
+    "name": "c",
+    "type": "large_string",
+    "values": [
+     "line\rbreak"
+    ]
+   },
+   {
+    "name": "d",
+    "type": "large_string",
+    "values": [
+     " lead"
+    ]
+   },
+   {
+    "name": "e",
+    "type": "large_string",
+    "values": [
+     ""
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "a",
+     "field_name": "a",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    },
+    {
+     "name": "b",
+     "field_name": "b",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    },
+    {
+     "name": "c",
+     "field_name": "c",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    },
+    {
+     "name": "d",
+     "field_name": "d",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    },
+    {
+     "name": "e",
+     "field_name": "e",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "a,b,c,d,e\n\"x,y\",\"q\"\"\",\"line\rbreak\", lead,\n"
+ },
+ {
+  "name": "csv_one_column_empty_string",
+  "records": [
+   "{\"a\": \"\"}"
+  ],
+  "properties": null,
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "a",
+    "type": "large_string",
+    "values": [
+     ""
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "a",
+     "field_name": "a",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "a\n\"\"\n"
+ },
+ {
+  "name": "integer_bools_typed",
+  "records": [
+   "{\"x\": true}",
+   "{\"x\": 2}"
+  ],
+  "properties": {
+   "x": {
+    "type": [
+     "integer"
+    ]
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "int64",
+    "values": [
+     1,
+     2
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n1\n2\n"
+ },
+ {
+  "name": "integer_big_float_typed",
+  "records": [
+   "{\"x\": 1e+20}",
+   "{\"x\": 2}"
+  ],
+  "properties": {
+   "x": {
+    "type": [
+     "integer"
+    ]
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "double",
+    "values": [
+     1e+20,
+     2.0
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "float64",
+     "numpy_type": "float64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n1e+20\n2.0\n"
+ },
+ {
+  "name": "integer_type_string",
+  "records": [
+   "{\"x\": 1}",
+   "{\"x\": null}"
+  ],
+  "properties": {
+   "x": {
+    "type": "integer"
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "int64",
+    "values": [
+     1,
+     null
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n1\n\"\"\n"
+ },
+ {
+  "name": "integer_strings_typed",
+  "records": [
+   "{\"x\": \"1\"}",
+   "{\"x\": 2}"
+  ],
+  "properties": {
+   "x": {
+    "type": [
+     "integer",
+     "string"
+    ]
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "x",
+    "type": "int64",
+    "values": [
+     1,
+     2
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 2,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "x",
+     "field_name": "x",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "x\n1\n2\n"
+ },
+ {
+  "name": "s3_dates_number",
+  "records": [
+   "{\"at\": 5}",
+   "{\"at\": \"2026-01-01\"}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string",
+     "integer"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": true,
+  "header_format": null,
+  "error": "ValueError: Column at: 5 is not ISO 8601 text."
+ },
+ {
+  "name": "gcs_dates_stay_text",
+  "records": [
+   "{\"at\": \"2026-01-01T00:00:00Z\"}"
+  ],
+  "properties": {
+   "at": {
+    "type": [
+     "string"
+    ],
+    "format": "date-time"
+   }
+  },
+  "s3_dates": false,
+  "header_format": null,
+  "parquet": [
+   {
+    "name": "at",
+    "type": "large_string",
+    "values": [
+     "2026-01-01T00:00:00Z"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "at",
+     "field_name": "at",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "at\n2026-01-01T00:00:00Z\n"
+ },
+ {
+  "name": "s3_header_lower",
+  "records": [
+   "{\"Id\": 1, \"NaMe\": \"x\"}"
+  ],
+  "properties": null,
+  "s3_dates": true,
+  "header_format": "lower",
+  "parquet": [
+   {
+    "name": "id",
+    "type": "int64",
+    "values": [
+     1
+    ]
+   },
+   {
+    "name": "name",
+    "type": "large_string",
+    "values": [
+     "x"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "field_name": "id",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    },
+    {
+     "name": "name",
+     "field_name": "name",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "id,name\n1,x\n"
+ },
+ {
+  "name": "s3_header_upper",
+  "records": [
+   "{\"Id\": 1, \"NaMe\": \"x\"}"
+  ],
+  "properties": null,
+  "s3_dates": true,
+  "header_format": "upper",
+  "parquet": [
+   {
+    "name": "ID",
+    "type": "int64",
+    "values": [
+     1
+    ]
+   },
+   {
+    "name": "NAME",
+    "type": "large_string",
+    "values": [
+     "x"
+    ]
+   }
+  ],
+  "pandas": {
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "stop": 1,
+     "step": 1
+    }
+   ],
+   "column_indexes": [
+    {
+     "name": null,
+     "field_name": null,
+     "pandas_type": "unicode",
+     "numpy_type": "str",
+     "metadata": {
+      "encoding": "UTF-8"
+     }
+    }
+   ],
+   "columns": [
+    {
+     "name": "ID",
+     "field_name": "ID",
+     "pandas_type": "int64",
+     "numpy_type": "Int64",
+     "metadata": null
+    },
+    {
+     "name": "NAME",
+     "field_name": "NAME",
+     "pandas_type": "object",
+     "numpy_type": "str",
+     "metadata": null
+    }
+   ],
+   "attributes": {},
+   "creator": {
+    "library": "pyarrow",
+    "version": "26.0.0"
+   },
+   "pandas_version": "3.0.6"
+  },
+  "csv": "ID,NAME\n1,x\n"
+ }
+]

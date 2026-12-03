@@ -62,6 +62,10 @@ def needs_python(stream: Optional[dict], config: Optional[dict] = None) -> Optio
             return 'connection_method ssh_tunnel opens the tunnel in Python'
         if config.get('conn_kwargs'):
             return 'conn_kwargs are arguments of the Python database client'
+        if config.get('role_arn') and not (
+            config.get('aws_access_key_id') or config.get('aws_secret_access_key')
+        ):
+            return 'role_arn is assumed through STS by the Python program'
         for key in ('stream_maps', 'add_record_metadata', 'datetime_error_treatment'):
             if config.get(key):
                 return f'{key} is read by the Python program'

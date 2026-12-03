@@ -1,0 +1,550 @@
+[
+ {
+  "text": "2026-01-01",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01 00:00:00",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00.5",
+  "micros": 1767225600500000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00.123456",
+  "micros": 1767225600123456,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00.1234567",
+  "micros": 1767225600123456,
+  "offset": null,
+  "unit": "ns"
+ },
+ {
+  "text": "2026-01-01T00:00:00.123456789",
+  "micros": 1767225600123456,
+  "offset": null,
+  "unit": "ns"
+ },
+ {
+  "text": "2026-01-01T00:00:00Z",
+  "micros": 1767225600000000,
+  "offset": 0,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00.000Z",
+  "micros": 1767225600000000,
+  "offset": 0,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00+0200",
+  "micros": 1767218400000000,
+  "offset": 7200,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00+02",
+  "micros": 1767218400000000,
+  "offset": 7200,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00+02:00",
+  "micros": 1767218400000000,
+  "offset": 7200,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00-05:30",
+  "micros": 1767245400000000,
+  "offset": -19800,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00 +02:00",
+  "micros": 1767218400000000,
+  "offset": 7200,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "20260101",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-1-2",
+  "micros": 1767312000000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": " 2026-01-01",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01 ",
+  "error": "Time data 2026-01-01  is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T24:00:00",
+  "error": "Time data 2026-01-01T24:00:00 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "01/02/2026",
+  "error": "Time data 01/02/2026 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01t00:00:00z",
+  "error": "Time data 2026-01-01t00:00:00z is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-13-01",
+  "error": "Time data 2026-13-01 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-02-30",
+  "error": "Time data 2026-02-30 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T00:00:00,5",
+  "error": "Time data 2026-01-01T00:00:00,5 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T25:00:00",
+  "error": "Time data 2026-01-01T25:00:00 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T00:60:00",
+  "error": "Time data 2026-01-01T00:60:00 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T00:00:60",
+  "error": "Time data 2026-01-01T00:00:60 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "1969-12-31T23:59:59.999999Z",
+  "micros": -1,
+  "offset": 0,
+  "unit": "us"
+ },
+ {
+  "text": "0001-01-01",
+  "micros": -62135596800000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "9999-12-31T23:59:59",
+  "micros": 253402300799000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00+14:00",
+  "micros": 1767175200000000,
+  "offset": 50400,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00+24:00",
+  "error": "Time data 2026-01-01T00:00:00+24:00 is not ISO8601 format. You might want to try"
+ },
+ {
+  "text": "2026-01-01T00:00:00.Z",
+  "micros": 1767225600000000,
+  "offset": 0,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T1:2:3",
+  "micros": 1767229323000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00Z ",
+  "micros": 1767225600000000,
+  "offset": 0,
+  "unit": "us"
+ },
+ {
+  "text": "",
+  "null": true
+ },
+ {
+  "text": "2026-01-01Z",
+  "error": "Time data 2026-01-01Z is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "+2026-01-01",
+  "error": "Time data +2026-01-01 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T00:00:00.1234567891",
+  "micros": 1767225600123456,
+  "offset": null,
+  "unit": "ns"
+ },
+ {
+  "text": "2024-02-29",
+  "micros": 1709164800000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2023-02-29",
+  "error": "Time data 2023-02-29 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-W01",
+  "error": "Time data 2026-W01 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-001",
+  "error": "Time data 2026-001 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T12:00:00.000000-00:00",
+  "micros": 1767268800000000,
+  "offset": 0,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00+0530",
+  "micros": 1767205800000000,
+  "offset": 19800,
+  "unit": "us"
+ },
+ {
+  "text": "2026/01/02",
+  "micros": 1767312000000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026.01.02",
+  "micros": 1767312000000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026 01 02",
+  "micros": 1767312000000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026\\01\\02",
+  "micros": 1767312000000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01/02",
+  "error": "Time data 2026-01/02 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T00:00:00 ",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T0000",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T000000",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00+2",
+  "micros": 1767218400000000,
+  "offset": 7200,
+  "unit": "us"
+ },
+ {
+  "text": "-2026-01-01",
+  "micros": -126101577600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00.123+02:00",
+  "micros": 1767218400123000,
+  "offset": 7200,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00-0000",
+  "micros": 1767225600000000,
+  "offset": 0,
+  "unit": "us"
+ },
+ {
+  "text": "2026-1-02T3:04",
+  "micros": 1767323040000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-1",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "202601",
+  "error": "Time data 202601 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026011",
+  "error": "Time data 2026011 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T00:00:00+02:0",
+  "micros": 1767218400000000,
+  "offset": 7200,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00+02:00Z",
+  "error": "Time data 2026-01-01T00:00:00+02:00Z is not ISO8601 format. You might want to tr"
+ },
+ {
+  "text": "2026-01-01T00:00:00Z+02:00",
+  "error": "Time data 2026-01-01T00:00:00Z+02:00 is not ISO8601 format. You might want to tr"
+ },
+ {
+  "text": "\t2026-01-01",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01\t00:00",
+  "error": "Time data 2026-01-01\t00:00 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T00:00:00+02:00 ",
+  "micros": 1767218400000000,
+  "offset": 7200,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:",
+  "error": "Time data 2026-01-01T00:00: is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T00:",
+  "error": "Time data 2026-01-01T00: is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T",
+  "error": "Time data 2026-01-01T is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T00:00:00.",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T001",
+  "error": "Time data 2026-01-01T001 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T1",
+  "error": "Time data 2026-01-01T1 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-01T1:30",
+  "micros": 1767231000000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-02-29",
+  "error": "Time data 2026-02-29 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2000-02-29",
+  "micros": 951782400000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "1900-02-29",
+  "error": "Time data 1900-02-29 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-04-31",
+  "error": "Time data 2026-04-31 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-00-01",
+  "error": "Time data 2026-00-01 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2026-01-00",
+  "error": "Time data 2026-01-00 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "99999-01-01",
+  "error": "Time data 99999-01-01 is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "0000-01-01",
+  "micros": -62167219200000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "1677-09-21",
+  "micros": -9223372800000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2262-04-12",
+  "micros": 9223372800000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T23:59:59.999999999",
+  "micros": 1767311999999999,
+  "offset": null,
+  "unit": "ns"
+ },
+ {
+  "text": "2026-01-01T00:00:00.000000001",
+  "micros": 1767225600000000,
+  "offset": null,
+  "unit": "ns"
+ },
+ {
+  "text": "2026-01-01T00:00:00.0000001Z",
+  "micros": 1767225600000000,
+  "offset": 0,
+  "unit": "ns"
+ },
+ {
+  "text": "2026-01-01T00:00:00+23:59",
+  "micros": 1767139260000000,
+  "offset": 86340,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00+00:60",
+  "error": "Time data 2026-01-01T00:00:00+00:60 is not ISO8601 format. You might want to try"
+ },
+ {
+  "text": "2026-01-01T00:00:00-23",
+  "micros": 1767308400000000,
+  "offset": -82800,
+  "unit": "us"
+ },
+ {
+  "text": "2026-01-01T00:00:00+1:00",
+  "micros": 1767222000000000,
+  "offset": 3600,
+  "unit": "us"
+ },
+ {
+  "text": "NaT",
+  "null": true
+ },
+ {
+  "text": "nat",
+  "null": true
+ },
+ {
+  "text": "NAT",
+  "null": true
+ },
+ {
+  "text": "nan",
+  "null": true
+ },
+ {
+  "text": "NaN",
+  "null": true
+ },
+ {
+  "text": "NAN",
+  "null": true
+ },
+ {
+  "text": "None",
+  "error": "Time data None is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "none",
+  "error": "Time data none is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "null",
+  "error": "Time data null is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": " ",
+  "error": "Time data   is not ISO8601 format. You might want to try:"
+ },
+ {
+  "text": "2300-01-01",
+  "micros": 10413792000000000,
+  "offset": null,
+  "unit": "us"
+ },
+ {
+  "text": "2300-01-01T00:00:00.123456789",
+  "error": "Out of bounds nanosecond timestamp: 2300-01-01T00:00:00.123456789. You might wan"
+ },
+ {
+  "text": "1600-01-01T00:00:00.1234567",
+  "error": "Out of bounds nanosecond timestamp: 1600-01-01T00:00:00.1234567. You might want "
+ }
+]

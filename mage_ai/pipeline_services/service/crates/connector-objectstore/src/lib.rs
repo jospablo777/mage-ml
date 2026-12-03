@@ -19,6 +19,7 @@
 //! Credentials come from the environment, as each cloud's tools read them.
 
 pub mod blocking;
+pub mod singer;
 pub mod source;
 
 use std::collections::BTreeMap;

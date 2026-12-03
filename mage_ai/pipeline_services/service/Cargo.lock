@@ -4991,12 +4991,16 @@ name = "mage-connector-objectstore"
 version = "0.1.0"
 dependencies = [
  "arrow-array 60.2.0",
+ "arrow-buffer 60.2.0",
  "arrow-csv 60.2.0",
  "arrow-json 60.1.0",
  "arrow-schema 60.2.0",
+ "arrow-select 60.2.0",
  "bytes",
+ "chrono",
  "futures-util",
  "mage-service-core",
+ "mage-singer",
  "mage-stream-core",
  "mage-stream-ports",
  "object_store 0.14.2",

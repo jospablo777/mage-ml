@@ -30,6 +30,21 @@ You must provide the following parameters when configuring GCS as a destination:
 - If you're running MageML inside a GCP service (like Cloud Run, GKE, or Compute Engine), and you leave `google_application_credentials` as `null`, MageML will use the instance's IAM identity for authentication.
 - Use `date_partition_format` to enable directory-based partitioning by time, which is useful for managing time-series datasets or incremental loads.
 
+- Each batch is one file:
+  `<object_key_path>/<table>/[<date_partition_format>/]<YYYYMMDD-HHMMSS-microseconds>-<8 hex>.<file_type>`.
+- Columns are typed as for [Amazon S3](amazon_s3.md#columns),
+  except that `format: date-time` columns stay text.
+
+## The Rust destination
+
+With the stream engine installed (`uv pip install "mage-ml[services]"`), MageML writes the
+files with the engine's Rust program instead of the Python one: the same columns, types,
+values and pandas metadata in Parquet, the same text in CSV, as measured for [Amazon
+S3](amazon_s3.md#the-rust-destination). Credentials come from
+`google_application_credentials`, or else from the environment as Google's client libraries
+find them (`GOOGLE_APPLICATION_CREDENTIALS`, the instance's service account).
+`MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`.
+
 ---
 
 ## Related Resources
