@@ -2,6 +2,7 @@
 //! Mage. The engine has no Mage dependency; the Python service resolves and authorizes
 //! sources and hands this crate a local file path.
 
+pub mod cleaner;
 pub mod contract;
 pub mod diff;
 pub mod engine;

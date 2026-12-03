@@ -27,7 +27,7 @@ polars = { version = "=0.55.2", default-features = false, features = [
   "dtype-duration", "dtype-time", "dtype-decimal", "dtype-categorical", "dtype-struct",
   "dtype-array", "dtype-extension", "temporal", "timezones", "fmt", "approx_unique", "propagate_nans",
   "row_hash", "semi_anti_join", "streaming", "performant", "is_between", "dtype-u128",
-  "is_unique", "concat_str", "regex", "ipc",
+  "is_unique", "concat_str", "regex", "ipc", "ipc_streaming",
 ] }
 pyo3 = { version = "0.29", optional = true }
 mage-block = { path = "../../mage_ai/data_preparation/models/block/rust/sdk", features = ["postgres"], optional = true }
@@ -42,6 +42,8 @@ mage-service-core = { path = "../../mage_ai/pipeline_services/service/crates/cor
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The analysis kernels (src/cleaner.rs) run columns in parallel; polars uses it already.
+rayon = "1"
 
 [dev-dependencies]
 tempfile = "3"

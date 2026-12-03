@@ -1,0 +1,122 @@
+"""
+The Rust kernels of the output analysis (column_atlas_native): each gives what one Python
+function gives, as the same JSON once stored. A kernel takes int64, float64 and bool
+columns, datetimes, and text (pandas str columns, object columns of str only); for any
+other column, or when the kernel fails, the caller runs its Python code.
+MAGE_ANALYSIS_NATIVE=off turns the kernels off.
+"""
+import json
+import os
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+
+from mage_ai.data_cleaner.column_types.constants import ColumnType
+
+UNAVAILABLE = object()
+
+NUMBER_SUMMARY = frozenset([ColumnType.NUMBER, ColumnType.NUMBER_WITH_DECIMALS])
+CATEGORY_SUMMARY = frozenset([
+    ColumnType.CATEGORY,
+    ColumnType.CATEGORY_HIGH_CARDINALITY,
+    ColumnType.TRUE_OR_FALSE,
+])
+
+
+def enabled() -> bool:
+    return (os.getenv('MAGE_ANALYSIS_NATIVE') or '').strip().lower() not in (
+        'off', '0', 'false'
+    )
+
+
+def _kernels():
+    try:
+        import column_atlas_native
+    except ImportError:
+        return None
+    return column_atlas_native
+
+
+def arrow_column(series: pd.Series) -> Optional[pa.Array]:
+    """The column as Arrow, or None when a kernel does not take it."""
+    dtype = series.dtype
+    if dtype == np.int64 or dtype == np.float64 or dtype == np.bool_:
+        return pa.array(series.to_numpy(), from_pandas=False)
+    if isinstance(dtype, pd.DatetimeTZDtype) or (
+        isinstance(dtype, np.dtype) and dtype.kind == 'M'
+    ):
+        return pa.array(series, from_pandas=True)
+    if isinstance(dtype, pd.StringDtype):
+        return pa.array(series, type=pa.large_string(), from_pandas=True)
+    if isinstance(dtype, np.dtype) and dtype.kind == 'O':
+        kind = pd.api.types.infer_dtype(series, skipna=True)
+        if kind in ('string', 'empty'):
+            return pa.array(series, type=pa.large_string(), from_pandas=True)
+        if kind == 'boolean':
+            return pa.array(series, type=pa.bool_(), from_pandas=True)
+    return None
+
+
+def ipc_frame(columns: List[pd.Series]) -> Optional[bytes]:
+    """The columns as an Arrow IPC stream, named c0, c1, ...; None when one is not taken."""
+    arrays = []
+    for series in columns:
+        array = arrow_column(series)
+        if array is None:
+            return None
+        arrays.append(array)
+    table = pa.Table.from_arrays(arrays, names=[f'c{i}' for i in range(len(arrays))])
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+    return sink.getvalue().to_pybytes()
+
+
+def _counts(pairs: List[List[Any]]) -> Dict:
+    return {key: count for key, count in pairs}
+
+
+def time_series(df: pd.DataFrame, features: List[Dict], datetime_column: str):
+    """charts.build_time_series_data, or UNAVAILABLE."""
+    if not enabled() or not df.columns.is_unique:
+        return UNAVAILABLE
+    kernels = _kernels()
+    if kernels is None or not hasattr(kernels, 'analysis_time_series'):
+        return UNAVAILABLE
+    uuids = [feature['uuid'] for feature in features]
+    if len(set(uuids)) != len(uuids):
+        # Python appends both features' points to one chart.
+        return UNAVAILABLE
+    kinds = []
+    for feature in features:
+        column_type = feature['column_type']
+        if column_type in NUMBER_SUMMARY:
+            kinds.append('number')
+        elif column_type in CATEGORY_SUMMARY:
+            kinds.append('category')
+        else:
+            return UNAVAILABLE
+    try:
+        columns = [df[datetime_column]] + [df[feature['uuid']] for feature in features]
+        data = ipc_frame(columns)
+        if data is None:
+            return UNAVAILABLE
+        result = kernels.analysis_time_series(
+            data,
+            'c0',
+            json.dumps([[f'c{i + 1}', kind] for i, kind in enumerate(kinds)]),
+        )
+    except Exception:
+        return UNAVAILABLE
+    if result is None:
+        return None
+    charts = {}
+    for (_, chart), feature in zip(json.loads(result), features):
+        chart['x_metadata']['label'] = datetime_column
+        for point in chart['y']:
+            if 'value_counts' in point:
+                point['value_counts'] = _counts(point['value_counts'])
+        charts[feature['uuid']] = chart
+    return charts

@@ -1,0 +1,44 @@
+# Output analysis
+
+After a block runs in the editor, `Block.analyze_outputs` profiles each pandas output
+(sampled to 100,000 rows, skipped past 100 columns) with `data_cleaner.clean(...,
+transform=False)` and stores `metadata.json`, `statistics.json`, `insights.json` and
+`suggestions.json` next to the output. The block's run waits for it.
+
+## Rust kernels
+
+Parts of the analysis run in Rust, in `column_atlas_native` (`rust/column_atlas/src/cleaner.rs`).
+Each kernel replaces one Python function and gives the same result: the stored JSON is
+the same text. `mage_ai/data_cleaner/analysis/native.py` hands the columns over as an
+Arrow IPC stream and falls back to the Python function when a kernel does not take a
+column or fails.
+
+| Kernel | Python function | 100,000 rows, 5 datetime and 30 feature columns |
+| --- | --- | --- |
+| `analysis_time_series` | `charts.build_time_series_data` | 0.99 s to 0.11 s |
+
+Columns the kernels take: int64, float64 and bool; datetime64 of any resolution, with or
+without a time zone; pandas `str` columns; object columns holding only str (or only
+bool), checked with `pd.api.types.infer_dtype`. Other columns (int32, float32, nullable
+extension types, lists, mixed objects) run the Python function. So does a feature listed
+twice.
+
+`MAGE_ANALYSIS_NATIVE=off` turns the kernels off.
+
+## Matching pandas exactly
+
+- Sums are numpy's: `0.0 + pairwise(values)` (8 accumulators, blocks of 128, halves cut at
+  multiples of 8). An int64 column averaged as float64 is cast in numpy's 8,192-value
+  buffers, each summed pairwise. Integer sums wrap on overflow, as numpy's do.
+- Medians are numpy's mean of the middle value or values (`0.0 + x`, so `-0.0` gives
+  `0.0`).
+- Value counts are ordered by count, ties by first appearance; `-0.0` and `0.0` count as
+  one value, shown as the first that appeared.
+- `Timestamp.timestamp()` is `round(value / units per second, 6)`; bucket edges are
+  `build_buckets`'s, with Python's `round` (half to even on the exact binary value).
+- Between `-0.0` and `0.0`, numpy's `min` and `max` differ by platform (arm64 orders
+  `-0.0` first, x86_64 follows the order of the values); the kernel orders `-0.0` first.
+
+Test: `mage_ai/tests/data_cleaner/test_native_kernels.py` compares the stored JSON of
+both paths on random frames (every column kind, nulls, ties, overflowing sums, every
+datetime resolution and zone, empty buckets, one value, no features).

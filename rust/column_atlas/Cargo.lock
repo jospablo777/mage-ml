@@ -417,6 +417,7 @@ dependencies = [
  "mage-service-core",
  "polars",
  "pyo3",
+ "rayon",
  "ring",
  "serde",
  "serde_json",

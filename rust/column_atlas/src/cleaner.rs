@@ -1,0 +1,549 @@
+//! Kernels of the editor's output analysis (mage_ai/data_cleaner), each the Rust version of
+//! one Python function, with the same result: the JSON MageML stores is the same text. The
+//! numbers are numpy's: sums by numpy's pairwise summation, an integer column summed as
+//! float64 in numpy's 8,192-value buffers, medians as numpy takes them, value counts by
+//! count with ties in order of first appearance (pandas).
+
+use polars::prelude::*;
+use rayon::prelude::*;
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::error::AtlasError;
+
+/// numpy's pairwise summation of float64 values (`pairwise_sum_DOUBLE`).
+fn pairwise(values: &[f64]) -> f64 {
+    let n = values.len();
+    if n < 8 {
+        let mut sum = -0.0;
+        for value in values {
+            sum += value;
+        }
+        sum
+    } else if n <= 128 {
+        let mut r = [0.0f64; 8];
+        r.copy_from_slice(&values[..8]);
+        let whole = n - n % 8;
+        let mut i = 8;
+        while i < whole {
+            for (j, slot) in r.iter_mut().enumerate() {
+                *slot += values[i + j];
+            }
+            i += 8;
+        }
+        let mut sum = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+        for value in &values[whole..] {
+            sum += value;
+        }
+        sum
+    } else {
+        let mut half = n / 2;
+        half -= half % 8;
+        pairwise(&values[..half]) + pairwise(&values[half..])
+    }
+}
+
+/// numpy's `sum` of float64 values: the identity plus the pairwise sum.
+pub fn numpy_sum(values: &[f64]) -> f64 {
+    0.0 + pairwise(values)
+}
+
+/// numpy's `sum(dtype=float64)` of integers: cast in buffers of 8,192 values, each summed
+/// pairwise into the running total.
+pub fn numpy_sum_ints(values: &[i64]) -> f64 {
+    let mut total = 0.0;
+    let mut buffer = Vec::with_capacity(8192.min(values.len()));
+    for chunk in values.chunks(8192) {
+        buffer.clear();
+        buffer.extend(chunk.iter().map(|&v| v as f64));
+        total += pairwise(&buffer);
+    }
+    total
+}
+
+/// numpy's median of values with no NaN: the mean (numpy's, from 0.0) of the middle value
+/// or of the two middle values.
+fn median(mut values: Vec<f64>) -> f64 {
+    let n = values.len();
+    if n == 0 {
+        return f64::NAN;
+    }
+    let middle = n / 2;
+    let (_, &mut upper, _) = values.select_nth_unstable_by(middle, f64::total_cmp);
+    if n % 2 == 1 {
+        0.0 + upper
+    } else {
+        let lower = values[..middle]
+            .iter()
+            .copied()
+            .max_by(f64::total_cmp)
+            .unwrap_or(upper);
+        (0.0 + (lower + upper)) / 2.0
+    }
+}
+
+/// The largest and smallest of values with no NaN, -0.0 below 0.0 (numpy on arm64; on
+/// x86_64 numpy's choice between the two zeros follows the order of the values).
+fn max_min(values: &[f64]) -> (f64, f64) {
+    let max = values
+        .iter()
+        .copied()
+        .max_by(f64::total_cmp)
+        .unwrap_or(f64::NAN);
+    let min = values
+        .iter()
+        .copied()
+        .min_by(f64::total_cmp)
+        .unwrap_or(f64::NAN);
+    (max, min)
+}
+
+/// Python's `round(value, digits)` for a float: the nearest float to the value rounded at
+/// `digits` decimals, half to even on the exact binary value.
+pub fn python_round(value: f64, digits: usize) -> f64 {
+    if !value.is_finite() {
+        return value;
+    }
+    // Rust prints the exact binary value rounded half to even at the precision asked.
+    format!("{value:.digits$}").parse().unwrap_or(value)
+}
+
+/// A column of the analysis: floats carry NaN for null, text borrows the frame's.
+enum Data<'a> {
+    Int(Vec<i64>),
+    Float(Vec<f64>),
+    Bool(Vec<Option<bool>>),
+    Text(Vec<Option<&'a str>>),
+}
+
+impl<'a> Data<'a> {
+    fn from_series(series: &'a Series) -> Result<Self, AtlasError> {
+        let unsupported = || {
+            AtlasError::Invalid(format!(
+                "the analysis kernel does not take a {} column",
+                series.dtype()
+            ))
+        };
+        Ok(match series.dtype() {
+            DataType::Int64 => {
+                if series.null_count() > 0 {
+                    return Err(unsupported());
+                }
+                Data::Int(series.i64().map_err(engine)?.into_no_null_iter().collect())
+            }
+            DataType::Float64 => Data::Float(
+                series
+                    .f64()
+                    .map_err(engine)?
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN))
+                    .collect(),
+            ),
+            DataType::Boolean => Data::Bool(series.bool().map_err(engine)?.iter().collect()),
+            DataType::String => Data::Text(series.str().map_err(engine)?.iter().collect()),
+            _ => return Err(unsupported()),
+        })
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Data::Int(v) => v.len(),
+            Data::Float(v) => v.len(),
+            Data::Bool(v) => v.len(),
+            Data::Text(v) => v.len(),
+        }
+    }
+
+    /// The value of a row as pandas shows it, None for null.
+    fn key(&self, row: usize) -> Option<Key<'a>> {
+        match self {
+            Data::Int(v) => Some(Key::Int(v[row])),
+            Data::Float(v) => (!v[row].is_nan()).then(|| Key::Float(v[row].to_bits())),
+            Data::Bool(v) => v[row].map(Key::Bool),
+            Data::Text(v) => v[row].map(Key::Text),
+        }
+    }
+}
+
+const NULL_CODE: u32 = u32::MAX;
+
+/// Each row's value as a code, one per distinct value as pandas counts them (-0.0 and 0.0
+/// one value), NULL_CODE for null; and the number of codes.
+fn encode(data: &Data) -> (Vec<u32>, usize) {
+    let mut index: PlHashMap<Key, u32> = PlHashMap::default();
+    let codes = (0..data.len())
+        .map(|row| match data.key(row) {
+            None => NULL_CODE,
+            Some(key) => {
+                let hashed = match key {
+                    Key::Float(bits) if f64::from_bits(bits) == 0.0 => Key::Float(0),
+                    other => other,
+                };
+                let next = index.len() as u32;
+                *index.entry(hashed).or_insert(next)
+            }
+        })
+        .collect();
+    (codes, index.len())
+}
+
+/// Counts the codes of a set of rows: reusable buffers.
+struct Counter {
+    counts: Vec<u64>,
+    /// (code, first row) in order of first appearance.
+    seen: Vec<(u32, usize)>,
+}
+
+impl Counter {
+    fn new(distinct: usize) -> Self {
+        Counter {
+            counts: vec![0; distinct],
+            seen: Vec::new(),
+        }
+    }
+
+    /// Value counts of the rows: (first row of the value, count), by count, ties in order
+    /// of first appearance (pandas), and the number of non-null rows.
+    fn count(&mut self, codes: &[u32], rows: &[usize]) -> (Vec<(usize, u64)>, u64) {
+        for &(code, _) in &self.seen {
+            self.counts[code as usize] = 0;
+        }
+        self.seen.clear();
+        let mut non_null = 0;
+        for &row in rows {
+            let code = codes[row];
+            if code == NULL_CODE {
+                continue;
+            }
+            non_null += 1;
+            let slot = &mut self.counts[code as usize];
+            if *slot == 0 {
+                self.seen.push((code, row));
+            }
+            *slot += 1;
+        }
+        let mut counted: Vec<(usize, u64)> = self
+            .seen
+            .iter()
+            .map(|&(code, row)| (row, self.counts[code as usize]))
+            .collect();
+        counted.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        (counted, non_null)
+    }
+}
+
+fn engine(error: impl std::fmt::Display) -> AtlasError {
+    AtlasError::Engine(error.to_string())
+}
+
+/// A value as a JSON number or text, typed as pandas gives it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Key<'a> {
+    Int(i64),
+    /// Float bits.
+    Float(u64),
+    Bool(bool),
+    Text(&'a str),
+}
+
+impl Key<'_> {
+    fn json(&self) -> Value {
+        match self {
+            Key::Int(v) => Value::from(*v),
+            Key::Float(bits) => float_json(f64::from_bits(*bits)),
+            Key::Bool(v) => Value::from(*v),
+            Key::Text(v) => Value::from(*v),
+        }
+    }
+}
+
+/// A float as JSON; NaN and infinities null, as simplejson writes them with ignore_nan.
+fn float_json(value: f64) -> Value {
+    serde_json::Number::from_f64(value)
+        .map(Value::Number)
+        .unwrap_or(Value::Null)
+}
+
+/// What `build_buckets` returns: the bucket edges, `max_buckets + 1` of them.
+fn bucket_edges(min_value: f64, max_value: f64, max_buckets: usize) -> Vec<f64> {
+    let total_interval = 1.0 + (max_value - min_value);
+    let mut interval = total_interval / max_buckets as f64;
+    if interval > 1.0 {
+        interval = interval.ceil();
+    } else {
+        interval = python_round(interval * 100.0, 1) / 100.0;
+    }
+    // Python: min_value + (i * interval), the product an int when interval was ceiled.
+    (0..=max_buckets)
+        .map(|i| min_value + (i as f64 * interval))
+        .collect()
+}
+
+#[derive(Serialize)]
+struct Range {
+    max: Value,
+    min: Value,
+}
+
+#[derive(Serialize)]
+struct Point {
+    count: usize,
+    count_distinct: usize,
+    null_value_rate: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    average: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    median: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sum: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<Value>,
+    /// [[value, count], ...]; Python makes the dict, whose keys simplejson writes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value_counts: Option<Vec<(Value, u64)>>,
+}
+
+#[derive(Serialize)]
+struct XMetadata<'a> {
+    label: &'a str,
+    label_type: &'static str,
+}
+
+#[derive(Serialize)]
+struct Chart<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    x: &'a [Range],
+    x_metadata: XMetadata<'a>,
+    y: Vec<Point>,
+}
+
+/// The feature kinds of `build_time_series_data`.
+#[derive(Clone, Copy, PartialEq)]
+enum Summary {
+    Number,
+    Category,
+}
+
+fn numeric_point(data: &Data, rows: &[usize], point: &mut Point) {
+    match data {
+        Data::Int(v) => {
+            let values: Vec<i64> = rows.iter().map(|&r| v[r]).collect();
+            if values.is_empty() {
+                point.average = Some(Value::from(0));
+                point.max = Some(Value::Null);
+                point.median = Some(Value::Null);
+                point.min = Some(Value::Null);
+                point.sum = Some(Value::from(0));
+                return;
+            }
+            let total = numpy_sum_ints(&values);
+            point.average = Some(float_json(total / values.len() as f64));
+            point.max = Some(Value::from(*values.iter().max().unwrap()));
+            point.median = Some(float_json(median(
+                values.iter().map(|&v| v as f64).collect(),
+            )));
+            point.min = Some(Value::from(*values.iter().min().unwrap()));
+            point.sum = Some(Value::from(
+                values.iter().fold(0i64, |sum, v| sum.wrapping_add(*v)),
+            ));
+        }
+        Data::Float(v) => {
+            let values: Vec<f64> = rows.iter().map(|&r| v[r]).filter(|x| !x.is_nan()).collect();
+            if values.is_empty() {
+                point.average = Some(Value::from(0));
+                point.max = Some(Value::Null);
+                point.median = Some(Value::Null);
+                point.min = Some(Value::Null);
+                point.sum = Some(float_json(0.0));
+                return;
+            }
+            let total = numpy_sum(&values);
+            point.average = Some(float_json(total / values.len() as f64));
+            let (max, min) = max_min(&values);
+            point.max = Some(float_json(max));
+            point.min = Some(float_json(min));
+            point.median = Some(float_json(median(values.clone())));
+            point.sum = Some(float_json(total));
+        }
+        Data::Bool(_) | Data::Text(_) => {}
+    }
+}
+
+/// `charts.build_time_series_data(df, features, datetime_column)` on a frame of the
+/// datetime column and the features (`kinds`: "number" or "category", in the features'
+/// order). None when the column has at most one value.
+pub fn time_series(
+    frame: &DataFrame,
+    datetime_column: &str,
+    features: &[(String, String)],
+) -> Result<Option<String>, AtlasError> {
+    let column = frame.column(datetime_column).map_err(engine)?;
+    let DataType::Datetime(unit, _) = column.dtype() else {
+        return Err(AtlasError::Invalid(format!(
+            "{datetime_column} is not a datetime column"
+        )));
+    };
+    let per_second = match unit {
+        TimeUnit::Nanoseconds => 1e9,
+        TimeUnit::Microseconds => 1e6,
+        TimeUnit::Milliseconds => 1e3,
+    };
+    let raw: Vec<Option<i64>> = column
+        .as_materialized_series()
+        .to_physical_repr()
+        .i64()
+        .map_err(engine)?
+        .iter()
+        .collect();
+    let present: Vec<i64> = raw.iter().flatten().copied().collect();
+    if present.len() <= 1 {
+        return Ok(None);
+    }
+    // Timestamp.timestamp(): round(value / units per second, 6).
+    let timestamp = |value: i64| python_round(value as f64 / per_second, 6);
+    let low = timestamp(*present.iter().min().unwrap());
+    let high = timestamp(*present.iter().max().unwrap());
+    let edges = bucket_edges(low, high, 40);
+    let buckets = edges.len() - 1;
+
+    let mut rows_by_bucket: Vec<Vec<usize>> = vec![Vec::new(); buckets];
+    for (row, value) in raw.iter().enumerate() {
+        let Some(value) = value else { continue };
+        let epoch = *value as f64 / per_second;
+        let found = edges.partition_point(|edge| *edge <= epoch);
+        if found == 0 || found > buckets {
+            continue;
+        }
+        let bucket = found - 1;
+        if epoch < edges[bucket + 1] {
+            rows_by_bucket[bucket].push(row);
+        }
+    }
+
+    let x: Vec<Range> = (0..buckets)
+        .map(|i| Range {
+            max: float_json(edges[i + 1]),
+            min: float_json(edges[i]),
+        })
+        .collect();
+
+    let mut columns = Vec::with_capacity(features.len());
+    for (name, kind) in features {
+        let series = frame.column(name).map_err(engine)?.as_materialized_series();
+        if series.len() != raw.len() {
+            return Err(AtlasError::Invalid("columns of different lengths".into()));
+        }
+        let summary = match kind.as_str() {
+            "number" => Summary::Number,
+            "category" => Summary::Category,
+            other => return Err(AtlasError::Invalid(format!("unknown summary {other}"))),
+        };
+        if summary == Summary::Number
+            && !matches!(series.dtype(), DataType::Int64 | DataType::Float64)
+        {
+            return Err(AtlasError::Invalid(format!("{name} is not numeric")));
+        }
+        columns.push((name.as_str(), series, summary));
+    }
+
+    // One chart per feature, the features in parallel.
+    let charts = columns
+        .par_iter()
+        .map(|&(name, series, summary)| {
+            let data = Data::from_series(series)?;
+            let (codes, distinct) = encode(&data);
+            let mut counter = Counter::new(distinct);
+            let y = rows_by_bucket
+                .iter()
+                .map(|rows| {
+                    let (counts, non_null) = counter.count(&codes, rows);
+                    let series_count = rows.len() as u64;
+                    let mut point = Point {
+                        count: non_null as usize,
+                        count_distinct: counts.len(),
+                        null_value_rate: if series_count == 0 {
+                            Value::from(0)
+                        } else {
+                            float_json((series_count - non_null) as f64 / series_count as f64)
+                        },
+                        average: None,
+                        max: None,
+                        median: None,
+                        min: None,
+                        sum: None,
+                        mode: None,
+                        value_counts: None,
+                    };
+                    match summary {
+                        Summary::Number => numeric_point(&data, rows, &mut point),
+                        Summary::Category => {
+                            let shown = |row: usize| data.key(row).map(|k| k.json());
+                            if let Some(&(row, _)) = counts.first() {
+                                point.mode = shown(row);
+                                point.value_counts = Some(
+                                    counts
+                                        .iter()
+                                        .take(12)
+                                        .map(|&(row, count)| {
+                                            (shown(row).unwrap_or(Value::Null), count)
+                                        })
+                                        .collect(),
+                                );
+                            }
+                        }
+                    }
+                    point
+                })
+                .collect();
+            Ok((
+                name,
+                Chart {
+                    kind: "line_chart",
+                    x: &x,
+                    x_metadata: XMetadata {
+                        label: datetime_column,
+                        label_type: "range",
+                    },
+                    y,
+                },
+            ))
+        })
+        .collect::<Result<Vec<(&str, Chart)>, AtlasError>>()?;
+    // A list, in the features' order (a serde_json map sorts its keys).
+    serde_json::to_string(&charts).map(Some).map_err(engine)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sums_follow_numpy() {
+        assert_eq!(numpy_sum(&[]), 0.0);
+        assert_eq!(numpy_sum(&[0.1, 0.2, 0.3]), 0.1 + 0.2 + 0.3);
+        // numpy.sum(numpy.full(1000, 0.1)), pairwise: 100.00000000000001.
+        assert_eq!(numpy_sum(&[0.1; 1000]), 100.00000000000001);
+        assert_eq!(numpy_sum_ints(&[1, 2, 3]), 6.0);
+    }
+
+    #[test]
+    fn rounding_is_pythons() {
+        assert_eq!(python_round(2.5, 0), 2.0);
+        assert_eq!(python_round(0.125, 2), 0.12);
+        assert_eq!(median(vec![3.0, 1.0, 2.0, 4.0]), 2.5);
+    }
+
+    #[test]
+    fn buckets_are_build_buckets() {
+        let edges = bucket_edges(0.0, 79.0, 40);
+        assert_eq!(edges.len(), 41);
+        assert_eq!(edges[1], 2.0);
+        let edges = bucket_edges(0.0, 0.0, 40);
+        assert_eq!(edges[1], 0.025);
+    }
+}

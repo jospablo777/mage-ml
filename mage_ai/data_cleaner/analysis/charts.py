@@ -4,6 +4,7 @@ from typing import Dict
 import numpy as np
 import pandas as pd
 
+from mage_ai.data_cleaner.analysis import native
 from mage_ai.data_cleaner.analysis.constants import (
     CHART_TYPE_BAR_HORIZONTAL,
     CHART_TYPE_HISTOGRAM,
@@ -143,7 +144,9 @@ def build_correlation_data(df):
 
 
 def build_time_series_data(df, features, datetime_column):
-    # print(feature, datetime_column)
+    charts = native.time_series(df, features, datetime_column)
+    if charts is not native.UNAVAILABLE:
+        return charts
 
     datetimes = df[datetime_column].dropna()
     if datetimes.size <= 1:

@@ -584,6 +584,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Monitoring](development/ml-monitoring.md)
 - [MongoDB with pandas and Polars](development/mongodb-integration.md)
 - [MySQL with pandas and Polars](development/mysql-integration.md)
+- [Output analysis](development/output-analysis.md)
 - [Pipeline environments](development/pipeline-environments.md)
 - [PostgreSQL data integrity with pandas and Polars](development/postgres-data-integrity.md)
 - [R blocks](development/r-blocks.md)

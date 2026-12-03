@@ -296,6 +296,26 @@ impl MySqlConnection {
     }
 }
 
+/// `charts.build_time_series_data` on a frame given as an Arrow IPC stream: the charts as
+/// JSON (`[[feature, chart], ...]`), or None when the datetime column has at most one value.
+/// `features` is JSON: `[[column, "number" | "category"], ...]`.
+#[pyfunction]
+fn analysis_time_series(
+    py: Python<'_>,
+    data: &[u8],
+    datetime_column: String,
+    features: String,
+) -> PyResult<Option<String>> {
+    let features: Vec<(String, String)> = serde_json::from_str(&features)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    use polars::prelude::SerReader;
+    let frame = polars::prelude::IpcStreamReader::new(std::io::Cursor::new(data))
+        .finish()
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    py.detach(|| crate::cleaner::time_series(&frame, &datetime_column, &features))
+        .map_err(to_python)
+}
+
 /// For a frame as an Arrow IPC stream: the column types binary COPY writes and the COPY data.
 #[cfg(feature = "postgres")]
 #[pyfunction]
@@ -447,6 +467,7 @@ fn column_atlas_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "mysql")]
     module.add_class::<MySqlConnection>()?;
     module.add_class::<NativeTable>()?;
+    module.add_function(wrap_pyfunction!(analysis_time_series, module)?)?;
     module.add_function(wrap_pyfunction!(validate_contract, module)?)?;
     module.add_function(wrap_pyfunction!(infer_contract, module)?)?;
     module.add_function(wrap_pyfunction!(check_contract, module)?)?;
