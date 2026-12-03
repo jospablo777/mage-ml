@@ -235,15 +235,16 @@ def reproduce_run(
     report: str = typer.Option(..., help='where to write the new run id.'),
 ):
     """The second half of `mage reproduce`, run in the restored copy of the project."""
-    from mage_ai.orchestration import run_records
-    from mage_ai.orchestration.db.models.schedules import PipelineRun
-
     project_path = os.path.abspath(project_path)
     # The restored code, not a project of the same name in the working folder.
     sys.path.insert(0, os.path.dirname(project_path))
     add_project_to_sys_path(project_path)
     try:
+        # The project first: importing the models binds the database of the project set then.
         pipeline = _run_records_setup(project_path, pipeline_uuid)
+        from mage_ai.orchestration import run_records
+        from mage_ai.orchestration.db.models.schedules import PipelineRun
+
         original = PipelineRun.get(run_id)
         run = run_records.run_reproduction(pipeline, original, log=typer.echo)
         result = dict(pipeline_run_id=run.id, status=str(run.status))
@@ -429,19 +430,20 @@ def partitions_command(
     partition is missing, queued, running, failed, stale (its code, or a declared upstream
     pipeline's same partition, changed after it ran) or done.
     """
-    from mage_ai.orchestration import partition_state
-    from mage_ai.orchestration.partition_runs import run_selected
-    from mage_ai.orchestration.partitions import PartitionError
-
     def choice(text):
         return text if text in ('missing', 'stale', 'failed') else [
             v.strip() for v in text.split(',') if v.strip()]
 
     project_path = os.path.abspath(project_path)
+    # The project first: importing the models binds the database of the project set then.
     pipeline = _run_records_setup(project_path, pipeline_uuid)
+    from mage_ai.orchestration import partition_state
+
     # The run history as this version needs it (pipeline_run.partition): a project may have
     # no server or scheduler that migrated it yet.
     from mage_ai.orchestration.db.database_manager import database_manager
+    from mage_ai.orchestration.partition_runs import run_selected
+    from mage_ai.orchestration.partitions import PartitionError
 
     database_manager.run_migrations(log_level=logging.WARNING)
     try:
@@ -563,10 +565,12 @@ def approve(
     """Approve a block run that waits for an approval, or reject it with --reject."""
     import getpass
 
+    # The project first: importing the models binds the database of the project set then.
+    _approvals_setup(project_path)
+
     from mage_ai.orchestration import approvals
     from mage_ai.orchestration.db.models.schedules import BlockRun
 
-    _approvals_setup(project_path)
     block_run = BlockRun.query.filter(BlockRun.id == block_run_id).first()
     if block_run is None:
         print(f'[red]Block run {_e(block_run_id)} does not exist.[/red]')
@@ -592,11 +596,13 @@ def openapi_document(
     """Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables."""
     import json
 
+    # The project first: importing the models binds the database of the project set then.
+    project_path = _approvals_setup(project_path)
+
     from mage_ai.data_preparation.models.pipeline import Pipeline
     from mage_ai.orchestration.db.models.schedules import PipelineSchedule
     from mage_ai.orchestration.run_variables import RunVariableError, openapi
 
-    project_path = _approvals_setup(project_path)
     if pipeline_uuid not in Pipeline.get_all_pipelines(project_path):
         print(f'[red]Pipeline {_e(pipeline_uuid)} is not in project {_e(project_path)}.[/red]')
         raise typer.Exit(code=2)
@@ -617,6 +623,47 @@ def openapi_document(
         typer.echo(f'Wrote {output}: {count} API trigger{"" if count == 1 else "s"}.')
     else:
         typer.echo(text)
+
+
+@app.command('run-timeline')
+def run_timeline_command(
+    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    pipeline_run_id: int = typer.Argument(..., help='the pipeline run.'),
+    json_output: bool = typer.Option(False, '--json', help='print the timeline as JSON.'),
+):
+    """Show how long each block of a run waited, sat in the queue and ran."""
+    import json
+
+    # The project first: importing the models binds the database of the project set then.
+    project_path = _approvals_setup(project_path)
+
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+    from mage_ai.orchestration.db.models.schedules import PipelineRun
+    from mage_ai.orchestration.run_timeline import short, summary, timeline
+
+    pipeline_run = PipelineRun.query.filter(PipelineRun.id == pipeline_run_id).first()
+    if pipeline_run is None:
+        print(f'[red]Pipeline run {_e(pipeline_run_id)} does not exist.[/red]')
+        raise typer.Exit(code=2)
+    pipeline = None
+    if pipeline_run.pipeline_uuid in Pipeline.get_all_pipelines(project_path):
+        pipeline = Pipeline.get(pipeline_run.pipeline_uuid, repo_path=project_path)
+    record = timeline(pipeline_run, pipeline)
+    if json_output:
+        typer.echo(json.dumps(record, indent=2))
+        return
+    typer.echo(summary(record))
+    width = max([len(b['block_uuid']) for b in record['blocks']] + [5])
+    typer.echo(f'{"block":<{width}}  {"status":<16}{"waited":>10}{"queued":>10}{"ran":>10}')
+    for block in record['blocks']:
+        line = (
+            f'{block["block_uuid"]:<{width}}  {block["status"]:<16}'
+            + ''.join(f'{short(block[k]) if block[k] is not None else "":>10}'
+                      for k in ('waiting_seconds', 'queued_seconds', 'running_seconds'))
+        )
+        if block['waiting_reason']:
+            line += f'  waited for {block["waiting_reason"]}'
+        typer.echo(line.rstrip())
 
 SPARK_ENV_DEFAULT = typer.Option(
     [], '--env', help='a variable the settings read, as NAME=value; repeatable.',

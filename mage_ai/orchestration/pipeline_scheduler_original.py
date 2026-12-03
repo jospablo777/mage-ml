@@ -901,6 +901,7 @@ class PipelineScheduler:
             block_run,
             BlockRun.BlockRunStatus.INITIAL,
             metrics=metrics,
+            queued_at=datetime.now(tz=pytz.UTC),
             status=BlockRun.BlockRunStatus.QUEUED,
         )
 

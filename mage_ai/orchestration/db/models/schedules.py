@@ -1772,8 +1772,11 @@ class BlockRun(BlockRunProjectPlatformMixin, BaseModel):
     pipeline_run_id = Column(Integer, ForeignKey('pipeline_run.id'), index=True)
     block_uuid = Column(String(255))
     status = Column(Enum(BlockRunStatus), default=BlockRunStatus.INITIAL)
+    # When the scheduler handed it to a worker (run_timeline.py); None for block runs a
+    # fused stage claimed, which start without a queue.
+    queued_at = Column(DateTime(timezone=True))
     started_at = Column(DateTime(timezone=True))
-    completed_at = Column(DateTime(timezone=True))
+    completed_at = Column(DateTime(timezone=True), index=True)
     metrics = Column(JSON)
     # Incremented by each claim of the block run by a worker (fusion.claim_block_run).
     # The worker's status writes apply only while the attempt is still its own.
@@ -1846,6 +1849,7 @@ class BlockRun(BlockRunProjectPlatformMixin, BaseModel):
                 if key not in ('crashes', 'error')
             }
             block_run.status = BlockRun.BlockRunStatus.INITIAL
+            block_run.queued_at = None
             block_run.started_at = None
             block_run.completed_at = None
             block_run.metrics = metrics or None

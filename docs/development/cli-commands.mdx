@@ -397,6 +397,16 @@ Approve a block run that waits, or reject it with `--reject` (the block fails). 
 mage approve <project_path> <block_run_id> [--reject] [--comment "why"]
 ```
 
+## Run timelines
+
+#### `run-timeline`
+
+Show how long each block of a pipeline run waited for the scheduler, sat in the queue for a worker and ran, with what it waited for. See [Run timelines](/guides/pipelines/run-timeline).
+
+```bash
+mage run-timeline <project_path> <pipeline_run_id> [--json]
+```
+
 ## Typed run variables
 
 #### `openapi`

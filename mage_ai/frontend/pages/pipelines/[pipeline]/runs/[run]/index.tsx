@@ -7,6 +7,7 @@ import BlockRunsTable, {
   DEFAULT_SORTABLE_BR_COL_INDEXES,
 } from '@components/PipelineDetail/BlockRuns/Table';
 import ApprovalSteps from '@components/PipelineDetail/ApprovalSteps';
+import RunTimeline from '@components/PipelineDetail/RunTimeline';
 import BlockRunType, { BlockRunReqQueryParamsType } from '@interfaces/BlockRunType';
 import Button from '@oracle/elements/Button';
 import Divider from '@oracle/elements/Divider';
@@ -392,6 +393,15 @@ function PipelineBlockRuns({
       <Divider light mt={PADDING_UNITS} short />
       {tableBlockRuns}
       {paginationEl}
+
+      {pipelineRunProp?.id && (
+        <Spacing mt={PADDING_UNITS} px={PADDING_UNITS}>
+          <RunTimeline
+            pipelineRunId={pipelineRunProp.id}
+            running={pipelineRunStatus === 'running'}
+          />
+        </Spacing>
+      )}
 
       {pipelineRunProp?.id && (
         <Spacing mt={PADDING_UNITS} px={PADDING_UNITS} pb={PADDING_UNITS}>

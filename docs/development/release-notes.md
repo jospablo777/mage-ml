@@ -84,6 +84,22 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
+### Run timelines and queue metrics
+
+- A run's page has its timeline: each block's time waiting for the scheduler (with the
+  reason: resources, concurrency, an approval), queued for a worker and running, with a
+  title that says where the time went and a table of every value. `mage run-timeline` and
+  `/api/pipeline_run_timelines/<run id>` give the same. The scheduler records when it
+  queues a block run (`block_run.queued_at`, a database migration).
+- Prometheus: runs and block runs waiting now and the age of the oldest
+  (`mage_pipeline_runs_waiting`, `mage_block_run_oldest_queued_seconds`), and the median,
+  95th percentile and longest queue and run time per block over the last hour
+  (`mage_block_run_queue_seconds`, `mage_block_run_run_seconds`). Tutorial:
+  [Find where a run's time goes](/guides/pipelines/run-timeline).
+- Fixed: `mage approve`, `mage openapi` and `mage partitions` run from outside the
+  project's folder opened the working folder's database, and failed with "no such table"
+  or read another project's runs.
+
 ### Typed run variables
 
 - A pipeline declares its run variables' types in **Settings** (`variable_types` in

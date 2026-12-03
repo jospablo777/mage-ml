@@ -528,6 +528,7 @@
               "guides/pipelines/approval-steps",
               "guides/pipelines/approve-price-load",
               "guides/pipelines/typed-run-variables",
+              "guides/pipelines/run-timeline",
               "guides/community-examples",
               "guides/pipelines/documentation",
               "guides/pipelines/dependencies",
