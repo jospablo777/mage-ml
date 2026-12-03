@@ -84,7 +84,7 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
-### Rescued data in PostgreSQL, Delta Lake and Iceberg sinks
+### Rescued data and new columns in table sinks
 
 - `rescued_data_column` on the PostgreSQL sink: a value the table refuses goes into a
   `JSONB` column and the row is written; the value and column come from COPY's error, and
@@ -94,6 +94,8 @@
   written, instead of the batch failing again on every retry or the field being dropped
   without a trace. A clean batch costs nothing more: values are checked one by one only
   when the writer refuses a batch.
+- `schema_evolution: add_columns` on the Delta Lake and Iceberg sinks: a new field becomes
+  a column, added in a commit of its own (they dropped it).
 - Tutorial: [Files to Delta Lake, keeping bad values](/guides/streaming/tutorials/files-to-delta-rescued).
 
 ### SQL Server in Rust blocks and Polars, without ODBC

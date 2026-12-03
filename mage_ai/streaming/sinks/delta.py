@@ -31,6 +31,7 @@ class DeltaConfig(BaseConfig):
     columns: Dict = field(default_factory=dict)
     partition_by: List[str] = field(default_factory=list)
     rescued_data_column: Optional[str] = None
+    schema_evolution: Optional[str] = None
 
 
 def arrow_type(column: str, text: str):
@@ -112,6 +113,10 @@ def check_settings(config: Dict) -> None:
             raise ValueError(f'Delta column {name}: its type is text.')
         arrow_type(name, text)
     partition_columns(config.get('partition_by'))
+    if config.get('schema_evolution') not in (None, 'none', 'add_columns'):
+        raise ValueError(
+            f'Delta schema_evolution is add_columns or none, not {config["schema_evolution"]}.'
+        )
     rescue = config.get('rescued_data_column')
     if rescue is not None and not (isinstance(rescue, str) and rescue.strip()):
         raise ValueError(
@@ -124,6 +129,10 @@ RESCUE_ON_THE_ENGINE = (
     'rescued_data_column runs on the engine: run the stream with the engine '
     '(MAGE_STREAM_RUNTIME unset or engine), or leave the setting out.'
 )
+EVOLUTION_ON_THE_ENGINE = (
+    'schema_evolution runs on the engine: run the stream with the engine '
+    '(MAGE_STREAM_RUNTIME unset or engine), or leave the setting out.'
+)
 
 
 class DeltaSink(BaseSink):
@@ -132,6 +141,8 @@ class DeltaSink(BaseSink):
     def init_client(self):
         if self.config.rescued_data_column:
             raise ValueError(RESCUE_ON_THE_ENGINE)
+        if self.config.schema_evolution not in (None, 'none'):
+            raise ValueError(EVOLUTION_ON_THE_ENGINE)
         check_settings(dict(
             table=self.config.table,
             storage_options=self.config.storage_options,

@@ -390,3 +390,55 @@ async fn refused_values_and_unknown_fields_are_rescued() {
     let rescued: Value = serde_json::from_str(rescued.as_deref().unwrap()).unwrap();
     assert_eq!(rescued, serde_json::json!({"n": "five", "extra": [1]}));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_fields_become_columns_with_add_columns() {
+    let warehouse = tempfile::tempdir().unwrap();
+    let mut config = config(&warehouse, "lake.evolving");
+    config["schema_evolution"] = "add_columns".into();
+    let sink = IcebergSink::new(&config, "orders.evolving").unwrap();
+    let (b1, m1) = batch(0, 0, &[r#"{"id": 1, "region": "eu"}"#]);
+    let (b2, m2) = batch(
+        0,
+        1,
+        &[r#"{"id": 2, "region": "eu", "units": 3, "note": "late", "gone": null}"#],
+    );
+    sink.queue(&b1, &m1).await.unwrap().await.unwrap();
+    sink.queue(&b2, &m2).await.unwrap().await.unwrap();
+    sink.flush().await;
+
+    let settings = Settings::new(&config).unwrap();
+    let catalog = settings.catalog().await.unwrap();
+    let table = catalog.load_table(&settings.ident).await.unwrap();
+    let names: Vec<String> = table
+        .metadata()
+        .current_schema()
+        .as_struct()
+        .fields()
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
+    assert_eq!(names, ["id", "region", "units", "note"]);
+    let batches: Vec<arrow_array::RecordBatch> = table
+        .scan()
+        .build()
+        .unwrap()
+        .to_arrow()
+        .await
+        .unwrap()
+        .try_collect()
+        .await
+        .unwrap();
+    let mut units = BTreeMap::new();
+    for b in batches {
+        let ids = b.column_by_name("id").unwrap().as_primitive::<Int64Type>();
+        let u = b
+            .column_by_name("units")
+            .unwrap()
+            .as_primitive::<Int64Type>();
+        for i in 0..b.num_rows() {
+            units.insert(ids.value(i), (!u.is_null(i)).then(|| u.value(i)));
+        }
+    }
+    assert_eq!(units, BTreeMap::from([(1, None), (2, Some(3))]));
+}

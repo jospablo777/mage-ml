@@ -31,6 +31,7 @@ partition_by:
 | `columns` | Types of columns when the table is created: `long`, `int`, `short`, `double`, `float`, `string`, `boolean`, `date`, `timestamp`, `binary`, `decimal(10, 2)` |
 | `partition_by` | The new table's partition columns. Delta partitions by a column's values: write the value to partition by (a day, a bucket) as a field of the messages |
 | `rescued_data_column` | A text column for the values the table refuses and the fields it does not have, as JSON; see [Rescued data](#rescued-data) |
+| `schema_evolution` | `add_columns`: a field the table does not have becomes a column; see [New columns](#new-columns). `none` by default |
 
 On S3, delta-rs commits with S3's conditional writes, so no lock table is needed; MinIO and
 other stores that support `If-None-Match` work the same way.
@@ -39,7 +40,7 @@ other stores that support `If-None-Match` work the same way.
 
 Each message is a JSON object, or `{"data": {...}, "metadata": {...}}` with the object in
 `data`. Fields the table does not have are left out and columns a message does not have
-are null (unless `rescued_data_column` keeps them). A list or an object in a text column
+are null (unless `schema_evolution` or `rescued_data_column` keeps them). A list or an object in a text column
 is written as its JSON text. Timestamps are ISO 8601 text.
 
 ## Rescued data
@@ -59,6 +60,16 @@ SELECT * FROM events WHERE _rescued_data IS NOT NULL
 
 Rescue runs on the engine (triggered runs, the editor and exported services); the older
 Python executor refuses the setting.
+
+## New columns
+
+With `schema_evolution: add_columns`, a field the table does not have becomes a column,
+added in a commit of its own before the batch's files, typed as a new table's columns are
+(integers `long`, other numbers `double`, booleans, text; `columns` sets a type). Files
+written before have the column null. A field whose values in a batch are all null waits
+for a value. With both settings, new fields become columns and `rescued_data_column` keeps
+the values the columns refuse. Types are not widened: a value that does not fit an existing
+column is rescued, or fails the batch without `rescued_data_column`.
 
 ## Try it locally
 

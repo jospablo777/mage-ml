@@ -338,3 +338,42 @@ async fn refused_values_and_unknown_fields_are_rescued() {
         error.message
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_fields_become_columns_with_add_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(&dir);
+    config["schema_evolution"] = "add_columns".into();
+    let sink = DeltaSink::new(&config, "orders").unwrap();
+    let (first, first_meta) = batch(0, 0, &[r#"{"id": 1, "region": "eu", "amount": 1}"#]);
+    let (second, second_meta) = batch(
+        0,
+        1,
+        &[r#"{"id": 2, "region": "eu", "amount": 2, "note": "late", "units": 3, "gone": null}"#],
+    );
+    for (b, m) in [(&first, &first_meta), (&second, &second_meta)] {
+        sink.queue(b, m).await.unwrap().await.unwrap();
+    }
+    sink.flush().await;
+    let table = Settings::new(&config).unwrap().load().await.unwrap();
+    let fields: Vec<(String, String)> = table
+        .snapshot()
+        .unwrap()
+        .schema()
+        .fields()
+        .map(|f| (f.name().clone(), f.data_type().to_string()))
+        .collect();
+    assert_eq!(
+        fields.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        ["id", "region", "amount", "note", "units"]
+    );
+    assert!(fields[4].1.contains("long"), "{fields:?}");
+    assert_eq!(rows(&config).await.len(), 2);
+    assert!(
+        Settings::new(&serde_json::json!({"table": dir.path().display().to_string(), "schema_evolution": "widen"}))
+            .err()
+            .unwrap()
+            .message
+            .contains("add_columns or none")
+    );
+}

@@ -55,6 +55,7 @@ pub(crate) fn register_stores() {
     });
 }
 
+#[derive(Clone)]
 pub(crate) struct Settings {
     pub uri: url::Url,
     pub storage: HashMap<String, String>,
@@ -63,6 +64,8 @@ pub(crate) struct Settings {
     pub partition_by: Vec<String>,
     /// `rescued_data_column`: fields the table lacks and values it refuses go there.
     pub rescue: Option<String>,
+    /// `schema_evolution: add_columns`: a field the table lacks becomes a column.
+    pub add_columns: bool,
 }
 
 impl Settings {
@@ -153,6 +156,15 @@ impl Settings {
             columns,
             partition_by,
             rescue: mage_stream_ports::rescue::setting(config, "Delta")?,
+            add_columns: match config.get("schema_evolution").and_then(Value::as_str) {
+                None | Some("none") => false,
+                Some("add_columns") => true,
+                Some(other) => {
+                    return Err(fatal(format!(
+                        "Delta schema_evolution is add_columns or none, not {other}."
+                    )));
+                }
+            },
         })
     }
 
@@ -296,12 +308,12 @@ impl<'de> serde::Deserialize<'de> for Fields {
 /// Columns from the messages: integers as long, other numbers as double, text, booleans;
 /// lists and objects as their JSON text; `columns` overrides any of them, and adds those the
 /// messages lack. Every column is nullable.
-fn inferred_columns(
-    settings: &Settings,
-    first: &[Vec<u8>],
-) -> Result<Vec<StructField>, ConnectorError> {
+/// The fields of the messages with the type their values ask for: integers long, other
+/// numbers double, booleans, text for the rest (lists and objects as their JSON text); a
+/// field of nulls only is left out.
+fn kinds(values: &[Vec<u8>]) -> Result<Vec<(String, PrimitiveType)>, ConnectorError> {
     let mut seen: Vec<(String, PrimitiveType)> = Vec::new();
-    for value in first {
+    for value in values {
         let Fields(object) = serde_json::from_slice(value)
             .map_err(|_| fatal("Delta: a message is not a JSON object; tables take objects."))?;
         for (name, v) in object {
@@ -326,6 +338,34 @@ fn inferred_columns(
             }
         }
     }
+    Ok(seen)
+}
+
+/// The columns to add for the messages' fields the table does not have (`schema_evolution:
+/// add_columns`), typed as a new table's would be.
+pub(crate) fn new_columns(
+    settings: &Settings,
+    table: &SchemaRef,
+    values: &[Vec<u8>],
+) -> Result<Vec<StructField>, ConnectorError> {
+    kinds(values)?
+        .into_iter()
+        .filter(|(name, _)| table.field_with_name(name).is_err())
+        .map(|(name, t)| {
+            let t = match settings.columns.get(&name) {
+                Some(declared) => data_type(&name, declared)?,
+                None => DataType::Primitive(t),
+            };
+            Ok(StructField::new(name, t, true))
+        })
+        .collect()
+}
+
+fn inferred_columns(
+    settings: &Settings,
+    first: &[Vec<u8>],
+) -> Result<Vec<StructField>, ConnectorError> {
+    let mut seen = kinds(first)?;
     for name in settings.columns.keys().chain(settings.rescue.iter()) {
         if !seen.iter().any(|(n, _)| n == name) {
             seen.push((name.clone(), PrimitiveType::String));

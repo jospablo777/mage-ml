@@ -76,6 +76,10 @@ pub(crate) struct Shared {
     catalog: Arc<dyn Catalog>,
     version: Mutex<Arc<Version>>,
     rescue: Option<String>,
+    /// `schema_evolution: add_columns` with the declared column types.
+    add_columns: Option<std::collections::BTreeMap<String, String>>,
+    /// One write at a time adds columns.
+    evolving: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -96,6 +100,8 @@ impl Shared {
             catalog,
             version: Mutex::new(Arc::new(version)),
             rescue: settings.rescue.clone(),
+            add_columns: settings.add_columns.then(|| settings.columns.clone()),
+            evolving: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -120,6 +126,16 @@ impl Shared {
 
     /// The batch's rows as data files of the table.
     async fn write(&self, values: &[Vec<u8>], name: &str) -> Result<Vec<DataFile>, ConnectorError> {
+        if let Some(columns) = &self.add_columns {
+            let _evolving = self.evolving.lock().await;
+            let version = self.current();
+            let added = table::new_columns(columns, &version.arrow, values)?;
+            if !added.is_empty() {
+                let table =
+                    table::add_columns(self.catalog.as_ref(), &version.table, added).await?;
+                self.advance(table)?;
+            }
+        }
         let version = self.current();
         let batch = version.decode_rescuing(values, self.rescue.as_deref())?;
         version.write(batch, name).await

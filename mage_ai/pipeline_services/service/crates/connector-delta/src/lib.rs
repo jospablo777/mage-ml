@@ -68,21 +68,39 @@ fn values(batch: &RecordBatch) -> Result<Vec<Vec<u8>>, ConnectorError> {
 /// The table at its latest version, shared by the writes and the commits.
 pub(crate) struct Shared {
     table: Mutex<DeltaTable>,
-    rescue: Option<String>,
+    settings: Settings,
 }
 
 impl Shared {
     async fn open(settings: &Settings, first: &[Vec<u8>]) -> Result<Shared, ConnectorError> {
         Ok(Shared {
             table: Mutex::new(table::open(settings, first).await?),
-            rescue: settings.rescue.clone(),
+            settings: settings.clone(),
         })
     }
 
-    /// The messages as data files of the table, not yet part of it.
+    /// The messages as data files of the table, not yet part of it. With `schema_evolution:
+    /// add_columns`, the fields the table lacks are added as columns first, in a commit of
+    /// their own.
     async fn write(&self, values: &[Vec<u8>]) -> Result<Vec<Add>, ConnectorError> {
-        let writer = table::writer(&*self.table.lock().await)?;
-        table::write(writer, values, self.rescue.as_deref()).await
+        let writer = {
+            let mut table = self.table.lock().await;
+            if self.settings.add_columns {
+                let schema = table::writer(&table)?.arrow_schema();
+                let added = table::new_columns(&self.settings, &schema, values)?;
+                if !added.is_empty() {
+                    let changed = table
+                        .clone()
+                        .add_columns()
+                        .with_fields(added)
+                        .await
+                        .map_err(|e| table::classify("adding columns", e))?;
+                    *table = changed;
+                }
+            }
+            table::writer(&table)?
+        };
+        table::write(writer, values, self.settings.rescue.as_deref()).await
     }
 }
 

@@ -54,6 +54,8 @@ pub(crate) struct Settings {
     pub expire: Option<Expire>,
     /// `rescued_data_column`: fields the table lacks and values it refuses go there.
     pub rescue: Option<String>,
+    /// `schema_evolution: add_columns`: a field the table lacks becomes a column.
+    pub add_columns: bool,
 }
 
 /// `expire_snapshots: {older_than: 1d, keep: 100, every: 10m}`: after a commit, at most once
@@ -251,6 +253,15 @@ impl Settings {
             columns,
             partition_by,
             rescue: mage_stream_ports::rescue::setting(config, "Iceberg")?,
+            add_columns: match config.get("schema_evolution").and_then(Value::as_str) {
+                None | Some("none") => false,
+                Some("add_columns") => true,
+                Some(other) => {
+                    return Err(fatal(format!(
+                        "Iceberg schema_evolution is add_columns or none, not {other}."
+                    )));
+                }
+            },
         })
     }
 
@@ -719,9 +730,11 @@ pub(crate) async fn open(
 
 /// A schema from the messages: integers as long, other numbers as double, text, booleans;
 /// lists and objects as their JSON text; `columns` overrides any of them.
-fn inferred_schema(settings: &Settings, first: &[Vec<u8>]) -> Result<Schema, ConnectorError> {
+/// The fields of the messages with the type their values ask for: integers long, other
+/// numbers double, booleans, text for the rest; a field of nulls only is left out.
+fn kinds(values: &[Vec<u8>]) -> Result<Vec<(String, PrimitiveType)>, ConnectorError> {
     let mut seen: Vec<(String, PrimitiveType)> = Vec::new();
-    for value in first {
+    for value in values {
         let Fields(object) = serde_json::from_slice(value)
             .map_err(|_| fatal("Iceberg: a message is not a JSON object; tables take objects."))?;
         for (name, v) in object {
@@ -746,6 +759,50 @@ fn inferred_schema(settings: &Settings, first: &[Vec<u8>]) -> Result<Schema, Con
             }
         }
     }
+    Ok(seen)
+}
+
+/// The messages' fields the table does not have, typed as a new table's columns would be
+/// (`columns` overrides them).
+pub(crate) fn new_columns(
+    columns: &BTreeMap<String, String>,
+    table: &SchemaRef,
+    values: &[Vec<u8>],
+) -> Result<Vec<(String, PrimitiveType)>, ConnectorError> {
+    kinds(values)?
+        .into_iter()
+        .filter(|(name, _)| table.field_with_name(name).is_err())
+        .map(|(name, t)| match columns.get(&name) {
+            Some(declared) => Ok((name.clone(), primitive(&name, declared)?)),
+            None => Ok((name, t)),
+        })
+        .collect()
+}
+
+/// Adds the columns, optional, in a commit of their own; returns the table after.
+pub(crate) async fn add_columns(
+    catalog: &dyn Catalog,
+    table: &Table,
+    columns: Vec<(String, PrimitiveType)>,
+) -> Result<Table, ConnectorError> {
+    let tx = Transaction::new(table);
+    let mut update = tx.update_schema();
+    for (name, t) in columns {
+        update = update.add_column(iceberg::transaction::AddColumn::optional(
+            name,
+            Type::Primitive(t),
+        ));
+    }
+    let tx = update
+        .apply(tx)
+        .map_err(|e| classify("preparing the new columns", e))?;
+    tx.commit(catalog)
+        .await
+        .map_err(|e| classify("adding columns", e))
+}
+
+fn inferred_schema(settings: &Settings, first: &[Vec<u8>]) -> Result<Schema, ConnectorError> {
+    let mut seen = kinds(first)?;
     for name in settings.columns.keys().chain(settings.rescue.iter()) {
         if !seen.iter().any(|(n, _)| n == name) {
             seen.push((name.clone(), PrimitiveType::String));
