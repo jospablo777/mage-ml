@@ -9,7 +9,6 @@ from mage_integrations.destinations.redshift import Redshift
 from mage_integrations.destinations.snowflake import Snowflake
 from mage_integrations.destinations.sql.base import Destination
 from mage_integrations.destinations.teradata import Teradata
-from mage_integrations.destinations.trino.connectors.base import TrinoConnector
 
 NAMES = dict(database_name='db', schema_name='sch', table_name='users')
 
@@ -28,7 +27,6 @@ class TruncateCommandTests(unittest.TestCase):
             Redshift: 'TRUNCATE TABLE sch.users',
             Snowflake: 'TRUNCATE TABLE "db"."sch"."users"',
             Teradata: 'DELETE FROM db.users ALL',
-            TrinoConnector: 'DELETE FROM sch.users',
         }
         for destination_class, command in expected.items():
             with self.subTest(destination_class.__name__):

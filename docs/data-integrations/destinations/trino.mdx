@@ -30,7 +30,7 @@ You must provide the following parameters when configuring Trino as a destinatio
 | `schema`                      | Schema name where the target table will be created or written to.                                                            | `public`                     | ✅        |
 | `table`                       | Name of the destination table to write data into.                                                                            | `dim_users_v1`               | ✅        |
 | `query_max_length`            | Maximum character length allowed for Trino SQL query payloads.                                                               | `1000000`                    | ❌        |
-| `ssl`                         | Whether to disable SSL certificate verification. Set `false` to disable.                                                     | `false`                      | ❌        |
+| `ssl`                         | Whether to check the server's TLS certificate (with `password`, the connection is https).                                   | `false`                      | ❌        |
 | `location`                    | (Delta Lake only) URI location of the target table or storage bucket.                                                       | `s3://my-delta-bucket/`      | ❌        |
 | `ignore_location_for_temp_tables` | Prevents Trino from setting `WITH LOCATION` for temp tables. Recommended when using Delta Lake with Glue metastore.       | `false` *(default)*          | ❌        |
 
@@ -44,3 +44,22 @@ To avoid residual files when MageML creates temp tables, set:
 
 ```yaml
 ignore_location_for_temp_tables: true
+
+## How the destination writes
+
+The destination runs on the engine (`mage-service`), installed with
+`uv pip install "mage-ml[integrations]"`; it writes the tables MageML's Python program
+wrote, which it replaced.
+
+- The schema (`CREATE SCHEMA IF NOT EXISTS`, unless `skip_schema_creation`) and the table:
+  `VARCHAR` text and date-times, `BIGINT`, `DOUBLE`, `BOOLEAN`, and `JSON` objects and
+  arrays; in Iceberg and Delta Lake, objects as `VARCHAR` and arrays as `ARRAY<...>`.
+  New columns of a stream are added, one `ALTER TABLE` each.
+- Rows go in `INSERT` statements kept under 90% of `query_max_length`.
+- With unique constraints and a conflict method, Iceberg and Delta Lake keep the latest
+  record of each key and `MERGE` it from a temporary table (`UPDATE` replaces a row,
+  `IGNORE` keeps it); other connectors append.
+- `--truncate_table` (before a `FULL_TABLE` sync) runs `DELETE FROM`, or `TRUNCATE TABLE`
+  where the connector deletes no rows (memory).
+
+The [PostgreSQL to Trino tutorial](/guides/postgres-to-trino) loads a table.

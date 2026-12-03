@@ -79,6 +79,7 @@ const LAYERS: &[Layer] = &[
             "mage-connector-search",
             "mage-connector-sftp",
             "mage-connector-sqs",
+            "mage-connector-trino",
             "mage-connector-kinesis",
             "mage-ledger",
         ],

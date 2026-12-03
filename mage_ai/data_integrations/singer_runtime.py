@@ -44,7 +44,7 @@ def engine_connectors(binary: str, role: str) -> Tuple[str, ...]:
 ENGINE_ONLY = {
     'destination': ('amazon_s3', 'amplitude', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
                     'elasticsearch', 'google_cloud_storage', 'kafka', 'mongodb', 'mysql',
-                    'opensearch', 'postgresql'),
+                    'opensearch', 'postgresql', 'trino'),
     'source': ('amazon_s3', 'api', 'azure_blob_storage', 'google_cloud_storage', 'mongodb',
                'mysql', 'postgresql', 'sftp'),
 }
@@ -80,7 +80,6 @@ CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ('source', 'stripe'): ('stripe', 'stripe'),
     ('source', 'teradata'): ('teradata', 'teradatasql'),
     ('destination', 'teradata'): ('teradata', 'teradatasql'),
-    ('destination', 'trino'): ('trino', 'trino'),
     ('source', 'twitter_ads'): ('twitter-ads', 'twitter_ads'),
     ('source', 'zendesk'): ('zendesk', 'zenpy'),
 }

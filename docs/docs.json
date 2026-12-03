@@ -422,6 +422,7 @@
               "guides/s3-files-incremental",
               "guides/sftp-files",
               "guides/api-json-to-postgres",
+              "guides/postgres-to-trino",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

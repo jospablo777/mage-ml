@@ -27,6 +27,7 @@ mage-connector-mongodb = { path = "../connector-mongodb", optional = true }
 mage-connector-ibmmq = { path = "../connector-ibmmq", optional = true }
 mage-connector-objectstore = { path = "../connector-objectstore", optional = true }
 mage-connector-sftp = { path = "../connector-sftp", optional = true }
+mage-connector-trino = { path = "../connector-trino", optional = true }
 # Always built: the run history can be PostgreSQL in any image (MAGE_SERVICE_LEDGER_URL).
 mage-connector-postgres = { path = "../connector-postgres" }
 mage-singer = { path = "../singer" }
@@ -98,6 +99,8 @@ ibm-mq = ["dep:mage-connector-ibmmq"]
 object-store = ["dep:mage-connector-objectstore"]
 # The SFTP Singer source (CSV files over SSH).
 sftp = ["dep:mage-connector-sftp"]
+# The Trino Singer destination.
+trino = ["dep:mage-connector-trino"]
 # PostgreSQL sinks.
 postgres = []
 # ClickHouse sinks.
@@ -123,7 +126,7 @@ sql = ["dep:polars"]
 # The standard connectors: the engine the mageml-engine wheel ships (ADR-0017).
 full = [
     "kafka", "rabbitmq", "nats", "mongodb", "ibm-mq", "object-store", "postgres", "clickhouse",
-    "sqs", "pubsub", "activemq", "search", "influxdb", "mysql", "kinesis", "delta", "sftp",
+    "sqs", "pubsub", "activemq", "search", "influxdb", "mysql", "kinesis", "delta", "sftp", "trino",
 ]
 
 [dev-dependencies]

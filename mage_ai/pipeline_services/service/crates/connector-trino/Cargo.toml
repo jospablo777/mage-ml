@@ -1,0 +1,13 @@
+[package]
+name = "mage-connector-trino"
+description = "Trino Singer destination for Mage's data integration pipelines, over Trino's HTTP statement protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mage-singer = { path = "../singer" }
+serde_json.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+base64 = "0.23"

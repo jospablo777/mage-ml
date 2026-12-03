@@ -42,6 +42,8 @@ pub(crate) const DESTINATIONS: &[&str] = &[
     #[cfg(feature = "search")]
     "opensearch",
     "postgresql",
+    #[cfg(feature = "trino")]
+    "trino",
 ];
 pub(crate) const SOURCES: &[&str] = &[
     #[cfg(feature = "object-store")]
@@ -344,6 +346,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
     let caller = match (args.role, args.name.as_str()) {
         (Role::Destination, "postgresql") | (Role::Source, "postgresql") => "PostgreSQL",
         (Role::Destination, "amplitude") => "Amplitude",
+        (Role::Destination, "trino") if DESTINATIONS.contains(&"trino") => "Trino",
         (Role::Source, "api") => "Api",
         (Role::Source, "mysql") if SOURCES.contains(&"mysql") => "MySQL",
         (Role::Source, "mongodb") if SOURCES.contains(&"mongodb") => "MongoDB",
@@ -1279,6 +1282,16 @@ fn destination(
             write_destination(args, lines, &config, &mut writer, |_| {
                 Ok("Amplitude has no table to truncate.".into())
             })
+        }
+        #[cfg(feature = "trino")]
+        "trino" => {
+            use mage_connector_trino::singer_destination::SingerTrino;
+            let mut writer = SingerTrino::connect(&config)?;
+            if args.test_connection {
+                lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));
+                return writer.check();
+            }
+            write_destination(args, lines, &config, &mut writer, SingerTrino::truncate)
         }
         #[cfg(feature = "clickhouse")]
         "clickhouse" => clickhouse_destination(args, lines, &config),

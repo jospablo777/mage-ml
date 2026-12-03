@@ -1,10 +1,10 @@
 """
-The Trino destination of mage_integrations against Trino 483, run as a program the way
-Mage runs it, in each catalog: memory, Iceberg and Delta Lake.
+The Trino destination of Mage's data integration pipelines (the engine's Singer program)
+against Trino 483, run the way Mage runs it, in each catalog: memory, Iceberg and Delta
+Lake. Parity with the Python program it replaced: test_singer_destination_parity.py.
 """
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / 'mage_integrations' / 'mage_integrations'
@@ -62,12 +62,14 @@ def write(trino_settings, catalog, schema, messages_, tmp_path):
         port=trino_settings['port'], username=trino_settings['user'], schema=schema,
         table='items',
     ))
+    from integration_tests.postgres.test_integrations import singer_binary
+
     result = subprocess.run(
-        [sys.executable, str(DESTINATION), '--config_json', config,
+        [str(singer_binary()), 'singer', 'destination', 'trino', '--config_json', config,
          '--input_file_path', str(input_path), '--state', str(tmp_path / 'state.json')],
         capture_output=True, text=True, timeout=300,
     )
-    assert result.returncode == 0, result.stderr[-4000:]
+    assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-4000:]
 
 
 def rows(tr):
@@ -138,3 +140,42 @@ def test_upserts(trino_settings, trino_catalog, trino_schema, tr, tmp_path):
     else:
         assert tr('SELECT count(*), count(DISTINCT id) FROM items') == [[3, 3]]
         assert tr('SELECT name FROM items WHERE id = 1') == [["changed 'here'"]]
+
+
+def test_several_new_columns(trino_settings, trino_catalog, trino_schema, tr, tmp_path):
+    """Python's one ALTER TABLE for several columns failed (I-745): one each."""
+    write(trino_settings, trino_catalog, trino_schema, messages(RECORDS[:1]), tmp_path)
+    for name, kind in (('extra', 'string'), ('more', 'integer'), ('again', 'number')):
+        SCHEMA['properties'][name] = {'type': ['null', kind]}
+    try:
+        write(trino_settings, trino_catalog, trino_schema,
+              messages([dict(RECORDS[1], extra='x', more=7, again=0.5)]), tmp_path)
+    finally:
+        for name in ('extra', 'more', 'again'):
+            del SCHEMA['properties'][name]
+    columns = [row[0] for row in tr('DESCRIBE items')]
+    assert {'extra', 'more', 'again'} <= set(columns)
+    row = [r for r in tr('SELECT * FROM items ORDER BY id') if r[0] == 2][0]
+    assert [row[columns.index(c)] for c in ('extra', 'more', 'again')] == ['x', 7, 0.5]
+
+
+def test_truncate_before_a_full_table_sync(trino_settings, trino_catalog, trino_schema, tr,
+                                           tmp_path):
+    """--truncate_table empties the table (DELETE FROM), and says so when there is none."""
+    import subprocess
+
+    from integration_tests.postgres.test_integrations import singer_binary
+
+    config = json.dumps(dict(
+        catalog=trino_catalog, connector=CONNECTORS[trino_catalog],
+        host=trino_settings['host'], port=trino_settings['port'],
+        username=trino_settings['user'], schema=trino_schema, table='items'))
+    command = [str(singer_binary()), 'singer', 'destination', 'trino', '--config_json',
+               config, '--truncate_table', '--log_to_stdout', '1']
+    nothing = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    assert nothing.returncode == 0, nothing.stdout[-2000:]
+    assert 'does not exist yet, nothing to truncate' in nothing.stdout
+    write(trino_settings, trino_catalog, trino_schema, messages(RECORDS), tmp_path)
+    emptied = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    assert emptied.returncode == 0, emptied.stdout[-2000:]
+    assert tr('SELECT count(*) FROM items') == [[0]]

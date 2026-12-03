@@ -6,7 +6,7 @@
 
 - The PostgreSQL, MySQL, MongoDB, API, Amazon S3, Google Cloud Storage, Azure Blob Storage
   and SFTP sources and the PostgreSQL, MySQL, Amplitude, ClickHouse, Amazon S3, Google Cloud
-  Storage, Kafka, Delta Lake (S3, Azure), MongoDB, Elasticsearch and OpenSearch
+  Storage, Kafka, Delta Lake (S3, Azure), MongoDB, Elasticsearch, OpenSearch and Trino
   destinations run on the engine
   (`mage-service singer`), which `uv pip install "mage-ml[integrations]"` installs. Their
   Python programs are removed. They take the same settings and write the same tables,
@@ -40,6 +40,10 @@
   a payload under a JSON Content-Type was sent as a form; TLS certificates were never
   checked (`verify_ssl: false` keeps that); a headerless workbook's SCHEMA had no columns.
   The [API to PostgreSQL tutorial](../guides/api-json-to-postgres.md) loads a JSON API.
+- Trino destination: the same tables, types and rows in the memory, Iceberg and Delta Lake
+  catalogs, with upserts by MERGE. Fixed: a sync that added two or more columns failed (one
+  ALTER TABLE for all); truncating a memory table failed (TRUNCATE TABLE where DELETE is
+  not supported).
 - MongoDB destination: 120,000 records inserted in 0.8 s (Python 6.8 s), with a third of
   the memory. Key fields get an index when none serves them (each update read the whole
   collection: Python took 22 minutes to upsert 120,000 records, the engine 2.7 s). A full table sync

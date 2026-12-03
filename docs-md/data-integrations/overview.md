@@ -16,7 +16,7 @@
 
 The PostgreSQL, MySQL, MongoDB, Amazon S3 and Google Cloud Storage sources and destinations,
 the API, Azure Blob Storage and SFTP sources, and the Amplitude, ClickHouse, Kafka, Delta Lake,
-Elasticsearch and OpenSearch destinations, run on the engine and need nothing else. A Python connector with libraries of
+Elasticsearch, OpenSearch and Trino destinations, run on the engine and need nothing else. A Python connector with libraries of
 its own has an extra of `mage-integrations`, so an installation holds only the libraries of
 the connectors it uses (`mage-integrations[all]`, or `mage-ml[integrations-all]`, installs
 them all: about 140 packages and 1 GB). A run whose connector's libraries are missing stops
@@ -44,7 +44,6 @@ before it starts and gives the command, such as `uv pip install
 | `snowflake` | snowflake destination, snowflake source |
 | `stripe` | stripe source |
 | `teradata` | teradata destination, teradata source |
-| `trino` | trino destination |
 | `twitter-ads` | twitter_ads source |
 | `zendesk` | zendesk source |
 

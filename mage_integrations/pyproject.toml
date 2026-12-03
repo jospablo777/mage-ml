@@ -45,7 +45,6 @@ salesforce = ["lxml>=6.1,<7", "simple_salesforce~=1.12.5", "singer-sdk>=0.50,<1"
 snowflake = ["snowflake-connector-python>=4.0.0", "protobuf<7,>=6.0"]
 stripe = ["stripe==5.5.0"]
 teradata = ["teradatasql"]
-trino = ["trino~=0.326", "tzlocal>=5.4"]
 twitter-ads = ["twitter-ads==11.0.0"]
 zendesk = ["zenpy>=2.0.57"]
 all = [
@@ -68,7 +67,6 @@ all = [
   "mage-integrations[snowflake]",
   "mage-integrations[stripe]",
   "mage-integrations[teradata]",
-  "mage-integrations[trino]",
   "mage-integrations[twitter-ads]",
   "mage-integrations[zendesk]",
 ]

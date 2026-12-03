@@ -4342,9 +4342,7 @@ all = [
     { name = "sshtunnel" },
     { name = "stripe" },
     { name = "teradatasql" },
-    { name = "trino" },
     { name = "twitter-ads" },
-    { name = "tzlocal" },
     { name = "xmltodict" },
     { name = "zenpy" },
 ]
@@ -4416,10 +4414,6 @@ stripe = [
 teradata = [
     { name = "teradatasql" },
 ]
-trino = [
-    { name = "trino" },
-    { name = "tzlocal" },
-]
 twitter-ads = [
     { name = "twitter-ads" },
 ]
@@ -4465,7 +4459,6 @@ requires-dist = [
     { name = "mage-integrations", extras = ["snowflake"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["stripe"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["teradata"], marker = "extra == 'all'", editable = "mage_integrations" },
-    { name = "mage-integrations", extras = ["trino"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["twitter-ads"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["zendesk"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mageml-singer-python", editable = "vendor/singer-python" },
@@ -4493,13 +4486,11 @@ requires-dist = [
     { name = "sshtunnel", marker = "extra == 'doris'", specifier = "==0.4.0" },
     { name = "stripe", marker = "extra == 'stripe'", specifier = "==5.5.0" },
     { name = "teradatasql", marker = "extra == 'teradata'" },
-    { name = "trino", marker = "extra == 'trino'", specifier = "~=0.326" },
     { name = "twitter-ads", marker = "extra == 'twitter-ads'", specifier = "==11.0.0" },
-    { name = "tzlocal", marker = "extra == 'trino'", specifier = ">=5.4" },
     { name = "xmltodict", marker = "extra == 'salesforce'", specifier = ">=1.0" },
     { name = "zenpy", marker = "extra == 'zendesk'", specifier = ">=2.0.57" },
 ]
-provides-extras = ["airtable", "bigquery", "couchbase", "doris", "dynamodb", "facebook-ads", "google-ads", "google-analytics", "google-search-console", "google-sheets", "hubspot", "oracledb", "pipedrive", "postmark", "redshift", "salesforce", "snowflake", "stripe", "teradata", "trino", "twitter-ads", "zendesk", "all"]
+provides-extras = ["airtable", "bigquery", "couchbase", "doris", "dynamodb", "facebook-ads", "google-ads", "google-analytics", "google-search-console", "google-sheets", "hubspot", "oracledb", "pipedrive", "postmark", "redshift", "salesforce", "snowflake", "stripe", "teradata", "twitter-ads", "zendesk", "all"]
 
 [[package]]
 name = "mage-ml"
