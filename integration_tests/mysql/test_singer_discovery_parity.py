@@ -9,6 +9,7 @@ import sys
 
 from integration_tests.mysql.test_integrations import SOURCE, connection_config
 from integration_tests.mysql.test_singer_source_parity import ODD_TABLE, singer_binary
+from integration_tests.postgres.test_singer_discovery_parity import unordered
 from integration_tests.singer_expected import expected
 
 MORE = [
@@ -56,7 +57,9 @@ def test_discovery_is_the_same(mysql_settings, my, mysql_database):
         want = expected('mysql_discovery', key, python)
         rust = run('rust', config, *flags)
         assert rust[0] == 0, rust[2]
-        assert rust[1].replace(mysql_database, '{database}') == want, flags
+        # The Python source's query had no order: its text depended on the server (I-741).
+        assert unordered(rust[1].replace(mysql_database, '{database}')) == unordered(want), \
+            flags
         assert json.loads(rust[1]), flags
 
 

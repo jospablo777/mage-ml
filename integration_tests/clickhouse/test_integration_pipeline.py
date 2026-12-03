@@ -109,8 +109,8 @@ def test_the_tutorial_pipeline_loads_the_table(
     columns = dict(ch.query(
         'SELECT name, type FROM system.columns WHERE database = currentDatabase() '
         "AND table = 'orders' ORDER BY position").result_rows)
-    # The source lists the columns by name.
-    assert list(columns)[:5] == ['amount', 'customer', 'id', 'note', 'ordered_at']
+    # The source lists the columns as the table has them (I-741).
+    assert list(columns)[:5] == ['id', 'customer', 'amount', 'ordered_at', 'note']
     assert columns['id'] == 'Int64'
     assert columns['amount'] == 'Nullable(Float64)'
     assert columns['ordered_at'] == "Nullable(DateTime64(6, 'UTC'))"

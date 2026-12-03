@@ -107,6 +107,9 @@ WHERE table_schema = '{database}'
     if let Some(names) = quoted_names(streams) {
         query.push_str(&format!("\nAND TABLE_NAME IN ({names})"));
     }
+    // Python's query had no order either: one MySQL 8.4 server gave columns by name, another
+    // as the table has them (I-741). Tables by name, columns as the table has them.
+    query.push_str("\nORDER BY TABLE_NAME, ORDINAL_POSITION");
     query
 }
 
@@ -519,10 +522,10 @@ mod tests {
                     mysql_query(database, streams.as_deref()),
                 )
             };
-            // Python's PostgreSQL query, with the order the engine adds.
+            // Python's query, with the order the engine adds.
             let ordered = |python: &str| {
                 if case["source"] != "postgresql" {
-                    return python.to_string();
+                    return format!("{python}\nORDER BY TABLE_NAME, ORDINAL_POSITION");
                 }
                 python.replace(
                     "    END AS is_nullable\nFROM",
