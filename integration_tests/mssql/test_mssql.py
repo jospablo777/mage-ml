@@ -152,8 +152,13 @@ def test_exports_go_through_the_rust_client(loader, mssql_schema):
     ]
     with pytest.raises(ValueError, match='already exists'):
         loader.export(frame, schema_name=schema, table_name='native', if_exists='fail')
-    # A value the new table's column cannot take: nothing of the replace is kept.
-    bad = pd.DataFrame({'id': [1, 2], 'big': [1, 2 ** 70]})
-    with pytest.raises(Exception):
-        loader.export(bad, schema_name=schema, table_name='native')
+    # Rows the new table refuses (a repeated unique key) after its DROP and CREATE: nothing
+    # of the replace is kept.
+    repeated = pd.DataFrame({'id': [1, 2], 'code': ['a', 'a']})
+    with pytest.raises(RuntimeError, match='duplicate key'):
+        loader.export(repeated, schema_name=schema, table_name='native',
+                      unique_constraints=['code'])
     assert rows(connection, f'SELECT COUNT(*) FROM {schema}.native') == [(4,)]
+    assert rows(connection, 'SELECT COUNT(*) FROM information_schema.columns '
+                            f"WHERE table_schema = '{schema}' AND table_name = 'native' "
+                            "AND column_name = 'code'") == [(0,)]
