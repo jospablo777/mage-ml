@@ -18,6 +18,7 @@ pub mod mysqltext;
 pub mod names;
 pub mod pandas;
 pub mod pgtext;
+pub mod polars_csv;
 pub mod postgres;
 pub mod pyvalue;
 pub mod records;

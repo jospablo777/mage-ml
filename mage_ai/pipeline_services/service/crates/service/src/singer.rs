@@ -46,6 +46,7 @@ pub(crate) const DESTINATIONS: &[&str] = &[
 pub(crate) const SOURCES: &[&str] = &[
     #[cfg(feature = "object-store")]
     "amazon_s3",
+    "api",
     #[cfg(feature = "object-store")]
     "azure_blob_storage",
     #[cfg(feature = "object-store")]
@@ -343,6 +344,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
     let caller = match (args.role, args.name.as_str()) {
         (Role::Destination, "postgresql") | (Role::Source, "postgresql") => "PostgreSQL",
         (Role::Destination, "amplitude") => "Amplitude",
+        (Role::Source, "api") => "Api",
         (Role::Source, "mysql") if SOURCES.contains(&"mysql") => "MySQL",
         (Role::Source, "mongodb") if SOURCES.contains(&"mongodb") => "MongoDB",
         (Role::Destination, "mysql") if DESTINATIONS.contains(&"mysql") => "MySQL",
@@ -468,6 +470,9 @@ fn source(
     #[cfg(feature = "sftp")]
     if name == "sftp" {
         return sftp_source(args, lines, &config, selected.as_deref(), handle);
+    }
+    if name == "api" {
+        return api_source(args, lines, &config, selected.as_deref());
     }
     #[cfg(feature = "object-store")]
     if ["amazon_s3", "azure_blob_storage", "google_cloud_storage"].contains(&name) {
@@ -607,7 +612,6 @@ fn write_samples(
 
 /// `--count_records` of a source whose Python program counted nothing (base.py's
 /// count_records): 0 for each selected stream named.
-#[cfg(any(feature = "object-store", feature = "sftp"))]
 fn zero_counts(catalog: &PyValue, selected: Option<&[String]>) -> PyValue {
     let counts = catalog
         .get("streams")
@@ -645,6 +649,98 @@ fn zero_counts(catalog: &PyValue, selected: Option<&[String]>) -> PyValue {
         })
         .collect();
     PyValue::List(counts)
+}
+
+/// The api source, every mode.
+fn api_source(
+    args: &SingerArgs,
+    lines: &mut Lines,
+    config: &PyValue,
+    selected: Option<&[String]>,
+) -> Result<(), SingerError> {
+    use mage_connector_http::singer_api_source::ApiSource;
+
+    let print = |text: String| -> Result<(), SingerError> {
+        let mut stdout = std::io::stdout().lock();
+        stdout
+            .write_all(format!("{text}\n").as_bytes())
+            .and_then(|_| stdout.flush())
+            .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
+    };
+    let source = ApiSource::new(config)?;
+    if args.test_connection {
+        return source.check();
+    }
+    if args.discover {
+        let catalog = source.discover()?;
+        if args.discover_streams {
+            let names = catalog
+                .get("streams")
+                .and_then(PyValue::as_list)
+                .unwrap_or_default()
+                .iter()
+                .map(|s| {
+                    PyValue::Dict(vec![
+                        (
+                            "stream".into(),
+                            s.get("stream").cloned().unwrap_or(PyValue::Null),
+                        ),
+                        (
+                            "tap_stream_id".into(),
+                            s.get("tap_stream_id").cloned().unwrap_or(PyValue::Null),
+                        ),
+                    ])
+                })
+                .collect();
+            return print(PyValue::List(names).dumps());
+        }
+        return print(mage_singer::discovery::dumps_indented(&catalog));
+    }
+    let mut catalog = args.catalog()?.ok_or_else(|| {
+        SingerError::Invalid("The source needs a catalog (--catalog or --catalog_json).".into())
+    })?;
+    if !mage_singer::discovery::streams_adding_fields(&catalog).is_empty() {
+        mage_singer::discovery::add_new_fields(&mut catalog, &source.discover()?);
+    }
+    let state = match &args.state {
+        Some(path) => Some(read_json_file(path, "state")?),
+        None => parse_json(&args.state_json, "--state_json")?,
+    };
+    if args.load_sample_data {
+        let streams = selected.map(<[String]>::to_vec).unwrap_or_default();
+        return write_samples(&catalog, source.sample(&streams)?);
+    }
+    if args.count_records {
+        return print(zero_counts(&catalog, selected).dumps());
+    }
+    let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
+    let counts = match &args.output_file_path {
+        Some(path) => {
+            let file = std::fs::File::create(path)
+                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+            let counts = source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?;
+            out.flush()
+                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+            counts
+        }
+        None => {
+            let stdout = std::io::stdout();
+            let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+            source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?
+        }
+    };
+    for (stream, count) in counts {
+        lines.log(
+            "INFO",
+            &format!("Sync for stream {stream} completed."),
+            PyValue::Dict(vec![
+                ("records".into(), PyValue::Int(count.to_string())),
+                ("stream".into(), PyValue::Str(stream)),
+            ]),
+        );
+    }
+    Ok(())
 }
 
 /// The SFTP source, every mode.

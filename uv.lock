@@ -4330,13 +4330,11 @@ all = [
     { name = "httpx", extra = ["http2"] },
     { name = "lxml" },
     { name = "mysql-connector-python" },
-    { name = "openpyxl" },
     { name = "oracledb" },
     { name = "paramiko" },
     { name = "pendulum" },
     { name = "protobuf" },
     { name = "pyairtable" },
-    { name = "python-magic" },
     { name = "redshift-connector" },
     { name = "simple-salesforce" },
     { name = "singer-sdk" },
@@ -4349,10 +4347,6 @@ all = [
     { name = "tzlocal" },
     { name = "xmltodict" },
     { name = "zenpy" },
-]
-api = [
-    { name = "openpyxl" },
-    { name = "python-magic" },
 ]
 bigquery = [
     { name = "google-cloud-bigquery" },
@@ -4453,7 +4447,6 @@ requires-dist = [
     { name = "lxml", marker = "extra == 'redshift'", specifier = ">=6.1,<7" },
     { name = "lxml", marker = "extra == 'salesforce'", specifier = ">=6.1,<7" },
     { name = "mage-integrations", extras = ["airtable"], marker = "extra == 'all'", editable = "mage_integrations" },
-    { name = "mage-integrations", extras = ["api"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["bigquery"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["couchbase"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["doris"], marker = "extra == 'all'", editable = "mage_integrations" },
@@ -4477,7 +4470,6 @@ requires-dist = [
     { name = "mage-integrations", extras = ["zendesk"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mageml-singer-python", editable = "vendor/singer-python" },
     { name = "mysql-connector-python", marker = "extra == 'doris'", specifier = ">=9.1,<10" },
-    { name = "openpyxl", marker = "extra == 'api'", specifier = ">=3.1" },
     { name = "oracledb", marker = "extra == 'oracledb'", specifier = ">=26.0.1" },
     { name = "paramiko", marker = "extra == 'doris'", specifier = ">=5.0" },
     { name = "pendulum", marker = "extra == 'facebook-ads'", specifier = ">=3.2" },
@@ -4490,7 +4482,6 @@ requires-dist = [
     { name = "pyairtable", marker = "extra == 'airtable'", specifier = ">=2.3.3" },
     { name = "pyarrow", specifier = ">=26.0.0" },
     { name = "python-dateutil", specifier = ">=2.9" },
-    { name = "python-magic", marker = "extra == 'api'", specifier = "==0.4.27" },
     { name = "pytz", specifier = ">=2022.2.1" },
     { name = "pyyaml", specifier = "~=6.0" },
     { name = "redshift-connector", marker = "extra == 'redshift'", specifier = ">=2.1.14,<3" },
@@ -4508,7 +4499,7 @@ requires-dist = [
     { name = "xmltodict", marker = "extra == 'salesforce'", specifier = ">=1.0" },
     { name = "zenpy", marker = "extra == 'zendesk'", specifier = ">=2.0.57" },
 ]
-provides-extras = ["airtable", "api", "bigquery", "couchbase", "doris", "dynamodb", "facebook-ads", "google-ads", "google-analytics", "google-search-console", "google-sheets", "hubspot", "oracledb", "pipedrive", "postmark", "redshift", "salesforce", "snowflake", "stripe", "teradata", "trino", "twitter-ads", "zendesk", "all"]
+provides-extras = ["airtable", "bigquery", "couchbase", "doris", "dynamodb", "facebook-ads", "google-ads", "google-analytics", "google-search-console", "google-sheets", "hubspot", "oracledb", "pipedrive", "postmark", "redshift", "salesforce", "snowflake", "stripe", "teradata", "trino", "twitter-ads", "zendesk", "all"]
 
 [[package]]
 name = "mage-ml"
@@ -8174,15 +8165,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/21/25/5473e46b179f8e8b4ad3aeeb36773d1701b7770eaf5e5bc2025c7303b598/python_json_logger-4.2.0.tar.gz", hash = "sha256:e371ebe22ec01e289850102091a2b1f6fc9e655c7f1f5f29073936756c290afa", size = 18211, upload-time = "2026-08-15T11:36:38.232Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/dc/55/6467fde553886cb293e41538f3a8b4e4fd4688c6df242cf982162d8367fb/python_json_logger-4.2.0-py3-none-any.whl", hash = "sha256:158a52126fcd6869e09574d2b66272666f3dc8f468c62637ef9a1fa883719cb9", size = 14988, upload-time = "2026-08-15T11:36:36.821Z" },
-]
-
-[[package]]
-name = "python-magic"
-version = "0.4.27"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/da/db/0b3e28ac047452d079d375ec6798bf76a036a08182dbb39ed38116a49130/python-magic-0.4.27.tar.gz", hash = "sha256:c1ba14b08e4a5f5c31a302b7721239695b2f0f058d125bd5ce1ee36b9d9d3c3b", size = 14677, upload-time = "2022-06-07T20:16:59.508Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/6c/73/9f872cb81fc5c3bb48f7227872c28975f998f3e7c2b1c16e95e6432bbb90/python_magic-0.4.27-py2.py3-none-any.whl", hash = "sha256:c212960ad306f700aa0d01e5d7a325d20548ff97eb9920dcd29513174f0294d3", size = 13840, upload-time = "2022-06-07T20:16:57.763Z" },
 ]
 
 [[package]]

@@ -80,7 +80,7 @@ The language-server and Kubernetes startup images use the `runtimes/lsp` and `ru
 
 Build all three workspace distributions with `uv build --all-packages`. Install or distribute the resulting Singer and connector wheels together with Mage when using pip.
 
-On Linux, SQL Server tests require `unixodbc-dev`; file detection requires `libmagic1`. On macOS, install `unixodbc` and `libmagic` before running those tests.
+On Linux, SQL Server tests require `unixodbc-dev`. On macOS, install `unixodbc` before running those tests.
 
 ### Adding or changing a dependency
 

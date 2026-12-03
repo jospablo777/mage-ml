@@ -265,6 +265,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Index a MongoDB collection in Elasticsearch](guides/elasticsearch-index.md)
 - [Load new S3 files into PostgreSQL](guides/s3-files-incremental.md)
 - [Load new SFTP files into PostgreSQL](guides/sftp-files.md)
+- [Load a JSON API into PostgreSQL](guides/api-json-to-postgres.md)
 - **Amplitude**
   - [Amplitude](guides/amplitude/overview.md)
   - [Amplitude events in a warehouse](guides/amplitude/warehouse.md)

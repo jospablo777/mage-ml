@@ -45,8 +45,8 @@ ENGINE_ONLY = {
     'destination': ('amazon_s3', 'amplitude', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
                     'elasticsearch', 'google_cloud_storage', 'kafka', 'mongodb', 'mysql',
                     'opensearch', 'postgresql'),
-    'source': ('amazon_s3', 'azure_blob_storage', 'google_cloud_storage', 'mongodb', 'mysql',
-               'postgresql', 'sftp'),
+    'source': ('amazon_s3', 'api', 'azure_blob_storage', 'google_cloud_storage', 'mongodb',
+               'mysql', 'postgresql', 'sftp'),
 }
 
 
@@ -55,7 +55,6 @@ ENGINE_ONLY = {
 CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ('source', 'airtable'): ('airtable', 'pyairtable'),
     ('destination', 'airtable'): ('airtable', 'pyairtable'),
-    ('source', 'api'): ('api', 'magic'),
     ('source', 'bigquery'): ('bigquery', 'google.cloud.bigquery'),
     ('destination', 'bigquery'): ('bigquery', 'google.cloud.bigquery'),
     ('source', 'couchbase'): ('couchbase', 'couchbase'),

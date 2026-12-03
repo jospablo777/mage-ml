@@ -17,12 +17,36 @@ You must enter the following credentials when configuring this source:
 | `query` | URL query parameters. | Optional |
 | `payload` | When method is `POST`, this payload is used in the request body. | Optional |
 | `headers` | Request headers. | Optional |
-| `response_parser` | Parse the API response using dot notation. The final result must be an array. | Optional |
-| `columns` | If the final data returned from the API or from the `response_parser` is not a JSON object (e.g. it’s an array of strings or an array of array of strings), then you must define the columns. | Required (conditionally) |
-|`separator`| If the file extension is TSV, XLSX (or CSV with specific separator), then you can define it | Optional: ',' is default|
-|`has_header`| If the file extension is TSV, XLSX or CSV, and contains a header, then you can define it as True | Optional: False is default|
+| `response_parser` | Parse the API response using dot notation (`data.items`, `data.pages[0].rows`). The result is an array of rows, or one object as one row. | Optional |
+| `columns` | Names for rows that are not JSON objects (an array of strings, or of arrays). Without them, the columns are `col0`, `col1`, ... | Optional |
+|`separator`| The CSV answer's separator, one character (`\t` for TSV). | Optional: ',' is default|
+|`has_header`| Whether a CSV or Excel answer's first row names the columns (else `column_1`, ... for CSV, `0`, `1`, ... for Excel). | Optional: False is default|
+|`verify_ssl`| `false` accepts any TLS certificate (a server with a self-signed one). | Optional: `true` is default|
 
 The source sends one request per sync. It does not follow pagination.
+
+## How the source reads
+
+The source runs on the engine (`mage-service`), installed with
+`uv pip install "mage-ml[integrations]"`. It writes the catalog and records that MageML's
+Python program wrote, which it replaced.
+
+- One stream, `api`, of the answer's rows. The answer is read as its content shows it:
+  gzip (CSV inside), a JSON object or array, an Excel workbook, other text as CSV; Google
+  Sheets links by their `output=` format (`csv`, `tsv`, `xlsx`).
+- CSV columns are typed from all their values (integers, numbers, booleans, text); Excel's
+  first sheet as pandas read it (a column of numbers with a blank becomes decimal numbers,
+  dates become ISO 8601 text); JSON rows keep their values, nested ones too. Column types:
+  integer, number, boolean, object, array, or text for anything else or a mix.
+- `query` is added to the URL's own parameters (the config's win). A `payload` is a form,
+  or JSON when `headers` has a JSON `Content-Type`.
+- Different from the Python program: an answer other than 2xx fails with its status (it
+  read the error's body as data); the URL's own parameters are kept (it mangled them);
+  certificates are checked unless `verify_ssl` is false (it never checked them); a JSON
+  object is one row (it failed); a payload under a JSON `Content-Type` is JSON (it sent a
+  form); a headerless workbook's SCHEMA lists its columns (it listed none).
+
+The [API to PostgreSQL tutorial](../../guides/api-json-to-postgres.md) loads a JSON API.
 
 ## Example configs
 

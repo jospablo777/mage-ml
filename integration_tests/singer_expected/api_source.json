@@ -1,0 +1,2352 @@
+{
+ "coins": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "id"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "symbol"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "image"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "current_price"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "market_cap"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "market_cap_rank"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "fully_diluted_valuation"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "total_volume"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "high_24h"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "low_24h"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "price_change_24h"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "price_change_percentage_24h"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "market_cap_change_24h"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "market_cap_change_percentage_24h"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "circulating_supply"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "total_supply"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "max_supply"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "ath"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "ath_change_percentage"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "ath_date"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "atl"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "atl_change_percentage"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "atl_date"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "roi"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "last_updated"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "ath": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "ath_change_percentage": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "ath_date": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "atl": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "atl_change_percentage": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "atl_date": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "circulating_supply": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "current_price": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "fully_diluted_valuation": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "high_24h": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "id": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "image": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "last_updated": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "low_24h": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "market_cap": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "market_cap_change_24h": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "market_cap_change_percentage_24h": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "market_cap_rank": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "max_supply": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "price_change_24h": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "price_change_percentage_24h": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "roi": {
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "symbol": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "total_supply": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "total_volume": {
+       "type": [
+        "null",
+        "number"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"ath\": {\"type\": [\"null\", \"number\"]}, \"ath_change_percentage\": {\"type\": [\"null\", \"number\"]}, \"ath_date\": {\"type\": [\"null\", \"string\"]}, \"atl\": {\"type\": [\"null\", \"number\"]}, \"atl_change_percentage\": {\"type\": [\"null\", \"number\"]}, \"atl_date\": {\"type\": [\"null\", \"string\"]}, \"circulating_supply\": {\"type\": [\"null\", \"number\"]}, \"current_price\": {\"type\": [\"null\", \"number\"]}, \"fully_diluted_valuation\": {\"type\": [\"null\", \"integer\"]}, \"high_24h\": {\"type\": [\"null\", \"number\"]}, \"id\": {\"type\": [\"null\", \"string\"]}, \"image\": {\"type\": [\"null\", \"string\"]}, \"last_updated\": {\"type\": [\"null\", \"string\"]}, \"low_24h\": {\"type\": [\"null\", \"number\"]}, \"market_cap\": {\"type\": [\"null\", \"integer\"]}, \"market_cap_change_24h\": {\"type\": [\"null\", \"number\"]}, \"market_cap_change_percentage_24h\": {\"type\": [\"null\", \"number\"]}, \"market_cap_rank\": {\"type\": [\"null\", \"integer\"]}, \"max_supply\": {\"type\": [\"null\", \"number\"]}, \"name\": {\"type\": [\"null\", \"string\"]}, \"price_change_24h\": {\"type\": [\"null\", \"number\"]}, \"price_change_percentage_24h\": {\"type\": [\"null\", \"number\"]}, \"roi\": {\"type\": [\"null\", \"object\"]}, \"symbol\": {\"type\": [\"null\", \"string\"]}, \"total_supply\": {\"type\": [\"null\", \"number\"]}, \"total_volume\": {\"type\": [\"null\", \"number\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"ath\": \"#number:69045\", \"ath_change_percentage\": \"#number:-48.28761\", \"ath_date\": \"2021-11-10T14:24:11.849Z\", \"atl\": \"#number:67.81\", \"atl_change_percentage\": \"#number:52554.80634\", \"atl_date\": \"2013-07-06T00:00:00.000Z\", \"circulating_supply\": \"#number:19544143.0\", \"current_price\": \"#number:35758\", \"fully_diluted_valuation\": \"#number:747235192269\", \"high_24h\": \"#number:37904\", \"id\": \"bitcoin\", \"image\": \"https://assets.coingecko.com/coins/images/1/large/bitcoin.png?1696501400\", \"last_updated\": \"2023-11-16T19:45:51.094Z\", \"low_24h\": \"#number:35579\", \"market_cap\": \"#number:695431973920\", \"market_cap_change_24h\": \"#number:-36690260127.30725\", \"market_cap_change_percentage_24h\": \"#number:-5.01149\", \"market_cap_rank\": \"#number:1\", \"max_supply\": \"#number:21000000.0\", \"name\": \"Bitcoin\", \"price_change_24h\": \"#number:-1573.1232967132964\", \"price_change_percentage_24h\": \"#number:-4.21393\", \"roi\": null, \"symbol\": \"btc\", \"total_supply\": \"#number:21000000.0\", \"total_volume\": \"#number:27654382811\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:4878.26\", \"ath_change_percentage\": \"#number:-59.97344\", \"ath_date\": \"2021-11-10T14:24:19.604Z\", \"atl\": \"#number:0.432979\", \"atl_change_percentage\": \"#number:450868.89717\", \"atl_date\": \"2015-10-20T00:00:00.000Z\", \"circulating_supply\": \"#number:120254695.9993\", \"current_price\": \"#number:1954.47\", \"fully_diluted_valuation\": \"#number:233972282094\", \"high_24h\": \"#number:2079.65\", \"id\": \"ethereum\", \"image\": \"https://assets.coingecko.com/coins/images/279/large/ethereum.png?1696501628\", \"last_updated\": \"2023-11-16T19:45:54.765Z\", \"low_24h\": \"#number:1942.71\", \"market_cap\": \"#number:233972282094\", \"market_cap_change_24h\": \"#number:-11873435350.13739\", \"market_cap_change_percentage_24h\": \"#number:-4.82963\", \"market_cap_rank\": \"#number:2\", \"max_supply\": null, \"name\": \"Ethereum\", \"price_change_24h\": \"#number:-83.18430139271368\", \"price_change_percentage_24h\": \"#number:-4.08236\", \"roi\": {\"currency\": \"btc\", \"percentage\": \"#number:7208.64617401418\", \"times\": \"#number:72.0864617401418\"}, \"symbol\": \"eth\", \"total_supply\": \"#number:120254695.9993\", \"total_volume\": \"#number:25014630402\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:1.32\", \"ath_change_percentage\": \"#number:-24.48616\", \"ath_date\": \"2018-07-24T00:00:00.000Z\", \"atl\": \"#number:0.572521\", \"atl_change_percentage\": \"#number:74.51238\", \"atl_date\": \"2015-03-02T00:00:00.000Z\", \"circulating_supply\": \"#number:87434791408.8342\", \"current_price\": \"#number:1.002\", \"fully_diluted_valuation\": \"#number:87628281968\", \"high_24h\": \"#number:1.003\", \"id\": \"tether\", \"image\": \"https://assets.coingecko.com/coins/images/325/large/Tether.png?1696501661\", \"last_updated\": \"2023-11-16T19:45:02.622Z\", \"low_24h\": \"#number:0.99398\", \"market_cap\": \"#number:87628281968\", \"market_cap_change_24h\": \"#number:250118057\", \"market_cap_change_percentage_24h\": \"#number:0.28625\", \"market_cap_rank\": \"#number:3\", \"max_supply\": null, \"name\": \"Tether\", \"price_change_24h\": \"#number:0.00252304\", \"price_change_percentage_24h\": \"#number:0.25238\", \"roi\": null, \"symbol\": \"usdt\", \"total_supply\": \"#number:87434791408.8342\", \"total_volume\": \"#number:44825374539\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:686.31\", \"ath_change_percentage\": \"#number:-64.84645\", \"ath_date\": \"2021-05-10T07:24:17.097Z\", \"atl\": \"#number:0.0398177\", \"atl_change_percentage\": \"#number:605814.28013\", \"atl_date\": \"2017-10-19T00:00:00.000Z\", \"circulating_supply\": \"#number:153856150.0\", \"current_price\": \"#number:241.5\", \"fully_diluted_valuation\": \"#number:36984304446\", \"high_24h\": \"#number:255.59\", \"id\": \"binancecoin\", \"image\": \"https://assets.coingecko.com/coins/images/825/large/bnb-icon2_2x.png?1696501970\", \"last_updated\": \"2023-11-16T19:45:48.242Z\", \"low_24h\": \"#number:240.08\", \"market_cap\": \"#number:36984304446\", \"market_cap_change_24h\": \"#number:-1926750609.4195175\", \"market_cap_change_percentage_24h\": \"#number:-4.95168\", \"market_cap_rank\": \"#number:4\", \"max_supply\": \"#number:200000000.0\", \"name\": \"BNB\", \"price_change_24h\": \"#number:-10.816130302873717\", \"price_change_percentage_24h\": \"#number:-4.2867\", \"roi\": null, \"symbol\": \"bnb\", \"total_supply\": \"#number:153856150.0\", \"total_volume\": \"#number:976968984\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:3.4\", \"ath_change_percentage\": \"#number:-82.05704\", \"ath_date\": \"2018-01-07T00:00:00.000Z\", \"atl\": \"#number:0.00268621\", \"atl_change_percentage\": \"#number:22600.50846\", \"atl_date\": \"2014-05-22T00:00:00.000Z\", \"circulating_supply\": \"#number:53718306475.0\", \"current_price\": \"#number:0.611205\", \"fully_diluted_valuation\": \"#number:61057483230\", \"high_24h\": \"#number:0.65206\", \"id\": \"ripple\", \"image\": \"https://assets.coingecko.com/coins/images/44/large/xrp-symbol-white-128.png?1696501442\", \"last_updated\": \"2023-11-16T19:45:48.698Z\", \"low_24h\": \"#number:0.606063\", \"market_cap\": \"#number:32802909526\", \"market_cap_change_24h\": \"#number:-1821561560.1623611\", \"market_cap_change_percentage_24h\": \"#number:-5.26091\", \"market_cap_rank\": \"#number:5\", \"max_supply\": \"#number:100000000000.0\", \"name\": \"XRP\", \"price_change_24h\": \"#number:-0.033537198657418554\", \"price_change_percentage_24h\": \"#number:-5.20165\", \"roi\": null, \"symbol\": \"xrp\", \"total_supply\": \"#number:99988221902.0\", \"total_volume\": \"#number:1477347937\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:259.96\", \"ath_change_percentage\": \"#number:-76.94883\", \"ath_date\": \"2021-11-06T21:54:35.825Z\", \"atl\": \"#number:0.500801\", \"atl_change_percentage\": \"#number:11865.55622\", \"atl_date\": \"2020-05-11T19:35:23.449Z\", \"circulating_supply\": \"#number:422639670.694252\", \"current_price\": \"#number:60.39\", \"fully_diluted_valuation\": \"#number:33922428272\", \"high_24h\": \"#number:68.0\", \"id\": \"solana\", \"image\": \"https://assets.coingecko.com/coins/images/4128/large/solana.png?1696504756\", \"last_updated\": \"2023-11-16T19:45:52.818Z\", \"low_24h\": \"#number:59.58\", \"market_cap\": \"#number:25481674007\", \"market_cap_change_24h\": \"#number:-2058291328.7038727\", \"market_cap_change_percentage_24h\": \"#number:-7.47383\", \"market_cap_rank\": \"#number:6\", \"max_supply\": null, \"name\": \"Solana\", \"price_change_24h\": \"#number:-4.5941428589592235\", \"price_change_percentage_24h\": \"#number:-7.06997\", \"roi\": null, \"symbol\": \"sol\", \"total_supply\": \"#number:562638228.170578\", \"total_volume\": \"#number:3712504284\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:1.17\", \"ath_change_percentage\": \"#number:-14.84699\", \"ath_date\": \"2019-05-08T00:40:28.300Z\", \"atl\": \"#number:0.877647\", \"atl_change_percentage\": \"#number:13.78094\", \"atl_date\": \"2023-03-11T08:02:13.981Z\", \"circulating_supply\": \"#number:24106127654.3493\", \"current_price\": \"#number:1.002\", \"fully_diluted_valuation\": \"#number:24147850616\", \"high_24h\": \"#number:1.003\", \"id\": \"usd-coin\", \"image\": \"https://assets.coingecko.com/coins/images/6319/large/usdc.png?1696506694\", \"last_updated\": \"2023-11-16T19:45:52.871Z\", \"low_24h\": \"#number:0.996904\", \"market_cap\": \"#number:24147850616\", \"market_cap_change_24h\": \"#number:110379280\", \"market_cap_change_percentage_24h\": \"#number:0.4592\", \"market_cap_rank\": \"#number:7\", \"max_supply\": null, \"name\": \"USDC\", \"price_change_24h\": \"#number:0.00162145\", \"price_change_percentage_24h\": \"#number:0.16213\", \"roi\": null, \"symbol\": \"usdc\", \"total_supply\": \"#number:24106127654.3493\", \"total_volume\": \"#number:12750059435\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:4829.57\", \"ath_change_percentage\": \"#number:-59.41797\", \"ath_date\": \"2021-11-10T14:40:47.256Z\", \"atl\": \"#number:482.9\", \"atl_change_percentage\": \"#number:305.87145\", \"atl_date\": \"2020-12-22T04:08:21.854Z\", \"circulating_supply\": \"#number:8925639.44527822\", \"current_price\": \"#number:1951.76\", \"fully_diluted_valuation\": \"#number:17420251204\", \"high_24h\": \"#number:2072.61\", \"id\": \"staked-ether\", \"image\": \"https://assets.coingecko.com/coins/images/13442/large/steth_logo.png?1696513206\", \"last_updated\": \"2023-11-16T19:45:57.405Z\", \"low_24h\": \"#number:1942.76\", \"market_cap\": \"#number:17420251204\", \"market_cap_change_24h\": \"#number:-832496360.2164078\", \"market_cap_change_percentage_24h\": \"#number:-4.56094\", \"market_cap_rank\": \"#number:8\", \"max_supply\": \"#number:8925639.44527822\", \"name\": \"Lido Staked Ether\", \"price_change_24h\": \"#number:-84.16665207993401\", \"price_change_percentage_24h\": \"#number:-4.13408\", \"roi\": null, \"symbol\": \"steth\", \"total_supply\": \"#number:8925639.44527822\", \"total_volume\": \"#number:16986291\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:3.09\", \"ath_change_percentage\": \"#number:-88.26964\", \"ath_date\": \"2021-09-02T06:00:10.474Z\", \"atl\": \"#number:0.01925275\", \"atl_change_percentage\": \"#number:1780.80007\", \"atl_date\": \"2020-03-13T02:22:55.044Z\", \"circulating_supply\": \"#number:34954756232.0105\", \"current_price\": \"#number:0.362432\", \"fully_diluted_valuation\": \"#number:16239198167\", \"high_24h\": \"#number:0.407275\", \"id\": \"cardano\", \"image\": \"https://assets.coingecko.com/coins/images/975/large/cardano.png?1696502090\", \"last_updated\": \"2023-11-16T19:45:53.950Z\", \"low_24h\": \"#number:0.360777\", \"market_cap\": \"#number:12614160297\", \"market_cap_change_24h\": \"#number:-490603029.8748932\", \"market_cap_change_percentage_24h\": \"#number:-3.7437\", \"market_cap_rank\": \"#number:9\", \"max_supply\": \"#number:45000000000.0\", \"name\": \"Cardano\", \"price_change_24h\": \"#number:-0.011414569317497405\", \"price_change_percentage_24h\": \"#number:-3.05327\", \"roi\": null, \"symbol\": \"ada\", \"total_supply\": \"#number:45000000000.0\", \"total_volume\": \"#number:715501341\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.731578\", \"ath_change_percentage\": \"#number:-89.39771\", \"ath_date\": \"2021-05-08T05:08:23.458Z\", \"atl\": \"#number:8.69e-05\", \"atl_change_percentage\": \"#number:89152.75515\", \"atl_date\": \"2015-05-06T00:00:00.000Z\", \"circulating_supply\": \"#number:141856976383.705\", \"current_price\": \"#number:0.07795\", \"fully_diluted_valuation\": \"#number:10960211524\", \"high_24h\": \"#number:0.082678\", \"id\": \"dogecoin\", \"image\": \"https://assets.coingecko.com/coins/images/5/large/dogecoin.png?1696501409\", \"last_updated\": \"2023-11-16T19:45:50.378Z\", \"low_24h\": \"#number:0.074809\", \"market_cap\": \"#number:10960204571\", \"market_cap_change_24h\": \"#number:280764496\", \"market_cap_change_percentage_24h\": \"#number:2.62902\", \"market_cap_rank\": \"#number:10\", \"max_supply\": null, \"name\": \"Dogecoin\", \"price_change_24h\": \"#number:0.00288885\", \"price_change_percentage_24h\": \"#number:3.84868\", \"roi\": null, \"symbol\": \"doge\", \"total_supply\": \"#number:141857066383.705\", \"total_volume\": \"#number:1751925189\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.231673\", \"ath_change_percentage\": \"#number:-56.07967\", \"ath_date\": \"2018-01-05T00:00:00.000Z\", \"atl\": \"#number:0.00180434\", \"atl_change_percentage\": \"#number:5539.25612\", \"atl_date\": \"2017-11-12T00:00:00.000Z\", \"circulating_supply\": \"#number:88648376477.0092\", \"current_price\": \"#number:0.101828\", \"fully_diluted_valuation\": \"#number:9029562999\", \"high_24h\": \"#number:0.10469\", \"id\": \"tron\", \"image\": \"https://assets.coingecko.com/coins/images/1094/large/tron-logo.png?1696502193\", \"last_updated\": \"2023-11-16T19:45:58.325Z\", \"low_24h\": \"#number:0.101364\", \"market_cap\": \"#number:9029558171\", \"market_cap_change_24h\": \"#number:-173198256.46560478\", \"market_cap_change_percentage_24h\": \"#number:-1.88203\", \"market_cap_rank\": \"#number:11\", \"max_supply\": null, \"name\": \"TRON\", \"price_change_24h\": \"#number:-0.001847475669915416\", \"price_change_percentage_24h\": \"#number:-1.78198\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:5259.3599294322\", \"times\": \"#number:52.593599294322\"}, \"symbol\": \"trx\", \"total_supply\": \"#number:88648423880.5195\", \"total_volume\": \"#number:387508895\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:2.92\", \"ath_change_percentage\": \"#number:-70.88289\", \"ath_date\": \"2021-12-27T02:08:34.307Z\", \"atl\": \"#number:0.00314376\", \"atl_change_percentage\": \"#number:26910.0589\", \"atl_date\": \"2019-05-10T00:00:00.000Z\", \"circulating_supply\": \"#number:9260334978.233389\", \"current_price\": \"#number:0.84864\", \"fully_diluted_valuation\": \"#number:8458590972\", \"high_24h\": \"#number:0.940724\", \"id\": \"matic-network\", \"image\": \"https://assets.coingecko.com/coins/images/4713/large/polygon.png?1698233745\", \"last_updated\": \"2023-11-16T19:45:57.792Z\", \"low_24h\": \"#number:0.843682\", \"market_cap\": \"#number:7832938584\", \"market_cap_change_24h\": \"#number:-565590227.5249624\", \"market_cap_change_percentage_24h\": \"#number:-6.7344\", \"market_cap_rank\": \"#number:12\", \"max_supply\": \"#number:10000000000.0\", \"name\": \"Polygon\", \"price_change_24h\": \"#number:-0.05481440631800061\", \"price_change_percentage_24h\": \"#number:-6.0672\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:32167.6929434307\", \"times\": \"#number:321.676929434307\"}, \"symbol\": \"matic\", \"total_supply\": \"#number:10000000000.0\", \"total_volume\": \"#number:1056150431\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:52.7\", \"ath_change_percentage\": \"#number:-73.94049\", \"ath_date\": \"2021-05-10T00:13:57.214Z\", \"atl\": \"#number:0.148183\", \"atl_change_percentage\": \"#number:9167.22871\", \"atl_date\": \"2017-11-29T00:00:00.000Z\", \"circulating_supply\": \"#number:556849971.2305644\", \"current_price\": \"#number:13.78\", \"fully_diluted_valuation\": \"#number:13670118137\", \"high_24h\": \"#number:15.27\", \"id\": \"chainlink\", \"image\": \"https://assets.coingecko.com/coins/images/877/large/chainlink-new-logo.png?1696502009\", \"last_updated\": \"2023-11-16T19:45:50.686Z\", \"low_24h\": \"#number:13.65\", \"market_cap\": \"#number:7612204891\", \"market_cap_change_24h\": \"#number:-801869515.6934252\", \"market_cap_change_percentage_24h\": \"#number:-9.5301\", \"market_cap_rank\": \"#number:13\", \"max_supply\": \"#number:1000000000.0\", \"name\": \"Chainlink\", \"price_change_24h\": \"#number:-1.2932545950096959\", \"price_change_percentage_24h\": \"#number:-8.58118\", \"roi\": null, \"symbol\": \"link\", \"total_supply\": \"#number:1000000000.0\", \"total_volume\": \"#number:945515664\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:144.96\", \"ath_change_percentage\": \"#number:-85.13484\", \"ath_date\": \"2021-11-21T14:18:56.538Z\", \"atl\": \"#number:2.8\", \"atl_change_percentage\": \"#number:669.30474\", \"atl_date\": \"2020-12-31T13:15:21.540Z\", \"circulating_supply\": \"#number:355492956.307705\", \"current_price\": \"#number:21.22\", \"fully_diluted_valuation\": \"#number:9051893181\", \"high_24h\": \"#number:23.91\", \"id\": \"avalanche-2\", \"image\": \"https://assets.coingecko.com/coins/images/12559/large/Avalanche_Circle_RedWhite_Trans.png?1696512369\", \"last_updated\": \"2023-11-16T19:45:51.476Z\", \"low_24h\": \"#number:20.19\", \"market_cap\": \"#number:7433853769\", \"market_cap_change_24h\": \"#number:34683248\", \"market_cap_change_percentage_24h\": \"#number:0.46875\", \"market_cap_rank\": \"#number:14\", \"max_supply\": \"#number:720000000.0\", \"name\": \"Avalanche\", \"price_change_24h\": \"#number:0.541507\", \"price_change_percentage_24h\": \"#number:2.61826\", \"roi\": null, \"symbol\": \"avax\", \"total_supply\": \"#number:432869102.748045\", \"total_volume\": \"#number:1731075987\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:54.98\", \"ath_change_percentage\": \"#number:-90.31778\", \"ath_date\": \"2021-11-04T14:10:09.301Z\", \"atl\": \"#number:2.7\", \"atl_change_percentage\": \"#number:97.34799\", \"atl_date\": \"2020-08-20T05:48:11.359Z\", \"circulating_supply\": \"#number:1297513145.64991\", \"current_price\": \"#number:5.34\", \"fully_diluted_valuation\": \"#number:7360421985\", \"high_24h\": \"#number:5.76\", \"id\": \"polkadot\", \"image\": \"https://assets.coingecko.com/coins/images/12171/large/polkadot.png?1696512008\", \"last_updated\": \"2023-11-16T19:45:50.626Z\", \"low_24h\": \"#number:5.3\", \"market_cap\": \"#number:6928181165\", \"market_cap_change_24h\": \"#number:-321518700.2972851\", \"market_cap_change_percentage_24h\": \"#number:-4.43492\", \"market_cap_rank\": \"#number:15\", \"max_supply\": null, \"name\": \"Polkadot\", \"price_change_24h\": \"#number:-0.24036354813178118\", \"price_change_percentage_24h\": \"#number:-4.30353\", \"roi\": null, \"symbol\": \"dot\", \"total_supply\": \"#number:1378463417.01117\", \"total_volume\": \"#number:376437373\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:70643\", \"ath_change_percentage\": \"#number:-49.31218\", \"ath_date\": \"2021-11-10T14:40:19.650Z\", \"atl\": \"#number:3139.17\", \"atl_change_percentage\": \"#number:1040.66979\", \"atl_date\": \"2019-04-02T00:00:00.000Z\", \"circulating_supply\": \"#number:163824.98087565\", \"current_price\": \"#number:35772\", \"fully_diluted_valuation\": \"#number:5836053228\", \"high_24h\": \"#number:37898\", \"id\": \"wrapped-bitcoin\", \"image\": \"https://assets.coingecko.com/coins/images/7598/large/wrapped_bitcoin_wbtc.png?1696507857\", \"last_updated\": \"2023-11-16T19:45:58.510Z\", \"low_24h\": \"#number:35624\", \"market_cap\": \"#number:5836053228\", \"market_cap_change_24h\": \"#number:-293170114.94530773\", \"market_cap_change_percentage_24h\": \"#number:-4.78315\", \"market_cap_rank\": \"#number:16\", \"max_supply\": \"#number:163824.98087565\", \"name\": \"Wrapped Bitcoin\", \"price_change_24h\": \"#number:-1601.2766804579442\", \"price_change_percentage_24h\": \"#number:-4.28453\", \"roi\": null, \"symbol\": \"wbtc\", \"total_supply\": \"#number:163824.98087565\", \"total_volume\": \"#number:227434765\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:1.22\", \"ath_change_percentage\": \"#number:-18.26502\", \"ath_date\": \"2020-03-13T03:02:50.373Z\", \"atl\": \"#number:0.88196\", \"atl_change_percentage\": \"#number:12.96349\", \"atl_date\": \"2023-03-11T07:50:50.514Z\", \"circulating_supply\": \"#number:5288577944.93806\", \"current_price\": \"#number:1.001\", \"fully_diluted_valuation\": \"#number:5284596196\", \"high_24h\": \"#number:1.003\", \"id\": \"dai\", \"image\": \"https://assets.coingecko.com/coins/images/9956/large/Badge_Dai.png?1696509996\", \"last_updated\": \"2023-11-16T19:45:01.333Z\", \"low_24h\": \"#number:0.99395\", \"market_cap\": \"#number:5277976341\", \"market_cap_change_24h\": \"#number:-11939433.370121002\", \"market_cap_change_percentage_24h\": \"#number:-0.2257\", \"market_cap_rank\": \"#number:17\", \"max_supply\": null, \"name\": \"Dai\", \"price_change_24h\": \"#number:0.00049933\", \"price_change_percentage_24h\": \"#number:0.04991\", \"roi\": null, \"symbol\": \"dai\", \"total_supply\": \"#number:5295211096.53462\", \"total_volume\": \"#number:219429999\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:410.26\", \"ath_change_percentage\": \"#number:-82.87832\", \"ath_date\": \"2021-05-10T03:13:07.904Z\", \"atl\": \"#number:1.15\", \"atl_change_percentage\": \"#number:6014.2756\", \"atl_date\": \"2015-01-14T00:00:00.000Z\", \"circulating_supply\": \"#number:73880845.7334713\", \"current_price\": \"#number:70.38\", \"fully_diluted_valuation\": \"#number:5901073496\", \"high_24h\": \"#number:74.34\", \"id\": \"litecoin\", \"image\": \"https://assets.coingecko.com/coins/images/2/large/litecoin.png?1696501400\", \"last_updated\": \"2023-11-16T19:45:58.366Z\", \"low_24h\": \"#number:69.93\", \"market_cap\": \"#number:5190194055\", \"market_cap_change_24h\": \"#number:-218840655.76456642\", \"market_cap_change_percentage_24h\": \"#number:-4.04584\", \"market_cap_rank\": \"#number:18\", \"max_supply\": \"#number:84000000.0\", \"name\": \"Litecoin\", \"price_change_24h\": \"#number:-2.6285256738866423\", \"price_change_percentage_24h\": \"#number:-3.60049\", \"roi\": null, \"symbol\": \"ltc\", \"total_supply\": \"#number:84000000.0\", \"total_volume\": \"#number:584517947\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:8.616e-05\", \"ath_change_percentage\": \"#number:-90.23075\", \"ath_date\": \"2021-10-28T03:54:55.568Z\", \"atl\": \"#number:5.6366e-11\", \"atl_change_percentage\": \"#number:14932676.88107\", \"atl_date\": \"2020-11-28T11:26:25.838Z\", \"circulating_supply\": \"#number:589326902629791.0\", \"current_price\": \"#number:8.43e-06\", \"fully_diluted_valuation\": \"#number:8417017575\", \"high_24h\": \"#number:9.13e-06\", \"id\": \"shiba-inu\", \"image\": \"https://assets.coingecko.com/coins/images/11939/large/shiba.png?1696511800\", \"last_updated\": \"2023-11-16T19:45:53.237Z\", \"low_24h\": \"#number:8.35e-06\", \"market_cap\": \"#number:4960461981\", \"market_cap_change_24h\": \"#number:-192592076.6401472\", \"market_cap_change_percentage_24h\": \"#number:-3.73744\", \"market_cap_rank\": \"#number:19\", \"max_supply\": null, \"name\": \"Shiba Inu\", \"price_change_24h\": \"#number:-3.00885781157e-07\", \"price_change_percentage_24h\": \"#number:-3.4467\", \"roi\": null, \"symbol\": \"shib\", \"total_supply\": \"#number:999982444269444.0\", \"total_volume\": \"#number:301228870\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:5.29\", \"ath_change_percentage\": \"#number:-57.24609\", \"ath_date\": \"2021-11-12T06:50:02.476Z\", \"atl\": \"#number:0.519364\", \"atl_change_percentage\": \"#number:335.5371\", \"atl_date\": \"2021-09-21T00:33:11.092Z\", \"circulating_supply\": \"#number:2135785479.04445\", \"current_price\": \"#number:2.28\", \"fully_diluted_valuation\": \"#number:11614718862\", \"high_24h\": \"#number:2.48\", \"id\": \"the-open-network\", \"image\": \"https://assets.coingecko.com/coins/images/17980/large/ton_symbol.png?1696517498\", \"last_updated\": \"2023-11-16T19:45:49.540Z\", \"low_24h\": \"#number:2.26\", \"market_cap\": \"#number:4865910709\", \"market_cap_change_24h\": \"#number:-135969545.48353004\", \"market_cap_change_percentage_24h\": \"#number:-2.71837\", \"market_cap_rank\": \"#number:20\", \"max_supply\": null, \"name\": \"Toncoin\", \"price_change_24h\": \"#number:-0.06778995176720981\", \"price_change_percentage_24h\": \"#number:-2.88952\", \"roi\": null, \"symbol\": \"ton\", \"total_supply\": \"#number:5098027762.81057\", \"total_volume\": \"#number:72623243\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:3785.82\", \"ath_change_percentage\": \"#number:-93.79661\", \"ath_date\": \"2017-12-20T00:00:00.000Z\", \"atl\": \"#number:76.93\", \"atl_change_percentage\": \"#number:205.25755\", \"atl_date\": \"2018-12-16T00:00:00.000Z\", \"circulating_supply\": \"#number:19560562.3966508\", \"current_price\": \"#number:235.24\", \"fully_diluted_valuation\": \"#number:4908944189\", \"high_24h\": \"#number:244.17\", \"id\": \"bitcoin-cash\", \"image\": \"https://assets.coingecko.com/coins/images/780/large/bitcoin-cash-circle.png?1696501932\", \"last_updated\": \"2023-11-16T19:45:59.635Z\", \"low_24h\": \"#number:231.74\", \"market_cap\": \"#number:4572462339\", \"market_cap_change_24h\": \"#number:-34763595.39557934\", \"market_cap_change_percentage_24h\": \"#number:-0.75455\", \"market_cap_rank\": \"#number:21\", \"max_supply\": \"#number:21000000.0\", \"name\": \"Bitcoin Cash\", \"price_change_24h\": \"#number:0.01772932\", \"price_change_percentage_24h\": \"#number:0.00754\", \"roi\": null, \"symbol\": \"bch\", \"total_supply\": \"#number:21000000.0\", \"total_volume\": \"#number:190602020\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:44.92\", \"ath_change_percentage\": \"#number:-88.53\", \"ath_date\": \"2021-05-03T05:25:04.822Z\", \"atl\": \"#number:1.03\", \"atl_change_percentage\": \"#number:400.12121\", \"atl_date\": \"2020-09-17T01:20:38.214Z\", \"circulating_supply\": \"#number:753766667.0\", \"current_price\": \"#number:5.15\", \"fully_diluted_valuation\": \"#number:5152140367\", \"high_24h\": \"#number:5.55\", \"id\": \"uniswap\", \"image\": \"https://assets.coingecko.com/coins/images/12504/large/uni.jpg?1696512319\", \"last_updated\": \"2023-11-16T19:45:56.231Z\", \"low_24h\": \"#number:5.12\", \"market_cap\": \"#number:3883511672\", \"market_cap_change_24h\": \"#number:-154634641.01895666\", \"market_cap_change_percentage_24h\": \"#number:-3.82935\", \"market_cap_rank\": \"#number:22\", \"max_supply\": \"#number:1000000000.0\", \"name\": \"Uniswap\", \"price_change_24h\": \"#number:-0.19655384129339293\", \"price_change_percentage_24h\": \"#number:-3.67482\", \"roi\": null, \"symbol\": \"uni\", \"total_supply\": \"#number:1000000000.0\", \"total_volume\": \"#number:193827839\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:8.14\", \"ath_change_percentage\": \"#number:-50.57026\", \"ath_date\": \"2022-02-08T17:40:10.285Z\", \"atl\": \"#number:0.799859\", \"atl_change_percentage\": \"#number:402.74845\", \"atl_date\": \"2019-12-24T15:14:35.376Z\", \"circulating_supply\": \"#number:928517684.9\", \"current_price\": \"#number:4.03\", \"fully_diluted_valuation\": \"#number:3968019571\", \"high_24h\": \"#number:4.06\", \"id\": \"leo-token\", \"image\": \"https://assets.coingecko.com/coins/images/8418/large/leo-token.png?1696508607\", \"last_updated\": \"2023-11-16T19:45:59.552Z\", \"low_24h\": \"#number:4.0\", \"market_cap\": \"#number:3739574317\", \"market_cap_change_24h\": \"#number:34729213\", \"market_cap_change_percentage_24h\": \"#number:0.9374\", \"market_cap_rank\": \"#number:23\", \"max_supply\": null, \"name\": \"LEO Token\", \"price_change_24h\": \"#number:0.02928053\", \"price_change_percentage_24h\": \"#number:0.73166\", \"roi\": null, \"symbol\": \"leo\", \"total_supply\": \"#number:985239504.0\", \"total_volume\": \"#number:1294154\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:64.92\", \"ath_change_percentage\": \"#number:-13.7359\", \"ath_date\": \"2023-11-14T16:15:10.918Z\", \"atl\": \"#number:0.580608\", \"atl_change_percentage\": \"#number:9545.7939\", \"atl_date\": \"2019-01-14T00:00:00.000Z\", \"circulating_supply\": \"#number:60000000.0\", \"current_price\": \"#number:56.0\", \"fully_diluted_valuation\": \"#number:13212164179\", \"high_24h\": \"#number:61.09\", \"id\": \"okb\", \"image\": \"https://assets.coingecko.com/coins/images/4463/large/WeChat_Image_20220118095654.png?1696505053\", \"last_updated\": \"2023-11-16T19:45:40.741Z\", \"low_24h\": \"#number:55.74\", \"market_cap\": \"#number:3359627171\", \"market_cap_change_24h\": \"#number:-188689290.8301654\", \"market_cap_change_percentage_24h\": \"#number:-5.31771\", \"market_cap_rank\": \"#number:24\", \"max_supply\": \"#number:300000000.0\", \"name\": \"OKB\", \"price_change_24h\": \"#number:-3.0721687634804056\", \"price_change_percentage_24h\": \"#number:-5.20033\", \"roi\": null, \"symbol\": \"okb\", \"total_supply\": \"#number:235957685.3\", \"total_volume\": \"#number:35158414\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:1.62\", \"ath_change_percentage\": \"#number:-38.12082\", \"ath_date\": \"2018-08-26T20:41:09.375Z\", \"atl\": \"#number:0.88355\", \"atl_change_percentage\": \"#number:13.35211\", \"atl_date\": \"2020-03-12T10:47:51.380Z\", \"circulating_supply\": \"#number:3318365258.34\", \"current_price\": \"#number:1.002\", \"fully_diluted_valuation\": \"#number:3325420661\", \"high_24h\": \"#number:1.005\", \"id\": \"true-usd\", \"image\": \"https://assets.coingecko.com/coins/images/3449/large/tusd.png?1696504140\", \"last_updated\": \"2023-11-16T19:45:59.223Z\", \"low_24h\": \"#number:0.991331\", \"market_cap\": \"#number:3325420661\", \"market_cap_change_24h\": \"#number:-4147737.731672764\", \"market_cap_change_percentage_24h\": \"#number:-0.12457\", \"market_cap_rank\": \"#number:25\", \"max_supply\": null, \"name\": \"TrueUSD\", \"price_change_24h\": \"#number:0.00347598\", \"price_change_percentage_24h\": \"#number:0.34807\", \"roi\": null, \"symbol\": \"tusd\", \"total_supply\": \"#number:3318365258.34\", \"total_volume\": \"#number:272794380\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.875563\", \"ath_change_percentage\": \"#number:-86.57255\", \"ath_date\": \"2018-01-03T00:00:00.000Z\", \"atl\": \"#number:0.00047612\", \"atl_change_percentage\": \"#number:24592.29442\", \"atl_date\": \"2015-03-05T00:00:00.000Z\", \"circulating_supply\": \"#number:27998598099.675\", \"current_price\": \"#number:0.117825\", \"fully_diluted_valuation\": \"#number:5890937120\", \"high_24h\": \"#number:0.123106\", \"id\": \"stellar\", \"image\": \"https://assets.coingecko.com/coins/images/100/large/Stellar_symbol_black_RGB.png?1696501482\", \"last_updated\": \"2023-11-16T19:45:59.126Z\", \"low_24h\": \"#number:0.116963\", \"market_cap\": \"#number:3298641716\", \"market_cap_change_24h\": \"#number:-92369541.91328716\", \"market_cap_change_percentage_24h\": \"#number:-2.72395\", \"market_cap_rank\": \"#number:26\", \"max_supply\": \"#number:50001787115.2451\", \"name\": \"Stellar\", \"price_change_24h\": \"#number:-0.003232402881529734\", \"price_change_percentage_24h\": \"#number:-2.67013\", \"roi\": null, \"symbol\": \"xlm\", \"total_supply\": \"#number:50001787115.2451\", \"total_volume\": \"#number:112665282\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:542.33\", \"ath_change_percentage\": \"#number:-70.83133\", \"ath_date\": \"2018-01-09T00:00:00.000Z\", \"atl\": \"#number:0.216177\", \"atl_change_percentage\": \"#number:73075.85133\", \"atl_date\": \"2015-01-14T00:00:00.000Z\", \"circulating_supply\": \"#number:18147820.3764146\", \"current_price\": \"#number:158.18\", \"fully_diluted_valuation\": null, \"high_24h\": \"#number:166.27\", \"id\": \"monero\", \"image\": \"https://assets.coingecko.com/coins/images/69/large/monero_logo.png?1696501460\", \"last_updated\": \"2023-11-16T19:45:46.160Z\", \"low_24h\": \"#number:157.65\", \"market_cap\": \"#number:2868901297\", \"market_cap_change_24h\": \"#number:-141311524.40780354\", \"market_cap_change_percentage_24h\": \"#number:-4.6944\", \"market_cap_rank\": \"#number:27\", \"max_supply\": null, \"name\": \"Monero\", \"price_change_24h\": \"#number:-7.592669747076087\", \"price_change_percentage_24h\": \"#number:-4.58029\", \"roi\": null, \"symbol\": \"xmr\", \"total_supply\": null, \"total_volume\": \"#number:120644859\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:44.45\", \"ath_change_percentage\": \"#number:-78.52638\", \"ath_date\": \"2022-01-17T00:34:41.497Z\", \"atl\": \"#number:1.16\", \"atl_change_percentage\": \"#number:722.76874\", \"atl_date\": \"2020-03-13T02:27:44.591Z\", \"circulating_supply\": \"#number:292586163.827428\", \"current_price\": \"#number:9.56\", \"fully_diluted_valuation\": null, \"high_24h\": \"#number:10.14\", \"id\": \"cosmos\", \"image\": \"https://assets.coingecko.com/coins/images/1481/large/cosmos_hub.png?1696502525\", \"last_updated\": \"2023-11-16T19:45:51.642Z\", \"low_24h\": \"#number:9.51\", \"market_cap\": \"#number:2781766578\", \"market_cap_change_24h\": \"#number:-34520469.574344635\", \"market_cap_change_percentage_24h\": \"#number:-1.22574\", \"market_cap_rank\": \"#number:28\", \"max_supply\": null, \"name\": \"Cosmos Hub\", \"price_change_24h\": \"#number:-0.060220724681414595\", \"price_change_percentage_24h\": \"#number:-0.62568\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:9464.679651917442\", \"times\": \"#number:94.64679651917443\"}, \"symbol\": \"atom\", \"total_supply\": null, \"total_volume\": \"#number:255907776\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.144875\", \"ath_change_percentage\": \"#number:-11.35442\", \"ath_date\": \"2023-11-16T13:42:05.343Z\", \"atl\": \"#number:0.00017105\", \"atl_change_percentage\": \"#number:74980.82803\", \"atl_date\": \"2022-05-26T14:42:59.316Z\", \"circulating_supply\": \"#number:21550768046.5859\", \"current_price\": \"#number:0.128972\", \"fully_diluted_valuation\": \"#number:2770873558\", \"high_24h\": \"#number:0.144875\", \"id\": \"kaspa\", \"image\": \"https://assets.coingecko.com/coins/images/25751/large/kaspa-icon-exchanges.png?1696524837\", \"last_updated\": \"2023-11-16T19:45:57.983Z\", \"low_24h\": \"#number:0.109463\", \"market_cap\": \"#number:2770861857\", \"market_cap_change_24h\": \"#number:348259936\", \"market_cap_change_percentage_24h\": \"#number:14.37545\", \"market_cap_rank\": \"#number:29\", \"max_supply\": \"#number:28704026601.0\", \"name\": \"Kaspa\", \"price_change_24h\": \"#number:0.01564425\", \"price_change_percentage_24h\": \"#number:13.80438\", \"roi\": null, \"symbol\": \"kas\", \"total_supply\": \"#number:21550859051.2274\", \"total_volume\": \"#number:226865050\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:167.09\", \"ath_change_percentage\": \"#number:-88.58902\", \"ath_date\": \"2021-05-06T18:34:22.133Z\", \"atl\": \"#number:0.615038\", \"atl_change_percentage\": \"#number:2999.98264\", \"atl_date\": \"2016-07-25T00:00:00.000Z\", \"circulating_supply\": \"#number:143202119.751449\", \"current_price\": \"#number:19.11\", \"fully_diluted_valuation\": \"#number:4001906746\", \"high_24h\": \"#number:20.54\", \"id\": \"ethereum-classic\", \"image\": \"https://assets.coingecko.com/coins/images/453/large/ethereum-classic-logo.png?1696501717\", \"last_updated\": \"2023-11-16T19:45:57.658Z\", \"low_24h\": \"#number:18.98\", \"market_cap\": \"#number:2719893351\", \"market_cap_change_24h\": \"#number:-98683964.7348156\", \"market_cap_change_percentage_24h\": \"#number:-3.5012\", \"market_cap_rank\": \"#number:30\", \"max_supply\": \"#number:210700000.0\", \"name\": \"Ethereum Classic\", \"price_change_24h\": \"#number:-0.513399366810205\", \"price_change_percentage_24h\": \"#number:-2.61614\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:4146.868754203907\", \"times\": \"#number:41.46868754203906\"}, \"symbol\": \"etc\", \"total_supply\": \"#number:210700000.0\", \"total_volume\": \"#number:232354151\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.965407\", \"ath_change_percentage\": \"#number:-90.09912\", \"ath_date\": \"2021-11-24T15:53:54.855Z\", \"atl\": \"#number:0.0121196\", \"atl_change_percentage\": \"#number:688.67136\", \"atl_date\": \"2019-02-08T00:00:00.000Z\", \"circulating_supply\": \"#number:26375928129.0741\", \"current_price\": \"#number:0.095984\", \"fully_diluted_valuation\": \"#number:2859960700\", \"high_24h\": \"#number:0.104823\", \"id\": \"crypto-com-chain\", \"image\": \"https://assets.coingecko.com/coins/images/7310/large/cro_token_logo.png?1696507599\", \"last_updated\": \"2023-11-16T19:45:56.577Z\", \"low_24h\": \"#number:0.095105\", \"market_cap\": \"#number:2514470596\", \"market_cap_change_24h\": \"#number:-205585817.93056726\", \"market_cap_change_percentage_24h\": \"#number:-7.55815\", \"market_cap_rank\": \"#number:31\", \"max_supply\": null, \"name\": \"Cronos\", \"price_change_24h\": \"#number:-0.006769816006044205\", \"price_change_percentage_24h\": \"#number:-6.58839\", \"roi\": null, \"symbol\": \"cro\", \"total_supply\": \"#number:30000000000.0\", \"total_volume\": \"#number:28846087\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:236.84\", \"ath_change_percentage\": \"#number:-97.96897\", \"ath_date\": \"2021-04-01T13:29:41.564Z\", \"atl\": \"#number:2.64\", \"atl_change_percentage\": \"#number:82.14135\", \"atl_date\": \"2022-12-16T22:45:28.552Z\", \"circulating_supply\": \"#number:470180275.0\", \"current_price\": \"#number:4.83\", \"fully_diluted_valuation\": \"#number:9396130771\", \"high_24h\": \"#number:5.4\", \"id\": \"filecoin\", \"image\": \"https://assets.coingecko.com/coins/images/12817/large/filecoin.png?1696512609\", \"last_updated\": \"2023-11-16T19:45:54.989Z\", \"low_24h\": \"#number:4.78\", \"market_cap\": \"#number:2252774618\", \"market_cap_change_24h\": \"#number:-200852041.3516736\", \"market_cap_change_percentage_24h\": \"#number:-8.18593\", \"market_cap_rank\": \"#number:32\", \"max_supply\": \"#number:1961081821.0\", \"name\": \"Filecoin\", \"price_change_24h\": \"#number:-0.38560770201197325\", \"price_change_percentage_24h\": \"#number:-7.38789\", \"roi\": null, \"symbol\": \"fil\", \"total_supply\": \"#number:1961081821.0\", \"total_volume\": \"#number:291646477\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:7.3\", \"ath_change_percentage\": \"#number:-68.89503\", \"ath_date\": \"2021-08-20T08:35:20.158Z\", \"atl\": \"#number:0.40615\", \"atl_change_percentage\": \"#number:459.29022\", \"atl_date\": \"2022-06-18T20:55:12.035Z\", \"circulating_supply\": \"#number:890184002.667295\", \"current_price\": \"#number:2.28\", \"fully_diluted_valuation\": \"#number:2274496572\", \"high_24h\": \"#number:2.55\", \"id\": \"lido-dao\", \"image\": \"https://assets.coingecko.com/coins/images/13573/large/Lido_DAO.png?1696513326\", \"last_updated\": \"2023-11-16T19:45:49.897Z\", \"low_24h\": \"#number:2.26\", \"market_cap\": \"#number:2024720463\", \"market_cap_change_24h\": \"#number:-164212486.37285423\", \"market_cap_change_percentage_24h\": \"#number:-7.50194\", \"market_cap_rank\": \"#number:33\", \"max_supply\": \"#number:1000000000.0\", \"name\": \"Lido DAO\", \"price_change_24h\": \"#number:-0.17276228615754663\", \"price_change_percentage_24h\": \"#number:-7.04797\", \"roi\": null, \"symbol\": \"ldo\", \"total_supply\": \"#number:1000000000.0\", \"total_volume\": \"#number:172926286\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.569229\", \"ath_change_percentage\": \"#number:-89.33578\", \"ath_date\": \"2021-09-15T10:40:28.318Z\", \"atl\": \"#number:0.00986111\", \"atl_change_percentage\": \"#number:515.58796\", \"atl_date\": \"2020-01-02T17:30:24.852Z\", \"circulating_supply\": \"#number:33552707766.6734\", \"current_price\": \"#number:0.060711\", \"fully_diluted_valuation\": \"#number:3011962539\", \"high_24h\": \"#number:0.063524\", \"id\": \"hedera-hashgraph\", \"image\": \"https://assets.coingecko.com/coins/images/3688/large/hbar.png?1696504364\", \"last_updated\": \"2023-11-16T19:45:54.523Z\", \"low_24h\": \"#number:0.060231\", \"market_cap\": \"#number:2021189977\", \"market_cap_change_24h\": \"#number:-41670084.68046713\", \"market_cap_change_percentage_24h\": \"#number:-2.02002\", \"market_cap_rank\": \"#number:34\", \"max_supply\": \"#number:50000000000.0\", \"name\": \"Hedera\", \"price_change_24h\": \"#number:-0.000685824156690246\", \"price_change_percentage_24h\": \"#number:-1.11704\", \"roi\": null, \"symbol\": \"hbar\", \"total_supply\": \"#number:50000000000.0\", \"total_volume\": \"#number:73303659\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:19.92\", \"ath_change_percentage\": \"#number:-63.76021\", \"ath_date\": \"2023-01-26T14:25:17.390Z\", \"atl\": \"#number:3.08\", \"atl_change_percentage\": \"#number:134.40227\", \"atl_date\": \"2022-12-29T21:35:14.796Z\", \"circulating_supply\": \"#number:275053131.245658\", \"current_price\": \"#number:7.28\", \"fully_diluted_valuation\": \"#number:7705525192\", \"high_24h\": \"#number:8.21\", \"id\": \"aptos\", \"image\": \"https://assets.coingecko.com/coins/images/26455/large/aptos_round.png?1696525528\", \"last_updated\": \"2023-11-16T19:45:52.253Z\", \"low_24h\": \"#number:7.22\", \"market_cap\": \"#number:1988787356\", \"market_cap_change_24h\": \"#number:-126936366.56638193\", \"market_cap_change_percentage_24h\": \"#number:-5.99967\", \"market_cap_rank\": \"#number:35\", \"max_supply\": null, \"name\": \"Aptos\", \"price_change_24h\": \"#number:-0.3928036917108564\", \"price_change_percentage_24h\": \"#number:-5.11875\", \"roi\": null, \"symbol\": \"apt\", \"total_supply\": \"#number:1065688999.01881\", \"total_volume\": \"#number:231447806\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:700.65\", \"ath_change_percentage\": \"#number:-99.38362\", \"ath_date\": \"2021-05-10T16:05:53.653Z\", \"atl\": \"#number:2.87\", \"atl_change_percentage\": \"#number:50.73788\", \"atl_date\": \"2023-09-22T00:29:57.369Z\", \"circulating_supply\": \"#number:449505318.361561\", \"current_price\": \"#number:4.34\", \"fully_diluted_valuation\": \"#number:2202412508\", \"high_24h\": \"#number:4.79\", \"id\": \"internet-computer\", \"image\": \"https://assets.coingecko.com/coins/images/14495/large/Internet_Computer_logo.png?1696514180\", \"last_updated\": \"2023-11-16T19:45:55.910Z\", \"low_24h\": \"#number:4.3\", \"market_cap\": \"#number:1941599823\", \"market_cap_change_24h\": \"#number:-183625485.5921874\", \"market_cap_change_percentage_24h\": \"#number:-8.64028\", \"market_cap_rank\": \"#number:36\", \"max_supply\": null, \"name\": \"Internet Computer\", \"price_change_24h\": \"#number:-0.38249995720107854\", \"price_change_percentage_24h\": \"#number:-8.09182\", \"roi\": null, \"symbol\": \"icp\", \"total_supply\": \"#number:509886807.592936\", \"total_volume\": \"#number:75925500\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:20.87\", \"ath_change_percentage\": \"#number:-70.42049\", \"ath_date\": \"2021-05-19T00:30:09.436Z\", \"atl\": \"#number:0.00851264\", \"atl_change_percentage\": \"#number:72410.12104\", \"atl_date\": \"2019-09-28T00:00:00.000Z\", \"circulating_supply\": \"#number:300700561.0\", \"current_price\": \"#number:6.19\", \"fully_diluted_valuation\": \"#number:3094964721\", \"high_24h\": \"#number:6.64\", \"id\": \"thorchain\", \"image\": \"https://assets.coingecko.com/coins/images/6595/large/Rune200x200.png?1696506946\", \"last_updated\": \"2023-11-16T19:45:58.310Z\", \"low_24h\": \"#number:5.93\", \"market_cap\": \"#number:1861315256\", \"market_cap_change_24h\": \"#number:68811292\", \"market_cap_change_percentage_24h\": \"#number:3.83884\", \"market_cap_rank\": \"#number:37\", \"max_supply\": \"#number:500000000.0\", \"name\": \"THORChain\", \"price_change_24h\": \"#number:0.223438\", \"price_change_percentage_24h\": \"#number:3.74486\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:16189.34544561419\", \"times\": \"#number:161.89345445614188\"}, \"symbol\": \"rune\", \"total_supply\": \"#number:500000000.0\", \"total_volume\": \"#number:680333160\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:1.15\", \"ath_change_percentage\": \"#number:-13.42577\", \"ath_date\": \"2020-03-13T02:35:42.953Z\", \"atl\": \"#number:0.901127\", \"atl_change_percentage\": \"#number:10.88814\", \"atl_date\": \"2021-05-19T13:04:37.445Z\", \"circulating_supply\": \"#number:1841166107.63\", \"current_price\": \"#number:0.998511\", \"fully_diluted_valuation\": \"#number:1829754248\", \"high_24h\": \"#number:1.004\", \"id\": \"binance-usd\", \"image\": \"https://assets.coingecko.com/coins/images/9576/large/BUSDLOGO.jpg?1696509654\", \"last_updated\": \"2023-11-16T19:45:52.460Z\", \"low_24h\": \"#number:0.988409\", \"market_cap\": \"#number:1829754248\", \"market_cap_change_24h\": \"#number:-20826209.171251535\", \"market_cap_change_percentage_24h\": \"#number:-1.12539\", \"market_cap_rank\": \"#number:38\", \"max_supply\": null, \"name\": \"BUSD\", \"price_change_24h\": \"#number:-0.000413480799484001\", \"price_change_percentage_24h\": \"#number:-0.04139\", \"roi\": null, \"symbol\": \"busd\", \"total_supply\": \"#number:1841166107.63\", \"total_volume\": \"#number:6368820198\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:20.44\", \"ath_change_percentage\": \"#number:-91.82796\", \"ath_date\": \"2022-01-16T22:09:45.873Z\", \"atl\": \"#number:0.526762\", \"atl_change_percentage\": \"#number:217.07105\", \"atl_date\": \"2020-11-04T16:09:15.137Z\", \"circulating_supply\": \"#number:999109800.785076\", \"current_price\": \"#number:1.69\", \"fully_diluted_valuation\": \"#number:1679196028\", \"high_24h\": \"#number:1.85\", \"id\": \"near\", \"image\": \"https://assets.coingecko.com/coins/images/10365/large/near.jpg?1696510367\", \"last_updated\": \"2023-11-16T19:45:51.227Z\", \"low_24h\": \"#number:1.66\", \"market_cap\": \"#number:1677701209\", \"market_cap_change_24h\": \"#number:-30280383.93263817\", \"market_cap_change_percentage_24h\": \"#number:-1.77288\", \"market_cap_rank\": \"#number:39\", \"max_supply\": null, \"name\": \"NEAR Protocol\", \"price_change_24h\": \"#number:-0.01803174802069929\", \"price_change_percentage_24h\": \"#number:-1.05776\", \"roi\": null, \"symbol\": \"near\", \"total_supply\": \"#number:1000000000.0\", \"total_volume\": \"#number:294704006\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:3.22\", \"ath_change_percentage\": \"#number:-44.9764\", \"ath_date\": \"2023-02-24T20:20:00.509Z\", \"atl\": \"#number:0.402159\", \"atl_change_percentage\": \"#number:340.99808\", \"atl_date\": \"2022-06-18T20:54:52.178Z\", \"circulating_supply\": \"#number:880917403.0\", \"current_price\": \"#number:1.79\", \"fully_diluted_valuation\": \"#number:7674411627\", \"high_24h\": \"#number:1.89\", \"id\": \"optimism\", \"image\": \"https://assets.coingecko.com/coins/images/25244/large/Optimism.png?1696524385\", \"last_updated\": \"2023-11-16T19:45:50.342Z\", \"low_24h\": \"#number:1.77\", \"market_cap\": \"#number:1574056866\", \"market_cap_change_24h\": \"#number:-68881711.85925627\", \"market_cap_change_percentage_24h\": \"#number:-4.19259\", \"market_cap_rank\": \"#number:40\", \"max_supply\": \"#number:4294967296.0\", \"name\": \"Optimism\", \"price_change_24h\": \"#number:-0.07644018387260565\", \"price_change_percentage_24h\": \"#number:-4.09831\", \"roi\": null, \"symbol\": \"op\", \"total_supply\": \"#number:4294967296.0\", \"total_volume\": \"#number:216464204\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.280991\", \"ath_change_percentage\": \"#number:-92.61712\", \"ath_date\": \"2021-04-19T01:08:21.675Z\", \"atl\": \"#number:0.00191713\", \"atl_change_percentage\": \"#number:982.09719\", \"atl_date\": \"2020-03-13T02:29:59.652Z\", \"circulating_supply\": \"#number:72714516834.0\", \"current_price\": \"#number:0.02078531\", \"fully_diluted_valuation\": \"#number:1787225666\", \"high_24h\": \"#number:0.02205165\", \"id\": \"vechain\", \"image\": \"https://assets.coingecko.com/coins/images/1167/large/VET_Token_Icon.png?1696502256\", \"last_updated\": \"2023-11-16T19:45:52.244Z\", \"low_24h\": \"#number:0.02064019\", \"market_cap\": \"#number:1511393714\", \"market_cap_change_24h\": \"#number:-74133923.1491015\", \"market_cap_change_percentage_24h\": \"#number:-4.67566\", \"market_cap_rank\": \"#number:41\", \"max_supply\": \"#number:86712634466.0\", \"name\": \"VeChain\", \"price_change_24h\": \"#number:-0.000978901889374637\", \"price_change_percentage_24h\": \"#number:-4.49776\", \"roi\": {\"currency\": \"eth\", \"percentage\": \"#number:272.25915932836324\", \"times\": \"#number:2.7225915932836324\"}, \"symbol\": \"vet\", \"total_supply\": \"#number:85985041177.0\", \"total_volume\": \"#number:60128959\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.600075\", \"ath_change_percentage\": \"#number:-21.29832\", \"ath_date\": \"2023-07-20T22:39:30.228Z\", \"atl\": \"#number:0.307978\", \"atl_change_percentage\": \"#number:53.34526\", \"atl_date\": \"2023-10-18T02:50:46.942Z\", \"circulating_supply\": \"#number:3105990005.01314\", \"current_price\": \"#number:0.473631\", \"fully_diluted_valuation\": \"#number:2947112915\", \"high_24h\": \"#number:0.484292\", \"id\": \"mantle\", \"image\": \"https://assets.coingecko.com/coins/images/30980/large/token-logo.png?1696529819\", \"last_updated\": \"2023-11-16T19:45:58.863Z\", \"low_24h\": \"#number:0.456413\", \"market_cap\": \"#number:1471818137\", \"market_cap_change_24h\": \"#number:51346351\", \"market_cap_change_percentage_24h\": \"#number:3.61474\", \"market_cap_rank\": \"#number:42\", \"max_supply\": \"#number:6219316794.99\", \"name\": \"Mantle\", \"price_change_24h\": \"#number:0.01721739\", \"price_change_percentage_24h\": \"#number:3.77232\", \"roi\": null, \"symbol\": \"mnt\", \"total_supply\": \"#number:6219316794.99\", \"total_volume\": \"#number:12300010\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:427.42\", \"ath_change_percentage\": \"#number:-76.40881\", \"ath_date\": \"2021-09-11T09:15:00.668Z\", \"atl\": \"#number:0.215773\", \"atl_change_percentage\": \"#number:46631.46144\", \"atl_date\": \"2018-08-23T00:00:00.000Z\", \"circulating_supply\": \"#number:14544176.164091088\", \"current_price\": \"#number:100.9\", \"fully_diluted_valuation\": \"#number:1473436605\", \"high_24h\": \"#number:106.05\", \"id\": \"quant-network\", \"image\": \"https://assets.coingecko.com/coins/images/3370/large/5ZOu7brX_400x400.jpg?1696504070\", \"last_updated\": \"2023-11-16T19:45:57.012Z\", \"low_24h\": \"#number:100.35\", \"market_cap\": \"#number:1466547943\", \"market_cap_change_24h\": \"#number:-52639018.47499156\", \"market_cap_change_percentage_24h\": \"#number:-3.46495\", \"market_cap_rank\": \"#number:43\", \"max_supply\": \"#number:14612493.0\", \"name\": \"Quant\", \"price_change_24h\": \"#number:-3.5531661818125713\", \"price_change_percentage_24h\": \"#number:-3.40159\", \"roi\": {\"currency\": \"eth\", \"percentage\": \"#number:2120.206979979669\", \"times\": \"#number:21.20206979979669\"}, \"symbol\": \"qnt\", \"total_supply\": \"#number:14612493.0\", \"total_volume\": \"#number:29162437\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:9.52\", \"ath_change_percentage\": \"#number:-88.31305\", \"ath_date\": \"2021-11-26T01:03:01.536Z\", \"atl\": \"#number:0.378055\", \"atl_change_percentage\": \"#number:194.29339\", \"atl_date\": \"2022-12-31T07:36:37.649Z\", \"circulating_supply\": \"#number:1251798947.490024\", \"current_price\": \"#number:1.12\", \"fully_diluted_valuation\": \"#number:2231312633\", \"high_24h\": \"#number:1.23\", \"id\": \"immutable-x\", \"image\": \"https://assets.coingecko.com/coins/images/17233/large/immutableX-symbol-BLK-RGB.png?1696516787\", \"last_updated\": \"2023-11-16T19:45:58.975Z\", \"low_24h\": \"#number:1.11\", \"market_cap\": \"#number:1396577403\", \"market_cap_change_24h\": \"#number:-119431658.80505085\", \"market_cap_change_percentage_24h\": \"#number:-7.87803\", \"market_cap_rank\": \"#number:44\", \"max_supply\": \"#number:2000000000.0\", \"name\": \"Immutable\", \"price_change_24h\": \"#number:-0.0963226856176127\", \"price_change_percentage_24h\": \"#number:-7.93673\", \"roi\": null, \"symbol\": \"imx\", \"total_supply\": \"#number:2000000000.0\", \"total_volume\": \"#number:639596490\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:8.67\", \"ath_change_percentage\": \"#number:-87.5743\", \"ath_date\": \"2023-03-23T13:10:03.106Z\", \"atl\": \"#number:0.744925\", \"atl_change_percentage\": \"#number:44.67402\", \"atl_date\": \"2023-09-11T19:40:49.196Z\", \"circulating_supply\": \"#number:1275000000.0\", \"current_price\": \"#number:1.079\", \"fully_diluted_valuation\": \"#number:10724386298\", \"high_24h\": \"#number:1.17\", \"id\": \"arbitrum\", \"image\": \"https://assets.coingecko.com/coins/images/16547/large/photo_2023-03-29_21.47.00.jpeg?1696516109\", \"last_updated\": \"2023-11-16T19:45:54.367Z\", \"low_24h\": \"#number:1.072\", \"market_cap\": \"#number:1367359253\", \"market_cap_change_24h\": \"#number:-86995699.8375516\", \"market_cap_change_percentage_24h\": \"#number:-5.98174\", \"market_cap_rank\": \"#number:45\", \"max_supply\": \"#number:10000000000.0\", \"name\": \"Arbitrum\", \"price_change_24h\": \"#number:-0.06083614823655381\", \"price_change_percentage_24h\": \"#number:-5.3359\", \"roi\": null, \"symbol\": \"arb\", \"total_supply\": \"#number:10000000000.0\", \"total_volume\": \"#number:466330779\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:661.69\", \"ath_change_percentage\": \"#number:-86.18849\", \"ath_date\": \"2021-05-18T21:19:59.514Z\", \"atl\": \"#number:26.02\", \"atl_change_percentage\": \"#number:251.18487\", \"atl_date\": \"2020-11-05T09:20:11.928Z\", \"circulating_supply\": \"#number:14638252.133808708\", \"current_price\": \"#number:91.55\", \"fully_diluted_valuation\": \"#number:1457117418\", \"high_24h\": \"#number:97.89\", \"id\": \"aave\", \"image\": \"https://assets.coingecko.com/coins/images/12645/large/AAVE.png?1696512452\", \"last_updated\": \"2023-11-16T19:45:54.856Z\", \"low_24h\": \"#number:90.98\", \"market_cap\": \"#number:1333103260\", \"market_cap_change_24h\": \"#number:-63397688.74142146\", \"market_cap_change_percentage_24h\": \"#number:-4.53975\", \"market_cap_rank\": \"#number:46\", \"max_supply\": \"#number:16000000.0\", \"name\": \"Aave\", \"price_change_24h\": \"#number:-3.6750694336604965\", \"price_change_percentage_24h\": \"#number:-3.85939\", \"roi\": null, \"symbol\": \"aave\", \"total_supply\": \"#number:16000000.0\", \"total_volume\": \"#number:216318548\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:24.89\", \"ath_change_percentage\": \"#number:-36.03315\", \"ath_date\": \"2021-04-30T00:33:02.969Z\", \"atl\": \"#number:0.657401\", \"atl_change_percentage\": \"#number:2321.85082\", \"atl_date\": \"2020-11-03T16:19:30.576Z\", \"circulating_supply\": \"#number:83755555.66\", \"current_price\": \"#number:15.94\", \"fully_diluted_valuation\": \"#number:1584446862\", \"high_24h\": \"#number:18.43\", \"id\": \"injective-protocol\", \"image\": \"https://assets.coingecko.com/coins/images/12882/large/Secondary_Symbol.png?1696512670\", \"last_updated\": \"2023-11-16T19:45:59.230Z\", \"low_24h\": \"#number:15.76\", \"market_cap\": \"#number:1327062273\", \"market_cap_change_24h\": \"#number:-106731793.00978112\", \"market_cap_change_percentage_24h\": \"#number:-7.44401\", \"market_cap_rank\": \"#number:47\", \"max_supply\": \"#number:100000000.0\", \"name\": \"Injective\", \"price_change_24h\": \"#number:-1.1601714697827568\", \"price_change_percentage_24h\": \"#number:-6.78494\", \"roi\": null, \"symbol\": \"inj\", \"total_supply\": \"#number:100000000.0\", \"total_volume\": \"#number:140090966\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:6292.31\", \"ath_change_percentage\": \"#number:-78.87934\", \"ath_date\": \"2021-05-03T21:54:29.333Z\", \"atl\": \"#number:168.36\", \"atl_change_percentage\": \"#number:689.37835\", \"atl_date\": \"2020-03-16T20:52:36.527Z\", \"circulating_supply\": \"#number:901310.9472893132\", \"current_price\": \"#number:1331.85\", \"fully_diluted_valuation\": \"#number:1299250363\", \"high_24h\": \"#number:1432.6\", \"id\": \"maker\", \"image\": \"https://assets.coingecko.com/coins/images/1364/large/Mark_Maker.png?1696502423\", \"last_updated\": \"2023-11-16T19:45:57.148Z\", \"low_24h\": \"#number:1321.32\", \"market_cap\": \"#number:1197822626\", \"market_cap_change_24h\": \"#number:-81289368.7070744\", \"market_cap_change_percentage_24h\": \"#number:-6.35514\", \"market_cap_rank\": \"#number:48\", \"max_supply\": \"#number:1005577.0\", \"name\": \"Maker\", \"price_change_24h\": \"#number:-84.89825719240298\", \"price_change_percentage_24h\": \"#number:-5.99249\", \"roi\": null, \"symbol\": \"mkr\", \"total_supply\": \"#number:977631.036950888\", \"total_volume\": \"#number:126112647\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:2.84\", \"ath_change_percentage\": \"#number:-95.51911\", \"ath_date\": \"2021-02-12T07:28:45.775Z\", \"atl\": \"#number:0.052051\", \"atl_change_percentage\": \"#number:144.61538\", \"atl_date\": \"2022-11-22T10:05:03.503Z\", \"circulating_supply\": \"#number:9286838706.07946\", \"current_price\": \"#number:0.127898\", \"fully_diluted_valuation\": \"#number:1278573809\", \"high_24h\": \"#number:0.139812\", \"id\": \"the-graph\", \"image\": \"https://assets.coingecko.com/coins/images/13397/large/Graph_Token.png?1696513159\", \"last_updated\": \"2023-11-16T19:45:55.199Z\", \"low_24h\": \"#number:0.126333\", \"market_cap\": \"#number:1187390874\", \"market_cap_change_24h\": \"#number:-55473097.646727085\", \"market_cap_change_percentage_24h\": \"#number:-4.46333\", \"market_cap_rank\": \"#number:49\", \"max_supply\": null, \"name\": \"The Graph\", \"price_change_24h\": \"#number:-0.005412962773566093\", \"price_change_percentage_24h\": \"#number:-4.0604\", \"roi\": null, \"symbol\": \"grt\", \"total_supply\": \"#number:10000000000.0\", \"total_volume\": \"#number:93325946\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:4814.31\", \"ath_change_percentage\": \"#number:-55.67735\", \"ath_date\": \"2021-12-01T08:03:50.749Z\", \"atl\": \"#number:887.26\", \"atl_change_percentage\": \"#number:140.49565\", \"atl_date\": \"2022-06-18T20:55:45.957Z\", \"circulating_supply\": \"#number:540785.535985627\", \"current_price\": \"#number:2127.25\", \"fully_diluted_valuation\": \"#number:1150586329\", \"high_24h\": \"#number:2261.04\", \"id\": \"rocket-pool-eth\", \"image\": \"https://assets.coingecko.com/coins/images/20764/large/reth.png?1696520159\", \"last_updated\": \"2023-11-16T19:45:51.364Z\", \"low_24h\": \"#number:2125.52\", \"market_cap\": \"#number:1150586329\", \"market_cap_change_24h\": \"#number:-48991797.87433815\", \"market_cap_change_percentage_24h\": \"#number:-4.08409\", \"market_cap_rank\": \"#number:50\", \"max_supply\": null, \"name\": \"Rocket Pool ETH\", \"price_change_24h\": \"#number:-94.01517385402894\", \"price_change_percentage_24h\": \"#number:-4.23251\", \"roi\": null, \"symbol\": \"reth\", \"total_supply\": \"#number:540785.535985627\", \"total_volume\": \"#number:7677312\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:8.78\", \"ath_change_percentage\": \"#number:-64.87657\", \"ath_date\": \"2021-11-21T10:03:19.097Z\", \"atl\": \"#number:0.03665669\", \"atl_change_percentage\": \"#number:8315.63769\", \"atl_date\": \"2020-06-16T13:22:25.900Z\", \"circulating_supply\": \"#number:374242185.823796\", \"current_price\": \"#number:3.07\", \"fully_diluted_valuation\": \"#number:1629486987\", \"high_24h\": \"#number:3.31\", \"id\": \"render-token\", \"image\": \"https://assets.coingecko.com/coins/images/11636/large/rndr.png?1696511529\", \"last_updated\": \"2023-11-16T19:45:52.219Z\", \"low_24h\": \"#number:2.7\", \"market_cap\": \"#number:1148388775\", \"market_cap_change_24h\": \"#number:130259929\", \"market_cap_change_percentage_24h\": \"#number:12.79405\", \"market_cap_rank\": \"#number:51\", \"max_supply\": \"#number:531024671.103796\", \"name\": \"Render\", \"price_change_24h\": \"#number:0.346244\", \"price_change_percentage_24h\": \"#number:12.69044\", \"roi\": null, \"symbol\": \"rndr\", \"total_supply\": \"#number:531024671.103796\", \"total_volume\": \"#number:411648691\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:545.64\", \"ath_change_percentage\": \"#number:-92.18453\", \"ath_date\": \"2021-11-23T10:33:26.737Z\", \"atl\": \"#number:6.51\", \"atl_change_percentage\": \"#number:555.39453\", \"atl_date\": \"2020-10-07T01:44:53.554Z\", \"circulating_supply\": \"#number:26214315.0\", \"current_price\": \"#number:42.87\", \"fully_diluted_valuation\": \"#number:1116166892\", \"high_24h\": \"#number:48.84\", \"id\": \"elrond-erd-2\", \"image\": \"https://assets.coingecko.com/coins/images/12335/large/egld-token-logo.png?1696512162\", \"last_updated\": \"2023-11-16T19:45:56.464Z\", \"low_24h\": \"#number:42.42\", \"market_cap\": \"#number:1115947571\", \"market_cap_change_24h\": \"#number:-120087275.26614928\", \"market_cap_change_percentage_24h\": \"#number:-9.71553\", \"market_cap_rank\": \"#number:52\", \"max_supply\": \"#number:31415926.0\", \"name\": \"MultiversX\", \"price_change_24h\": \"#number:-4.245912361194208\", \"price_change_percentage_24h\": \"#number:-9.01224\", \"roi\": null, \"symbol\": \"egld\", \"total_supply\": \"#number:26219467.0\", \"total_volume\": \"#number:50590117\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:3.56\", \"ath_change_percentage\": \"#number:-96.22341\", \"ath_date\": \"2019-06-20T14:51:19.480Z\", \"atl\": \"#number:0.087513\", \"atl_change_percentage\": \"#number:53.67944\", \"atl_date\": \"2023-09-11T19:42:08.247Z\", \"circulating_supply\": \"#number:8006093793.59946\", \"current_price\": \"#number:0.134511\", \"fully_diluted_valuation\": \"#number:1068462954\", \"high_24h\": \"#number:0.146913\", \"id\": \"algorand\", \"image\": \"https://assets.coingecko.com/coins/images/4380/large/download.png?1696504978\", \"last_updated\": \"2023-11-16T19:45:57.512Z\", \"low_24h\": \"#number:0.133182\", \"market_cap\": \"#number:1068462947\", \"market_cap_change_24h\": \"#number:-80453937.51417112\", \"market_cap_change_percentage_24h\": \"#number:-7.00259\", \"market_cap_rank\": \"#number:53\", \"max_supply\": \"#number:10000000000.0\", \"name\": \"Algorand\", \"price_change_24h\": \"#number:-0.008269402994266263\", \"price_change_percentage_24h\": \"#number:-5.79168\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:-94.39535801828413\", \"times\": \"#number:-0.9439535801828413\"}, \"symbol\": \"algo\", \"total_supply\": \"#number:8006093779.8334\", \"total_volume\": \"#number:83572676\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:3.46\", \"ath_change_percentage\": \"#number:-89.91248\", \"ath_date\": \"2021-10-28T05:19:39.845Z\", \"atl\": \"#number:0.00190227\", \"atl_change_percentage\": \"#number:18240.4255\", \"atl_date\": \"2020-03-13T02:25:38.280Z\", \"circulating_supply\": \"#number:2803634835.52659\", \"current_price\": \"#number:0.349206\", \"fully_diluted_valuation\": \"#number:1098842913\", \"high_24h\": \"#number:0.376689\", \"id\": \"fantom\", \"image\": \"https://assets.coingecko.com/coins/images/4001/large/Fantom_round.png?1696504642\", \"last_updated\": \"2023-11-16T19:45:56.985Z\", \"low_24h\": \"#number:0.325173\", \"market_cap\": \"#number:970316306\", \"market_cap_change_24h\": \"#number:48170716\", \"market_cap_change_percentage_24h\": \"#number:5.22376\", \"market_cap_rank\": \"#number:54\", \"max_supply\": \"#number:3175000000.0\", \"name\": \"Fantom\", \"price_change_24h\": \"#number:0.02207863\", \"price_change_percentage_24h\": \"#number:6.74924\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:1064.021209407203\", \"times\": \"#number:10.64021209407203\"}, \"symbol\": \"ftm\", \"total_supply\": \"#number:3175000000.0\", \"total_volume\": \"#number:266021805\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:42.4\", \"ath_change_percentage\": \"#number:-98.44868\", \"ath_date\": \"2021-04-05T13:49:10.098Z\", \"atl\": \"#number:0.391969\", \"atl_change_percentage\": \"#number:67.79771\", \"atl_date\": \"2023-09-11T19:41:06.528Z\", \"circulating_supply\": \"#number:1471201014.0\", \"current_price\": \"#number:0.657145\", \"fully_diluted_valuation\": \"#number:960057491\", \"high_24h\": \"#number:0.735611\", \"id\": \"flow\", \"image\": \"https://assets.coingecko.com/coins/images/13446/large/5f6294c0c7a8cda55cb1c936_Flow_Wordmark.png?1696513210\", \"last_updated\": \"2023-11-16T19:45:57.558Z\", \"low_24h\": \"#number:0.650827\", \"market_cap\": \"#number:960057491\", \"market_cap_change_24h\": \"#number:-63938234.6135335\", \"market_cap_change_percentage_24h\": \"#number:-6.24399\", \"market_cap_rank\": \"#number:55\", \"max_supply\": \"#number:1471201013.95802\", \"name\": \"Flow\", \"price_change_24h\": \"#number:-0.04016862263890786\", \"price_change_percentage_24h\": \"#number:-5.76048\", \"roi\": null, \"symbol\": \"flow\", \"total_supply\": \"#number:1471201013.95802\", \"total_volume\": \"#number:87870782\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:28.53\", \"ath_change_percentage\": \"#number:-89.78101\", \"ath_date\": \"2021-02-14T01:12:38.505Z\", \"atl\": \"#number:0.0347864\", \"atl_change_percentage\": \"#number:8281.75789\", \"atl_date\": \"2019-01-06T00:00:00.000Z\", \"circulating_supply\": \"#number:326492861.13952357\", \"current_price\": \"#number:2.92\", \"fully_diluted_valuation\": \"#number:948306503\", \"high_24h\": \"#number:3.3\", \"id\": \"havven\", \"image\": \"https://assets.coingecko.com/coins/images/3406/large/SNX.png?1696504103\", \"last_updated\": \"2023-11-16T19:45:51.696Z\", \"low_24h\": \"#number:2.9\", \"market_cap\": \"#number:946208546\", \"market_cap_change_24h\": \"#number:-41414220.08849013\", \"market_cap_change_percentage_24h\": \"#number:-4.19332\", \"market_cap_rank\": \"#number:56\", \"max_supply\": \"#number:327216769.088774\", \"name\": \"Synthetix Network\", \"price_change_24h\": \"#number:-0.11439682907360103\", \"price_change_percentage_24h\": \"#number:-3.77172\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:483.7235601679472\", \"times\": \"#number:4.837235601679472\"}, \"symbol\": \"snx\", \"total_supply\": \"#number:327216769.088774\", \"total_volume\": \"#number:176279953\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:489.75\", \"ath_change_percentage\": \"#number:-90.11772\", \"ath_date\": \"2021-04-16T17:09:04.630Z\", \"atl\": \"#number:21.43\", \"atl_change_percentage\": \"#number:125.79377\", \"atl_date\": \"2023-06-10T04:32:12.266Z\", \"circulating_supply\": \"#number:19553787.5\", \"current_price\": \"#number:48.21\", \"fully_diluted_valuation\": \"#number:1002823231\", \"high_24h\": \"#number:50.83\", \"id\": \"bitcoin-cash-sv\", \"image\": \"https://assets.coingecko.com/coins/images/6799/large/BSV.png?1696507128\", \"last_updated\": \"2023-11-16T19:45:52.510Z\", \"low_24h\": \"#number:47.63\", \"market_cap\": \"#number:933761541\", \"market_cap_change_24h\": \"#number:-34709858.54618013\", \"market_cap_change_percentage_24h\": \"#number:-3.58398\", \"market_cap_rank\": \"#number:57\", \"max_supply\": \"#number:21000000.0\", \"name\": \"Bitcoin SV\", \"price_change_24h\": \"#number:-1.0679394980051171\", \"price_change_percentage_24h\": \"#number:-2.16714\", \"roi\": null, \"symbol\": \"bsv\", \"total_supply\": \"#number:21000000.0\", \"total_volume\": \"#number:58141086\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:15.72\", \"ath_change_percentage\": \"#number:-94.11124\", \"ath_date\": \"2021-04-16T13:15:11.190Z\", \"atl\": \"#number:0.04039979\", \"atl_change_percentage\": \"#number:2191.34016\", \"atl_date\": \"2020-03-13T02:24:16.483Z\", \"circulating_supply\": \"#number:1000000000.0\", \"current_price\": \"#number:0.926458\", \"fully_diluted_valuation\": \"#number:926440668\", \"high_24h\": \"#number:0.970347\", \"id\": \"theta-token\", \"image\": \"https://assets.coingecko.com/coins/images/2538/large/theta-token-logo.png?1696503349\", \"last_updated\": \"2023-11-16T19:45:57.107Z\", \"low_24h\": \"#number:0.919067\", \"market_cap\": \"#number:926440668\", \"market_cap_change_24h\": \"#number:-37656758.53178871\", \"market_cap_change_percentage_24h\": \"#number:-3.90591\", \"market_cap_rank\": \"#number:58\", \"max_supply\": \"#number:1000000000.0\", \"name\": \"Theta Network\", \"price_change_24h\": \"#number:-0.03625934200165971\", \"price_change_percentage_24h\": \"#number:-3.76635\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:517.6386508751823\", \"times\": \"#number:5.176386508751823\"}, \"symbol\": \"theta\", \"total_supply\": \"#number:1000000000.0\", \"total_volume\": \"#number:20950320\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:3.39\", \"ath_change_percentage\": \"#number:-80.85431\", \"ath_date\": \"2021-12-01T01:32:34.725Z\", \"atl\": \"#number:0.04559639\", \"atl_change_percentage\": \"#number:1323.29055\", \"atl_date\": \"2020-03-13T02:29:26.415Z\", \"circulating_supply\": \"#number:1420989734.58368\", \"current_price\": \"#number:0.653317\", \"fully_diluted_valuation\": \"#number:1173893803\", \"high_24h\": \"#number:0.676584\", \"id\": \"blockstack\", \"image\": \"https://assets.coingecko.com/coins/images/2069/large/Stacks_logo_full.png?1696503035\", \"last_updated\": \"2023-11-16T19:45:51.756Z\", \"low_24h\": \"#number:0.644351\", \"market_cap\": \"#number:917541828\", \"market_cap_change_24h\": \"#number:-15988736.032951355\", \"market_cap_change_percentage_24h\": \"#number:-1.71272\", \"market_cap_rank\": \"#number:59\", \"max_supply\": \"#number:1818000000.0\", \"name\": \"Stacks\", \"price_change_24h\": \"#number:-0.000167736617652459\", \"price_change_percentage_24h\": \"#number:-0.02567\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:444.4307403788884\", \"times\": \"#number:4.444307403788884\"}, \"symbol\": \"stx\", \"total_supply\": \"#number:1818000000.0\", \"total_volume\": \"#number:38063322\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:174.06\", \"ath_change_percentage\": \"#number:-7.6586\", \"ath_date\": \"2023-11-16T04:40:14.178Z\", \"atl\": \"#number:30.83\", \"atl_change_percentage\": \"#number:421.35647\", \"atl_date\": \"2023-05-14T08:57:53.732Z\", \"circulating_supply\": \"#number:5653953.0\", \"current_price\": \"#number:160.9\", \"fully_diluted_valuation\": \"#number:908871302\", \"high_24h\": \"#number:174.06\", \"id\": \"bittensor\", \"image\": \"https://assets.coingecko.com/coins/images/28452/large/ARUsPeNQ_400x400.jpeg?1696527447\", \"last_updated\": \"2023-11-16T19:45:10.309Z\", \"low_24h\": \"#number:160.56\", \"market_cap\": \"#number:908871302\", \"market_cap_change_24h\": \"#number:908871302\", \"market_cap_change_percentage_24h\": \"#number:0.0\", \"market_cap_rank\": \"#number:60\", \"max_supply\": \"#number:21000000.0\", \"name\": \"Bittensor\", \"price_change_24h\": \"#number:-1.6236701759527818\", \"price_change_percentage_24h\": \"#number:-0.99902\", \"roi\": null, \"symbol\": \"tao\", \"total_supply\": \"#number:5653953.0\", \"total_volume\": \"#number:6788374\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:8.4\", \"ath_change_percentage\": \"#number:-95.04781\", \"ath_date\": \"2021-11-25T06:04:40.957Z\", \"atl\": \"#number:0.02897764\", \"atl_change_percentage\": \"#number:1334.98713\", \"atl_date\": \"2020-11-04T15:59:14.441Z\", \"circulating_supply\": \"#number:2095031926.2233226\", \"current_price\": \"#number:0.417034\", \"fully_diluted_valuation\": \"#number:1250884829\", \"high_24h\": \"#number:0.45152\", \"id\": \"the-sandbox\", \"image\": \"https://assets.coingecko.com/coins/images/12129/large/sandbox_logo.jpg?1696511971\", \"last_updated\": \"2023-11-16T19:45:51.705Z\", \"low_24h\": \"#number:0.413651\", \"market_cap\": \"#number:873547884\", \"market_cap_change_24h\": \"#number:-44605553.710200906\", \"market_cap_change_percentage_24h\": \"#number:-4.85818\", \"market_cap_rank\": \"#number:61\", \"max_supply\": \"#number:3000000000.0\", \"name\": \"The Sandbox\", \"price_change_24h\": \"#number:-0.02172897534893836\", \"price_change_percentage_24h\": \"#number:-4.95232\", \"roi\": null, \"symbol\": \"sand\", \"total_supply\": \"#number:3000000000.0\", \"total_volume\": \"#number:110702635\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:6.4\", \"ath_change_percentage\": \"#number:-8.39386\", \"ath_date\": \"2023-11-15T15:49:59.271Z\", \"atl\": \"#number:2.08\", \"atl_change_percentage\": \"#number:181.28657\", \"atl_date\": \"2023-10-31T15:14:31.951Z\", \"circulating_supply\": \"#number:141043527.75\", \"current_price\": \"#number:5.88\", \"fully_diluted_valuation\": \"#number:5862481742\", \"high_24h\": \"#number:6.3\", \"id\": \"celestia\", \"image\": \"https://assets.coingecko.com/coins/images/31967/large/tia.jpg?1696530772\", \"last_updated\": \"2023-11-16T19:45:55.758Z\", \"low_24h\": \"#number:5.55\", \"market_cap\": \"#number:826865106\", \"market_cap_change_24h\": \"#number:-25355795.175542474\", \"market_cap_change_percentage_24h\": \"#number:-2.97526\", \"market_cap_rank\": \"#number:62\", \"max_supply\": null, \"name\": \"Celestia\", \"price_change_24h\": \"#number:-0.15354674238495303\", \"price_change_percentage_24h\": \"#number:-2.54408\", \"roi\": null, \"symbol\": \"tia\", \"total_supply\": \"#number:1000000000.0\", \"total_volume\": \"#number:219570409\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:164.9\", \"ath_change_percentage\": \"#number:-96.24305\", \"ath_date\": \"2021-11-06T19:29:29.482Z\", \"atl\": \"#number:0.123718\", \"atl_change_percentage\": \"#number:4907.44563\", \"atl_date\": \"2020-11-06T08:05:43.662Z\", \"circulating_supply\": \"#number:132455906.71201333\", \"current_price\": \"#number:6.2\", \"fully_diluted_valuation\": \"#number:1657805267\", \"high_24h\": \"#number:6.59\", \"id\": \"axie-infinity\", \"image\": \"https://assets.coingecko.com/coins/images/13029/large/axie_infinity_logo.png?1696512817\", \"last_updated\": \"2023-11-16T19:45:52.726Z\", \"low_24h\": \"#number:6.14\", \"market_cap\": \"#number:813281851\", \"market_cap_change_24h\": \"#number:-35282278.600651145\", \"market_cap_change_percentage_24h\": \"#number:-4.15788\", \"market_cap_rank\": \"#number:63\", \"max_supply\": \"#number:270000000.0\", \"name\": \"Axie Infinity\", \"price_change_24h\": \"#number:-0.19989379053920864\", \"price_change_percentage_24h\": \"#number:-3.12452\", \"roi\": null, \"symbol\": \"axs\", \"total_supply\": \"#number:270000000.0\", \"total_volume\": \"#number:81509864\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:198.38\", \"ath_change_percentage\": \"#number:-94.33946\", \"ath_date\": \"2018-01-15T00:00:00.000Z\", \"atl\": \"#number:0.078349\", \"atl_change_percentage\": \"#number:14232.53651\", \"atl_date\": \"2016-10-21T00:00:00.000Z\", \"circulating_supply\": \"#number:70530000.0\", \"current_price\": \"#number:11.31\", \"fully_diluted_valuation\": \"#number:1128947802\", \"high_24h\": \"#number:12.15\", \"id\": \"neo\", \"image\": \"https://assets.coingecko.com/coins/images/480/large/NEO_512_512.png?1696501735\", \"last_updated\": \"2023-11-16T19:45:52.707Z\", \"low_24h\": \"#number:11.22\", \"market_cap\": \"#number:796246885\", \"market_cap_change_24h\": \"#number:-51929563.24102342\", \"market_cap_change_percentage_24h\": \"#number:-6.1225\", \"market_cap_rank\": \"#number:64\", \"max_supply\": null, \"name\": \"NEO\", \"price_change_24h\": \"#number:-0.7290423349792228\", \"price_change_percentage_24h\": \"#number:-6.05506\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:31319.93530366986\", \"times\": \"#number:313.1993530366986\"}, \"symbol\": \"neo\", \"total_supply\": \"#number:100000000.0\", \"total_volume\": \"#number:64492084\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:5.85\", \"ath_change_percentage\": \"#number:-92.70044\", \"ath_date\": \"2021-11-25T10:04:18.534Z\", \"atl\": \"#number:0.00923681\", \"atl_change_percentage\": \"#number:4523.72068\", \"atl_date\": \"2017-10-31T00:00:00.000Z\", \"circulating_supply\": \"#number:1846994471.5697756\", \"current_price\": \"#number:0.428099\", \"fully_diluted_valuation\": \"#number:931526305\", \"high_24h\": \"#number:0.460073\", \"id\": \"decentraland\", \"image\": \"https://assets.coingecko.com/coins/images/878/large/decentraland-mana.png?1696502010\", \"last_updated\": \"2023-11-16T19:45:52.456Z\", \"low_24h\": \"#number:0.424639\", \"market_cap\": \"#number:784488489\", \"market_cap_change_24h\": \"#number:-53120847.17097664\", \"market_cap_change_percentage_24h\": \"#number:-6.34196\", \"market_cap_rank\": \"#number:65\", \"max_supply\": \"#number:2193179327.32015\", \"name\": \"Decentraland\", \"price_change_24h\": \"#number:-0.024489910907002588\", \"price_change_percentage_24h\": \"#number:-5.41107\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:2040.4963223847055\", \"times\": \"#number:20.404963223847055\"}, \"symbol\": \"mana\", \"total_supply\": \"#number:2193179327.32015\", \"total_volume\": \"#number:111274121\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:22.71\", \"ath_change_percentage\": \"#number:-96.94226\", \"ath_date\": \"2018-04-29T07:50:33.540Z\", \"atl\": \"#number:0.5024\", \"atl_change_percentage\": \"#number:38.22689\", \"atl_date\": \"2017-10-23T00:00:00.000Z\", \"circulating_supply\": \"#number:1128098144.3577\", \"current_price\": \"#number:0.695835\", \"fully_diluted_valuation\": null, \"high_24h\": \"#number:0.749691\", \"id\": \"eos\", \"image\": \"https://assets.coingecko.com/coins/images/738/large/eos-eos-logo.png?1696501893\", \"last_updated\": \"2023-11-16T19:45:58.884Z\", \"low_24h\": \"#number:0.689256\", \"market_cap\": \"#number:780129660\", \"market_cap_change_24h\": \"#number:-42917271.51357639\", \"market_cap_change_percentage_24h\": \"#number:-5.21444\", \"market_cap_rank\": \"#number:66\", \"max_supply\": null, \"name\": \"EOS\", \"price_change_24h\": \"#number:-0.03258348370407149\", \"price_change_percentage_24h\": \"#number:-4.47318\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:-29.71365625992701\", \"times\": \"#number:-0.2971365625992701\"}, \"symbol\": \"eos\", \"total_supply\": null, \"total_volume\": \"#number:163913427\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:14.64\", \"ath_change_percentage\": \"#number:-63.35528\", \"ath_date\": \"2022-10-28T12:32:18.119Z\", \"atl\": \"#number:3.06\", \"atl_change_percentage\": \"#number:75.27684\", \"atl_date\": \"2023-02-13T19:01:21.899Z\", \"circulating_supply\": \"#number:144118517.10815412\", \"current_price\": \"#number:5.38\", \"fully_diluted_valuation\": \"#number:1954204316\", \"high_24h\": \"#number:5.48\", \"id\": \"whitebit\", \"image\": \"https://assets.coingecko.com/coins/images/27045/large/wbt_token.png?1696526096\", \"last_updated\": \"2023-11-16T19:45:52.055Z\", \"low_24h\": \"#number:5.36\", \"market_cap\": \"#number:772717635\", \"market_cap_change_24h\": \"#number:-10718886.672809243\", \"market_cap_change_percentage_24h\": \"#number:-1.36819\", \"market_cap_rank\": \"#number:67\", \"max_supply\": \"#number:400000000.0\", \"name\": \"WhiteBIT Coin\", \"price_change_24h\": \"#number:-0.04379973915755109\", \"price_change_percentage_24h\": \"#number:-0.80704\", \"roi\": null, \"symbol\": \"wbt\", \"total_supply\": \"#number:364475994.0\", \"total_volume\": \"#number:5220047\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:9.12\", \"ath_change_percentage\": \"#number:-90.81925\", \"ath_date\": \"2021-10-04T00:41:18.025Z\", \"atl\": \"#number:0.350476\", \"atl_change_percentage\": \"#number:138.79607\", \"atl_date\": \"2018-12-07T00:00:00.000Z\", \"circulating_supply\": \"#number:891057196.163577\", \"current_price\": \"#number:0.837941\", \"fully_diluted_valuation\": \"#number:822353056\", \"high_24h\": \"#number:0.901055\", \"id\": \"tezos\", \"image\": \"https://assets.coingecko.com/coins/images/976/large/Tezos-logo.png?1696502091\", \"last_updated\": \"2023-11-16T19:45:59.265Z\", \"low_24h\": \"#number:0.830584\", \"market_cap\": \"#number:746835495\", \"market_cap_change_24h\": \"#number:-37332261.565574884\", \"market_cap_change_percentage_24h\": \"#number:-4.76075\", \"market_cap_rank\": \"#number:69\", \"max_supply\": null, \"name\": \"Tezos\", \"price_change_24h\": \"#number:-0.04123255262509162\", \"price_change_percentage_24h\": \"#number:-4.68992\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:78.28531725844617\", \"times\": \"#number:0.7828531725844617\"}, \"symbol\": \"xtz\", \"total_supply\": \"#number:981157984.04979\", \"total_volume\": \"#number:38954557\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:9.12\", \"ath_change_percentage\": \"#number:-91.27671\", \"ath_date\": \"2021-08-30T11:10:02.948Z\", \"atl\": \"#number:0.287137\", \"atl_change_percentage\": \"#number:177.07508\", \"atl_date\": \"2020-03-13T02:24:16.835Z\", \"circulating_supply\": \"#number:937541444.0\", \"current_price\": \"#number:0.795211\", \"fully_diluted_valuation\": \"#number:740280986\", \"high_24h\": \"#number:0.830134\", \"id\": \"kava\", \"image\": \"https://assets.coingecko.com/coins/images/9761/large/kava.png?1696509822\", \"last_updated\": \"2023-11-16T19:45:51.588Z\", \"low_24h\": \"#number:0.781826\", \"market_cap\": \"#number:740264238\", \"market_cap_change_24h\": \"#number:-31295491.568470716\", \"market_cap_change_percentage_24h\": \"#number:-4.05613\", \"market_cap_rank\": \"#number:68\", \"max_supply\": null, \"name\": \"Kava\", \"price_change_24h\": \"#number:-0.02920113801647728\", \"price_change_percentage_24h\": \"#number:-3.54206\", \"roi\": null, \"symbol\": \"kava\", \"total_supply\": \"#number:937562655.0\", \"total_volume\": \"#number:24547985\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.192754\", \"ath_change_percentage\": \"#number:-72.69864\", \"ath_date\": \"2021-08-21T04:39:48.324Z\", \"atl\": \"#number:0.00039532\", \"atl_change_percentage\": \"#number:13211.93934\", \"atl_date\": \"2019-07-22T00:00:00.000Z\", \"circulating_supply\": \"#number:13877693273.1\", \"current_price\": \"#number:0.052655\", \"fully_diluted_valuation\": \"#number:1992848817\", \"high_24h\": \"#number:0.054014\", \"id\": \"xdce-crowd-sale\", \"image\": \"https://assets.coingecko.com/coins/images/2912/large/xdc-icon.png?1696503661\", \"last_updated\": \"2023-11-16T19:45:47.945Z\", \"low_24h\": \"#number:0.052442\", \"market_cap\": \"#number:730143391\", \"market_cap_change_24h\": \"#number:4609971\", \"market_cap_change_percentage_24h\": \"#number:0.63539\", \"market_cap_rank\": \"#number:70\", \"max_supply\": null, \"name\": \"XDC Network\", \"price_change_24h\": \"#number:0.00021284\", \"price_change_percentage_24h\": \"#number:0.40585\", \"roi\": {\"currency\": \"eth\", \"percentage\": \"#number:258.2979901373069\", \"times\": \"#number:2.582979901373069\"}, \"symbol\": \"xdc\", \"total_supply\": \"#number:37877699394.75\", \"total_volume\": \"#number:24152197\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:1.052\", \"ath_change_percentage\": \"#number:-5.35836\", \"ath_date\": \"2023-10-23T22:45:25.398Z\", \"atl\": \"#number:0.928067\", \"atl_change_percentage\": \"#number:7.26153\", \"atl_date\": \"2022-06-19T16:15:11.558Z\", \"circulating_supply\": \"#number:725332025.849769\", \"current_price\": \"#number:0.999156\", \"fully_diluted_valuation\": null, \"high_24h\": \"#number:1.0\", \"id\": \"usdd\", \"image\": \"https://assets.coingecko.com/coins/images/25380/large/UUSD.jpg?1696524513\", \"last_updated\": \"2023-11-16T19:45:59.277Z\", \"low_24h\": \"#number:0.99157\", \"market_cap\": \"#number:724720027\", \"market_cap_change_24h\": \"#number:1996047\", \"market_cap_change_percentage_24h\": \"#number:0.27618\", \"market_cap_rank\": \"#number:71\", \"max_supply\": null, \"name\": \"USDD\", \"price_change_24h\": \"#number:0.00249618\", \"price_change_percentage_24h\": \"#number:0.25045\", \"roi\": null, \"symbol\": \"usdd\", \"total_supply\": null, \"total_volume\": \"#number:47827898\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.583922\", \"ath_change_percentage\": \"#number:-11.92386\", \"ath_date\": \"2023-11-13T23:30:28.560Z\", \"atl\": \"#number:0.0142795\", \"atl_change_percentage\": \"#number:3501.6351\", \"atl_date\": \"2020-06-25T04:17:05.895Z\", \"circulating_supply\": \"#number:1400001000.0\", \"current_price\": \"#number:0.505957\", \"fully_diluted_valuation\": \"#number:1005496256\", \"high_24h\": \"#number:0.55885\", \"id\": \"bitget-token\", \"image\": \"https://assets.coingecko.com/coins/images/11610/large/icon_colour.png?1696511504\", \"last_updated\": \"2023-11-16T19:45:52.851Z\", \"low_24h\": \"#number:0.502663\", \"market_cap\": \"#number:703847882\", \"market_cap_change_24h\": \"#number:-39872443.54784417\", \"market_cap_change_percentage_24h\": \"#number:-5.36121\", \"market_cap_rank\": \"#number:72\", \"max_supply\": \"#number:2000000000.0\", \"name\": \"Bitget Token\", \"price_change_24h\": \"#number:-0.026137501342671565\", \"price_change_percentage_24h\": \"#number:-4.91219\", \"roi\": null, \"symbol\": \"bgb\", \"total_supply\": \"#number:2000000000.0\", \"total_volume\": \"#number:26032276\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.264358\", \"ath_change_percentage\": \"#number:-21.36469\", \"ath_date\": \"2023-11-11T17:10:05.473Z\", \"atl\": \"#number:0.00093506\", \"atl_change_percentage\": \"#number:22131.59175\", \"atl_date\": \"2022-07-02T02:46:34.730Z\", \"circulating_supply\": \"#number:3296951621.59\", \"current_price\": \"#number:0.207842\", \"fully_diluted_valuation\": \"#number:685036340\", \"high_24h\": \"#number:0.244705\", \"id\": \"rollbit-coin\", \"image\": \"https://assets.coingecko.com/coins/images/24552/large/unziL6wO_400x400.jpg?1696523729\", \"last_updated\": \"2023-11-16T19:45:54.984Z\", \"low_24h\": \"#number:0.20197\", \"market_cap\": \"#number:685036340\", \"market_cap_change_24h\": \"#number:-96731634.04454958\", \"market_cap_change_percentage_24h\": \"#number:-12.37345\", \"market_cap_rank\": \"#number:73\", \"max_supply\": \"#number:5000000000.0\", \"name\": \"Rollbit Coin\", \"price_change_24h\": \"#number:-0.029343493492379746\", \"price_change_percentage_24h\": \"#number:-12.37155\", \"roi\": null, \"symbol\": \"rlb\", \"total_supply\": \"#number:3296951622.0\", \"total_volume\": \"#number:11092986\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:1.041\", \"ath_change_percentage\": \"#number:-4.07398\", \"ath_date\": \"2023-10-23T22:55:15.103Z\", \"atl\": \"#number:0.942129\", \"atl_change_percentage\": \"#number:6.028\", \"atl_date\": \"2023-08-17T21:55:41.478Z\", \"circulating_supply\": \"#number:681288134.77\", \"current_price\": \"#number:1.003\", \"fully_diluted_valuation\": \"#number:680362447\", \"high_24h\": \"#number:1.009\", \"id\": \"first-digital-usd\", \"image\": \"https://assets.coingecko.com/coins/images/31079/large/firstfigital.jpeg?1696529912\", \"last_updated\": \"2023-11-16T19:45:18.401Z\", \"low_24h\": \"#number:0.994614\", \"market_cap\": \"#number:680362447\", \"market_cap_change_24h\": \"#number:-3559284.6491593122\", \"market_cap_change_percentage_24h\": \"#number:-0.52042\", \"market_cap_rank\": \"#number:74\", \"max_supply\": null, \"name\": \"First Digital USD\", \"price_change_24h\": \"#number:0.00340132\", \"price_change_percentage_24h\": \"#number:0.34012\", \"roi\": null, \"symbol\": \"fdusd\", \"total_supply\": \"#number:681288134.77\", \"total_volume\": \"#number:223403907\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:1.14\", \"ath_change_percentage\": \"#number:-12.57532\", \"ath_date\": \"2021-02-07T12:55:35.766Z\", \"atl\": \"#number:0.874536\", \"atl_change_percentage\": \"#number:14.00736\", \"atl_date\": \"2023-03-11T07:50:39.316Z\", \"circulating_supply\": \"#number:670673780.559441\", \"current_price\": \"#number:0.999805\", \"fully_diluted_valuation\": \"#number:668681881\", \"high_24h\": \"#number:1.003\", \"id\": \"frax\", \"image\": \"https://assets.coingecko.com/coins/images/13422/large/FRAX_icon.png?1696513182\", \"last_updated\": \"2023-11-16T19:45:51.436Z\", \"low_24h\": \"#number:0.992604\", \"market_cap\": \"#number:668681881\", \"market_cap_change_24h\": \"#number:-2294535.4645855427\", \"market_cap_change_percentage_24h\": \"#number:-0.34197\", \"market_cap_rank\": \"#number:75\", \"max_supply\": null, \"name\": \"Frax\", \"price_change_24h\": \"#number:0.00130407\", \"price_change_percentage_24h\": \"#number:0.1306\", \"roi\": null, \"symbol\": \"frax\", \"total_supply\": \"#number:670673780.559441\", \"total_volume\": \"#number:12447549\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:27.86\", \"ath_change_percentage\": \"#number:-87.04222\", \"ath_date\": \"2021-09-30T01:23:43.570Z\", \"atl\": \"#number:1.011\", \"atl_change_percentage\": \"#number:257.22196\", \"atl_date\": \"2022-06-18T20:55:50.603Z\", \"circulating_supply\": \"#number:180124784.44901565\", \"current_price\": \"#number:3.62\", \"fully_diluted_valuation\": \"#number:3584621880\", \"high_24h\": \"#number:4.18\", \"id\": \"dydx\", \"image\": \"https://assets.coingecko.com/coins/images/17500/large/hjnIm9bV.jpg?1696517040\", \"last_updated\": \"2023-11-16T19:45:58.020Z\", \"low_24h\": \"#number:3.58\", \"market_cap\": \"#number:645679244\", \"market_cap_change_24h\": \"#number:-90690750.10903025\", \"market_cap_change_percentage_24h\": \"#number:-12.31592\", \"market_cap_rank\": \"#number:76\", \"max_supply\": \"#number:1000000000.0\", \"name\": \"dYdX\", \"price_change_24h\": \"#number:-0.4933124882881441\", \"price_change_percentage_24h\": \"#number:-12.00395\", \"roi\": null, \"symbol\": \"ethdydx\", \"total_supply\": \"#number:1000000000.0\", \"total_volume\": \"#number:423982566\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.824837\", \"ath_change_percentage\": \"#number:-97.20418\", \"ath_date\": \"2021-11-26T01:03:48.731Z\", \"atl\": \"#number:0.00013475\", \"atl_change_percentage\": \"#number:17013.93522\", \"atl_date\": \"2020-12-28T08:46:48.367Z\", \"circulating_supply\": \"#number:27964174248.6816\", \"current_price\": \"#number:0.02312451\", \"fully_diluted_valuation\": \"#number:639051342\", \"high_24h\": \"#number:0.02540199\", \"id\": \"gala\", \"image\": \"https://assets.coingecko.com/coins/images/12493/large/GALA-COINGECKO.png?1696512310\", \"last_updated\": \"2023-11-16T19:45:50.577Z\", \"low_24h\": \"#number:0.02285251\", \"market_cap\": \"#number:639051342\", \"market_cap_change_24h\": \"#number:-38346045.15449488\", \"market_cap_change_percentage_24h\": \"#number:-5.66079\", \"market_cap_rank\": \"#number:77\", \"max_supply\": \"#number:50000000000.0\", \"name\": \"GALA\", \"price_change_24h\": \"#number:-0.000974649821022314\", \"price_change_percentage_24h\": \"#number:-4.04433\", \"roi\": null, \"symbol\": \"gala\", \"total_supply\": \"#number:27964174248.6816\", \"total_volume\": \"#number:1022187160\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:9.09\", \"ath_change_percentage\": \"#number:-93.49449\", \"ath_date\": \"2021-06-01T01:42:37.064Z\", \"atl\": \"#number:0.351341\", \"atl_change_percentage\": \"#number:68.31873\", \"atl_date\": \"2023-10-11T04:00:22.740Z\", \"circulating_supply\": \"#number:1002742480.84004\", \"current_price\": \"#number:0.591756\", \"fully_diluted_valuation\": \"#number:646440637\", \"high_24h\": \"#number:0.646856\", \"id\": \"mina-protocol\", \"image\": \"https://assets.coingecko.com/coins/images/15628/large/JM4_vQ34_400x400.png?1696515261\", \"last_updated\": \"2023-11-16T19:45:50.682Z\", \"low_24h\": \"#number:0.586132\", \"market_cap\": \"#number:591753260\", \"market_cap_change_24h\": \"#number:-41355894.78599191\", \"market_cap_change_percentage_24h\": \"#number:-6.53219\", \"market_cap_rank\": \"#number:78\", \"max_supply\": null, \"name\": \"Mina Protocol\", \"price_change_24h\": \"#number:-0.03812534560231662\", \"price_change_percentage_24h\": \"#number:-6.05279\", \"roi\": null, \"symbol\": \"mina\", \"total_supply\": \"#number:1095411772.84004\", \"total_volume\": \"#number:27809725\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:28.83\", \"ath_change_percentage\": \"#number:-78.94073\", \"ath_date\": \"2021-12-01T15:09:35.541Z\", \"atl\": \"#number:0.342863\", \"atl_change_percentage\": \"#number:1670.78395\", \"atl_date\": \"2019-02-07T00:00:00.000Z\", \"circulating_supply\": \"#number:96732986.3190288\", \"current_price\": \"#number:6.07\", \"fully_diluted_valuation\": \"#number:875691018\", \"high_24h\": \"#number:6.26\", \"id\": \"kucoin-shares\", \"image\": \"https://assets.coingecko.com/coins/images/1047/large/sa9z79.png?1696502152\", \"last_updated\": \"2023-11-16T19:45:07.080Z\", \"low_24h\": \"#number:6.05\", \"market_cap\": \"#number:587301209\", \"market_cap_change_24h\": \"#number:-9240095.260484934\", \"market_cap_change_percentage_24h\": \"#number:-1.54894\", \"market_cap_rank\": \"#number:79\", \"max_supply\": null, \"name\": \"KuCoin\", \"price_change_24h\": \"#number:-0.09148802551377955\", \"price_change_percentage_24h\": \"#number:-1.48508\", \"roi\": null, \"symbol\": \"kcs\", \"total_supply\": \"#number:144232986.318945\", \"total_volume\": \"#number:212441\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:24.71\", \"ath_change_percentage\": \"#number:-92.6824\", \"ath_date\": \"2021-11-21T17:33:44.178Z\", \"atl\": \"#number:0.128398\", \"atl_change_percentage\": \"#number:1308.36077\", \"atl_date\": \"2021-06-22T12:52:49.089Z\", \"circulating_supply\": \"#number:323714632.757384\", \"current_price\": \"#number:1.81\", \"fully_diluted_valuation\": \"#number:1761763217\", \"high_24h\": \"#number:1.87\", \"id\": \"wemix-token\", \"image\": \"https://assets.coingecko.com/coins/images/12998/large/wemixcoin_color_200.png?1696512788\", \"last_updated\": \"2023-11-16T19:45:58.351Z\", \"low_24h\": \"#number:1.79\", \"market_cap\": \"#number:583122133\", \"market_cap_change_24h\": \"#number:4923090\", \"market_cap_change_percentage_24h\": \"#number:0.85145\", \"market_cap_rank\": \"#number:80\", \"max_supply\": null, \"name\": \"WEMIX\", \"price_change_24h\": \"#number:0.02180859\", \"price_change_percentage_24h\": \"#number:1.21982\", \"roi\": null, \"symbol\": \"wemix\", \"total_supply\": \"#number:978028990.15164\", \"total_volume\": \"#number:5277878\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:43.96\", \"ath_change_percentage\": \"#number:-94.36383\", \"ath_date\": \"2021-04-30T10:08:22.934Z\", \"atl\": \"#number:0.194441\", \"atl_change_percentage\": \"#number:1174.38344\", \"atl_date\": \"2020-11-03T14:29:34.165Z\", \"circulating_supply\": \"#number:233242573.245322\", \"current_price\": \"#number:2.5\", \"fully_diluted_valuation\": \"#number:973085959\", \"high_24h\": \"#number:2.79\", \"id\": \"pancakeswap-token\", \"image\": \"https://assets.coingecko.com/coins/images/12632/large/pancakeswap-cake-logo_%281%29.png?1696512440\", \"last_updated\": \"2023-11-16T19:45:51.596Z\", \"low_24h\": \"#number:2.47\", \"market_cap\": \"#number:581692647\", \"market_cap_change_24h\": \"#number:-58688690.20220137\", \"market_cap_change_percentage_24h\": \"#number:-9.16465\", \"market_cap_rank\": \"#number:81\", \"max_supply\": \"#number:750000000.0\", \"name\": \"PancakeSwap\", \"price_change_24h\": \"#number:-0.2646687169065176\", \"price_change_percentage_24h\": \"#number:-9.56344\", \"roi\": null, \"symbol\": \"cake\", \"total_supply\": \"#number:390180405.538226\", \"total_volume\": \"#number:233151832\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.00038001\", \"ath_change_percentage\": \"#number:-92.19529\", \"ath_date\": \"2021-09-04T17:09:31.137Z\", \"atl\": \"#number:1.847e-05\", \"atl_change_percentage\": \"#number:60.5798\", \"atl_date\": \"2021-07-20T20:49:46.212Z\", \"circulating_supply\": \"#number:19554323423093.0\", \"current_price\": \"#number:2.964e-05\", \"fully_diluted_valuation\": \"#number:618705059\", \"high_24h\": \"#number:3.173e-05\", \"id\": \"ecash\", \"image\": \"https://assets.coingecko.com/coins/images/16646/large/Logo_final-22.png?1696516207\", \"last_updated\": \"2023-11-16T19:45:51.935Z\", \"low_24h\": \"#number:2.948e-05\", \"market_cap\": \"#number:576112326\", \"market_cap_change_24h\": \"#number:-34715265.59723377\", \"market_cap_change_percentage_24h\": \"#number:-5.68332\", \"market_cap_rank\": \"#number:82\", \"max_supply\": \"#number:21000000000000.0\", \"name\": \"eCash\", \"price_change_24h\": \"#number:-1.540436727518e-06\", \"price_change_percentage_24h\": \"#number:-4.94038\", \"roi\": null, \"symbol\": \"xec\", \"total_supply\": \"#number:21000000000000.0\", \"total_volume\": \"#number:6772505\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:2134.61\", \"ath_change_percentage\": \"#number:-8.61029\", \"ath_date\": \"2023-04-16T19:24:52.171Z\", \"atl\": \"#number:1137.25\", \"atl_change_percentage\": \"#number:71.53831\", \"atl_date\": \"2022-11-23T02:25:33.267Z\", \"circulating_supply\": \"#number:292252.618910151\", \"current_price\": \"#number:1946.83\", \"fully_diluted_valuation\": \"#number:569767978\", \"high_24h\": \"#number:2068.4\", \"id\": \"frax-ether\", \"image\": \"https://assets.coingecko.com/coins/images/28284/large/frxETH_icon.png?1696527284\", \"last_updated\": \"2023-11-16T19:45:16.269Z\", \"low_24h\": \"#number:1950.14\", \"market_cap\": \"#number:569767978\", \"market_cap_change_24h\": \"#number:-21334259.805455565\", \"market_cap_change_percentage_24h\": \"#number:-3.60923\", \"market_cap_rank\": \"#number:83\", \"max_supply\": null, \"name\": \"Frax Ether\", \"price_change_24h\": \"#number:-75.85225795495012\", \"price_change_percentage_24h\": \"#number:-3.75009\", \"roi\": null, \"symbol\": \"frxeth\", \"total_supply\": \"#number:292252.618910151\", \"total_volume\": \"#number:1775650\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:22.3\", \"ath_change_percentage\": \"#number:-68.53495\", \"ath_date\": \"2022-10-31T10:23:59.455Z\", \"atl\": \"#number:0.111255\", \"atl_change_percentage\": \"#number:6205.81993\", \"atl_date\": \"2019-04-28T00:00:00.000Z\", \"circulating_supply\": \"#number:79995999.94518414\", \"current_price\": \"#number:7.02\", \"fully_diluted_valuation\": \"#number:701551999\", \"high_24h\": \"#number:7.41\", \"id\": \"tokenize-xchange\", \"image\": \"https://assets.coingecko.com/coins/images/4984/large/TKX_-_Logo_-_RGB-15.png?1696505519\", \"last_updated\": \"2023-11-16T19:45:00.397Z\", \"low_24h\": \"#number:6.87\", \"market_cap\": \"#number:561213536\", \"market_cap_change_24h\": \"#number:12022603\", \"market_cap_change_percentage_24h\": \"#number:2.18915\", \"market_cap_rank\": \"#number:85\", \"max_supply\": \"#number:100000000.0\", \"name\": \"Tokenize Xchange\", \"price_change_24h\": \"#number:0.140037\", \"price_change_percentage_24h\": \"#number:2.03677\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:2314.9810625702353\", \"times\": \"#number:23.14981062570235\"}, \"symbol\": \"tkx\", \"total_supply\": \"#number:100000000.0\", \"total_volume\": \"#number:12346163\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:61.9\", \"ath_change_percentage\": \"#number:-54.33825\", \"ath_date\": \"2023-04-16T19:20:19.534Z\", \"atl\": \"#number:0.00884718\", \"atl_change_percentage\": \"#number:319365.44672\", \"atl_date\": \"2018-08-28T00:00:00.000Z\", \"circulating_supply\": \"#number:19842347.4627471\", \"current_price\": \"#number:28.27\", \"fully_diluted_valuation\": \"#number:560816594\", \"high_24h\": \"#number:30.76\", \"id\": \"rocket-pool\", \"image\": \"https://assets.coingecko.com/coins/images/2090/large/rocket_pool_%28RPL%29.png?1696503058\", \"last_updated\": \"2023-11-16T19:45:57.931Z\", \"low_24h\": \"#number:28.19\", \"market_cap\": \"#number:560816594\", \"market_cap_change_24h\": \"#number:-15402508.663068771\", \"market_cap_change_percentage_24h\": \"#number:-2.67303\", \"market_cap_rank\": \"#number:84\", \"max_supply\": null, \"name\": \"Rocket Pool\", \"price_change_24h\": \"#number:-0.7477532194019219\", \"price_change_percentage_24h\": \"#number:-2.57683\", \"roi\": null, \"symbol\": \"rpl\", \"total_supply\": \"#number:19842347.4627471\", \"total_volume\": \"#number:7175588\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:12.94\", \"ath_change_percentage\": \"#number:-68.1308\", \"ath_date\": \"2021-05-12T11:39:16.531Z\", \"atl\": \"#number:0.25754\", \"atl_change_percentage\": \"#number:1501.48454\", \"atl_date\": \"2020-03-13T02:18:02.481Z\", \"circulating_supply\": \"#number:136232296.7235079\", \"current_price\": \"#number:4.12\", \"fully_diluted_valuation\": \"#number:1231660203\", \"high_24h\": \"#number:4.22\", \"id\": \"gatechain-token\", \"image\": \"https://assets.coingecko.com/coins/images/8183/large/gate.png?1696508395\", \"last_updated\": \"2023-11-16T19:45:45.706Z\", \"low_24h\": \"#number:4.11\", \"market_cap\": \"#number:559306327\", \"market_cap_change_24h\": \"#number:-7767498.417299986\", \"market_cap_change_percentage_24h\": \"#number:-1.36975\", \"market_cap_rank\": \"#number:86\", \"max_supply\": null, \"name\": \"Gate\", \"price_change_24h\": \"#number:-0.04418717926811322\", \"price_change_percentage_24h\": \"#number:-1.06157\", \"roi\": null, \"symbol\": \"gt\", \"total_supply\": \"#number:300000000.0\", \"total_volume\": \"#number:2214212\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:42.8\", \"ath_change_percentage\": \"#number:-82.54084\", \"ath_date\": \"2022-01-12T15:22:27.465Z\", \"atl\": \"#number:1.5\", \"atl_change_percentage\": \"#number:397.11798\", \"atl_date\": \"2021-06-25T16:50:51.447Z\", \"circulating_supply\": \"#number:75080182.1550574\", \"current_price\": \"#number:7.43\", \"fully_diluted_valuation\": \"#number:737481915\", \"high_24h\": \"#number:8.2\", \"id\": \"frax-share\", \"image\": \"https://assets.coingecko.com/coins/images/13423/large/Frax_Shares_icon.png?1696513183\", \"last_updated\": \"2023-11-16T19:45:57.689Z\", \"low_24h\": \"#number:7.4\", \"market_cap\": \"#number:555471968\", \"market_cap_change_24h\": \"#number:-53899530.406995535\", \"market_cap_change_percentage_24h\": \"#number:-8.8451\", \"market_cap_rank\": \"#number:87\", \"max_supply\": \"#number:99681495.5911336\", \"name\": \"Frax Share\", \"price_change_24h\": \"#number:-0.7172560091096294\", \"price_change_percentage_24h\": \"#number:-8.80462\", \"roi\": null, \"symbol\": \"fxs\", \"total_supply\": \"#number:99681495.5911336\", \"total_volume\": \"#number:45775715\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:4.34\", \"ath_change_percentage\": \"#number:-96.07109\", \"ath_date\": \"2021-03-30T03:44:28.828Z\", \"atl\": \"#number:0.06044\", \"atl_change_percentage\": \"#number:182.05388\", \"atl_date\": \"2020-04-29T08:19:34.574Z\", \"circulating_supply\": \"#number:3242864064.58509\", \"current_price\": \"#number:0.170858\", \"fully_diluted_valuation\": null, \"high_24h\": \"#number:0.179648\", \"id\": \"klay-token\", \"image\": \"https://assets.coingecko.com/coins/images/9672/large/klaytn.png?1696509742\", \"last_updated\": \"2023-11-16T19:45:57.052Z\", \"low_24h\": \"#number:0.168426\", \"market_cap\": \"#number:553636954\", \"market_cap_change_24h\": \"#number:-3675428.231668949\", \"market_cap_change_percentage_24h\": \"#number:-0.65949\", \"market_cap_rank\": \"#number:88\", \"max_supply\": null, \"name\": \"Klaytn\", \"price_change_24h\": \"#number:0.00041739\", \"price_change_percentage_24h\": \"#number:0.24489\", \"roi\": null, \"symbol\": \"klay\", \"total_supply\": null, \"total_volume\": \"#number:25791985\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:5.25\", \"ath_change_percentage\": \"#number:-96.52538\", \"ath_date\": \"2017-12-19T00:00:00.000Z\", \"atl\": \"#number:0.081637\", \"atl_change_percentage\": \"#number:123.39678\", \"atl_date\": \"2020-03-13T02:22:41.168Z\", \"circulating_supply\": \"#number:3018990414.0\", \"current_price\": \"#number:0.183055\", \"fully_diluted_valuation\": \"#number:838920917\", \"high_24h\": \"#number:0.195622\", \"id\": \"iota\", \"image\": \"https://assets.coingecko.com/coins/images/692/large/IOTA_Swirl.png?1696501881\", \"last_updated\": \"2023-11-16T19:45:56.524Z\", \"low_24h\": \"#number:0.181601\", \"market_cap\": \"#number:550585697\", \"market_cap_change_24h\": \"#number:-31143847.253217697\", \"market_cap_change_percentage_24h\": \"#number:-5.35366\", \"market_cap_rank\": \"#number:89\", \"max_supply\": \"#number:4600000000.0\", \"name\": \"IOTA\", \"price_change_24h\": \"#number:-0.009564382235077523\", \"price_change_percentage_24h\": \"#number:-4.96544\", \"roi\": {\"currency\": \"btc\", \"percentage\": \"#number:282.0770153385147\", \"times\": \"#number:2.820770153385147\"}, \"symbol\": \"iota\", \"total_supply\": \"#number:4600000000.0\", \"total_volume\": \"#number:10958545\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:17.32\", \"ath_change_percentage\": \"#number:-41.05892\", \"ath_date\": \"2023-07-16T21:40:08.888Z\", \"atl\": \"#number:3.44\", \"atl_change_percentage\": \"#number:196.78923\", \"atl_date\": \"2023-02-13T02:53:08.933Z\", \"circulating_supply\": \"#number:53837995.7087729\", \"current_price\": \"#number:10.23\", \"fully_diluted_valuation\": \"#number:10205529678\", \"high_24h\": \"#number:10.58\", \"id\": \"cheelee\", \"image\": \"https://assets.coingecko.com/coins/images/28573/large/CHEEL_%D1%82%D0%BE%D0%BD%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%B2%D0%BE%D0%B4%D0%BA%D0%B0_%283%29.png?1696527561\", \"last_updated\": \"2023-11-16T19:45:00.399Z\", \"low_24h\": \"#number:10.16\", \"market_cap\": \"#number:549445263\", \"market_cap_change_24h\": \"#number:-12202765.028671145\", \"market_cap_change_percentage_24h\": \"#number:-2.17267\", \"market_cap_rank\": \"#number:90\", \"max_supply\": \"#number:1000000000.0\", \"name\": \"Cheelee\", \"price_change_24h\": \"#number:-0.226967701882824\", \"price_change_percentage_24h\": \"#number:-2.16948\", \"roi\": null, \"symbol\": \"cheel\", \"total_supply\": \"#number:1000000000.0\", \"total_volume\": \"#number:4112230\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:2.16\", \"ath_change_percentage\": \"#number:-74.45241\", \"ath_date\": \"2023-05-03T12:00:26.430Z\", \"atl\": \"#number:0.364846\", \"atl_change_percentage\": \"#number:51.4256\", \"atl_date\": \"2023-10-19T10:40:30.078Z\", \"circulating_supply\": \"#number:965577711.312692\", \"current_price\": \"#number:0.560194\", \"fully_diluted_valuation\": \"#number:5599216816\", \"high_24h\": \"#number:0.637203\", \"id\": \"sui\", \"image\": \"https://assets.coingecko.com/coins/images/26375/large/sui_asset.jpeg?1696525453\", \"last_updated\": \"2023-11-16T19:45:52.604Z\", \"low_24h\": \"#number:0.552687\", \"market_cap\": \"#number:540647896\", \"market_cap_change_24h\": \"#number:-48763012.93837476\", \"market_cap_change_percentage_24h\": \"#number:-8.27318\", \"market_cap_rank\": \"#number:92\", \"max_supply\": \"#number:10000000000.0\", \"name\": \"Sui\", \"price_change_24h\": \"#number:-0.049272263908497704\", \"price_change_percentage_24h\": \"#number:-8.0845\", \"roi\": null, \"symbol\": \"sui\", \"total_supply\": \"#number:10000000000.0\", \"total_volume\": \"#number:163048961\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:1.7\", \"ath_change_percentage\": \"#number:-90.77667\", \"ath_date\": \"2021-03-27T03:43:35.178Z\", \"atl\": \"#number:0.02199898\", \"atl_change_percentage\": \"#number:613.09995\", \"atl_date\": \"2022-12-30T08:16:30.345Z\", \"circulating_supply\": \"#number:3455883865.72425\", \"current_price\": \"#number:0.157178\", \"fully_diluted_valuation\": \"#number:848585333\", \"high_24h\": \"#number:0.17409\", \"id\": \"conflux-token\", \"image\": \"https://assets.coingecko.com/coins/images/13079/large/3vuYMbjN.png?1696512867\", \"last_updated\": \"2023-11-16T19:45:54.251Z\", \"low_24h\": \"#number:0.155823\", \"market_cap\": \"#number:539048508\", \"market_cap_change_24h\": \"#number:-44937900.828650355\", \"market_cap_change_percentage_24h\": \"#number:-7.69503\", \"market_cap_rank\": \"#number:91\", \"max_supply\": null, \"name\": \"Conflux\", \"price_change_24h\": \"#number:-0.011567636962305951\", \"price_change_percentage_24h\": \"#number:-6.85508\", \"roi\": null, \"symbol\": \"cfx\", \"total_supply\": \"#number:5440349651.96635\", \"total_volume\": \"#number:48358173\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:0.878633\", \"ath_change_percentage\": \"#number:-91.45013\", \"ath_date\": \"2021-03-13T08:04:21.200Z\", \"atl\": \"#number:0.00410887\", \"atl_change_percentage\": \"#number:1728.28635\", \"atl_date\": \"2019-09-28T00:00:00.000Z\", \"circulating_supply\": \"#number:6975647158.46\", \"current_price\": \"#number:0.075394\", \"fully_diluted_valuation\": \"#number:665511070\", \"high_24h\": \"#number:0.081223\", \"id\": \"chiliz\", \"image\": \"https://assets.coingecko.com/coins/images/8834/large/CHZ_Token_updated.png?1696508986\", \"last_updated\": \"2023-11-16T19:45:57.804Z\", \"low_24h\": \"#number:0.074778\", \"market_cap\": \"#number:522266670\", \"market_cap_change_24h\": \"#number:-32121019.625773787\", \"market_cap_change_percentage_24h\": \"#number:-5.79396\", \"market_cap_rank\": \"#number:93\", \"max_supply\": \"#number:8888888888.0\", \"name\": \"Chiliz\", \"price_change_24h\": \"#number:-0.003860016855294427\", \"price_change_percentage_24h\": \"#number:-4.87042\", \"roi\": {\"currency\": \"usd\", \"percentage\": \"#number:242.7015758393949\", \"times\": \"#number:2.427015758393949\"}, \"symbol\": \"chz\", \"total_supply\": \"#number:8888888888.0\", \"total_volume\": \"#number:77897434\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:28.52\", \"ath_change_percentage\": \"#number:-13.67959\", \"ath_date\": \"2023-05-08T10:00:30.880Z\", \"atl\": \"#number:2.86\", \"atl_change_percentage\": \"#number:760.36802\", \"atl_date\": \"2023-09-11T15:22:32.140Z\", \"circulating_supply\": \"#number:21000000.0\", \"current_price\": \"#number:24.93\", \"fully_diluted_valuation\": \"#number:521762989\", \"high_24h\": \"#number:27.52\", \"id\": \"ordinals\", \"image\": \"https://assets.coingecko.com/coins/images/30162/large/ordi.png?1696529082\", \"last_updated\": \"2023-11-16T19:45:57.930Z\", \"low_24h\": \"#number:23.75\", \"market_cap\": \"#number:521762989\", \"market_cap_change_24h\": \"#number:10411792\", \"market_cap_change_percentage_24h\": \"#number:2.03613\", \"market_cap_rank\": \"#number:94\", \"max_supply\": null, \"name\": \"ORDI\", \"price_change_24h\": \"#number:0.537933\", \"price_change_percentage_24h\": \"#number:2.20528\", \"roi\": null, \"symbol\": \"ordi\", \"total_supply\": \"#number:21000000.0\", \"total_volume\": \"#number:376604354\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:15.37\", \"ath_change_percentage\": \"#number:-96.28539\", \"ath_date\": \"2020-08-14T00:00:00.000Z\", \"atl\": \"#number:0.331577\", \"atl_change_percentage\": \"#number:72.21148\", \"atl_date\": \"2020-11-05T13:09:50.181Z\", \"circulating_supply\": \"#number:915063841.0\", \"current_price\": \"#number:0.572471\", \"fully_diluted_valuation\": \"#number:1156058796\", \"high_24h\": \"#number:0.62199\", \"id\": \"curve-dao-token\", \"image\": \"https://assets.coingecko.com/coins/images/12124/large/Curve.png?1696511967\", \"last_updated\": \"2023-11-16T19:45:49.522Z\", \"low_24h\": \"#number:0.566988\", \"market_cap\": \"#number:519148309\", \"market_cap_change_24h\": \"#number:-35873445.37065643\", \"market_cap_change_percentage_24h\": \"#number:-6.46343\", \"market_cap_rank\": \"#number:95\", \"max_supply\": \"#number:3303030299.0\", \"name\": \"Curve DAO\", \"price_change_24h\": \"#number:-0.03628532093786207\", \"price_change_percentage_24h\": \"#number:-5.96057\", \"roi\": null, \"symbol\": \"crv\", \"total_supply\": \"#number:2037698253.99539\", \"total_volume\": \"#number:117299056\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:26.7\", \"ath_change_percentage\": \"#number:-94.8458\", \"ath_date\": \"2022-04-28T21:44:21.164Z\", \"atl\": \"#number:1.008\", \"atl_change_percentage\": \"#number:36.56448\", \"atl_date\": \"2023-10-10T20:51:07.411Z\", \"circulating_supply\": \"#number:368593750.0\", \"current_price\": \"#number:1.39\", \"fully_diluted_valuation\": \"#number:1378515399\", \"high_24h\": \"#number:1.5\", \"id\": \"apecoin\", \"image\": \"https://assets.coingecko.com/coins/images/24383/large/apecoin.jpg?1696523566\", \"last_updated\": \"2023-11-16T19:45:53.452Z\", \"low_24h\": \"#number:1.38\", \"market_cap\": \"#number:508112161\", \"market_cap_change_24h\": \"#number:-30186511.09446186\", \"market_cap_change_percentage_24h\": \"#number:-5.60776\", \"market_cap_rank\": \"#number:96\", \"max_supply\": \"#number:1000000000.0\", \"name\": \"ApeCoin\", \"price_change_24h\": \"#number:-0.06782278066298475\", \"price_change_percentage_24h\": \"#number:-4.6542\", \"roi\": null, \"symbol\": \"ape\", \"total_supply\": \"#number:1000000000.0\", \"total_volume\": \"#number:85763964\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:1911.26\", \"ath_change_percentage\": \"#number:-95.55518\", \"ath_date\": \"2021-11-30T15:18:57.382Z\", \"atl\": \"#number:29.23\", \"atl_change_percentage\": \"#number:190.67085\", \"atl_date\": \"2021-06-22T14:11:59.151Z\", \"circulating_supply\": \"#number:6038626.34335995\", \"current_price\": \"#number:84.81\", \"fully_diluted_valuation\": \"#number:808263918\", \"high_24h\": \"#number:98.11\", \"id\": \"illuvium\", \"image\": \"https://assets.coingecko.com/coins/images/14468/large/logo-200x200.png?1696514154\", \"last_updated\": \"2023-11-16T19:45:57.841Z\", \"low_24h\": \"#number:83.6\", \"market_cap\": \"#number:507742996\", \"market_cap_change_24h\": \"#number:-46425768.41530746\", \"market_cap_change_percentage_24h\": \"#number:-8.37755\", \"market_cap_rank\": \"#number:97\", \"max_supply\": null, \"name\": \"Illuvium\", \"price_change_24h\": \"#number:-6.107166751924979\", \"price_change_percentage_24h\": \"#number:-6.71756\", \"roi\": null, \"symbol\": \"ilv\", \"total_supply\": \"#number:9612744.69015558\", \"total_volume\": \"#number:40496482\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:2.72\", \"ath_change_percentage\": \"#number:-55.65608\", \"ath_date\": \"2022-12-11T23:25:46.205Z\", \"atl\": \"#number:0.00277641\", \"atl_change_percentage\": \"#number:43357.44786\", \"atl_date\": \"2020-06-09T09:15:06.983Z\", \"circulating_supply\": \"#number:416649900.0\", \"current_price\": \"#number:1.21\", \"fully_diluted_valuation\": \"#number:1210741849\", \"high_24h\": \"#number:1.3\", \"id\": \"trust-wallet-token\", \"image\": \"https://assets.coingecko.com/coins/images/11085/large/Trust.png?1696511026\", \"last_updated\": \"2023-11-16T19:45:57.000Z\", \"low_24h\": \"#number:1.2\", \"market_cap\": \"#number:504455470\", \"market_cap_change_24h\": \"#number:-9688318.605401635\", \"market_cap_change_percentage_24h\": \"#number:-1.88436\", \"market_cap_rank\": \"#number:98\", \"max_supply\": null, \"name\": \"Trust Wallet\", \"price_change_24h\": \"#number:-0.021255007540449844\", \"price_change_percentage_24h\": \"#number:-1.72511\", \"roi\": null, \"symbol\": \"twt\", \"total_supply\": \"#number:1000000000.0\", \"total_volume\": \"#number:49354927\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:2169.74\", \"ath_change_percentage\": \"#number:-8.61972\", \"ath_date\": \"2023-03-15T20:36:21.941Z\", \"atl\": \"#number:1447.84\", \"atl_change_percentage\": \"#number:36.94285\", \"atl_date\": \"2020-03-19T13:45:41.821Z\", \"circulating_supply\": \"#number:246524.33\", \"current_price\": \"#number:1984.33\", \"fully_diluted_valuation\": \"#number:489186567\", \"high_24h\": \"#number:1986.84\", \"id\": \"tether-gold\", \"image\": \"https://assets.coingecko.com/coins/images/10481/large/Tether_Gold.png?1696510471\", \"last_updated\": \"2023-11-16T19:45:48.160Z\", \"low_24h\": \"#number:1957.65\", \"market_cap\": \"#number:489186567\", \"market_cap_change_24h\": \"#number:5607689\", \"market_cap_change_percentage_24h\": \"#number:1.15962\", \"market_cap_rank\": \"#number:99\", \"max_supply\": null, \"name\": \"Tether Gold\", \"price_change_24h\": \"#number:21.36\", \"price_change_percentage_24h\": \"#number:1.08835\", \"roi\": null, \"symbol\": \"xaut\", \"total_supply\": \"#number:246524.33\", \"total_volume\": \"#number:10967953\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"ath\": \"#number:97.75\", \"ath_change_percentage\": \"#number:-59.29737\", \"ath_date\": \"2021-11-21T12:39:57.508Z\", \"atl\": \"#number:1.89\", \"atl_change_percentage\": \"#number:2009.27757\", \"atl_date\": \"2020-03-13T02:22:33.711Z\", \"circulating_supply\": \"#number:12251971.3566187\", \"current_price\": \"#number:39.79\", \"fully_diluted_valuation\": \"#number:487518330\", \"high_24h\": \"#number:41.72\", \"id\": \"compound-ether\", \"image\": \"https://assets.coingecko.com/coins/images/10643/large/ceth.png?1696510617\", \"last_updated\": \"2023-11-16T19:45:06.106Z\", \"low_24h\": \"#number:39.79\", \"market_cap\": \"#number:487469834\", \"market_cap_change_24h\": \"#number:-14462248.208115518\", \"market_cap_change_percentage_24h\": \"#number:-2.88132\", \"market_cap_rank\": \"#number:100\", \"max_supply\": null, \"name\": \"cETH\", \"price_change_24h\": \"#number:-1.1789431310866902\", \"price_change_percentage_24h\": \"#number:-2.87786\", \"roi\": null, \"symbol\": \"ceth\", \"total_supply\": \"#number:12253190.2573655\", \"total_volume\": \"#number:165.05\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "connection_test": {
+  "good": 0,
+  "missing": true
+ },
+ "csv": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "id"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "score"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "flag"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "flag": {
+       "type": [
+        "null",
+        "boolean"
+       ]
+      },
+      "id": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "score": {
+       "type": [
+        "null",
+        "number"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"flag\": {\"type\": [\"null\", \"boolean\"]}, \"id\": {\"type\": [\"null\", \"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}, \"score\": {\"type\": [\"null\", \"number\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"flag\": true, \"id\": \"#number:1\", \"name\": \"ann\", \"score\": \"#number:1.5\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"flag\": false, \"id\": \"#number:2\", \"name\": \"b, ob\", \"score\": null}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"flag\": true, \"id\": \"#number:3\", \"name\": null, \"score\": \"#number:7.0\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "csv_gz": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "id"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "id": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"null\", \"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"id\": \"#number:1\", \"name\": \"ann\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"id\": \"#number:2\", \"name\": \"bob\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "csv_noheader": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "column_1"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "column_2"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "column_3"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "column_1": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "column_2": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "column_3": {
+       "type": [
+        "null",
+        "number"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"column_1\": {\"type\": [\"null\", \"integer\"]}, \"column_2\": {\"type\": [\"null\", \"string\"]}, \"column_3\": {\"type\": [\"null\", \"number\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"column_1\": \"#number:1\", \"column_2\": \"ann\", \"column_3\": \"#number:1.5\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"column_1\": \"#number:2\", \"column_2\": \"bob\", \"column_3\": \"#number:2.0\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "echo_get": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "method"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "path"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "query"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "body"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "user_agent"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "token"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "content_type"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "body": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "content_type": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "method": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "path": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "query": {
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "token": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "user_agent": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"body\": {\"type\": [\"null\", \"string\"]}, \"content_type\": {\"type\": [\"null\", \"string\"]}, \"method\": {\"type\": [\"null\", \"string\"]}, \"path\": {\"type\": [\"null\", \"string\"]}, \"query\": {\"type\": [\"null\", \"object\"]}, \"token\": {\"type\": [\"null\", \"string\"]}, \"user_agent\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"body\": null, \"content_type\": null, \"method\": \"GET\", \"path\": \"/echo\", \"query\": {\"b\": [\"3\"], \"c\": [\"x y\"]}, \"token\": \"secret\", \"user_agent\": \"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko)              Chrome/86.0.4240.111 Safari/537.36\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "echo_post": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "method"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "path"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "query"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "body"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "user_agent"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "token"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "content_type"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "body": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "content_type": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "method": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "path": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "query": {
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "token": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "user_agent": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"body\": {\"type\": [\"null\", \"string\"]}, \"content_type\": {\"type\": [\"null\", \"string\"]}, \"method\": {\"type\": [\"null\", \"string\"]}, \"path\": {\"type\": [\"null\", \"string\"]}, \"query\": {\"type\": [\"null\", \"object\"]}, \"token\": {\"type\": [\"null\", \"string\"]}, \"user_agent\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"body\": \"k=v&n=1\", \"content_type\": \"application/x-www-form-urlencoded\", \"method\": \"POST\", \"path\": \"/echo\", \"query\": {}, \"token\": null, \"user_agent\": \"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko)              Chrome/86.0.4240.111 Safari/537.36\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "html": "fails",
+ "json": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "id"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "score"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "ok"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "tags"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "meta"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "mixed"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "big"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "none"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "ints_floats"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "later"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "big": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "id": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "ints_floats": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "later": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "meta": {
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "mixed": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "none": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "ok": {
+       "type": [
+        "null",
+        "boolean"
+       ]
+      },
+      "score": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "tags": {
+       "type": [
+        "null",
+        "array"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"big\": {\"type\": [\"null\", \"integer\"]}, \"id\": {\"type\": [\"null\", \"integer\"]}, \"ints_floats\": {\"type\": [\"null\", \"number\"]}, \"later\": {\"type\": [\"null\", \"string\"]}, \"meta\": {\"type\": [\"null\", \"object\"]}, \"mixed\": {\"type\": [\"null\", \"string\"]}, \"name\": {\"type\": [\"null\", \"string\"]}, \"none\": {\"type\": [\"null\", \"string\"]}, \"ok\": {\"type\": [\"null\", \"boolean\"]}, \"score\": {\"type\": [\"null\", \"number\"]}, \"tags\": {\"type\": [\"null\", \"array\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"big\": \"#number:1180591620717411303424\", \"id\": \"#number:1\", \"ints_floats\": \"#number:1\", \"later\": null, \"meta\": {\"k\": \"#number:1\"}, \"mixed\": \"#number:1\", \"name\": \"ann\", \"none\": null, \"ok\": true, \"score\": \"#number:1.5\", \"tags\": [\"a\"]}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"big\": null, \"id\": \"#number:2\", \"ints_floats\": \"#number:2.5\", \"later\": \"only here\", \"meta\": null, \"mixed\": \"x\", \"name\": \"ñ \\\"q\\\"\", \"none\": null, \"ok\": null, \"score\": null, \"tags\": []}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "json_lists": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "col0"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "col1"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "col2"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "col0": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "col1": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "col2": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"col0\": {\"type\": [\"null\", \"integer\"]}, \"col1\": {\"type\": [\"null\", \"string\"]}, \"col2\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"col0\": \"#number:1\", \"col1\": \"a\", \"col2\": null}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"col0\": \"#number:2\", \"col1\": \"b\", \"col2\": \"extra\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"col0\": \"#number:3\", \"col1\": null, \"col2\": null}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "json_parser": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "n"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "n": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"n\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"n\": \"#number:1\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"n\": \"#number:2\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "json_parser_index": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "x"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "x": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"x\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"x\": \"first\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "json_text": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "column_1"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "column_1": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"column_1\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"column_1\": \"just text\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "json_values_columns": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "n"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "n": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"n\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"n\": \"#number:1\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"n\": \"#number:2\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"n\": \"#number:3\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "missing": "fails",
+ "sheet_csv": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "teste"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "first_name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "second_name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "email"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "email": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "first_name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "second_name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "teste": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"email\": {\"type\": [\"null\", \"string\"]}, \"first_name\": {\"type\": [\"null\", \"string\"]}, \"second_name\": {\"type\": [\"null\", \"string\"]}, \"teste\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"email\": \"stythacott0@sina.com.cn\", \"first_name\": \"Sadella\", \"second_name\": \"Tythacott\", \"teste\": \"#number:1\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mflaune1@si.edu\", \"first_name\": \"Melessa\", \"second_name\": \"Flaune\", \"teste\": \"#number:2\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"cfilipowicz2@guardian.co.uk\", \"first_name\": \"Caroljean\", \"second_name\": \"Filipowicz\", \"teste\": \"#number:3\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dwannan3@people.com.cn\", \"first_name\": \"Doll\", \"second_name\": \"Wannan\", \"teste\": \"#number:4\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ngiraudy4@pagesperso-orange.fr\", \"first_name\": \"Nancy\", \"second_name\": \"Giraudy\", \"teste\": \"#number:5\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dbimson5@vinaora.com\", \"first_name\": \"Dominic\", \"second_name\": \"Bimson\", \"teste\": \"#number:6\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"kbishopp6@cdc.gov\", \"first_name\": \"Kikelia\", \"second_name\": \"Bishopp\", \"teste\": \"#number:7\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"apomfrett7@wikipedia.org\", \"first_name\": \"Andrus\", \"second_name\": \"Pomfrett\", \"teste\": \"#number:8\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"wfillingham8@google.co.uk\", \"first_name\": \"Wildon\", \"second_name\": \"Fillingham\", \"teste\": \"#number:9\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"aleechman9@jalbum.net\", \"first_name\": \"Alfonse\", \"second_name\": \"Leechman\", \"teste\": \"#number:10\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"pemblema@opera.com\", \"first_name\": \"Phil\", \"second_name\": \"Emblem\", \"teste\": \"#number:11\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ebrewerb@istockphoto.com\", \"first_name\": \"Eyde\", \"second_name\": \"Brewer\", \"teste\": \"#number:12\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"glawlancec@addthis.com\", \"first_name\": \"Ginevra\", \"second_name\": \"Lawlance\", \"teste\": \"#number:13\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"rfulgerd@admin.ch\", \"first_name\": \"Rosalia\", \"second_name\": \"Fulger\", \"teste\": \"#number:14\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ewardelle@surveymonkey.com\", \"first_name\": \"Ellyn\", \"second_name\": \"Wardell\", \"teste\": \"#number:15\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"amellonf@mayoclinic.com\", \"first_name\": \"Aubrette\", \"second_name\": \"Mellon\", \"teste\": \"#number:16\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dkilshawg@columbia.edu\", \"first_name\": \"Daniela\", \"second_name\": \"Kilshaw\", \"teste\": \"#number:17\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"srafflesh@dedecms.com\", \"first_name\": \"Steffie\", \"second_name\": \"Raffles\", \"teste\": \"#number:18\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"adurretti@themeforest.net\", \"first_name\": \"Allie\", \"second_name\": \"Durrett\", \"teste\": \"#number:19\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"vgreenshieldsj@goodreads.com\", \"first_name\": \"Vilma\", \"second_name\": \"Greenshields\", \"teste\": \"#number:20\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tshotboltk@ucla.edu\", \"first_name\": \"Terrance\", \"second_name\": \"Shotbolt\", \"teste\": \"#number:21\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"fmugel@berkeley.edu\", \"first_name\": \"Forester\", \"second_name\": \"Muge\", \"teste\": \"#number:22\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ajeremiahm@studiopress.com\", \"first_name\": \"Anissa\", \"second_name\": \"Jeremiah\", \"teste\": \"#number:23\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"rcown@exblog.jp\", \"first_name\": \"Reuben\", \"second_name\": \"Cow\", \"teste\": \"#number:24\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tgallardo@canalblog.com\", \"first_name\": \"Tate\", \"second_name\": \"Gallard\", \"teste\": \"#number:25\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"bcomelinip@i2i.jp\", \"first_name\": \"Babara\", \"second_name\": \"Comelini\", \"teste\": \"#number:26\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"nmcgilroyq@webnode.com\", \"first_name\": \"Nestor\", \"second_name\": \"McGilroy\", \"teste\": \"#number:27\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ojendricker@howstuffworks.com\", \"first_name\": \"Onida\", \"second_name\": \"Jendricke\", \"teste\": \"#number:28\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ldoornboss@google.com\", \"first_name\": \"Lindsay\", \"second_name\": \"Doornbos\", \"teste\": \"#number:29\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"vwhitesont@mtv.com\", \"first_name\": \"Vida\", \"second_name\": \"Whiteson\", \"teste\": \"#number:30\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"kmutlowu@hibu.com\", \"first_name\": \"Kenna\", \"second_name\": \"Mutlow\", \"teste\": \"#number:31\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dhectorv@ucsd.edu\", \"first_name\": \"Dion\", \"second_name\": \"Hector\", \"teste\": \"#number:32\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"lcocklingw@deliciousdays.com\", \"first_name\": \"Lian\", \"second_name\": \"Cockling\", \"teste\": \"#number:33\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dspoolex@ucla.edu\", \"first_name\": \"Donall\", \"second_name\": \"Spoole\", \"teste\": \"#number:34\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mdyetty@godaddy.com\", \"first_name\": \"Marcellina\", \"second_name\": \"Dyett\", \"teste\": \"#number:35\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"clippettz@thetimes.co.uk\", \"first_name\": \"Coreen\", \"second_name\": \"Lippett\", \"teste\": \"#number:36\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"shundy10@gizmodo.com\", \"first_name\": \"Salomon\", \"second_name\": \"Hundy\", \"teste\": \"#number:37\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"sstruys11@clickbank.net\", \"first_name\": \"Siward\", \"second_name\": \"Struys\", \"teste\": \"#number:38\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mblockwell12@census.gov\", \"first_name\": \"Malorie\", \"second_name\": \"Blockwell\", \"teste\": \"#number:39\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"pbullene13@tripod.com\", \"first_name\": \"Pennie\", \"second_name\": \"Bullene\", \"teste\": \"#number:40\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tbernardy14@go.com\", \"first_name\": \"Teodoor\", \"second_name\": \"Bernardy\", \"teste\": \"#number:41\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"whabbijam15@stanford.edu\", \"first_name\": \"Willie\", \"second_name\": \"Habbijam\", \"teste\": \"#number:42\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tlockey16@webnode.com\", \"first_name\": \"Toinette\", \"second_name\": \"Lockey\", \"teste\": \"#number:43\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"cjinda17@answers.com\", \"first_name\": \"Clerkclaude\", \"second_name\": \"Jinda\", \"teste\": \"#number:44\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"egeerling18@mozilla.org\", \"first_name\": \"Everard\", \"second_name\": \"Geerling\", \"teste\": \"#number:45\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"gdarbishire19@cdbaby.com\", \"first_name\": \"Granville\", \"second_name\": \"Darbishire\", \"teste\": \"#number:46\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"gmanueli1a@biblegateway.com\", \"first_name\": \"Graeme\", \"second_name\": \"Manueli\", \"teste\": \"#number:47\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"cborit1b@amazon.com\", \"first_name\": \"Calli\", \"second_name\": \"Borit\", \"teste\": \"#number:48\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mcroisdall1c@slate.com\", \"first_name\": \"Maurise\", \"second_name\": \"Croisdall\", \"teste\": \"#number:49\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tblack1d@exblog.jp\", \"first_name\": \"Tades\", \"second_name\": \"Black\", \"teste\": \"#number:50\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "sheet_tsv": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "teste"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "first_name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "second_name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "email"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "email": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "first_name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "second_name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "teste": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"email\": {\"type\": [\"null\", \"string\"]}, \"first_name\": {\"type\": [\"null\", \"string\"]}, \"second_name\": {\"type\": [\"null\", \"string\"]}, \"teste\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"email\": \"stythacott0@sina.com.cn\", \"first_name\": \"Sadella\", \"second_name\": \"Tythacott\", \"teste\": \"#number:1\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mflaune1@si.edu\", \"first_name\": \"Melessa\", \"second_name\": \"Flaune\", \"teste\": \"#number:2\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"cfilipowicz2@guardian.co.uk\", \"first_name\": \"Caroljean\", \"second_name\": \"Filipowicz\", \"teste\": \"#number:3\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dwannan3@people.com.cn\", \"first_name\": \"Doll\", \"second_name\": \"Wannan\", \"teste\": \"#number:4\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ngiraudy4@pagesperso-orange.fr\", \"first_name\": \"Nancy\", \"second_name\": \"Giraudy\", \"teste\": \"#number:5\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dbimson5@vinaora.com\", \"first_name\": \"Dominic\", \"second_name\": \"Bimson\", \"teste\": \"#number:6\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"kbishopp6@cdc.gov\", \"first_name\": \"Kikelia\", \"second_name\": \"Bishopp\", \"teste\": \"#number:7\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"apomfrett7@wikipedia.org\", \"first_name\": \"Andrus\", \"second_name\": \"Pomfrett\", \"teste\": \"#number:8\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"wfillingham8@google.co.uk\", \"first_name\": \"Wildon\", \"second_name\": \"Fillingham\", \"teste\": \"#number:9\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"aleechman9@jalbum.net\", \"first_name\": \"Alfonse\", \"second_name\": \"Leechman\", \"teste\": \"#number:10\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"pemblema@opera.com\", \"first_name\": \"Phil\", \"second_name\": \"Emblem\", \"teste\": \"#number:11\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ebrewerb@istockphoto.com\", \"first_name\": \"Eyde\", \"second_name\": \"Brewer\", \"teste\": \"#number:12\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"glawlancec@addthis.com\", \"first_name\": \"Ginevra\", \"second_name\": \"Lawlance\", \"teste\": \"#number:13\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"rfulgerd@admin.ch\", \"first_name\": \"Rosalia\", \"second_name\": \"Fulger\", \"teste\": \"#number:14\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ewardelle@surveymonkey.com\", \"first_name\": \"Ellyn\", \"second_name\": \"Wardell\", \"teste\": \"#number:15\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"amellonf@mayoclinic.com\", \"first_name\": \"Aubrette\", \"second_name\": \"Mellon\", \"teste\": \"#number:16\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dkilshawg@columbia.edu\", \"first_name\": \"Daniela\", \"second_name\": \"Kilshaw\", \"teste\": \"#number:17\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"srafflesh@dedecms.com\", \"first_name\": \"Steffie\", \"second_name\": \"Raffles\", \"teste\": \"#number:18\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"adurretti@themeforest.net\", \"first_name\": \"Allie\", \"second_name\": \"Durrett\", \"teste\": \"#number:19\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"vgreenshieldsj@goodreads.com\", \"first_name\": \"Vilma\", \"second_name\": \"Greenshields\", \"teste\": \"#number:20\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tshotboltk@ucla.edu\", \"first_name\": \"Terrance\", \"second_name\": \"Shotbolt\", \"teste\": \"#number:21\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"fmugel@berkeley.edu\", \"first_name\": \"Forester\", \"second_name\": \"Muge\", \"teste\": \"#number:22\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ajeremiahm@studiopress.com\", \"first_name\": \"Anissa\", \"second_name\": \"Jeremiah\", \"teste\": \"#number:23\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"rcown@exblog.jp\", \"first_name\": \"Reuben\", \"second_name\": \"Cow\", \"teste\": \"#number:24\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tgallardo@canalblog.com\", \"first_name\": \"Tate\", \"second_name\": \"Gallard\", \"teste\": \"#number:25\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"bcomelinip@i2i.jp\", \"first_name\": \"Babara\", \"second_name\": \"Comelini\", \"teste\": \"#number:26\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"nmcgilroyq@webnode.com\", \"first_name\": \"Nestor\", \"second_name\": \"McGilroy\", \"teste\": \"#number:27\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ojendricker@howstuffworks.com\", \"first_name\": \"Onida\", \"second_name\": \"Jendricke\", \"teste\": \"#number:28\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ldoornboss@google.com\", \"first_name\": \"Lindsay\", \"second_name\": \"Doornbos\", \"teste\": \"#number:29\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"vwhitesont@mtv.com\", \"first_name\": \"Vida\", \"second_name\": \"Whiteson\", \"teste\": \"#number:30\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"kmutlowu@hibu.com\", \"first_name\": \"Kenna\", \"second_name\": \"Mutlow\", \"teste\": \"#number:31\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dhectorv@ucsd.edu\", \"first_name\": \"Dion\", \"second_name\": \"Hector\", \"teste\": \"#number:32\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"lcocklingw@deliciousdays.com\", \"first_name\": \"Lian\", \"second_name\": \"Cockling\", \"teste\": \"#number:33\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dspoolex@ucla.edu\", \"first_name\": \"Donall\", \"second_name\": \"Spoole\", \"teste\": \"#number:34\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mdyetty@godaddy.com\", \"first_name\": \"Marcellina\", \"second_name\": \"Dyett\", \"teste\": \"#number:35\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"clippettz@thetimes.co.uk\", \"first_name\": \"Coreen\", \"second_name\": \"Lippett\", \"teste\": \"#number:36\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"shundy10@gizmodo.com\", \"first_name\": \"Salomon\", \"second_name\": \"Hundy\", \"teste\": \"#number:37\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"sstruys11@clickbank.net\", \"first_name\": \"Siward\", \"second_name\": \"Struys\", \"teste\": \"#number:38\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mblockwell12@census.gov\", \"first_name\": \"Malorie\", \"second_name\": \"Blockwell\", \"teste\": \"#number:39\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"pbullene13@tripod.com\", \"first_name\": \"Pennie\", \"second_name\": \"Bullene\", \"teste\": \"#number:40\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tbernardy14@go.com\", \"first_name\": \"Teodoor\", \"second_name\": \"Bernardy\", \"teste\": \"#number:41\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"whabbijam15@stanford.edu\", \"first_name\": \"Willie\", \"second_name\": \"Habbijam\", \"teste\": \"#number:42\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tlockey16@webnode.com\", \"first_name\": \"Toinette\", \"second_name\": \"Lockey\", \"teste\": \"#number:43\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"cjinda17@answers.com\", \"first_name\": \"Clerkclaude\", \"second_name\": \"Jinda\", \"teste\": \"#number:44\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"egeerling18@mozilla.org\", \"first_name\": \"Everard\", \"second_name\": \"Geerling\", \"teste\": \"#number:45\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"gdarbishire19@cdbaby.com\", \"first_name\": \"Granville\", \"second_name\": \"Darbishire\", \"teste\": \"#number:46\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"gmanueli1a@biblegateway.com\", \"first_name\": \"Graeme\", \"second_name\": \"Manueli\", \"teste\": \"#number:47\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"cborit1b@amazon.com\", \"first_name\": \"Calli\", \"second_name\": \"Borit\", \"teste\": \"#number:48\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mcroisdall1c@slate.com\", \"first_name\": \"Maurise\", \"second_name\": \"Croisdall\", \"teste\": \"#number:49\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tblack1d@exblog.jp\", \"first_name\": \"Tades\", \"second_name\": \"Black\", \"teste\": \"#number:50\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "sheet_xlsx": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "teste"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "first_name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "second_name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "email"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "email": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "first_name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "second_name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "teste": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"email\": {\"type\": [\"null\", \"string\"]}, \"first_name\": {\"type\": [\"null\", \"string\"]}, \"second_name\": {\"type\": [\"null\", \"string\"]}, \"teste\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"email\": \"stythacott0@sina.com.cn\", \"first_name\": \"Sadella\", \"second_name\": \"Tythacott\", \"teste\": \"#number:1\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mflaune1@si.edu\", \"first_name\": \"Melessa\", \"second_name\": \"Flaune\", \"teste\": \"#number:2\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"cfilipowicz2@guardian.co.uk\", \"first_name\": \"Caroljean\", \"second_name\": \"Filipowicz\", \"teste\": \"#number:3\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dwannan3@people.com.cn\", \"first_name\": \"Doll\", \"second_name\": \"Wannan\", \"teste\": \"#number:4\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ngiraudy4@pagesperso-orange.fr\", \"first_name\": \"Nancy\", \"second_name\": \"Giraudy\", \"teste\": \"#number:5\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dbimson5@vinaora.com\", \"first_name\": \"Dominic\", \"second_name\": \"Bimson\", \"teste\": \"#number:6\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"kbishopp6@cdc.gov\", \"first_name\": \"Kikelia\", \"second_name\": \"Bishopp\", \"teste\": \"#number:7\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"apomfrett7@wikipedia.org\", \"first_name\": \"Andrus\", \"second_name\": \"Pomfrett\", \"teste\": \"#number:8\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"wfillingham8@google.co.uk\", \"first_name\": \"Wildon\", \"second_name\": \"Fillingham\", \"teste\": \"#number:9\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"aleechman9@jalbum.net\", \"first_name\": \"Alfonse\", \"second_name\": \"Leechman\", \"teste\": \"#number:10\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"pemblema@opera.com\", \"first_name\": \"Phil\", \"second_name\": \"Emblem\", \"teste\": \"#number:11\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ebrewerb@istockphoto.com\", \"first_name\": \"Eyde\", \"second_name\": \"Brewer\", \"teste\": \"#number:12\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"glawlancec@addthis.com\", \"first_name\": \"Ginevra\", \"second_name\": \"Lawlance\", \"teste\": \"#number:13\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"rfulgerd@admin.ch\", \"first_name\": \"Rosalia\", \"second_name\": \"Fulger\", \"teste\": \"#number:14\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ewardelle@surveymonkey.com\", \"first_name\": \"Ellyn\", \"second_name\": \"Wardell\", \"teste\": \"#number:15\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"amellonf@mayoclinic.com\", \"first_name\": \"Aubrette\", \"second_name\": \"Mellon\", \"teste\": \"#number:16\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dkilshawg@columbia.edu\", \"first_name\": \"Daniela\", \"second_name\": \"Kilshaw\", \"teste\": \"#number:17\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"srafflesh@dedecms.com\", \"first_name\": \"Steffie\", \"second_name\": \"Raffles\", \"teste\": \"#number:18\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"adurretti@themeforest.net\", \"first_name\": \"Allie\", \"second_name\": \"Durrett\", \"teste\": \"#number:19\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"vgreenshieldsj@goodreads.com\", \"first_name\": \"Vilma\", \"second_name\": \"Greenshields\", \"teste\": \"#number:20\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tshotboltk@ucla.edu\", \"first_name\": \"Terrance\", \"second_name\": \"Shotbolt\", \"teste\": \"#number:21\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"fmugel@berkeley.edu\", \"first_name\": \"Forester\", \"second_name\": \"Muge\", \"teste\": \"#number:22\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ajeremiahm@studiopress.com\", \"first_name\": \"Anissa\", \"second_name\": \"Jeremiah\", \"teste\": \"#number:23\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"rcown@exblog.jp\", \"first_name\": \"Reuben\", \"second_name\": \"Cow\", \"teste\": \"#number:24\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tgallardo@canalblog.com\", \"first_name\": \"Tate\", \"second_name\": \"Gallard\", \"teste\": \"#number:25\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"bcomelinip@i2i.jp\", \"first_name\": \"Babara\", \"second_name\": \"Comelini\", \"teste\": \"#number:26\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"nmcgilroyq@webnode.com\", \"first_name\": \"Nestor\", \"second_name\": \"McGilroy\", \"teste\": \"#number:27\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ojendricker@howstuffworks.com\", \"first_name\": \"Onida\", \"second_name\": \"Jendricke\", \"teste\": \"#number:28\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"ldoornboss@google.com\", \"first_name\": \"Lindsay\", \"second_name\": \"Doornbos\", \"teste\": \"#number:29\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"vwhitesont@mtv.com\", \"first_name\": \"Vida\", \"second_name\": \"Whiteson\", \"teste\": \"#number:30\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"kmutlowu@hibu.com\", \"first_name\": \"Kenna\", \"second_name\": \"Mutlow\", \"teste\": \"#number:31\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dhectorv@ucsd.edu\", \"first_name\": \"Dion\", \"second_name\": \"Hector\", \"teste\": \"#number:32\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"lcocklingw@deliciousdays.com\", \"first_name\": \"Lian\", \"second_name\": \"Cockling\", \"teste\": \"#number:33\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"dspoolex@ucla.edu\", \"first_name\": \"Donall\", \"second_name\": \"Spoole\", \"teste\": \"#number:34\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mdyetty@godaddy.com\", \"first_name\": \"Marcellina\", \"second_name\": \"Dyett\", \"teste\": \"#number:35\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"clippettz@thetimes.co.uk\", \"first_name\": \"Coreen\", \"second_name\": \"Lippett\", \"teste\": \"#number:36\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"shundy10@gizmodo.com\", \"first_name\": \"Salomon\", \"second_name\": \"Hundy\", \"teste\": \"#number:37\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"sstruys11@clickbank.net\", \"first_name\": \"Siward\", \"second_name\": \"Struys\", \"teste\": \"#number:38\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mblockwell12@census.gov\", \"first_name\": \"Malorie\", \"second_name\": \"Blockwell\", \"teste\": \"#number:39\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"pbullene13@tripod.com\", \"first_name\": \"Pennie\", \"second_name\": \"Bullene\", \"teste\": \"#number:40\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tbernardy14@go.com\", \"first_name\": \"Teodoor\", \"second_name\": \"Bernardy\", \"teste\": \"#number:41\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"whabbijam15@stanford.edu\", \"first_name\": \"Willie\", \"second_name\": \"Habbijam\", \"teste\": \"#number:42\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tlockey16@webnode.com\", \"first_name\": \"Toinette\", \"second_name\": \"Lockey\", \"teste\": \"#number:43\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"cjinda17@answers.com\", \"first_name\": \"Clerkclaude\", \"second_name\": \"Jinda\", \"teste\": \"#number:44\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"egeerling18@mozilla.org\", \"first_name\": \"Everard\", \"second_name\": \"Geerling\", \"teste\": \"#number:45\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"gdarbishire19@cdbaby.com\", \"first_name\": \"Granville\", \"second_name\": \"Darbishire\", \"teste\": \"#number:46\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"gmanueli1a@biblegateway.com\", \"first_name\": \"Graeme\", \"second_name\": \"Manueli\", \"teste\": \"#number:47\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"cborit1b@amazon.com\", \"first_name\": \"Calli\", \"second_name\": \"Borit\", \"teste\": \"#number:48\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"mcroisdall1c@slate.com\", \"first_name\": \"Maurise\", \"second_name\": \"Croisdall\", \"teste\": \"#number:49\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"email\": \"tblack1d@exblog.jp\", \"first_name\": \"Tades\", \"second_name\": \"Black\", \"teste\": \"#number:50\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "tsv": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "id"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "id": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"null\", \"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"id\": \"#number:1\", \"name\": \"ann\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"id\": \"#number:2\", \"name\": \"bob\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "xlsx": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "id"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "amount"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "when"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "flag"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "note"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "amount": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "flag": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "id": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "note": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "when": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"amount\": {\"type\": [\"null\", \"number\"]}, \"flag\": {\"type\": [\"null\", \"number\"]}, \"id\": {\"type\": [\"null\", \"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}, \"note\": {\"type\": [\"null\", \"string\"]}, \"when\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"amount\": \"#number:1.5\", \"flag\": \"#number:1.0\", \"id\": \"#number:1\", \"name\": \"ann\", \"note\": null, \"when\": \"2024-01-02T03:04:05\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"amount\": \"#number:2.0\", \"flag\": \"#number:0.0\", \"id\": \"#number:2\", \"name\": \"bob\", \"note\": \"x\", \"when\": \"2024-02-29T00:00:00\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"amount\": null, \"flag\": null, \"id\": \"#number:3\", \"name\": null, \"note\": \"y\", \"when\": null}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "xlsx_noheader": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "api",
+       "selected": true,
+       "table-key-properties": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       0
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       1
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       2
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       3
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       4
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       5
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "0": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "1": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "2": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "3": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "4": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "5": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "api",
+    "tap_stream_id": "api",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"0\": \"id\", \"1\": \"name\", \"2\": \"amount\", \"3\": \"when\", \"4\": \"flag\", \"5\": \"note\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"0\": \"#number:1\", \"1\": \"ann\", \"2\": \"#number:1.5\", \"3\": \"2024-01-02T03:04:05\", \"4\": true, \"5\": null}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"0\": \"#number:2\", \"1\": \"bob\", \"2\": \"#number:2\", \"3\": \"2024-02-29T00:00:00\", \"4\": false, \"5\": \"x\"}, \"stream\": \"api\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"0\": \"#number:3\", \"1\": null, \"2\": null, \"3\": null, \"4\": null, \"5\": \"y\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+  ]
+ }
+}

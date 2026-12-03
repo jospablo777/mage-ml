@@ -11,6 +11,7 @@ mage-stream-core = { path = "../stream-core" }
 mage-stream-ports = { path = "../stream-ports" }
 mage-singer = { path = "../singer" }
 serde_json.workspace = true
+serde = { workspace = true }
 tokio = { version = "1.47", features = ["rt", "time", "sync", "macros"] }
 # HMAC-SHA256 with constant-time verification; already in the tree through rustls.
 ring = "0.17"
@@ -18,6 +19,12 @@ ring = "0.17"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # The Amplitude sink's event times; already in the tree.
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+# The api source's Excel answers (pandas read them with openpyxl).
+calamine = { version = "0.39", default-features = false, features = ["dates"] }
+# The api source's URLs and forms.
+url = "2"
+# The api source's gzipped CSV answers.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]
 tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "time", "sync"] }

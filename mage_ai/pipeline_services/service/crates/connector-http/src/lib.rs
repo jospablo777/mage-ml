@@ -15,6 +15,7 @@
 pub mod amplitude;
 pub mod feast;
 pub mod signature;
+pub mod singer_api_source;
 pub mod singer_destination;
 pub mod sink;
 

@@ -4,8 +4,8 @@
 
 ### Data integration connectors on the engine
 
-- The PostgreSQL, MySQL, MongoDB, Amazon S3, Google Cloud Storage, Azure Blob Storage and
-  SFTP sources and the PostgreSQL, MySQL, Amplitude, ClickHouse, Amazon S3, Google Cloud
+- The PostgreSQL, MySQL, MongoDB, API, Amazon S3, Google Cloud Storage, Azure Blob Storage
+  and SFTP sources and the PostgreSQL, MySQL, Amplitude, ClickHouse, Amazon S3, Google Cloud
   Storage, Kafka, Delta Lake (S3, Azure), MongoDB, Elasticsearch and OpenSearch
   destinations run on the engine
   (`mage-service singer`), which `uv pip install "mage-ml[integrations]"` installs. Their
@@ -35,6 +35,11 @@
   sync; files were read in the server's listing order, so the bookmark could move back;
   samples failed. The [SFTP files tutorial](../guides/sftp-files.md) loads new exports into
   PostgreSQL.
+- API source: CSV, JSON and Excel answers typed as before. Fixed: an error answer (a 500)
+  was read as data; a URL's own query parameters were mangled; a JSON object answer failed;
+  a payload under a JSON Content-Type was sent as a form; TLS certificates were never
+  checked (`verify_ssl: false` keeps that); a headerless workbook's SCHEMA had no columns.
+  The [API to PostgreSQL tutorial](../guides/api-json-to-postgres.md) loads a JSON API.
 - MongoDB destination: 120,000 records inserted in 0.8 s (Python 6.8 s), with a third of
   the memory. Key fields get an index when none serves them (each update read the whole
   collection: Python took 22 minutes to upsert 120,000 records, the engine 2.7 s). A full table sync
