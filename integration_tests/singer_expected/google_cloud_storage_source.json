@@ -1,0 +1,1415 @@
+{
+ "connection_test": {
+  "good": 0,
+  "missing": true
+ },
+ "counts_and_samples": {
+  "counts": [
+   {
+    "count": 0,
+    "id": "s",
+    "stream": "s"
+   }
+  ],
+  "samples": [
+   {
+    "sample_data": "{\"n\":{\"0\":1,\"1\":2},\"s\":{\"0\":\"x\",\"1\":null}}",
+    "stream_id": "s",
+    "type": "SAMPLE_DATA"
+   }
+  ]
+ },
+ "streams_by_object": {
+  "csv": {
+   "catalog": [
+    {
+     "auto_add_new_fields": false,
+     "key_properties": [],
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "forced-replication-method": "FULL_TABLE",
+        "inclusion": "available",
+        "schema-name": "data/items",
+        "selected": true,
+        "table-key-properties": []
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "id"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "price"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "schema": {
+      "properties": {
+       "id": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       },
+       "price": {
+        "type": [
+         "null",
+         "number"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "stream": "data/items",
+     "tap_stream_id": "data/items",
+     "unique_conflict_method": "UPDATE"
+    },
+    {
+     "auto_add_new_fields": false,
+     "key_properties": [],
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "forced-replication-method": "FULL_TABLE",
+        "inclusion": "available",
+        "schema-name": "data/orders_v2",
+        "selected": true,
+        "table-key-properties": []
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "n"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "s"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "schema": {
+      "properties": {
+       "n": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       },
+       "s": {
+        "type": [
+         "null",
+         "string"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "stream": "data/orders_v2",
+     "tap_stream_id": "data/orders_v2",
+     "unique_conflict_method": "UPDATE"
+    }
+   ],
+   "lines": {
+    "data/items": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"null\", \"integer\"]}, \"price\": {\"type\": [\"null\", \"number\"]}}, \"type\": \"object\"}, \"stream\": \"data/items\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+     "{\"record\": {\"id\": \"#number:7\", \"price\": \"#number:0.5\"}, \"stream\": \"data/items\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"id\": \"#number:8\", \"price\": null}, \"stream\": \"data/items\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"id\": null, \"price\": null}, \"stream\": \"data/items\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"id\": null, \"price\": null}, \"stream\": \"data/items\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"id\": null, \"price\": null}, \"stream\": \"data/items\", \"type\": \"RECORD\"}"
+    ],
+    "data/orders_v2": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"n\": {\"type\": [\"null\", \"integer\"]}, \"s\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"data/orders_v2\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+     "{\"record\": {\"n\": \"#number:1\", \"s\": \"x\"}, \"stream\": \"data/orders_v2\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"n\": \"#number:2\", \"s\": \"y,z\"}, \"stream\": \"data/orders_v2\", \"type\": \"RECORD\"}"
+    ]
+   }
+  },
+  "parquet": {
+   "catalog": [
+    {
+     "auto_add_new_fields": false,
+     "key_properties": [],
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "forced-replication-method": "FULL_TABLE",
+        "inclusion": "available",
+        "schema-name": "data/items",
+        "selected": true,
+        "table-key-properties": []
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "i8"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "u64"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "f16"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "f32"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "f64"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "b"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "s"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dict"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "bin"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "fbin"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "d32"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "d64"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_ms"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_us"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_ns"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_ns_us"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_utc"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_ny"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "t64"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "t64ns"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dur"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dur_ms"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dur_ns"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dur_ns_whole"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dec"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dec0"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dec_small"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "list"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "llist"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "flist"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "struct"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "map"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "nested"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "nulls"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "allnull_int"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "schema": {
+      "properties": {
+       "allnull_int": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       },
+       "b": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "bin": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "d32": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "d64": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dec": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dec0": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dec_small": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dict": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dur": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dur_ms": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dur_ns": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dur_ns_whole": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "f16": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "f32": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "f64": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "fbin": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "flist": {
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "i8": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       },
+       "list": {
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "llist": {
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "map": {
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "nested": {
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "nulls": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "s": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "struct": {
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "t64": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "t64ns": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_ms": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_ns": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_ns_us": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_ny": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_us": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_utc": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "u64": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "stream": "data/items",
+     "tap_stream_id": "data/items",
+     "unique_conflict_method": "UPDATE"
+    },
+    {
+     "auto_add_new_fields": false,
+     "key_properties": [],
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "forced-replication-method": "FULL_TABLE",
+        "inclusion": "available",
+        "schema-name": "typed",
+        "selected": true,
+        "table-key-properties": []
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "i8"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "u64"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "f16"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "f32"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "f64"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "b"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "s"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dict"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "bin"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "fbin"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "d32"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "d64"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_ms"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_us"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_ns"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_ns_us"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_utc"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "ts_ny"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "t64"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "t64ns"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dur"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dur_ms"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dur_ns"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dur_ns_whole"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dec"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dec0"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "dec_small"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "list"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "llist"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "flist"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "struct"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "map"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "nested"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "nulls"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "allnull_int"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "schema": {
+      "properties": {
+       "allnull_int": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       },
+       "b": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "bin": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "d32": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "d64": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dec": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dec0": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dec_small": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dict": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dur": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dur_ms": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dur_ns": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "dur_ns_whole": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "f16": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "f32": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "f64": {
+        "type": [
+         "null",
+         "number"
+        ]
+       },
+       "fbin": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "flist": {
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "i8": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       },
+       "list": {
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "llist": {
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "map": {
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "nested": {
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "nulls": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "s": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "struct": {
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "t64": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "t64ns": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_ms": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_ns": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_ns_us": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_ny": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_us": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ts_utc": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "u64": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "stream": "typed",
+     "tap_stream_id": "typed",
+     "unique_conflict_method": "UPDATE"
+    }
+   ],
+   "lines": {
+    "data/items": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"allnull_int\": {\"type\": [\"null\", \"integer\"]}, \"b\": {\"type\": [\"null\", \"boolean\"]}, \"bin\": {\"type\": [\"null\", \"string\"]}, \"d32\": {\"type\": [\"null\", \"string\"]}, \"d64\": {\"type\": [\"null\", \"string\"]}, \"dec\": {\"type\": [\"null\", \"string\"]}, \"dec0\": {\"type\": [\"null\", \"string\"]}, \"dec_small\": {\"type\": [\"null\", \"string\"]}, \"dict\": {\"type\": [\"null\", \"string\"]}, \"dur\": {\"type\": [\"null\", \"string\"]}, \"dur_ms\": {\"type\": [\"null\", \"string\"]}, \"dur_ns\": {\"type\": [\"null\", \"string\"]}, \"dur_ns_whole\": {\"type\": [\"null\", \"string\"]}, \"f16\": {\"type\": [\"null\", \"number\"]}, \"f32\": {\"type\": [\"null\", \"number\"]}, \"f64\": {\"type\": [\"null\", \"number\"]}, \"fbin\": {\"type\": [\"null\", \"string\"]}, \"flist\": {\"type\": [\"null\", \"array\"]}, \"i8\": {\"type\": [\"null\", \"integer\"]}, \"list\": {\"type\": [\"null\", \"array\"]}, \"llist\": {\"type\": [\"null\", \"array\"]}, \"map\": {\"type\": [\"null\", \"object\"]}, \"nested\": {\"type\": [\"null\", \"array\"]}, \"nulls\": {\"type\": [\"null\", \"string\"]}, \"s\": {\"type\": [\"null\", \"string\"]}, \"struct\": {\"type\": [\"null\", \"object\"]}, \"t64\": {\"type\": [\"null\", \"string\"]}, \"t64ns\": {\"type\": [\"null\", \"string\"]}, \"ts_ms\": {\"type\": [\"null\", \"string\"]}, \"ts_ns\": {\"type\": [\"null\", \"string\"]}, \"ts_ns_us\": {\"type\": [\"null\", \"string\"]}, \"ts_ny\": {\"type\": [\"null\", \"string\"]}, \"ts_us\": {\"type\": [\"null\", \"string\"]}, \"ts_utc\": {\"type\": [\"null\", \"string\"]}, \"u64\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"data/items\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+     "{\"record\": {\"allnull_int\": null, \"b\": null, \"bin\": null, \"d32\": null, \"d64\": null, \"dec\": null, \"dec0\": null, \"dec_small\": null, \"dict\": null, \"dur\": null, \"dur_ms\": null, \"dur_ns\": null, \"dur_ns_whole\": null, \"f16\": null, \"f32\": null, \"f64\": null, \"fbin\": null, \"flist\": null, \"i8\": null, \"list\": null, \"llist\": null, \"map\": null, \"nested\": null, \"nulls\": null, \"s\": null, \"struct\": null, \"t64\": null, \"t64ns\": null, \"ts_ms\": null, \"ts_ns\": null, \"ts_ns_us\": null, \"ts_ny\": null, \"ts_us\": null, \"ts_utc\": null, \"u64\": null}, \"stream\": \"data/items\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"allnull_int\": null, \"b\": null, \"bin\": null, \"d32\": null, \"d64\": null, \"dec\": null, \"dec0\": null, \"dec_small\": null, \"dict\": null, \"dur\": null, \"dur_ms\": null, \"dur_ns\": null, \"dur_ns_whole\": null, \"f16\": null, \"f32\": null, \"f64\": null, \"fbin\": null, \"flist\": null, \"i8\": null, \"list\": null, \"llist\": null, \"map\": null, \"nested\": null, \"nulls\": null, \"s\": null, \"struct\": null, \"t64\": null, \"t64ns\": null, \"ts_ms\": null, \"ts_ns\": null, \"ts_ns_us\": null, \"ts_ny\": null, \"ts_us\": null, \"ts_utc\": null, \"u64\": null}, \"stream\": \"data/items\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"allnull_int\": null, \"b\": true, \"bin\": \"abc\", \"d32\": \"2024-02-29\", \"d64\": \"2024-02-29T00:00:00\", \"dec\": \"#number:1.50\", \"dec0\": \"#number:12345678901234567890\", \"dec_small\": \"#number:1.00E-7\", \"dict\": \"x\", \"dur\": \"24:00:03.000005\", \"dur_ms\": \"0:00:01.500000\", \"dur_ns\": \"P0DT0H0M1.000000001S\", \"dur_ns_whole\": \"P1DT0H0M0S\", \"f16\": \"#number:1.5\", \"f32\": \"#number:0.10000000149011612\", \"f64\": \"#number:1e+16\", \"fbin\": \"ab\", \"flist\": [\"#number:0.5\", null], \"i8\": \"#number:1\", \"list\": [\"#number:1\", null], \"llist\": [\"a\"], \"map\": [[\"k\", \"#number:1\"]], \"nested\": [{\"x\": [\"2024-01-01\"]}], \"nulls\": null, \"s\": \"ñ \\\"q\\\"\", \"struct\": {\"a\": \"#number:1\", \"at\": \"2024-01-01T00:00:00\", \"d\": \"#number:1.5\"}, \"t64\": \"01:02:03.456789\", \"t64ns\": \"01:02:03.456789\", \"ts_ms\": \"2024-01-01T01:02:03.456000\", \"ts_ns\": \"2024-01-01T01:02:03.456789123\", \"ts_ns_us\": \"2024-01-01T01:02:03.456789\", \"ts_ny\": \"2024-07-01T08:00:00-04:00\", \"ts_us\": \"2024-01-01T01:02:03.456789\", \"ts_utc\": \"2024-01-01T01:02:03+00:00\", \"u64\": \"#number:18446744073709551615\"}, \"stream\": \"data/items\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"allnull_int\": null, \"b\": null, \"bin\": null, \"d32\": null, \"d64\": null, \"dec\": null, \"dec0\": null, \"dec_small\": null, \"dict\": null, \"dur\": null, \"dur_ms\": null, \"dur_ns\": null, \"dur_ns_whole\": null, \"f16\": null, \"f32\": null, \"f64\": null, \"fbin\": null, \"flist\": null, \"i8\": null, \"list\": null, \"llist\": null, \"map\": null, \"nested\": null, \"nulls\": null, \"s\": null, \"struct\": null, \"t64\": null, \"t64ns\": null, \"ts_ms\": null, \"ts_ns\": null, \"ts_ns_us\": null, \"ts_ny\": null, \"ts_us\": null, \"ts_utc\": null, \"u64\": null}, \"stream\": \"data/items\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"allnull_int\": null, \"b\": false, \"bin\": \"\\\\xff00\", \"d32\": \"0001-01-01\", \"d64\": \"1970-01-01T00:00:00\", \"dec\": \"#number:-0.01\", \"dec0\": \"#number:0\", \"dec_small\": \"#number:0E-9\", \"dict\": \"y\", \"dur\": \"-0:00:01\", \"dur_ms\": \"-24:00:00\", \"dur_ns\": \"P-1DT23H59M59.999999995S\", \"dur_ns_whole\": \"P0DT0H0M0.000003S\", \"f16\": \"#number:2.0\", \"f32\": null, \"f64\": \"#number:2.5\", \"fbin\": \"cd\", \"flist\": [\"#number:1.0\", \"#number:2.0\"], \"i8\": \"#number:-128\", \"list\": [], \"llist\": [], \"map\": [], \"nested\": [null], \"nulls\": null, \"s\": \"\", \"struct\": {\"a\": null, \"at\": null, \"d\": null}, \"t64\": \"23:59:59\", \"t64ns\": \"00:00:00\", \"ts_ms\": \"2024-01-01T00:00:00\", \"ts_ns\": \"2024-01-01T00:00:00.000000005\", \"ts_ns_us\": \"1970-01-01T00:00:00\", \"ts_ny\": \"2023-12-31T19:00:00-05:00\", \"ts_us\": \"1900-01-01T00:00:00\", \"ts_utc\": \"2024-01-01T00:00:00+00:00\", \"u64\": \"#number:0\"}, \"stream\": \"data/items\", \"type\": \"RECORD\"}"
+    ],
+    "typed": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"allnull_int\": {\"type\": [\"null\", \"integer\"]}, \"b\": {\"type\": [\"null\", \"boolean\"]}, \"bin\": {\"type\": [\"null\", \"string\"]}, \"d32\": {\"type\": [\"null\", \"string\"]}, \"d64\": {\"type\": [\"null\", \"string\"]}, \"dec\": {\"type\": [\"null\", \"string\"]}, \"dec0\": {\"type\": [\"null\", \"string\"]}, \"dec_small\": {\"type\": [\"null\", \"string\"]}, \"dict\": {\"type\": [\"null\", \"string\"]}, \"dur\": {\"type\": [\"null\", \"string\"]}, \"dur_ms\": {\"type\": [\"null\", \"string\"]}, \"dur_ns\": {\"type\": [\"null\", \"string\"]}, \"dur_ns_whole\": {\"type\": [\"null\", \"string\"]}, \"f16\": {\"type\": [\"null\", \"number\"]}, \"f32\": {\"type\": [\"null\", \"number\"]}, \"f64\": {\"type\": [\"null\", \"number\"]}, \"fbin\": {\"type\": [\"null\", \"string\"]}, \"flist\": {\"type\": [\"null\", \"array\"]}, \"i8\": {\"type\": [\"null\", \"integer\"]}, \"list\": {\"type\": [\"null\", \"array\"]}, \"llist\": {\"type\": [\"null\", \"array\"]}, \"map\": {\"type\": [\"null\", \"object\"]}, \"nested\": {\"type\": [\"null\", \"array\"]}, \"nulls\": {\"type\": [\"null\", \"string\"]}, \"s\": {\"type\": [\"null\", \"string\"]}, \"struct\": {\"type\": [\"null\", \"object\"]}, \"t64\": {\"type\": [\"null\", \"string\"]}, \"t64ns\": {\"type\": [\"null\", \"string\"]}, \"ts_ms\": {\"type\": [\"null\", \"string\"]}, \"ts_ns\": {\"type\": [\"null\", \"string\"]}, \"ts_ns_us\": {\"type\": [\"null\", \"string\"]}, \"ts_ny\": {\"type\": [\"null\", \"string\"]}, \"ts_us\": {\"type\": [\"null\", \"string\"]}, \"ts_utc\": {\"type\": [\"null\", \"string\"]}, \"u64\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"typed\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+     "{\"record\": {\"allnull_int\": null, \"b\": true, \"bin\": \"abc\", \"d32\": \"2024-02-29\", \"d64\": \"2024-02-29T00:00:00\", \"dec\": \"#number:1.50\", \"dec0\": \"#number:12345678901234567890\", \"dec_small\": \"#number:1.00E-7\", \"dict\": \"x\", \"dur\": \"24:00:03.000005\", \"dur_ms\": \"0:00:01.500000\", \"dur_ns\": \"P0DT0H0M1.000000001S\", \"dur_ns_whole\": \"P1DT0H0M0S\", \"f16\": \"#number:1.5\", \"f32\": \"#number:0.10000000149011612\", \"f64\": \"#number:1e+16\", \"fbin\": \"ab\", \"flist\": [\"#number:0.5\", null], \"i8\": \"#number:1\", \"list\": [\"#number:1\", null], \"llist\": [\"a\"], \"map\": [[\"k\", \"#number:1\"]], \"nested\": [{\"x\": [\"2024-01-01\"]}], \"nulls\": null, \"s\": \"ñ \\\"q\\\"\", \"struct\": {\"a\": \"#number:1\", \"at\": \"2024-01-01T00:00:00\", \"d\": \"#number:1.5\"}, \"t64\": \"01:02:03.456789\", \"t64ns\": \"01:02:03.456789\", \"ts_ms\": \"2024-01-01T01:02:03.456000\", \"ts_ns\": \"2024-01-01T01:02:03.456789123\", \"ts_ns_us\": \"2024-01-01T01:02:03.456789\", \"ts_ny\": \"2024-07-01T08:00:00-04:00\", \"ts_us\": \"2024-01-01T01:02:03.456789\", \"ts_utc\": \"2024-01-01T01:02:03+00:00\", \"u64\": \"#number:18446744073709551615\"}, \"stream\": \"typed\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"allnull_int\": null, \"b\": null, \"bin\": null, \"d32\": null, \"d64\": null, \"dec\": null, \"dec0\": null, \"dec_small\": null, \"dict\": null, \"dur\": null, \"dur_ms\": null, \"dur_ns\": null, \"dur_ns_whole\": null, \"f16\": null, \"f32\": null, \"f64\": null, \"fbin\": null, \"flist\": null, \"i8\": null, \"list\": null, \"llist\": null, \"map\": null, \"nested\": null, \"nulls\": null, \"s\": null, \"struct\": null, \"t64\": null, \"t64ns\": null, \"ts_ms\": null, \"ts_ns\": null, \"ts_ns_us\": null, \"ts_ny\": null, \"ts_us\": null, \"ts_utc\": null, \"u64\": null}, \"stream\": \"typed\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"allnull_int\": null, \"b\": false, \"bin\": \"\\\\xff00\", \"d32\": \"0001-01-01\", \"d64\": \"1970-01-01T00:00:00\", \"dec\": \"#number:-0.01\", \"dec0\": \"#number:0\", \"dec_small\": \"#number:0E-9\", \"dict\": \"y\", \"dur\": \"-0:00:01\", \"dur_ms\": \"-24:00:00\", \"dur_ns\": \"P-1DT23H59M59.999999995S\", \"dur_ns_whole\": \"P0DT0H0M0.000003S\", \"f16\": \"#number:2.0\", \"f32\": null, \"f64\": \"#number:2.5\", \"fbin\": \"cd\", \"flist\": [\"#number:1.0\", \"#number:2.0\"], \"i8\": \"#number:-128\", \"list\": [], \"llist\": [], \"map\": [], \"nested\": [null], \"nulls\": null, \"s\": \"\", \"struct\": {\"a\": null, \"at\": null, \"d\": null}, \"t64\": \"23:59:59\", \"t64ns\": \"00:00:00\", \"ts_ms\": \"2024-01-01T00:00:00\", \"ts_ns\": \"2024-01-01T00:00:00.000000005\", \"ts_ns_us\": \"1970-01-01T00:00:00\", \"ts_ny\": \"2023-12-31T19:00:00-05:00\", \"ts_us\": \"1900-01-01T00:00:00\", \"ts_utc\": \"2024-01-01T00:00:00+00:00\", \"u64\": \"#number:0\"}, \"stream\": \"typed\", \"type\": \"RECORD\"}"
+    ]
+   }
+  },
+  "partial_prefix": {
+   "catalog": [
+    {
+     "auto_add_new_fields": false,
+     "key_properties": [],
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "forced-replication-method": "FULL_TABLE",
+        "inclusion": "available",
+        "schema-name": "data/orders_v2",
+        "selected": true,
+        "table-key-properties": []
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "n"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "s"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "schema": {
+      "properties": {
+       "n": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       },
+       "s": {
+        "type": [
+         "null",
+         "string"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "stream": "data/orders_v2",
+     "tap_stream_id": "data/orders_v2",
+     "unique_conflict_method": "UPDATE"
+    }
+   ],
+   "lines": {
+    "data/orders_v2": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"n\": {\"type\": [\"null\", \"integer\"]}, \"s\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"data/orders_v2\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+     "{\"record\": {\"n\": \"#number:1\", \"s\": \"x\"}, \"stream\": \"data/orders_v2\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"n\": \"#number:2\", \"s\": \"y,z\"}, \"stream\": \"data/orders_v2\", \"type\": \"RECORD\"}"
+    ]
+   }
+  }
+ }
+}

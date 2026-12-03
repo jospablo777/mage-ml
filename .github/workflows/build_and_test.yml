@@ -386,11 +386,11 @@ jobs:
             warm: "'integration_tests/mongodb/test_rust_mongodb.py::test_exact_decimals_read_from_documents'"
           - id: streaming
             name: "Integration: streaming and storage"
-            services: kafka rabbitmq ibm-mq nats toxiproxy sqs kinesis pubsub opensearch influxdb activemq minio iceberg-rest postgres mongodb mysql clickhouse
+            services: kafka rabbitmq ibm-mq nats toxiproxy sqs kinesis pubsub opensearch influxdb activemq minio gcs iceberg-rest postgres mongodb mysql clickhouse
             # The e2e specs that need these services and the engine (I-639).
             e2e: tests/ingestion.spec.ts tests/ingestion_mysql.spec.ts tests/stream_run.spec.ts tests/stream_dead_letters.spec.ts
             # The stream benchmark needs this group's systems; in CI it runs smaller, as a check.
-            tests: integration_tests/kafka integration_tests/rabbitmq integration_tests/ibm_mq integration_tests/nats integration_tests/sqs integration_tests/kinesis integration_tests/pubsub integration_tests/opensearch integration_tests/influxdb integration_tests/activemq integration_tests/streaming integration_tests/s3 integration_tests/iceberg integration_tests/delta integration_tests/benchmark/test_stream_benchmark.py
+            tests: integration_tests/kafka integration_tests/rabbitmq integration_tests/ibm_mq integration_tests/nats integration_tests/sqs integration_tests/kinesis integration_tests/pubsub integration_tests/opensearch integration_tests/influxdb integration_tests/activemq integration_tests/streaming integration_tests/s3 integration_tests/gcs integration_tests/iceberg integration_tests/delta integration_tests/benchmark/test_stream_benchmark.py
             r: false
             # Rust stream blocks build Polars, and mage::storage its cloud clients: warmed
             # first, so no test pays for it.

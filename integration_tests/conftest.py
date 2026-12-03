@@ -240,6 +240,32 @@ def bucket(s3):
     s3.delete_bucket(Bucket=name)
 
 
+@pytest.fixture(scope='session')
+def gcs_url():
+    """The Google Cloud Storage emulator (fake-gcs-server)."""
+    url = os.getenv('MAGE_TEST_GCS_URL')
+    if not url:
+        pytest.skip('Google Cloud Storage is not configured: MAGE_TEST_GCS_URL unset')
+    return url
+
+
+@pytest.fixture
+def gcs(gcs_url, monkeypatch):
+    """A bucket of the emulator used by one test, with STORAGE_EMULATOR_HOST set for the
+    programs the test runs; emptied and removed after it."""
+    from google.auth.credentials import AnonymousCredentials
+    from google.cloud import storage
+
+    monkeypatch.setenv('STORAGE_EMULATOR_HOST', gcs_url)
+    client = storage.Client(credentials=AnonymousCredentials(), project='test')
+    # No '-': object_store writes it %2D in the URL, which the emulator does not decode.
+    bucket = client.create_bucket(f'it{uuid.uuid4().hex[:12]}')
+    yield bucket
+    for blob in client.list_blobs(bucket.name):
+        blob.delete()
+    bucket.delete()
+
+
 @pytest.fixture
 def mage_s3(s3_settings):
     """Mage's S3 client."""

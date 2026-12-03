@@ -16,7 +16,7 @@ tokio = { version = "1.47", features = ["rt", "time", "sync", "macros"] }
 object_store = { version = "0.14", default-features = false, features = ["aws", "gcp", "azure", "fs"] }
 # Reading: the codecs Parquet writers use (Snappy is pyarrow's and Spark's default).
 parquet = { version = "60", default-features = false, features = ["arrow", "zstd", "snap", "lz4", "flate2-rust_backend"] }
-arrow-array = { version = "60", default-features = false }
+arrow-array = { version = "60", default-features = false, features = ["chrono-tz"] }
 arrow-schema = { version = "60", default-features = false }
 arrow-buffer = { version = "60", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -24,6 +24,14 @@ http = "1"
 async-trait = "0.1"
 arrow-json = { version = "60", default-features = false }
 arrow-csv = { version = "60", default-features = false }
+arrow-cast = { version = "60", default-features = false }
+# The Arrow schema a Parquet file carries (its zones), as parquet decodes it.
+arrow-ipc = { version = "60", default-features = false }
+base64 = "0.23"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+# Text that is not UTF-8: decoded from the encoding it looks like.
+chardetng = "0.1"
+encoding_rs = "0.8"
 serde = { workspace = true }
 url = "2"
 bytes = "1"

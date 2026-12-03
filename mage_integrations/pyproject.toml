@@ -27,7 +27,6 @@ dependencies = [
 
 [project.optional-dependencies]
 airtable = ["pyairtable>=2.3.3"]
-amazon-s3 = ["boto3>=1.35"]
 api = ["openpyxl>=3.1", "python-magic==0.4.27"]
 azure-blob-storage = ["azure-storage-blob>=12.31"]
 bigquery = ["google-cloud-bigquery>=3.46,<4", "google-cloud-bigquery-storage>=2.42,<3", "protobuf<7,>=6.0"]
@@ -37,7 +36,6 @@ dynamodb = ["boto3>=1.35"]
 facebook-ads = ["attrs>=24.2", "facebook_business==22.0.2", "pendulum>=3.2"]
 google-ads = ["google-ads==30.0.0", "protobuf<7,>=6.0"]
 google-analytics = ["google-analytics-data>=0.20.0", "protobuf<7,>=6.0"]
-google-cloud-storage = ["charset-normalizer", "google-cloud-storage>=2.10,<4", "protobuf<7,>=6.0"]
 google-search-console = ["google-api-python-client>=2.201"]
 google-sheets = ["google-api-python-client>=2.201"]
 hubspot = ["attrs>=24.2"]
@@ -55,7 +53,6 @@ twitter-ads = ["twitter-ads==11.0.0"]
 zendesk = ["zenpy>=2.0.57"]
 all = [
   "mage-integrations[airtable]",
-  "mage-integrations[amazon-s3]",
   "mage-integrations[api]",
   "mage-integrations[azure-blob-storage]",
   "mage-integrations[bigquery]",
@@ -65,7 +62,6 @@ all = [
   "mage-integrations[facebook-ads]",
   "mage-integrations[google-ads]",
   "mage-integrations[google-analytics]",
-  "mage-integrations[google-cloud-storage]",
   "mage-integrations[google-search-console]",
   "mage-integrations[google-sheets]",
   "mage-integrations[hubspot]",

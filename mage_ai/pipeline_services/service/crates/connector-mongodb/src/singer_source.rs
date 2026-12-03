@@ -1509,34 +1509,11 @@ fn decimal_text(bytes: &[u8; 16]) -> Result<String, String> {
         (((bits >> 113) & 0x3fff) as i64, bits & ((1u128 << 113) - 1))
     };
     let exponent = exponent - 6176;
-    let digits = coefficient.to_string();
-    // Python's Decimal.__str__ (to-scientific-string).
-    let adjusted = exponent + digits.len() as i64 - 1;
-    let body = if exponent <= 0 && adjusted >= -6 {
-        if exponent == 0 {
-            digits
-        } else {
-            let point = digits.len() as i64 + exponent;
-            if point > 0 {
-                format!(
-                    "{}.{}",
-                    &digits[..point as usize],
-                    &digits[point as usize..]
-                )
-            } else {
-                format!("0.{}{digits}", "0".repeat((-point) as usize))
-            }
-        }
-    } else {
-        let mantissa = if digits.len() > 1 {
-            format!("{}.{}", &digits[..1], &digits[1..])
-        } else {
-            digits
-        };
-        let sign = if adjusted >= 0 { "+" } else { "-" };
-        format!("{mantissa}E{sign}{}", adjusted.abs())
-    };
-    Ok(if negative { format!("-{body}") } else { body })
+    Ok(mage_singer::pyvalue::decimal_string(
+        negative,
+        &coefficient.to_string(),
+        exponent,
+    ))
 }
 
 #[cfg(test)]

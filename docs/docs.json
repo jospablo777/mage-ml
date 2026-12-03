@@ -419,6 +419,7 @@
               "guides/mongodb-copy",
               "guides/mongodb-log-based",
               "guides/elasticsearch-index",
+              "guides/s3-files-incremental",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

@@ -45,7 +45,7 @@ ENGINE_ONLY = {
     'destination': ('amazon_s3', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
                     'elasticsearch', 'google_cloud_storage', 'kafka', 'mongodb', 'mysql',
                     'opensearch', 'postgresql'),
-    'source': ('mongodb', 'mysql', 'postgresql'),
+    'source': ('amazon_s3', 'google_cloud_storage', 'mongodb', 'mysql', 'postgresql'),
 }
 
 
@@ -54,7 +54,6 @@ ENGINE_ONLY = {
 CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ('source', 'airtable'): ('airtable', 'pyairtable'),
     ('destination', 'airtable'): ('airtable', 'pyairtable'),
-    ('source', 'amazon_s3'): ('amazon-s3', 'boto3'),
     ('source', 'api'): ('api', 'magic'),
     ('source', 'azure_blob_storage'): ('azure-blob-storage', 'azure.storage.blob'),
     ('source', 'bigquery'): ('bigquery', 'google.cloud.bigquery'),
@@ -66,7 +65,6 @@ CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ('source', 'facebook_ads'): ('facebook-ads', 'facebook_business'),
     ('source', 'google_ads'): ('google-ads', 'google.ads.googleads'),
     ('source', 'google_analytics'): ('google-analytics', 'google.analytics.data_v1beta'),
-    ('source', 'google_cloud_storage'): ('google-cloud-storage', 'google.cloud.storage'),
     ('source', 'google_search_console'): ('google-search-console', 'googleapiclient'),
     ('source', 'google_sheets'): ('google-sheets', 'googleapiclient'),
     ('source', 'hubspot'): ('hubspot', 'attr'),

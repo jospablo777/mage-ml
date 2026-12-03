@@ -473,6 +473,7 @@ dependencies = [
  "arrow-data 60.2.0",
  "arrow-schema 60.2.0",
  "chrono",
+ "chrono-tz",
  "half",
  "hashbrown 0.17.1",
  "num-complex",
@@ -2172,6 +2173,17 @@ dependencies = [
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
  "zeroize",
+]
+
+[[package]]
+name = "chardetng"
+version = "0.1.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14b8f0b65b7b08ae3c8187e8d77174de20cb6777864c6b832d8ad365999cf1ea"
+dependencies = [
+ "cfg-if",
+ "encoding_rs",
+ "memchr",
 ]
 
 [[package]]
@@ -5366,13 +5378,18 @@ version = "0.1.0"
 dependencies = [
  "arrow-array 60.2.0",
  "arrow-buffer 60.2.0",
+ "arrow-cast 60.2.0",
  "arrow-csv 60.2.0",
+ "arrow-ipc 60.2.0",
  "arrow-json 60.1.0",
  "arrow-schema 60.2.0",
  "arrow-select 60.2.0",
  "async-trait",
+ "base64 0.23.1",
  "bytes",
+ "chardetng",
  "chrono",
+ "encoding_rs",
  "futures-util",
  "http",
  "mage-service-core",
@@ -5381,6 +5398,7 @@ dependencies = [
  "mage-stream-ports",
  "object_store 0.14.2",
  "parquet 60.2.0",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

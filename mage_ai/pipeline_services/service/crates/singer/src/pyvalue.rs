@@ -286,6 +286,38 @@ fn str_repr(text: &str, out: &mut String) {
     out.push(quote);
 }
 
+/// Python's `str(Decimal)` (to-scientific-string) of `digits` × 10^`exponent`: positional when
+/// the exponent is not positive and the adjusted exponent is -6 or more, scientific otherwise
+/// (`1E-7`, `1.00E+3`, `0E-9`).
+pub fn decimal_string(negative: bool, digits: &str, exponent: i64) -> String {
+    let adjusted = exponent + digits.len() as i64 - 1;
+    let body = if exponent <= 0 && adjusted >= -6 {
+        if exponent == 0 {
+            digits.to_string()
+        } else {
+            let point = digits.len() as i64 + exponent;
+            if point > 0 {
+                format!(
+                    "{}.{}",
+                    &digits[..point as usize],
+                    &digits[point as usize..]
+                )
+            } else {
+                format!("0.{}{digits}", "0".repeat((-point) as usize))
+            }
+        }
+    } else {
+        let mantissa = if digits.len() > 1 {
+            format!("{}.{}", &digits[..1], &digits[1..])
+        } else {
+            digits.to_string()
+        };
+        let sign = if adjusted >= 0 { "+" } else { "-" };
+        format!("{mantissa}E{sign}{}", adjusted.abs())
+    };
+    if negative { format!("-{body}") } else { body }
+}
+
 pub fn float_str(f: f64) -> String {
     if f.is_nan() {
         return "nan".into();

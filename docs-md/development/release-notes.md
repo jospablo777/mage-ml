@@ -4,9 +4,9 @@
 
 ### Data integration connectors on the engine
 
-- The PostgreSQL, MySQL and MongoDB sources and the PostgreSQL, MySQL, ClickHouse, Amazon S3, Google
-  Cloud Storage, Kafka, Delta Lake (S3, Azure), MongoDB, Elasticsearch and OpenSearch
-  destinations run on the engine
+- The PostgreSQL, MySQL, MongoDB, Amazon S3 and Google Cloud Storage sources and the
+  PostgreSQL, MySQL, ClickHouse, Amazon S3, Google Cloud Storage, Kafka, Delta Lake (S3,
+  Azure), MongoDB, Elasticsearch and OpenSearch destinations run on the engine
   (`mage-service singer`), which `uv pip install "mage-ml[integrations]"` installs. Their
   Python programs are removed. They take the same settings and write the same tables,
   values, files and state; their tests compare each against output recorded from the
@@ -20,6 +20,14 @@
 - A destination batch is one transaction: a run stopped in the middle leaves none of its
   rows, and a batch that lost its connection is written again on a new one.
 - PostgreSQL `LOG_BASED` streams and MySQL sources through an SSH bastion run on the engine.
+- Amazon S3 and Google Cloud Storage sources: a million rows in 20 CSV files in 0.45 s
+  (Python 9.6 s), in Parquet 0.51 s (9.8 s), with a tenth of the memory or less and the same
+  lines byte for byte. CSV is typed as before (Polars' rules, every row read); Parquet
+  discovery reads only the footer. Fixed: CSV integers past 64 bits, CSV that is not UTF-8,
+  Parquet date-times with a fixed-offset zone failed the run, and Parquet `time32` values in
+  seconds came out null; with several streams selected, the GCS source wrote every stream's
+  files into each, and it decoded Latin-1 as another encoding. The
+  [S3 files tutorial](../guides/s3-files-incremental.md) loads new files into PostgreSQL.
 - MongoDB destination: 120,000 records inserted in 0.8 s (Python 6.8 s), with a third of
   the memory. Key fields get an index when none serves them (each update read the whole
   collection: Python took 22 minutes to upsert 120,000 records, the engine 2.7 s). A full table sync

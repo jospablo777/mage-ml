@@ -12,6 +12,7 @@
 
 pub mod arrow;
 pub mod assume_role;
+pub mod source;
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -44,7 +45,7 @@ pub enum Program {
 }
 
 impl Program {
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Program::AmazonS3 => "Amazon S3",
             Program::GoogleCloudStorage => "Google Cloud Storage",
@@ -70,7 +71,7 @@ pub struct Settings {
     pub column_header_format: Option<String>,
 }
 
-fn text(config: &PyValue, key: &str) -> Option<String> {
+pub(crate) fn text(config: &PyValue, key: &str) -> Option<String> {
     match config.get(key) {
         Some(PyValue::Str(s)) => Some(s.clone()),
         Some(v) if !v.is_null() => Some(v.py_str_any()),
@@ -133,7 +134,7 @@ impl Settings {
 }
 
 /// The store for the program's bucket, with its credentials.
-fn store(
+pub(crate) fn store(
     program: Program,
     config: &PyValue,
     bucket: &str,
@@ -179,8 +180,44 @@ fn store(
         Program::GoogleCloudStorage => {
             let mut builder =
                 object_store::gcp::GoogleCloudStorageBuilder::from_env().with_bucket_name(bucket);
-            if let Some(path) = text(config, "google_application_credentials") {
-                builder = builder.with_service_account_path(path);
+            // The destination's key file, the source's key (credentials_info) or key file;
+            // else the environment's credentials, as Google's client finds them.
+            match config.get("credentials_info") {
+                Some(info @ PyValue::Dict(_)) => {
+                    builder = builder.with_service_account_key(info.dumps());
+                }
+                Some(PyValue::Str(info)) if !info.is_empty() => {
+                    builder = builder.with_service_account_key(info.clone());
+                }
+                _ => {
+                    if let Some(path) = text(config, "google_application_credentials")
+                        .or_else(|| text(config, "path_to_credentials_json_file"))
+                        .filter(|p| !p.is_empty())
+                    {
+                        builder = builder.with_service_account_path(path);
+                    }
+                }
+            }
+            // An emulator, as Google's libraries reach one: no credentials.
+            if let Ok(host) = std::env::var("STORAGE_EMULATOR_HOST")
+                && !host.is_empty()
+            {
+                let url = if host.contains("://") {
+                    host
+                } else {
+                    format!("http://{host}")
+                };
+                builder = builder
+                    .with_base_url(&url)
+                    .with_client_options(
+                        object_store::ClientOptions::new()
+                            .with_allow_http(url.starts_with("http:")),
+                    )
+                    .with_credentials(Arc::new(object_store::StaticCredentialProvider::new(
+                        object_store::gcp::GcpCredential {
+                            bearer: String::new(),
+                        },
+                    )));
             }
             Arc::new(builder.build().map_err(fail)?)
         }

@@ -1,6 +1,6 @@
 """
-The Amazon S3 source and destination of mage_integrations, the Singer connectors of
-Mage's data integration pipelines, against MinIO.
+The Amazon S3 source and destination of Mage's data integration pipelines (the engine's
+Singer connectors), against MinIO. The source's values: test_singer_source_parity.py.
 """
 import datetime as dt
 import decimal
@@ -27,62 +27,31 @@ FRAME = pl.DataFrame({
 FLAT = ['n', 'text', 'flag']
 
 
-def read_source(config):
-    from mage_integrations.sources.amazon_s3 import AmazonS3
+def read_source(config, tmp_path):
+    """The engine's S3 source: the stream's types and records, every column selected."""
+    from integration_tests.postgres.test_integrations import singer_binary
 
-    source = AmazonS3(config=config)
-    stream = source.discover().streams[0]
+    command = [str(singer_binary()), 'singer', 'source', 'amazon_s3', '--config_json',
+               json.dumps(config)]
+    found = subprocess.run([*command, '--discover'], capture_output=True, text=True,
+                           timeout=120, check=True)
+    catalog = json.loads(found.stdout[found.stdout.index('{'):found.stdout.rindex('}') + 1])
+    stream = catalog['streams'][0]
+    for item in stream['metadata']:
+        item['metadata']['selected'] = True
+    path = tmp_path / 'catalog.json'
+    path.write_text(json.dumps(catalog))
+    result = subprocess.run([*command, '--catalog', str(path)], capture_output=True,
+                            text=True, timeout=300, check=True)
     types = {
-        name: [t for t in prop.to_dict()['type'] if t != 'null'][0]
-        for name, prop in stream.schema.properties.items()
+        name: [t for t in prop['type'] if t != 'null'][0]
+        for name, prop in stream['schema']['properties'].items()
     }
-    records = [r for batch in source.load_data(stream) for r in batch]
+    records = [json.loads(line)['record'] for line in result.stdout.splitlines()
+               if line.startswith('{"type": "RECORD"')]
     for record in records:
         record.pop('_s3_last_modified')
     return types, records
-
-
-def test_source_reads_parquet_values_exactly(connector_config, s3, bucket):
-    body = io.BytesIO()
-    FRAME.write_parquet(body)
-    s3.put_object(Bucket=bucket, Key='orders/part-0.parquet', Body=body.getvalue())
-
-    types, records = read_source(dict(connector_config, prefix='orders/'))
-
-    assert types == {
-        'n': 'integer', 'text': 'string', 'flag': 'boolean', 'day': 'string',
-        'at': 'string', 'dec': 'string', 'ints': 'array', 'record': 'object',
-        'vector': 'array', '_s3_last_modified': 'string',
-    }
-    expected = FRAME.to_dicts()
-    # The fixed-size list with a null used to fail the read; NaN is not JSON.
-    assert records == expected
-
-
-def test_source_reads_csv_values_exactly(connector_config, s3, bucket):
-    """
-    pandas read 2**53 + 1 as a float and -2**63 as missing; the source reads CSV with
-    Polars.
-    """
-    s3.put_object(Bucket=bucket, Key='orders/part-0.csv',
-                  Body=FRAME.select(FLAT).write_csv().encode())
-
-    types, records = read_source(dict(connector_config, prefix='orders/'))
-
-    assert {k: types[k] for k in FLAT} == {'n': 'integer', 'text': 'string', 'flag': 'boolean'}
-    assert records == FRAME.select(FLAT).to_dicts()
-
-
-def test_source_reads_every_matching_object(connector_config, s3, bucket):
-    for part in range(3):
-        s3.put_object(Bucket=bucket, Key=f'orders/part-{part}.csv',
-                      Body=f'n\n{part}\n'.encode())
-    s3.put_object(Bucket=bucket, Key='orders/notes.txt', Body=b'n\n99\n')
-    s3.put_object(Bucket=bucket, Key='orders/empty.csv', Body=b'')
-
-    _, records = read_source(dict(connector_config, prefix='orders/', search_pattern=r'\.csv$'))
-
-    assert sorted(r['n'] for r in records) == [0, 1, 2]
 
 
 def write_with_engine(connector_config, file_type, schema, records, tmp_path):
@@ -160,7 +129,7 @@ def test_source_to_destination(connector_config, s3, bucket, tmp_path):
     body = io.BytesIO()
     FRAME.select(FLAT + ['record']).write_parquet(body)
     s3.put_object(Bucket=bucket, Key='orders/part-0.parquet', Body=body.getvalue())
-    types, records = read_source(dict(connector_config, prefix='orders/'))
+    types, records = read_source(dict(connector_config, prefix='orders/'), tmp_path)
     schema = {'properties': {name: {'type': ['null', t]} for name, t in types.items()}}
 
     write_with_engine(connector_config, 'parquet', schema, records, tmp_path)

@@ -1,0 +1,1644 @@
+{
+ "counts_and_samples": {
+  "counts": [
+   {
+    "count": 0,
+    "id": "s",
+    "stream": "s"
+   }
+  ],
+  "samples": [
+   {
+    "sample_data": {
+     "_s3_last_modified": {
+      "0": "<time>",
+      "1": "<time>"
+     },
+     "f": {
+      "0": 0.5,
+      "1": null
+     },
+     "n": {
+      "0": 1,
+      "1": 2
+     },
+     "s": {
+      "0": "x",
+      "1": null
+     }
+    },
+    "stream_id": "s",
+    "type": "SAMPLE_DATA"
+   }
+  ]
+ },
+ "csv_bom_crlf": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "bom",
+       "selected": true,
+       "table-key-properties": [],
+       "valid-replication-keys": [
+        "_s3_last_modified"
+       ]
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "a"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "b"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_s3_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "automatic",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_s3_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "a": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "b": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "bom",
+    "tap_stream_id": "bom",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"a\": {\"type\": [\"null\", \"integer\"]}, \"b\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"bom\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"a\": \"#number:1\", \"b\": \"x\"}, \"stream\": \"bom\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"a\": \"#number:2\", \"b\": \"y\\r\\nz\"}, \"stream\": \"bom\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "csv_rules": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "rules",
+       "selected": true,
+       "table-key-properties": [],
+       "valid-replication-keys": [
+        "_s3_last_modified"
+       ]
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "id"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "n"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "f"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "b"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "t"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "plus"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "qe"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "none"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "sp"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "dup"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "dup_duplicated_0"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       ""
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_s3_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "automatic",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "_s3_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "b": {
+       "type": [
+        "null",
+        "boolean"
+       ]
+      },
+      "dup": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "dup_duplicated_0": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "f": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "id": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "n": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "none": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "plus": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "qe": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "sp": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "t": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "rules",
+    "tap_stream_id": "rules",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"\": {\"type\": [\"null\", \"string\"]}, \"_s3_last_modified\": \"<_s3_last_modified>\", \"b\": {\"type\": [\"null\", \"boolean\"]}, \"dup\": {\"type\": [\"null\", \"string\"]}, \"dup_duplicated_0\": {\"type\": [\"null\", \"string\"]}, \"f\": {\"type\": [\"null\", \"number\"]}, \"id\": {\"type\": [\"null\", \"integer\"]}, \"n\": {\"type\": [\"null\", \"integer\"]}, \"none\": {\"type\": [\"null\", \"string\"]}, \"plus\": {\"type\": [\"null\", \"string\"]}, \"qe\": {\"type\": [\"null\", \"string\"]}, \"sp\": {\"type\": [\"null\", \"string\"]}, \"t\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"rules\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"\": null, \"_s3_last_modified\": \"<_s3_last_modified>\", \"b\": true, \"dup\": \"a\", \"dup_duplicated_0\": \"b\", \"f\": \"#number:1.5\", \"id\": \"#number:1\", \"n\": \"#number:7\", \"none\": null, \"plus\": \"1\", \"qe\": \"\", \"sp\": \" 1\", \"t\": \"x\"}, \"stream\": \"rules\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"\": null, \"_s3_last_modified\": \"<_s3_last_modified>\", \"b\": false, \"dup\": \"c\", \"dup_duplicated_0\": \"d\", \"f\": \"#number:2.0\", \"id\": \"#number:2\", \"n\": \"#number:-2\", \"none\": null, \"plus\": \"+3\", \"qe\": \"1\", \"sp\": \"2 \", \"t\": \"a,b\"}, \"stream\": \"rules\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"\": null, \"_s3_last_modified\": \"<_s3_last_modified>\", \"b\": true, \"dup\": \"e\", \"dup_duplicated_0\": \"f\", \"f\": \"#number:1000.0\", \"id\": \"#number:3\", \"n\": \"#number:7\", \"none\": null, \"plus\": \"4\", \"qe\": \"x\", \"sp\": \"3\", \"t\": \"multi\\nline\"}, \"stream\": \"rules\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"\": null, \"_s3_last_modified\": \"<_s3_last_modified>\", \"b\": null, \"dup\": null, \"dup_duplicated_0\": null, \"f\": null, \"id\": null, \"n\": null, \"none\": null, \"plus\": null, \"qe\": null, \"sp\": null, \"t\": null}, \"stream\": \"rules\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"\": null, \"_s3_last_modified\": \"<_s3_last_modified>\", \"b\": null, \"dup\": null, \"dup_duplicated_0\": null, \"f\": \"#number:0.5\", \"id\": \"#number:4\", \"n\": \"#number:8\", \"none\": null, \"plus\": \"5\", \"qe\": \"y\", \"sp\": \"4\", \"t\": \"q\\\"q\"}, \"stream\": \"rules\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"\": null, \"_s3_last_modified\": \"<_s3_last_modified>\", \"b\": false, \"dup\": \"g\", \"dup_duplicated_0\": \"h\", \"f\": null, \"id\": \"#number:5\", \"n\": \"#number:9\", \"none\": null, \"plus\": \"6\", \"qe\": \"z\", \"sp\": \"5\", \"t\": null}, \"stream\": \"rules\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"\": null, \"_s3_last_modified\": \"<_s3_last_modified>\", \"b\": true, \"dup\": \"i\", \"dup_duplicated_0\": \"j\", \"f\": null, \"id\": \"#number:6\", \"n\": \"#number:10\", \"none\": null, \"plus\": \"7\", \"qe\": \"w\", \"sp\": \"6\", \"t\": \"ñ\"}, \"stream\": \"rules\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"\": null, \"_s3_last_modified\": \"<_s3_last_modified>\", \"b\": true, \"dup\": \"k\", \"dup_duplicated_0\": \"l\", \"f\": null, \"id\": \"#number:7\", \"n\": \"#number:9223372036854775807\", \"none\": null, \"plus\": \"8\", \"qe\": \"v\", \"sp\": \"7\", \"t\": \"\"}, \"stream\": \"rules\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "incremental": {
+  "first": [
+   "{\"bookmark_properties\": [\"_s3_last_modified\"], \"key_properties\": [], \"replication_method\": \"INCREMENTAL\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"<stream>\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:0\"}, \"stream\": \"<stream>\", \"type\": \"RECORD\"}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"<stream>\": {\"_s3_last_modified\": \"<_s3_last_modified>\"}}}}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:1\"}, \"stream\": \"<stream>\", \"type\": \"RECORD\"}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"<stream>\": {\"_s3_last_modified\": \"<_s3_last_modified>\"}}}}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:10\"}, \"stream\": \"<stream>\", \"type\": \"RECORD\"}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"<stream>\": {\"_s3_last_modified\": \"<_s3_last_modified>\"}}}}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:11\"}, \"stream\": \"<stream>\", \"type\": \"RECORD\"}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"<stream>\": {\"_s3_last_modified\": \"<_s3_last_modified>\"}}}}"
+  ],
+  "second": [
+   "{\"bookmark_properties\": [\"_s3_last_modified\"], \"key_properties\": [], \"replication_method\": \"INCREMENTAL\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"<stream>\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:20\"}, \"stream\": \"<stream>\", \"type\": \"RECORD\"}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"<stream>\": {\"_s3_last_modified\": \"<_s3_last_modified>\"}}}}"
+  ],
+  "unchanged": [
+   "{\"bookmark_properties\": [\"_s3_last_modified\"], \"key_properties\": [], \"replication_method\": \"INCREMENTAL\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"<stream>\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}"
+  ]
+ },
+ "many_objects_FULL_TABLE": {
+  "count": 15001,
+  "head": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"f\": {\"type\": [\"null\", \"number\"]}, \"n\": {\"type\": [\"null\", \"integer\"]}, \"s\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"many\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"f\": \"#number:0.0\", \"n\": \"#number:0\", \"s\": \"row 0\"}, \"stream\": \"many\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"f\": \"#number:0.14285714285714285\", \"n\": \"#number:1\", \"s\": \"row 1\"}, \"stream\": \"many\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"f\": \"#number:0.2857142857142857\", \"n\": \"#number:2\", \"s\": \"row 2\"}, \"stream\": \"many\", \"type\": \"RECORD\"}"
+  ],
+  "tail": [
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"f\": \"#number:71.0\", \"n\": \"#number:14997\", \"s\": \"row 497\"}, \"stream\": \"many\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"f\": \"#number:71.14285714285714\", \"n\": \"#number:14998\", \"s\": \"row 498\"}, \"stream\": \"many\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"f\": \"#number:71.28571428571429\", \"n\": \"#number:14999\", \"s\": \"row 499\"}, \"stream\": \"many\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "many_objects_INCREMENTAL": {
+  "count": 30001,
+  "head": [
+   "{\"bookmark_properties\": [\"_s3_last_modified\"], \"key_properties\": [], \"replication_method\": \"INCREMENTAL\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"f\": {\"type\": [\"null\", \"number\"]}, \"n\": {\"type\": [\"null\", \"integer\"]}, \"s\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"many\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"f\": \"#number:0.0\", \"n\": \"#number:0\", \"s\": \"row 0\"}, \"stream\": \"many\", \"type\": \"RECORD\"}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"many\": {\"_s3_last_modified\": \"<_s3_last_modified>\"}}}}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"f\": \"#number:0.14285714285714285\", \"n\": \"#number:1\", \"s\": \"row 1\"}, \"stream\": \"many\", \"type\": \"RECORD\"}"
+  ],
+  "tail": [
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"many\": {\"_s3_last_modified\": \"<_s3_last_modified>\"}}}}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"f\": \"#number:71.28571428571429\", \"n\": \"#number:14999\", \"s\": \"row 499\"}, \"stream\": \"many\", \"type\": \"RECORD\"}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"many\": {\"_s3_last_modified\": \"<_s3_last_modified>\"}}}}"
+  ]
+ },
+ "parquet_types": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "typed",
+       "selected": true,
+       "table-key-properties": [],
+       "valid-replication-keys": [
+        "_s3_last_modified"
+       ]
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "i8"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "u64"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "f16"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "f32"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "f64"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "b"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "s"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "dict"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "bin"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "fbin"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "d32"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "d64"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "ts_ms"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "ts_us"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "ts_ns"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "ts_ns_us"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "ts_utc"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "ts_ny"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "t64"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "t64ns"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "dur"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "dur_ms"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "dur_ns"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "dur_ns_whole"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "dec"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "dec0"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "dec_small"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "list"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "llist"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "flist"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "struct"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "map"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "nested"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "nulls"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "allnull_int"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_s3_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "automatic",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_s3_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "allnull_int": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "b": {
+       "type": [
+        "null",
+        "boolean"
+       ]
+      },
+      "bin": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "d32": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "d64": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "dec": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "dec0": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "dec_small": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "dict": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "dur": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "dur_ms": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "dur_ns": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "dur_ns_whole": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "f16": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "f32": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "f64": {
+       "type": [
+        "null",
+        "number"
+       ]
+      },
+      "fbin": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "flist": {
+       "type": [
+        "null",
+        "array"
+       ]
+      },
+      "i8": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "list": {
+       "type": [
+        "null",
+        "array"
+       ]
+      },
+      "llist": {
+       "type": [
+        "null",
+        "array"
+       ]
+      },
+      "map": {
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "nested": {
+       "type": [
+        "null",
+        "array"
+       ]
+      },
+      "nulls": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "s": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "struct": {
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "t64": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "t64ns": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "ts_ms": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "ts_ns": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "ts_ns_us": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "ts_ny": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "ts_us": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "ts_utc": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "u64": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "typed",
+    "tap_stream_id": "typed",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"allnull_int\": {\"type\": [\"null\", \"integer\"]}, \"b\": {\"type\": [\"null\", \"boolean\"]}, \"bin\": {\"type\": [\"null\", \"string\"]}, \"d32\": {\"type\": [\"null\", \"string\"]}, \"d64\": {\"type\": [\"null\", \"string\"]}, \"dec\": {\"type\": [\"null\", \"string\"]}, \"dec0\": {\"type\": [\"null\", \"string\"]}, \"dec_small\": {\"type\": [\"null\", \"string\"]}, \"dict\": {\"type\": [\"null\", \"string\"]}, \"dur\": {\"type\": [\"null\", \"string\"]}, \"dur_ms\": {\"type\": [\"null\", \"string\"]}, \"dur_ns\": {\"type\": [\"null\", \"string\"]}, \"dur_ns_whole\": {\"type\": [\"null\", \"string\"]}, \"f16\": {\"type\": [\"null\", \"number\"]}, \"f32\": {\"type\": [\"null\", \"number\"]}, \"f64\": {\"type\": [\"null\", \"number\"]}, \"fbin\": {\"type\": [\"null\", \"string\"]}, \"flist\": {\"type\": [\"null\", \"array\"]}, \"i8\": {\"type\": [\"null\", \"integer\"]}, \"list\": {\"type\": [\"null\", \"array\"]}, \"llist\": {\"type\": [\"null\", \"array\"]}, \"map\": {\"type\": [\"null\", \"object\"]}, \"nested\": {\"type\": [\"null\", \"array\"]}, \"nulls\": {\"type\": [\"null\", \"string\"]}, \"s\": {\"type\": [\"null\", \"string\"]}, \"struct\": {\"type\": [\"null\", \"object\"]}, \"t64\": {\"type\": [\"null\", \"string\"]}, \"t64ns\": {\"type\": [\"null\", \"string\"]}, \"ts_ms\": {\"type\": [\"null\", \"string\"]}, \"ts_ns\": {\"type\": [\"null\", \"string\"]}, \"ts_ns_us\": {\"type\": [\"null\", \"string\"]}, \"ts_ny\": {\"type\": [\"null\", \"string\"]}, \"ts_us\": {\"type\": [\"null\", \"string\"]}, \"ts_utc\": {\"type\": [\"null\", \"string\"]}, \"u64\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"typed\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"allnull_int\": null, \"b\": true, \"bin\": \"abc\", \"d32\": \"2024-02-29\", \"d64\": \"2024-02-29T00:00:00\", \"dec\": \"#number:1.50\", \"dec0\": \"#number:12345678901234567890\", \"dec_small\": \"#number:1.00E-7\", \"dict\": \"x\", \"dur\": \"24:00:03.000005\", \"dur_ms\": \"0:00:01.500000\", \"dur_ns\": \"P0DT0H0M1.000000001S\", \"dur_ns_whole\": \"P1DT0H0M0S\", \"f16\": \"#number:1.5\", \"f32\": \"#number:0.10000000149011612\", \"f64\": \"#number:1e+16\", \"fbin\": \"ab\", \"flist\": [\"#number:0.5\", null], \"i8\": \"#number:1\", \"list\": [\"#number:1\", null], \"llist\": [\"a\"], \"map\": [[\"k\", \"#number:1\"]], \"nested\": [{\"x\": [\"2024-01-01\"]}], \"nulls\": null, \"s\": \"ñ \\\"q\\\"\", \"struct\": {\"a\": \"#number:1\", \"at\": \"2024-01-01T00:00:00\", \"d\": \"#number:1.5\"}, \"t64\": \"01:02:03.456789\", \"t64ns\": \"01:02:03.456789\", \"ts_ms\": \"2024-01-01T01:02:03.456000\", \"ts_ns\": \"2024-01-01T01:02:03.456789123\", \"ts_ns_us\": \"2024-01-01T01:02:03.456789\", \"ts_ny\": \"2024-07-01T08:00:00-04:00\", \"ts_us\": \"2024-01-01T01:02:03.456789\", \"ts_utc\": \"2024-01-01T01:02:03+00:00\", \"u64\": \"#number:18446744073709551615\"}, \"stream\": \"typed\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"allnull_int\": null, \"b\": null, \"bin\": null, \"d32\": null, \"d64\": null, \"dec\": null, \"dec0\": null, \"dec_small\": null, \"dict\": null, \"dur\": null, \"dur_ms\": null, \"dur_ns\": null, \"dur_ns_whole\": null, \"f16\": null, \"f32\": null, \"f64\": null, \"fbin\": null, \"flist\": null, \"i8\": null, \"list\": null, \"llist\": null, \"map\": null, \"nested\": null, \"nulls\": null, \"s\": null, \"struct\": null, \"t64\": null, \"t64ns\": null, \"ts_ms\": null, \"ts_ns\": null, \"ts_ns_us\": null, \"ts_ny\": null, \"ts_us\": null, \"ts_utc\": null, \"u64\": null}, \"stream\": \"typed\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"allnull_int\": null, \"b\": false, \"bin\": \"\\\\xff00\", \"d32\": \"0001-01-01\", \"d64\": \"1970-01-01T00:00:00\", \"dec\": \"#number:-0.01\", \"dec0\": \"#number:0\", \"dec_small\": \"#number:0E-9\", \"dict\": \"y\", \"dur\": \"-0:00:01\", \"dur_ms\": \"-24:00:00\", \"dur_ns\": \"P-1DT23H59M59.999999995S\", \"dur_ns_whole\": \"P0DT0H0M0.000003S\", \"f16\": \"#number:2.0\", \"f32\": null, \"f64\": \"#number:2.5\", \"fbin\": \"cd\", \"flist\": [\"#number:1.0\", \"#number:2.0\"], \"i8\": \"#number:-128\", \"list\": [], \"llist\": [], \"map\": [], \"nested\": [null], \"nulls\": null, \"s\": \"\", \"struct\": {\"a\": null, \"at\": null, \"d\": null}, \"t64\": \"23:59:59\", \"t64ns\": \"00:00:00\", \"ts_ms\": \"2024-01-01T00:00:00\", \"ts_ns\": \"2024-01-01T00:00:00.000000005\", \"ts_ns_us\": \"1970-01-01T00:00:00\", \"ts_ny\": \"2023-12-31T19:00:00-05:00\", \"ts_us\": \"1900-01-01T00:00:00\", \"ts_utc\": \"2024-01-01T00:00:00+00:00\", \"u64\": \"#number:0\"}, \"stream\": \"typed\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "prefix_and_pattern": {
+  "csv_only": {
+   "catalog": [
+    {
+     "auto_add_new_fields": false,
+     "key_properties": [],
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "forced-replication-method": "FULL_TABLE",
+        "inclusion": "available",
+        "schema-name": "lake_orders_2024",
+        "selected": true,
+        "table-key-properties": [],
+        "valid-replication-keys": [
+         "_s3_last_modified"
+        ]
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "n"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "s"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "_s3_last_modified"
+       ],
+       "metadata": {
+        "inclusion": "automatic",
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "schema": {
+      "properties": {
+       "_s3_last_modified": {
+        "format": "date-time",
+        "type": [
+         "string"
+        ]
+       },
+       "n": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       },
+       "s": {
+        "type": [
+         "null",
+         "string"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "stream": "lake_orders_2024",
+     "tap_stream_id": "lake_orders_2024",
+     "unique_conflict_method": "UPDATE"
+    }
+   ],
+   "lines": [
+    "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": {\"type\": [\"null\", \"integer\"]}, \"s\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"lake_orders_2024\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+    "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:1\", \"s\": \"x\"}, \"stream\": \"lake_orders_2024\", \"type\": \"RECORD\"}",
+    "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:2\", \"s\": \"y\"}, \"stream\": \"lake_orders_2024\", \"type\": \"RECORD\"}"
+   ]
+  },
+  "every_object": {
+   "catalog": [
+    {
+     "auto_add_new_fields": false,
+     "key_properties": [],
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "forced-replication-method": "FULL_TABLE",
+        "inclusion": "available",
+        "schema-name": "lake_orders_2024",
+        "selected": true,
+        "table-key-properties": [],
+        "valid-replication-keys": [
+         "_s3_last_modified"
+        ]
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "n"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "s"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "_s3_last_modified"
+       ],
+       "metadata": {
+        "inclusion": "automatic",
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "schema": {
+      "properties": {
+       "_s3_last_modified": {
+        "format": "date-time",
+        "type": [
+         "string"
+        ]
+       },
+       "n": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       },
+       "s": {
+        "type": [
+         "null",
+         "string"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "stream": "lake_orders_2024",
+     "tap_stream_id": "lake_orders_2024",
+     "unique_conflict_method": "UPDATE"
+    }
+   ],
+   "lines": [
+    "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": {\"type\": [\"null\", \"integer\"]}, \"s\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"lake_orders_2024\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+    "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:1\", \"s\": \"x\"}, \"stream\": \"lake_orders_2024\", \"type\": \"RECORD\"}",
+    "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:2\", \"s\": \"y\"}, \"stream\": \"lake_orders_2024\", \"type\": \"RECORD\"}",
+    "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": null, \"s\": \"ñ \\\"q\\\"\"}, \"stream\": \"lake_orders_2024\", \"type\": \"RECORD\"}",
+    "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": null, \"s\": null}, \"stream\": \"lake_orders_2024\", \"type\": \"RECORD\"}",
+    "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": null, \"s\": \"\"}, \"stream\": \"lake_orders_2024\", \"type\": \"RECORD\"}",
+    "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:7\", \"s\": null}, \"stream\": \"lake_orders_2024\", \"type\": \"RECORD\"}"
+   ]
+  },
+  "forced_csv": {
+   "catalog": [
+    {
+     "auto_add_new_fields": false,
+     "key_properties": [],
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "forced-replication-method": "FULL_TABLE",
+        "inclusion": "available",
+        "schema-name": "lake_orders_2024",
+        "selected": true,
+        "table-key-properties": [],
+        "valid-replication-keys": [
+         "_s3_last_modified"
+        ]
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "n"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "_s3_last_modified"
+       ],
+       "metadata": {
+        "inclusion": "automatic",
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "schema": {
+      "properties": {
+       "_s3_last_modified": {
+        "format": "date-time",
+        "type": [
+         "string"
+        ]
+       },
+       "n": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "stream": "lake_orders_2024",
+     "tap_stream_id": "lake_orders_2024",
+     "unique_conflict_method": "UPDATE"
+    }
+   ],
+   "lines": [
+    "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"lake_orders_2024\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+    "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:99\"}, \"stream\": \"lake_orders_2024\", \"type\": \"RECORD\"}"
+   ]
+  },
+  "partial_name": {
+   "catalog": [
+    {
+     "auto_add_new_fields": false,
+     "key_properties": [],
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "forced-replication-method": "FULL_TABLE",
+        "inclusion": "available",
+        "schema-name": "lake_other",
+        "selected": true,
+        "table-key-properties": [],
+        "valid-replication-keys": [
+         "_s3_last_modified"
+        ]
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "n"
+       ],
+       "metadata": {
+        "inclusion": "available",
+        "selected": true
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "_s3_last_modified"
+       ],
+       "metadata": {
+        "inclusion": "automatic",
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "schema": {
+      "properties": {
+       "_s3_last_modified": {
+        "format": "date-time",
+        "type": [
+         "string"
+        ]
+       },
+       "n": {
+        "type": [
+         "null",
+         "integer"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "stream": "lake_other",
+     "tap_stream_id": "lake_other",
+     "unique_conflict_method": "UPDATE"
+    }
+   ],
+   "lines": [
+    "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"lake_other\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+    "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:7\"}, \"stream\": \"lake_other\", \"type\": \"RECORD\"}"
+   ]
+  },
+  "text_first": {
+   "catalog": [
+    {
+     "auto_add_new_fields": false,
+     "key_properties": [],
+     "metadata": [
+      {
+       "breadcrumb": [],
+       "metadata": {
+        "forced-replication-method": "FULL_TABLE",
+        "inclusion": "available",
+        "schema-name": "lake_orders_2024",
+        "selected": true,
+        "table-key-properties": [],
+        "valid-replication-keys": [
+         "_s3_last_modified"
+        ]
+       }
+      },
+      {
+       "breadcrumb": [
+        "properties",
+        "_s3_last_modified"
+       ],
+       "metadata": {
+        "inclusion": "automatic",
+        "selected": true
+       }
+      }
+     ],
+     "replication_method": "FULL_TABLE",
+     "schema": {
+      "properties": {
+       "_s3_last_modified": {
+        "format": "date-time",
+        "type": [
+         "string"
+        ]
+       }
+      },
+      "type": "object"
+     },
+     "stream": "lake_orders_2024",
+     "tap_stream_id": "lake_orders_2024",
+     "unique_conflict_method": "UPDATE"
+    }
+   ],
+   "lines": [
+    "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\"}, \"type\": \"object\"}, \"stream\": \"lake_orders_2024\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}"
+   ]
+  }
+ },
+ "selected_columns": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "sel",
+       "selected": true,
+       "table-key-properties": [],
+       "valid-replication-keys": [
+        "_s3_last_modified"
+       ]
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "a"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "b"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": false
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "c"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_s3_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "automatic",
+       "selected": false
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_s3_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "a": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "b": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "c": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "sel",
+    "tap_stream_id": "sel",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"a\": {\"type\": [\"null\", \"integer\"]}, \"c\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"sel\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"a\": \"#number:1\", \"c\": \"#number:3\"}, \"stream\": \"sel\", \"type\": \"RECORD\"}"
+  ]
+ },
+ "table_configs": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "alpha",
+       "selected": true,
+       "table-key-properties": [],
+       "valid-replication-keys": [
+        "_s3_last_modified"
+       ]
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "n"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_s3_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "automatic",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_s3_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "n": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "alpha",
+    "tap_stream_id": "alpha",
+    "unique_conflict_method": "UPDATE"
+   },
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "beta",
+       "selected": true,
+       "table-key-properties": [],
+       "valid-replication-keys": [
+        "_s3_last_modified"
+       ]
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "name"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "score"
+      ],
+      "metadata": {
+       "inclusion": "available",
+       "selected": true
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_s3_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "automatic",
+       "selected": true
+      }
+     }
+    ],
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_s3_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "score": {
+       "type": [
+        "null",
+        "number"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "beta",
+    "tap_stream_id": "beta",
+    "unique_conflict_method": "UPDATE"
+   }
+  ],
+  "lines": [
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": {\"type\": [\"null\", \"integer\"]}}, \"type\": \"object\"}, \"stream\": \"alpha\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:1\"}, \"stream\": \"alpha\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"n\": \"#number:2\"}, \"stream\": \"alpha\", \"type\": \"RECORD\"}",
+   "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"name\": {\"type\": [\"null\", \"string\"]}, \"score\": {\"type\": [\"null\", \"number\"]}}, \"type\": \"object\"}, \"stream\": \"beta\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
+   "{\"record\": {\"_s3_last_modified\": \"<_s3_last_modified>\", \"name\": \"x\", \"score\": \"#number:0.5\"}, \"stream\": \"beta\", \"type\": \"RECORD\"}"
+  ]
+ }
+}

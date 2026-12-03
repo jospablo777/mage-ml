@@ -88,6 +88,17 @@ services:
     ports:
       - "${MAGE_TEST_S3_PORT:-19000}:9000"
 
+  # Google Cloud Storage's JSON API, in memory, for the GCS connectors. Clients reach it
+  # through STORAGE_EMULATOR_HOST, as Google's libraries do.
+  gcs:
+    image: fsouza/fake-gcs-server:1.52.2
+    # -public-host: path-style XML requests (object_store's) are served for this host.
+    command: ["-scheme", "http", "-port", "4443", "-backend", "memory",
+              "-external-url", "http://127.0.0.1:${MAGE_TEST_GCS_PORT:-14443}",
+              "-public-host", "127.0.0.1:${MAGE_TEST_GCS_PORT:-14443}"]
+    ports:
+      - "${MAGE_TEST_GCS_PORT:-14443}:4443"
+
   # Apache Iceberg's REST catalog test server (the one iceberg-rust and pyiceberg test
   # against), its catalog in memory and its tables in MinIO's bucket iceberg, which the
   # tests make. The heap is capped, as Trino's, to leave memory to the other services.
