@@ -47,8 +47,12 @@ os.environ['ENV'] = 'test_mage'
 # PYTHONFAULTHANDLER's reached the log. With MAGE_TEST_TRACE_DIR, each process keeps a file
 # there naming the test it runs, with every thread's stack when a test passes
 # MAGE_TEST_HANG_SECONDS (before pytest-timeout ends the worker) or the process crashes.
+# Before the stacks, the machine's processes: a test waiting on a child (cargo blocked on
+# its build directory's lock, I-754) shows what the child waits for.
 if os.getenv('MAGE_TEST_TRACE_DIR'):
     import faulthandler
+    import subprocess
+    import threading
 
     os.makedirs(os.environ['MAGE_TEST_TRACE_DIR'], exist_ok=True)
     _trace = open(os.path.join(
@@ -57,15 +61,31 @@ if os.getenv('MAGE_TEST_TRACE_DIR'):
     faulthandler.enable(file=_trace, all_threads=True)
     _hang_seconds = float(os.getenv('MAGE_TEST_HANG_SECONDS') or 840)
 
+    def _write_processes():
+        try:
+            listed = subprocess.run(
+                ['ps', '-eo', 'pid,ppid,etime,args'], capture_output=True, text=True,
+                timeout=10,
+            ).stdout
+        except (OSError, subprocess.SubprocessError) as error:
+            listed = f'ps failed: {error}\n'
+        _trace.write(f'processes at {_hang_seconds - 5:.0f} s:\n{listed}\n')
+        _trace.flush()
+
     @pytest.fixture(autouse=True)
     def _trace_current_test(request):
         _trace.seek(0)
         _trace.truncate()
         _trace.write(f'running {request.node.nodeid}\n')
         _trace.flush()
+        # The processes first, then (5 s later, so the two do not mix) the stacks.
+        processes = threading.Timer(max(_hang_seconds - 5, 0), _write_processes)
+        processes.daemon = True
+        processes.start()
         faulthandler.dump_traceback_later(_hang_seconds, file=_trace)
         yield
         faulthandler.cancel_dump_traceback_later()
+        processes.cancel()
 
 # kubernetes 37 imports its models when an attribute of kubernetes.client is first read,
 # and freezegun reads every module's attributes when it starts: the models were built with
