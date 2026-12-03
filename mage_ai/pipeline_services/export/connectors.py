@@ -46,6 +46,10 @@ STREAM_SINKS = {
     'amplitude': 'amplitude',
     'iceberg': 'iceberg',
     'delta': 'delta',
+    # MageML's MySQL sink (mage_ai.io.mysql's export): an io_config.yaml profile.
+    'mysql': 'mysql',
+    # A Delta table on Azure Data Lake Storage, written by the engine's Delta sink.
+    'azure_data_lake': 'delta',
 }
 
 
@@ -782,6 +786,40 @@ def _delta_connector(block, config: Dict, where: str, problems: List[str]) -> Di
     return dict(name=block.uuid, kind='delta', config=settings)
 
 
+AZURE_DATA_LAKE_SETTINGS = {'table_uri', 'account_name', 'access_key', 'mode', 'file_type'}
+
+
+def _azure_data_lake_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """
+    MageML's Azure Data Lake sink appends each batch to a Delta table (deltalake's
+    write_deltalake, which makes the table when it is missing): the engine's Delta sink with
+    the account's name and key as delta-rs' Azure storage options.
+    """
+    unknown = sorted(set(config) - AZURE_DATA_LAKE_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown Azure Data Lake settings {", ".join(unknown)}.')
+    if str(config.get('mode') or 'append').lower() != 'append':
+        problems.append(f'{where}: a stream appends to its Delta table; mode is append.')
+    if str(config.get('file_type') or 'delta').lower() != 'delta':
+        problems.append(f'{where}: file_type {config.get("file_type")}: the sink writes Delta.')
+    for key in ('table_uri', 'account_name', 'access_key'):
+        if not config.get(key):
+            problems.append(f'{where}: the Azure Data Lake sink needs {key}.')
+    if _literal(config.get('access_key')):
+        problems.append(
+            f"{where}: access_key is written in the file; use "
+            f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
+        )
+    return dict(name=block.uuid, kind='delta', config=dict(
+        table=config.get('table_uri'),
+        storage_options=dict(
+            azure_storage_account_name=config.get('account_name'),
+            azure_storage_access_key=config.get('access_key'),
+        ),
+        create_table=True,
+    ))
+
+
 def _influxdb_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
     """MageML's InfluxDB sink, as line protocol; batch_size and timeout_ms are not used."""
     unknown = sorted(set(config) - INFLUXDB_SETTINGS)
@@ -981,6 +1019,69 @@ def _clickhouse_sink_settings(config: Dict, capture_: Capture, where: str,
     if not settings['host']:
         problems.append(f'{where}: profile {profile} has no CLICKHOUSE_HOST.')
     _clickhouse_mirror(config, settings, where, problems)
+    return {k: v for k, v in settings.items() if v is not None}
+
+
+# What the engine's MySQL sink takes from the export config of MageML's sink.
+MYSQL_EXPORT_SETTINGS = {
+    'table_name', 'schema_name', 'unique_constraints', 'unique_conflict_method',
+    'auto_clean_name', 'case_sensitive', 'allow_reserved_words', 'if_exists',
+}
+
+
+def _mysql_sink_settings(config: Dict, capture_: Capture, where: str,
+                         problems: List[str]) -> Dict:
+    """
+    MageML's MySQL sink names an io_config.yaml profile and export settings (`config:
+    {table_name: ...}`): the profile's connection, its variables kept as references, and the
+    table become the engine's sink settings. schema_name is the database.
+    """
+    unknown = sorted(set(config) - {'profile', 'config'})
+    if unknown:
+        problems.append(f'{where}: unknown MySQL sink settings {", ".join(unknown)}.')
+    export_config = config.get('config') or {}
+    extra = sorted(set(export_config) - MYSQL_EXPORT_SETTINGS)
+    if extra:
+        problems.append(
+            f'{where}: services do not take these MySQL export settings: {", ".join(extra)}.'
+        )
+    if str(export_config.get('if_exists') or 'append').lower() != 'append':
+        problems.append(f'{where}: a stream appends to its MySQL table; if_exists is append.')
+    method = export_config.get('unique_conflict_method')
+    if method is not None and str(method).upper() != 'UPDATE':
+        problems.append(f'{where}: unique_conflict_method is UPDATE, not {method}.')
+    if not export_config.get('table_name'):
+        problems.append(f'{where}: the MySQL sink needs config.table_name.')
+    profile = config.get('profile') or 'default'
+    path = capture_.project / 'io_config.yaml'
+    try:
+        connection = compile_io_config(path.read_text(), profile) if path.is_file() else None
+    except ValueError as error:
+        problems.append(f'{where}: {error}')
+        connection = None
+    if connection is None:
+        problems.append(f'{where}: io_config.yaml has no profile {profile}.')
+        connection = {}
+    if str(connection.get('MYSQL_CONNECTION_METHOD') or 'direct').lower() != 'direct':
+        problems.append(
+            f'{where}: MYSQL_CONNECTION_METHOD {connection.get("MYSQL_CONNECTION_METHOD")}: '
+            'services connect directly.'
+        )
+    settings = {
+        'host': connection.get('MYSQL_HOST'),
+        'port': connection.get('MYSQL_PORT'),
+        'user': connection.get('MYSQL_USER'),
+        'password': connection.get('MYSQL_PASSWORD'),
+        'database': export_config.get('schema_name') or connection.get('MYSQL_DATABASE'),
+        'table': export_config.get('table_name'),
+        **{k: export_config[k] for k in ('unique_constraints', 'unique_conflict_method',
+                                          'auto_clean_name', 'case_sensitive',
+                                          'allow_reserved_words') if k in export_config},
+    }
+    for key, name in (('host', 'MYSQL_HOST'), ('user', 'MYSQL_USER'),
+                      ('database', 'MYSQL_DATABASE')):
+        if not settings[key]:
+            problems.append(f'{where}: profile {profile} has no {name}.')
     return {k: v for k, v in settings.items() if v is not None}
 
 
@@ -1218,6 +1319,8 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
         return _influxdb_connector(block, config, where, problems)
     if kind == 'iceberg':
         return _iceberg_connector(block, config, where, problems)
+    if connector_type == 'azure_data_lake':
+        return _azure_data_lake_connector(block, config, where, problems)
     if kind == 'delta':
         return _delta_connector(block, config, where, problems)
     if kind == 'activemq':
@@ -1228,8 +1331,11 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
         return _sqs_connector(block, config, where, problems)
     if kind == 'postgres' and role == 'source':
         return _postgres_source_connector(block, config, where, problems)
-    if kind == 'mysql':
+    if kind == 'mysql' and role == 'source':
         return _mysql_source_connector(block, config, where, problems)
+    if kind == 'mysql':
+        return dict(name=block.uuid, kind='mysql',
+                    config=_mysql_sink_settings(config, capture_, where, problems))
     if kind == 'postgres':
         return dict(name=block.uuid, kind='postgres',
                     config=_postgres_sink_settings(config, where, problems))

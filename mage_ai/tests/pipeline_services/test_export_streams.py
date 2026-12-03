@@ -1443,6 +1443,95 @@ class MySqlSourceExportTest(StreamExportTestCase):
         self.assertIn('unknown MySQL source settings slot', problems)
 
 
+class MySqlSinkExportTest(StreamExportTestCase):
+    def io_config(self):
+        (Path(self.repo_path) / 'io_config.yaml').write_text(textwrap.dedent('''
+            warehouse:
+              MYSQL_HOST: db.example.com
+              MYSQL_PORT: 3307
+              MYSQL_USER: writer
+              MYSQL_PASSWORD: "{{ env_var('MYSQL_PASSWORD') }}"
+              MYSQL_DATABASE: shop
+        '''))
+
+    def test_the_mysql_sink_exports_its_profile_and_table(self):
+        self.io_config()
+        self.stream(sink=textwrap.dedent('''
+            connector_type: mysql
+            profile: warehouse
+            config:
+              table_name: orders
+              schema_name: analytics
+              unique_constraints: [order_id]
+              unique_conflict_method: UPDATE
+        '''))
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        [sink] = captured.manifest['pipelines'][0]['stream']['sinks']
+        self.assertEqual(sink['kind'], 'mysql')
+        config = sink['config']
+        self.assertEqual(config['host'], 'db.example.com')
+        self.assertEqual(config['user'], 'writer')
+        self.assertEqual(config['password'], {'$parts': [{'env': 'MYSQL_PASSWORD'}]})
+        self.assertEqual(config['database'], 'analytics')
+        self.assertEqual(config['table'], 'orders')
+        self.assertEqual(config['unique_constraints'], ['order_id'])
+        self.assertIn('mysql', captured.engine_features)
+
+    def test_mysql_sink_settings_say_what_to_fix(self):
+        self.io_config()
+        self.stream(sink=textwrap.dedent('''
+            connector_type: mysql
+            profile: warehouse
+            table: wrong_place
+            config:
+              if_exists: replace
+              unique_conflict_method: IGNORE
+              index: true
+        '''))
+        problems = self.problems()
+        self.assertIn('unknown MySQL sink settings table', problems)
+        self.assertIn('services do not take these MySQL export settings: index', problems)
+        self.assertIn('if_exists is append', problems)
+        self.assertIn('unique_conflict_method is UPDATE, not IGNORE', problems)
+        self.assertIn('the MySQL sink needs config.table_name', problems)
+
+
+class AzureDataLakeExportTest(StreamExportTestCase):
+    def test_the_azure_data_lake_sink_is_the_engines_delta_sink(self):
+        self.stream(sink=textwrap.dedent('''
+            connector_type: azure_data_lake
+            table_uri: abfss://lake@account.dfs.core.windows.net/events
+            account_name: account
+            access_key: "{{ env_var('AZURE_KEY') }}"
+            mode: append
+        '''))
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        [sink] = captured.manifest['pipelines'][0]['stream']['sinks']
+        self.assertEqual(sink['kind'], 'delta')
+        self.assertEqual(sink['config']['table'],
+                         'abfss://lake@account.dfs.core.windows.net/events')
+        self.assertEqual(sink['config']['storage_options'], dict(
+            azure_storage_account_name='account',
+            azure_storage_access_key={'$parts': [{'env': 'AZURE_KEY'}]},
+        ))
+        self.assertTrue(sink['config']['create_table'])
+        self.assertIn('delta', captured.engine_features)
+
+    def test_azure_data_lake_settings_say_what_to_fix(self):
+        self.stream(sink=textwrap.dedent('''
+            connector_type: azure_data_lake
+            account_name: account
+            access_key: plain-key
+            mode: overwrite
+            file_type: parquet
+        '''))  # pragma: allowlist secret
+        problems = self.problems()
+        self.assertIn('access_key is written in the file', problems)
+        self.assertIn('mode is append', problems)
+        self.assertIn('the sink writes Delta', problems)
+        self.assertIn('the Azure Data Lake sink needs table_uri', problems)
+
+
 class FileSourceExportTest(StreamExportTestCase):
     def test_a_file_source_exports_to_the_engines_source(self):
         self.stream(source=textwrap.dedent('''

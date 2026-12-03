@@ -32,6 +32,7 @@ mod gtid;
 pub mod singer;
 pub mod singer_destination;
 pub mod singer_source;
+pub mod sink;
 mod values;
 
 pub use cdc::{BatchLimits, MySqlCdcSource, PositionRecord};

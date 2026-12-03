@@ -412,6 +412,10 @@ pub(crate) fn sink(
         )?)),
         #[cfg(feature = "postgres")]
         ConnectorKind::Postgres => Ok(Arc::new(mage_connector_postgres::PgSink::new(&_config)?)),
+        #[cfg(feature = "mysql")]
+        ConnectorKind::Mysql => Ok(Arc::new(mage_connector_mysql::sink::MySqlSink::new(
+            &_config,
+        )?)),
         #[cfg(feature = "object-store")]
         ConnectorKind::ObjectStorage => Ok(Arc::new(mage_connector_objectstore::ObjectSink::new(
             &_config, scope,

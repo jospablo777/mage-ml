@@ -45,6 +45,7 @@ Kafka stream, or Kafka to PostgreSQL, can be
 | [`object_storage`](#files) (source) | Next row saved in the stream's state, or in the table under exactly once | One | | Exactly once into PostgreSQL, Iceberg or Delta | Engine only |
 | [`postgres`](#postgresql) (sink) | | | Transaction committed | Upserts with `unique_constraints` | |
 | [`clickhouse`](#clickhouse) | | | Insert answered | Insert tokens | |
+| [`mysql`](../guides/streaming/destinations/mysql.md#on-the-engine) (sink) | | | Transaction committed | Upserts with `unique_constraints` and `unique_conflict_method: UPDATE` | A new field adds a column |
 | [`elasticsearch`, `opensearch`](#elasticsearch-and-opensearch) | | | Bulk answer, every document written | Same `_id` replaces the document | Messages are the documents (0.2) |
 | [`influxdb`](#influxdb) | | | Write answered | Same measurement, tags and time replace the point | Each batch is one request; messages without a time get distinct nanoseconds |
 | [`iceberg`](#apache-iceberg) | | | Commit with the batch's data files landed | Exactly once from Kafka (positions in the table) | Commits group the batches ready |

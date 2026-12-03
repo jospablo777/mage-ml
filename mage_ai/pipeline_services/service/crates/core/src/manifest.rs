@@ -492,6 +492,7 @@ impl ConnectorKind {
                 | ConnectorKind::Influxdb
                 | ConnectorKind::Iceberg
                 | ConnectorKind::Delta
+                | ConnectorKind::Mysql
         )
     }
 }

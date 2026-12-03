@@ -833,8 +833,9 @@ groups, NATS durable consumers, PostgreSQL slots, queues) continue where the run
 stopped, also one that ran on Python. Stopping the run stops the engine, also when the
 run's process is killed.
 
-A pipeline the engine cannot run (a Kinesis source or sink, an InfluxDB source, the Azure
-Data Lake, Oracle or warehouse sinks of `generic_io`, a source or sink written in Python)
+A pipeline the engine cannot run (a Kinesis source or sink, an InfluxDB source, the
+Oracle, BigQuery, Snowflake, Redshift, SQL Server, DuckDB, Trino or Druid sinks, a source or
+sink written in Python)
 runs on MageML's Python executor, and the run's log says why. `MAGE_STREAM_RUNTIME` on the
 server changes that: `auto` (the default), `engine` (fail such runs instead), or `python`
 (every triggered run on Python, as before).

@@ -81,7 +81,9 @@ async fn check_connector(
             Err(error) => ConnectionReport::failed(error.message),
         },
         #[cfg(feature = "mysql")]
-        ConnectorKind::Mysql => mage_connector_mysql::check_source(config).await,
+        ConnectorKind::Mysql if source => mage_connector_mysql::check_source(config).await,
+        #[cfg(feature = "mysql")]
+        ConnectorKind::Mysql => mage_connector_mysql::sink::check_sink(config).await,
         #[allow(unreachable_patterns)]
         ConnectorKind::Kafka
         | ConnectorKind::Rabbitmq
