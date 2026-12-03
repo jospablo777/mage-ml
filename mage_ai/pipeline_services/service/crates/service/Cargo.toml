@@ -29,6 +29,7 @@ mage-connector-objectstore = { path = "../connector-objectstore", optional = tru
 mage-connector-sftp = { path = "../connector-sftp", optional = true }
 mage-connector-trino = { path = "../connector-trino", optional = true }
 mage-connector-dynamodb = { path = "../connector-dynamodb", optional = true }
+mage-connector-mssql = { path = "../connector-mssql", optional = true }
 # Always built: the run history can be PostgreSQL in any image (MAGE_SERVICE_LEDGER_URL).
 mage-connector-postgres = { path = "../connector-postgres" }
 mage-singer = { path = "../singer" }
@@ -104,6 +105,8 @@ sftp = ["dep:mage-connector-sftp"]
 trino = ["dep:mage-connector-trino"]
 # The DynamoDB Singer source.
 dynamodb = ["dep:mage-connector-dynamodb"]
+# The SQL Server Singer source and destination (TDS, no ODBC driver).
+mssql = ["dep:mage-connector-mssql"]
 # PostgreSQL sinks.
 postgres = []
 # ClickHouse sinks.
@@ -130,7 +133,7 @@ sql = ["dep:polars"]
 full = [
     "kafka", "rabbitmq", "nats", "mongodb", "ibm-mq", "object-store", "postgres", "clickhouse",
     "sqs", "pubsub", "activemq", "search", "influxdb", "mysql", "kinesis", "delta", "sftp", "trino",
-    "dynamodb",
+    "dynamodb", "mssql",
 ]
 
 [dev-dependencies]

@@ -1,0 +1,138 @@
+//! SQL Server's values as records hold them, as the engine's other SQL sources write
+//! Python's: integers and booleans as themselves, `float` and `real` as Python floats,
+//! `decimal`, `numeric` and `money` exact with their scale's digits (pyodbc's Decimal),
+//! text as it is (`char` padded), `uniqueidentifier` in capitals (pyodbc's text), dates and
+//! times as `isoformat()` (microseconds; `datetimeoffset` with its offset), bytes as `\x`
+//! and hex (as the PostgreSQL source).
+//!
+//! Different on purpose: the Python source wrote date-times two ways (`2024-01-02
+//! 03:04:05.123` with a fraction, `2024-01-02T03:04:05.000` without) and dropped a
+//! `datetimeoffset`'s offset; here every one is `isoformat()`.
+
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime, Timelike};
+use mage_singer::PyValue;
+use tiberius::{ColumnData, ColumnType, FromSql};
+
+/// A number's text with `scale` digits after the point.
+fn scaled(value: i128, scale: u8) -> String {
+    let negative = value < 0;
+    let digits = value.unsigned_abs().to_string();
+    let scale = usize::from(scale);
+    let text = if scale == 0 {
+        digits
+    } else if digits.len() > scale {
+        format!(
+            "{}.{}",
+            &digits[..digits.len() - scale],
+            &digits[digits.len() - scale..]
+        )
+    } else {
+        format!("0.{}{digits}", "0".repeat(scale - digits.len()))
+    };
+    if negative { format!("-{text}") } else { text }
+}
+
+/// `datetime.isoformat()`'s fraction: six digits, none when zero.
+fn fraction(nanos: u32) -> String {
+    let micros = nanos / 1000;
+    if micros == 0 {
+        String::new()
+    } else {
+        format!(".{micros:06}")
+    }
+}
+
+fn time_text(time: &NaiveTime) -> String {
+    format!("{}{}", time.format("%H:%M:%S"), fraction(time.nanosecond()))
+}
+
+fn datetime_text(at: &NaiveDateTime) -> String {
+    format!("{}T{}", at.date().format("%Y-%m-%d"), time_text(&at.time()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(2 + bytes.len() * 2);
+    out.push_str("\\x");
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+/// A cell's value; an error names what cannot be read.
+pub fn value(kind: ColumnType, data: &ColumnData<'_>) -> Result<PyValue, String> {
+    let fail = |e: tiberius::error::Error| e.to_string();
+    // tiberius reads dates and times from a `'static` cell: theirs are copied.
+    let timed: ColumnData<'static> = match data {
+        ColumnData::Date(v) => ColumnData::Date(*v),
+        ColumnData::Time(v) => ColumnData::Time(*v),
+        ColumnData::DateTime(v) => ColumnData::DateTime(*v),
+        ColumnData::SmallDateTime(v) => ColumnData::SmallDateTime(*v),
+        ColumnData::DateTime2(v) => ColumnData::DateTime2(*v),
+        ColumnData::DateTimeOffset(v) => ColumnData::DateTimeOffset(*v),
+        _ => ColumnData::Bit(None),
+    };
+    let data_timed = &timed;
+    Ok(match data {
+        ColumnData::U8(v) => v.map_or(PyValue::Null, |n| PyValue::Int(n.to_string())),
+        ColumnData::I16(v) => v.map_or(PyValue::Null, |n| PyValue::Int(n.to_string())),
+        ColumnData::I32(v) => v.map_or(PyValue::Null, |n| PyValue::Int(n.to_string())),
+        ColumnData::I64(v) => v.map_or(PyValue::Null, |n| PyValue::Int(n.to_string())),
+        ColumnData::Bit(v) => v.map_or(PyValue::Null, PyValue::Bool),
+        ColumnData::F32(v) => v.map_or(PyValue::Null, |f| PyValue::Float(f64::from(f))),
+        ColumnData::F64(v) => match v {
+            None => PyValue::Null,
+            // money and smallmoney: four decimals, exact (TDS sends them in ten-thousandths).
+            Some(f) if matches!(kind, ColumnType::Money | ColumnType::Money4) => {
+                PyValue::Decimal(scaled((f * 10_000.0).round() as i128, 4))
+            }
+            Some(f) => PyValue::Float(*f),
+        },
+        ColumnData::Numeric(v) => v.map_or(PyValue::Null, |n| {
+            PyValue::Decimal(scaled(n.value(), n.scale()))
+        }),
+        ColumnData::String(v) => v
+            .as_ref()
+            .map_or(PyValue::Null, |s| PyValue::Str(s.to_string())),
+        ColumnData::Guid(v) => v.map_or(PyValue::Null, |g| {
+            PyValue::Str(g.to_string().to_uppercase())
+        }),
+        ColumnData::Binary(v) => v.as_ref().map_or(PyValue::Null, |b| PyValue::Str(hex(b))),
+        ColumnData::Xml(v) => v
+            .as_ref()
+            .map_or(PyValue::Null, |x| PyValue::Str(x.to_string())),
+        ColumnData::Date(_) => NaiveDate::from_sql(data_timed)
+            .map_err(fail)?
+            .map_or(PyValue::Null, |d| {
+                PyValue::Str(d.format("%Y-%m-%d").to_string())
+            }),
+        ColumnData::Time(_) => NaiveTime::from_sql(data_timed)
+            .map_err(fail)?
+            .map_or(PyValue::Null, |t| PyValue::Str(time_text(&t))),
+        ColumnData::DateTime(_) | ColumnData::SmallDateTime(_) | ColumnData::DateTime2(_) => {
+            NaiveDateTime::from_sql(data_timed)
+                .map_err(fail)?
+                .map_or(PyValue::Null, |at| PyValue::Str(datetime_text(&at)))
+        }
+        ColumnData::DateTimeOffset(_) => {
+            chrono::DateTime::<chrono::FixedOffset>::from_sql(data_timed)
+                .map_err(fail)?
+                .map_or(PyValue::Null, |at| {
+                    let offset = at.offset().local_minus_utc();
+                    let sign = if offset < 0 { '-' } else { '+' };
+                    let offset = offset.unsigned_abs();
+                    PyValue::Str(format!(
+                        "{}{sign}{:02}:{:02}",
+                        datetime_text(&at.naive_local()),
+                        offset / 3600,
+                        offset % 3600 / 60
+                    ))
+                })
+        }
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn scaled_text(value: i128, scale: u8) -> String {
+    scaled(value, scale)
+}

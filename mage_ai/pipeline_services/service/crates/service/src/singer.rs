@@ -37,6 +37,8 @@ pub(crate) const DESTINATIONS: &[&str] = &[
     "kafka",
     #[cfg(feature = "mongodb")]
     "mongodb",
+    #[cfg(feature = "mssql")]
+    "mssql",
     #[cfg(feature = "mysql")]
     "mysql",
     #[cfg(feature = "search")]
@@ -57,6 +59,8 @@ pub(crate) const SOURCES: &[&str] = &[
     "google_cloud_storage",
     #[cfg(feature = "mongodb")]
     "mongodb",
+    #[cfg(feature = "mssql")]
+    "mssql",
     #[cfg(feature = "mysql")]
     "mysql",
     "postgresql",
@@ -369,6 +373,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         }
         (Role::Source, "sftp") if SOURCES.contains(&"sftp") => "SFTP",
         (Role::Source, "dynamodb") if SOURCES.contains(&"dynamodb") => "DynamoDb",
+        (_, "mssql") if SOURCES.contains(&"mssql") => "MSSQL",
         (Role::Destination, "delta_lake_s3") if DESTINATIONS.contains(&"delta_lake_s3") => {
             "DeltaLakeS3"
         }
@@ -1226,6 +1231,11 @@ fn source_programs(name: &str) -> (Discover, TestConnection) {
             mage_connector_mysql::singer_source::discover_rows,
             mage_connector_mysql::singer_source::test_connection,
         ),
+        #[cfg(feature = "mssql")]
+        "mssql" => (
+            mage_connector_mssql::singer_source::discover_rows,
+            mage_connector_mssql::singer_source::test_connection,
+        ),
         _ => (
             mage_connector_postgres::singer_source::discover_rows,
             mage_connector_postgres::singer_source::test_connection,
@@ -1277,6 +1287,10 @@ fn sample_source(
         "mysql" => {
             mage_connector_mysql::singer_source::sample(handle, config, catalog, streams, log)
         }
+        #[cfg(feature = "mssql")]
+        "mssql" => {
+            mage_connector_mssql::singer_source::sample(handle, config, catalog, streams, log)
+        }
         _ => mage_connector_postgres::singer_source::sample(handle, config, catalog, streams, log),
     }
 }
@@ -1290,6 +1304,20 @@ fn count_source(
         #[cfg(feature = "mysql")]
         "mysql" => {
             use mage_connector_mysql::singer_source::{SourceRequest, count_records};
+            count_records(
+                handle,
+                SourceRequest {
+                    config: r.config,
+                    catalog: r.catalog,
+                    state: r.state,
+                    query: r.query,
+                    selected_streams: r.selected_streams,
+                },
+            )
+        }
+        #[cfg(feature = "mssql")]
+        "mssql" => {
+            use mage_connector_mssql::singer_source::{SourceRequest, count_records};
             count_records(
                 handle,
                 SourceRequest {
@@ -1328,6 +1356,18 @@ fn sync_source(
         #[cfg(feature = "mysql")]
         "mysql" => {
             use mage_connector_mysql::singer_source::{SourceRequest, sync};
+            let request = SourceRequest {
+                config: r.config,
+                catalog: r.catalog,
+                state: r.state,
+                query: r.query,
+                selected_streams: r.selected_streams,
+            };
+            sync(handle, request, out, log)
+        }
+        #[cfg(feature = "mssql")]
+        "mssql" => {
+            use mage_connector_mssql::singer_source::{SourceRequest, sync};
             let request = SourceRequest {
                 config: r.config,
                 catalog: r.catalog,
@@ -1385,6 +1425,16 @@ fn destination(
                 return writer.check();
             }
             write_destination(args, lines, &config, &mut writer, SingerTrino::truncate)
+        }
+        #[cfg(feature = "mssql")]
+        "mssql" => {
+            use mage_connector_mssql::singer_destination::SingerMssql;
+            let mut writer = SingerMssql::connect(handle.clone(), &config)?;
+            if args.test_connection {
+                lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));
+                return writer.check();
+            }
+            write_destination(args, lines, &config, &mut writer, SingerMssql::truncate)
         }
         #[cfg(feature = "clickhouse")]
         "clickhouse" => clickhouse_destination(args, lines, &config),

@@ -1,0 +1,139 @@
+use mage_singer::PyValue;
+use mage_singer::schema::columns;
+
+use crate::singer_destination::tests_support::{dialect, value};
+use crate::singer_source::{discovered_type, discovery_query};
+use crate::values::scaled_text;
+
+#[test]
+fn numbers_keep_their_scale() {
+    assert_eq!(scaled_text(123456, 4), "12.3456");
+    assert_eq!(scaled_text(-5, 2), "-0.05");
+    assert_eq!(scaled_text(32500, 4), "3.2500");
+    assert_eq!(scaled_text(7, 0), "7");
+    assert_eq!(scaled_text(0, 3), "0.000");
+}
+
+#[test]
+fn values_are_written_as_sql_server_reads_them() {
+    let schema = PyValue::parse(
+        r#"{"properties": {"n": {"type": ["null", "integer"]}, "f": {"type": ["number"]},
+        "b": {"type": ["null", "boolean"]}, "s": {"type": ["null", "string"]},
+        "at": {"type": ["null", "string"], "format": "date-time"},
+        "o": {"type": ["null", "object"]}, "a": {"type": ["null", "array"], "items": {"type": "string"}}}}"#,
+    )
+    .unwrap();
+    let cols = columns(&schema, dialect()).unwrap();
+    let kinds: Vec<(&str, &str)> = cols
+        .iter()
+        .map(|c| (c.name.as_str(), c.type_converted.as_str()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("n", "BIGINT"),
+            ("f", "FLOAT"),
+            ("b", "BIT"),
+            ("s", "NVARCHAR(MAX)"),
+            ("at", "DATETIMEOFFSET(6)"),
+            ("o", "NVARCHAR(MAX)"),
+            ("a", "NVARCHAR(MAX)"),
+        ]
+    );
+    let of = |name: &str, v: &str| {
+        let column = cols.iter().find(|c| c.name == name).unwrap();
+        value(column, Some(&PyValue::parse(v).unwrap()))
+    };
+    assert_eq!(
+        of("n", "123456789012345678901").unwrap(),
+        "123456789012345678901"
+    );
+    assert_eq!(of("f", "1.5").unwrap(), "1.5");
+    assert_eq!(of("f", "1e-07").unwrap(), "1e-07");
+    assert!(of("f", "NaN").unwrap_err().to_string().contains("Column f"));
+    assert_eq!(of("b", "true").unwrap(), "1");
+    assert_eq!(of("s", r#""it's ñ""#).unwrap(), "N'it''s ñ'");
+    assert_eq!(
+        of("at", r#""2024-01-02T03:04:05.5+02:00""#).unwrap(),
+        "CAST(N'2024-01-02T03:04:05.5+02:00' AS DATETIMEOFFSET(6))"
+    );
+    assert_eq!(
+        of("o", r#"{"k": [1, "x"]}"#).unwrap(),
+        r#"N'{"k": [1, "x"]}'"#
+    );
+    assert_eq!(of("a", r#"["a", "b"]"#).unwrap(), r#"N'["a", "b"]'"#);
+    assert_eq!(value(&cols[0], None).unwrap(), "NULL");
+}
+
+#[test]
+fn discovery_reads_the_schema_in_column_order() {
+    let query = discovery_query("dbo", Some(&["orders".to_string(), "it's".to_string()]));
+    assert!(query.contains("WHERE c.table_schema = N'dbo'"));
+    assert!(query.contains("AND c.table_name IN (N'orders', N'it''s')"));
+    assert!(query.ends_with("ORDER BY c.table_name, c.ordinal_position"));
+    assert_eq!(discovered_type("bit"), "boolean");
+    assert_eq!(discovered_type("money"), "decimal");
+    assert_eq!(discovered_type("nvarchar"), "nvarchar");
+}
+
+#[test]
+fn bulk_values_take_their_columns_types() {
+    use crate::bulk::{Kind, data, moment, scaled};
+    use tiberius::ColumnData;
+    assert_eq!(scaled("12.345", 2), Some(1235));
+    assert_eq!(scaled("-0.005", 2), Some(-1));
+    assert_eq!(scaled("7", 3), Some(7000));
+    assert_eq!(scaled("1e-07", 8), Some(10));
+    assert_eq!(scaled("x", 2), None);
+    let at = moment("2024-01-02T03:04:05.5+02:00").unwrap();
+    assert_eq!(at.to_rfc3339(), "2024-01-02T03:04:05.500+02:00");
+    assert_eq!(
+        moment("2024-01-02 03:04:05").unwrap().to_rfc3339(),
+        "2024-01-02T03:04:05+00:00"
+    );
+    assert_eq!(
+        moment("2024-01-02").unwrap().to_rfc3339(),
+        "2024-01-02T00:00:00+00:00"
+    );
+    assert!(moment("not a date").is_none());
+    let int = |v: &str| data(Kind::Int, Some(&PyValue::parse(v).unwrap()));
+    assert_eq!(int("2.0").unwrap(), ColumnData::I32(Some(2)));
+    assert!(int("3000000000").unwrap_err().contains("is not an int"));
+    assert!(int("2.5").is_err());
+    assert_eq!(
+        data(Kind::Bit, Some(&PyValue::parse(r#""false""#).unwrap())).unwrap(),
+        ColumnData::Bit(Some(false))
+    );
+    assert!(
+        data(Kind::Numeric(4, 2), Some(&PyValue::parse("123.4").unwrap()))
+            .unwrap_err()
+            .contains("more digits than decimal(4, 2)")
+    );
+    assert_eq!(
+        data(Kind::Text, Some(&PyValue::parse(r#"{"a": 1}"#).unwrap())).unwrap(),
+        ColumnData::String(Some(r#"{"a": 1}"#.into()))
+    );
+    assert_eq!(data(Kind::BigInt, None).unwrap(), ColumnData::I64(None));
+}
+
+#[test]
+fn date_times_are_sent_in_their_columns_digits() {
+    use crate::bulk::{Kind, data};
+    use tiberius::ColumnData;
+    let value = PyValue::Str("2024-01-02T03:04:05.5+02:00".into());
+    let ColumnData::DateTimeOffset(Some(sent)) =
+        data(Kind::DateTimeOffset(6), Some(&value)).unwrap()
+    else {
+        panic!("a datetimeoffset")
+    };
+    // 01:04:05.5 UTC in microseconds, and the offset in minutes.
+    assert_eq!(sent.datetime2().time().increments(), 3_845_500_000);
+    assert_eq!(sent.datetime2().time().scale(), 6);
+    assert_eq!(sent.offset(), 120);
+    let ColumnData::Time(Some(time)) =
+        data(Kind::Time(3), Some(&PyValue::Str("00:00:01.25".into()))).unwrap()
+    else {
+        panic!("a time")
+    };
+    assert_eq!((time.increments(), time.scale()), (1250, 3));
+}

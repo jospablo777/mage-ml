@@ -65,7 +65,7 @@ impl Column {
 }
 
 /// A type name, or a list of them, as a list.
-pub(crate) fn types_of(value: Option<&PyValue>) -> Vec<String> {
+pub fn types_of(value: Option<&PyValue>) -> Vec<String> {
     match value {
         Some(PyValue::Str(s)) => vec![s.clone()],
         Some(PyValue::List(items)) => items

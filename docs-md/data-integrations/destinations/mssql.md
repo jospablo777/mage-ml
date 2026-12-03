@@ -1,51 +1,58 @@
 # MSSQL (Microsoft SQL Server)
 
-*How to configure Microsoft SQL Server (MSSQL) as a destination in MageML to write pipeline data into a SQL Server database using SQL authentication or Azure AD.*
+*Write MageML pipeline data into SQL Server tables, appended or upserted by key.*
 
-## Overview
+## Configuration
 
-Use **Microsoft SQL Server (MSSQL)** as a destination in MageML to export data from your pipelines into relational tables for analytics, reporting, or operational workloads. MageML supports both on-premise SQL Server deployments and cloud-hosted options like **Azure SQL Database**.
+| Key | Description | Example value | Required |
+| --- | --- | --- | --- |
+| `host` | Host name of the server. | `172.20.0.2` | ✅ |
+| `port` | Port of the server. Defaults to `1433`. | `1433` | |
+| `database` | Database to write to. | `msdb` | ✅ |
+| `schema` | Schema of the table; made when missing. | `dbo` | ✅ |
+| `table` | Table to write; made when missing. | `users` | ✅ |
+| `username` | A SQL Server login. | `guest` | ✅ |
+| `password` | Its password. | `abc123...` | ✅ |
 
----
+## Optional configuration
 
-## Configuration Parameters
+| Key | Description | Example value |
+| --- | --- | --- |
+| `encrypt` | Connect with TLS. Defaults to `true`; `false` for a server without TLS, such as Babelfish for PostgreSQL. | `true` |
+| `trust_server_certificate` | Accept the server's certificate without checking it. Defaults to `true`. | `false` |
+| `skip_schema_creation` | Skip creating the schema. | `true` |
+| `lower_case` | Column names in lower case. Defaults to `true`. | `true` |
 
-You must provide the following credentials to configure the MSSQL destination:
+The destination connects with SQL Server logins; Azure AD modes need Microsoft's ODBC
+driver, which MageML does not use.
 
-| Key         | Description                                                                                                   | Example Value         | Required |
-|--------------|---------------------------------------------------------------------------------------------------------------|------------------------|----------|
-| `database`   | Name of the target database where data will be written.                                                      | `msdb`                 | ✅        |
-| `host`       | Hostname or IP address of your MSSQL server.                                                                 | `172.20.0.2`           | ✅        |
-| `port`       | Port used by the MSSQL service. Typically `1433`.                                                            | `1433`                 | ✅        |
-| `username`   | Username with permission to read and write to the specified schema and table.                                | `guest`                | ✅        |
-| `password`   | Password for the MSSQL user.                                                                                  | `abc123...`            | ✅        |
-| `schema`     | Target schema inside the database.                                                                            | `public`               | ✅        |
-| `table`      | Name of the destination table MageML creates or writes to.                                                    | `users`                | ✅        |
+## How the destination writes
 
----
+The destination runs on the engine (`mage-service`), installed with
+`uv pip install "mage-ml[integrations]"`, speaking SQL Server's protocol itself (no ODBC
+driver). It replaced MageML's Python program, which needed Microsoft's driver; its behavior
+was ported from that program's code.
 
-## Optional Parameters
+- The table gets `BIGINT`, `FLOAT`, `BIT`, `NVARCHAR(MAX)`, `DATETIMEOFFSET(6)` for
+  date-times, and `NVARCHAR(MAX)` JSON for objects and arrays; key and unique columns of
+  text are `NVARCHAR(450)`, which an index holds. Columns are `NOT NULL` where the schema
+  allows no null, the key is the primary key. New columns of a stream are added.
+- Column names are cleaned as the MySQL destination cleans them: lower case, characters
+  other than letters, digits and `_` made `_`, and `_` before a reserved word (`name` is
+  `_name`).
+- Rows go by bulk load, each value in its column's type, so a table made before (with other
+  types) keeps them. A table with `money`, `datetime`, `text` or `xml` columns, or an
+  identity or computed column, gets `INSERT` statements of up to 1,000 rows instead.
+- A batch is one transaction: a run stopped in the middle leaves none of its rows.
+- With unique constraints and a conflict method, the batch is staged in a temporary table,
+  then rows whose key matches are updated (`UPDATE`) or kept (`IGNORE`) and the others
+  inserted; a key's last record in the batch wins.
+- 1M rows of six columns written in 20 s with 220 MB (Babelfish for PostgreSQL, release
+  build; `INSERT` statements took 140 s and 742 MB).
+- Different from the Python program: its `DECIMAL` dropped every fraction, its `CHAR(255)`
+  padded text, refused longer text and lost characters outside the database's code page,
+  booleans and date-times were `CHAR(52)` text, a batch of more than 1,000 rows failed, and
+  upserts used `MERGE`.
 
-| Key                   | Description                                                                                                                                                            | Example Value                          |
-|------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------|
-| `authentication`       | Authentication method. Set to `ActiveDirectoryServicePrincipal` to use [Azure AD authentication](https://learn.microsoft.com/en-us/sql/connect/jdbc/connecting-using-azure-active-directory-authentication?view=sql-server-ver16). | `ActiveDirectoryServicePrincipal`      |
-| `driver`              | Name of the [ODBC driver for SQL Server](https://learn.microsoft.com/en-us/sql/connect/odbc/download-odbc-driver-for-sql-server?view=sql-server-ver16).               | `ODBC Driver 18 for SQL Server`        |
-| `skip_schema_creation`| If `true`, MageML skips the `CREATE SCHEMA` command during initialization. [See GitHub issue](https://github.com/mage-ai/mage-ai/issues/3416)                        | `true`                                 |
-| `lower_case`           | If `true`, all column names will be converted to lowercase. Default is `true`.                                                   | `true`                                 |
-
----
-
-## Notes
-
-- MageML uses the **SQLAlchemy MSSQL dialect** to connect and write data into Microsoft SQL Server.
-- Ensure the user has `INSERT` and `CREATE TABLE` permissions if writing to new tables.
-- Azure-hosted SQL Servers may require SSL or Azure AD authentication depending on your network configuration.
-- Make sure any required firewall rules or virtual network settings are properly configured for external access.
-
----
-
-## Related Resources
-
-- [Microsoft SQL Server Docs](https://learn.microsoft.com/en-us/sql/sql-server/)
-- [ODBC Driver for SQL Server](https://learn.microsoft.com/en-us/sql/connect/odbc/download-odbc-driver-for-sql-server)
-- [Azure Active Directory Authentication](https://learn.microsoft.com/en-us/sql/connect/jdbc/connecting-using-azure-active-directory-authentication?view=sql-server-ver16)
+The [PostgreSQL to SQL Server tutorial](../../guides/postgres-to-sqlserver.md) copies a table and
+updates its changed rows.

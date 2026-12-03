@@ -1,0 +1,19 @@
+[package]
+name = "mage-connector-mssql"
+description = "The SQL Server Singer source and destination for Mage's data integration pipelines, over TDS (tiberius, no ODBC driver)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mage-singer = { path = "../singer" }
+# TDS in Rust: no ODBC driver to install. TLS by rustls.
+tiberius = { version = "0.13", default-features = false, features = ["tds73", "rustls", "chrono"] }
+tokio = { version = "1.47", features = ["rt", "net", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros"] }

@@ -121,6 +121,8 @@ pub struct StreamPlan {
     pub total_order: bool,
     /// Whether an OFFSET needs a LIMIT before it (MySQL's grammar).
     pub offset_needs_limit: bool,
+    /// SQL Server's paging: `OFFSET n ROWS FETCH NEXT m ROWS ONLY`, after an ORDER BY.
+    pub offset_fetch: bool,
     /// LOG_BASED: how the stream is read. Its records end with [`DELETED_COLUMN`] and
     /// [`LSN_COLUMN`] (null in the initial read).
     pub log: Option<LogMode>,
@@ -193,6 +195,22 @@ impl StreamPlan {
     pub fn batch_query_after(&self, read: u64) -> String {
         let mut query = self.query.clone();
         let offset = self.offset + read;
+        if self.offset_fetch {
+            if offset > 0 || self.limit.is_some() {
+                // SQL Server pages only ordered rows.
+                if !query.contains("\nORDER BY ") {
+                    query.push_str("\nORDER BY (SELECT NULL)");
+                }
+                query.push_str(&format!("\nOFFSET {offset} ROWS"));
+                if let Some(limit) = self.limit {
+                    query.push_str(&format!(
+                        " FETCH NEXT {} ROWS ONLY",
+                        limit.saturating_sub(read)
+                    ));
+                }
+            }
+            return query;
+        }
         if let Some(limit) = self.limit {
             query.push_str(&format!("\nLIMIT {}", limit.saturating_sub(read)));
         } else if offset > 0 && self.offset_needs_limit {
@@ -247,6 +265,15 @@ pub enum SqlDialect {
     Postgres { schema: String },
     /// The tables of the connection's database.
     MySql,
+    /// SQL Server: the tables of a schema. Names in brackets and N'...' literals, typed
+    /// comparisons SQL Server accepts, `OFFSET ... FETCH` paging (the Python source's casts
+    /// to BOOL, TEXT, DECIMAL and VARCHAR failed or cut values there).
+    MsSql { schema: String },
+}
+
+/// A SQL Server name in brackets, its closing brackets doubled.
+fn bracketed(name: &str) -> String {
+    format!("[{}]", name.replace(']', "]]"))
 }
 
 impl SqlDialect {
@@ -256,6 +283,7 @@ impl SqlDialect {
         match self {
             SqlDialect::Postgres { schema } => format!("\"{schema}\".\"{table}\""),
             SqlDialect::MySql => format!("`{}`", table.replace('`', "``")),
+            SqlDialect::MsSql { schema } => format!("{}.{}", bracketed(schema), bracketed(table)),
         }
     }
 
@@ -264,6 +292,7 @@ impl SqlDialect {
         match self {
             SqlDialect::Postgres { .. } => format!("\"{column}\""),
             SqlDialect::MySql => self.compared_column(column),
+            SqlDialect::MsSql { .. } => bracketed(column),
         }
     }
 
@@ -277,6 +306,7 @@ impl SqlDialect {
             SqlDialect::Postgres { .. } => format!("\"{column}\""),
             SqlDialect::MySql if column.contains('`') => column.to_string(),
             SqlDialect::MySql => format!("`{column}`"),
+            SqlDialect::MsSql { .. } => bracketed(column),
         }
     }
 
@@ -313,6 +343,18 @@ impl SqlDialect {
                     _ => "CHAR",
                 })
             }
+            SqlDialect::MsSql { .. } => {
+                if format == Some("date-time") {
+                    // Seven fractional digits and an offset: naive bookmarks read as UTC.
+                    return Some("DATETIMEOFFSET(7)");
+                }
+                Some(match first.as_deref() {
+                    Some("boolean") => "BIT",
+                    Some("integer") => "BIGINT",
+                    Some("number") => "FLOAT",
+                    _ => "NVARCHAR(MAX)",
+                })
+            }
         }
     }
 
@@ -320,7 +362,9 @@ impl SqlDialect {
     /// doubled and booleans as 1 and 0.
     fn literal(&self, value: &PyValue) -> Option<String> {
         let text = match (self, value) {
-            (SqlDialect::MySql, PyValue::Bool(b)) => i32::from(*b).to_string(),
+            (SqlDialect::MySql | SqlDialect::MsSql { .. }, PyValue::Bool(b)) => {
+                i32::from(*b).to_string()
+            }
             (SqlDialect::MySql, PyValue::Str(s)) => s.replace('\\', "\\\\"),
             _ => value.py_str()?,
         };
@@ -346,9 +390,15 @@ fn comparison(
         .literal(value)
         .ok_or_else(|| invalid(format!("A bookmark or filter of {column} is not a scalar.")))?;
     let column = dialect.compared_column(column);
+    // SQL Server's Unicode literal.
+    let quote = if matches!(dialect, SqlDialect::MsSql { .. }) {
+        "N'"
+    } else {
+        "'"
+    };
     Ok(match dialect.cast(property) {
-        Some(kind) => format!("{column} {operator} CAST('{text}' AS {kind})"),
-        None => format!("{column} {operator} '{text}'"),
+        Some(kind) => format!("{column} {operator} CAST({quote}{text}' AS {kind})"),
+        None => format!("{column} {operator} {quote}{text}'"),
     })
 }
 
@@ -527,6 +577,12 @@ fn plan_stream(
             return Err(invalid(format!(
                 "Stream {tap_stream_id}: LOG_BASED streams read PostgreSQL's write-ahead log; \
                  the MySQL source reads FULL_TABLE and INCREMENTAL streams."
+            )));
+        }
+        if matches!(dialect, SqlDialect::MsSql { .. }) {
+            return Err(invalid(format!(
+                "Stream {tap_stream_id}: LOG_BASED streams read PostgreSQL's write-ahead log; \
+                 the SQL Server source reads FULL_TABLE and INCREMENTAL streams."
             )));
         }
         Some(match stream_bookmarks.and_then(|b| b.get(LSN_COLUMN)) {
@@ -754,6 +810,7 @@ fn plan_stream(
         offset: fetch.offset,
         total_order: !key_columns.is_empty() || unique.as_ref().is_some_and(|u| !u.is_empty()),
         offset_needs_limit: matches!(dialect, SqlDialect::MySql),
+        offset_fetch: matches!(dialect, SqlDialect::MsSql { .. }),
         log,
         key_columns,
         render: std::sync::OnceLock::new(),
@@ -1139,7 +1196,7 @@ mod tests {
                         let table = &plan.tap_stream_id;
                         python.replacen(&format!("FROM {table}\n"), &format!("FROM `{table}`\n"), 1)
                     }
-                    SqlDialect::Postgres { .. } => python.to_string(),
+                    SqlDialect::Postgres { .. } | SqlDialect::MsSql { .. } => python.to_string(),
                 };
                 // Python's first page: the query, then its LIMIT line.
                 let (body, limit) = python.rsplit_once('\n').unwrap();
@@ -1173,6 +1230,7 @@ mod tests {
             offset: 0,
             total_order: true,
             offset_needs_limit: false,
+            offset_fetch: false,
             log: None,
             key_columns: Vec::new(),
             render: std::sync::OnceLock::new(),
@@ -1190,6 +1248,85 @@ mod tests {
             out,
             "{\"type\": \"RECORD\", \"stream\": \"orders\", \"record\": {\"id\": 1, \"doc\": {\"a\": 1}, \"at\": \"2026-01-02T03:04:05\"}}\n\
              {\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"orders\": {\"at\": \"2026-01-02T03:04:05\"}}}}\n"
+        );
+    }
+
+    #[test]
+    fn sql_server_queries_quote_cast_and_page_as_it_accepts() {
+        let catalog = PyValue::parse(
+            r#"{"streams": [{"tap_stream_id": "or]ders", "replication_method": "INCREMENTAL",
+            "replication_key": "at", "key_properties": ["id"], "schema": {"properties": {"id": {"type": ["integer"]},
+            "at": {"type": ["null", "string"], "format": "date-time"},
+            "name": {"type": ["null", "string"]}, "paid": {"type": ["null", "boolean"]}}},
+            "metadata": [{"breadcrumb": [], "metadata": {"selected": true}},
+            {"breadcrumb": ["properties", "id"], "metadata": {"selected": true}},
+            {"breadcrumb": ["properties", "at"], "metadata": {"selected": true}},
+            {"breadcrumb": ["properties", "name"], "metadata": {"selected": true}},
+            {"breadcrumb": ["properties", "paid"], "metadata": {"selected": true}}]}]}"#,
+        )
+        .unwrap();
+        let state =
+            PyValue::parse(r#"{"bookmarks": {"or]ders": {"at": "2026-01-02T03:04:05.5"}}}"#)
+                .unwrap();
+        let dialect = SqlDialect::MsSql {
+            schema: "dbo".into(),
+        };
+        let query = PyValue::parse(r#"{"name": "it's ñ", "paid": true}"#).unwrap();
+        let plans = plan(
+            &catalog,
+            Some(&state),
+            &query,
+            None,
+            &dialect,
+            Batch {
+                limit: Some(10),
+                offset: 0,
+            },
+        )
+        .unwrap();
+        let stream = &plans[0];
+        assert_eq!(
+            stream.query,
+            "SELECT\n[id]\n, [at]\n, [name]\n, [paid]\nFROM [dbo].[or]]ders]\nWHERE \
+             [at] >= CAST(N'2026-01-02T03:04:05.5' AS DATETIMEOFFSET(7)) AND [name] = \
+             CAST(N'it''s ñ' AS NVARCHAR(MAX)) AND [paid] = CAST(N'1' AS BIT)\nORDER BY [at], [id]"
+        );
+        assert!(
+            stream
+                .batch_query_after(4)
+                .ends_with("\nOFFSET 4 ROWS FETCH NEXT 6 ROWS ONLY")
+        );
+        // Rows without an order are paged with one SQL Server accepts.
+        let mut unordered = stream.clone();
+        unordered.query = "SELECT\n[id]\nFROM [dbo].[t]".into();
+        unordered.limit = None;
+        assert_eq!(
+            unordered.batch_query_after(0),
+            "SELECT\n[id]\nFROM [dbo].[t]"
+        );
+        assert_eq!(
+            unordered.batch_query_after(3),
+            "SELECT\n[id]\nFROM [dbo].[t]\nORDER BY (SELECT NULL)\nOFFSET 3 ROWS"
+        );
+        let log_based = PyValue::parse(
+            &catalog
+                .dumps()
+                .replace(r#""INCREMENTAL""#, r#""LOG_BASED""#),
+        )
+        .unwrap();
+        let refused = plan(
+            &log_based,
+            None,
+            &PyValue::Dict(Vec::new()),
+            None,
+            &dialect,
+            Batch::default(),
+        );
+        assert!(
+            refused
+                .unwrap_err()
+                .to_string()
+                .contains("SQL Server source")
         );
     }
 

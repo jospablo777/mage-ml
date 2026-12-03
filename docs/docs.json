@@ -424,6 +424,8 @@
               "guides/api-json-to-postgres",
               "guides/postgres-to-trino",
               "guides/dynamodb-to-postgres",
+              "guides/sqlserver-to-postgres",
+              "guides/postgres-to-sqlserver",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

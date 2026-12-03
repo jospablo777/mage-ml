@@ -3,7 +3,6 @@ from unittest.mock import MagicMock, patch
 
 from mage_integrations.destinations.bigquery import BigQuery
 from mage_integrations.destinations.doris import Doris
-from mage_integrations.destinations.mssql import MSSQL
 from mage_integrations.destinations.oracledb import OracleDB
 from mage_integrations.destinations.redshift import Redshift
 from mage_integrations.destinations.snowflake import Snowflake
@@ -22,7 +21,6 @@ class TruncateCommandTests(unittest.TestCase):
         expected = {
             BigQuery: 'TRUNCATE TABLE `db.sch.users`',
             Doris: 'TRUNCATE TABLE db.users',
-            MSSQL: 'TRUNCATE TABLE sch.users',
             OracleDB: 'TRUNCATE TABLE users',
             Redshift: 'TRUNCATE TABLE sch.users',
             Snowflake: 'TRUNCATE TABLE "db"."sch"."users"',

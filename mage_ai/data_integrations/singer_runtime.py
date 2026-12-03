@@ -43,10 +43,10 @@ def engine_connectors(binary: str, role: str) -> Tuple[str, ...]:
 # the editor reads.
 ENGINE_ONLY = {
     'destination': ('amazon_s3', 'amplitude', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
-                    'elasticsearch', 'google_cloud_storage', 'kafka', 'mongodb', 'mysql',
-                    'opensearch', 'postgresql', 'trino'),
+                    'elasticsearch', 'google_cloud_storage', 'kafka', 'mongodb', 'mssql',
+                    'mysql', 'opensearch', 'postgresql', 'trino'),
     'source': ('amazon_s3', 'api', 'azure_blob_storage', 'dynamodb', 'google_cloud_storage',
-               'mongodb', 'mysql', 'postgresql', 'sftp'),
+               'mongodb', 'mssql', 'mysql', 'postgresql', 'sftp'),
 }
 
 

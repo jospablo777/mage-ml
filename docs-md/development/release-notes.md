@@ -4,14 +4,15 @@
 
 ### Data integration connectors on the engine
 
-- The PostgreSQL, MySQL, MongoDB, API, Amazon S3, Google Cloud Storage, Azure Blob Storage,
-  DynamoDB and SFTP sources and the PostgreSQL, MySQL, Amplitude, ClickHouse, Amazon S3, Google Cloud
-  Storage, Kafka, Delta Lake (S3, Azure), MongoDB, Elasticsearch, OpenSearch and Trino
-  destinations run on the engine
+- The PostgreSQL, MySQL, MongoDB, SQL Server, API, Amazon S3, Google Cloud Storage, Azure
+  Blob Storage, DynamoDB and SFTP sources and the PostgreSQL, MySQL, SQL Server, Amplitude,
+  ClickHouse, Amazon S3, Google Cloud Storage, Kafka, Delta Lake (S3, Azure), MongoDB,
+  Elasticsearch, OpenSearch and Trino destinations run on the engine
   (`mage-service singer`), which `uv pip install "mage-ml[integrations]"` installs. Their
   Python programs are removed. They take the same settings and write the same tables,
   values, files and state; their tests compare each against output recorded from the
-  Python programs.
+  Python programs, except SQL Server's, ported from the code (those programs needed
+  Microsoft's ODBC driver, which MageML does not install).
 - Measured on 1M rows: the PostgreSQL source 30.1 s to 1.2 s, the MySQL source 30.2 s to
   1.1 s, the PostgreSQL destination 20.6 s to 2.5 s into a new table, with a fifth of the
   memory or less. The MongoDB source reads 200,000 documents in 0.75 s (Python 6.5 s), with
@@ -47,6 +48,14 @@
   was set. Sets and lists of one type say their items' type, so a list of maps is a `JSONB[]`
   column in PostgreSQL. The [DynamoDB to PostgreSQL tutorial](../guides/dynamodb-to-postgres.md)
   copies a table and updates its changed rows.
+- SQL Server source and destination, over SQL Server's protocol with no ODBC driver (the
+  Python programs needed Microsoft's): 1M rows read in 1.6 s with 21 MB, written by bulk
+  load in 20 s (Babelfish for PostgreSQL). Fixed: numbers lost their fractions
+  (`DECIMAL(18, 0)`), text was padded, cut at 255 characters and limited to the database's
+  code page, booleans and date-times were text, batches past 1,000 rows failed, bookmark
+  comparisons used casts SQL Server refuses, date-times came in two formats and lost
+  `datetimeoffset` offsets. Tutorials: [SQL Server to PostgreSQL](../guides/sqlserver-to-postgres.md),
+  [PostgreSQL to SQL Server](../guides/postgres-to-sqlserver.md).
 - File sources read with bounded memory: S3, GCS, Azure and SFTP objects download to
   temporary files and are read a batch or a row at a time (a 128 MB CSV or Parquet object
   syncs in under 80 MB), as are CSV answers of the API source.

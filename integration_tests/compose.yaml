@@ -275,6 +275,10 @@ services:
   mssql:
     image: jonathanpotts/babelfishpg:BABEL_5_4_0__PG_17_7
     mem_limit: 1g
+    # TLS offered with a self-signed certificate, as a SQL Server has it by default.
+    entrypoint: ["/bin/sh", "/start-tls.sh"]
+    volumes:
+      - ./services/babelfish/start-tls.sh:/start-tls.sh:ro
     ports:
       - "${MAGE_TEST_MSSQL_PORT:-11433}:1433"
     healthcheck:
