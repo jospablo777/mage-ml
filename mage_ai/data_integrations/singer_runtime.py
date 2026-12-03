@@ -60,17 +60,6 @@ def needs_python(stream: Optional[dict], config: Optional[dict] = None) -> Optio
     if isinstance(config, dict):
         if config.get('connection_method') == 'ssh_tunnel':
             return 'connection_method ssh_tunnel opens the tunnel in Python'
-        for key in ('stream_maps', 'add_record_metadata', 'datetime_error_treatment'):
-            if config.get(key):
-                return f'{key} is read by the Python program'
-        url = config.get('sqlalchemy_url')
-        if isinstance(url, str) and url:
-            scheme, _, rest = url.partition('://')
-            options = [o for o in rest.partition('?')[2].split('&') if o]
-            if scheme not in ('clickhouse+http', 'clickhouse+https'):
-                return f'{scheme} URLs are spoken by the Python client'
-            if any(o not in ('protocol=http', 'protocol=https') for o in options):
-                return 'the sqlalchemy_url options are read by the Python client'
     if not stream:
         return None
     if stream.get('replication_method') == 'LOG_BASED':
@@ -81,8 +70,8 @@ def needs_python(stream: Optional[dict], config: Optional[dict] = None) -> Optio
 # MageML's connectors that run only on the engine: their Python programs were removed once
 # the engine's matched them (ADR-0050, Rust only). Their folders keep README and templates.
 ENGINE_ONLY = {
-    'destination': ('amazon_s3', 'delta_lake_azure', 'delta_lake_s3', 'google_cloud_storage',
-                    'kafka'),
+    'destination': ('amazon_s3', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
+                    'google_cloud_storage', 'kafka'),
     'source': (),
 }
 

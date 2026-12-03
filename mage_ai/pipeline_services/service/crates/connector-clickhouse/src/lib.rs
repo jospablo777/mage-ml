@@ -212,16 +212,7 @@ impl Client {
                 text.trim()
             ))),
             _ => {
-                // ClickHouse's exceptions: TOO_MANY_PARTS and its kin are worth retrying.
-                let retryable = [
-                    "Code: 252",
-                    "Code: 241",
-                    "Code: 159",
-                    "Code: 209",
-                    "Code: 210",
-                ]
-                .iter()
-                .any(|c| text.contains(c));
+                let retryable = retryable_answer(&text);
                 let message = format!("ClickHouse: {}", text.trim());
                 Err(if retryable {
                     ConnectorError::retryable(message)
@@ -530,9 +521,40 @@ impl Sink for ClickHouseSink {
     }
 }
 
+/// Whether a ClickHouse exception is worth another try: TOO_MANY_PARTS, memory limits,
+/// timeouts, the network, and a query a shutting down server cancelled.
+pub fn retryable_answer(text: &str) -> bool {
+    [
+        "Code: 252.",
+        "Code: 241.",
+        "Code: 159.",
+        "Code: 209.",
+        "Code: 210.",
+        "Code: 394.",
+    ]
+    .iter()
+    .any(|code| text.contains(code))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn busy_and_cancelled_answers_are_tried_again() {
+        for text in [
+            "Code: 252. DB::Exception: Too many parts",
+            "Code: 394. DB::Exception: Query was cancelled. (QUERY_WAS_CANCELLED)",
+        ] {
+            assert!(retryable_answer(text), "{text}");
+        }
+        for text in [
+            "Code: 60. DB::Exception: Unknown table",
+            "Code: 2520. other",
+        ] {
+            assert!(!retryable_answer(text), "{text}");
+        }
+    }
     use serde_json::json;
 
     #[test]

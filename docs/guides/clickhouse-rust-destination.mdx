@@ -1,19 +1,18 @@
 ---
-title: "Faster ClickHouse loads on the Rust engine"
-sidebarTitle: "Rust ClickHouse load"
-description: "Load a million-row MySQL table into ClickHouse with a data integration pipeline, once with the Python destination and once with the engine's Rust one, and compare the tables."
+title: "Load a MySQL table into ClickHouse"
+sidebarTitle: "ClickHouse load"
+description: "Load a million-row MySQL table into ClickHouse with a data integration pipeline, on the engine, and check the table against the source."
 ---
 
 You build a data integration pipeline that loads a MySQL table of a million rows into
-ClickHouse, run it with the Python programs and then with the Rust ones, and check that
-both tables hold the same rows. It takes about fifteen minutes.
+ClickHouse, run it, and check the table's columns and rows against the source. It takes
+about ten minutes.
 
 ## Before you start
 
-- MageML with the integrations and the stream engine:
-  `uv pip install "mage-ml[integrations,mysql,services]"`. The `services` extra installs
-  the engine (Linux x86_64 and aarch64, macOS on Apple silicon); without it MageML uses the
-  Python programs.
+- MageML with the integrations: `uv pip install "mage-ml[integrations,mysql]"`. It installs
+  the engine (`mage-service`, Linux x86_64 and aarch64, macOS on Apple silicon), which runs
+  the MySQL source and the ClickHouse destination.
 - Docker, for MySQL and ClickHouse.
 
 ## 1. Start MySQL with a source table, and ClickHouse
@@ -38,8 +37,8 @@ docker exec clickhouse clickhouse-client --user mage --password mage \
 
 ## 2. Build the pipeline
 
-Start MageML (`mage start rust_demo`), then follow
-[How to build a data integration pipeline](/guides/data-integration-pipeline):
+Start MageML (`MYSQL_PASSWORD=mage CLICKHOUSE_PASSWORD=mage mage start clickhouse_demo`),
+then follow [How to build a data integration pipeline](/guides/data-integration-pipeline):
 
 1. **New pipeline** → **Data integration**.
 2. Source **MySQL**, with this configuration, then select the stream `orders` with `id`
@@ -53,52 +52,38 @@ Start MageML (`mage start rust_demo`), then follow
    password: "{{ env_var('MYSQL_PASSWORD') }}"
    ```
 
-3. Destination **ClickHouse**, writing the table `orders_python` over HTTP:
+3. Destination **ClickHouse**, writing the table `orders`, with the record metadata:
 
    ```yaml
    sqlalchemy_url: "clickhouse+http://mage:{{ env_var('CLICKHOUSE_PASSWORD') }}@localhost:8123/analytics"
-   table_name: orders_python
+   table_name: orders
+   add_record_metadata: true
    ```
 
-## 3. Run it with the Python programs
+## 3. Run it
 
-Stop MageML and start it again with the Python source and destination:
+Run the pipeline once (**Run@once** in its triggers). Each of the destination's
+`Export data completed.` lines in the block runs' logs has `records_inserted` and
+`write_ms`.
 
-```bash
-MAGE_SINGER_RUNTIME=python MYSQL_PASSWORD=mage CLICKHOUSE_PASSWORD=mage mage start rust_demo
-```
-
-Run the pipeline once (**Run@once** in its triggers). When it completes, open the block
-runs: each block's run time is its duration.
-
-## 4. Run it on the Rust engine
-
-Change the destination's `table_name` to `orders_rust`, and start MageML with the default
-runtime:
-
-```bash
-MYSQL_PASSWORD=mage CLICKHOUSE_PASSWORD=mage mage start rust_demo
-```
-
-Run the pipeline again. Each of the destination's `Export data completed.` lines has
-`records_inserted` and `write_ms`. To be sure the Rust programs are the ones that run,
-start MageML with `MAGE_SINGER_RUNTIME=rust`: a run that cannot use them fails and says why.
-
-## 5. Compare the tables
+## 4. Check the table
 
 ```bash
 docker exec clickhouse clickhouse-client --user mage --password mage --query "
-  SELECT
-    (SELECT count() FROM analytics.orders_python) AS python,
-    (SELECT count() FROM analytics.orders_rust) AS rust,
-    (SELECT count() FROM (SELECT * FROM analytics.orders_python
-                          EXCEPT SELECT * FROM analytics.orders_rust)) AS different"
+  SELECT count(), uniqExact(id), sum(amount), min(ordered_at), max(ordered_at),
+    countIf(_sdc_received_at IS NULL) FROM analytics.orders"
 docker exec clickhouse clickhouse-client --user mage --password mage \
-  --query "SHOW CREATE TABLE analytics.orders_rust"
+  --query "SHOW CREATE TABLE analytics.orders"
+docker exec mysql mysql -uroot -pmage -N -e "
+  SELECT count(*), sum(amount), min(ordered_at), max(ordered_at) FROM shop.orders"
 ```
 
-Both tables have 1,000,000 rows, and `different` is 0. `SHOW CREATE TABLE` gives the same
-columns and keys for `orders_python`.
+ClickHouse has 1,000,000 rows of 1,000,000 ids, the sum of `amount` to the cent, and the
+first and last `ordered_at` of MySQL; every row has its `_sdc_received_at`. `SHOW CREATE
+TABLE` gives a `MergeTree` ordered by `id`: the source's columns by name (`amount` as
+`Nullable(Float64)`, `id` as `Int64`, `ordered_at` as `Nullable(DateTime64(6, 'UTC'))`),
+then the six `_sdc_` columns. Run the pipeline again and the table has 2,000,000 rows:
+each sync appends.
 
 ## Clean up
 
@@ -108,7 +93,6 @@ docker rm -f mysql clickhouse
 
 ## Next
 
-- [ClickHouse destination](/data-integrations/destinations/clickhouse#the-rust-destination):
-  what the Rust destination does differently (larger inserts, retries, the date forms it
-  reads) and when the Python one runs instead.
+- [ClickHouse destination](/data-integrations/destinations/clickhouse): the URL options,
+  types, the date forms read, record metadata, retries.
 - [Faster MySQL syncs on the Rust engine](/guides/mysql-rust-sync).

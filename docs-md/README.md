@@ -255,7 +255,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Faster PostgreSQL syncs on the Rust engine](guides/postgres-rust-destination.md)
 - [Faster MySQL syncs on the Rust engine](guides/mysql-rust-sync.md)
 - [Export a MySQL table to Kafka](guides/kafka-rust-destination.md)
-- [Faster ClickHouse loads on the Rust engine](guides/clickhouse-rust-destination.md)
+- [Load a MySQL table into ClickHouse](guides/clickhouse-rust-destination.md)
 - [Copy a PostgreSQL table into Delta Lake](guides/delta-rust-destination.md)
 - [Export a PostgreSQL table to Parquet on S3](guides/s3-rust-destination.md)
 - **Amplitude**

@@ -802,6 +802,11 @@ fn clickhouse_destination(
         .map(str::to_string);
     let options = SdkOptions {
         table_name,
+        // datetime_error_treatment is not read: singer-sdk's sinks always failed on a
+        // date they could not parse.
+        record_metadata: config
+            .get("add_record_metadata")
+            .is_some_and(PyValue::truthy),
         // Python writes every 10,000 records; ClickHouse prefers fewer, larger inserts.
         max_size: 100_000,
         retry: mage_singer::RetryPolicy::from_env(),

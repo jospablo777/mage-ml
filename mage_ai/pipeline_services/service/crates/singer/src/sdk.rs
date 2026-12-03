@@ -6,30 +6,92 @@
 //! is logged and skipped, an unknown message type is ignored, a RECORD before its SCHEMA
 //! fails. A SCHEMA that changes a stream's schema or key properties makes a new sink, its
 //! table prepared at once; the old sink's records are written first. Each record loses
-//! its `_sdc_*` fields, has its date-like fields parsed and its names conformed; a sink
+//! its `_sdc_*` fields (with `add_record_metadata`, gets them: see [`METADATA`]), has its
+//! date-like fields parsed and its names conformed; a sink
 //! writes its records when it holds `max_size` of them and at the end of the input. The
 //! state, the last STATE message's value (`{}` without one), is written once all records
 //! are, at the end.
 //!
+//! ACTIVATE_VERSION (singer's full table versions, sent by the MongoDB and Salesforce
+//! sources): the stream's records read before it are written first, then the writer
+//! removes the rows of older versions. Each record of a versioned stream (its RECORD has a
+//! `version`) carries it in `_sdc_table_version`, a column added when the first one comes.
+//!
 //! Different on purpose: a write that fails because the connection or the server was
-//! lost is tried again (Python failed); ACTIVATE_VERSION and BATCH messages are refused by
-//! name (run them with MAGE_SINGER_RUNTIME=python).
+//! lost is tried again (Python failed); BATCH messages are refused by name; Python ran
+//! ACTIVATE_VERSION before writing the records it held, with `<=`, and wrote no versions
+//! without record metadata, so it removed the rows of the run's earlier batches (a run of
+//! more than one batch kept its last one only); the record metadata columns come in a fixed order (Python's came in a set's
+//! order, which changes from run to run), and a SCHEMA sent again unchanged keeps its sink
+//! with them too (Python compared it with the schema it had added them to, and made a new
+//! sink).
 
 use std::collections::HashMap;
 
 use crate::clickhouse::conform_name;
-use crate::destination::Output;
+use crate::destination::{Output, utc_now_text};
 use crate::{PyValue, RetryPolicy, SingerError};
 
-/// The `_sdc_*` fields singer-sdk removes from records without record metadata.
-const SDC_FIELDS: [&str; 6] = [
-    "_sdc_extracted_at",
-    "_sdc_received_at",
-    "_sdc_batched_at",
-    "_sdc_deleted_at",
-    "_sdc_sequence",
-    "_sdc_table_version",
+/// singer-sdk's record metadata (`add_record_metadata`), in the order the columns are added:
+/// the extraction time (the message's `time_extracted`), the time read, the batch's time
+/// (the time read: mage's sinks have no batch start), the record's own deletion time, the
+/// time read in milliseconds since 1970, and the message's `version`.
+pub const METADATA: [(&str, &str); 6] = [
+    ("_sdc_extracted_at", "date-time"),
+    ("_sdc_received_at", "date-time"),
+    ("_sdc_batched_at", "date-time"),
+    ("_sdc_deleted_at", "date-time"),
+    ("_sdc_sequence", "integer"),
+    ("_sdc_table_version", "integer"),
 ];
+
+fn metadata_schema(kind: &str) -> PyValue {
+    let text = match kind {
+        "date-time" => r#"{"type": ["null", "string"], "format": "date-time"}"#,
+        _ => r#"{"type": ["null", "integer"]}"#,
+    };
+    PyValue::parse(text).expect("a metadata column's schema")
+}
+
+/// A record's metadata fields, as `_add_sdc_metadata_to_record` sets them; the other
+/// `_sdc_*` fields it held are replaced.
+fn add_metadata(fields: &mut Vec<(String, PyValue)>, time_extracted: PyValue, version: PyValue) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let received = format!("{}+00:00", utc_now_text().replacen(' ', "T", 1));
+    let deleted = fields
+        .iter()
+        .position(|(n, _)| n == "_sdc_deleted_at")
+        .map(|i| fields.remove(i).1)
+        .unwrap_or(PyValue::Null);
+    fields.retain(|(n, _)| !METADATA.iter().any(|(m, _)| m == n));
+    let values = [
+        time_extracted,
+        PyValue::Str(received.clone()),
+        PyValue::Str(received),
+        deleted,
+        PyValue::Int(now.as_millis().to_string()),
+        version,
+    ];
+    for ((name, _), value) in METADATA.iter().zip(values) {
+        fields.push((name.to_string(), value));
+    }
+}
+
+/// A message's version: an integer.
+fn version_number(stream: &str, version: &PyValue) -> Result<i64, SingerError> {
+    match version {
+        PyValue::Int(digits) => digits.parse().ok(),
+        _ => None,
+    }
+    .ok_or_else(|| {
+        invalid(format!(
+            "Stream {stream}: the version {} is not an integer.",
+            version.dumps()
+        ))
+    })
+}
 
 /// Lines parsed at a time, on up to 8 threads.
 const PARSE_CHUNK: usize = 8192;
@@ -88,19 +150,42 @@ impl SdkSink {
         schema: PyValue,
         key_properties: Option<Vec<String>>,
         table_name: Option<&str>,
+        record_metadata: bool,
     ) -> Result<SdkSink, SingerError> {
         let properties = schema
             .get("properties")
             .and_then(PyValue::as_dict)
             .ok_or_else(|| invalid(format!("The SCHEMA of stream {stream} has no properties.")))?;
-        let mut columns = Vec::with_capacity(properties.len());
+        let mut columns = Vec::with_capacity(properties.len() + METADATA.len());
         for (name, property) in properties {
+            if name.starts_with("_sdc_") && METADATA.iter().any(|(m, _)| m == name) {
+                // `_remove_sdc_metadata_from_schema`, or replaced below.
+                if !record_metadata {
+                    continue;
+                }
+            }
             columns.push(SdkColumn {
                 name: name.clone(),
                 conformed: conform_name(name)?,
                 schema: property.clone(),
                 datelike: datelike(property),
             });
+        }
+        if record_metadata {
+            // `_add_sdc_metadata_to_schema`: a column the schema has keeps its place.
+            for (name, kind) in METADATA {
+                let schema = metadata_schema(kind);
+                let column = SdkColumn {
+                    name: name.to_string(),
+                    conformed: name.to_string(),
+                    datelike: datelike(&schema),
+                    schema,
+                };
+                match columns.iter_mut().find(|c| c.name == name) {
+                    Some(have) => *have = column,
+                    None => columns.push(column),
+                }
+            }
         }
         no_clashes(
             stream,
@@ -189,10 +274,25 @@ pub trait SdkWriter {
     }
     /// A date-like value's text as the destination writes it.
     fn datelike(&self, column: &SdkColumn, text: &str) -> Result<PyValue, SingerError>;
+    /// ACTIVATE_VERSION: the table keeps the rows of this version (and later ones); the
+    /// others, of an older version or none, are removed. Every record read before it is
+    /// written.
+    fn activate_version(&mut self, sink: &SdkSink, version: i64) -> Result<(), SingerError> {
+        let _ = version;
+        Err(invalid(format!(
+            "Stream {}: this destination does not take ACTIVATE_VERSION messages.",
+            sink.stream
+        )))
+    }
 }
+
+/// The column holding each record's version, in versioned streams.
+pub const VERSION_COLUMN: &str = "_sdc_table_version";
 
 pub struct SdkOptions {
     pub table_name: Option<String>,
+    /// `add_record_metadata`: each record gets the [`METADATA`] columns.
+    pub record_metadata: bool,
     /// Records a sink holds before it writes them (singer-sdk: 10,000).
     pub max_size: usize,
     pub retry: RetryPolicy,
@@ -313,11 +413,16 @@ impl<'a> SdkRun<'a> {
                     .ok_or_else(|| invalid(format!("A STATE line has no value: {line}")))?;
                 "STATE"
             }
-            "ACTIVATE_VERSION" | "BATCH" => {
-                return Err(invalid(format!(
-                    "{kind} messages are read by the Python destination: run it with \
-                         MAGE_SINGER_RUNTIME=python."
-                )));
+            "ACTIVATE_VERSION" => {
+                self.activate(&message)?;
+                "ACTIVATE_VERSION"
+            }
+            "BATCH" => {
+                return Err(invalid(
+                    "BATCH messages are not supported: the source must send its records as \
+                     RECORD messages."
+                        .into(),
+                ));
             }
             _ => return Ok(None),
         };
@@ -366,7 +471,13 @@ impl<'a> SdkRun<'a> {
             let old = self.sinks.remove(at);
             self.retired.push(old);
         }
-        let sink = SdkSink::new(&stream, schema, keys, self.options.table_name.as_deref())?;
+        let sink = SdkSink::new(
+            &stream,
+            schema,
+            keys,
+            self.options.table_name.as_deref(),
+            self.options.record_metadata,
+        )?;
         self.log(&format!("Initializing target sink for stream {stream} ..."));
         self.writer.setup(&sink)?;
         self.sinks.push(Pending {
@@ -387,19 +498,38 @@ impl<'a> SdkRun<'a> {
                 "A record for stream {stream} was encountered before a corresponding schema."
             )));
         };
+        let metadata = self.options.record_metadata.then(|| {
+            let field = |key| message.get(key).cloned().unwrap_or(PyValue::Null);
+            (field("time_extracted"), field("version"))
+        });
+        // A versioned stream's record keeps its version (with record metadata, it is one).
+        let version = match message.get("version") {
+            Some(version) if !self.options.record_metadata && !version.is_null() => {
+                version_number(&stream, version)?;
+                self.version_column(at)?;
+                Some(version.clone())
+            }
+            _ => None,
+        };
         let record = message
             .take("record")
             .ok_or_else(|| invalid(format!("A RECORD of stream {stream} has no record.")))?;
-        let PyValue::Dict(fields) = record else {
+        let PyValue::Dict(mut fields) = record else {
             return Err(invalid(format!(
                 "A RECORD of stream {stream} is not an object."
             )));
         };
+        if let Some((time_extracted, version)) = metadata {
+            add_metadata(&mut fields, time_extracted, version);
+        }
         let sink = &self.sinks[at].sink;
         let mut prepared = Vec::with_capacity(fields.len());
         let mut extra = false;
         for (name, value) in fields {
-            if name.starts_with("_sdc_") && SDC_FIELDS.contains(&name.as_str()) {
+            if !self.options.record_metadata
+                && name.starts_with("_sdc_")
+                && METADATA.iter().any(|(m, _)| *m == name)
+            {
                 continue;
             }
             let column = sink.index.get(&name).map(|&i| &sink.columns[i]);
@@ -431,6 +561,9 @@ impl<'a> SdkRun<'a> {
                 prepared.iter().map(|(n, c, _)| (n.as_str(), c.as_str())),
             )?;
         }
+        if let Some(version) = version {
+            prepared.push((VERSION_COLUMN.into(), VERSION_COLUMN.into(), version));
+        }
         let record = PyValue::Dict(prepared.into_iter().map(|(_, c, v)| (c, v)).collect());
         self.sinks[at].records.push(record);
         if self.sinks[at].records.len() >= self.options.max_size {
@@ -439,6 +572,85 @@ impl<'a> SdkRun<'a> {
             let sink = self.sinks[at].sink.clone();
             self.drain(&sink, &mut pending)?;
         }
+        Ok(())
+    }
+
+    /// Gives the sink at `at` the version column, its table too, if it lacks it.
+    fn version_column(&mut self, at: usize) -> Result<(), SingerError> {
+        let sink = &mut self.sinks[at].sink;
+        if sink.index.contains_key(VERSION_COLUMN) {
+            return Ok(());
+        }
+        let schema = metadata_schema("integer");
+        sink.index.insert(VERSION_COLUMN.into(), sink.columns.len());
+        sink.columns.push(SdkColumn {
+            name: VERSION_COLUMN.into(),
+            conformed: VERSION_COLUMN.into(),
+            datelike: None,
+            schema,
+        });
+        let sink = sink.clone();
+        self.writer.setup(&sink)
+    }
+
+    /// ACTIVATE_VERSION: the stream's records written, then its older versions removed.
+    fn activate(&mut self, message: &PyValue) -> Result<(), SingerError> {
+        let stream = message
+            .get("stream")
+            .and_then(PyValue::as_str)
+            .ok_or_else(|| invalid("An ACTIVATE_VERSION line has no stream.".into()))?
+            .to_string();
+        let version = message.get("version").unwrap_or(&PyValue::Null);
+        let version = version_number(&stream, version)?;
+        let Some(at) = self.sinks.iter().position(|p| p.sink.stream == stream) else {
+            return Err(invalid(format!(
+                "An ACTIVATE_VERSION for stream {stream} came before its schema."
+            )));
+        };
+        let mut retired = std::mem::take(&mut self.retired);
+        for pending in retired.iter_mut().filter(|p| p.sink.stream == stream) {
+            let sink = pending.sink.clone();
+            self.drain(&sink, &mut pending.records)?;
+        }
+        self.retired = retired;
+        let mut records = std::mem::take(&mut self.sinks[at].records);
+        let sink = self.sinks[at].sink.clone();
+        self.drain(&sink, &mut records)?;
+        self.version_column(at)?;
+        let sink = self.sinks[at].sink.clone();
+        let policy = self.options.retry;
+        let mut attempt = 0u32;
+        loop {
+            let result = if attempt > 0 {
+                self.writer
+                    .reconnect()
+                    .and_then(|()| self.writer.activate_version(&sink, version))
+            } else {
+                self.writer.activate_version(&sink, version)
+            };
+            match result {
+                Ok(()) => break,
+                Err(error) if error.is_retryable() && attempt < policy.retries => {
+                    attempt += 1;
+                    let wait = policy.wait(attempt);
+                    self.output.log(
+                        "WARNING",
+                        &format!(
+                            "Activating version {version} of stream {stream} failed and is \
+                             tried again in {:.1} s (retry {attempt} of {}): {error}",
+                            wait.as_secs_f64(),
+                            policy.retries
+                        ),
+                        PyValue::Dict(Vec::new()),
+                    );
+                    (self.options.sleep)(wait);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        self.log(&format!(
+            "Activated version {version} of stream {stream}: rows of older versions removed."
+        ));
         Ok(())
     }
 
@@ -530,6 +742,9 @@ mod tests {
     #[derive(Default)]
     struct Memory {
         setups: Vec<String>,
+        columns: Vec<Vec<String>>,
+        /// Each activation: the table, the version and the writes made before it.
+        activations: Vec<(String, i64, usize)>,
         writes: Vec<(String, Vec<String>)>,
         fail_once: bool,
     }
@@ -537,6 +752,8 @@ mod tests {
     impl SdkWriter for Memory {
         fn setup(&mut self, sink: &SdkSink) -> Result<(), SingerError> {
             self.setups.push(sink.table.clone());
+            self.columns
+                .push(sink.columns.iter().map(|c| c.conformed.clone()).collect());
             Ok(())
         }
         fn write(&mut self, sink: &SdkSink, records: &[PyValue]) -> Result<u64, SingerError> {
@@ -552,6 +769,11 @@ mod tests {
         }
         fn datelike(&self, _: &SdkColumn, text: &str) -> Result<PyValue, SingerError> {
             Ok(PyValue::Str(format!("parsed {text}")))
+        }
+        fn activate_version(&mut self, sink: &SdkSink, version: i64) -> Result<(), SingerError> {
+            self.activations
+                .push((sink.table.clone(), version, self.writes.len()));
+            Ok(())
         }
     }
 
@@ -572,9 +794,19 @@ mod tests {
     }
 
     fn run(input: &str, writer: &mut Memory, max_size: usize) -> Result<Lines, SingerError> {
+        run_with(input, writer, max_size, false)
+    }
+
+    fn run_with(
+        input: &str,
+        writer: &mut Memory,
+        max_size: usize,
+        record_metadata: bool,
+    ) -> Result<Lines, SingerError> {
         let mut lines = Lines::default();
         let options = SdkOptions {
             table_name: None,
+            record_metadata,
             max_size,
             retry: RetryPolicy {
                 retries: 2,
@@ -661,5 +893,158 @@ mod tests {
         let clash = r#"{"type": "SCHEMA", "stream": "s", "schema": {"properties": {"a b": {}, "A_B": {}}}}"#;
         assert!(run(clash, &mut writer, 10).is_err());
         assert!(run("5", &mut writer, 10).is_err());
+    }
+
+    #[test]
+    fn record_metadata_is_added_as_singer_sdk_adds_it() {
+        let input = [
+            r#"{"type": "SCHEMA", "stream": "s", "schema": {"properties": {"_sdc_deleted_at": {"type": "string"}, "id": {"type": "integer"}, "_sdc_sequence": {"type": "string"}}}}"#,
+            r#"{"type": "RECORD", "stream": "s", "time_extracted": "2026-01-02T03:04:05Z", "version": 7, "record": {"id": 1, "_sdc_deleted_at": "2026-01-01T00:00:00Z", "_sdc_sequence": "x", "_sdc_received_at": "old"}}"#,
+            r#"{"type": "RECORD", "stream": "s", "record": {"id": 2}}"#,
+        ]
+        .join("\n");
+        let before = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let mut writer = Memory::default();
+        run_with(&input, &mut writer, 10, true).unwrap();
+        // The schema's own metadata columns keep their places; the others follow, in order.
+        assert_eq!(
+            writer.columns,
+            [[
+                "_sdc_deleted_at",
+                "id",
+                "_sdc_sequence",
+                "_sdc_extracted_at",
+                "_sdc_received_at",
+                "_sdc_batched_at",
+                "_sdc_table_version",
+            ]]
+        );
+        let rows: Vec<PyValue> = writer.writes[0]
+            .1
+            .iter()
+            .map(|r| PyValue::parse(r).unwrap())
+            .collect();
+        let first = &rows[0];
+        assert_eq!(
+            first.get("_sdc_extracted_at").unwrap().dumps(),
+            r#""parsed 2026-01-02T03:04:05Z""#
+        );
+        assert_eq!(
+            first.get("_sdc_deleted_at").unwrap().dumps(),
+            r#""parsed 2026-01-01T00:00:00Z""#
+        );
+        assert_eq!(
+            first.get("_sdc_table_version"),
+            Some(&PyValue::Int("7".into()))
+        );
+        let Some(PyValue::Int(sequence)) = first.get("_sdc_sequence") else {
+            panic!("no sequence: {}", first.dumps());
+        };
+        let sequence: i64 = sequence.parse().unwrap();
+        assert!(sequence >= before && sequence < before + 60_000);
+        let received = first.get("_sdc_received_at").unwrap().as_str().unwrap();
+        assert!(received.starts_with("parsed 20") && received.ends_with("+00:00"));
+        assert_eq!(
+            first.get("_sdc_batched_at").unwrap().as_str(),
+            Some(received)
+        );
+        let second = &rows[1];
+        for name in ["_sdc_extracted_at", "_sdc_deleted_at", "_sdc_table_version"] {
+            assert_eq!(second.get(name), Some(&PyValue::Null), "{name}");
+        }
+    }
+
+    #[test]
+    fn without_record_metadata_its_columns_and_fields_are_dropped() {
+        let input = [
+            r#"{"type": "SCHEMA", "stream": "s", "schema": {"properties": {"_sdc_deleted_at": {"type": "string"}, "id": {"type": "integer"}, "_sdc_other": {"type": "string"}}}}"#,
+            r#"{"type": "RECORD", "stream": "s", "record": {"id": 1, "_sdc_deleted_at": "x", "_sdc_other": "kept"}}"#,
+        ]
+        .join("\n");
+        let mut writer = Memory::default();
+        run(&input, &mut writer, 10).unwrap();
+        assert_eq!(writer.columns, [["id", "_sdc_other"]]);
+        assert_eq!(writer.writes[0].1, [r#"{"id": 1, "_sdc_other": "kept"}"#]);
+    }
+
+    #[test]
+    fn activate_version_writes_the_stream_first_and_records_keep_their_version() {
+        let schema = r#"{"type": "SCHEMA", "stream": "s", "schema": {"properties": {"id": {"type": "integer"}}}}"#;
+        let record = |id: u32| {
+            format!(
+                r#"{{"type": "RECORD", "stream": "s", "version": 9, "record": {{"id": {id}, "_sdc_table_version": 1}}}}"#
+            )
+        };
+        let activate = r#"{"type": "ACTIVATE_VERSION", "stream": "s", "version": 9}"#;
+        let input = [
+            schema.to_string(),
+            activate.to_string(),
+            record(1),
+            record(2),
+            record(3),
+            activate.to_string(),
+        ]
+        .join("\n");
+        let mut writer = Memory::default();
+        let lines = run(&input, &mut writer, 2).unwrap();
+        // The column comes with the first activation, before any record.
+        assert_eq!(
+            writer.columns,
+            [vec!["id"], vec!["id", "_sdc_table_version"]]
+        );
+        // The second activation follows the write of the third record, held until then.
+        assert_eq!(writer.activations, [("s".into(), 9, 0), ("s".into(), 9, 2)]);
+        assert_eq!(
+            writer.writes[1].1,
+            [r#"{"id": 3, "_sdc_table_version": 9}"#]
+        );
+        assert_eq!(
+            writer.writes[0].1[0],
+            r#"{"id": 1, "_sdc_table_version": 9}"#
+        );
+        assert!(
+            lines
+                .logs
+                .iter()
+                .any(|l| l.contains("Activated version 9 of stream s"))
+        );
+    }
+
+    #[test]
+    fn versions_must_be_integers_and_follow_a_schema() {
+        let schema = r#"{"type": "SCHEMA", "stream": "s", "schema": {"properties": {"id": {"type": "integer"}}}}"#;
+        for (input, message) in [
+            (
+                r#"{"type": "ACTIVATE_VERSION", "stream": "s", "version": 1}"#.to_string(),
+                "came before its schema",
+            ),
+            (
+                format!(
+                    "{schema}\n{}",
+                    r#"{"type": "ACTIVATE_VERSION", "stream": "s", "version": "x"}"#
+                ),
+                "is not an integer",
+            ),
+            (
+                format!(
+                    "{schema}\n{}",
+                    r#"{"type": "RECORD", "stream": "s", "version": 1.5, "record": {"id": 1}}"#
+                ),
+                "is not an integer",
+            ),
+            (
+                format!("{schema}\n{}", r#"{"type": "BATCH", "stream": "s"}"#),
+                "BATCH messages are not supported",
+            ),
+        ] {
+            let Err(error) = run(&input, &mut Memory::default(), 10) else {
+                panic!("{input} was written");
+            };
+            let error = error.to_string();
+            assert!(error.contains(message), "{error}");
+        }
     }
 }

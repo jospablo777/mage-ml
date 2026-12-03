@@ -240,7 +240,7 @@ The production frontend build and ESLint give the same results on Node 24.21 and
 
 | Package | Resolved | Latest | Constraint |
 | --- | --- | --- | --- |
-| sqlalchemy | 2.0.54 | 2.1.4 | clickhouse-sqlalchemy 0.3.2 requires `sqlalchemy<2.1`. |
+| sqlalchemy | 2.0.58 | 2.1.9 | None since clickhouse-sqlalchemy left (ClickHouse writes on the engine); 2.1 waits for its own change with the backend tests, as it changes the metadata database layer. |
 | kubernetes | 36.0.3 | 37.0.0 | kubernetes 37 requires `certifi>=2026.7.22`; dbt-snowflake requires `certifi<2025.4.26`. |
 | redshift-connector | 2.1.17 | 2.2.0 | dbt-redshift 1.11.1 requires `redshift-connector<2.2`. |
 | google-cloud-storage | 3.1.1 | 3.17.0 | dbt-bigquery requires `google-cloud-storage<3.2`. |

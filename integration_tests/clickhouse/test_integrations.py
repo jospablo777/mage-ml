@@ -1,17 +1,18 @@
 """
-The ClickHouse destination of mage_integrations against ClickHouse 25.8, run as a program
-the way Mage runs it, on Singer messages.
+The ClickHouse Singer destination against ClickHouse 25.8, run as a program the way Mage
+runs it, on Singer messages. The bugs named were the Python program's, fixed there and
+kept fixed on the engine.
 """
 import datetime as dt
 import json
 import subprocess
-import sys
-from pathlib import Path
 
-DESTINATION = (
-    Path(__file__).resolve().parents[2]
-    / 'mage_integrations' / 'mage_integrations' / 'destinations' / 'clickhouse' / '__init__.py'
-)
+from integration_tests.exported_services import stream_service_binary
+
+
+def destination():
+    return [str(stream_service_binary()), 'singer', 'destination', 'clickhouse',
+            '--log_to_stdout', '1']
 
 SCHEMA = {
     'type': 'SCHEMA',
@@ -46,7 +47,7 @@ def run_destination(clickhouse_settings, database, tmp_path, messages):
         table_name='orders',
     ))
     result = subprocess.run(
-        [sys.executable, str(DESTINATION), '--config_json', config,
+        [*destination(), '--config_json', config,
          '--input_file_path', str(input_path), '--state', str(tmp_path / 'state.json')],
         capture_output=True, text=True, timeout=180,
     )
@@ -139,7 +140,7 @@ def test_records_without_some_fields_and_a_stream_with_a_schema(clickhouse_setti
         f"clickhouse+http://{settings['username']}:{settings['password']}"
         f"@{settings['host']}:{settings['port']}/{clickhouse_database}")))
     result = subprocess.run(
-        [sys.executable, str(DESTINATION), '--config_json', config,
+        [*destination(), '--config_json', config,
          '--input_file_path', str(input_path), '--state', str(tmp_path / 'state.json')],
         capture_output=True, text=True, timeout=180,
     )
@@ -162,7 +163,7 @@ def test_a_key_column_that_allows_null(clickhouse_settings, clickhouse_database,
         f"clickhouse+http://{settings['username']}:{settings['password']}"
         f"@{settings['host']}:{settings['port']}/{clickhouse_database}")))
     result = subprocess.run(
-        [sys.executable, str(DESTINATION), '--config_json', config,
+        [*destination(), '--config_json', config,
          '--input_file_path', str(input_path), '--state', str(tmp_path / 'state.json')],
         capture_output=True, text=True, timeout=180,
     )

@@ -1180,6 +1180,22 @@ SDK_DATES = [
     '2024-13-01', '2024-02-30', 'not a date', 'Feb 29 2024', '29/02/2024', '02/29/2024',
     '2024-02-29T24:00:00', '1969-12-31T23:59:59.999999Z', '9999-12-31T23:59:59.999999',
     '2024-02-29T12:34:56.000000+00:00', '2024-W09-4',
+    # Month names, weekdays, ordinals, AM and PM, UTC and GMT.
+    '29 Feb 2024', 'February 29, 2024', 'Thu, 29 Feb 2024 12:34:56 +0000',
+    'Thu, 29 Feb 2024 12:34:56 GMT', 'Feb 29 2024 3:04 PM', 'Feb 29 2024 3:04pm', '2024-Feb-29',
+    '29-Feb-2024', 'Thursday, February 29th, 2024', 'Feb 2024', 'FEBRUARY 29 2024',
+    'Sept 3 2024', 'Sep. 3, 2024', 'Feb 29 2024 12 AM', 'Feb 29 2024 12:30 am', '2024 Feb 29',
+    'Feb 29 2024 at 10:00', 'Feb 29 2024 10:00 UTC', '29 February 2024 23:59:59.5',
+    'Feb 29 2024 10:00 -05:30', 'Tue Feb 29 2024', 'Thu 2024-02-29 10:00', 'Feb 29th 2024',
+    '29th of February 2024', '2024-02-29 10:00 PM', '2024-02-29 12:00 AM', '10:30 pm',
+    '2024-02-29 10:00 utc', 'Feb 29 2024 10:00:00Z', 'Feb 29, 2024, 10:00', 'Feb 29 2024T10:00',
+    'Dec 31 2024 11:59:59 PM -01:00',
+    # dateutil refuses these.
+    'Feb 29', 'Feb 30 2024', 'Febr 29 2024', 'Feb 29 2024 13 PM', 'Feb 29 2024 UTC',
+    'March 1 2024 noon', '1 Mar 2024 10:00 Europe/Paris', 'Feb Mar 2024', '2024-02-29 0:00 PM',
+    # dateutil writes these, and the engine refuses them: a zone it dropped, a year read
+    # by today's century, a year it took from 1970, a weekday alone.
+    'Feb 29 2024 10:00 EST', 'Feb 3 24', '3 Feb 24', 'Feb 28', 'Monday',
 ]
 
 
@@ -1325,6 +1341,17 @@ def discovery():
                 discover_streams=listed)
     return out
 
+def kept(name, compute):
+    """
+    A fixture recorded from a Python program, or, once the program is removed (ADR-0050,
+    Rust only), the fixture as it was last recorded: it stays the specification.
+    """
+    try:
+        return compute()
+    except ModuleNotFoundError:
+        return json.loads((GOLDEN / f'{name}.json').read_text())
+
+
 def main():
     GOLDEN.mkdir(parents=True, exist_ok=True)
     write_word_table()
@@ -1337,7 +1364,8 @@ def main():
         source_plans=source_plans(),
         source_plans_mysql=source_plans_mysql(),
         mysql_schemas=MYSQL_SCHEMAS, mysql_names=mysql_names(), mysql_ddl=mysql_ddl(),
-        mysql_cells=mysql_cells(), sdk_names=sdk_names(), clickhouse_types=clickhouse_types(),
+        mysql_cells=mysql_cells(), sdk_names=kept('sdk_names', sdk_names),
+        clickhouse_types=kept('clickhouse_types', clickhouse_types),
         sdk_dates=sdk_dates(), discovery=discovery(),
     )
     pg_text = postgres_text_values()

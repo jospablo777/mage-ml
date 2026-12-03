@@ -1,9 +1,10 @@
 """
-The Rust ClickHouse Singer destination (`mage-service singer destination clickhouse`,
-ADR-0050) against the Python one it replaces: the same lines into two tables, compared by
-their columns, keys, rows and state. Odd values and names, every date form both read,
-keys, an existing table, a schema that changes, many records, failures; a server that
-restarts while the destination writes.
+The ClickHouse Singer destination (`mage-service singer destination clickhouse`, ADR-0050)
+against what MageML's Python program wrote for the same lines (recorded in
+singer_expected/clickhouse.json while it existed): each table's columns, keys and rows,
+and the state. Odd values and names, every date form, keys, an existing table, a schema
+that changes, many records, record metadata, failures; a server that restarts while the
+destination writes.
 """
 import json
 import os
@@ -11,11 +12,16 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
+from pathlib import Path
 
 import pytest
 
-from integration_tests.clickhouse.test_integrations import DESTINATION
 from integration_tests.exported_services import stream_service_binary
+from integration_tests.singer_expected import compact, expected
+
+DESTINATION = (Path(__file__).resolve().parents[2] / 'mage_integrations' / 'mage_integrations'
+               / 'destinations' / 'clickhouse' / '__init__.py')
 
 
 def url(clickhouse_settings, database):
@@ -33,7 +39,7 @@ def command(program, config, input_path, state_path):
             '--log_to_stdout', '1', *arguments]
 
 
-def write(program, clickhouse_settings, database, table, lines, tmp_path, env=None):
+def write(program, clickhouse_settings, database, table, lines, tmp_path, env=None, **extra):
     folder = tmp_path / f'{program}_{table}'
     folder.mkdir(parents=True, exist_ok=True)
     input_path = folder / 'input.jsonl'
@@ -41,17 +47,12 @@ def write(program, clickhouse_settings, database, table, lines, tmp_path, env=No
     state_path = folder / 'state.json'
     if state_path.exists():
         state_path.unlink()
-    config = dict(sqlalchemy_url=url(clickhouse_settings, database), table_name=table)
+    config = dict(sqlalchemy_url=url(clickhouse_settings, database), table_name=table, **extra)
     result = subprocess.run(command(program, config, input_path, state_path),
                             capture_output=True, text=True, timeout=600,
                             env=dict(os.environ, **(env or {})))
     state = state_path.read_text() if state_path.exists() else None
     return result.returncode, state, result.stdout + result.stderr
-
-
-def both(clickhouse_settings, database, lines, tmp_path, table='t'):
-    return (write('python', clickhouse_settings, database, f'py_{table}', lines, tmp_path),
-            write('rust', clickhouse_settings, database, f'rs_{table}', lines, tmp_path))
 
 
 def shape(ch, table):
@@ -66,23 +67,37 @@ def shape(ch, table):
     return columns, keys
 
 
-def rows(ch, table):
-    names = [n for n, _ in shape(ch, table)[0]]
+def table_rows(ch, table, names=None):
+    names = names or [n for n, _ in shape(ch, table)[0]]
     listed = ', '.join(f'toString(`{n}`)' for n in names)
     return sorted(ch.query(f'SELECT {listed} FROM `{table}`').result_rows,
                   key=lambda r: tuple('' if v is None else v for v in r))
 
 
-def assert_same(ch, python, rust, table='t', count=None):
-    (py_code, py_state, py_out), (rs_code, rs_state, rs_out) = python, rust
-    assert py_code == 0, py_out[-3000:]
-    assert rs_code == 0, rs_out[-3000:]
-    assert shape(ch, f'rs_{table}') == shape(ch, f'py_{table}')
-    py_rows, rs_rows = rows(ch, f'py_{table}'), rows(ch, f'rs_{table}')
-    assert rs_rows == py_rows
+def contents(ch, result, table):
+    """A run's table (columns, keys, rows) and state, as JSON reads them back."""
+    code, state, output = result
+    assert code == 0, output[-3000:]
+    columns, keys = shape(ch, table)
+    return json.loads(json.dumps(dict(
+        columns=columns, keys=keys, rows=compact(table_rows(ch, table)),
+        state=json.loads(state) if state else None)))
+
+
+def check(ch, clickhouse_settings, database, key, lines, tmp_path, table='t', count=None):
+    """The engine's table and state, as the Python program wrote them for these lines."""
+    def python():
+        result = write('python', clickhouse_settings, database, f'py_{table}', lines,
+                       tmp_path)
+        return contents(ch, result, f'py_{table}')
+
+    want = expected('clickhouse', key, python)
+    rust = write('rust', clickhouse_settings, database, f'rs_{table}', lines, tmp_path)
+    got = contents(ch, rust, f'rs_{table}')
+    assert got == want
     if count is not None:
-        assert len(py_rows) == count
-    assert json.loads(rs_state) == json.loads(py_state)
+        rows = got['rows']
+        assert (rows['count'] if isinstance(rows, dict) else len(rows)) == count
 
 
 def schema_line(stream, properties, **extra):
@@ -128,8 +143,8 @@ def test_odd_values_names_and_dates(clickhouse_settings, clickhouse_database, ch
     lines += [record('shop-My Orders', ID=10 + i, at=d, day=d if ':' not in d else None)
               for i, d in enumerate(DATES)]
     lines.append(json.dumps(dict(type='STATE', value={'bookmarks': {'s': {'ID': 26}}})))
-    assert_same(ch, *both(clickhouse_settings, clickhouse_database, lines, tmp_path),
-                count=4 + len(DATES))
+    check(ch, clickhouse_settings, clickhouse_database, 'odd', lines, tmp_path,
+          count=4 + len(DATES))
 
 
 @pytest.mark.parametrize('keys', [[], ['b', 'id'], ['id']])
@@ -138,8 +153,8 @@ def test_keys(clickhouse_settings, clickhouse_database, ch, tmp_path, keys):
     lines = [schema_line('s', properties, key_properties=keys)]
     lines += [record('s', id=i if i % 7 else None, b=f'b{i % 3}') for i in range(50)]
     table = 'k' + str(len(keys))
-    assert_same(ch, *both(clickhouse_settings, clickhouse_database, lines, tmp_path, table),
-                table=table, count=50)
+    check(ch, clickhouse_settings, clickhouse_database, f'keys_{"_".join(keys)}', lines,
+          tmp_path, table=table, count=50)
 
 
 def test_a_schema_that_changes_and_many_records(clickhouse_settings, clickhouse_database, ch,
@@ -151,8 +166,8 @@ def test_a_schema_that_changes_and_many_records(clickhouse_settings, clickhouse_
     lines.append(schema_line('s', second, key_properties=['id']))
     lines += [record('s', id=25000 + i, v=None, added=i / 7) for i in range(15000)]
     lines.append(json.dumps(dict(type='STATE', value={'bookmarks': {'s': {'id': 39999}}})))
-    assert_same(ch, *both(clickhouse_settings, clickhouse_database, lines, tmp_path),
-                count=40000)
+    check(ch, clickhouse_settings, clickhouse_database, 'schema_change', lines, tmp_path,
+          count=40000)
 
 
 def test_an_existing_table(clickhouse_settings, clickhouse_database, ch, tmp_path):
@@ -162,11 +177,12 @@ def test_an_existing_table(clickhouse_settings, clickhouse_database, ch, tmp_pat
     lines = [schema_line('s', {'id': {'type': ['integer']}, 'new': {'type': ['boolean']}},
                          key_properties=['id']),
              record('s', id=1, new=True), record('s', id=2, new=False)]
-    assert_same(ch, *both(clickhouse_settings, clickhouse_database, lines, tmp_path, 'e'),
-                table='e', count=2)
+    check(ch, clickhouse_settings, clickhouse_database, 'existing_table', lines, tmp_path,
+          table='e', count=2)
 
 
-def test_failures_fail_both(clickhouse_settings, clickhouse_database, ch, tmp_path):
+def test_what_python_failed_on_fails(clickhouse_settings, clickhouse_database, ch, tmp_path):
+    """Each case failed the Python program too (checked while it existed)."""
     properties = {'id': {'type': ['integer']}}
     cases = {
         'record_before_schema': [record('s', id=1)],
@@ -175,15 +191,119 @@ def test_failures_fail_both(clickhouse_settings, clickhouse_database, ch, tmp_pa
                        record('s', at='2024-02-30')],
         'text_into_an_integer': [schema_line('s', properties), record('s', id='abc')],
     }
-    for table in ('py_typed', 'rs_typed'):
-        ch.command(f'CREATE TABLE {table} (id String) ENGINE = MergeTree ORDER BY tuple()')
+    ch.command('CREATE TABLE rs_typed (id String) ENGINE = MergeTree ORDER BY tuple()')
     cases['typed'] = [schema_line('s', properties), record('s', id=1)]
     for name, lines in cases.items():
-        python, rust = both(clickhouse_settings, clickhouse_database, lines,
-                            tmp_path / name, table=name)
-        assert python[0] != 0, f'{name}: Python wrote'
+        rust = write('rust', clickhouse_settings, clickhouse_database, f'rs_{name}', lines,
+                     tmp_path / name)
         assert rust[0] != 0, f'{name}: Rust wrote: {rust[2][-2000:]}'
         assert 'tried again' not in rust[2], name
+
+
+# Written at the run's time: checked for a value, not compared.
+RUN_TIMES = ('_sdc_received_at', '_sdc_batched_at', '_sdc_sequence')
+
+
+def test_record_metadata(clickhouse_settings, clickhouse_database, ch, tmp_path):
+    """add_record_metadata: the six _sdc_ columns with the messages' extraction times,
+    versions and deletion times. Python added the columns in a set's order, which changed
+    from run to run: compared by name."""
+    properties = {'id': {'type': ['integer']}, 'v': {'type': ['null', 'string']},
+                  '_sdc_deleted_at': {'type': ['null', 'string']}}
+    lines = [schema_line('s', properties, key_properties=['id'])]
+    lines += [json.dumps(dict(type='RECORD', stream='s', record=dict(id=1, v='a'),
+                              time_extracted='2026-03-01T10:00:00.5Z', version=3)),
+              json.dumps(dict(type='RECORD', stream='s', record=dict(
+                  id=2, v=None, _sdc_deleted_at='2026-03-02T00:00:00+02:00',
+                  _sdc_sequence=99))),
+              record('s', id=3, v='c', _sdc_table_version='x')]
+
+    def run(program):
+        table = f'{program[:2]}_meta'
+        result = write(program, clickhouse_settings, clickhouse_database, table, lines,
+                       tmp_path, add_record_metadata=True)
+        assert result[0] == 0, result[2][-3000:]
+        columns, keys = shape(ch, table)
+        stable = [n for n, _ in columns if n not in RUN_TIMES]
+        for name in RUN_TIMES:
+            assert ch.query(f'SELECT countIf(`{name}` IS NULL) FROM {table}').result_rows == [
+                (0,)], name
+        return json.loads(json.dumps(dict(columns=sorted(columns), keys=keys,
+                                          rows=table_rows(ch, table, sorted(stable)))))
+
+    want = expected('clickhouse', 'record_metadata', lambda: run('python'))
+    assert run('rust') == want
+
+
+def versioned(version, ids, activate=True):
+    """A full table sync of a versioned stream (as the MongoDB source sends it)."""
+    lines = [schema_line('s', {'id': {'type': ['integer']}, 'v': {'type': ['null', 'string']}},
+                         key_properties=['id'])]
+    lines += [json.dumps(dict(type='RECORD', stream='s', version=version,
+                              record=dict(id=i, v=f'v{version}'))) for i in ids]
+    if activate:
+        lines.append(json.dumps(dict(type='ACTIVATE_VERSION', stream='s', version=version)))
+    return lines
+
+
+def sync(settings, database, table, lines, tmp_path, **extra):
+    result = write('rust', settings, database, table, lines, tmp_path / uuid.uuid4().hex,
+                   **extra)
+    assert result[0] == 0, result[2][-3000:]
+    return result
+
+
+def test_activate_version_keeps_only_the_last_full_sync(clickhouse_settings,
+                                                        clickhouse_database, ch, tmp_path):
+    """The engine writes the records it holds before activating, and each record carries
+    its version: a run of several batches keeps every batch (Python deleted all but the
+    last, I-699), the next run's activation removes the older rows."""
+    first = [json.dumps(dict(type='ACTIVATE_VERSION', stream='s', version=1))]
+    lines = versioned(1, range(210000))
+    sync(clickhouse_settings, clickhouse_database, 'av', lines[:1] + first + lines[1:],
+         tmp_path)
+    assert ch.query('SELECT count(), min(_sdc_table_version), max(_sdc_table_version) '
+                    'FROM av').result_rows == [(210000, 1, 1)]
+    sync(clickhouse_settings, clickhouse_database, 'av', versioned(2, range(5)), tmp_path)
+    assert ch.query('SELECT id, v, _sdc_table_version FROM av ORDER BY id').result_rows == [
+        (i, 'v2', 2) for i in range(5)]
+    assert shape(ch, 'av')[0] == [('id', 'Int64'), ('v', 'Nullable(String)'),
+                                  ('_sdc_table_version', 'Nullable(Int64)')]
+
+
+def test_activate_version_without_hard_delete_marks_older_rows(clickhouse_settings,
+                                                               clickhouse_database, ch,
+                                                               tmp_path):
+    """hard_delete: false sets _sdc_deleted_at on the older rows (Python's UPDATE failed:
+    ClickHouse's lightweight updates need a table setting)."""
+    for version, ids in ((1, range(3)), (2, range(1, 3))):
+        sync(clickhouse_settings, clickhouse_database, 'soft', versioned(version, ids),
+             tmp_path, hard_delete=False)
+    rows = ch.query('SELECT id, _sdc_table_version, _sdc_deleted_at IS NOT NULL FROM soft '
+                    'ORDER BY _sdc_table_version, id').result_rows
+    assert rows == [(0, 1, 1), (1, 1, 1), (2, 1, 1), (1, 2, 0), (2, 2, 0)]
+
+
+def test_a_table_the_python_program_versioned(clickhouse_settings, clickhouse_database, ch,
+                                              tmp_path):
+    """The Python program added _sdc_table_version as Int32 (0 in every row) at its first
+    ACTIVATE_VERSION: the engine writes into it and removes those rows."""
+    ch.command('CREATE TABLE py_av (id Int64, v Nullable(String), _sdc_table_version Int32) '
+               'ENGINE = MergeTree ORDER BY id')
+    ch.command("INSERT INTO py_av VALUES (7, 'old', 0)")
+    sync(clickhouse_settings, clickhouse_database, 'py_av', versioned(5, range(2)), tmp_path)
+    assert ch.query('SELECT id, v, _sdc_table_version FROM py_av ORDER BY id').result_rows == [
+        (0, 'v5', 5), (1, 'v5', 5)]
+
+
+def test_versions_without_an_activation_are_kept(clickhouse_settings, clickhouse_database,
+                                                 ch, tmp_path):
+    sync(clickhouse_settings, clickhouse_database, 'noav', versioned(1, range(2), False),
+         tmp_path)
+    sync(clickhouse_settings, clickhouse_database, 'noav', versioned(2, range(2), False),
+         tmp_path)
+    assert ch.query('SELECT _sdc_table_version, count() FROM noav GROUP BY 1 '
+                    'ORDER BY 1').result_rows == [(1, 2), (2, 2)]
 
 
 IMAGE = 'clickhouse/clickhouse-server:25.8'
@@ -280,14 +400,3 @@ def test_the_rust_destination_writes_through_a_server_restart(restartable_clickh
     assert rust[0] == 0, rust[2][-3000:]
     # Every row; one an insert the restart cut may hold twice.
     assert wait_for_rows(settings, 'healed')[1] == 400000
-
-
-def test_the_python_destination_fails_on_the_same_restart(restartable_clickhouse, tmp_path):
-    container, settings = restartable_clickhouse
-    # Python takes about 4 s for these rows: the restart lands in the middle.
-    restarter = restart_soon(container)
-    try:
-        python = write('python', settings, 'test', 'broken', rows(400000), tmp_path)
-    finally:
-        restarter.join()
-    assert python[0] != 0
