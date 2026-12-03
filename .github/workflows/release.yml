@@ -324,7 +324,7 @@ jobs:
               -F full -f json --spec-version 1.5 --target "$target" --override-filename sbom
             mv mage_ai/pipeline_services/service/crates/service/sbom.json "sbom/mageml-engine-$engine-$name.cdx.json"
             cargo cyclonedx -q --manifest-path rust/column_atlas/Cargo.toml \
-              -F extension-module,postgres -f json --spec-version 1.5 --target "$target" --override-filename sbom
+              -F extension-module,postgres,mysql,mssql -f json --spec-version 1.5 --target "$target" --override-filename sbom
             mv rust/column_atlas/sbom.json "sbom/column-atlas-native-$native-$name.cdx.json"
           done
           for file in sbom/*.json; do

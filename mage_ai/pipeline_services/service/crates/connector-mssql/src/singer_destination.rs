@@ -26,7 +26,9 @@
 //!   one ALTER TABLE each.
 //! - Rows sent by TDS bulk load, each value in its column's type ([`crate::bulk`]); a table
 //!   with a type bulk load is not used for (money, datetime, text, xml, ...), or with an
-//!   identity or computed column, gets INSERT statements of up to 1,000 rows instead.
+//!   identity or computed column, gets INSERT statements of up to 1,000 rows instead. So
+//!   does a table with a decimal column on Babelfish, which reads a bulk-loaded decimal's
+//!   magnitude as 16 bytes whatever the length the value gives.
 
 use mage_singer::destination::{Records, StreamSchema, Writer};
 use mage_singer::mysql::clean_column_name;
@@ -134,6 +136,8 @@ pub struct SingerMssql {
     lower_case: bool,
     skip_schema_creation: bool,
     schema_created: bool,
+    /// Babelfish for PostgreSQL, known after the first table's columns are read.
+    babelfish: Option<bool>,
 }
 
 impl SingerMssql {
@@ -162,6 +166,7 @@ impl SingerMssql {
             lower_case,
             skip_schema_creation: config.get("skip_schema_creation") == Some(&PyValue::Bool(true)),
             schema_created: false,
+            babelfish: None,
         })
     }
 
@@ -339,6 +344,29 @@ impl SingerMssql {
             self.conn = Some(self.handle.block_on(open(&self.settings))?);
         }
         let conn = self.conn.as_mut().expect("opened");
+        let babelfish = match self.babelfish {
+            Some(known) => known,
+            None => {
+                let row = self.handle.block_on(async {
+                    conn.simple_query("SELECT CAST(SERVERPROPERTY('Babelfish') AS NVARCHAR(10))")
+                        .await
+                        .map_err(|e| error("reading the server's kind", e))?
+                        .into_row()
+                        .await
+                        .map_err(|e| error("reading the server's kind", e))
+                })?;
+                let known = row
+                    .and_then(|r| {
+                        r.try_get::<&str, usize>(0)
+                            .ok()
+                            .flatten()
+                            .map(str::to_string)
+                    })
+                    .is_some_and(|v| v.trim() == "1");
+                self.babelfish = Some(known);
+                known
+            }
+        };
         let query = format!(
             "SELECT c.name, t.name, c.precision, c.scale, \
              CAST(c.is_identity AS INT) + CAST(c.is_computed AS INT) \
@@ -364,7 +392,8 @@ impl SingerMssql {
                 let filled: i32 = row.try_get(4).ok().flatten().unwrap_or(0);
                 TableColumn {
                     name: name.to_string(),
-                    kind: bulk::kind_of(type_name, precision, scale),
+                    kind: bulk::kind_of(type_name, precision, scale)
+                        .filter(|kind| !(babelfish && matches!(kind, bulk::Kind::Numeric(..)))),
                     filled_by_server: filled > 0,
                 }
             })

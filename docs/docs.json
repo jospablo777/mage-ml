@@ -426,6 +426,7 @@
               "guides/dynamodb-to-postgres",
               "guides/sqlserver-to-postgres",
               "guides/postgres-to-sqlserver",
+              "guides/sqlserver-rust-blocks",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

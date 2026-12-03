@@ -1048,6 +1048,14 @@ RUST_TEMPLATES = [
         'Write a table to MySQL or MariaDB in batched prepared inserts.', [GROUP_DATABASES],
     ),
     _rust_template(
+        BlockType.DATA_LOADER, 'SQL Server', 'mssql.rs',
+        'Query SQL Server or Azure SQL into typed columns, no ODBC driver.', [GROUP_DATABASES],
+    ),
+    _rust_template(
+        BlockType.DATA_EXPORTER, 'SQL Server', 'mssql.rs',
+        'Write a table to SQL Server or Azure SQL by bulk load.', [GROUP_DATABASES],
+    ),
+    _rust_template(
         BlockType.DATA_LOADER, 'ClickHouse', 'clickhouse.rs',
         'Query ClickHouse, rows arriving as Arrow.', [GROUP_DATA_WAREHOUSES],
     ),

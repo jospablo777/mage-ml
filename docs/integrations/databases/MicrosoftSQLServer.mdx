@@ -94,6 +94,39 @@ def load_data_from_mssql(*args, **kwargs):
 
 5. Run the block.
 
+### Exact types and Polars
+
+`loader.load(query)` builds the frame with pandas `read_sql`: integer columns with NULLs
+become floats and decimals become floats. `exact_types=True` returns pyarrow-backed columns
+built from SQL Server's column types, and `polars=True` a Polars DataFrame with the same
+types:
+
+```python
+with MSSQL.with_config(ConfigFileLoader(config_path, config_profile)) as loader:
+    orders = loader.load('SELECT * FROM dbo.orders', polars=True)
+```
+
+| SQL Server | Column |
+| --- | --- |
+| `tinyint`, `smallint`, `int`, `bigint` | UInt8, Int16, Int32, Int64, NULLs kept |
+| `bit` | Boolean |
+| `real`, `float` | Float32, Float64 |
+| `decimal(p, s)`, `numeric(p, s)` | `Decimal(38, s)`, exact |
+| `money`, `smallmoney` | `Decimal(38, 4)`, exact |
+| `char`, `varchar`, `nchar`, `nvarchar`, `text`, `xml` | String |
+| `uniqueidentifier` | String, in capitals |
+| `binary`, `varbinary`, `image` | Binary |
+| `date`, `time` | Date, Time |
+| `datetime`, `smalldatetime`, `datetime2` | Datetime in microseconds, naive |
+| `datetimeoffset` | Datetime in microseconds, UTC |
+
+These loads read through the Rust client of Rust blocks (`mage::mssql`), over TDS without
+an ODBC driver, on a connection of their own: they see committed data, not changes this
+client has not committed. They take no `params`; write the values into the query. The
+profile's `MSSQL_AUTHENTICATION` must be a SQL Server login. A named instance
+(`host\instance`) is not found by its name: set `MSSQL_HOST` to the host and `MSSQL_PORT`
+to the instance's port. `sql_variant` and CLR columns
+(`geography`) fail with their reason: select a `CAST` of them.
 
 ### Export a dataframe
 

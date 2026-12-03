@@ -34,6 +34,8 @@ pub mod feast;
 pub mod models;
 #[cfg(feature = "mongodb")]
 pub mod mongodb;
+#[cfg(feature = "mssql")]
+pub mod mssql;
 #[cfg(feature = "mysql")]
 pub mod mysql;
 #[cfg(feature = "onnx")]

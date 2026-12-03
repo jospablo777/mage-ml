@@ -36,10 +36,10 @@ resolver = "3"
 members = [".mage/blocks/*"]
 
 [workspace.dependencies]
-# A block that uses mage::mysql, mage::mongodb, mage::clickhouse, mage::duckdb (compiled
-# at the first build), mage::redis, mage::storage (S3, GCS and Azure files) or mage::onnx
-# (ONNX Runtime, downloaded at the first build) turns on that feature itself. A feature
-# listed here is on for every block.
+# A block that uses mage::mysql, mage::mssql, mage::mongodb, mage::clickhouse,
+# mage::duckdb (compiled at the first build), mage::redis, mage::storage (S3, GCS and Azure
+# files) or mage::onnx (ONNX Runtime, downloaded at the first build) turns on that feature
+# itself. A feature listed here is on for every block.
 mage-block = { path = ".mage/sdk", features = ["postgres"] }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -263,8 +263,8 @@ def crate_name(block_uuid: str, environment: Optional[str] = None) -> str:
 
 # The modules of MageML's crate that need one of its features, by the feature's name.
 SDK_FEATURE_MODULES = (
-    'clickhouse', 'duckdb', 'feast', 'models', 'mongodb', 'mysql', 'onnx', 'postgres', 'redis',
-    'storage',
+    'clickhouse', 'duckdb', 'feast', 'models', 'mongodb', 'mssql', 'mysql', 'onnx', 'postgres',
+    'redis', 'storage',
 )
 
 

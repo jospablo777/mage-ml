@@ -12,6 +12,8 @@ pub mod format;
 pub mod logs;
 pub mod mask;
 pub mod monitor;
+#[cfg(feature = "mssql")]
+pub mod mssql;
 #[cfg(feature = "mysql")]
 pub mod mysql;
 #[cfg(feature = "postgres")]

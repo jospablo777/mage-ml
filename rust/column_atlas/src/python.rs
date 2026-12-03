@@ -296,6 +296,44 @@ impl MySqlConnection {
     }
 }
 
+/// A SQL Server connection for queries in typed columns; queries release the GIL.
+#[cfg(feature = "mssql")]
+#[pyclass(frozen)]
+struct MsSqlConnection {
+    connection: std::sync::Mutex<crate::mssql::Connection>,
+}
+
+#[cfg(feature = "mssql")]
+#[pymethods]
+impl MsSqlConnection {
+    #[new]
+    fn new(py: Python<'_>, settings: String) -> PyResult<Self> {
+        let connection = py
+            .detach(|| crate::mssql::Connection::open(&settings))
+            .map_err(to_python)?;
+        Ok(MsSqlConnection {
+            connection: std::sync::Mutex::new(connection),
+        })
+    }
+
+    /// The result of a query as an Arrow IPC stream.
+    fn query<'py>(
+        &self,
+        py: Python<'py>,
+        sql: String,
+    ) -> PyResult<Bound<'py, pyo3::types::PyBytes>> {
+        let bytes = py
+            .detach(|| {
+                self.connection
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .query(&sql)
+            })
+            .map_err(to_python)?;
+        Ok(pyo3::types::PyBytes::new(py, &bytes))
+    }
+}
+
 /// `charts.build_time_series_data` on a frame given as an Arrow IPC stream: the charts as
 /// JSON (`[[feature, chart], ...]`), or None when the datetime column has at most one value.
 /// `features` is JSON: `[[column, "number" | "category"], ...]`.
@@ -585,6 +623,8 @@ fn column_atlas_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     #[cfg(feature = "mysql")]
     module.add_class::<MySqlConnection>()?;
+    #[cfg(feature = "mssql")]
+    module.add_class::<MsSqlConnection>()?;
     module.add_class::<NativeTable>()?;
     module.add_function(wrap_pyfunction!(analysis_time_series, module)?)?;
     module.add_function(wrap_pyfunction!(analysis_text_statistics, module)?)?;

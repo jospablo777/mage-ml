@@ -265,3 +265,20 @@ def test_tables_made_before_keep_their_types(mssql_settings, mssql_schema):
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
     assert rows(connection, f'SELECT row_id, id, n FROM {schema}.counted ORDER BY row_id') == \
         [(1, 7, 1.5), (2, 8, None)]
+
+
+def test_decimal_columns_keep_their_values(mssql_settings, mssql_schema):
+    """Babelfish reads a bulk-loaded decimal's magnitude as 16 bytes whatever its length:
+    decimals there are written by INSERT statements, exact."""
+    schema, connection = mssql_schema
+    execute(connection, f'CREATE TABLE {schema}.items (id BIGINT PRIMARY KEY, '
+                        'amount DECIMAL(10, 2), n FLOAT)')
+    exact = {'properties': {'id': {'type': ['integer']},
+                            'amount': {'type': ['null', 'number']},
+                            'n': {'type': ['null', 'number']}}}
+    write(mssql_settings, schema, lines([dict(id=1, amount=1.25, n=0.5),
+                                         dict(id=2, amount=-10000000.01, n=None),
+                                         dict(id=3, amount=None, n=2.0)], exact))
+    decimal = __import__('decimal').Decimal
+    assert rows(connection, f'SELECT id, amount, n FROM {schema}.items ORDER BY id') == [
+        (1, decimal('1.25'), 0.5), (2, decimal('-10000000.01'), None), (3, None, 2.0)]

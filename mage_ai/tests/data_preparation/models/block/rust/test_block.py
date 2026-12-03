@@ -149,7 +149,7 @@ fn transform(rows: DataFrame) -> Result<DataFrame> {
                     )
                     rust_build.build(prepared)
                     continue
-                if name in ('clickhouse.rs', 'duckdb.rs', 'mongodb.rs', 'mysql.rs'):
+                if name in ('clickhouse.rs', 'duckdb.rs', 'mongodb.rs', 'mssql.rs', 'mysql.rs'):
                     # Built and run against their databases by
                     # integration_tests/<database>/test_rust_<database>.py: their clients
                     # take minutes to compile the first time.

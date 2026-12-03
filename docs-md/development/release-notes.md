@@ -54,7 +54,8 @@
   (`DECIMAL(18, 0)`), text was padded, cut at 255 characters and limited to the database's
   code page, booleans and date-times were text, batches past 1,000 rows failed, bookmark
   comparisons used casts SQL Server refuses, date-times came in two formats and lost
-  `datetimeoffset` offsets. Tutorials: [SQL Server to PostgreSQL](../guides/sqlserver-to-postgres.md),
+  `datetimeoffset` offsets; on Babelfish, decimal columns of tables made before are written
+  by INSERT, since Babelfish misreads bulk-loaded decimals. Tutorials: [SQL Server to PostgreSQL](../guides/sqlserver-to-postgres.md),
   [PostgreSQL to SQL Server](../guides/postgres-to-sqlserver.md).
 - File sources read with bounded memory: S3, GCS, Azure and SFTP objects download to
   temporary files and are read a batch or a row at a time (a 128 MB CSV or Parquet object
@@ -80,6 +81,17 @@
   (`uv pip install "mage-integrations[snowflake]"`), so an installation holds only what its
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
+
+### SQL Server in Rust blocks and Polars, without ODBC
+
+- `mage::mssql` for Rust blocks reads SQL Server and Azure SQL into typed columns (integers
+  in their width, exact `decimal` and `money`, `datetimeoffset` in UTC) and writes frames
+  by TDS bulk load, converting each value to its column's type. Loader and exporter
+  templates come with it.
+- `MSSQL.load(query, exact_types=True)` and `polars=True` read through the same client:
+  pyarrow-backed or Polars columns with SQL Server's types, without pymssql or an ODBC
+  driver.
+- Tutorial: [SQL Server in Rust blocks and Polars](../guides/sqlserver-rust-blocks.md).
 
 ### Delta Lake for streams, and tables from Spark streams
 

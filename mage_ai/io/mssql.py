@@ -1,14 +1,18 @@
+import io
+import json
 import struct
 from datetime import datetime, timedelta, timezone
 from typing import IO, Any, List, Union
 
 import numpy as np
+import pandas as pd
+import polars as pl
 import simplejson
 from pandas import DataFrame, Series
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 
-from mage_ai.io.base import QUERY_ROW_LIMIT, ExportWritePolicy
+from mage_ai.io.base import QUERY_ROW_LIMIT, ExportWritePolicy, shown_query
 from mage_ai.io.config import BaseConfigLoader, ConfigKey
 from mage_ai.io.constants import UNIQUE_CONFLICT_METHOD_UPDATE
 from mage_ai.io.export_utils import PandasTypes, insert_rows
@@ -102,6 +106,78 @@ class MSSQL(BaseSQL):
             authentication = self.settings.get('authentication')
             conn_opts.append(f'Authentication={authentication}')
         return ';'.join(conn_opts)
+
+    def load(
+        self,
+        query_string: str,
+        limit: int = QUERY_ROW_LIMIT,
+        display_query: Union[str, None] = None,
+        verbose: bool = True,
+        exact_types: bool = False,
+        polars: bool = False,
+        **kwargs,
+    ) -> Union[DataFrame, pl.DataFrame]:
+        """
+        Load the result of a query.
+
+        Args:
+            exact_types (bool): Return pyarrow-backed columns built from the SQL Server
+                column types by the Rust client (column_atlas_native), over TDS without an
+                ODBC driver: integers keep their width and stay integers with NULLs, decimal
+                and money stay exact, datetimeoffset is in UTC. The query runs on the
+                client's own connection, so it reads committed data. Defaults to False,
+                which uses pandas read_sql on this client's connection.
+            polars (bool): Return a Polars DataFrame with the same types.
+            **kwargs: Passed to pandas read_sql. With exact_types or polars, params is
+                not supported: write the values into the query.
+        """
+        if not (exact_types or polars):
+            return super().load(
+                query_string,
+                limit=limit,
+                display_query=display_query,
+                verbose=verbose,
+                **kwargs,
+            )
+        if kwargs.get('params') is not None:
+            raise ValueError(
+                'MSSQL.load with exact_types or polars takes no params: write the values '
+                'into the query.'
+            )
+        query = self._enforce_limit(self._clean_query(query_string), limit)
+
+        def __load():
+            data = self.__native_connection().query(query)
+            frame = pl.read_ipc_stream(io.BytesIO(data))
+            if polars:
+                return frame
+            return frame.to_arrow().to_pandas(types_mapper=pd.ArrowDtype)
+
+        if verbose:
+            message = f'Loading data with query\n\n{shown_query(display_query or query_string)}\n\n'
+            with self.printer.print_msg(message):
+                return __load()
+        return __load()
+
+    def __native_connection(self):
+        """The Rust client's connection (column_atlas_native), kept for the next loads."""
+        if getattr(self, '_native', None) is None:
+            import column_atlas_native
+
+            server = str(self.settings.get('server') or '')
+            settings = dict(
+                MSSQL_HOST=server,
+                MSSQL_DATABASE=self.settings.get('database') or '',
+                MSSQL_USER=self.settings.get('user') or '',
+                MSSQL_PASSWORD=self.settings.get('password') or '',
+                MSSQL_AUTHENTICATION=self.settings.get('authentication') or '',
+                # ODBC connects with ENCRYPT=yes; FreeTDS encrypts when the server offers it.
+                MSSQL_ENCRYPT='optional' if self.uses_pymssql else 'yes',
+            )
+            if self._port():
+                settings['MSSQL_PORT'] = str(self._port())
+            self._native = column_atlas_native.MsSqlConnection(json.dumps(settings))
+        return self._native
 
     def default_schema(self) -> str:
         return self.settings.get('schema') or 'dbo'

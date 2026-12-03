@@ -308,6 +308,57 @@ fn export_data(totals: DataFrame) -> Result<()> {
 - **Other statements.** `execute(sql)` runs a statement and returns the rows it changed;
   `conn()` gives the underlying `mysql::Conn`.
 
+## SQL Server
+
+The `mage::mssql` module reads and writes SQL Server and Azure SQL over TDS, in Rust: no
+ODBC driver to install. It needs the `mssql` feature, which a block that uses the module
+turns on itself.
+
+```rust
+use mage::mssql::{MsSql, WritePolicy};
+use mage::prelude::*;
+
+fn load_data() -> Result<DataFrame> {
+    MsSql::connect()?.query("SELECT * FROM dbo.orders WHERE created_at >= '2026-01-01'")
+}
+
+fn export_data(totals: DataFrame) -> Result<()> {
+    MsSql::connect()?.write(&totals, "dbo.daily_totals", WritePolicy::Replace)?;
+    Ok(())
+}
+```
+
+- **Connection.** `MsSql::connect()` uses the block's io_config profile: `MSSQL_HOST`
+  (`host,port` works too), `MSSQL_PORT`, `MSSQL_DATABASE`, `MSSQL_USER`, `MSSQL_PASSWORD`
+  and `MSSQL_SCHEMA`, the schema of table names given without one. It connects as the
+  Python client does: encrypted, trusting the server's certificate. `MSSQL_ENCRYPT`
+  `optional` encrypts only when the server offers TLS (the default for a profile whose
+  `MSSQL_DRIVER` is `pymssql`), `no` never, `strict` uses TDS 8.0;
+  `MSSQL_TRUST_SERVER_CERTIFICATE: false` checks the certificate. Logins are SQL Server
+  logins: `MSSQL_AUTHENTICATION` other than `SqlPassword` is not supported. A named
+  instance (`host\instance`) is not found by its name: give the host and the instance's
+  port.
+- **Reading.** Rows stream into typed columns. Integers keep their width (`tinyint`
+  UInt8, `smallint` Int16, `int` Int32, `bigint` Int64), `bit` is Boolean, `real`
+  Float32, `float` Float64, `decimal` and `numeric` exact (`Decimal(38, scale)`), `money`
+  `Decimal(38, 4)`, `uniqueidentifier` its text in capitals, binary types bytes,
+  `datetime2` and the older date-times naive datetimes in microseconds, and
+  `datetimeoffset` a datetime in UTC. A query with several result sets gives the last.
+  `sql_variant` and CLR types (`geography`, `hierarchyid`) cannot be read: select a
+  `CAST` of them.
+- **Writing.** New tables get `BIGINT`, `FLOAT`, `DECIMAL(p, s)`, `NVARCHAR(MAX)`,
+  `DATETIME2(6)`, `DATETIMEOFFSET(6)` for zoned datetimes, and so on. Rows go by TDS bulk
+  load, each value converted to its column's type as the table has it, so
+  `WritePolicy::Append` writes into tables made before with narrower types; a value that
+  does not fit fails with its column and row. Tables with `money` or `xml` columns, and
+  decimal columns on Babelfish for PostgreSQL, are written by `INSERT` statements of up to
+  1,000 rows in one transaction instead. Identity and computed columns are the server's:
+  leave them out of the frame.
+- **Other statements.** `execute(sql)` runs statements and returns the rows they changed.
+
+Python blocks read through the same client with `MSSQL.load(query, exact_types=True)` or
+`polars=True`; see [SQL Server](/integrations/databases/MicrosoftSQLServer).
+
 ## MongoDB
 
 The `mage::mongodb` module reads collections into frames and writes frames as documents,
@@ -538,9 +589,9 @@ session already loaded. See [Model inference](/guides/pipelines/model-inference)
 
 | Block type | Templates |
 | --- | --- |
-| Data loader | Generic, local file, HTTP API (paginated JSON into a table), cloud storage (S3, GCS, Azure; lazy Parquet or CSV scans), PostgreSQL, MySQL, DuckDB, ClickHouse, MongoDB |
+| Data loader | Generic, local file, HTTP API (paginated JSON into a table), cloud storage (S3, GCS, Azure; lazy Parquet or CSV scans), PostgreSQL, MySQL, SQL Server, DuckDB, ClickHouse, MongoDB |
 | Transformer | Generic, clean, deduplicate (latest row per key), data quality checks, cast types, unpivot, aggregate, join, window features, parallel (Rayon), ONNX model inference |
-| Data exporter | Generic, local file, HTTP API (batched JSON), cloud storage (Parquet or CSV), PostgreSQL, MySQL, DuckDB, ClickHouse, MongoDB |
+| Data exporter | Generic, local file, HTTP API (batched JSON), cloud storage (Parquet or CSV), PostgreSQL, MySQL, SQL Server, DuckDB, ClickHouse, MongoDB |
 | Custom | Generic |
 | Conditional | Generic |
 

@@ -19,6 +19,9 @@ postgres = ["dep:mage-block", "polars/ipc", "polars/ipc_streaming"]
 # MySQL for Python blocks (MySQL.load with exact_types or polars): the Rust blocks' client
 # (src/mysql.rs).
 mysql = ["dep:mage-block", "mage-block/mysql", "polars/ipc", "polars/ipc_streaming"]
+# SQL Server for Python blocks (MSSQL.load with exact_types or polars): the Rust blocks'
+# client (src/mssql.rs), TDS without an ODBC driver.
+mssql = ["dep:mage-block", "mage-block/mssql", "polars/ipc", "polars/ipc_streaming"]
 
 [dependencies]
 polars = { version = "=0.55.2", default-features = false, features = [
