@@ -822,9 +822,25 @@ the run's variable `broadcast` as their values, or none.
 ## Run pipeline in production
 Create the trigger in [triggers page](/design/data-pipeline-management#create-trigger) to run streaming pipelines in production.
 
+A triggered run runs the pipeline on the local engine, as an exported service and the
+**Run** tab do: the run exports the pipeline into `.mage/triggers/<pipeline>/<slot>/` and
+starts `mage-service serve` there. The engine's log lines are the run's log. Its positions
+stay in that folder across runs; sources that keep positions on the server (Kafka consumer
+groups, NATS durable consumers, PostgreSQL slots, queues) continue where the run before
+stopped, also one that ran on Python. Stopping the run stops the engine, also when the
+run's process is killed.
+
+A pipeline the engine cannot run (a Kinesis source or sink, an InfluxDB source, the Azure
+Data Lake, Oracle or warehouse sinks of `generic_io`, a source or sink written in Python)
+runs on MageML's Python executor, and the run's log says why. `MAGE_STREAM_RUNTIME` on the
+server changes that: `auto` (the default), `engine` (fail such runs instead), or `python`
+(every triggered run on Python, as before).
+
 ### Executor count
 If you want to run multiple executors at the same time to scale the streaming pipeline execution, you can set the `executor_count` variable
-in the pipeline's metadata.yaml file. Here is an example:
+in the pipeline's metadata.yaml file. On the engine each run takes a slot of its own
+(`.mage/triggers/<pipeline>/0`, `1`, ...), with its own export and positions; Kafka spreads
+the topic's partitions over the runs' engines. Here is an example:
 ```yaml
 blocks:
 - ...

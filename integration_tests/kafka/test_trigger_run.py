@@ -1,0 +1,85 @@
+"""
+A triggered streaming run on the engine (R3 step 1): the executor a schedule starts runs the
+pipeline on the local engine, which reads, writes and commits; and when the scheduler kills
+the run's process, the engine stops instead of running on alone.
+"""
+import os
+import signal
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+from integration_tests.exported_services import stream_service_binary
+from integration_tests.kafka.test_exported_stream import committed, consume, produce
+from integration_tests.kafka.test_stream_conformance import (  # noqa: F401 (fixture)
+    make_pipeline,
+    out_consumer,
+    topics,
+    wait_for,
+)
+
+RUN = '''
+import sys
+from mage_ai.data_preparation.executors.streaming_pipeline_executor import (
+    StreamingPipelineExecutor,
+)
+from mage_ai.data_preparation.models.pipeline import Pipeline
+
+pipeline = Pipeline.get(sys.argv[1], repo_path=sys.argv[2])
+StreamingPipelineExecutor(pipeline).execute(retry_config=dict(retries=0))
+'''
+
+
+def children(pid: int):
+    found = subprocess.run(['pgrep', '-P', str(pid)], capture_output=True, text=True)
+    return [int(line) for line in found.stdout.split()]
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    # A child that exited and was not reaped yet is no longer running.
+    state = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True,
+                           text=True).stdout.strip()
+    return bool(state) and not state.startswith('Z')
+
+
+def test_a_triggered_run_runs_on_the_engine_and_stops_with_its_process(
+    mage_project, kafka_bootstrap, topics, tmp_path,  # noqa: F811
+):
+    group = f'g_{uuid.uuid4().hex[:8]}'
+    pipeline = make_pipeline(mage_project, topics, group)
+    log_path = tmp_path / 'run.log'
+    run = None
+    try:
+        produce(kafka_bootstrap, topics[0], range(200))
+        with open(log_path, 'w') as log:
+            run = subprocess.Popen(
+                [sys.executable, '-c', RUN, pipeline.uuid, mage_project],
+                cwd=mage_project, stdout=log, stderr=subprocess.STDOUT,
+                env=dict(os.environ, KAFKA_BOOTSTRAP=kafka_bootstrap,
+                         MAGE_ENGINE_PATH=str(stream_service_binary()),
+                         MAGE_STREAM_RUNTIME='engine'),
+            )
+        out = consume(out_consumer(kafka_bootstrap, topics[1]), 200, timeout=180)
+        assert sorted(m['id'] for m in out) == list(range(200)), log_path.read_text()[-3000:]
+        wait_for(lambda: committed(kafka_bootstrap, group, topics[0]) == 200)
+        box = Path(mage_project) / '.mage' / 'triggers' / pipeline.uuid / '0' / 'box'
+        assert (box / 'service.json').is_file()
+
+        engines = children(run.pid)
+        assert engines, 'the run started no engine'
+        run.send_signal(signal.SIGKILL)
+        run.wait()
+        deadline = time.monotonic() + 10
+        while any(alive(pid) for pid in engines):
+            assert time.monotonic() < deadline, 'the engine runs on after its run was killed'
+            time.sleep(0.2)
+    finally:
+        if run and run.poll() is None:
+            run.kill()
+        pipeline.delete()

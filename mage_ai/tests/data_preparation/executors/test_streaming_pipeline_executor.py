@@ -69,7 +69,8 @@ class StreamRunCase(DBTestCase):
         ), patch(
             'mage_ai.streaming.sinks.sink_factory.SinkFactory.get_sink',
             side_effect=lambda config, **kwargs: sinks[config['name']],
-        ):
+        ), patch.dict('os.environ', {'MAGE_STREAM_RUNTIME': 'python'}):
+            # The Python executor's behavior: triggered runs go to the engine otherwise.
             StreamingPipelineExecutor(pipeline).execute(
                 retry_config=dict(retries=0), global_vars=variables or {},
             )
@@ -443,8 +444,8 @@ class KeyedStateRunTest(StreamRunCase):
         ])
 
 
-class DevelopmentRunTest(DBTestCase):
-    """A stream run from the editor never moves production's consumer group (SAFETY.md 3)."""
+class KafkaPipelineCase(DBTestCase):
+    """A Kafka source and a dummy sink."""
 
     def setUp(self):
         super().setUp()
@@ -462,6 +463,10 @@ class DevelopmentRunTest(DBTestCase):
                             language=BlockLanguage.YAML)
         Path(sink.file_path).write_text('connector_type: dummy\nname: sink\n')
         self.pipeline.add_block(sink, upstream_block_uuids=[source.uuid])
+
+
+class DevelopmentRunTest(KafkaPipelineCase):
+    """A stream run from the editor never moves production's consumer group (SAFETY.md 3)."""
 
     def run_with(self, run):
         seen = {}
@@ -495,8 +500,9 @@ class DevelopmentRunTest(DBTestCase):
         self.assertIn('the group scoring keeps its position', ''.join(printed))
 
     def test_a_trigger_run_keeps_the_production_group(self):
-        seen = self.run_with(
-            lambda p: StreamingPipelineExecutor(p).execute(retry_config=dict(retries=0)))
+        with patch.dict('os.environ', {'MAGE_STREAM_RUNTIME': 'python'}):
+            seen = self.run_with(
+                lambda p: StreamingPipelineExecutor(p).execute(retry_config=dict(retries=0)))
 
         self.assertEqual(seen['config']['consumer_group'], 'scoring')
         self.assertTrue(seen['checkpoint_path'].endswith('streaming_checkpoint'))
@@ -522,3 +528,93 @@ class DevelopmentRunTest(DBTestCase):
             (f'{self.pipeline.uuid}_scored', 'kafka scored'),
             (f'{self.pipeline.uuid}_custom', 'a Python sink'),
         ]))
+
+
+class TriggerRuntimeTest(KafkaPipelineCase):
+    """Triggered runs go to the engine (mage_ai/streaming/trigger_run.py), or to Python with
+    the reason in the run's log."""
+
+    def prepared(self, command):
+        from mage_ai.streaming.trigger_run import Prepared
+
+        return Prepared(command, dict(PATH='/usr/bin:/bin'))
+
+    def execute(self, runtime, prepare):
+        from mage_ai.streaming import trigger_run
+
+        logged = []
+        pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
+        executor = StreamingPipelineExecutor(pipeline)
+        seen = {}
+
+        def get_source(config, **kwargs):
+            seen.update(config=config)
+            return FakeSource()
+
+        with patch.dict('os.environ', {'MAGE_STREAM_RUNTIME': runtime}), \
+                patch.object(trigger_run, 'prepare', side_effect=prepare), \
+                patch('mage_ai.streaming.sources.source_factory.SourceFactory.get_source',
+                      side_effect=get_source), \
+                patch('mage_ai.streaming.sinks.sink_factory.SinkFactory.get_sink',
+                      return_value=FakeSink()), \
+                patch('mage_ai.data_preparation.logging.logger.DictLogger.info',
+                      side_effect=lambda message, **_: logged.append(message)):
+            try:
+                executor.execute(retry_config=dict(retries=0))
+            except Exception as error:
+                logged.append(f'raised: {error}')
+        return logged, seen
+
+    def test_a_pipeline_the_engine_runs_runs_there(self):
+        command = ['sh', '-c', 'echo "Listening on 127.0.0.1:1"; echo "batch done"']
+        logged, seen = self.execute('auto', lambda *a: self.prepared(command))
+        self.assertIn('batch done', logged)
+        self.assertTrue(any('runs on the engine' in line for line in logged))
+        self.assertEqual(seen, {})
+
+    def test_a_pipeline_the_engine_cannot_run_runs_on_python_with_the_reason(self):
+        from mage_ai.streaming.trigger_run import EngineUnavailable
+
+        def unavailable(*args):
+            raise EngineUnavailable(['Block x: the kinesis sink has no engine connector.'])
+
+        logged, seen = self.execute('auto', unavailable)
+        self.assertEqual(seen['config']['consumer_group'], 'scoring')
+        self.assertTrue(any('runs on Python' in line and 'kinesis' in line for line in logged))
+
+        logged, seen = self.execute('engine', unavailable)
+        self.assertEqual(seen, {})
+        self.assertTrue(any('MAGE_STREAM_RUNTIME is engine' in line for line in logged))
+
+    def test_an_engine_that_fails_fails_the_run(self):
+        command = ['sh', '-c', 'echo "cannot connect"; exit 3']
+        logged, _ = self.execute('auto', lambda *a: self.prepared(command))
+        self.assertIn('cannot connect', logged)
+        self.assertTrue(any('exit code 3' in line for line in logged))
+
+    def test_prepare_exports_the_pipeline_and_follows_this_process(self):
+        import os
+
+        from mage_ai.pipeline_services import engine, local_run
+        from mage_ai.streaming import trigger_run
+
+        fake = Path(self.repo_path) / 'fake-engine'
+        fake.write_text('#!/bin/sh\nexit 0\n')
+        fake.chmod(0o755)
+        with patch.object(engine, 'engine_path', return_value=fake), \
+                patch.object(local_run, '_validate'):
+            first = trigger_run.prepare(self.repo_path, self.pipeline.uuid)
+            # A second run at once (executor_count) gets a slot of its own.
+            second = trigger_run.prepare(self.repo_path, self.pipeline.uuid)
+            folder = Path(self.repo_path) / '.mage' / 'triggers' / self.pipeline.uuid
+            self.assertEqual(first.command, [str(fake), 'serve'])
+            self.assertEqual(first.env['MAGE_SERVICE_PARENT_PID'], str(os.getpid()))
+            self.assertTrue((folder / '0' / 'box' / 'service.json').is_file())
+            self.assertEqual(first.env['MAGE_SERVICE_DATA'], str(folder / '0' / 'data'))
+            self.assertEqual(second.env['MAGE_SERVICE_DATA'], str(folder / '1' / 'data'))
+            # A run that ends gives its slot, and its positions, to the next.
+            first.lock.close()
+            third = trigger_run.prepare(self.repo_path, self.pipeline.uuid)
+            self.assertEqual(third.env['MAGE_SERVICE_DATA'], str(folder / '0' / 'data'))
+            second.lock.close()
+            third.lock.close()
