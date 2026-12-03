@@ -21,9 +21,9 @@ from sqlalchemy import (
     String,
     Table,
     Text,
-    or_,
 )
 from sqlalchemy import event as sa_event
+from sqlalchemy import or_
 from sqlalchemy.orm import joinedload, relationship, validates
 from sqlalchemy.sql import func, text
 from sqlalchemy.sql.functions import coalesce
