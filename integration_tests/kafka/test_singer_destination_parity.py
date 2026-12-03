@@ -6,16 +6,15 @@ compared by partition, order, key and value (their `_mage_created_at` and
 failures; a broker that comes up after the destination started.
 """
 import json
-import os
 import subprocess
 import sys
 import threading
 import time
 import uuid
 
-import pytest
 
 from integration_tests.exported_services import stream_service_binary
+from integration_tests.kafka.test_broker_restart import broker  # noqa: F401 (fixture)
 from integration_tests.kafka.test_integrations import DESTINATION
 
 INTERNAL = ('_mage_created_at', '_mage_updated_at')
@@ -173,14 +172,11 @@ def test_failures_fail_both(kafka_bootstrap, tmp_path):
         assert rust[0] != 0, f'{name}: Rust wrote: {rust[2][-2000:]}'
 
 
-def test_the_rust_destination_waits_for_a_broker_coming_up(kafka_bootstrap, tmp_path):
+def test_the_rust_destination_waits_for_a_broker_coming_up(broker, tmp_path):  # noqa: F811
     """The broker is down when the batch starts and up 5 seconds later: the Rust
-    destination delivers every message; the Python one fails at once."""
-    if 'localhost' not in kafka_bootstrap and '127.0.0.1' not in kafka_bootstrap:
-        pytest.skip('needs a broker it can stop: a local container')
-    container = os.getenv('MAGE_TEST_KAFKA_CONTAINER', 'bench_kafka')
-    if subprocess.run(['docker', 'inspect', container], capture_output=True).returncode:
-        pytest.skip(f'no {container} container to stop')
+    destination delivers every message; the Python one fails at once. The test runs its
+    own broker (test_broker_restart's), so stopping it touches no other test."""
+    container, kafka_bootstrap = broker
     topic = new_topic(kafka_bootstrap)
     lines = [schema_line('s', {'id': {'type': ['integer']}}, key_properties=['id'])]
     lines += [record('s', id=i) for i in range(2000)]
@@ -210,5 +206,4 @@ def test_the_rust_destination_waits_for_a_broker_coming_up(kafka_bootstrap, tmp_
                        tmp_path / 'py')
     finally:
         subprocess.run(['docker', 'start', container], check=True, capture_output=True)
-        time.sleep(10)
     assert python[0] != 0
