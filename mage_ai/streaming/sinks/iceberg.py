@@ -46,6 +46,7 @@ class IcebergConfig(BaseConfig):
     columns: Dict = field(default_factory=dict)
     partition_by: List[str] = field(default_factory=list)
     expire_snapshots: Optional[Dict] = None
+    rescued_data_column: Optional[str] = None
 
 
 DURATION = re.compile(r'^\s*(\d+)\s*([smhdw])\s*$')
@@ -184,6 +185,11 @@ class IcebergSink(BaseSink):
 
     def init_client(self):
         from pyiceberg.catalog import load_catalog
+
+        from mage_ai.streaming.sinks.delta import RESCUE_ON_THE_ENGINE
+
+        if self.config.rescued_data_column:
+            raise ValueError(RESCUE_ON_THE_ENGINE)
 
         properties = {k: str(v) for k, v in (self.config.catalog or {}).items() if v is not None}
         properties.setdefault('type', 'rest')

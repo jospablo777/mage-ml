@@ -65,6 +65,8 @@ class IcebergSinkTest(TestCase):
             self.sink(table='a.b', columns=dict(ts='datetime'))
         with self.assertRaisesRegex(ValueError, 'partition_by'):
             self.sink(table='a.b', partition_by=['week(ts)'])
+        with self.assertRaisesRegex(ValueError, 'rescued_data_column runs on the engine'):
+            self.sink(table='a.b', rescued_data_column='_rescued')
 
     def test_text_columns_take_other_values_as_json_and_partitions_need_their_column(self):
         sink = self.sink(table='lake.notes', create_table=True, columns=dict(note='string'))

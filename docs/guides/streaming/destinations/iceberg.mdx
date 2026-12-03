@@ -32,6 +32,7 @@ partition_by:
 | `create_table` | Create the table from the first messages when it does not exist |
 | `columns` | Types of columns when the table is created: `long`, `int`, `double`, `float`, `string`, `boolean`, `date`, `timestamp`, `timestamptz`, `decimal(10, 2)` |
 | `partition_by` | The new table's partitions: columns, `year`, `month`, `day` or `hour` of a time column, `bucket(16, id)`, `truncate(4, name)` |
+| `rescued_data_column` | A text column for the values the table refuses and the fields it does not have, as JSON; see [Rescued data](#rescued-data) |
 | `expire_snapshots` | `{older_than: 1d, keep: 100, every: 10m}`: after a commit, at most once per `every` (10 minutes by default), snapshots older than `older_than` leave the table's metadata, but for the newest `keep` (1 by default) |
 
 A stream commits often, and every commit is a snapshot that stays in the table's metadata,
@@ -44,7 +45,26 @@ catalog's maintenance instead.
 
 Each message is a JSON object, or `{"data": {...}, "metadata": {...}}` with the object in
 `data`. Fields the table does not have are left out and columns a message does not have
-are null. A list or an object in a text column is written as its JSON text.
+are null (unless `rescued_data_column` keeps them). A list or an object in a text column
+is written as its JSON text.
+
+## Rescued data
+
+With `rescued_data_column: _rescued_data`, a value that does not fit its column (the text
+`"12,5"` in a decimal column) and a field the table does not have go into that column as
+a JSON object, `{"amount": "12,5", "note": "late"}`, and the row is written with the
+value null, instead of the batch failing or the field being left out. Rows with nothing
+rescued have null there. A table made by `create_table` gets the column as text; a table
+made before needs a string column of that name. What fits is what the table's writer
+takes: a batch is checked value by value only when the writer refuses it, so a clean
+batch costs nothing more. Query the column to find the rows to fix:
+
+```sql
+SELECT * FROM events WHERE _rescued_data IS NOT NULL
+```
+
+Rescue runs on the engine (triggered runs, the editor and exported services); the older
+Python executor refuses the setting.
 
 ## Try it locally
 

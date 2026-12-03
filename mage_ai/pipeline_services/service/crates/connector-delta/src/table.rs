@@ -61,6 +61,8 @@ pub(crate) struct Settings {
     pub create: bool,
     pub columns: BTreeMap<String, String>,
     pub partition_by: Vec<String>,
+    /// `rescued_data_column`: fields the table lacks and values it refuses go there.
+    pub rescue: Option<String>,
 }
 
 impl Settings {
@@ -150,6 +152,7 @@ impl Settings {
                 .unwrap_or(false),
             columns,
             partition_by,
+            rescue: mage_stream_ports::rescue::setting(config, "Delta")?,
         })
     }
 
@@ -213,6 +216,20 @@ pub(crate) async fn open(
 ) -> Result<DeltaTable, ConnectorError> {
     let table = settings.load().await?;
     if table.version().is_some() {
+        if let Some(column) = &settings.rescue {
+            let schema = table
+                .snapshot()
+                .map_err(|e| classify("reading the table", e))?
+                .schema()
+                .clone();
+            if schema.field(column).is_none() {
+                return Err(fatal(format!(
+                    "Delta table {} has no column {column} for rescued data: add it as a \
+                     string column, or name another in rescued_data_column.",
+                    settings.label()
+                )));
+            }
+        }
         return Ok(table);
     }
     if !settings.create {
@@ -309,7 +326,7 @@ fn inferred_columns(
             }
         }
     }
-    for name in settings.columns.keys() {
+    for name in settings.columns.keys().chain(settings.rescue.iter()) {
         if !seen.iter().any(|(n, _)| n == name) {
             seen.push((name.clone(), PrimitiveType::String));
         }
@@ -328,6 +345,53 @@ fn inferred_columns(
             Ok(StructField::new(name, t, true))
         })
         .collect()
+}
+
+/// The messages as one batch of `schema`'s columns, with rescue (`rescued_data_column`):
+/// fields the table does not have, and values the decoder refuses, moved into that column
+/// as JSON. Each message, then each field, is decoded alone only when the batch is refused.
+pub(crate) fn decode_rescuing(
+    schema: &SchemaRef,
+    values: &[Vec<u8>],
+    rescue: Option<&str>,
+) -> Result<RecordBatch, ConnectorError> {
+    use mage_stream_ports::rescue;
+    let Some(column) = rescue else {
+        return decode(schema, values);
+    };
+    let known: std::collections::HashSet<&str> =
+        schema.fields().iter().map(|f| f.name().as_str()).collect();
+    let mut kept: Vec<Vec<u8>> = Vec::with_capacity(values.len());
+    for value in values {
+        let unknown = rescue::rescue(value, column, "Delta", |name, value| {
+            !known.contains(name) && !value.is_null()
+        })?;
+        kept.push(unknown.unwrap_or_else(|| value.clone()));
+    }
+    if let Ok(batch) = decode(schema, &kept) {
+        return Ok(batch);
+    }
+    for value in kept.iter_mut() {
+        if decode(schema, std::slice::from_ref(value)).is_ok() {
+            continue;
+        }
+        let refused = |name: &str, field: &Value| -> bool {
+            let Some(arrow) = schema.field_with_name(name).ok() else {
+                return false;
+            };
+            let alone = std::sync::Arc::new(deltalake::arrow::datatypes::Schema::new(vec![
+                arrow.clone().with_nullable(true),
+            ]));
+            let mut one = serde_json::Map::new();
+            one.insert(name.to_string(), field.clone());
+            let text = serde_json::to_vec(&one).unwrap_or_default();
+            decode(&alone, &[text]).is_err()
+        };
+        if let Some(moved) = rescue::rescue(value, column, "Delta", refused)? {
+            *value = moved;
+        }
+    }
+    decode(schema, &kept)
 }
 
 /// The messages (JSON objects) as one batch of `schema`'s columns: fields the table does not
@@ -418,8 +482,9 @@ pub(crate) fn writer(table: &DeltaTable) -> Result<RecordBatchWriter, ConnectorE
 pub(crate) async fn write(
     mut writer: RecordBatchWriter,
     values: &[Vec<u8>],
+    rescue: Option<&str>,
 ) -> Result<Vec<Add>, ConnectorError> {
-    let batch = decode(&writer.arrow_schema(), values)?;
+    let batch = decode_rescuing(&writer.arrow_schema(), values, rescue)?;
     writer
         .write(batch)
         .await

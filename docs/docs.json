@@ -500,6 +500,7 @@
                       "guides/streaming/tutorials/stream-examples",
                       "guides/streaming/tutorials/kafka-to-postgres",
                       "guides/streaming/tutorials/files-to-postgres",
+                  "guides/streaming/tutorials/files-to-delta-rescued",
                       "guides/streaming/tutorials/postgres-changes-to-kafka",
                       "guides/streaming/tutorials/streaming-pipeline",
                       "guides/streaming/tutorials/magic-devcontainer",

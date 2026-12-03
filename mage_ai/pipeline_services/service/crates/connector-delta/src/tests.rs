@@ -251,3 +251,90 @@ fn settings_refuse_what_delta_does_not_do() {
     assert_eq!(settings.label(), "s3://lake/events");
     assert_eq!(settings.storage["AWS_ALLOW_HTTP"], "true");
 }
+
+/// The table's rows as id to its rescued data (None when nothing was rescued).
+async fn rescued(config: &Value) -> BTreeMap<i64, Option<String>> {
+    let table = Settings::new(config).unwrap().load().await.unwrap();
+    let mut found = BTreeMap::new();
+    for uri in table.get_file_uris().unwrap() {
+        let path = match url::Url::parse(&uri) {
+            Ok(url) => url.to_file_path().unwrap(),
+            Err(_) => std::path::PathBuf::from(&uri),
+        };
+        let reader = ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(&path).unwrap())
+            .unwrap()
+            .build()
+            .unwrap();
+        for batch in reader {
+            let batch = batch.unwrap();
+            let ids = batch
+                .column_by_name("id")
+                .unwrap()
+                .as_primitive::<Int64Type>();
+            let column = batch.column_by_name("_rescued").unwrap();
+            let texts = deltalake::arrow::util::display::ArrayFormatter::try_new(
+                column.as_ref(),
+                &Default::default(),
+            )
+            .unwrap();
+            for i in 0..batch.num_rows() {
+                let text = (!column.is_null(i)).then(|| texts.value(i).to_string());
+                found.insert(ids.value(i), text);
+            }
+        }
+    }
+    found
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refused_values_and_unknown_fields_are_rescued() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(&dir);
+    config["rescued_data_column"] = "_rescued".into();
+    let sink = DeltaSink::new(&config, "orders").unwrap();
+    let (first, first_meta) = batch(0, 0, &[r#"{"id": 1, "region": "eu", "amount": 12.5}"#]);
+    let (second, second_meta) = batch(
+        0,
+        1,
+        &[
+            r#"{"id": 2, "region": "eu", "amount": "12,5", "extra": true}"#,
+            r#"{"id": 3, "region": "us", "amount": 1, "extra": null}"#,
+        ],
+    );
+    for (b, m) in [(&first, &first_meta), (&second, &second_meta)] {
+        sink.queue(b, m).await.unwrap().await.unwrap();
+    }
+    sink.flush().await;
+    let found = rescued(&config).await;
+    assert_eq!(found[&1], None);
+    assert_eq!(found[&3], None);
+    let row: Value = serde_json::from_str(found[&2].as_deref().unwrap()).unwrap();
+    assert_eq!(row, serde_json::json!({"amount": "12,5", "extra": true}));
+    // The refused amount is null; the row is kept.
+    assert_eq!(rows(&config).await[&2], ("eu".to_string(), String::new()));
+
+    // A table made before without the column says so.
+    let other = tempfile::tempdir().unwrap();
+    let plain = self::config(&other);
+    let first_sink = DeltaSink::new(&plain, "plain").unwrap();
+    first_sink
+        .queue(&first, &first_meta)
+        .await
+        .unwrap()
+        .await
+        .unwrap();
+    first_sink.flush().await;
+    let mut asking = plain.clone();
+    asking["rescued_data_column"] = "_rescued".into();
+    let error = DeltaSink::new(&asking, "plain")
+        .unwrap()
+        .queue(&second, &second_meta)
+        .await
+        .err()
+        .expect("refused");
+    assert!(
+        error.message.contains("no column _rescued"),
+        "{}",
+        error.message
+    );
+}

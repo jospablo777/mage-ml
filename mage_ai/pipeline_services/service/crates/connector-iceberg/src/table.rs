@@ -52,6 +52,8 @@ pub(crate) struct Settings {
     pub partition_by: Vec<String>,
     /// Snapshots expired after commits (`expire_snapshots`), off unless set.
     pub expire: Option<Expire>,
+    /// `rescued_data_column`: fields the table lacks and values it refuses go there.
+    pub rescue: Option<String>,
 }
 
 /// `expire_snapshots: {older_than: 1d, keep: 100, every: 10m}`: after a commit, at most once
@@ -248,6 +250,7 @@ impl Settings {
                 .unwrap_or(false),
             columns,
             partition_by,
+            rescue: mage_stream_ports::rescue::setting(config, "Iceberg")?,
         })
     }
 
@@ -444,6 +447,64 @@ impl Version {
             splitter: self.splitter.clone(),
             text_columns: self.text_columns.clone(),
         }
+    }
+
+    /// The messages as one batch of the table's columns, with rescue
+    /// (`rescued_data_column`): fields the table does not have, and values the decoder
+    /// refuses, moved into that column as JSON. Each message, then each field, is decoded
+    /// alone only when the batch is refused.
+    pub fn decode_rescuing(
+        &self,
+        values: &[Vec<u8>],
+        rescue: Option<&str>,
+    ) -> Result<RecordBatch, ConnectorError> {
+        use mage_stream_ports::rescue;
+        let Some(column) = rescue else {
+            return self.decode(values);
+        };
+        let known: std::collections::HashSet<&str> = self
+            .arrow
+            .fields()
+            .iter()
+            .map(|f| f.name().as_str())
+            .collect();
+        let mut kept: Vec<Vec<u8>> = Vec::with_capacity(values.len());
+        for value in values {
+            let unknown = rescue::rescue(value, column, "Iceberg", |name, value| {
+                !known.contains(name) && !value.is_null()
+            })?;
+            kept.push(unknown.unwrap_or_else(|| value.clone()));
+        }
+        if let Ok(batch) = self.decode(&kept) {
+            return Ok(batch);
+        }
+        for value in kept.iter_mut() {
+            if self.decode(std::slice::from_ref(value)).is_ok() {
+                continue;
+            }
+            let refused = |name: &str, field: &Value| -> bool {
+                let Some(arrow) = self.arrow.field_with_name(name).ok() else {
+                    return false;
+                };
+                let alone = Arc::new(arrow_schema::Schema::new(vec![
+                    arrow.clone().with_nullable(true),
+                ]));
+                let Ok(mut decoder) = arrow_json::ReaderBuilder::new(alone)
+                    .with_coerce_primitive(true)
+                    .build_decoder()
+                else {
+                    return true;
+                };
+                let mut one = serde_json::Map::new();
+                one.insert(name.to_string(), field.clone());
+                let text = serde_json::to_vec(&one).unwrap_or_default();
+                decoder.decode(&text).is_err() || decoder.flush().is_err()
+            };
+            if let Some(moved) = rescue::rescue(value, column, "Iceberg", refused)? {
+                *value = moved;
+            }
+        }
+        self.decode(&kept)
     }
 
     /// The messages (JSON objects) as one batch of the table's columns: fields the table
@@ -685,7 +746,7 @@ fn inferred_schema(settings: &Settings, first: &[Vec<u8>]) -> Result<Schema, Con
             }
         }
     }
-    for name in settings.columns.keys() {
+    for name in settings.columns.keys().chain(settings.rescue.iter()) {
         if !seen.iter().any(|(n, _)| n == name) {
             seen.push((name.clone(), PrimitiveType::String));
         }

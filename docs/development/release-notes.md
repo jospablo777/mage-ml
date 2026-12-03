@@ -84,6 +84,15 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
+### Rescued data in Delta Lake and Iceberg sinks
+
+- `rescued_data_column` on the Delta Lake and Iceberg stream sinks: a value the table
+  refuses and a field it does not have go into that column as JSON, and the row is
+  written, instead of the batch failing again on every retry or the field being dropped
+  without a trace. A clean batch costs nothing more: values are checked one by one only
+  when the writer refuses a batch.
+- Tutorial: [Files to Delta Lake, keeping bad values](/guides/streaming/tutorials/files-to-delta-rescued).
+
 ### SQL Server in Rust blocks and Polars, without ODBC
 
 - `mage::mssql` for Rust blocks reads SQL Server and Azure SQL into typed columns (integers

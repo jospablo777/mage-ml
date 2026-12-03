@@ -75,15 +75,27 @@ fn values(batch: &RecordBatch) -> Result<Vec<Vec<u8>>, ConnectorError> {
 pub(crate) struct Shared {
     catalog: Arc<dyn Catalog>,
     version: Mutex<Arc<Version>>,
+    rescue: Option<String>,
 }
 
 impl Shared {
     async fn open(settings: &Settings, first: &[Vec<u8>]) -> Result<Shared, ConnectorError> {
         let catalog = settings.catalog().await?;
         let table = table::open(catalog.as_ref(), settings, first).await?;
+        let version = Version::new(table)?;
+        if let Some(column) = &settings.rescue
+            && version.arrow.field_with_name(column).is_err()
+        {
+            return Err(ConnectorError::fatal(format!(
+                "Iceberg table {} has no column {column} for rescued data: add it as a string \
+                 column, or name another in rescued_data_column.",
+                settings.ident
+            )));
+        }
         Ok(Shared {
             catalog,
-            version: Mutex::new(Arc::new(Version::new(table)?)),
+            version: Mutex::new(Arc::new(version)),
+            rescue: settings.rescue.clone(),
         })
     }
 
@@ -109,7 +121,7 @@ impl Shared {
     /// The batch's rows as data files of the table.
     async fn write(&self, values: &[Vec<u8>], name: &str) -> Result<Vec<DataFile>, ConnectorError> {
         let version = self.current();
-        let batch = version.decode(values)?;
+        let batch = version.decode_rescuing(values, self.rescue.as_deref())?;
         version.write(batch, name).await
     }
 }

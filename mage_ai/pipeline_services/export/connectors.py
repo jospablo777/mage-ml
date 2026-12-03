@@ -735,7 +735,7 @@ INFLUXDB_SETTINGS = {'url', 'token', 'org', 'bucket', 'measurement', 'batch_size
 
 
 ICEBERG_SETTINGS = {'catalog', 'table', 'create_table', 'columns', 'partition_by',
-                    'expire_snapshots'}
+                    'expire_snapshots', 'rescued_data_column'}
 # Iceberg catalog properties and Delta storage options that hold credentials.
 TABLE_SECRETS = re.compile(r'token|credential|secret|password|key', re.IGNORECASE)
 
@@ -791,7 +791,8 @@ def _iceberg_connector(block, config: Dict, where: str, problems: List[str]) -> 
     return dict(name=block.uuid, kind='iceberg', config=settings)
 
 
-DELTA_SETTINGS = {'table', 'storage_options', 'create_table', 'columns', 'partition_by'}
+DELTA_SETTINGS = {'table', 'storage_options', 'create_table', 'columns', 'partition_by',
+                  'rescued_data_column'}
 
 
 def resolved(value):

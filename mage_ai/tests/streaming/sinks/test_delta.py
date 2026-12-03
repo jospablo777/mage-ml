@@ -73,6 +73,9 @@ class DeltaSinkTest(TestCase):
             self.sink(table='/t', partition_by=['day(ts)'])
         with self.assertRaisesRegex(ValueError, 'is not text'):
             self.sink(table='/t', storage_options=dict(AWS_REGION=['us']))
+        # Rescued data is the engine's; the Python executor says so instead of ignoring it.
+        with self.assertRaisesRegex(ValueError, 'rescued_data_column runs on the engine'):
+            self.sink(table='/t', rescued_data_column='_rescued')
 
     def test_text_columns_take_other_values_as_json_and_partitions_need_their_column(self):
         sink = self.sink(table=self.uri('notes'), create_table=True, columns=dict(note='string'))

@@ -14,7 +14,7 @@ columns overrides any of them, and partition_by partitions it by columns' values
 """
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from mage_ai.shared.config import BaseConfig
 from mage_ai.streaming.sinks.base import BaseSink
@@ -30,6 +30,7 @@ class DeltaConfig(BaseConfig):
     create_table: bool = False
     columns: Dict = field(default_factory=dict)
     partition_by: List[str] = field(default_factory=list)
+    rescued_data_column: Optional[str] = None
 
 
 def arrow_type(column: str, text: str):
@@ -111,12 +112,26 @@ def check_settings(config: Dict) -> None:
             raise ValueError(f'Delta column {name}: its type is text.')
         arrow_type(name, text)
     partition_columns(config.get('partition_by'))
+    rescue = config.get('rescued_data_column')
+    if rescue is not None and not (isinstance(rescue, str) and rescue.strip()):
+        raise ValueError(
+            f'Delta rescued_data_column is a column name, such as _rescued_data, not {rescue}.'
+        )
+
+# Rescued data (values the table refuses, fields it lacks) is the engine's: the Python
+# executor refuses the setting rather than ignore it.
+RESCUE_ON_THE_ENGINE = (
+    'rescued_data_column runs on the engine: run the stream with the engine '
+    '(MAGE_STREAM_RUNTIME unset or engine), or leave the setting out.'
+)
 
 
 class DeltaSink(BaseSink):
     config_class = DeltaConfig
 
     def init_client(self):
+        if self.config.rescued_data_column:
+            raise ValueError(RESCUE_ON_THE_ENGINE)
         check_settings(dict(
             table=self.config.table,
             storage_options=self.config.storage_options,

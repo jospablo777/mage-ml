@@ -326,6 +326,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
     - [Stream examples](guides/streaming/tutorials/stream-examples.md)
     - [Kafka to PostgreSQL](guides/streaming/tutorials/kafka-to-postgres.md)
     - [Files to PostgreSQL](guides/streaming/tutorials/files-to-postgres.md)
+    - [Files to Delta Lake, keeping bad values](guides/streaming/tutorials/files-to-delta-rescued.md)
     - [PostgreSQL changes to Kafka](guides/streaming/tutorials/postgres-changes-to-kafka.md)
     - [Kafka streaming pipeline](guides/streaming/tutorials/streaming-pipeline.md)
     - [Local stream to dbt transform](guides/streaming/tutorials/magic-devcontainer.md)

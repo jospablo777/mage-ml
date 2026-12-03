@@ -2396,12 +2396,14 @@ storage_options:
             columns:
               amount: decimal(10, 2)
             partition_by: [region]
+            rescued_data_column: _rescued_data
         '''))
         captured = export.capture(self.repo_path, [self.pipeline.uuid])
         sink = captured.manifest['pipelines'][0]['stream']['sinks'][0]
         self.assertEqual(sink['kind'], 'delta')
         self.assertEqual(sink['config']['table'], 's3://lake/orders')
         self.assertEqual(sink['config']['partition_by'], ['region'])
+        self.assertEqual(sink['config']['rescued_data_column'], '_rescued_data')
         self.assertIn('delta', captured.engine_features)
 
     def test_written_credentials_and_settings_delta_lacks_are_refused(self):

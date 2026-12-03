@@ -68,19 +68,21 @@ fn values(batch: &RecordBatch) -> Result<Vec<Vec<u8>>, ConnectorError> {
 /// The table at its latest version, shared by the writes and the commits.
 pub(crate) struct Shared {
     table: Mutex<DeltaTable>,
+    rescue: Option<String>,
 }
 
 impl Shared {
     async fn open(settings: &Settings, first: &[Vec<u8>]) -> Result<Shared, ConnectorError> {
         Ok(Shared {
             table: Mutex::new(table::open(settings, first).await?),
+            rescue: settings.rescue.clone(),
         })
     }
 
     /// The messages as data files of the table, not yet part of it.
     async fn write(&self, values: &[Vec<u8>]) -> Result<Vec<Add>, ConnectorError> {
         let writer = table::writer(&*self.table.lock().await)?;
-        table::write(writer, values).await
+        table::write(writer, values, self.rescue.as_deref()).await
     }
 }
 

@@ -335,3 +335,58 @@ fn expiry_settings_are_checked_and_exactly_once_refuses_them() {
             .contains("at-least-once")
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refused_values_and_unknown_fields_are_rescued() {
+    let warehouse = tempfile::tempdir().unwrap();
+    let mut config = config(&warehouse, "lake.rescued");
+    config["rescued_data_column"] = "_rescued".into();
+    let sink = IcebergSink::new(&config, "orders.rescued").unwrap();
+    let (b1, m1) = batch(0, 0, &[r#"{"id": 1, "region": "eu", "n": 5}"#]);
+    let (b2, m2) = batch(
+        0,
+        1,
+        &[
+            r#"{"id": 2, "region": "eu", "n": "five", "extra": [1]}"#,
+            r#"{"id": 3, "region": "us", "n": 7}"#,
+        ],
+    );
+    sink.queue(&b1, &m1).await.unwrap().await.unwrap();
+    sink.queue(&b2, &m2).await.unwrap().await.unwrap();
+    sink.flush().await;
+
+    let settings = Settings::new(&config).unwrap();
+    let catalog = settings.catalog().await.unwrap();
+    let table = catalog.load_table(&settings.ident).await.unwrap();
+    let batches: Vec<arrow_array::RecordBatch> = table
+        .scan()
+        .build()
+        .unwrap()
+        .to_arrow()
+        .await
+        .unwrap()
+        .try_collect()
+        .await
+        .unwrap();
+    let mut found = BTreeMap::new();
+    for b in batches {
+        let ids = b.column_by_name("id").unwrap().as_primitive::<Int64Type>();
+        let n = b.column_by_name("n").unwrap().as_primitive::<Int64Type>();
+        let rescued = b.column_by_name("_rescued").unwrap().as_string::<i32>();
+        for i in 0..b.num_rows() {
+            found.insert(
+                ids.value(i),
+                (
+                    (!n.is_null(i)).then(|| n.value(i)),
+                    (!rescued.is_null(i)).then(|| rescued.value(i).to_string()),
+                ),
+            );
+        }
+    }
+    assert_eq!(found[&1], (Some(5), None));
+    assert_eq!(found[&3], (Some(7), None));
+    let (n, rescued) = &found[&2];
+    assert_eq!(*n, None);
+    let rescued: Value = serde_json::from_str(rescued.as_deref().unwrap()).unwrap();
+    assert_eq!(rescued, serde_json::json!({"n": "five", "extra": [1]}));
+}
