@@ -602,6 +602,75 @@ def _baseline(pipeline, monitor: Monitor, run_id: int) -> Optional[Dict]:
     return next((r for r in records if r['pipeline_run_id'] == wanted), None)
 
 
+# A run with at least this share of a column's values in the open outer bins of the
+# reference edges is outside the range they describe.
+OUTSIDE_SHARE = 0.5
+
+
+def _outside(column: Dict) -> float:
+    """The share of a numeric column's values in the open bins below and above its edges."""
+    counts = column.get('counts') or []
+    total = sum(counts)
+    if column.get('kind') != 'numeric' or len(counts) < 2 or not total:
+        return 0.0
+    return (counts[0] + counts[-1]) / total
+
+
+def _rebinned(pipeline, monitor: Monitor, block_uuid: str, path: str, profile: Dict,
+              baseline: Optional[Dict], directory: str):
+    """
+    The profiles to compare: the stored ones, except for numeric columns where both runs are
+    mostly outside the reference edges (the first run's), where every value falls in the
+    same open bin and a second move would go unseen. Those columns are counted again, both
+    runs on bins of the current run's range, from the baseline run's stored output. Needs a
+    single-run baseline whose output is still stored; otherwise the stored profiles compare.
+    Returns (current, baseline profile, the columns counted again).
+    """
+    import column_atlas_native
+
+    from mage_ai.data_preparation import contracts
+
+    against = (baseline or {}).get('profile')
+    if not against or monitor.rolling != 1:
+        return profile, against, set()
+    stored = {c['name']: c for c in against.get('columns') or []}
+    wanted = [
+        c['name'] for c in profile.get('columns') or []
+        if c.get('edges') and c['name'] in stored
+        and _outside(c) >= OUTSIDE_SHARE and _outside(stored[c['name']]) >= OUTSIDE_SHARE
+    ]
+    if not wanted:
+        return profile, against, set()
+    record = next((r for r in saved(pipeline, monitor)
+                   if r['pipeline_run_id'] == baseline.get('pipeline_run_id')), None)
+    try:
+        baseline_path, variable = _output_file(
+            pipeline, block_uuid, monitor.output, (record or {}).get('partition'),
+        )
+        if baseline_path is None and variable is not None:
+            os.makedirs(os.path.join(directory, 'baseline'), exist_ok=True)
+            baseline_path = contracts._write_frame(
+                variable.read_data(), os.path.join(directory, 'baseline'),
+            )
+        if baseline_path is None:
+            return profile, against, set()
+        request = dict(bins=monitor.bins, top=monitor.top, columns=wanted, edges={})
+        fresh = json.loads(column_atlas_native.profile_columns(path, json.dumps(request)))
+        request['edges'] = {c['name']: c['edges'] for c in fresh['columns'] if c.get('edges')}
+        old = json.loads(column_atlas_native.profile_columns(baseline_path, json.dumps(request)))
+    except Exception:
+        return profile, against, set()
+    fresh_columns = {c['name']: c for c in fresh['columns']}
+    old_columns = {c['name']: c for c in old['columns']}
+    current = dict(profile, columns=[
+        fresh_columns.get(c['name'], c) for c in profile.get('columns') or []
+    ])
+    against = dict(against, columns=[
+        old_columns.get(c['name'], c) for c in against.get('columns') or []
+    ])
+    return current, against, set(wanted) & set(fresh_columns) & set(old_columns)
+
+
 def _reference_edges(pipeline, monitor: Monitor, baseline: Optional[Dict]) -> Dict:
     """
     The bin edges every run of the monitor is counted in: the baseline run's for a fixed
@@ -749,9 +818,14 @@ def check_block_run(pipeline, block_uuid: str, pipeline_run, block_run_id: int) 
                 pipeline, monitor, block_uuid, path, baseline,
                 os.path.join(_records_dir(pipeline, monitor), str(pipeline_run.id)),
             ) if (monitor.evidently or monitor.nannyml) else {}
-        result = compare(
-            monitor, profile, (baseline or {}).get('profile'), pipeline_run.execution_date,
-        )
+            current, against, rebinned = _rebinned(
+                pipeline, monitor, block_uuid, path, profile, baseline, directory,
+            )
+        result = compare(monitor, current, against, pipeline_run.execution_date)
+        for check in result['checks']:
+            if check.get('check') == 'drift' and check.get('column') in rebinned:
+                check['detail'] = (f'{check.get("detail")}; counted on bins of this run\'s '
+                                   'range: both runs are outside the first run\'s bins')
         for outcome in engines.values():
             result['checks'].extend(outcome.get('checks') or [])
         result['result'] = _worst([c['result'] for c in result['checks']])

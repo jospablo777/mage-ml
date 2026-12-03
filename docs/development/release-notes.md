@@ -90,7 +90,10 @@
   `when: on_change` or `each`, `cooldown`), with the monitor's context in the run's
   variables: `failed_checks`, `monitored_run_id` and more. It does not start again within
   the cooldown or while the last run is still running; the record says why. The retrained
-  model goes through the release checks. Tutorial: [Retrain when the data drifts](/guides/pipelines/retrain-on-drift).
+  model goes through the release checks.
+- Monitors see a second move past the first run's range: when both runs are mostly in the
+  outer bins, the column is counted again on bins of the current run's range (I-773).
+  Bin edges keep every digit through Rust (I-774). Tutorial: [Retrain when the data drifts](/guides/pipelines/retrain-on-drift).
 
 ### Row expectations with quarantine
 

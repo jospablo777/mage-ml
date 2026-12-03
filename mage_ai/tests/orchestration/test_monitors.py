@@ -396,6 +396,35 @@ class MonitorFlowTest(DBTestCase):
         with self.assertRaises(monitors.MonitorError):
             monitors._on_fail_settings(dict(run_pipeline='x', when='always'), 'm')
 
+    def test_a_second_move_outside_the_first_runs_range_is_seen(self):
+        """Edges come from the first run; values past them share an open bin, so two runs
+        both past them were compared as one bin and a second move went unseen."""
+        self.set_monitor('columns: [score]\n')
+        newest = datetime.now(timezone.utc).isoformat()
+        self.run_pipeline(seed=1, newest=newest)
+        _, moved = self.run_pipeline(seed=2, shift=6, newest=newest)
+        self.assertEqual(moved.metrics['monitors'][0]['result'], 'fail')
+        _, again = self.run_pipeline(seed=3, shift=12, newest=newest)
+        record = again.metrics['monitors'][0]
+        drift = next(c for c in record['checks'] if c['check'] == 'drift')
+        self.assertEqual(drift['result'], 'fail', monitors.summary(record))
+        self.assertIn("both runs are outside the first run's bins", drift['detail'])
+        # The same data again: no drift, and the stored profile keeps the first run's edges.
+        _, same = self.run_pipeline(seed=4, shift=12, newest=newest)
+        record = same.metrics['monitors'][0]
+        self.assertEqual(
+            next(c for c in record['checks'] if c['check'] == 'drift')['result'], 'pass',
+            monitors.summary(record),
+        )
+        history = monitors.saved(self.pipeline, monitors.load_monitor(
+            self.pipeline.uuid, self.repo_path,
+        ))
+        edges = [next(c['edges'] for c in r['profile']['columns'] if c['name'] == 'score')
+                 for r in history]
+        first = edges[0]
+        differing = [(n, [(a, b) for a, b in zip(first, e) if a != b]) for n, e in enumerate(edges)]
+        self.assertTrue(all(e == first for e in edges), differing)
+
     def test_each_segment_is_compared_with_its_baseline(self):
         self.set_monitor('segments: {column: segment, top: 5}\n')
         self.run_pipeline(seed=1)

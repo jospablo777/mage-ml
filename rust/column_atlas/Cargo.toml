@@ -46,7 +46,7 @@ mage-service-core = { path = "../../mage_ai/pipeline_services/service/crates/cor
 # Keyed hashes of masked development copies (src/mask.rs).
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 # The analysis kernels (src/cleaner.rs) run columns in parallel; polars uses it already.
 rayon = "1"
 # Column type patterns of the analysis (src/cleaner.rs); polars uses it already.

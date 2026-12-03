@@ -209,7 +209,11 @@ that is new has no baseline and holds. `min_rows` applies to each segment.
   the monitor's reference run: the baseline run with `baseline: run:<id>`, otherwise
   the first run the monitor checked. Every run is counted in those bins, so runs compare
   and roll up. The current run is counted in the same bins, plus a bin below
-  the lowest edge and a bin above the highest.
+  the lowest edge and a bin above the highest. When most values of both the current run
+  and its baseline fall in those two outer bins (the data has moved past the reference
+  run's range), the column is counted again for that comparison, both runs on bins of the
+  current run's range, so a second move is still seen; the check's detail says so. This
+  needs a single-run baseline (`rolling: 1`) whose output is still stored.
 - **Text and boolean columns** compare the baseline's 20 most frequent values
   (`top:` changes it), with everything else as one group.
 - Jensen–Shannon divergence is 0 for identical distributions and ln 2 (0.69) for
