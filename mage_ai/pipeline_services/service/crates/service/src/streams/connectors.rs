@@ -137,6 +137,17 @@ pub(crate) fn source(
                     ))),
             ))
         }
+        #[cfg(feature = "kinesis")]
+        ConnectorKind::Kinesis => {
+            let stream = pipeline.stream.as_ref().expect("a stream");
+            let batch = &stream.batch;
+            Ok(Box::new(
+                mage_connector_kinesis::KinesisSource::new(&_config, limits(batch))?
+                    .with_position_record(Arc::new(KinesisPositions(
+                        service.state_files(&pipeline.uuid),
+                    ))),
+            ))
+        }
         #[cfg(feature = "nats")]
         ConnectorKind::Nats => {
             let stream = pipeline.stream.as_ref().expect("a stream");
@@ -381,6 +392,27 @@ impl mage_connector_mysql::PositionRecord for PositionFile {
     }
 }
 
+/// Where a Kinesis stream keeps each shard's last sequence the sinks took: a file in the
+/// pipeline's state.
+#[cfg(feature = "kinesis")]
+struct KinesisPositions(crate::state_files::StateFiles);
+
+#[cfg(feature = "kinesis")]
+impl mage_connector_kinesis::PositionRecord for KinesisPositions {
+    fn load(&self) -> Result<Option<String>, ConnectorError> {
+        self.0
+            .read("kinesis-positions.json")
+            .map(|found| found.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
+            .map_err(ConnectorError::retryable)
+    }
+
+    fn save(&self, positions: &str) -> Result<(), ConnectorError> {
+        self.0
+            .write("kinesis-positions.json", positions.as_bytes())
+            .map_err(ConnectorError::retryable)
+    }
+}
+
 /// `scope` names the stream for the sinks' object names and deduplication keys (see
 /// [`sink_scope`]).
 pub(crate) fn sink(
@@ -414,6 +446,10 @@ pub(crate) fn sink(
         ConnectorKind::Postgres => Ok(Arc::new(mage_connector_postgres::PgSink::new(&_config)?)),
         #[cfg(feature = "mysql")]
         ConnectorKind::Mysql => Ok(Arc::new(mage_connector_mysql::sink::MySqlSink::new(
+            &_config,
+        )?)),
+        #[cfg(feature = "kinesis")]
+        ConnectorKind::Kinesis => Ok(Arc::new(mage_connector_kinesis::KinesisSink::new(
             &_config,
         )?)),
         #[cfg(feature = "object-store")]
@@ -492,6 +528,7 @@ pub(crate) fn unavailable(kind: ConnectorKind) -> &'static str {
         ConnectorKind::Iceberg => "it was built without Iceberg; build it with the iceberg feature",
         ConnectorKind::Delta => "it was built without Delta Lake; build it with the delta feature",
         ConnectorKind::Mysql => "it was built without MySQL; build it with the mysql feature",
+        ConnectorKind::Kinesis => "it was built without Kinesis; build it with the kinesis feature",
         ConnectorKind::Http => "HTTP is built in",
         ConnectorKind::Stdout | ConnectorKind::Feast | ConnectorKind::Amplitude => {
             "it is a sink only"

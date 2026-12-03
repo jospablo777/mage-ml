@@ -317,6 +317,17 @@ services:
       timeout: 5s
       retries: 30
 
+  # Amazon Kinesis Data Streams emulator (kinesis-mock, JSON over plain HTTP on 4568), for the
+  # Kinesis sink.
+  kinesis:
+    image: ghcr.io/etspaceman/kinesis-mock:0.4.13
+    mem_limit: 512m
+    environment:
+      KINESIS_MOCK_PLAIN_PORT: "4568"
+      SHOULD_PERSIST_DATA: "false"
+    ports:
+      - "${MAGE_TEST_KINESIS_PORT:-14568}:4568"
+
   # Google's Pub/Sub emulator (Java, with a heap of 160 MB), for the Pub/Sub source and sink.
   pubsub:
     image: thekevjames/gcloud-pubsub-emulator:589.0.0

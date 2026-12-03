@@ -33,6 +33,7 @@ tokio-postgres = { version = "0.7", default-features = false, features = ["runti
 bytes = "1"
 mage-connector-clickhouse = { path = "../connector-clickhouse", optional = true }
 mage-connector-sqs = { path = "../connector-sqs", optional = true }
+mage-connector-kinesis = { path = "../connector-kinesis", optional = true }
 mage-connector-pubsub = { path = "../connector-pubsub", optional = true }
 mage-connector-activemq = { path = "../connector-activemq", optional = true }
 mage-connector-search = { path = "../connector-search", optional = true }
@@ -101,6 +102,8 @@ clickhouse = ["dep:mage-connector-clickhouse"]
 # MySQL change capture sources (ADR-0048).
 mysql = ["dep:mage-connector-mysql"]
 sqs = ["dep:mage-connector-sqs"]
+# Amazon Kinesis data streams.
+kinesis = ["dep:mage-connector-kinesis"]
 pubsub = ["dep:mage-connector-pubsub"]
 activemq = ["dep:mage-connector-activemq"]
 search = ["dep:mage-connector-search"]
@@ -115,7 +118,7 @@ sql = ["dep:polars"]
 # The standard connectors: the engine the mageml-engine wheel ships (ADR-0017).
 full = [
     "kafka", "rabbitmq", "nats", "mongodb", "ibm-mq", "object-store", "postgres", "clickhouse",
-    "sqs", "pubsub", "activemq", "search", "influxdb", "mysql",
+    "sqs", "pubsub", "activemq", "search", "influxdb", "mysql", "kinesis",
 ]
 
 [dev-dependencies]

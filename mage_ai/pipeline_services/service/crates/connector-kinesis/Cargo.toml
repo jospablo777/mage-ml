@@ -1,0 +1,19 @@
+[package]
+name = "mage-connector-kinesis"
+description = "Amazon Kinesis Data Streams sink and source for Mage pipeline service streams: PutRecords in chunks with failed records sent again, shards read with positions after the sinks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mage-stream-ports = { path = "../stream-ports" }
+serde_json.workspace = true
+tokio = { version = "1.47", features = ["rt", "time", "sync", "macros"] }
+# The AWS credential chain and SigV4 of the object storage sink, as the SQS source uses them.
+object_store = { version = "0.14", default-features = false, features = ["aws"] }
+http = "1"
+base64 = "0.22"
+
+[dev-dependencies]
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "time", "sync"] }

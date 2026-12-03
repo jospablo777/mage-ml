@@ -34,6 +34,8 @@ STREAM_SOURCES = {
     'amazon_sqs': 'sqs', 'google_cloud_pubsub': 'pubsub', 'activemq': 'activemq',
     # New files in S3, GCS, Azure or a folder, each read once.
     'object_storage': 'object_storage',
+    # Shards read with positions saved after the sinks.
+    'kinesis': 'kinesis',
 }
 STREAM_SINKS = {
     'kafka': 'kafka', 'dummy': 'stdout', 'http': 'http', 'feast': 'feast', 'rabbitmq': 'rabbitmq',
@@ -50,6 +52,7 @@ STREAM_SINKS = {
     'mysql': 'mysql',
     # A Delta table on Azure Data Lake Storage, written by the engine's Delta sink.
     'azure_data_lake': 'delta',
+    'kinesis': 'kinesis',
 }
 
 
@@ -631,6 +634,40 @@ def _sqs_connector(block, config: Dict, where: str, problems: List[str]) -> Dict
     if config.get('batch_size'):
         connector['batch_size'] = config['batch_size']
     return connector
+
+
+KINESIS_SINK_SETTINGS = {'stream_name', 'partition_key', 'region', 'endpoint_url'}
+KINESIS_SOURCE_SETTINGS = {'stream_name', 'batch_size', 'region', 'endpoint_url'}
+
+
+def _kinesis_source_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """
+    MageML's Kinesis source: the stream's shards, each shard's last sequence the sinks took
+    saved in the service's state; batch_size is the records a GetRecords call takes.
+    """
+    unknown = sorted(set(config) - KINESIS_SOURCE_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown Kinesis source settings {", ".join(unknown)}.')
+    if not config.get('stream_name'):
+        problems.append(f'{where}: the Kinesis source needs stream_name.')
+    settings = {k: v for k, v in config.items() if k in KINESIS_SOURCE_SETTINGS}
+    return dict(name=block.uuid, kind='kinesis', config=settings)
+
+
+def _kinesis_sink_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
+    """
+    MageML's Kinesis sink: the stream and the partition key every record gets. Credentials,
+    region and endpoint come from the service's environment as boto3 reads them
+    (AWS_ACCESS_KEY_ID, AWS_REGION, AWS_ENDPOINT_URL_KINESIS).
+    """
+    unknown = sorted(set(config) - KINESIS_SINK_SETTINGS)
+    if unknown:
+        problems.append(f'{where}: unknown Kinesis sink settings {", ".join(unknown)}.')
+    for key in ('stream_name', 'partition_key'):
+        if not config.get(key):
+            problems.append(f'{where}: the Kinesis sink needs {key}.')
+    settings = {k: v for k, v in config.items() if k in KINESIS_SINK_SETTINGS}
+    return dict(name=block.uuid, kind='kinesis', config=settings)
 
 
 PUBSUB_SETTINGS = {'project_id', 'topic_id', 'pubsub_emulator_host'}
@@ -1329,6 +1366,10 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
         return _pubsub_connector(block, role, config, where, problems)
     if kind == 'sqs':
         return _sqs_connector(block, config, where, problems)
+    if kind == 'kinesis' and role == 'source':
+        return _kinesis_source_connector(block, config, where, problems)
+    if kind == 'kinesis':
+        return _kinesis_sink_connector(block, config, where, problems)
     if kind == 'postgres' and role == 'source':
         return _postgres_source_connector(block, config, where, problems)
     if kind == 'mysql' and role == 'source':

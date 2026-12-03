@@ -361,6 +361,35 @@ def sqs_queue(sqs_url):
 
 
 @pytest.fixture(scope='session')
+def kinesis_url():
+    url = os.getenv('MAGE_TEST_KINESIS_URL')
+    if not url:
+        pytest.skip('Kinesis is not configured: MAGE_TEST_KINESIS_URL unset')
+    return url
+
+
+@pytest.fixture
+def kinesis_stream(kinesis_url):
+    """A stream of the Kinesis emulator with 2 shards, its client and its name, deleted after
+    the test."""
+    import time
+
+    import boto3
+
+    client = boto3.client('kinesis', endpoint_url=kinesis_url, region_name='us-east-1',
+                          aws_access_key_id='test', aws_secret_access_key='test')
+    name = f'it_{uuid.uuid4().hex[:12]}'
+    client.create_stream(StreamName=name, ShardCount=2)
+    deadline = time.monotonic() + 60
+    while client.describe_stream_summary(StreamName=name)[
+            'StreamDescriptionSummary']['StreamStatus'] != 'ACTIVE':
+        assert time.monotonic() < deadline, 'the Kinesis stream did not become active'
+        time.sleep(0.2)
+    yield client, name
+    client.delete_stream(StreamName=name, EnforceConsumerDeletion=True)
+
+
+@pytest.fixture(scope='session')
 def pubsub_host():
     host = os.getenv('MAGE_TEST_PUBSUB_HOST')
     if not host:

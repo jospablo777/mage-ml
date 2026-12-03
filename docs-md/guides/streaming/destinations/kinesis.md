@@ -24,6 +24,15 @@ Here are the options to authenticate with the AWS Kinesis.
 If you get the `botocore.exceptions.NoRegionError` error, try setting the `AWS_DEFAULT_REGION`
 environment variable.
 
-## In an exported service
+Records are written with PutRecords in calls of at most 500 records and 5 MiB, Kinesis'
+limits, and records a call refuses (a throttled shard) are sent again until they are in.
+Every record has the configured `partition_key`, so one stream's records go to one shard.
 
-[Exported services](../../../production/stream-services.md) do not run this connector yet: exporting a pipeline that uses it stops and says so. It runs in MageML as described above.
+## On the engine
+
+Triggered runs, the editor, and [exported services](../../../production/stream-services.md) run this
+sink in the Rust engine. It reads the same environment: `AWS_ACCESS_KEY_ID` and the rest of
+the AWS credential chain (web identity, ECS and instance roles), `AWS_REGION` (or
+`AWS_DEFAULT_REGION`), and `AWS_ENDPOINT_URL_KINESIS` for an emulator or a VPC endpoint.
+The settings also take `region` and `endpoint_url`. A batch is confirmed once every record
+is in; a refusal that lasts 2 minutes fails the batch, which is written again.

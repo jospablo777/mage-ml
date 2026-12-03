@@ -84,11 +84,16 @@ async fn check_connector(
         ConnectorKind::Mysql if source => mage_connector_mysql::check_source(config).await,
         #[cfg(feature = "mysql")]
         ConnectorKind::Mysql => mage_connector_mysql::sink::check_sink(config).await,
+        #[cfg(feature = "kinesis")]
+        ConnectorKind::Kinesis if source => mage_connector_kinesis::check_source(config).await,
+        #[cfg(feature = "kinesis")]
+        ConnectorKind::Kinesis => mage_connector_kinesis::check_sink(config).await,
         #[allow(unreachable_patterns)]
         ConnectorKind::Kafka
         | ConnectorKind::Rabbitmq
         | ConnectorKind::Nats
-        | ConnectorKind::Mysql => ConnectionReport::failed(format!(
+        | ConnectorKind::Mysql
+        | ConnectorKind::Kinesis => ConnectionReport::failed(format!(
             "This service cannot connect: {}.",
             unavailable(kind)
         )),

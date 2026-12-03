@@ -222,7 +222,7 @@ ENGINE_FEATURES = {
     'object_storage': 'object-store', 'postgres': 'postgres', 'clickhouse': 'clickhouse',
     'nats': 'nats', 'mongodb': 'mongodb', 'sqs': 'sqs',
     'pubsub': 'pubsub', 'activemq': 'activemq', 'search': 'search', 'influxdb': 'influxdb',
-    'iceberg': 'iceberg', 'delta': 'delta', 'mysql': 'mysql',
+    'iceberg': 'iceberg', 'delta': 'delta', 'mysql': 'mysql', 'kinesis': 'kinesis',
 }
 
 

@@ -423,8 +423,12 @@ pub enum ConnectorKind {
     Iceberg,
     /// Sink: a Delta Lake table (object storage or a folder), data files appended in commits.
     Delta,
-    /// Source: changes read from the binary log, the position saved after the sinks.
+    /// Source: changes read from the binary log, the position saved after the sinks. Sink: a
+    /// MySQL table, one transaction per batch.
     Mysql,
+    /// Source: an Amazon Kinesis data stream's shards, positions saved after the sinks. Sink:
+    /// PutRecords with refused records sent again.
+    Kinesis,
 }
 
 impl ConnectorKind {
@@ -450,6 +454,7 @@ impl ConnectorKind {
             ConnectorKind::Iceberg => "iceberg",
             ConnectorKind::Delta => "delta",
             ConnectorKind::Mysql => "mysql",
+            ConnectorKind::Kinesis => "kinesis",
         }
     }
 
@@ -468,6 +473,7 @@ impl ConnectorKind {
                 | ConnectorKind::Pubsub
                 | ConnectorKind::Activemq
                 | ConnectorKind::ObjectStorage
+                | ConnectorKind::Kinesis
         )
     }
 
@@ -493,6 +499,7 @@ impl ConnectorKind {
                 | ConnectorKind::Iceberg
                 | ConnectorKind::Delta
                 | ConnectorKind::Mysql
+                | ConnectorKind::Kinesis
         )
     }
 }

@@ -1532,6 +1532,50 @@ class AzureDataLakeExportTest(StreamExportTestCase):
         self.assertIn('the Azure Data Lake sink needs table_uri', problems)
 
 
+class KinesisSinkExportTest(StreamExportTestCase):
+    def test_the_kinesis_sink_exports_to_the_engines_sink(self):
+        self.stream(sink=textwrap.dedent('''
+            connector_type: kinesis
+            stream_name: orders
+            partition_key: shop
+        '''))
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        [sink] = captured.manifest['pipelines'][0]['stream']['sinks']
+        self.assertEqual(sink['kind'], 'kinesis')
+        self.assertEqual(sink['config'], dict(stream_name='orders', partition_key='shop'))
+        self.assertIn('kinesis', captured.engine_features)
+
+    def test_kinesis_sink_settings_say_what_to_fix(self):
+        self.stream(sink=textwrap.dedent('''
+            connector_type: kinesis
+            stream_name: orders
+            shards: 2
+        '''))
+        problems = self.problems()
+        self.assertIn('unknown Kinesis sink settings shards', problems)
+        self.assertIn('the Kinesis sink needs partition_key', problems)
+
+
+class KinesisSourceExportTest(StreamExportTestCase):
+    def test_the_kinesis_source_exports_to_the_engines_source(self):
+        self.stream(source=textwrap.dedent('''
+            connector_type: kinesis
+            stream_name: orders
+            batch_size: 500
+        '''))
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        source = captured.manifest['pipelines'][0]['stream']['source']
+        self.assertEqual(source['kind'], 'kinesis')
+        self.assertEqual(source['config'], dict(stream_name='orders', batch_size=500))
+        self.assertIn('kinesis', captured.engine_features)
+
+    def test_kinesis_source_settings_say_what_to_fix(self):
+        self.stream(source='connector_type: kinesis\nshard: x\n')
+        problems = self.problems()
+        self.assertIn('unknown Kinesis source settings shard', problems)
+        self.assertIn('the Kinesis source needs stream_name', problems)
+
+
 class FileSourceExportTest(StreamExportTestCase):
     def test_a_file_source_exports_to_the_engines_source(self):
         self.stream(source=textwrap.dedent('''
@@ -1904,12 +1948,12 @@ class ClickHouseSinkExportTest(StreamExportTestCase):
 
 class StreamRefusalTest(StreamExportTestCase):
     def test_unsupported_connectors_name_what_runs_now(self):
-        self.stream(source='connector_type: kinesis\nstream_name: orders\n')
+        self.stream(source='connector_type: influxdb\nbucket: orders\n')
         problems = self.problems()
         self.assertIn(
-            'uses the kinesis connector; services run activemq, amazon_sqs, amplitude, '
-            'azure_event_hub, google_cloud_pubsub, ibm_mq, kafka, mongodb, mysql, nats, '
-            'nats_js, object_storage, postgres, rabbitmq, webhook '
+            'uses the influxdb connector; services run activemq, amazon_sqs, amplitude, '
+            'azure_event_hub, google_cloud_pubsub, ibm_mq, kafka, kinesis, mongodb, mysql, '
+            'nats, nats_js, object_storage, postgres, rabbitmq, webhook '
             'sources now',
             problems,
         )

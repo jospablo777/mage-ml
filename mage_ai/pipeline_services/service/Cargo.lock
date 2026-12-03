@@ -4921,6 +4921,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mage-connector-kinesis"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "http",
+ "mage-stream-ports",
+ "object_store 0.14.2",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "mage-connector-local"
 version = "0.1.0"
 dependencies = [
@@ -5152,6 +5164,7 @@ dependencies = [
  "mage-connector-iceberg",
  "mage-connector-influxdb",
  "mage-connector-kafka",
+ "mage-connector-kinesis",
  "mage-connector-local",
  "mage-connector-mongodb",
  "mage-connector-mysql",
