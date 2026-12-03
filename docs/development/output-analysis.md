@@ -13,11 +13,12 @@ the same text. `mage_ai/data_cleaner/analysis/native.py` hands the columns over 
 Arrow IPC stream and falls back to the Python function when a kernel does not take a
 column or fails.
 
-| Kernel | Python function | 100,000 rows, 5 datetime and 30 feature columns |
+| Kernel | Python function | 100,000 rows of 50 columns (5 datetime, 25 text) |
 | --- | --- | --- |
 | `analysis_time_series` | `charts.build_time_series_data` | 0.99 s to 0.11 s |
 | `analysis_text_statistics` | the TEXT statistics of `StatisticsCalculator` | statistics stage 1.24 s to 0.70 s (5 of the 50 columns TEXT) |
 | `analysis_infer_text_type` | `column_type_detector.infer_object_type` | type inference 0.54 s to 0.07 s (25 of the 50 columns text) |
+| `analysis_capitalization` | `StandardizeCapitalizationSubRule.evaluate` (suggestions) | suggestions 0.58 s to 0.14 s (20 of the 50 columns category, text or email) |
 
 Columns the kernels take: int64, float64 and bool; datetime64 of any resolution, with or
 without a time zone; pandas `str` columns; object columns holding only str (or only

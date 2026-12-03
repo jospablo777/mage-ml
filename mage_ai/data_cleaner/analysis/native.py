@@ -182,3 +182,24 @@ def infer_text_type(series: pd.Series, column_name, category_threshold, patterns
     if inferred is None:
         return UNAVAILABLE
     return ColumnType(inferred)
+
+
+def capitalization(series: pd.Series, unfiltered_length):
+    """
+    StandardizeCapitalizationSubRule.evaluate on the column's non-null values:
+    'uppercase', 'lowercase', None for no suggestion, or UNAVAILABLE.
+    """
+    if not enabled() or len(series) == 0:
+        return UNAVAILABLE
+    if not isinstance(unfiltered_length, (int, np.integer)) or unfiltered_length <= 0:
+        return UNAVAILABLE
+    kernels = _kernels()
+    if kernels is None or not hasattr(kernels, 'analysis_capitalization'):
+        return UNAVAILABLE
+    try:
+        array = arrow_column(series)
+        if array is None or not pa.types.is_large_string(array.type) or array.null_count:
+            return UNAVAILABLE
+        return kernels.analysis_capitalization(_single_column_ipc(array), int(unfiltered_length))
+    except Exception:
+        return UNAVAILABLE

@@ -281,3 +281,49 @@ class WholeAnalysisTest(TestCase):
         with python_only():
             python = analysis()
         self.assertEqual(rust, python)
+
+
+class CapitalizationKernelTest(TestCase):
+    def test_matches_python(self):
+        from mage_ai.data_cleaner.cleaning_rules.reformat_values import (
+            StandardizeCapitalizationSubRule,
+        )
+
+        pools = {
+            'upper': ['ABC', 'DEF GH', 'X1'],
+            'lower': ['abc', 'def gh', 'x1'],
+            'mixed': ['Abc', 'dEf', 'Ghi Jkl'],
+            'symbols': ['12-34', '!!', '(a)', '...b'],
+            'unicode': ['ÉCOLE', 'école', 'Ünïcode', 'ΑΒΓ', 'αβγ', '東京'],
+        }
+        rng = np.random.default_rng(31)
+        frames = []
+        for _ in range(40):
+            weights = rng.dirichlet(np.ones(len(pools)))
+            rows = int(rng.integers(1, 300))
+            kinds = rng.choice(list(pools), rows, p=weights)
+            frames.append([str(rng.choice(pools[kind])) for kind in kinds])
+        frames += [['ABC'] * 5, ['abc'] * 5, ['ABC', 'abc'], ['Abc', 'ABC', 'abc', 'abc']]
+        for index, values in enumerate(frames):
+            for dtype in ('str', object):
+                series = pd.Series(values, dtype=dtype)
+                df = pd.DataFrame({'c': series})
+                arguments = (
+                    lambda *a, **k: None,
+                    {},
+                    {'c': ColumnType.CATEGORY},
+                    df,
+                    {'c': str},
+                    {'c/count': len(values)},
+                )
+                with self.subTest(index=index, dtype=str(dtype)):
+                    self.assertIsNot(
+                        native.capitalization(series, len(values)), native.UNAVAILABLE
+                    )
+                    rust = StandardizeCapitalizationSubRule(*arguments)
+                    rust.evaluate('c')
+                    with python_only():
+                        python = StandardizeCapitalizationSubRule(*arguments)
+                        python.evaluate('c')
+                    self.assertEqual((rust.uppercase, rust.lowercase),
+                                     (python.uppercase, python.lowercase))

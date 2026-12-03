@@ -2,6 +2,7 @@ import re
 
 import pandas as pd
 
+from mage_ai.data_cleaner.analysis import native
 from mage_ai.data_cleaner.cleaning_rules.base import BaseRule
 from mage_ai.data_cleaner.column_types.constants import ColumnType
 from mage_ai.data_cleaner.transformer_actions.constants import ActionType, Axis
@@ -111,6 +112,14 @@ class StandardizeCapitalizationSubRule(ReformatValuesSubRule):
 
         clean_col = self.clean_column(column)
         if self.exact_dtypes[column] is not str:
+            return
+
+        case = native.capitalization(clean_col, self.statistics[f'{column}/count'])
+        if case is not native.UNAVAILABLE:
+            if case == 'uppercase':
+                self.uppercase.append(column)
+            elif case == 'lowercase':
+                self.lowercase.append(column)
             return
 
         non_alpha_ratio = clean_col.str.count(self.NON_ALPH_PATTERN) / clean_col.str.len()

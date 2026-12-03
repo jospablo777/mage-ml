@@ -371,6 +371,35 @@ fn analysis_infer_text_type(
     .map_err(to_python)
 }
 
+/// `StandardizeCapitalizationSubRule.evaluate` for the first column (text, no nulls) of an
+/// Arrow IPC stream: "uppercase", "lowercase", or None for no suggestion.
+#[pyfunction]
+fn analysis_capitalization(
+    py: Python<'_>,
+    data: &[u8],
+    unfiltered_length: usize,
+) -> PyResult<Option<&'static str>> {
+    use polars::prelude::SerReader;
+    let frame = polars::prelude::IpcStreamReader::new(std::io::Cursor::new(data))
+        .finish()
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    py.detach(|| {
+        let column = frame
+            .columns()
+            .first()
+            .ok_or_else(|| crate::error::AtlasError::Invalid("no column".into()))?;
+        let text = column
+            .str()
+            .map_err(|e| crate::error::AtlasError::Invalid(e.to_string()))?;
+        if text.null_count() > 0 {
+            return Err(crate::error::AtlasError::Invalid("null values".into()));
+        }
+        let values: Vec<&str> = text.iter().flatten().collect();
+        Ok(crate::cleaner::capitalization(&values, unfiltered_length))
+    })
+    .map_err(to_python)
+}
+
 /// For a frame as an Arrow IPC stream: the column types binary COPY writes and the COPY data.
 #[cfg(feature = "postgres")]
 #[pyfunction]
@@ -525,6 +554,7 @@ fn column_atlas_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(analysis_time_series, module)?)?;
     module.add_function(wrap_pyfunction!(analysis_text_statistics, module)?)?;
     module.add_function(wrap_pyfunction!(analysis_infer_text_type, module)?)?;
+    module.add_function(wrap_pyfunction!(analysis_capitalization, module)?)?;
     module.add_function(wrap_pyfunction!(validate_contract, module)?)?;
     module.add_function(wrap_pyfunction!(infer_contract, module)?)?;
     module.add_function(wrap_pyfunction!(check_contract, module)?)?;

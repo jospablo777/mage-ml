@@ -831,6 +831,72 @@ pub fn infer_text_type(
     }))
 }
 
+/// `StandardizeCapitalizationSubRule.evaluate` for a column of text with no nulls and the
+/// column's non-null count in the statistics: "uppercase" or "lowercase" when the rule
+/// suggests that case, None when it suggests nothing. Its patterns are character classes
+/// that match the same in Python's `re` and pyarrow's RE2: `[^A-Za-z]` counted per
+/// character, `^[^a-z]*$` (no a-z), `^[^A-Z]*$` (no A-Z).
+pub fn capitalization(values: &[&str], unfiltered_length: usize) -> Option<&'static str> {
+    const NON_ALPHA_UB: f64 = 0.4;
+    const ALPHA_RATIO_LB: f64 = 0.6;
+    let mut new_length = 0usize;
+    let mut uppercase = 0usize;
+    let mut lowercase = 0usize;
+    for value in values {
+        let mut characters = 0usize;
+        let mut non_alpha = 0usize;
+        let mut has_lower = false;
+        let mut has_upper = false;
+        for c in value.chars() {
+            characters += 1;
+            if c.is_ascii_lowercase() {
+                has_lower = true;
+            } else if c.is_ascii_uppercase() {
+                has_upper = true;
+            } else {
+                non_alpha += 1;
+            }
+        }
+        // non_alpha / len: NaN for an empty text, which `<=` drops.
+        let ratio = non_alpha as f64 / characters as f64;
+        if ratio.is_nan() || ratio > NON_ALPHA_UB {
+            continue;
+        }
+        new_length += 1;
+        if !has_lower {
+            uppercase += 1;
+        } else if !has_upper {
+            lowercase += 1;
+        }
+    }
+    let kept = new_length as f64 / unfiltered_length as f64;
+    if kept <= ALPHA_RATIO_LB {
+        return None;
+    }
+    let mixedcase = new_length - uppercase - lowercase;
+    let total = new_length as f64;
+    let (upper, lower, mixed) = (
+        uppercase as f64 / total,
+        lowercase as f64 / total,
+        mixedcase as f64 / total,
+    );
+    if upper == 1.0 || lower == 1.0 {
+        return None;
+    }
+    // Python's max of the three, then `== uppercase_ratio` (a NaN max is never equal).
+    let mut max = upper;
+    for ratio in [lower, mixed] {
+        if ratio > max {
+            max = ratio;
+        }
+    }
+    Some(if max == upper {
+        "uppercase"
+    } else {
+        "lowercase"
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
