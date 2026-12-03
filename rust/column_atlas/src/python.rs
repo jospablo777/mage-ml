@@ -238,6 +238,45 @@ impl PgConnection {
     }
 }
 
+/// A MySQL connection for queries in the Python client's types; queries release the GIL.
+#[cfg(feature = "mysql")]
+#[pyclass(frozen)]
+struct MySqlConnection {
+    connection: std::sync::Mutex<crate::mysql::Connection>,
+}
+
+#[cfg(feature = "mysql")]
+#[pymethods]
+impl MySqlConnection {
+    #[new]
+    fn new(py: Python<'_>, settings: String) -> PyResult<Self> {
+        let connection = py
+            .detach(|| crate::mysql::Connection::open(&settings))
+            .map_err(to_python)?;
+        Ok(MySqlConnection {
+            connection: std::sync::Mutex::new(connection),
+        })
+    }
+
+    /// The result of a query as an Arrow IPC stream, and its DECIMAL columns past 38
+    /// digits as JSON (`[[name, precision, scale], ...]`), held as their text.
+    fn query<'py>(
+        &self,
+        py: Python<'py>,
+        sql: String,
+    ) -> PyResult<(Bound<'py, pyo3::types::PyBytes>, String)> {
+        let (bytes, wide) = py
+            .detach(|| {
+                self.connection
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .query(&sql)
+            })
+            .map_err(to_python)?;
+        Ok((pyo3::types::PyBytes::new(py, &bytes), wide))
+    }
+}
+
 /// For a frame as an Arrow IPC stream: the column types binary COPY writes and the COPY data.
 #[cfg(feature = "postgres")]
 #[pyfunction]
@@ -386,6 +425,8 @@ fn column_atlas_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.add_function(wrap_pyfunction!(pg_copy_binary, module)?)?;
         module.add_class::<PgConnection>()?;
     }
+    #[cfg(feature = "mysql")]
+    module.add_class::<MySqlConnection>()?;
     module.add_class::<NativeTable>()?;
     module.add_function(wrap_pyfunction!(validate_contract, module)?)?;
     module.add_function(wrap_pyfunction!(infer_contract, module)?)?;

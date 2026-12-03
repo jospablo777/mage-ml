@@ -84,6 +84,20 @@ Polars decimals hold 38 digits and Polars panicked on wider Arrow decimals, so
 `test_exact_types_values_match_mysql`, `test_polars_values_match_mysql`,
 `test_wide_decimals_reach_polars_as_exact_text`.
 
+### Native loads
+
+With `exact_types` or `polars`, and without `params`, the rows come through the Rust
+blocks' MySQL client (`column_atlas_native.MySqlConnection`) in the same columns: 0.7 s
+for 1 million rows of nine columns against 2.6 s through mysql-connector. It reads with
+MySQL's binary protocol, or its text protocol when a column is `FLOAT`, so a `FLOAT` value
+is MySQL's six-digit text (`3.14159`), as mysql-connector reads it; DECIMAL columns past 38
+digits come as their text and are cast as before. It keeps its own connection, at UTC,
+for the next loads. The load stays on mysql-connector when the client has more settings
+than host, port, user, password and database, when a transaction is open on the client's
+connection (the other connection would not see its changes), and when the Rust client
+fails. `MAGE_MYSQL_NATIVE_LOADS=off` turns it off. Test:
+`integration_tests/mysql/test_native_loads.py`, both paths on every type.
+
 ### Transactions
 
 A load left its transaction open. MySQL's default isolation, REPEATABLE READ, kept that

@@ -16,6 +16,9 @@ python = ["dep:pyo3"]
 extension-module = ["python", "pyo3/extension-module", "pyo3/abi3-py312"]
 # PostgreSQL through binary COPY for Python blocks: the Rust blocks' client (src/postgres.rs).
 postgres = ["dep:mage-block", "polars/ipc", "polars/ipc_streaming"]
+# MySQL for Python blocks (MySQL.load with exact_types or polars): the Rust blocks' client
+# (src/mysql.rs).
+mysql = ["dep:mage-block", "mage-block/mysql", "polars/ipc", "polars/ipc_streaming"]
 
 [dependencies]
 polars = { version = "=0.55.2", default-features = false, features = [

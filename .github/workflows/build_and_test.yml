@@ -213,9 +213,9 @@ jobs:
       - name: Format
         run: cargo fmt --check
       - name: Clippy
-        run: cargo clippy --all-targets --features "python postgres" -- -D warnings
+        run: cargo clippy --all-targets --features "python postgres mysql" -- -D warnings
       - name: Test
-        run: cargo test --features postgres
+        run: cargo test --features "postgres mysql"
       # The `mage` crate that Rust blocks build with.
       - name: Block SDK format
         working-directory: mage_ai/data_preparation/models/block/rust/sdk

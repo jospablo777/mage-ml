@@ -11,7 +11,7 @@ license = "Apache-2.0"
 
 [tool.maturin]
 module-name = "column_atlas_native"
-features = ["extension-module", "postgres"]
+features = ["extension-module", "postgres", "mysql"]
 profile = "release"
 # Without debug symbols the wheel is several times smaller.
 strip = true

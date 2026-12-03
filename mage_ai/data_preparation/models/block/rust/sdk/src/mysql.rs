@@ -560,6 +560,46 @@ impl MySql {
 
     /// The rows of a query, in typed columns.
     pub fn query(&mut self, sql: &str) -> Result<DataFrame> {
+        self.query_described(sql).map(|(frame, _)| frame)
+    }
+
+    /// The rows of a query as MageML's Python client reads them: the binary protocol, or
+    /// the text protocol when a column is FLOAT, read as a double from MySQL's text (which
+    /// prints FLOAT to six significant digits; the binary protocol gives the stored
+    /// single-precision value). The other types read the same either way.
+    pub fn query_as_python(&mut self, sql: &str) -> Result<(DataFrame, Vec<ResultColumn>)> {
+        let sql = sql.trim().trim_end_matches(';');
+        let text = |conn: &mut Conn| -> Result<(DataFrame, Vec<ResultColumn>)> {
+            collect_as(
+                conn.query_iter(sql)
+                    .map_err(|error| anyhow!("MySQL query failed: {error}"))?,
+                true,
+            )
+        };
+        match self.conn.prep(sql) {
+            Ok(statement) => {
+                let float = statement
+                    .columns()
+                    .iter()
+                    .any(|c| c.column_type() == ColumnType::MYSQL_TYPE_FLOAT);
+                if float {
+                    text(&mut self.conn)
+                } else {
+                    collect(
+                        self.conn
+                            .exec_iter(&statement, ())
+                            .map_err(|error| anyhow!("MySQL query failed: {error}"))?,
+                    )
+                }
+            }
+            // ER_UNSUPPORTED_PS: statements that cannot be prepared use the text protocol.
+            Err(mysql::Error::MySqlError(error)) if error.code == 1295 => text(&mut self.conn),
+            Err(error) => Err(anyhow!("MySQL query failed: {error}")),
+        }
+    }
+
+    /// The rows of a query, in typed columns, with what MySQL said of each column.
+    pub fn query_described(&mut self, sql: &str) -> Result<(DataFrame, Vec<ResultColumn>)> {
         let sql = sql.trim().trim_end_matches(';');
         let unsupported = match self.conn.exec_iter(sql, ()) {
             Ok(result) => return collect(result),
@@ -681,10 +721,28 @@ impl MySql {
     }
 }
 
+/// A result column as MySQL describes it: its type code, flags and character set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResultColumn {
+    pub name: String,
+    pub type_code: u8,
+    pub flags: u16,
+    pub charset: u16,
+}
+
 fn collect<P: mysql::prelude::Protocol>(
+    result: mysql::QueryResult<'_, '_, '_, P>,
+) -> Result<(DataFrame, Vec<ResultColumn>)> {
+    collect_as(result, false)
+}
+
+/// The last result set's rows; `text_floats` reads FLOAT columns as doubles from text.
+fn collect_as<P: mysql::prelude::Protocol>(
     mut result: mysql::QueryResult<'_, '_, '_, P>,
-) -> Result<DataFrame> {
+    text_floats: bool,
+) -> Result<(DataFrame, Vec<ResultColumn>)> {
     let mut frame = DataFrame::empty();
+    let mut described = Vec::new();
     // The last result set: statements before it (SET, ...) have none.
     while let Some(set) = result.iter() {
         let columns: Vec<MyColumn> = set.columns().as_ref().to_vec();
@@ -701,11 +759,26 @@ fn collect<P: mysql::prelude::Protocol>(
         let built: Vec<Column> = columns
             .iter()
             .zip(values.iter())
-            .map(|(column, values)| column_of(&column.name_str(), kind(column), values))
+            .map(|(column, values)| {
+                let kind = match kind(column) {
+                    Kind::Float32 if text_floats => Kind::Float64,
+                    other => other,
+                };
+                column_of(&column.name_str(), kind, values)
+            })
             .collect::<Result<_>>()?;
         frame = DataFrame::new_infer_height(built)?;
+        described = columns
+            .iter()
+            .map(|c| ResultColumn {
+                name: c.name_str().into_owned(),
+                type_code: c.column_type() as u8,
+                flags: c.flags().bits(),
+                charset: c.character_set(),
+            })
+            .collect();
     }
-    Ok(frame)
+    Ok((frame, described))
 }
 
 #[cfg(test)]

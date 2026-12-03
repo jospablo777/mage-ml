@@ -132,6 +132,28 @@ def arrow_table_from_cursor(cursor) -> pa.Table:
     return pa.Table.from_arrays(arrays, schema=pa.schema(fields))
 
 
+def table_with_python_types(table: pa.Table, wide: List[list]) -> pa.Table:
+    """
+    A table the Rust client read (through Polars), in arrow_table_from_cursor's types:
+    Polars' large and view strings, binaries and lists as their plain forms, and DECIMAL
+    columns past 38 digits (their exact text) as decimal256.
+    """
+    decimals = {name: pa.decimal256(precision, scale) for name, precision, scale in wide}
+    fields = []
+    for field in table.schema:
+        data_type = field.type
+        if field.name in decimals:
+            data_type = decimals[field.name]
+        elif pa.types.is_large_string(data_type) or pa.types.is_string_view(data_type):
+            data_type = pa.string()
+        elif pa.types.is_large_binary(data_type) or pa.types.is_binary_view(data_type):
+            data_type = pa.binary()
+        elif pa.types.is_large_list(data_type) or pa.types.is_list(data_type):
+            data_type = pa.list_(pa.string())
+        fields.append(pa.field(field.name, data_type))
+    return table.cast(pa.schema(fields))
+
+
 def decimal_column_type(values: List[Optional[decimal.Decimal]]) -> Optional[str]:
     """The MySQL DECIMAL type that holds every value, or None when none does."""
     data_type = _decimal_type(values)
