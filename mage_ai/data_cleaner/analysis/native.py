@@ -261,7 +261,9 @@ def column_statistics(series: pd.Series, column_type):
             return UNAVAILABLE
         pattern, python_flavor = None, False
         if column_type in PATTERN_CHECKED:
-            from mage_ai.data_cleaner.column_types import column_type_detector as detector
+            from mage_ai.data_cleaner.column_types import (
+                column_type_detector as detector,
+            )
 
             pattern = PATTERN_CHECKED[column_type](detector)
             # find_syntax_errors matches emails as they are (Python's re on an object
