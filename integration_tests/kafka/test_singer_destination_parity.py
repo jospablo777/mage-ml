@@ -12,7 +12,6 @@ import threading
 import time
 import uuid
 
-
 from integration_tests.exported_services import stream_service_binary
 from integration_tests.kafka.test_broker_restart import broker  # noqa: F401 (fixture)
 from integration_tests.kafka.test_integrations import DESTINATION
