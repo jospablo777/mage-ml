@@ -24,6 +24,13 @@ service.yaml:
             uri: models:/churn/4
         shadow:
           sample: 0.25       # the share of inputs the challengers score (default 0.1)
+        rollout:             # optional: a challenger answers a growing share of calls
+          challenger: v4
+          steps: [0.05, 0.25, 0.5, 1.0]   # shares of keyed rows, each held while gates pass
+          hold: 15m
+          min_rows: 500      # served rows a step needs before its gates count
+          gates: {max_error_rate: 0.01, max_latency_ratio: 1.5, min_agreement: 0.9}
+          promote: auto      # or manual: hold the last step (an A/B test)
         audit:               # optional: a record of every prediction
           features: values   # values, hash (one keyed hash of them) or none
           mask: [ssn]        # columns stored as ***
@@ -31,7 +38,7 @@ service.yaml:
           reasons: 3         # the top features behind each score (tree models)
     platforms: [linux/amd64] # where the image runs: linux/amd64, linux/arm64, or both
     alerts:                  # optional: where the service sends alerts
-      on: [run_failed, run_late, stream_stopped, stream_lag, monitor_failed]
+      on: [run_failed, run_late, stream_stopped, stream_lag, monitor_failed, model_rollout]
       channels:
         - kind: slack        # slack, teams, google_chat, discord, webhook or email
           url_env: SLACK_WEBHOOK_URL   # the variable holding the URL, never the URL
@@ -194,7 +201,8 @@ def normalize(name: str, value: Dict) -> Dict:
             '{name: churn, uri: "models:/churn@champion"}.'
         )
     for model in models:
-        problem = _challenger_problem(model) or _audit_problem(model)
+        problem = (_challenger_problem(model) or _rollout_problem(model)
+                   or _audit_problem(model))
         if problem:
             raise DefinitionError(f"Service {name}: model {model['name']}: {problem}")
     alerts = _alerts(name, value.get('alerts'))
@@ -265,7 +273,8 @@ def _challenger_problem(model: Dict) -> Optional[str]:
 # Where exported services run: every dependency (Polars, pyarrow, the Rust engine) publishes
 # builds for these.
 SUPPORTED_PLATFORMS = ('linux/amd64', 'linux/arm64')
-ALERT_KINDS = ('run_failed', 'run_late', 'stream_stopped', 'stream_lag', 'monitor_failed')
+ALERT_KINDS = ('run_failed', 'run_late', 'stream_stopped', 'stream_lag', 'monitor_failed',
+               'model_rollout')
 CHANNEL_KINDS = ('slack', 'teams', 'google_chat', 'discord', 'webhook', 'email')
 _ENV_NAME = re.compile(r'^[A-Z][A-Z0-9_]*$')
 
@@ -310,6 +319,72 @@ def _alerts(name: str, value) -> Optional[Dict]:
     return out
 
 
+ROLLOUT_KEYS = {'challenger', 'steps', 'hold', 'min_rows', 'gates', 'promote'}
+GATE_KEYS = {'max_error_rate', 'max_latency_ratio', 'min_agreement', 'max_mean_diff'}
+DEFAULT_ROLLOUT = dict(steps=[0.05, 0.25, 0.5, 1.0], hold='15m', min_rows=500,
+                       gates=dict(max_error_rate=0.01, max_latency_ratio=1.5),
+                       promote='auto')
+
+
+def _rollout_problem(model: Dict) -> Optional[str]:
+    """What is wrong with the model's rollout (ROLLOUTS.md), or None."""
+    rollout = model.get('rollout')
+    if rollout is None:
+        return None
+    if not isinstance(rollout, dict) or set(rollout) - ROLLOUT_KEYS:
+        return f'rollout takes {", ".join(sorted(ROLLOUT_KEYS))}.'
+    names = [c.get('name') for c in model.get('challengers') or [] if isinstance(c, dict)]
+    if rollout.get('challenger') not in names:
+        return ('rollout.challenger names one of the model\'s challengers'
+                + (f' ({", ".join(names)}).' if names else '; it has none.'))
+    steps = rollout.get('steps', DEFAULT_ROLLOUT['steps'])
+    if (not isinstance(steps, list) or not steps
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 1
+                   for v in steps)
+            or any(a >= b for a, b in zip(steps, steps[1:]))):
+        return 'rollout.steps are rising shares above 0 and at most 1, such as [0.05, 0.25, 1].'
+    try:
+        _rollout_seconds(rollout.get('hold', DEFAULT_ROLLOUT['hold']))
+    except ValueError as error:
+        return f'rollout.hold: {error}'
+    min_rows = rollout.get('min_rows', DEFAULT_ROLLOUT['min_rows'])
+    if isinstance(min_rows, bool) or not isinstance(min_rows, int) or min_rows < 1:
+        return 'rollout.min_rows is a whole number of rows, at least 1.'
+    gates = rollout.get('gates', DEFAULT_ROLLOUT['gates'])
+    if not isinstance(gates, dict) or set(gates) - GATE_KEYS or any(
+            isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0
+            for v in gates.values()):
+        return f'rollout.gates are numbers among {", ".join(sorted(GATE_KEYS))}.'
+    if rollout.get('promote', 'auto') not in ('auto', 'manual'):
+        return 'rollout.promote is auto or manual.'
+    return None
+
+
+def _rollout_seconds(value) -> float:
+    if isinstance(value, bool):
+        raise ValueError('a duration such as 15m, 1h or 900 (seconds).')
+    if isinstance(value, (int, float)) and value >= 0:
+        return float(value)
+    match = re.fullmatch(r'\s*(\d+(?:\.\d+)?)\s*([smhd])\s*', str(value))
+    if not match:
+        raise ValueError('a duration such as 15m, 1h or 900 (seconds).')
+    return float(match.group(1)) * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match.group(2)]
+
+
+def rollout_settings(model: Dict) -> Dict:
+    """The rollout with its defaults, the hold in seconds, as the engine reads it."""
+    rollout = model['rollout']
+    return dict(
+        challenger=rollout['challenger'],
+        steps=[float(v) for v in rollout.get('steps', DEFAULT_ROLLOUT['steps'])],
+        hold_seconds=_rollout_seconds(rollout.get('hold', DEFAULT_ROLLOUT['hold'])),
+        min_rows=int(rollout.get('min_rows', DEFAULT_ROLLOUT['min_rows'])),
+        gates={k: float(v) for k, v in
+               rollout.get('gates', DEFAULT_ROLLOUT['gates']).items()},
+        promote=rollout.get('promote', 'auto'),
+    )
+
+
 def _audit_problem(model: Dict) -> Optional[str]:
     audit = model.get('audit')
     if audit is None:
@@ -340,6 +415,9 @@ def _model(model: Dict) -> Dict:
         out['challengers'] = [dict(name=c['name'], uri=c['uri']) for c in model['challengers']]
         out['shadow'] = dict(sample=float(
             (model.get('shadow') or {}).get('sample', DEFAULT_SHADOW_SAMPLE)))
+    if model.get('rollout') is not None:
+        # As written; the export reads it with its defaults (rollout_settings).
+        out['rollout'] = dict(model['rollout'])
     return out
 
 

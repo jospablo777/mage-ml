@@ -161,6 +161,33 @@ class DefinitionsTest(ExportTestCase):
             sample=0.25, challengers=[dict(name='v4', uri='models:/churn/4')]))
         self.assertEqual(audit_settings(saved['models']), {})
 
+    def test_a_models_rollout_is_saved_as_written_and_exported_with_its_defaults(self):
+        rollout = dict(challenger='v4', steps=[0.1, 1.0], hold='10m',
+                       gates=dict(max_error_rate=0.02))
+        definitions.save_definition(self.repo_path, 'scoring', dict(pipelines=['a'], models=[
+            dict(name='churn', uri='models:/churn@champion',
+                 challengers=[dict(name='v4', uri='models:/churn/4')], rollout=rollout),
+        ]))
+        self.assertEqual(self.service_yaml('scoring')['models'][0]['rollout'], rollout)
+        saved = definitions.load_definition(self.repo_path, 'scoring')
+        from mage_ai.pipeline_services.exports import challenger_settings
+
+        self.assertEqual(challenger_settings(saved['models'])['churn']['rollout'], dict(
+            challenger='v4', steps=[0.1, 1.0], hold_seconds=600.0, min_rows=500,
+            gates=dict(max_error_rate=0.02), promote='auto',
+        ))
+        # Saved again from what was loaded: still the settings as written.
+        definitions.save_definition(self.repo_path, 'scoring', saved, previous_name='scoring')
+        self.assertIsNotNone(definitions.load_definition(self.repo_path, 'scoring'))
+
+    def test_a_wrong_rollout_is_refused(self):
+        with self.assertRaisesRegex(definitions.DefinitionError, 'rollout.challenger'):
+            definitions.save_definition(self.repo_path, 'scoring', dict(pipelines=['a'], models=[
+                dict(name='churn', uri='models:/churn/1',
+                     challengers=[dict(name='v4', uri='models:/churn/4')],
+                     rollout=dict(challenger='v5')),
+            ]))
+
     def test_a_models_audit_settings_are_saved_with_it(self):
         definitions.save_definition(self.repo_path, 'scoring', dict(pipelines=['a'], models=[
             dict(name='churn', uri='models:/churn/1',

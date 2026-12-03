@@ -108,3 +108,74 @@ pub(crate) fn known_model(state: &AppState, model: &str) -> ApiResult<()> {
         Err(ApiError(StatusCode::NOT_FOUND, format!("no model {model}")))
     }
 }
+
+/// The models' rollouts (rollout.rs): settings, state, and the current step's statistics.
+pub(crate) async fn rollouts(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    authorize(&state, &headers, Access::Read)?;
+    let (data, models) = (
+        state.service.data_dir.clone(),
+        state.service.manifest.models.clone(),
+    );
+    let list = tokio::task::spawn_blocking(move || {
+        models
+            .iter()
+            .filter_map(|model| {
+                let settings = model.rollout.as_ref()?;
+                let current = crate::rollout::read_state(&data, &model.name);
+                let step = current.as_ref().map(|s| {
+                    crate::rollout::step_stats(
+                        &data.join("shadow"),
+                        &model.name,
+                        &s.challenger,
+                        s.step_started_at,
+                    )
+                });
+                Some(json!({
+                    "model": model.name,
+                    "settings": settings,
+                    "state": current,
+                    "step": step,
+                }))
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    Ok(Json(json!({ "rollouts": list })))
+}
+
+/// Pause, resume, promote or roll back a model's rollout. The `X-Mage-Actor` header names
+/// who did it in the rollout's history.
+pub(crate) async fn rollout_action(
+    State(state): State<AppState>,
+    Path((model, action)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    authorize(&state, &headers, Access::Write)?;
+    let who = headers
+        .get("x-mage-actor")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.chars().take(80).collect::<String>())
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| "the API".to_string());
+    let (data, models) = (
+        state.service.data_dir.clone(),
+        state.service.manifest.models.clone(),
+    );
+    let known = models
+        .iter()
+        .any(|m| m.name == model && m.rollout.is_some());
+    let result = tokio::task::spawn_blocking(move || {
+        crate::rollout::act_on(&data, &models, &model, &action, &who)
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    match result {
+        Ok(after) => Ok(Json(json!({ "state": after }))),
+        Err(error) if !known => Err(ApiError(StatusCode::NOT_FOUND, error)),
+        Err(error) => Err(ApiError(StatusCode::CONFLICT, error)),
+    }
+}

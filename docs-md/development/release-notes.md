@@ -84,6 +84,15 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
+### Model rollouts
+
+- A service's model can roll a challenger out (`rollout` in `service.yaml`): it answers a
+  share of keyed rows, sticky by key, that grows through `steps` while its gates pass
+  (error rate, p95 time per row against the champion's, agreement, mean score difference)
+  and drops to 0 when one fails, with the reason and a `model_rollout` alert. Rows it fails
+  on are answered by the champion. `promote: manual` holds the last step for an A/B test
+  and records each served key. `mage-service rollout` and `/v1/rollouts` show and steer it.
+
 ### Run timelines and queue metrics
 
 - A run's page has its timeline: each block's time waiting for the scheduler (with the

@@ -476,10 +476,18 @@ def _embed_models(capture_: Capture, out_dir: Path) -> List[str]:
                     continue
                 embedded.append(dict(name=label, uri=challenger_uri,
                                      version=found.get('version'), sha256=found['sha256']))
+            rollout = shadow.get('rollout')
+            if rollout and rollout['challenger'] not in {c['name'] for c in embedded}:
+                problems.append(f'The rollout of model {name} names challenger '
+                                f'{rollout["challenger"]}, which was not embedded.')
+                rollout = None
             (out_dir / 'models' / name / 'challengers.json').write_text(json.dumps(
-                dict(sample=shadow['sample'], challengers=embedded), indent=2) + '\n')
+                dict(sample=shadow['sample'], challengers=embedded,
+                     **({'rollout': rollout} if rollout else {})), indent=2) + '\n')
             entry['challengers'] = embedded
             entry['shadow_sample'] = shadow['sample']
+            if rollout:
+                entry['rollout'] = rollout
         requirements = metadata.get('requirements') or _file_requirements(
             out_dir / 'models' / name / 'artifacts')
         for requirement in requirements:

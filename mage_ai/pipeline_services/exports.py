@@ -111,9 +111,12 @@ def audit_settings(models: Optional[List[Dict]]) -> Dict[str, Dict]:
 
 
 def challenger_settings(models: Optional[List[Dict]]) -> Dict[str, Dict]:
-    """Each model's challengers and shadow sample, from a service definition."""
+    """Each model's challengers, shadow sample and rollout, from a service definition."""
+    from mage_ai.pipeline_services.definitions import rollout_settings
+
     return {
-        m['name']: dict(sample=m['shadow']['sample'], challengers=m['challengers'])
+        m['name']: dict(sample=m['shadow']['sample'], challengers=m['challengers'],
+                        **({'rollout': rollout_settings(m)} if m.get('rollout') else {}))
         for m in models or [] if m.get('challengers')
     }
 

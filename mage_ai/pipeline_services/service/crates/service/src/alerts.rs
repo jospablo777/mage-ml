@@ -283,6 +283,21 @@ impl Alerter {
     }
 }
 
+impl Alerter {
+    /// A model rollout rolled back, promoted, or waiting for a decision (rollout.rs).
+    pub fn model_rollout(&self, model: &str, title: &str, reason: &str, hint: &str) {
+        self.notify(Event {
+            kind: Some(AlertKind::ModelRollout),
+            pipeline: format!("model {model}"),
+            run_id: None,
+            block: None,
+            title: format!("model {model}: {title}"),
+            error: (!reason.is_empty()).then(|| reason.to_string()),
+            hint: hint.into(),
+        });
+    }
+}
+
 /// Checks runs and streams every 15 seconds while the service runs.
 pub fn watch(service: std::sync::Arc<crate::service::Service>) {
     if service.alerts.is_none() {

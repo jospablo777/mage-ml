@@ -21,6 +21,10 @@ any artifact URI MLflow can download.
 challengers, also scores a sample of the inputs with each challenger in the background:
 the caller gets the champion's output only, as soon as it has it, and the challengers'
 outputs go to shadow records next to the champion's, by input key, for the comparison.
+
+With a rollout (ROLLOUTS.md), the engine sets the share of keyed rows a challenger answers
+in `<data>/rollouts/<model>.json`; `predict` sends each row by the hash of its key, so the
+same key gets the same model, and serves the champion's output where the challenger fails.
 """
 import json
 import os
@@ -468,7 +472,12 @@ def _shadow_worker(work):
     while True:
         job = work.get()
         try:
-            _score_challengers(**job)
+            if job.get('kind') == 'served':
+                job = dict(job)
+                job.pop('kind')
+                _score_champion_on_served(**job)
+            else:
+                _score_challengers(**job)
         except Exception:  # never stops the thread: each call records its own errors
             pass
         finally:
@@ -498,6 +507,158 @@ def _score_challengers(name, settings, flavor, method, data, keys, champion, cha
         _write(name, label, [record, *rows])
 
 
+# ---- rollouts ----------------------------------------------------------------------------
+
+ROLLOUT_DIR_ENV = 'MAGE_SERVICE_ROLLOUT_DIR'
+_rollout_cache: Dict[str, tuple] = {}
+
+
+def rollout_state(name: str) -> Optional[Dict]:
+    """
+    The model's rollout as the engine set it ({challenger, share, status, ...}), or None.
+    Read again when the file changes: a stat per call.
+    """
+    directory = os.environ.get(ROLLOUT_DIR_ENV)
+    if not directory:
+        return None
+    path = Path(directory) / f'{name}.json'
+    try:
+        changed = path.stat().st_mtime_ns
+    except OSError:
+        return None
+    cached = _rollout_cache.get(name)
+    if cached and cached[0] == changed:
+        return cached[1]
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        # The engine replaces the file whole; a read error keeps the last state.
+        return cached[1] if cached else None
+    _rollout_cache[name] = (changed, state)
+    return state
+
+
+def served_by_challenger(name: str, challenger: str, key, share: float) -> bool:
+    """
+    Whether the challenger answers this key at this share. Salted by model and challenger,
+    so it is independent of the shadow sample; the threshold only rises with the share, so
+    the keys a smaller share sent stay sent.
+    """
+    if share >= 1:
+        return True
+    if share <= 0:
+        return False
+    import hashlib
+
+    digest = hashlib.sha256(f'{name}|{challenger}|{key}'.encode()).digest()
+    return int.from_bytes(digest[:8], 'big') / 2**64 < share
+
+
+def _merge(parts: List, count: int):
+    """The outputs of parts [(positions, output)] as one output in input order."""
+    parts = [(positions, output) for positions, output in parts if positions]
+    if len(parts) == 1:
+        return parts[0][1]
+    first = parts[0][1]
+    if hasattr(first, 'iloc'):  # pandas
+        import pandas as pd
+
+        pieces = []
+        for positions, output in parts:
+            output = output.copy()
+            output.index = positions
+            pieces.append(output)
+        return pd.concat(pieces).sort_index().reset_index(drop=True)
+    if hasattr(first, 'with_row_index') or type(first).__module__.startswith('polars'):
+        import polars as pl
+
+        order = [p for positions, _ in parts for p in positions]
+        combined = pl.concat([output for _, output in parts])
+        return combined[sorted(range(len(order)), key=order.__getitem__)]
+    if hasattr(first, 'shape') and hasattr(first, 'dtype'):  # NumPy
+        import numpy as np
+
+        arrays = [np.asarray(output) for _, output in parts]
+        if len({a.shape[1:] for a in arrays}) != 1:
+            raise ValueError('the models give outputs of different shapes')
+        merged = np.empty((count,) + arrays[0].shape[1:], dtype=np.result_type(*arrays))
+        for (positions, _), array in zip(parts, arrays):
+            merged[positions] = array
+        return merged
+    rows = [None] * count
+    for positions, output in parts:
+        values = list(output)
+        if len(values) != len(positions):
+            raise ValueError(f'the output has {len(values)} rows for {len(positions)} inputs')
+        for position, value in zip(positions, values):
+            rows[position] = value
+    return rows
+
+
+def _predict_rollout(name, data, state, key, flavor, method, features, model, settings):
+    """
+    The output of a call under a rollout, and the champion's rows and output for the shadow:
+    keyed rows the challenger's share covers are scored by it, the rest by the champion;
+    rows the challenger fails on are scored by the champion.
+    """
+    import time
+
+    label = state['challenger']
+    share = float(state.get('share') or 0)
+    count = _length(data)
+    record = dict(kind='serve', at=_now(), rows=count, share=share, status=state.get('status'),
+                  step=state.get('step'), champion_rows=0, challenger_rows=0,
+                  fallback_rows=0, unkeyed_rows=0, champion_ms=None, challenger_ms=None,
+                  error=None)
+    if key is None:
+        positions = []
+        record['unkeyed_rows'] = count
+        keys = list(range(count))
+    else:
+        keys = _keys(data, key)
+        positions = [i for i, k in enumerate(keys)
+                     if served_by_challenger(name, label, _plain(k), share)]
+    chosen = set(positions)
+    rest = [i for i in range(count) if i not in chosen]
+    parts = []
+    if rest:
+        started = time.perf_counter()
+        part = _call(model, method, _features(_take(data, rest), features)
+                     if len(rest) < count else _features(data, features))
+        record['champion_ms'] = round((time.perf_counter() - started) * 1000, 3)
+        record['champion_rows'] = len(rest)
+        parts.append((rest, part))
+    served = []
+    if positions:
+        try:
+            challenger = _challenger(name, label, flavor)
+            started = time.perf_counter()
+            part = _call(challenger, method, _features(_take(data, positions), features)
+                         if len(positions) < count else _features(data, features))
+            record['challenger_ms'] = round((time.perf_counter() - started) * 1000, 3)
+            _rows(part, len(positions))
+            output = _merge(parts + [(positions, part)], count)
+            record['challenger_rows'] = len(positions)
+            served = positions
+        except Exception as error:
+            record['error'] = f'{type(error).__name__}: {error}'
+            record['fallback_rows'] = len(positions)
+            started = time.perf_counter()
+            part = _call(model, method, _features(_take(data, positions), features))
+            fallback_ms = round((time.perf_counter() - started) * 1000, 3)
+            record['champion_ms'] = round((record['champion_ms'] or 0) + fallback_ms, 3)
+            record['champion_rows'] += len(positions)
+            output = _merge(parts + [(positions, part)], count)
+    else:
+        output = parts[0][1]
+    rollout = settings.get('rollout') or {}
+    if rollout.get('promote') == 'manual' and key is not None:
+        # An A/B test: each row's arm, so outcomes can be joined to it later.
+        record['challenger_keys'] = [_plain(keys[p]) for p in served]
+    _write(name, label, [record])
+    return output, served, keys, record['champion_ms']
+
+
 def predict(name: str, data, uri: Optional[str] = None, key: Optional[str] = None,
             flavor: Optional[str] = None, method: str = 'predict',
             features: Optional[List[str]] = None):
@@ -513,17 +674,29 @@ def predict(name: str, data, uri: Optional[str] = None, key: Optional[str] = Non
     import time
 
     model = load_model(name, uri, flavor)
-    started = time.perf_counter()
-    output = _call(model, method, _features(data, features))
-    champion_ms = round((time.perf_counter() - started) * 1000, 3)
+    settings = challengers(name)
+    state = rollout_state(name) if settings['challengers'] else None
+    served: List[int] = []
+    if (state and float(state.get('share') or 0) > 0 and os.environ.get(SHADOW_DIR_ENV)
+            and any(c['name'] == state.get('challenger') for c in settings['challengers'])):
+        output, served, keys, champion_ms = _predict_rollout(
+            name, data, state, key, flavor, method, features, model, settings)
+    else:
+        started = time.perf_counter()
+        output = _call(model, method, _features(data, features))
+        champion_ms = round((time.perf_counter() - started) * 1000, 3)
+        keys = None
     if os.environ.get(AUDIT_DIR_ENV):
         audit(name, data, output, key=key, features=features, flavor=flavor, model=model)
-    settings = challengers(name)
     if not settings['challengers'] or not os.environ.get(SHADOW_DIR_ENV):
         return output
     try:
-        keys = _keys(data, key)
-        positions = [i for i, k in enumerate(keys) if _sampled(k, settings['sample'])]
+        keys = keys if keys is not None else _keys(data, key)
+        served_set = set(served)
+        sampled = [i for i, k in enumerate(keys) if _sampled(k, settings['sample'])]
+        _shadow_served(name, state, flavor, method, data, features, keys,
+                       [i for i in sampled if i in served_set], output)
+        positions = [i for i in sampled if i not in served_set]
         if not positions:
             return output
         champion = _rows(output, len(keys))
@@ -557,6 +730,55 @@ def predict(name: str, data, uri: Optional[str] = None, key: Optional[str] = Non
                 error='dropped: the challengers were behind by a full queue',
             )])
     return output
+
+
+def _shadow_served(name, state, flavor, method, data, features, keys, positions, output):
+    """The champion scores a sample of the rows the challenger served, in the background."""
+    if not positions:
+        return
+    served = _rows(output, len(keys))
+    _enqueue(dict(
+        kind='served', name=name, label=state['challenger'], flavor=flavor, method=method,
+        data=_features(_take(data, positions), features),
+        keys=[_plain(keys[p]) for p in positions],
+        challenger=[served[p] for p in positions],
+    ))
+
+
+def _score_champion_on_served(name, label, flavor, method, data, keys, challenger):
+    import time
+
+    record = dict(kind='call', at=_now(), rows=len(keys), served=True, error=None)
+    rows = []
+    try:
+        model = load_model(name, None, flavor)
+        started = time.perf_counter()
+        output = _call(model, method, data)
+        record['champion_ms'] = round((time.perf_counter() - started) * 1000, 3)
+        for key, mine, theirs in zip(keys, _rows(output, len(keys)), challenger):
+            rows.append(dict(kind='row', at=record['at'], key=key, champion=mine,
+                             challenger=theirs, served=True))
+    except Exception as error:
+        record['error'] = f'{type(error).__name__}: {error}'
+    _write(name, label, [record, *rows])
+
+
+def _enqueue(job: Dict) -> None:
+    global _shadow_queue
+    with _shadow_lock:
+        if _shadow_queue is None:
+            import queue
+
+            _shadow_queue = queue.Queue(maxsize=SHADOW_QUEUE)
+            threading.Thread(target=_shadow_worker, args=(_shadow_queue,), daemon=True,
+                             name='mage-challengers').start()
+    try:
+        _shadow_queue.put_nowait(job)
+    except Exception:
+        _write(job['name'], job['label'], [dict(
+            kind='call', at=_now(), rows=len(job['keys']), dropped=True, served=True,
+            error='dropped: the challengers were behind by a full queue',
+        )])
 
 
 def wait_for_challengers(timeout: float = 30) -> None:

@@ -83,6 +83,23 @@ pub(crate) enum Command {
     /// Run a Singer source or destination as MageML's Python programs run (ADR-0050), with
     /// their flags: `singer destination postgresql --config_json ... --input_file_path ...`.
     Singer(crate::singer::SingerArgs),
+    /// Show the models' rollouts on the service running on this machine, or pause, resume,
+    /// promote or roll one back (ROLLOUTS.md).
+    Rollout {
+        /// status, pause, resume, promote or rollback.
+        action: String,
+        /// The model; status shows every model's rollout without one.
+        model: Option<String>,
+        /// MAGE_SERVICE_PORT, else the platform's PORT, else 8080.
+        #[arg(long, env = "MAGE_SERVICE_PORT")]
+        port: Option<u16>,
+        /// The service token; else the one a loopback service wrote to its data directory.
+        #[arg(long, env = "MAGE_SERVICE_TOKEN", hide_env_values = true)]
+        token: Option<String>,
+        /// Print JSON instead of lines.
+        #[arg(long)]
+        json: bool,
+    },
     /// Exit 0 when the local service answers /healthz; for Docker's HEALTHCHECK.
     Health {
         /// MAGE_SERVICE_PORT, else the platform's PORT, else 8080.

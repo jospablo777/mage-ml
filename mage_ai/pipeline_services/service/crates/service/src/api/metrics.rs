@@ -248,6 +248,57 @@ pub(crate) async fn metrics(State(state): State<AppState>) -> ApiResult<Response
             );
         }
     }
+    let rollouts: Vec<_> = service
+        .manifest
+        .models
+        .iter()
+        .filter(|m| m.rollout.is_some())
+        .filter_map(|m| crate::rollout::read_state(&service.data_dir, &m.name).map(|s| (m, s)))
+        .collect();
+    if !rollouts.is_empty() {
+        let _ = writeln!(
+            out,
+            "# HELP mage_service_rollout_share The share of keyed rows a model's challenger \
+             answers."
+        );
+        let _ = writeln!(out, "# TYPE mage_service_rollout_share gauge");
+        for (model, state) in &rollouts {
+            let _ = writeln!(
+                out,
+                "mage_service_rollout_share{{model=\"{}\",challenger=\"{}\",status=\"{}\"}} {}",
+                escape(&model.name),
+                escape(&state.challenger),
+                state.status.as_str(),
+                state.share
+            );
+        }
+        let _ = writeln!(
+            out,
+            "# HELP mage_service_rollout_step_rows Rows of the rollout's current step: served \
+             by the challenger, fallen back to the champion, or without a key."
+        );
+        let _ = writeln!(out, "# TYPE mage_service_rollout_step_rows gauge");
+        let shadow = service.data_dir.join("shadow");
+        for (model, state) in &rollouts {
+            let stats = crate::rollout::step_stats(
+                &shadow,
+                &model.name,
+                &state.challenger,
+                state.step_started_at,
+            );
+            for (kind, rows) in [
+                ("served", stats.served_rows),
+                ("fallback", stats.fallback_rows),
+                ("unkeyed", stats.unkeyed_rows),
+            ] {
+                let _ = writeln!(
+                    out,
+                    "mage_service_rollout_step_rows{{model=\"{}\",kind=\"{kind}\"}} {rows}",
+                    escape(&model.name)
+                );
+            }
+        }
+    }
     let _ = writeln!(out, "# TYPE mage_service_up gauge");
     let _ = writeln!(out, "mage_service_up 1");
     let _ = writeln!(

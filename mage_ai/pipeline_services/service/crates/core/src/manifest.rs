@@ -75,6 +75,8 @@ pub enum AlertKind {
     StreamStopped,
     StreamLag,
     MonitorFailed,
+    /// A model rollout rolled back or finished (ROLLOUTS.md).
+    ModelRollout,
 }
 
 impl AlertKind {
@@ -85,6 +87,7 @@ impl AlertKind {
             AlertKind::StreamStopped => "stream_stopped",
             AlertKind::StreamLag => "stream_lag",
             AlertKind::MonitorFailed => "monitor_failed",
+            AlertKind::ModelRollout => "model_rollout",
         }
     }
 }
@@ -133,6 +136,9 @@ pub struct Model {
     pub challengers: Vec<Challenger>,
     #[serde(default)]
     pub shadow_sample: Option<f64>,
+    /// A challenger that answers a growing share of keyed rows (ROLLOUTS.md).
+    #[serde(default)]
+    pub rollout: Option<Rollout>,
     /// How its predictions are audited (models.audit), when they are.
     #[serde(default)]
     pub audit: Option<serde_json::Value>,
@@ -146,6 +152,35 @@ pub struct Challenger {
     #[serde(default)]
     pub version: Option<String>,
     pub sha256: String,
+}
+
+/// A model's rollout as the export wrote it: its defaults filled, the hold in seconds.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Rollout {
+    pub challenger: String,
+    /// Rising shares of keyed rows the challenger answers, each held while its gates pass.
+    pub steps: Vec<f64>,
+    pub hold_seconds: f64,
+    /// Rows a step needs (served or fallen back) before its gates count.
+    pub min_rows: u64,
+    #[serde(default)]
+    pub gates: RolloutGates,
+    /// `auto`: the last step's end promotes; `manual`: it holds (an A/B test).
+    pub promote: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RolloutGates {
+    #[serde(default)]
+    pub max_error_rate: Option<f64>,
+    #[serde(default)]
+    pub max_latency_ratio: Option<f64>,
+    #[serde(default)]
+    pub min_agreement: Option<f64>,
+    #[serde(default)]
+    pub max_mean_diff: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

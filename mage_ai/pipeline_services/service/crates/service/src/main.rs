@@ -34,6 +34,7 @@ mod lineage;
 mod monitor;
 mod python;
 mod resident;
+mod rollout;
 mod run_logs;
 mod savepoints;
 mod scheduler;
@@ -112,6 +113,20 @@ fn main() -> ExitCode {
             Command::Validate => validate(&cli.common).map(|_| ExitCode::SUCCESS),
             Command::Info => info(&cli.common).map(|_| ExitCode::SUCCESS),
             Command::Health { port } => Ok(health(listen_port(port))),
+            Command::Rollout {
+                action,
+                model,
+                port,
+                token,
+                json,
+            } => Ok(rollout_command(
+                &cli.common,
+                &action,
+                model.as_deref(),
+                listen_port(port),
+                token,
+                json,
+            )),
             Command::Singer(args) => {
                 log::to_stderr();
                 let handle = tokio::runtime::Handle::current();

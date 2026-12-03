@@ -152,6 +152,11 @@ pub(crate) async fn start_service(
                     "MAGE_SERVICE_SHADOW_DIR".to_string(),
                     data.join("shadow").display().to_string(),
                 ),
+                // Rollout shares the engine sets (rollout.rs), read by models.predict.
+                (
+                    "MAGE_SERVICE_ROLLOUT_DIR".to_string(),
+                    data.join("rollouts").display().to_string(),
+                ),
                 // R blocks run in an R session kept between runs (runtime.run_r_job).
                 (
                     "MAGE_R_RESIDENT".to_string(),
@@ -336,6 +341,9 @@ pub(crate) async fn serve(common: Common, args: ServeArgs) -> Result<ExitCode, S
     if let Some(shipper) = service.audit_shipper.clone() {
         tokio::spawn(audit_ship_loop(shipper));
     }
+    if service.manifest.models.iter().any(|m| m.rollout.is_some()) {
+        tokio::spawn(rollout_loop(service.clone()));
+    }
 
     let shutdown_service = service.clone();
     let deadline = Duration::from_secs(args.shutdown_seconds);
@@ -504,6 +512,192 @@ pub(crate) fn health(port: u16) -> ExitCode {
     } else {
         eprintln!("{}", response.lines().next().unwrap_or("No response."));
         ExitCode::FAILURE
+    }
+}
+
+/// `mage-service rollout`: the local service's rollouts, or an action on one.
+pub(crate) fn rollout_command(
+    common: &Common,
+    action: &str,
+    model: Option<&str>,
+    port: u16,
+    token: Option<String>,
+    json: bool,
+) -> ExitCode {
+    let token = token.or_else(|| {
+        std::fs::read_to_string(crate::commands::data_dir(common).join(TOKEN_FILE))
+            .ok()
+            .map(|t| t.trim().to_string())
+    });
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(30)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let base = format!("http://127.0.0.1:{port}/v1/rollouts");
+    let actor = std::env::var("USER").unwrap_or_else(|_| "mage-service rollout".into());
+    let response = match (action, model) {
+        ("status", _) => {
+            let mut request = agent.get(&base);
+            if let Some(token) = &token {
+                request = request.header("Authorization", &format!("Bearer {token}"));
+            }
+            request.call()
+        }
+        (_, Some(model)) => {
+            let mut request = agent
+                .post(&format!("{base}/{model}/{action}"))
+                .header("X-Mage-Actor", &actor);
+            if let Some(token) = &token {
+                request = request.header("Authorization", &format!("Bearer {token}"));
+            }
+            request.send_empty()
+        }
+        (_, None) => {
+            eprintln!("{action} needs a model: mage-service rollout {action} <model>.");
+            return ExitCode::from(2);
+        }
+    };
+    let mut response = match response {
+        Ok(response) => response,
+        Err(error) => {
+            eprintln!("No service answers on port {port}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let status = response.status();
+    let body: Value = response.body_mut().read_json().unwrap_or(Value::Null);
+    if !status.is_success() {
+        eprintln!(
+            "{}",
+            body["error"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| status.to_string())
+        );
+        return ExitCode::FAILURE;
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&body).unwrap_or_default()
+        );
+        return ExitCode::SUCCESS;
+    }
+    let states: Vec<Value> = if action == "status" {
+        body["rollouts"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| model.is_none_or(|m| r["model"] == m))
+            .collect()
+    } else {
+        vec![serde_json::json!({ "model": model, "state": body["state"] })]
+    };
+    if states.is_empty() {
+        println!(
+            "No rollout{}.",
+            model.map(|m| format!(" of model {m}")).unwrap_or_default()
+        );
+    }
+    for rollout in states {
+        let state = &rollout["state"];
+        let share = state["share"].as_f64().unwrap_or(0.0) * 100.0;
+        print!(
+            "{} -> {}: {}, {share:.0} % of keyed rows, step {}",
+            rollout["model"].as_str().unwrap_or("?"),
+            state["challenger"].as_str().unwrap_or("?"),
+            state["status"].as_str().unwrap_or("not started"),
+            state["step"].as_u64().map(|s| s + 1).unwrap_or(1),
+        );
+        if let Some(reason) = state["reason"].as_str() {
+            print!(" ({reason})");
+        }
+        println!();
+        let step = &rollout["step"];
+        if step.is_object() {
+            println!(
+                "  this step: {} rows served, {} fell back, error rate {}, p95 ms per row {} \
+                 against {}",
+                step["served_rows"],
+                step["fallback_rows"],
+                step["error_rate"]
+                    .as_f64()
+                    .map(|r| format!("{:.2} %", r * 100.0))
+                    .unwrap_or_else(|| "none yet".into()),
+                step["challenger_ms_p95"],
+                step["champion_ms_p95"],
+            );
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// Moves the models' rollouts on every MAGE_SERVICE_ROLLOUT_TICK_SECONDS (rollout.rs).
+pub(crate) async fn rollout_loop(service: Arc<Service>) {
+    let every = crate::rollout::interval();
+    loop {
+        let (data, models) = (service.data_dir.clone(), service.manifest.models.clone());
+        let ticks = tokio::task::spawn_blocking(move || {
+            crate::rollout::tick(&data, &models, chrono::Utc::now())
+        })
+        .await
+        .unwrap_or_default();
+        for tick in ticks {
+            report_rollout(&service, &tick);
+        }
+        tokio::time::sleep(every).await;
+    }
+}
+
+fn report_rollout(service: &Service, tick: &crate::rollout::Tick) {
+    use crate::rollout::Status;
+
+    let after = &tick.after;
+    let changed = tick.before.as_ref().is_none_or(|b| {
+        (b.status, b.step, b.challenger.as_str()) != (after.status, after.step, &after.challenger)
+    });
+    if !changed {
+        return;
+    }
+    let reason = after.reason.clone().unwrap_or_default();
+    log::info(&format!(
+        "Model {} rollout of {}: {} at {} of keyed rows (step {}); {reason}.",
+        tick.model,
+        after.challenger,
+        after.status.as_str(),
+        after.share,
+        after.step + 1
+    ));
+    let Some(alerts) = &service.alerts else {
+        return;
+    };
+    match after.status {
+        Status::RolledBack => alerts.model_rollout(
+            &tick.model,
+            &format!("the rollout of {} rolled back", after.challenger),
+            &reason,
+            "The champion answers every row again. Look at the challenger's records \
+             (/v1/rollouts, <data>/shadow); export a fixed challenger to start over.",
+        ),
+        Status::Promoted => alerts.model_rollout(
+            &tick.model,
+            &format!("{} answers every keyed row", after.challenger),
+            &reason,
+            &format!(
+                "Make it the champion: mage service promote {} --model {} --challenger {}, \
+                 then build and deploy.",
+                service.manifest.service.name, tick.model, after.challenger
+            ),
+        ),
+        Status::Holding => alerts.model_rollout(
+            &tick.model,
+            &format!("the A/B test of {} reached its last step", after.challenger),
+            &reason,
+            "Decide with `mage-service rollout promote` or `rollback`.",
+        ),
+        _ => {}
     }
 }
 

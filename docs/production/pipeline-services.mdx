@@ -185,6 +185,8 @@ service answers [inference requests](/guides/pipelines/model-inference).
 | `POST /v1/runs/{id}/cancel` | Cancel a queued or running run |
 | `GET /v1/pipelines` | The pipelines, their blocks and triggers |
 | `GET /v1/models` | Embedded models and their MLflow metadata |
+| `GET /v1/rollouts` | Each model rollout's settings, state and history, and its current step's statistics |
+| `POST /v1/rollouts/{model}/{action}` | Pause, resume, promote or roll back a rollout |
 | `GET /v1/snapshot` | Counts, durations, triggers and monitor results per pipeline |
 | `POST /v1/control` | Pause, resume, change a pipeline's concurrency |
 | `POST /v1/streams/{pipeline}/messages` | Messages for a stream with a webhook source; answered once its sinks took them ([webhooks](/production/stream-services#webhooks)) |
@@ -470,6 +472,67 @@ scores = predict('churn', customers, uri='models:/churn-classifier@champion',
 
 In MageML, `predict` scores with the model alone.
 
+### Roll a challenger out
+
+A rollout lets a challenger answer a share of live calls, grows the share while it does as
+well as the champion, and sends every row back to the champion when it does not. Nobody
+has to watch it, and no new image is needed between steps.
+
+```yaml
+    models:
+      - name: churn
+        uri: models:/churn-classifier@champion
+        challengers:
+          - name: v4
+            uri: models:/churn-classifier/4
+        rollout:
+          challenger: v4
+          steps: [0.05, 0.25, 0.5, 1.0]   # shares of keyed rows; this is the default
+          hold: 15m                       # how long each step runs with its gates passing
+          min_rows: 500                   # rows a step needs before its gates count
+          gates:
+            max_error_rate: 0.01          # rows the challenger failed on (default)
+            max_latency_ratio: 1.5        # p95 time per row against the champion's (default)
+            min_agreement: 0.9            # outputs equal to the champion's (classes)
+            max_mean_diff: 0.05           # mean absolute score difference (scores)
+          promote: auto                   # or manual: hold the last step (an A/B test)
+```
+
+- Rows go to the challenger by the hash of their `key`: a customer gets the same model on
+  every call, on every replica, and a larger share keeps the customers a smaller one sent.
+  Rows scored without a `key` stay on the champion, counted in the step's statistics.
+- Each row is scored once: the challenger scores its share, the champion the rest. The
+  champion also scores a sample of the challenger's rows in the background (the shadow
+  `sample`), for `min_agreement` and `max_mean_diff`.
+- Rows the challenger fails on are answered by the champion; the caller never sees the
+  error, and the error gate counts it.
+- The engine checks the gates every 30 seconds (`MAGE_SERVICE_ROLLOUT_TICK_SECONDS`) over
+  the records since the step began. Every gate passing for `hold`: the next step. One
+  failing: the share drops to 0 (`rolled_back`) with the reason, and the `model_rollout`
+  alert goes out. After the last step: `promoted` (the challenger answers every keyed row),
+  or `holding` with `promote: manual`.
+- The state is in `<data>/rollouts/<model>.json`; with a persistent data directory a
+  restart continues where it was. A new export with another challenger starts over.
+- With `promote: manual`, each call's record lists the keys the challenger answered, so
+  outcomes can be joined to the arm later.
+
+See and steer it on the running service:
+
+```bash
+mage-service rollout status
+mage-service rollout pause churn      # hold the share where it is
+mage-service rollout resume churn
+mage-service rollout promote churn    # the challenger answers every keyed row
+mage-service rollout rollback churn   # the champion answers every row
+```
+
+`GET /v1/rollouts` has each rollout's settings, state with its history, and the current
+step's statistics; `POST /v1/rollouts/<model>/<pause|resume|promote|rollback>` acts on one
+(the `X-Mage-Actor` header names who, in the history). A promoted challenger becomes the
+champion with `mage service promote` (below) and a new build.
+
+Each replica decides from its own records: shares can differ between replicas for a while.
+
 ### Promote a model
 
 `mage service models scoring` shows each model's version in the last build, the version its
@@ -615,7 +678,7 @@ email:
 
 ```yaml
     alerts:
-      on: [run_failed, run_late, stream_stopped, stream_lag, monitor_failed]   # the default
+      on: [run_failed, run_late, stream_stopped, stream_lag, monitor_failed, model_rollout]  # the default
       channels:
         - kind: slack
           url_env: SLACK_WEBHOOK_URL
@@ -635,6 +698,7 @@ email:
 | `stream_stopped` | A stream stopped on an error that needs a person, with the error |
 | `stream_lag` | A stream is more than `stream_lag` messages behind its source |
 | `monitor_failed` | A monitor of a block's output failed, with the checks that failed |
+| `model_rollout` | A model's rollout rolled back (with the gate that failed), was promoted, or waits for a decision |
 
 - Each channel names the environment variable that holds its URL. A webhook URL is a
   credential: the export refuses a URL written in `service.yaml`, and the service reads the

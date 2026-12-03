@@ -81,6 +81,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/runs/{id}/cancel", post(cancel))
         .route("/v1/snapshot", get(snapshot))
         .route("/v1/models", get(models))
+        .route("/v1/rollouts", get(rollouts))
+        .route("/v1/rollouts/{model}/{action}", post(rollout_action))
         .route("/v1/audit/{model}", get(audit_records))
         .route("/v1/audit/{model}/verify", get(audit_verify))
         .route("/v1/streams", get(streams))
