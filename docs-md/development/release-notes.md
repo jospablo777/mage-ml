@@ -84,8 +84,11 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
-### Rescued data in Delta Lake and Iceberg sinks
+### Rescued data in PostgreSQL, Delta Lake and Iceberg sinks
 
+- `rescued_data_column` on the PostgreSQL sink: a value the table refuses goes into a
+  `JSONB` column and the row is written; the value and column come from COPY's error, and
+  the COPY is sent again in a savepoint.
 - `rescued_data_column` on the Delta Lake and Iceberg stream sinks: a value the table
   refuses and a field it does not have go into that column as JSON, and the row is
   written, instead of the batch failing again on every retry or the field being dropped

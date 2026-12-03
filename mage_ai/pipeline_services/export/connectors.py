@@ -71,6 +71,7 @@ POSTGRES_SINK_SETTINGS = {
     'host', 'port', 'database', 'username', 'password', 'schema', 'table',
     'unique_constraints', 'unique_conflict_method', 'auto_clean_name', 'case_sensitive',
     'allow_reserved_words', 'sslmode', 'sslrootcert', 'connect_timeout', 'history', 'mirror',
+    'rescued_data_column',
 }
 # MageML's PostgreSQL change capture source, and the root certificate services also take.
 POSTGRES_SOURCE_SETTINGS = {

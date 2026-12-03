@@ -34,3 +34,11 @@ class PostgresTests(TestCase):
                 in str(context.exception),
             )
             self.assertEqual(mock_init_client.call_count, 0)
+
+    def test_rescued_data_runs_on_the_engine(self):
+        with self.assertRaisesRegex(ValueError, 'rescued_data_column runs on the engine'):
+            PostgresSink(dict(
+                database='test_db', host='test_host', password='test_password',
+                schema='test_schema', table='test_table', username='test_username',
+                rescued_data_column='_rescued_data',
+            ))

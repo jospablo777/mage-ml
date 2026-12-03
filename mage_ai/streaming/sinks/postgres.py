@@ -33,12 +33,18 @@ class PostgresConfig(BaseConfig):
     history: Dict = None
     # Mirror mode (ADR-0045) runs on the engine: the Run tab and exported services.
     mirror: Dict = None
+    # Rescued data (values the table refuses) runs on the engine too.
+    rescued_data_column: str = None
 
 
 class PostgresSink(BaseSink):
     config_class = PostgresConfig
 
     def init_client(self):
+        if self.config.rescued_data_column:
+            from mage_ai.streaming.sinks.delta import RESCUE_ON_THE_ENGINE
+
+            raise ValueError(RESCUE_ON_THE_ENGINE)
         if self.config.mirror:
             raise ValueError(
                 'PostgreSQL mirror runs on the engine: run the stream from the Run tab, or '

@@ -128,6 +128,8 @@ pub struct Settings {
     mirror: Option<mirror::Mirror>,
     /// The source table of a routed batch (`{_mage_table}`), which names its mirror key.
     source_table: Option<String>,
+    /// `rescued_data_column`: values the table refuses go there, as JSONB.
+    rescue: Option<String>,
 }
 
 impl Settings {
@@ -162,7 +164,14 @@ impl Settings {
                  unique_constraints.",
             ));
         }
+        let rescue = mage_stream_ports::rescue::setting(config, "PostgreSQL")?;
         let mirror = mirror::Mirror::from_config(config)?;
+        if rescue.is_some() && (history.is_some() || mirror.is_some()) {
+            return Err(ConnectorError::fatal(
+                "PostgreSQL rescued_data_column works with plain and upsert tables, not with \
+                 history or mirror.",
+            ));
+        }
         if mirror.is_some() && (history.is_some() || !unique.is_empty()) {
             return Err(ConnectorError::fatal(
                 "PostgreSQL mirror upserts by its own key; it takes no history or \
@@ -190,6 +199,7 @@ impl Settings {
             history,
             mirror,
             source_table: None,
+            rescue,
         })
     }
 
@@ -359,6 +369,11 @@ impl PgSink {
         let mut keys: BTreeMap<String, String> = BTreeMap::new();
         let mut kinds: BTreeMap<String, Option<Kind>> = BTreeMap::new();
         let mut rows: Vec<BTreeMap<String, Box<RawValue>>> = Vec::with_capacity(values.len());
+        if let Some(rescue) = &settings.rescue {
+            // The column is there for every batch; rows get a value only when rescued.
+            keys.insert(settings.column(rescue), rescue.clone());
+            kinds.insert(settings.column(rescue), Some(Kind::Json));
+        }
         for (row, value) in values.iter().enumerate() {
             let text = std::str::from_utf8(value).map_err(|_| {
                 ConnectorError::fatal(format!("PostgreSQL: row {row} is not UTF-8"))
@@ -496,7 +511,9 @@ impl PgSink {
             .map(|column| columns.get(*column).map_or("text", String::as_str))
             .collect();
         if !types.iter().any(|t| t.ends_with("[]")) {
-            return self.copy_rows(client, &names, &types, &keys, &rows).await;
+            return self
+                .copy_rows(client, &names, &types, &keys, &mut rows)
+                .await;
         }
         let expressions: Vec<String> = names
             .iter()
@@ -628,10 +645,8 @@ impl PgSink {
         names: &[&String],
         types: &[&str],
         keys: &BTreeMap<String, String>,
-        rows: &[BTreeMap<String, Box<RawValue>>],
+        rows: &mut [BTreeMap<String, Box<RawValue>>],
     ) -> Result<(), ConnectorError> {
-        use futures_util::SinkExt;
-
         let settings = &self.settings;
         let target: Vec<String> = names.iter().map(|c| quote(c)).collect();
         let unique: Vec<String> = settings
@@ -639,23 +654,6 @@ impl PgSink {
             .iter()
             .map(|u| quote(&settings.column(u)))
             .collect();
-        let mut data = Vec::with_capacity(rows.len() * 64);
-        for (index, row) in rows.iter().enumerate() {
-            for (position, (column, column_type)) in names.iter().zip(types).enumerate() {
-                if position > 0 {
-                    data.push(b'\t');
-                }
-                copy_field(
-                    &mut data,
-                    row.get(&keys[*column]).map(AsRef::as_ref),
-                    column_type,
-                );
-            }
-            if !unique.is_empty() {
-                data.extend_from_slice(format!("\t{index}").as_bytes());
-            }
-            data.push(b'\n');
-        }
         let copy = if unique.is_empty() {
             format!(
                 "COPY {} ({}) FROM STDIN",
@@ -676,17 +674,47 @@ impl PgSink {
                 target.join(", ")
             )
         };
-        let sink = client
-            .copy_in::<_, bytes::Bytes>(copy.as_str())
-            .await
-            .map_err(|e| classify(&format!("writing to {}", settings.label()), e))?;
-        futures_util::pin_mut!(sink);
-        sink.send(bytes::Bytes::from(data))
-            .await
-            .map_err(|e| classify(&format!("writing to {}", settings.label()), e))?;
-        sink.finish()
-            .await
-            .map_err(|e| classify(&format!("writing to {}", settings.label()), e))?;
+        let mut rescued = 0usize;
+        loop {
+            let data = copy_data(names, types, keys, rows, !unique.is_empty());
+            let Some(rescue) = &settings.rescue else {
+                send_copy(client, &copy, data)
+                    .await
+                    .map_err(|e| classify(&format!("writing to {}", settings.label()), e))?;
+                break;
+            };
+            // The COPY in a savepoint: a value it refuses is rescued and the COPY sent again.
+            client
+                .batch_execute("SAVEPOINT mage_rescue")
+                .await
+                .map_err(|e| classify("writing", e))?;
+            match send_copy(client, &copy, data).await {
+                Ok(()) => {
+                    client
+                        .batch_execute("RELEASE SAVEPOINT mage_rescue")
+                        .await
+                        .map_err(|e| classify("writing", e))?;
+                    break;
+                }
+                Err(error) => {
+                    let refused = refused_value(&error);
+                    let Some((line, column)) = refused.filter(|_| rescued < MAX_RESCUED) else {
+                        return Err(classify(&format!("writing to {}", settings.label()), error));
+                    };
+                    client
+                        .batch_execute("ROLLBACK TO SAVEPOINT mage_rescue")
+                        .await
+                        .map_err(|e| classify("writing", e))?;
+                    let (Some(row), Some(key)) = (rows.get_mut(line - 1), keys.get(&column)) else {
+                        return Err(classify(&format!("writing to {}", settings.label()), error));
+                    };
+                    if key == rescue || !rescue_field(row, key, rescue) {
+                        return Err(classify(&format!("writing to {}", settings.label()), error));
+                    }
+                    rescued += 1;
+                }
+            }
+        }
         if unique.is_empty() {
             return Ok(());
         }
@@ -716,6 +744,89 @@ impl PgSink {
             ))
             .await
             .map_err(|e| classify(&format!("writing to {}", settings.label()), e))
+    }
+}
+
+/// Values a batch may rescue before it fails: more is a wrong table, not bad values.
+const MAX_RESCUED: usize = 1000;
+
+/// The batch's rows in COPY's text format, with the row's index for upserts.
+fn copy_data(
+    names: &[&String],
+    types: &[&str],
+    keys: &BTreeMap<String, String>,
+    rows: &[BTreeMap<String, Box<RawValue>>],
+    numbered: bool,
+) -> Vec<u8> {
+    let mut data = Vec::with_capacity(rows.len() * 64);
+    for (index, row) in rows.iter().enumerate() {
+        for (position, (column, column_type)) in names.iter().zip(types).enumerate() {
+            if position > 0 {
+                data.push(b'\t');
+            }
+            copy_field(
+                &mut data,
+                row.get(&keys[*column]).map(AsRef::as_ref),
+                column_type,
+            );
+        }
+        if numbered {
+            data.extend_from_slice(format!("\t{index}").as_bytes());
+        }
+        data.push(b'\n');
+    }
+    data
+}
+
+async fn send_copy(
+    client: &Client,
+    copy: &str,
+    data: Vec<u8>,
+) -> Result<(), tokio_postgres::Error> {
+    use futures_util::SinkExt;
+
+    let sink = client.copy_in::<_, bytes::Bytes>(copy).await?;
+    futures_util::pin_mut!(sink);
+    sink.send(bytes::Bytes::from(data)).await?;
+    sink.finish().await?;
+    Ok(())
+}
+
+/// The line (from 1) and column of a value COPY refused (a data exception, SQLSTATE 22),
+/// read from the error's context: `COPY t, line 3, column amount: "12,5"`.
+fn refused_value(error: &tokio_postgres::Error) -> Option<(usize, String)> {
+    let db = error.as_db_error()?;
+    if !db.code().code().starts_with("22") {
+        return None;
+    }
+    let context = db.where_()?;
+    let rest = &context[context.find(", line ")? + ", line ".len()..];
+    let (line, rest) = rest.split_once(", column ")?;
+    let column = rest.split_once(':').map_or(rest, |(c, _)| c).trim();
+    Some((line.trim().parse().ok()?, column.to_string()))
+}
+
+/// Moves the row's field `key` into its rescue object (`rescue`, JSON); false when the row
+/// has no such field.
+fn rescue_field(row: &mut BTreeMap<String, Box<RawValue>>, key: &str, rescue: &str) -> bool {
+    let Some(value) = row.remove(key) else {
+        return false;
+    };
+    let mut object: serde_json::Map<String, Value> = row
+        .get(rescue)
+        .and_then(|raw| serde_json::from_str(raw.get()).ok())
+        .unwrap_or_default();
+    object.insert(
+        key.to_string(),
+        serde_json::from_str(value.get()).unwrap_or(Value::Null),
+    );
+    let text = Value::Object(object).to_string();
+    match RawValue::from_string(text) {
+        Ok(raw) => {
+            row.insert(rescue.to_string(), raw);
+            true
+        }
+        Err(_) => false,
     }
 }
 
@@ -1023,6 +1134,104 @@ mod tests {
             settings[key] = value.clone();
         }
         Some(settings)
+    }
+
+    fn envelopes(messages: &[&str]) -> (RecordBatch, BatchMeta) {
+        use mage_stream_core::{AssignmentEpoch, BatchId, PartitionId, Position};
+        use mage_stream_ports::{Envelope, EnvelopeBuilder};
+        let mut builder = EnvelopeBuilder::new();
+        for m in messages {
+            builder.push(&Envelope {
+                value: m.as_bytes().to_vec(),
+                ..Default::default()
+            });
+        }
+        let meta = BatchMeta {
+            id: BatchId {
+                partition: PartitionId(0),
+                epoch: AssignmentEpoch(1),
+                seq: 0,
+            },
+            first: Position::Offset(0),
+            last: Position::Offset(messages.len() as i64 - 1),
+            records: messages.len() as u32,
+            bytes: 0,
+        };
+        (builder.finish().unwrap(), meta)
+    }
+
+    #[tokio::test]
+    async fn refused_values_are_rescued_and_the_rest_written() {
+        let table = format!("rescued_{}", std::process::id());
+        let Some(config) = server_settings(json!({
+            "schema": "public", "table": table, "rescued_data_column": "_rescued_data",
+            "unique_constraints": ["id"], "unique_conflict_method": "UPDATE"
+        })) else {
+            eprintln!("MAGE_TEST_POSTGRES_URL is not set: skipped");
+            return;
+        };
+        let settings = Settings::new(&config).unwrap();
+        let client = connect(&settings).await.unwrap();
+        client
+            .batch_execute(&format!(
+                "DROP TABLE IF EXISTS public.{table}; CREATE TABLE public.{table} \
+                 (id BIGINT PRIMARY KEY, amount NUMERIC(10, 2), ordered_on DATE)"
+            ))
+            .await
+            .unwrap();
+        let sink = PgSink::new(&config).unwrap();
+        let (batch, meta) = envelopes(&[
+            r#"{"id": 1, "amount": "12,5", "ordered_on": "2026-01-02"}"#,
+            r#"{"id": 2, "amount": 3, "ordered_on": "not a date"}"#,
+            r#"{"id": 3, "amount": 1.5, "ordered_on": "2026-01-03"}"#,
+        ]);
+        sink.write(&batch, &meta).await.unwrap();
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT id, amount::text, ordered_on::text, _rescued_data::text FROM public.{table} \
+                     ORDER BY id"
+                ),
+                &[],
+            )
+            .await
+            .unwrap();
+        type Row = (i64, Option<String>, Option<String>, Option<String>);
+        let found: Vec<Row> = rows
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    1,
+                    None,
+                    Some("2026-01-02".into()),
+                    Some(r#"{"amount": "12,5"}"#.into())
+                ),
+                (
+                    2,
+                    Some("3.00".into()),
+                    None,
+                    Some(r#"{"ordered_on": "not a date"}"#.into())
+                ),
+                (3, Some("1.50".into()), Some("2026-01-03".into()), None),
+            ]
+        );
+        // Without the setting, the same batch fails with PostgreSQL's reason.
+        let mut plain = config.clone();
+        plain.as_object_mut().unwrap().remove("rescued_data_column");
+        let error = PgSink::new(&plain)
+            .unwrap()
+            .write(&batch, &meta)
+            .await
+            .unwrap_err();
+        assert!(error.message.contains("numeric"), "{}", error.message);
+        client
+            .batch_execute(&format!("DROP TABLE public.{table}"))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
