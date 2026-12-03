@@ -411,59 +411,70 @@ class MSSQL(BaseSQL):
         )
 
     def get_type(self, column: Series, dtype: str) -> str:
-        if dtype in (
-            PandasTypes.MIXED,
-            PandasTypes.UNKNOWN_ARRAY,
-            PandasTypes.COMPLEX,
-            PandasTypes.OBJECT,
-        ):
-            return 'text'
-        elif dtype in (PandasTypes.DATETIME, PandasTypes.DATETIME64):
-            try:
-                if column.dt.tz:
-                    return 'datetime2'
-            except AttributeError:
-                pass
+        """
+        The column's type in a table the client creates (export with fast_execute=False):
+        text NVARCHAR(MAX), numbers FLOAT, booleans BIT, Decimal objects DECIMAL with the
+        values' scale. It made text CHAR(255), which padded values and failed past 255
+        characters, numbers DECIMAL(18, 0), which dropped their fractions, and booleans
+        CHAR(52).
+        """
+        if dtype in (PandasTypes.DATETIME, PandasTypes.DATETIME64):
             return 'datetime2'
         elif dtype == PandasTypes.TIME:
-            try:
-                if column.dt.tz:
-                    return 'time'
-            except AttributeError:
-                pass
             return 'time'
         elif dtype == PandasTypes.DATE:
             return 'date'
-        elif dtype == PandasTypes.STRING:
-            return 'char(255)'
-        elif dtype == PandasTypes.CATEGORICAL:
-            return 'text'
         elif dtype == PandasTypes.BYTES:
-            return 'varbinary(255)'
-        elif dtype in (
-            PandasTypes.FLOATING,
-            PandasTypes.DECIMAL,
-            PandasTypes.MIXED_INTEGER_FLOAT,
-        ):
-            return 'decimal'
+            return 'varbinary(max)'
+        elif dtype == PandasTypes.DECIMAL:
+            return self.__decimal_type(column)
+        elif dtype in (PandasTypes.FLOATING, PandasTypes.MIXED_INTEGER_FLOAT):
+            return 'float'
         elif dtype == PandasTypes.INTEGER:
             # Every width mapped to the same type, and numpy 2 raises OverflowError
             # when narrowing a Python int that does not fit.
             return 'bigint'
         elif dtype == PandasTypes.BOOLEAN:
-            return 'char(52)'
+            return 'bit'
         elif dtype in (
             PandasTypes.TIMEDELTA,
             PandasTypes.TIMEDELTA64,
             PandasTypes.PERIOD,
         ):
             return 'bigint'
-        elif dtype == PandasTypes.EMPTY:
-            return 'char(255)'
-        else:
-            print(f'Invalid datatype provided: {dtype}')
+        # Text, objects (as JSON), categories, mixed and empty columns.
+        return 'nvarchar(max)'
 
-        return 'char(255)'
+    @staticmethod
+    def __decimal_type(column: Series) -> str:
+        """DECIMAL(38, s), s the largest scale of the column's Decimal values (at most 18)."""
+        scale = 0
+        for value in column.dropna():
+            exponent = getattr(value, 'as_tuple', lambda: None)()
+            if exponent is not None and isinstance(exponent.exponent, int):
+                scale = max(scale, -exponent.exponent)
+        return f'decimal(38, {min(scale, 18)})'
+
+    def build_create_table_command(
+        self,
+        dtypes,
+        schema_name: str,
+        table_name: str,
+        unique_constraints: List[str] = None,
+        **kwargs,
+    ) -> str:
+        """
+        A unique key's text columns are NVARCHAR(450): an index key holds 900 bytes, so a
+        UNIQUE constraint on NVARCHAR(MAX) fails.
+        """
+        dtypes = {
+            name: 'nvarchar(450)' if kind == 'nvarchar(max)' and name in (unique_constraints or [])
+            else kind
+            for name, kind in dtypes.items()
+        }
+        return super().build_create_table_command(
+            dtypes, schema_name, table_name, unique_constraints=unique_constraints, **kwargs,
+        )
 
     @classmethod
     def with_config(cls, config: BaseConfigLoader) -> 'MSSQL':

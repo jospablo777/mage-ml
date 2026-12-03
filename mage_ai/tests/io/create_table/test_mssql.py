@@ -24,4 +24,23 @@ class TestTableMsSQL(DBTestCase):
             unique_constraints=unique_constraints,
             overwrite_types=overwrite_types,
         )
-        self.assertEqual('CREATE TABLE Test.Test ("varchar_time" char(255),"datetime_time" TIMESTAMP);', query) # noqa
+        self.assertEqual('CREATE TABLE Test.Test ("varchar_time" nvarchar(max),"datetime_time" TIMESTAMP);', query) # noqa
+
+    def test_columns_keep_their_values(self):
+        import decimal
+
+        mssql = MSSQL('test', 'test', 'test', 'test', '123')
+        df = pd.DataFrame({
+            'amount': [2.5, 0.125], 'label': ['x' * 300, 'ñ'], 'flag': [True, False],
+            'doc': [{'a': 1}, None], 'exact': [decimal.Decimal('1.25'), decimal.Decimal('0.001')],
+            'key': ['a', 'b'],
+        })
+        dtypes = infer_dtypes(df)
+        db_dtypes = {col: mssql.get_type(df[col], dtypes[col]) for col in dtypes}
+        self.assertEqual(db_dtypes, {
+            'amount': 'float', 'label': 'nvarchar(max)', 'flag': 'bit', 'doc': 'nvarchar(max)',
+            'exact': 'decimal(38, 3)', 'key': 'nvarchar(max)',
+        })
+        query = mssql.build_create_table_command(db_dtypes, 'dbo', 't', unique_constraints=['key'])
+        self.assertIn('"key" nvarchar(450)', query)
+        self.assertIn('"label" nvarchar(max)', query)

@@ -107,3 +107,25 @@ def test_sql_blocks_run_by_mage_and_by_a_service_leave_the_same_tables(
     run_exported(mage_project, pipeline, tmp_path)
 
     assert snapshot(connection, schema) == expected
+
+
+def test_a_frame_written_without_sqlalchemy_keeps_its_values(loader, mssql_schema):
+    """export(fast_execute=False), the path that works on Babelfish: text is not cut at 255
+    characters, numbers keep their fractions, a unique key's text column can be indexed."""
+    import decimal
+
+    import pandas as pd
+
+    schema, connection = mssql_schema
+    frame = pd.DataFrame({
+        'id': [1, 2], 'amount': [2.5, 0.125], 'label': ['x' * 300, 'Zürich ñ'],
+        'flag': [True, False], 'code': ['a', 'b'],
+        'exact': [decimal.Decimal('1.25'), decimal.Decimal('0.001')],
+    })
+    loader.export(frame, schema_name=schema, table_name='kept', if_exists='replace',
+                  fast_execute=False, unique_constraints=['code'])
+    assert rows(connection, f'SELECT id, amount, LEN(label), RIGHT(label, 8), flag, code, exact '
+                            f'FROM {schema}.kept ORDER BY id') == [
+        (1, 2.5, 300, 'xxxxxxxx', True, 'a', decimal.Decimal('1.250')),
+        (2, 0.125, 8, 'Zürich ñ', False, 'b', decimal.Decimal('0.001')),
+    ]

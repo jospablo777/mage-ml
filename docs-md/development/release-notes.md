@@ -94,6 +94,9 @@
   pyarrow-backed or Polars columns with SQL Server's types, without pymssql or an ODBC
   driver.
 - Tutorial: [SQL Server in Rust blocks and Polars](../guides/sqlserver-rust-blocks.md).
+- `MSSQL.export(..., fast_execute=False)` creates text columns as `NVARCHAR(MAX)`, numbers
+  as `FLOAT` and booleans as `BIT`: it made `CHAR(255)` (padded, and failing past 255
+  characters), `DECIMAL(18, 0)` (2.5 stored as 3) and `CHAR(52)`.
 - The SQL Server stream sink runs in the engine with the SQL Server destination's writer:
   bulk load, a transaction per batch, new fields added as columns, `UPDATE` and `IGNORE`
   upserts. It ran in a Python worker through pandas and SQLAlchemy.
