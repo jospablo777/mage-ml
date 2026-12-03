@@ -192,6 +192,13 @@ BATCHES = [
      False, None),
     ('s3_dates_number', [dict(at=5), dict(at='2026-01-01')],
      {'at': {'type': ['string', 'integer'], 'format': 'date-time'}}, True, None),
+    ('json_floats', [dict(x=1 / 3), dict(x=1e16), dict(x=1e17), dict(x=123456789012.5),
+                     dict(x=1e-5), dict(x=1e-16), dict(x=-2.5e-7), dict(x=0.1 + 0.2),
+                     dict(x=1e300), dict(x=None), dict(x=12345678901234567890.0)],
+     None, False, None),
+    ('json_text', [dict(s='a/b "q" \\ é 🚀 \n\t\u0001'), dict(s='</script>')], None, False, None),
+    ('json_nested', [dict(o={'a': [1, 2.5, None], 'b': {'c': 'd/e'}, 'f': 1 / 3})],
+     None, False, None),
     ('gcs_dates_stay_text', [dict(at='2026-01-01T00:00:00Z')],
      {'at': {'type': ['string'], 'format': 'date-time'}}, False, None),
     ('s3_header_lower', [dict(Id=1, NaMe='x')], None, True, 'lower'),
@@ -217,6 +224,13 @@ def object_batches():
         case = dict(name=name, records=[json.dumps(r) for r in records], properties=properties,
                     s3_dates=s3_dates, header_format=header_format)
         records = [json.loads(r) for r in case['records']]
+        if not s3_dates:
+            # --load_sample_data: the source's first page as pandas writes it.
+            try:
+                case['to_json'] = frame_from_records(records, properties).to_json(
+                    date_format='iso', date_unit='us')
+            except Exception as error:
+                case['to_json_error'] = f'{type(error).__name__}: {str(error)[:120]}'
         try:
             df = frame(records, properties, s3_dates, header_format)
         except Exception as error:

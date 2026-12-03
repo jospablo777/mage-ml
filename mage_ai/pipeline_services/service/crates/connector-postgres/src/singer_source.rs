@@ -317,6 +317,42 @@ pub fn count_records(
     })
 }
 
+/// `--load_sample_data`: the first page of each named stream's rows, as records.
+pub fn sample(
+    handle: &Handle,
+    config: &PyValue,
+    catalog: &PyValue,
+    streams: &[String],
+    log: Log<'_>,
+) -> Result<Vec<(String, Vec<PyValue>)>, SingerError> {
+    let schema = match config.get("schema") {
+        Some(PyValue::Str(s)) => s.clone(),
+        _ => {
+            return Err(SingerError::Invalid(
+                "The PostgreSQL source needs schema in its config.".into(),
+            ));
+        }
+    };
+    let plans = mage_singer::source::sample_plans(
+        catalog,
+        streams,
+        &SqlDialect::Postgres { schema },
+        mage_singer::source::fetch_limit(config),
+    )?;
+    let mut session = Session {
+        handle,
+        config,
+        client: None,
+    };
+    mage_singer::source::sample(
+        &plans,
+        &mut session,
+        log,
+        RetryPolicy::from_env(),
+        &std::thread::sleep,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

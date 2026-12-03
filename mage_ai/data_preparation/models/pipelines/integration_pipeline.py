@@ -244,19 +244,25 @@ class IntegrationPipeline(Pipeline):
             streams = streams if streams else \
                 list(map(lambda s: s['tap_stream_id'], self.streams()))
             if file_path and len(streams) > 0:
-                run_args = [
-                    PYTHON,
+                from mage_ai.data_integrations import singer_runtime
+
+                is_source = BlockType.DATA_LOADER == block_type
+                run_args = singer_runtime.command(
+                    'source' if is_source else 'destination',
+                    self.source_uuid if is_source else self.destination_uuid,
                     file_path,
-                    '--config_json',
-                    config_json,
-                    '--load_sample_data',
-                    '--log_to_stdout',
-                    '1',
-                    '--settings',
-                    self.settings_file_path,
-                    '--selected_streams_json',
-                    json.dumps(streams),
-                ]
+                    [
+                        '--config_json',
+                        config_json,
+                        '--load_sample_data',
+                        '--log_to_stdout',
+                        '1',
+                        '--settings',
+                        self.settings_file_path,
+                        '--selected_streams_json',
+                        json.dumps(streams),
+                    ],
+                )
 
                 proc = subprocess.run(
                     run_args,

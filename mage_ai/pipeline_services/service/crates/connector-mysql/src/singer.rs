@@ -11,10 +11,94 @@ pub fn needs_python(config: &PyValue) -> Option<&'static str> {
     if config.get("connection_method").and_then(PyValue::as_str) == Some("ssh_tunnel") {
         return Some("connection_method ssh_tunnel is the Python program's");
     }
-    if config.get("conn_kwargs").is_some_and(PyValue::truthy) {
-        return Some("conn_kwargs are mysql-connector's arguments, which the Python program takes");
-    }
     None
+}
+
+/// `conn_kwargs`, mysql-connector's arguments, as the engine's settings: TLS (`ssl_ca`,
+/// `ssl_cert`, `ssl_key`, `ssl_disabled`, `ssl_verify_cert`, `ssl_verify_identity`),
+/// `connection_timeout`, `time_zone`, and the ones that change nothing here (`charset` for
+/// UTF-8, `use_pure`, `buffered`, `compress`, `autocommit`). Any other is refused by name,
+/// rather than ignored.
+fn connection_arguments(
+    arguments: &PyValue,
+    json: &mut serde_json::Map<String, serde_json::Value>,
+) -> Result<(), SingerError> {
+    let refuse = |message: String| SingerError::Invalid(format!("conn_kwargs: {message}"));
+    let Some(fields) = arguments.as_dict() else {
+        return Err(refuse("a map of mysql-connector arguments".into()));
+    };
+    let flag = |key: &str| fields.iter().any(|(k, v)| k == key && v.truthy());
+    let text = |key: &str| {
+        fields
+            .iter()
+            .find(|(k, _)| k == key)
+            .and_then(|(_, v)| v.py_str())
+            .filter(|v| v != "None")
+    };
+    for (key, value) in fields {
+        match key.as_str() {
+            "ssl_ca"
+            | "ssl_cert"
+            | "ssl_key"
+            | "ssl_disabled"
+            | "ssl_verify_cert"
+            | "ssl_verify_identity"
+            | "connection_timeout"
+            | "connect_timeout"
+            | "time_zone"
+            | "use_pure"
+            | "buffered"
+            | "compress"
+            | "autocommit" => {}
+            "charset" => {
+                let charset = value.py_str().unwrap_or_default().to_lowercase();
+                if !["utf8mb4", "utf8", "utf8mb3"].contains(&charset.as_str()) {
+                    return Err(refuse(format!(
+                        "charset {charset}: the engine reads and writes UTF-8 (utf8mb4)"
+                    )));
+                }
+            }
+            other => {
+                return Err(refuse(format!(
+                    "{other} is not one the engine takes (ssl_ca, ssl_cert, ssl_key, \
+                     ssl_disabled, ssl_verify_cert, ssl_verify_identity, connection_timeout, \
+                     time_zone, charset)"
+                )));
+            }
+        }
+    }
+    let mode = if flag("ssl_disabled") {
+        "disable"
+    } else if flag("ssl_verify_identity") {
+        "verify-full"
+    } else if flag("ssl_verify_cert") {
+        "verify-ca"
+    } else if text("ssl_ca").is_some() || text("ssl_cert").is_some() {
+        // mysql-connector with certificates and no verification: TLS, not verified.
+        "require"
+    } else {
+        "prefer"
+    };
+    json.insert("sslmode".into(), mode.into());
+    for (from, to) in [
+        ("ssl_ca", "sslrootcert"),
+        ("ssl_cert", "sslcert"),
+        ("ssl_key", "sslkey"),
+    ] {
+        if let Some(path) = text(from) {
+            json.insert(to.into(), path.into());
+        }
+    }
+    if text("ssl_cert").is_some() != text("ssl_key").is_some() {
+        return Err(refuse("ssl_cert and ssl_key go together".into()));
+    }
+    if let Some(seconds) = text("connection_timeout").or_else(|| text("connect_timeout")) {
+        json.insert("connect_timeout".into(), seconds.into());
+    }
+    if let Some(zone) = text("time_zone") {
+        json.insert("time_zone".into(), zone.into());
+    }
+    Ok(())
 }
 
 /// The connection settings of a Python program's config (`host`, `port`, `database`,
@@ -25,8 +109,13 @@ pub(crate) fn settings(config: &PyValue) -> Result<Settings, SingerError> {
             "{reason}: run it with MAGE_SINGER_RUNTIME=python."
         )));
     }
-    let json: serde_json::Value = serde_json::from_str(&config.dumps())
+    let mut json: serde_json::Value = serde_json::from_str(&config.dumps())
         .map_err(|e| SingerError::Invalid(format!("The config: {e}")))?;
+    if let Some(arguments) = config.get("conn_kwargs").filter(|a| a.truthy())
+        && let Some(object) = json.as_object_mut()
+    {
+        connection_arguments(arguments, object)?;
+    }
     // The stream source's wording ("MySQL source settings need host") is the config's here,
     // a destination's as well as a source's.
     Settings::new(&json).map_err(|e| {
@@ -87,13 +176,57 @@ mod tests {
     fn configs_the_python_programs_keep() {
         let config = |text: &str| PyValue::parse(text).unwrap();
         assert!(needs_python(&config(r#"{"connection_method": "ssh_tunnel"}"#)).is_some());
-        assert!(needs_python(&config(r#"{"conn_kwargs": {"ssl_ca": "x"}}"#)).is_some());
+        assert!(needs_python(&config(r#"{"conn_kwargs": {"ssl_ca": "x"}}"#)).is_none());
         assert!(
             needs_python(&config(
                 r#"{"conn_kwargs": {}, "connection_method": "direct"}"#
             ))
             .is_none()
         );
+    }
+
+    fn with(arguments: &str) -> Result<Settings, SingerError> {
+        settings(
+            &PyValue::parse(&format!(
+                r#"{{"host": "h", "database": "d", "username": "u", "conn_kwargs": {arguments}}}"#
+            ))
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn mysql_connector_arguments_become_the_engines_settings() {
+        let plain = with("{}").unwrap();
+        assert_eq!(plain.sslmode, crate::SslMode::Prefer);
+        assert_eq!(plain.time_zone, "+00:00");
+        let tls = with(
+            r#"{"ssl_ca": "/ca.pem", "ssl_cert": "/c.pem", "ssl_key": "/k.pem",
+                "connection_timeout": 30, "time_zone": "+02:00", "charset": "utf8mb4",
+                "use_pure": true}"#,
+        )
+        .unwrap();
+        // Certificates without verification: TLS, as mysql-connector makes it.
+        assert_eq!(tls.sslmode, crate::SslMode::Require);
+        assert_eq!(tls.sslrootcert.as_deref(), Some("/ca.pem"));
+        assert_eq!(tls.sslcert.as_deref(), Some("/c.pem"));
+        assert_eq!(tls.sslkey.as_deref(), Some("/k.pem"));
+        assert_eq!(tls.connect_timeout, std::time::Duration::from_secs(30));
+        assert_eq!(tls.time_zone, "+02:00");
+        let verify = |a| with(a).unwrap().sslmode;
+        assert_eq!(
+            verify(r#"{"ssl_ca": "/ca.pem", "ssl_verify_cert": true}"#),
+            crate::SslMode::VerifyCa
+        );
+        assert_eq!(
+            verify(r#"{"ssl_verify_identity": true}"#),
+            crate::SslMode::VerifyFull
+        );
+        assert_eq!(verify(r#"{"ssl_disabled": true}"#), crate::SslMode::Disable);
+        let refused = |a: &str| with(a).err().unwrap().to_string();
+        assert!(refused(r#"{"raw": true}"#).contains("raw is not one the engine takes"));
+        assert!(refused(r#"{"charset": "latin1"}"#).contains("charset latin1"));
+        assert!(refused(r#"{"ssl_cert": "/c.pem"}"#).contains("ssl_cert and ssl_key"));
+        assert!(refused(r#"{"time_zone": "x'; DROP"}"#).contains("time_zone"));
     }
 
     #[test]

@@ -128,3 +128,51 @@ def test_counts_are_the_same(postgres_settings, pg, schema, tmp_path):
         assert rust[0] == 0, rust[2]
         assert rust[1] == python[1]
         assert json.loads(rust[1])[0]['count'] > 0
+
+
+def test_sample_data_is_the_same(postgres_settings, pg, schema, tmp_path):
+    from integration_tests.postgres.test_integrations import discover, select
+
+    with pg.cursor() as cursor:
+        cursor.execute(ODD_TABLE.replace('{schema}', schema))
+        # The kinds whose sample text both programs agree on.
+        cursor.execute(f'CREATE TABLE {schema}.src (id integer PRIMARY KEY, v text, '
+                       'r double precision, b boolean, j jsonb, arr integer[])')
+        cursor.execute(f"INSERT INTO {schema}.src SELECT n, 'v/' || n, n / 7.0, n % 2 = 0, "
+                       "jsonb_build_object('n', n, 'r', n / 3.0), ARRAY[n, NULL] "
+                       'FROM generate_series(1, 300) n')
+        cursor.execute(f"UPDATE {schema}.src SET v = NULL, r = NULL, j = NULL WHERE id % 5 = 0")
+    pg.commit()
+    config_path, catalog = discover(postgres_settings, schema, tmp_path)
+    config = dict(json.loads(config_path.read_text()), batch_fetch_limit=120)
+    for stream in ('odd', 'src'):
+        catalog_path = select(json.loads(json.dumps(catalog)), tmp_path, stream=stream)
+        flags = ['--catalog', str(catalog_path), '--selected_streams_json', json.dumps([stream]),
+                 '--load_sample_data']
+
+        def sample(program, flags=flags):
+            command = ([sys.executable, str(SOURCE)] if program == 'python' else
+                       [str(singer_binary()), 'singer', 'source', 'postgresql'])
+            result = subprocess.run([*command, '--config_json', json.dumps(config), *flags],
+                                    capture_output=True, text=True, timeout=300)
+            lines = [line for line in result.stdout.splitlines() if '"SAMPLE_DATA"' in line]
+            return result.returncode, lines, result.stderr[-2000:]
+
+        python, rust = sample('python'), sample('rust')
+        assert rust[0] == 0, rust[2]
+        rs_line = json.loads(rust[1][0])
+        if stream == 'odd':
+            # I-695: Python's sample of bytea and uuid columns failed (to_json read them as
+            # bytes). The engine's shows each value as the sync writes it.
+            assert python[0] != 0 and 'UnicodeDecodeError' in python[2], python[2]
+            values = json.loads(rs_line['sample_data'])
+            assert len(values['id']) == 3
+            assert values['tstz']['1'] == '2026-01-02T03:04:05.123000+00:00', values['tstz']
+            assert values['d']['1'] == '0001-01-01', values['d']
+            assert values['n2']['0'] == 1.5, values['n2']
+            continue
+        assert python[0] == 0, python[2]
+        py_line = json.loads(python[1][0])
+        assert rs_line == py_line, (stream, rs_line['sample_data'][:3000],
+                                    py_line['sample_data'][:3000])
+        assert len(json.loads(rs_line['sample_data'])['id']) == 120

@@ -19,7 +19,7 @@ fn golden(name: &str) -> Value {
 fn iso_text_is_read_as_pandas_reads_it() {
     for case in golden("iso").as_array().unwrap() {
         let text = case["text"].as_str().unwrap();
-        match iso::parse(text) {
+        match mage_singer::iso::parse(text) {
             Ok(None) => assert_eq!(case["null"], true, "{text:?}: null"),
             Ok(Some(p)) => {
                 assert!(case.get("error").is_none(), "{text:?}: pandas refuses it");
@@ -124,7 +124,7 @@ fn plain(array: &ArrayRef, row: usize) -> Value {
 
 #[test]
 fn batches_are_the_files_the_python_programs_write() {
-    let (mut compared, mut failing) = (0, 0);
+    let (mut compared, mut failing, mut json_compared) = (0, 0, 0);
     for case in golden("batches").as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let records: Vec<PyValue> = case["records"]
@@ -138,9 +138,9 @@ fn batches_are_the_files_the_python_programs_write() {
             Value::Null => None,
             p => Some(PyValue::parse(&p.to_string()).unwrap()),
         };
-        let mut columns = frame::columns(records, properties.as_ref());
+        let mut columns = mage_singer::pandas::columns(records, properties.as_ref());
         let converted = if case["s3_dates"] == true {
-            frame::s3_conversions(
+            mage_singer::pandas::s3_conversions(
                 &mut columns,
                 properties.as_ref(),
                 case["header_format"].as_str(),
@@ -148,6 +148,22 @@ fn batches_are_the_files_the_python_programs_write() {
         } else {
             Ok(())
         };
+        if let Some(want) = case["to_json"].as_str() {
+            // --load_sample_data: the frame before S3's conversions.
+            let records: Vec<PyValue> = case["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| PyValue::parse(r.as_str().unwrap()).unwrap())
+                .collect();
+            let plain = mage_singer::pandas::columns(records, properties.as_ref());
+            assert_eq!(
+                mage_singer::pandas::to_json(&plain, rows),
+                want,
+                "{name}: to_json"
+            );
+            json_compared += 1;
+        }
         if case.get("error").is_some() {
             assert!(converted.is_err(), "{name}: Python fails");
             failing += 1;
@@ -156,7 +172,7 @@ fn batches_are_the_files_the_python_programs_write() {
         compared += 1;
         converted.unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(
-            frame::csv(&columns, rows),
+            mage_singer::pandas::csv(&columns, rows),
             case["csv"].as_str().unwrap(),
             "{name}: CSV"
         );
@@ -194,7 +210,8 @@ fn batches_are_the_files_the_python_programs_write() {
             );
         }
     }
-    assert_eq!((compared, failing), (66, 2));
+    assert_eq!((compared, failing), (69, 2));
+    assert!(json_compared > 50, "{json_compared}");
 }
 
 #[test]

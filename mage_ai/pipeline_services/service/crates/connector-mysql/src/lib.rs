@@ -69,6 +69,11 @@ pub(crate) struct Settings {
     pub snapshot: bool,
     pub sslmode: SslMode,
     pub sslrootcert: Option<String>,
+    /// A client certificate and its key (PEM files), for servers that ask for one.
+    pub sslcert: Option<String>,
+    pub sslkey: Option<String>,
+    /// The session's time zone: times are read and written in it (UTC by default).
+    pub time_zone: String,
     pub connect_timeout: Duration,
 }
 
@@ -143,6 +148,24 @@ impl Settings {
             },
             sslmode,
             sslrootcert: text(config, "sslrootcert"),
+            sslcert: text(config, "sslcert"),
+            sslkey: text(config, "sslkey"),
+            time_zone: match text(config, "time_zone") {
+                None => "+00:00".to_string(),
+                Some(zone)
+                    if !zone.is_empty()
+                        && zone
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || "+-:/_".contains(c)) =>
+                {
+                    zone
+                }
+                Some(zone) => {
+                    return Err(ConnectorError::fatal(format!(
+                        "MySQL time_zone {zone:?} is an offset (+02:00) or a zone name."
+                    )));
+                }
+            },
             connect_timeout: Duration::from_secs(
                 text(config, "connect_timeout")
                     .and_then(|t| t.parse().ok())
@@ -163,8 +186,12 @@ impl Settings {
             .pass(self.password.clone())
             .db_name(Some(self.database.clone()))
             .prefer_socket(false)
-            // Times as UTC text in the copy; names and text as UTF-8.
-            .init(vec!["SET time_zone = '+00:00'", "SET NAMES utf8mb4"])
+            // Times as UTC text in the copy (or the session zone asked for); names and text
+            // as UTF-8.
+            .init(vec![
+                format!("SET time_zone = '{}'", self.time_zone),
+                "SET NAMES utf8mb4".to_string(),
+            ])
             .ssl_opts(ssl)
     }
 
@@ -175,18 +202,24 @@ impl Settings {
                 .map(|path| vec![std::path::PathBuf::from(path).into()])
                 .unwrap_or_default()
         };
-        match self.sslmode {
-            SslMode::Disable => None,
+        let identity = match (&self.sslcert, &self.sslkey) {
+            (Some(cert), Some(key)) => Some(mysql_async::ClientIdentity::new(
+                std::path::PathBuf::from(cert).into(),
+                std::path::PathBuf::from(key).into(),
+            )),
+            _ => None,
+        };
+        let opts = match self.sslmode {
+            SslMode::Disable => return None,
             SslMode::Prefer | SslMode::Require => {
-                Some(SslOpts::default().with_danger_accept_invalid_certs(true))
+                SslOpts::default().with_danger_accept_invalid_certs(true)
             }
-            SslMode::VerifyCa => Some(
-                SslOpts::default()
-                    .with_root_certs(roots())
-                    .with_danger_skip_domain_validation(true),
-            ),
-            SslMode::VerifyFull => Some(SslOpts::default().with_root_certs(roots())),
-        }
+            SslMode::VerifyCa => SslOpts::default()
+                .with_root_certs(roots())
+                .with_danger_skip_domain_validation(true),
+            SslMode::VerifyFull => SslOpts::default().with_root_certs(roots()),
+        };
+        Some(opts.with_client_identity(identity))
     }
 }
 

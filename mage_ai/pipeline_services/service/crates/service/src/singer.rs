@@ -405,11 +405,9 @@ fn source(
     lines: &mut Lines,
     handle: tokio::runtime::Handle,
 ) -> Result<(), SingerError> {
-    if args.load_sample_data || args.show_templates {
+    if args.show_templates {
         return Err(SingerError::Invalid(
-            "The engine's source syncs, discovers, counts and tests connections; samples and \
-             templates run on the Python program."
-                .into(),
+            "--show_templates: the templates are the connector folder's templates/*.json.".into(),
         ));
     }
     let config = args.config()?;
@@ -460,6 +458,41 @@ fn source(
         query: &query,
         selected_streams: selected.as_deref(),
     };
+    if args.load_sample_data {
+        let streams = selected.clone().unwrap_or_default();
+        let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
+        let samples = sample_source(name, &handle, &config, &catalog, &streams, &mut log)?;
+        let mut stdout = std::io::stdout().lock();
+        for (stream, records) in samples {
+            // As Python writes it: frame_from_records(rows, properties).to_json(...).
+            let properties = catalog
+                .get("streams")
+                .and_then(PyValue::as_list)
+                .and_then(|all| {
+                    all.iter()
+                        .find(|s| s.get("tap_stream_id").and_then(PyValue::as_str) == Some(&stream))
+                })
+                .and_then(|s| s.get("schema"))
+                .and_then(|s| s.get("properties"))
+                .cloned();
+            let rows = records.len();
+            let columns = mage_singer::pandas::columns(records, properties.as_ref());
+            let line = PyValue::Dict(vec![
+                ("stream_id".into(), PyValue::Str(stream)),
+                (
+                    "sample_data".into(),
+                    PyValue::Str(mage_singer::pandas::to_json(&columns, rows)),
+                ),
+                ("type".into(), PyValue::Str("SAMPLE_DATA".into())),
+            ]);
+            stdout
+                .write_all(format!("{}\n", line.simplejson()).as_bytes())
+                .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))?;
+        }
+        return stdout
+            .flush()
+            .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")));
+    }
     if args.count_records {
         // As Python prints them: [{"count", "id", "stream"}, ...].
         let counts = count_source(name, &handle, request)?;
@@ -570,6 +603,23 @@ struct Request<'a> {
     state: Option<&'a PyValue>,
     query: &'a PyValue,
     selected_streams: Option<&'a [String]>,
+}
+
+fn sample_source(
+    name: &str,
+    handle: &tokio::runtime::Handle,
+    config: &PyValue,
+    catalog: &PyValue,
+    streams: &[String],
+    log: mage_singer::source::Log<'_>,
+) -> Result<Vec<(String, Vec<PyValue>)>, SingerError> {
+    match name {
+        #[cfg(feature = "mysql")]
+        "mysql" => {
+            mage_connector_mysql::singer_source::sample(handle, config, catalog, streams, log)
+        }
+        _ => mage_connector_postgres::singer_source::sample(handle, config, catalog, streams, log),
+    }
 }
 
 fn count_source(

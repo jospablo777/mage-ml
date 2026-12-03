@@ -67,7 +67,8 @@ def test_counts_are_the_same(mysql_settings, my, mysql_database, tmp_path):
     from integration_tests.mysql.test_integrations import discover, select
 
     with my.cursor() as cursor:
-        cursor.execute('CREATE TABLE src (id int PRIMARY KEY, kind varchar(3), updated_at datetime)')
+        cursor.execute(
+            'CREATE TABLE src (id int PRIMARY KEY, kind varchar(3), updated_at datetime)')
         cursor.execute(
             "INSERT INTO src WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n "
             "WHERE i < 500) SELECT i, IF(i % 3 = 0, 'a', 'b'), "
@@ -94,3 +95,42 @@ def test_counts_are_the_same(mysql_settings, my, mysql_database, tmp_path):
         assert rust[0] == 0, rust[2]
         assert rust[1] == python[1]
         assert json.loads(rust[1])[0]['count'] > 0
+
+
+def test_sample_data_is_the_same(mysql_settings, my, mysql_database, tmp_path):
+    from integration_tests.mysql.test_integrations import discover, select
+
+    with my.cursor() as cursor:
+        cursor.execute('CREATE TABLE src (id int PRIMARY KEY, v varchar(20), r double, '
+                       'flag tinyint(1), j json, big bigint unsigned)')
+        cursor.execute(
+            "INSERT INTO src WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n "
+            "WHERE i < 300) SELECT i, IF(i % 5 = 0, NULL, CONCAT('v/', i)), "
+            "IF(i % 5 = 0, NULL, i / 7), i % 2, JSON_OBJECT('n', i, 'r', i / 3), "
+            "18446744073709551615 - i FROM n")
+    my.commit()
+    config_path, catalog = discover(mysql_settings, mysql_database, tmp_path)
+    config = dict(json.loads(config_path.read_text()), batch_fetch_limit=120)
+    catalog_path = select(json.loads(json.dumps(catalog)), tmp_path, stream='src')
+    flags = ['--catalog', str(catalog_path), '--selected_streams_json', '["src"]',
+             '--load_sample_data']
+
+    def sample(program):
+        command = ([sys.executable, str(SOURCE)] if program == 'python' else
+                   [str(singer_binary()), 'singer', 'source', 'mysql'])
+        result = subprocess.run([*command, '--config_json', json.dumps(config), *flags],
+                                capture_output=True, text=True, timeout=300)
+        lines = [line for line in result.stdout.splitlines() if '"SAMPLE_DATA"' in line]
+        return result.returncode, lines, result.stderr[-2000:]
+
+    python, rust = sample('python'), sample('rust')
+    assert python[0] == 0, python[2]
+    assert rust[0] == 0, rust[2]
+    py_line, rs_line = json.loads(python[1][0]), json.loads(rust[1][0])
+    rs_data, py_data = json.loads(rs_line['sample_data']), json.loads(py_line['sample_data'])
+    # The engine shows each value as the sync writes it: a JSON column's objects, where
+    # Python's sample showed their text (I-695).
+    assert py_data.pop('j')['0'] == '{"n": 1, "r": 0.333333333}'
+    assert rs_data.pop('j')['0'] == {'n': 1, 'r': 0.333333333}
+    assert rs_data == py_data
+    assert len(json.loads(rs_line['sample_data'])['id']) == 120

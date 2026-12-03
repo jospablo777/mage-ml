@@ -8,18 +8,10 @@
 //! `tests/golden/object_batches.json` holds what the Python functions give.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
-use arrow_array::builder::{
-    BooleanBuilder, Float64Builder, Int64Builder, LargeStringBuilder, StringBuilder,
-    TimestampMicrosecondBuilder, UInt64Builder,
-};
-use arrow_array::{Array, ArrayRef, ListArray, NullArray, StructArray};
-use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
-use arrow_schema::{DataType, Field, Fields};
-use mage_singer::{PyValue, SingerError};
+use crate::{PyValue, SingerError};
 
-use super::iso::{self, Parsed};
+use crate::iso::{self, Parsed};
 
 fn invalid(message: impl Into<String>) -> SingerError {
     SingerError::Invalid(message.into())
@@ -98,25 +90,6 @@ impl Inferred {
             }
             Inferred::List(inner) => inner.writable(),
             _ => true,
-        }
-    }
-
-    fn arrow(&self) -> DataType {
-        match self {
-            Inferred::Null => DataType::Null,
-            Inferred::Bool => DataType::Boolean,
-            Inferred::Int => DataType::Int64,
-            Inferred::Float => DataType::Float64,
-            Inferred::Str => DataType::Utf8,
-            Inferred::List(inner) => {
-                DataType::List(Arc::new(Field::new("element", inner.arrow(), true)))
-            }
-            Inferred::Struct(fields) => DataType::Struct(Fields::from(
-                fields
-                    .iter()
-                    .map(|(name, t)| Field::new(name, t.arrow(), true))
-                    .collect::<Vec<_>>(),
-            )),
         }
     }
 
@@ -514,195 +487,14 @@ fn dates(name: &str, data: &Data) -> Result<Data, SingerError> {
 }
 
 /// Text for a value pyarrow cannot type: JSON for dicts and lists, str() for the rest.
-fn as_text(value: &PyValue) -> String {
+pub fn as_text(value: &PyValue) -> String {
     match value {
         PyValue::List(_) | PyValue::Dict(_) => value.dumps(),
         scalar => scalar.py_str_any(),
     }
 }
 
-fn build(t: &Inferred, values: &[Option<&PyValue>]) -> ArrayRef {
-    match t {
-        Inferred::Null => Arc::new(NullArray::new(values.len())),
-        Inferred::Bool => {
-            let mut b = BooleanBuilder::with_capacity(values.len());
-            for v in values {
-                match v {
-                    Some(PyValue::Bool(x)) => b.append_value(*x),
-                    _ => b.append_null(),
-                }
-            }
-            Arc::new(b.finish())
-        }
-        Inferred::Int => {
-            let mut b = Int64Builder::with_capacity(values.len());
-            for v in values {
-                match v {
-                    Some(PyValue::Int(d)) => b.append_option(d.parse::<i64>().ok()),
-                    _ => b.append_null(),
-                }
-            }
-            Arc::new(b.finish())
-        }
-        Inferred::Float => {
-            let mut b = Float64Builder::with_capacity(values.len());
-            for v in values {
-                match v {
-                    Some(PyValue::Int(d)) => b.append_option(d.parse::<f64>().ok()),
-                    Some(PyValue::Float(f)) => b.append_value(*f),
-                    _ => b.append_null(),
-                }
-            }
-            Arc::new(b.finish())
-        }
-        Inferred::Str => {
-            let mut b = StringBuilder::with_capacity(values.len(), values.len() * 8);
-            for v in values {
-                match v {
-                    Some(PyValue::Str(s)) => b.append_value(s),
-                    _ => b.append_null(),
-                }
-            }
-            Arc::new(b.finish())
-        }
-        Inferred::List(inner) => {
-            let mut offsets = Vec::with_capacity(values.len() + 1);
-            offsets.push(0i32);
-            let mut children: Vec<Option<&PyValue>> = Vec::new();
-            let mut valid = Vec::with_capacity(values.len());
-            for v in values {
-                match v {
-                    Some(PyValue::List(items)) => {
-                        children.extend(items.iter().map(|i| (!i.is_null()).then_some(i)));
-                        valid.push(true);
-                    }
-                    _ => valid.push(false),
-                }
-                offsets.push(children.len() as i32);
-            }
-            let field = Arc::new(Field::new("element", inner.arrow(), true));
-            Arc::new(ListArray::new(
-                field,
-                OffsetBuffer::new(ScalarBuffer::from(offsets)),
-                build(inner, &children),
-                Some(NullBuffer::from(valid)),
-            ))
-        }
-        Inferred::Struct(fields) => {
-            let arrays: Vec<ArrayRef> = fields
-                .iter()
-                .map(|(name, t)| {
-                    let child: Vec<Option<&PyValue>> = values
-                        .iter()
-                        .map(|v| match v {
-                            Some(PyValue::Dict(_)) => {
-                                v.and_then(|d| d.get(name)).filter(|x| !x.is_null())
-                            }
-                            _ => None,
-                        })
-                        .collect();
-                    build(t, &child)
-                })
-                .collect();
-            let arrow_fields = match t.arrow() {
-                DataType::Struct(f) => f,
-                _ => unreachable!(),
-            };
-            let valid: Vec<bool> = values
-                .iter()
-                .map(|v| matches!(v, Some(PyValue::Dict(_))))
-                .collect();
-            Arc::new(StructArray::new(
-                arrow_fields,
-                arrays,
-                Some(NullBuffer::from(valid)),
-            ))
-        }
-    }
-}
-
 impl Column {
-    /// The column's Arrow field and array, as pyarrow writes it.
-    pub fn arrow(&self) -> (Field, ArrayRef) {
-        let (t, array): (DataType, ArrayRef) = match &self.data {
-            Data::NullableInt(values) => (
-                DataType::Int64,
-                Arc::new(values.iter().copied().collect::<arrow_array::Int64Array>()),
-            ),
-            Data::Int(values) => (
-                DataType::Int64,
-                Arc::new(arrow_array::Int64Array::from(values.clone())),
-            ),
-            Data::UInt(values) => {
-                let mut b = UInt64Builder::with_capacity(values.len());
-                b.append_slice(values);
-                (DataType::UInt64, Arc::new(b.finish()))
-            }
-            Data::Float(values) => (
-                DataType::Float64,
-                Arc::new(
-                    values
-                        .iter()
-                        .map(|f| (!f.is_nan()).then_some(*f))
-                        .collect::<arrow_array::Float64Array>(),
-                ),
-            ),
-            Data::Bool(values) => (
-                DataType::Boolean,
-                Arc::new(arrow_array::BooleanArray::from(values.clone())),
-            ),
-            Data::Text(values) => {
-                let mut b = LargeStringBuilder::with_capacity(values.len(), values.len() * 8);
-                for v in values {
-                    b.append_option(v.as_deref());
-                }
-                (DataType::LargeUtf8, Arc::new(b.finish()))
-            }
-            Data::Objects(values, Some(t)) => {
-                let refs: Vec<Option<&PyValue>> = values
-                    .iter()
-                    .map(|v| {
-                        v.as_ref()
-                            .filter(|x| !matches!(x, PyValue::Float(f) if f.is_nan()))
-                    })
-                    .collect();
-                (t.arrow(), build(t, &refs))
-            }
-            Data::Objects(values, None) => {
-                let mut b = LargeStringBuilder::with_capacity(values.len(), values.len() * 8);
-                for v in values {
-                    match v {
-                        Some(PyValue::Float(f)) if f.is_nan() => b.append_null(),
-                        Some(v) => b.append_value(as_text(v)),
-                        None => b.append_null(),
-                    }
-                }
-                (DataType::LargeUtf8, Arc::new(b.finish()))
-            }
-            Data::Dates(values, utc, unit) => {
-                let mut b = TimestampMicrosecondBuilder::with_capacity(values.len());
-                for v in values {
-                    b.append_option(v.map(|p| {
-                        if *unit == "ns" {
-                            // pyarrow truncates nanoseconds toward zero.
-                            p.total_nanos().unwrap_or_default() / 1_000
-                        } else {
-                            p.floor_micros()
-                        }
-                    }));
-                }
-                let array = b.finish();
-                let array = if *utc {
-                    array.with_timezone("UTC")
-                } else {
-                    array
-                };
-                (array.data_type().clone(), Arc::new(array))
-            }
-        };
-        (Field::new(&self.name, t, true), array)
-    }
-
     /// pandas_type, numpy_type and metadata in pyarrow's pandas metadata.
     pub fn pandas_types(&self) -> (String, String, serde_json::Value) {
         let (pandas, numpy) = match &self.data {
@@ -747,7 +539,7 @@ impl Column {
             }
             Data::Float(values) => {
                 if !values[row].is_nan() {
-                    out.push_str(&mage_singer::pyvalue::float_str(values[row]));
+                    out.push_str(&crate::pyvalue::float_str(values[row]));
                 }
             }
             Data::Bool(values) => out.push_str(if values[row] { "True" } else { "False" }),
@@ -928,4 +720,167 @@ pub fn pandas_metadata(columns: &[Column], rows: usize) -> serde_json::Value {
         "creator": {"library": "mage-service", "version": env!("CARGO_PKG_VERSION")},
         "pandas_version": "3.0.6",
     })
+}
+
+/// A double as pandas' JSON writer (ujson's `modp_dtoa2`, 10 decimals) writes it; None for
+/// NaN and infinities, which it writes as null.
+pub fn json_double(value: f64) -> Option<String> {
+    if !value.is_finite() {
+        return None;
+    }
+    let negative = value < 0.0;
+    let magnitude = value.abs();
+    if magnitude > 1e16 || (magnitude != 0.0 && magnitude < 1e-15) {
+        return Some(general(value));
+    }
+    const SCALE: u64 = 10_000_000_000;
+    let mut whole = magnitude as u64;
+    let scaled = (magnitude - whole as f64) * SCALE as f64;
+    let mut frac = scaled as u64;
+    let diff = scaled - frac as f64;
+    if diff > 0.5 || (diff == 0.5 && (frac == 0 || frac & 1 == 1)) {
+        frac += 1;
+        if frac >= SCALE {
+            frac = 0;
+            whole += 1;
+        }
+    }
+    let mut out = String::new();
+    if negative {
+        out.push('-');
+    }
+    out.push_str(&whole.to_string());
+    out.push('.');
+    if frac == 0 {
+        out.push('0');
+    } else {
+        out.push_str(format!("{frac:010}").trim_end_matches('0'));
+    }
+    Some(out)
+}
+
+/// C's `%.10g` for the values written in exponent form.
+fn general(value: f64) -> String {
+    let text = format!("{value:.9e}");
+    let (mantissa, exponent) = text.split_once('e').expect("an exponent");
+    let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+    let exponent: i32 = exponent.parse().expect("an exponent");
+    let sign = if exponent < 0 { '-' } else { '+' };
+    format!("{mantissa}e{sign}{:02}", exponent.abs())
+}
+
+/// A string as pandas' JSON writer escapes it: ASCII only, `/` escaped.
+fn json_string(text: &str, out: &mut String) {
+    use std::fmt::Write;
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '/' => out.push_str("\\/"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    let _ = write!(out, "\\u{unit:04x}");
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+/// A Python value as pandas' JSON writer writes an object cell.
+fn json_value(value: &PyValue, out: &mut String) {
+    match value {
+        PyValue::Null => out.push_str("null"),
+        PyValue::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        PyValue::Int(digits) | PyValue::Decimal(digits) => out.push_str(digits),
+        PyValue::Float(f) => out.push_str(json_double(*f).as_deref().unwrap_or("null")),
+        PyValue::Str(s) => json_string(s, out),
+        PyValue::List(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                json_value(item, out);
+            }
+            out.push(']');
+        }
+        PyValue::Dict(fields) => {
+            out.push('{');
+            for (i, (key, item)) in fields.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                json_string(key, out);
+                out.push(':');
+                json_value(item, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+impl Column {
+    fn json_cell(&self, row: usize, out: &mut String) {
+        let null = |out: &mut String| out.push_str("null");
+        match &self.data {
+            Data::NullableInt(values) => match values[row] {
+                Some(n) => out.push_str(&n.to_string()),
+                None => null(out),
+            },
+            Data::Int(values) => out.push_str(&values[row].to_string()),
+            Data::UInt(values) => out.push_str(&values[row].to_string()),
+            Data::Float(values) => {
+                out.push_str(json_double(values[row]).as_deref().unwrap_or("null"))
+            }
+            Data::Bool(values) => out.push_str(if values[row] { "true" } else { "false" }),
+            Data::Text(values) => match &values[row] {
+                Some(s) => json_string(s, out),
+                None => null(out),
+            },
+            Data::Objects(values, _) => match &values[row] {
+                Some(v) => json_value(v, out),
+                None => null(out),
+            },
+            // Not in a sample: frame_from_records leaves date-time text as text.
+            Data::Dates(values, _, _) => match &values[row] {
+                Some(p) => {
+                    let mut text = String::new();
+                    timestamp_text(p, &mut text);
+                    json_string(&text, out)
+                }
+                None => null(out),
+            },
+        }
+    }
+}
+
+/// `df.to_json(date_format='iso', date_unit='us')`: each column's values by row label.
+pub fn to_json(columns: &[Column], rows: usize) -> String {
+    let mut out = String::from("{");
+    for (i, column) in columns.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        json_string(&column.name, &mut out);
+        out.push_str(":{");
+        for row in 0..rows {
+            if row > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!("\"{row}\":"));
+            column.json_cell(row, &mut out);
+        }
+        out.push('}');
+    }
+    out.push('}');
+    out
 }

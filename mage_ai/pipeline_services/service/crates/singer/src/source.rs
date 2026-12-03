@@ -402,6 +402,57 @@ pub fn plan(
     Ok(plans)
 }
 
+/// `--load_sample_data`: the first page of each named stream (whether selected or not),
+/// as `load_data(stream, sample_data=True)` reads it: no bookmarks, no filters, `LIMIT` of
+/// the source's fetch limit.
+pub fn sample_plans(
+    catalog: &PyValue,
+    streams: &[String],
+    dialect: &SqlDialect,
+    fetch_limit: u64,
+) -> Result<Vec<StreamPlan>, SingerError> {
+    let entries = catalog
+        .get("streams")
+        .and_then(PyValue::as_list)
+        .ok_or_else(|| invalid("The catalog has no streams."))?;
+    let empty = PyValue::Dict(Vec::new());
+    let mut plans = Vec::new();
+    for id in streams {
+        let entry = entries
+            .iter()
+            .find(|s| text_of(s.get("tap_stream_id")).as_deref() == Some(id.as_str()))
+            .ok_or_else(|| invalid(format!("Stream {id} is not in the catalog.")))?;
+        if let Some(why) = needs_python(entry) {
+            return Err(invalid(format!(
+                "Run this stream with the Python source: {why}."
+            )));
+        }
+        let metadata = entry
+            .get("metadata")
+            .and_then(PyValue::as_list)
+            .unwrap_or_default();
+        let page = Batch {
+            offset: 0,
+            limit: Some(fetch_limit),
+        };
+        plans.push(plan_stream(entry, metadata, None, &empty, dialect, page)?);
+    }
+    Ok(plans)
+}
+
+/// The SQL sources' `fetch_limit`: subbatch_fetch_limit, else batch_fetch_limit, else 50,000.
+pub fn fetch_limit(config: &PyValue) -> u64 {
+    ["subbatch_fetch_limit", "batch_fetch_limit"]
+        .iter()
+        .filter_map(|key| match config.get(key) {
+            Some(PyValue::Int(digits)) => digits.parse::<u64>().ok().filter(|n| *n > 0),
+            Some(PyValue::Float(f)) if *f >= 1.0 => Some(*f as u64),
+            _ => None,
+        })
+        .next()
+        .unwrap_or(50_000)
+}
+
 /// A batch's rows: `_offset` and `_limit` of the query.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Batch {
@@ -748,6 +799,37 @@ fn open(
 /// Python source's log lines. A lost connection (or a server restarting) is retried after a
 /// pause that doubles; a read cut short continues after its last written row when the rows'
 /// order is total, and fails when it is not.
+/// `--load_sample_data`: each plan's rows as the records a sync writes (read through the
+/// same lines), by stream, in the plans' order.
+pub fn sample(
+    plans: &[StreamPlan],
+    session: &mut dyn SourceSession,
+    log: Log<'_>,
+    policy: crate::RetryPolicy,
+    sleep: &dyn Fn(std::time::Duration),
+) -> Result<Vec<(String, Vec<PyValue>)>, SingerError> {
+    let mut out: Vec<u8> = Vec::new();
+    sync(plans, session, &mut out, log, policy, sleep)?;
+    let mut samples: Vec<(String, Vec<PyValue>)> = plans
+        .iter()
+        .map(|p| (p.tap_stream_id.clone(), Vec::new()))
+        .collect();
+    let text = String::from_utf8(out).map_err(|e| invalid(format!("the rows: {e}")))?;
+    for line in text.lines() {
+        if !line.starts_with(r#"{"type": "RECORD""#) {
+            continue;
+        }
+        let message = PyValue::parse(line)?;
+        let stream = text_of(message.get("stream")).unwrap_or_default();
+        if let Some((_, records)) = samples.iter_mut().find(|(id, _)| *id == stream)
+            && let Some(record) = message.take("record")
+        {
+            records.push(record);
+        }
+    }
+    Ok(samples)
+}
+
 pub fn sync(
     plans: &[StreamPlan],
     session: &mut dyn SourceSession,

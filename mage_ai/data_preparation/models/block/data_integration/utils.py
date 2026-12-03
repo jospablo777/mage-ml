@@ -52,7 +52,6 @@ from mage_ai.data_preparation.models.block.data_integration.data import (
 )
 from mage_ai.data_preparation.models.block.data_integration.schema import build_schema
 from mage_ai.data_preparation.models.constants import (
-    PYTHON_COMMAND,
     BlockLanguage,
     BlockType,
 )
@@ -1586,9 +1585,9 @@ def __fetch_data_from_source_block(
     outputs = {}
 
     try:
+        from mage_ai.data_integrations import singer_runtime
+
         run_args = [
-            PYTHON_COMMAND,
-            module_file_path,
             '--config_json',
             simplejson.dumps(
                 config,
@@ -1603,6 +1602,10 @@ def __fetch_data_from_source_block(
             '--selected_streams_json',
             json.dumps(stream_ids),
         ]
+        run_args = singer_runtime.command(
+            'source' if is_source else 'destination', data_integration_uuid, module_file_path,
+            run_args,
+        )
 
         proc = subprocess.run(
             run_args,

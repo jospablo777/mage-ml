@@ -97,7 +97,8 @@ class SingerRuntimeTest(TestCase):
         stream = dict(replication_method='FULL_TABLE')
         self.assertIn('ssh_tunnel', singer_runtime.needs_python(
             stream, dict(connection_method='ssh_tunnel')))
-        self.assertIn('conn_kwargs', singer_runtime.needs_python(
+        # The engine takes mysql-connector's TLS, timeout and time zone arguments.
+        self.assertIsNone(singer_runtime.needs_python(
             stream, dict(conn_kwargs=dict(ssl_ca='/ca.pem'))))
         self.assertIsNone(singer_runtime.needs_python(
             stream, dict(connection_method='direct', conn_kwargs={})))
@@ -132,13 +133,13 @@ class SingerRuntimeTest(TestCase):
                                               ['--config_json', config, *arguments])
 
             for flags in (['--discover'], ['--discover', '--discover_streams'],
-                          ['--test_connection'], ['--count_records']):
+                          ['--test_connection'], ['--count_records'], ['--load_sample_data']):
                 self.assertEqual(command('source', *flags)[:4],
                                  [engine, 'singer', 'source', 'postgresql'], flags)
             self.assertEqual(command('destination', '--test_connection')[:3],
                              [engine, 'singer', 'destination'])
-            # Samples run on Python, as does a config only Python takes.
-            self.assertEqual(command('source', '--load_sample_data')[:2],
+            # Templates run on Python, as does a config only Python takes.
+            self.assertEqual(command('source', '--show_templates')[:2],
                              [PYTHON_COMMAND, source])
             config = '{"connection_method": "ssh_tunnel"}'
             self.assertEqual(command('source', '--discover')[:2], [PYTHON_COMMAND, source])

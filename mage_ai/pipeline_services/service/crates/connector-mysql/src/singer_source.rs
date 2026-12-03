@@ -232,6 +232,37 @@ pub fn count_records(
     })
 }
 
+/// `--load_sample_data`: the first page of each named stream's rows, as records.
+pub fn sample(
+    handle: &Handle,
+    config: &PyValue,
+    catalog: &PyValue,
+    streams: &[String],
+    log: Log<'_>,
+) -> Result<Vec<(String, Vec<PyValue>)>, SingerError> {
+    let settings = settings(config)?;
+    let plans = mage_singer::source::sample_plans(
+        catalog,
+        streams,
+        &SqlDialect::MySql,
+        mage_singer::source::fetch_limit(config),
+    )?;
+    let mut session = Session {
+        handle,
+        settings,
+        conn: None,
+    };
+    let samples = mage_singer::source::sample(
+        &plans,
+        &mut session,
+        log,
+        RetryPolicy::from_env(),
+        &std::thread::sleep,
+    );
+    close(handle, session.conn.take());
+    samples
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

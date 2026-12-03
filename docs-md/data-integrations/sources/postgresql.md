@@ -49,9 +49,11 @@ rows of 8 columns (PostgreSQL 17 in Docker, Apple silicon):
   `MAGE_SINGER_RETRIES` and `MAGE_SINGER_RETRY_SECONDS` change how many and how soon.
 - A value it cannot read names its stream, row and column. Range columns (`int4range`,
   `daterange`, ...) are written as their text; the Python source failed on them.
-- Discovery (the streams and their columns), record counts and connection tests run on
-  the engine too, and streams with `auto_add_new_fields` are discovered again at the start
-  of each sync, their new columns added and selected.
+- Discovery (the streams and their columns), record counts, sample data and connection
+  tests run on the engine too, and streams with `auto_add_new_fields` are discovered again
+  at the start of each sync, their new columns added and selected. Sample data shows each
+  value as the sync writes it (dates and decimals as their text and numbers, JSON columns
+  as objects); the Python source's sample failed on `uuid` and `bytea` columns.
 - `LOG_BASED` streams run on the Python source. `MAGE_SINGER_RUNTIME` chooses: `auto` (the
   default), `rust` or `python`.
 

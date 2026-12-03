@@ -4,15 +4,14 @@
 //!
 //! Each batch is one object, `<object_key_path>/<table>[/<date_partition_format>]/` and
 //! `<%Y%m%d-%H%M%S-%f>-<8 hex>.<parquet|csv>`, holding the frame the Python programs build
-//! from the records ([`frame`]): the same columns, types, values and pandas metadata in
+//! from the records ([`mage_singer::pandas`]): the same columns, types, values and pandas metadata in
 //! Parquet, the same text in CSV.
 //!
 //! A `role_arn` without keys is assumed through STS ([`assume_role`]). Different on purpose:
 //! Unicode digits in text that an integer column converts are kept as text.
 
+pub mod arrow;
 pub mod assume_role;
-pub mod frame;
-pub mod iso;
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -274,11 +273,11 @@ impl SingerObjects {
 fn collect(
     records: &dyn Records,
     properties: Option<&PyValue>,
-) -> Result<Vec<frame::Column>, SingerError> {
+) -> Result<Vec<mage_singer::pandas::Column>, SingerError> {
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
         .clamp(1, 8);
-    let mut collector = frame::Collector::new(records.len());
+    let mut collector = mage_singer::pandas::Collector::new(records.len());
     let mut start = 0;
     while start < records.len() {
         let end = (start + workers * CHUNK).min(records.len());
@@ -306,11 +305,14 @@ fn collect(
 }
 
 /// The frame's Parquet file, as `to_parquet(coerce_timestamps='us')` writes it.
-pub fn parquet_bytes(columns: &[frame::Column], rows: usize) -> Result<Vec<u8>, SingerError> {
-    let (fields, arrays): (Vec<_>, Vec<_>) = columns.iter().map(frame::Column::arrow).unzip();
+pub fn parquet_bytes(
+    columns: &[mage_singer::pandas::Column],
+    rows: usize,
+) -> Result<Vec<u8>, SingerError> {
+    let (fields, arrays): (Vec<_>, Vec<_>) = columns.iter().map(arrow::column).unzip();
     let metadata = std::collections::HashMap::from([(
         "pandas".to_string(),
-        frame::pandas_metadata(columns, rows).to_string(),
+        mage_singer::pandas::pandas_metadata(columns, rows).to_string(),
     )]);
     let schema = Arc::new(Schema::new_with_metadata(fields, metadata));
     let batch = if arrays.is_empty() {
@@ -341,12 +343,12 @@ pub fn parquet_bytes(columns: &[frame::Column], rows: usize) -> Result<Vec<u8>, 
 /// The batch's file: its bytes, as the Python program builds them.
 pub fn file_bytes(
     settings: &Settings,
-    mut columns: Vec<frame::Column>,
+    mut columns: Vec<mage_singer::pandas::Column>,
     rows: usize,
     properties: Option<&PyValue>,
 ) -> Result<Vec<u8>, SingerError> {
     if settings.program == Program::AmazonS3 {
-        frame::s3_conversions(
+        mage_singer::pandas::s3_conversions(
             &mut columns,
             properties,
             settings.column_header_format.as_deref(),
@@ -354,7 +356,7 @@ pub fn file_bytes(
     }
     match settings.file_type {
         FileType::Parquet => parquet_bytes(&columns, rows),
-        FileType::Csv => Ok(frame::csv(&columns, rows).into_bytes()),
+        FileType::Csv => Ok(mage_singer::pandas::csv(&columns, rows).into_bytes()),
     }
 }
 

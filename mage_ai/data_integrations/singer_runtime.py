@@ -60,8 +60,6 @@ def needs_python(stream: Optional[dict], config: Optional[dict] = None) -> Optio
     if isinstance(config, dict):
         if config.get('connection_method') == 'ssh_tunnel':
             return 'connection_method ssh_tunnel opens the tunnel in Python'
-        if config.get('conn_kwargs'):
-            return 'conn_kwargs are arguments of the Python database client'
         for key in ('stream_maps', 'add_record_metadata', 'datetime_error_treatment'):
             if config.get(key):
                 return f'{key} is read by the Python program'
@@ -118,7 +116,8 @@ def program(role: str, uuid: str, module_file_path: str,
 
 # The modes the engine's programs run besides a sync; the others run on Python.
 ENGINE_MODES = {
-    'source': ('--discover', '--discover_streams', '--test_connection', '--count_records'),
+    'source': ('--discover', '--discover_streams', '--test_connection', '--count_records',
+               '--load_sample_data'),
     'destination': ('--test_connection', '--truncate_table'),
 }
 MODES = ('--discover', '--discover_streams', '--test_connection', '--count_records',

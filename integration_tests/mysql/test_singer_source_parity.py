@@ -245,3 +245,39 @@ def test_the_rust_source_continues_after_a_lost_connection(mysql_settings, my,
                                     mysql_settings, 'big')
     assert killed == 1
     assert python.returncode != 0
+
+
+def test_connection_arguments_are_taken_as_python_takes_them(mysql_settings, my,
+                                                             mysql_database, tmp_path):
+    """conn_kwargs ran on Python only; the engine takes mysql-connector's TLS, timeout and
+    time zone arguments: TIMESTAMP values read in the session's zone, as in Python."""
+    with my.cursor() as cursor:
+        cursor.execute('CREATE TABLE src (id int PRIMARY KEY, at timestamp(3) NULL, '
+                       'dt datetime)')
+        cursor.execute("INSERT INTO src VALUES (1, '2026-01-01 00:00:00.123', "
+                       "'2026-01-01 00:00:00'), (2, NULL, NULL)")
+    config_path, catalog = discover(mysql_settings, mysql_database, tmp_path)
+    config = json.loads(config_path.read_text())
+    config['conn_kwargs'] = dict(time_zone='+02:00', ssl_disabled=True, connection_timeout=20,
+                                 charset='utf8mb4')
+    config_path.write_text(json.dumps(config))
+    catalog_path = select(catalog, tmp_path)
+    python, rust = both(config_path, catalog_path)
+    assert_same(python, rust, rows=2)
+
+    def at(lines):
+        record = next(json.loads(line) for line in lines if '"RECORD"' in line[:20])
+        return record['record']['at']
+
+    zoned = at(rust[1])
+    del config['conn_kwargs']
+    config_path.write_text(json.dumps(config))
+    utc = at(run('rust', config_path, catalog_path)[1])
+    hours = lambda text: int(text[11:13])  # noqa: E731
+    assert (hours(zoned) - hours(utc)) % 24 == 2, (zoned, utc)
+
+    # An argument the engine does not take is refused by name, not ignored.
+    config['conn_kwargs'] = dict(raw=True)
+    config_path.write_text(json.dumps(config))
+    code, _, output = run('rust', config_path, catalog_path)
+    assert code != 0 and 'raw is not one the engine takes' in output, output

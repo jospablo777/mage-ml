@@ -84,8 +84,11 @@ in Docker, Apple silicon):
   time (`write_ms`).
 - Names are quoted, so a column or table named like a number or keyword works. A session
   with `NO_BACKSLASH_ESCAPES` keeps backslashes as they are.
-- Configurations with `connection_method: ssh_tunnel` or `conn_kwargs` run on the Python
-  program.
+- `conn_kwargs` takes mysql-connector's `ssl_ca`, `ssl_cert`, `ssl_key`, `ssl_disabled`,
+  `ssl_verify_cert`, `ssl_verify_identity`, `connection_timeout`, `time_zone` and a UTF-8
+  `charset` (`use_pure`, `buffered`, `compress` and `autocommit` change nothing); any other
+  argument stops the run, naming it.
+- Configurations with `connection_method: ssh_tunnel` run on the Python program.
 
 `MAGE_SINGER_RUNTIME` chooses: `auto` (the default: Rust when the installed engine has the
 destination), `rust` (an error when it cannot be used, which says why) or `python`. A
