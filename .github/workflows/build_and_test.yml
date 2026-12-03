@@ -364,8 +364,9 @@ jobs:
   integration:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    # A cold Rust blocks cache (evicted) costs about 40 minutes of the limit.
-    timeout-minutes: 120
+    # A cold Rust blocks cache (evicted, or a new key) costs about 77 minutes of the limit
+    # (2026-12-03): the groups that restore it then still finish.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -664,7 +665,10 @@ jobs:
           path: ~/.cache/mage/rust/target
           # The ml group builds its block with every feature (MAGE_RUST_FEATURES), which the
           # shared cache does not hold: it has a cache of its own, started from the shared one.
-          key: rust-blocks-${{ matrix.id == 'ml' && 'ml-' || '' }}${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('mage_ai/data_preparation/models/block/rust/sdk/Cargo.toml', 'mage_ai/data_preparation/models/block/rust/sdk/Cargo.lock', 'mage_ai/data_preparation/models/block/rust/workspace.py', 'integration_tests/Makefile') }}
+          # The build's inputs only: an edit to integration_tests/Makefile (its test
+          # settings) changed the key, and every group built Polars cold (77 minutes, past
+          # the streaming group's limit) until the pipelines group saved it again.
+          key: rust-blocks-${{ matrix.id == 'ml' && 'ml-' || '' }}${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('mage_ai/data_preparation/models/block/rust/sdk/Cargo.toml', 'mage_ai/data_preparation/models/block/rust/sdk/Cargo.lock', 'mage_ai/data_preparation/models/block/rust/workspace.py') }}-${{ env.MAGE_RUST_FEATURES }}
           restore-keys: |
             rust-blocks-${{ matrix.id == 'ml' && 'ml-' || '' }}${{ runner.os }}-${{ env.RUST_VERSION }}-
             rust-blocks-${{ runner.os }}-${{ env.RUST_VERSION }}-
