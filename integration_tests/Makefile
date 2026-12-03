@@ -37,6 +37,8 @@ export MAGE_TEST_S3_ACCESS_KEY ?= mage-test
 export MAGE_TEST_S3_SECRET_KEY ?= mage-test-secret
 export MAGE_TEST_GCS_PORT ?= 14443
 export MAGE_TEST_GCS_URL ?= http://127.0.0.1:$(MAGE_TEST_GCS_PORT)
+# Azurite runs in CI only; set it to run the Azure tests elsewhere.
+export MAGE_TEST_AZURE_CONNECTION ?=
 export MAGE_TEST_ICEBERG_PORT ?= 18181
 export MAGE_TEST_ICEBERG_URI ?= http://127.0.0.1:$(MAGE_TEST_ICEBERG_PORT)
 export MAGE_TEST_MYSQL_HOST ?= 127.0.0.1

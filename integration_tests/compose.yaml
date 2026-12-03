@@ -88,6 +88,15 @@ services:
     ports:
       - "${MAGE_TEST_S3_PORT:-19000}:9000"
 
+  # Azure Blob Storage's emulator, in memory, for the Azure source. CI only: it is not
+  # started on developer machines. Port 10000, where UseDevelopmentStorage=true looks.
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--blobPort", "10000",
+              "--inMemoryPersistence", "--skipApiVersionCheck", "--loose"]
+    ports:
+      - "10000:10000"
+
   # Google Cloud Storage's JSON API, in memory, for the GCS connectors. Clients reach it
   # through STORAGE_EMULATOR_HOST, as Google's libraries do.
   gcs:

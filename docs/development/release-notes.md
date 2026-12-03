@@ -4,8 +4,8 @@
 
 ### Data integration connectors on the engine
 
-- The PostgreSQL, MySQL, MongoDB, Amazon S3 and Google Cloud Storage sources and the
-  PostgreSQL, MySQL, ClickHouse, Amazon S3, Google Cloud Storage, Kafka, Delta Lake (S3,
+- The PostgreSQL, MySQL, MongoDB, Amazon S3, Google Cloud Storage and Azure Blob Storage
+  sources and the PostgreSQL, MySQL, ClickHouse, Amazon S3, Google Cloud Storage, Kafka, Delta Lake (S3,
   Azure), MongoDB, Elasticsearch and OpenSearch destinations run on the engine
   (`mage-service singer`), which `uv pip install "mage-ml[integrations]"` installs. Their
   Python programs are removed. They take the same settings and write the same tables,
@@ -20,7 +20,7 @@
 - A destination batch is one transaction: a run stopped in the middle leaves none of its
   rows, and a batch that lost its connection is written again on a new one.
 - PostgreSQL `LOG_BASED` streams and MySQL sources through an SSH bastion run on the engine.
-- Amazon S3 and Google Cloud Storage sources: a million rows in 20 CSV files in 0.45 s
+- Amazon S3, Google Cloud Storage and Azure Blob Storage sources: a million rows in 20 CSV files in 0.45 s
   (Python 9.6 s), in Parquet 0.51 s (9.8 s), with a tenth of the memory or less and the same
   lines byte for byte. CSV is typed as before (Polars' rules, every row read); Parquet
   discovery reads only the footer. Fixed: CSV integers past 64 bits, CSV that is not UTF-8,

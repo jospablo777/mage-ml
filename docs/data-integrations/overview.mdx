@@ -23,8 +23,8 @@ checkout, add `--extra integrations-all` to the `uv sync` command you installed 
 ### Connector extras
 
 The PostgreSQL, MySQL, MongoDB, Amazon S3 and Google Cloud Storage sources and destinations,
-and the ClickHouse, Kafka, Delta Lake, Elasticsearch and OpenSearch destinations, run on the
-engine and need nothing else. A Python connector with libraries of
+the Azure Blob Storage source, and the ClickHouse, Kafka, Delta Lake, Elasticsearch and
+OpenSearch destinations, run on the engine and need nothing else. A Python connector with libraries of
 its own has an extra of `mage-integrations`, so an installation holds only the libraries of
 the connectors it uses (`mage-integrations[all]`, or `mage-ml[integrations-all]`, installs
 them all: about 140 packages and 1 GB). A run whose connector's libraries are missing stops
@@ -35,7 +35,6 @@ before it starts and gives the command, such as `uv pip install
 | --- | --- |
 | `airtable` | airtable destination, airtable source |
 | `api` | api source |
-| `azure-blob-storage` | azure_blob_storage source |
 | `bigquery` | bigquery destination, bigquery source |
 | `couchbase` | couchbase source |
 | `doris` | doris destination, doris source |

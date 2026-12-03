@@ -42,6 +42,8 @@ fn invalid(message: impl Into<String>) -> SingerError {
 pub enum Program {
     AmazonS3,
     GoogleCloudStorage,
+    /// A source only (`sources/azure_blob_storage`).
+    AzureBlobStorage,
 }
 
 impl Program {
@@ -49,6 +51,7 @@ impl Program {
         match self {
             Program::AmazonS3 => "Amazon S3",
             Program::GoogleCloudStorage => "Google Cloud Storage",
+            Program::AzureBlobStorage => "Azure Blob Storage",
         }
     }
 }
@@ -98,6 +101,9 @@ pub fn posix_join(parts: &[&str]) -> String {
 impl Settings {
     pub fn new(program: Program, config: &PyValue) -> Result<Settings, SingerError> {
         let name = program.label();
+        if program == Program::AzureBlobStorage {
+            return Err(invalid(format!("The engine has no {name} destination.")));
+        }
         let needs = |key: &str| {
             text(config, key).ok_or_else(|| {
                 invalid(format!("The {name} destination needs {key} in its config."))
@@ -106,7 +112,7 @@ impl Settings {
         let bucket = needs("bucket")?;
         let key_path = match program {
             Program::AmazonS3 => needs("object_key_path")?,
-            Program::GoogleCloudStorage => text(config, "object_key_path").unwrap_or_default(),
+            _ => text(config, "object_key_path").unwrap_or_default(),
         };
         let table = needs("table")?;
         let file_type = match text(config, "file_type").as_deref() {
@@ -127,7 +133,7 @@ impl Settings {
             date_partition_format: text(config, "date_partition_format").filter(|f| !f.is_empty()),
             column_header_format: match program {
                 Program::AmazonS3 => text(config, "column_header_format"),
-                Program::GoogleCloudStorage => None,
+                _ => None,
             },
         })
     }
@@ -177,6 +183,17 @@ pub(crate) fn store(
             }
             Arc::new(builder.build().map_err(fail)?)
         }
+        Program::AzureBlobStorage => {
+            let connection = text(config, "connection_string")
+                .filter(|c| !c.is_empty())
+                .ok_or_else(|| {
+                    invalid("The Azure Blob Storage source needs connection_string in its config.")
+                })?;
+            azure_builder(&connection, bucket)?
+                .build()
+                .map(|s| Arc::new(s) as Arc<dyn ObjectStore>)
+                .map_err(fail)?
+        }
         Program::GoogleCloudStorage => {
             let mut builder =
                 object_store::gcp::GoogleCloudStorageBuilder::from_env().with_bucket_name(bucket);
@@ -222,6 +239,75 @@ pub(crate) fn store(
             Arc::new(builder.build().map_err(fail)?)
         }
     })
+}
+
+/// An Azure storage connection string's pairs (`Key=value;...`; a value may hold `=`).
+pub fn connection_pairs(connection: &str) -> Vec<(String, String)> {
+    connection
+        .split(';')
+        .filter_map(|pair| {
+            let (key, value) = pair.split_once('=')?;
+            Some((key.trim().to_string(), value.trim().to_string()))
+        })
+        .filter(|(key, _)| !key.is_empty())
+        .collect()
+}
+
+/// The container's store from a connection string, as `BlobServiceClient
+/// .from_connection_string` reads it: the account and its key or SAS token, the blob
+/// endpoint (or one from the endpoint suffix), and `UseDevelopmentStorage=true` for Azurite
+/// (at `AZURITE_BLOB_STORAGE_URL`, by default http://127.0.0.1:10000).
+pub fn azure_builder(
+    connection: &str,
+    container: &str,
+) -> Result<object_store::azure::MicrosoftAzureBuilder, SingerError> {
+    use object_store::azure::{AzureConfigKey, MicrosoftAzureBuilder};
+    let pairs = connection_pairs(connection);
+    let get = |key: &str| {
+        pairs
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
+            .map(|(_, v)| v.clone())
+            .filter(|v| !v.is_empty())
+    };
+    let mut builder = MicrosoftAzureBuilder::new().with_container_name(container);
+    let emulator = get("UseDevelopmentStorage").is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    if emulator {
+        builder = builder.with_use_emulator(true);
+    }
+    // The account, else the first label of the blob endpoint's host (acct.blob...).
+    let account = get("AccountName").or_else(|| {
+        get("BlobEndpoint")
+            .and_then(|e| url::Url::parse(&e).ok())
+            .and_then(|u| u.host_str().map(str::to_string))
+            .filter(|host| host.contains(".blob."))
+            .and_then(|host| host.split('.').next().map(str::to_string))
+    });
+    if let Some(account) = &account {
+        builder = builder.with_account(account);
+    }
+    if let Some(key) = get("AccountKey") {
+        builder = builder.with_access_key(key);
+    }
+    if let Some(sas) = get("SharedAccessSignature") {
+        builder = builder.with_config(AzureConfigKey::SasKey, sas.trim_start_matches('?'));
+    }
+    let protocol = get("DefaultEndpointsProtocol").unwrap_or_else(|| "https".into());
+    if let Some(endpoint) = get("BlobEndpoint") {
+        builder = builder
+            .with_allow_http(endpoint.starts_with("http:"))
+            .with_endpoint(endpoint.trim_end_matches('/').to_string());
+    } else if let (Some(suffix), Some(account)) = (get("EndpointSuffix"), &account) {
+        builder = builder
+            .with_allow_http(protocol == "http")
+            .with_endpoint(format!("{protocol}://{account}.blob.{suffix}"));
+    }
+    if !emulator && account.is_none() && get("BlobEndpoint").is_none() {
+        return Err(invalid(
+            "The Azure connection_string names no AccountName (or BlobEndpoint).",
+        ));
+    }
+    Ok(builder)
 }
 
 /// Eight random hex digits, as uuid4().hex[:8].

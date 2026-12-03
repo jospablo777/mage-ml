@@ -386,11 +386,11 @@ jobs:
             warm: "'integration_tests/mongodb/test_rust_mongodb.py::test_exact_decimals_read_from_documents'"
           - id: streaming
             name: "Integration: streaming and storage"
-            services: kafka rabbitmq ibm-mq nats toxiproxy sqs kinesis pubsub opensearch influxdb activemq minio gcs iceberg-rest postgres mongodb mysql clickhouse
+            services: kafka rabbitmq ibm-mq nats toxiproxy sqs kinesis pubsub opensearch influxdb activemq minio gcs azurite iceberg-rest postgres mongodb mysql clickhouse
             # The e2e specs that need these services and the engine (I-639).
             e2e: tests/ingestion.spec.ts tests/ingestion_mysql.spec.ts tests/stream_run.spec.ts tests/stream_dead_letters.spec.ts
             # The stream benchmark needs this group's systems; in CI it runs smaller, as a check.
-            tests: integration_tests/kafka integration_tests/rabbitmq integration_tests/ibm_mq integration_tests/nats integration_tests/sqs integration_tests/kinesis integration_tests/pubsub integration_tests/opensearch integration_tests/influxdb integration_tests/activemq integration_tests/streaming integration_tests/s3 integration_tests/gcs integration_tests/iceberg integration_tests/delta integration_tests/benchmark/test_stream_benchmark.py
+            tests: integration_tests/kafka integration_tests/rabbitmq integration_tests/ibm_mq integration_tests/nats integration_tests/sqs integration_tests/kinesis integration_tests/pubsub integration_tests/opensearch integration_tests/influxdb integration_tests/activemq integration_tests/streaming integration_tests/s3 integration_tests/gcs integration_tests/azure integration_tests/iceberg integration_tests/delta integration_tests/benchmark/test_stream_benchmark.py
             r: false
             # Rust stream blocks build Polars, and mage::storage its cloud clients: warmed
             # first, so no test pays for it.
@@ -447,6 +447,8 @@ jobs:
       # binaries warmed at the start were evicted before the playground's golden tests,
       # which then built them within their time limit (I-568).
       MAGE_RUST_BINARY_CACHE_MB: 20000
+      # Azurite (the streaming group's azurite service), for the Azure source's tests.
+      MAGE_TEST_AZURE_CONNECTION: UseDevelopmentStorage=true
     steps:
       - uses: actions/checkout@v5
       # uv sync compiles the ColumnAtlas extension in rust/column_atlas; exported-service
@@ -476,7 +478,7 @@ jobs:
       # mage-ml[integrations] needs the engine, which uv would build from the workspace
       # source; the steps that need it build it with cargo and set MAGE_ENGINE_PATH.
       - name: Install dependencies
-        run: uv sync --locked --group dev --extra postgres --extra mlflow --extra duckdb --extra s3 --extra mysql --extra mongodb --extra pinot --extra clickhouse --extra trino --extra pointblank --extra streaming --extra ibm-mq --extra db2 --extra mssql --extra geo --extra integrations-all --no-install-package mageml-engine
+        run: uv sync --locked --group dev --extra postgres --extra mlflow --extra duckdb --extra s3 --extra mysql --extra mongodb --extra pinot --extra clickhouse --extra trino --extra pointblank --extra streaming --extra ibm-mq --extra db2 --extra mssql --extra geo --extra azure --extra integrations-all --no-install-package mageml-engine
       # R 4.6 and rv for the groups with R blocks, which run with the rv environment in
       # integration_tests/r_env. make installs its packages from rv.lock.
       - name: Set up R

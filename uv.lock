@@ -4328,7 +4328,6 @@ airtable = [
 ]
 all = [
     { name = "attrs" },
-    { name = "azure-storage-blob" },
     { name = "boto3" },
     { name = "couchbase" },
     { name = "facebook-business" },
@@ -4365,9 +4364,6 @@ all = [
 api = [
     { name = "openpyxl" },
     { name = "python-magic" },
-]
-azure-blob-storage = [
-    { name = "azure-storage-blob" },
 ]
 bigquery = [
     { name = "google-cloud-bigquery" },
@@ -4458,7 +4454,6 @@ zendesk = [
 requires-dist = [
     { name = "attrs", marker = "extra == 'facebook-ads'", specifier = ">=24.2" },
     { name = "attrs", marker = "extra == 'hubspot'", specifier = ">=24.2" },
-    { name = "azure-storage-blob", marker = "extra == 'azure-blob-storage'", specifier = ">=12.31" },
     { name = "backoff" },
     { name = "boto3", marker = "extra == 'dynamodb'", specifier = ">=1.35" },
     { name = "boto3", marker = "extra == 'sftp'", specifier = ">=1.35" },
@@ -4478,7 +4473,6 @@ requires-dist = [
     { name = "lxml", marker = "extra == 'salesforce'", specifier = ">=6.1,<7" },
     { name = "mage-integrations", extras = ["airtable"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["api"], marker = "extra == 'all'", editable = "mage_integrations" },
-    { name = "mage-integrations", extras = ["azure-blob-storage"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["bigquery"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["couchbase"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["doris"], marker = "extra == 'all'", editable = "mage_integrations" },
@@ -4536,7 +4530,7 @@ requires-dist = [
     { name = "xmltodict", marker = "extra == 'salesforce'", specifier = ">=1.0" },
     { name = "zenpy", marker = "extra == 'zendesk'", specifier = ">=2.0.57" },
 ]
-provides-extras = ["airtable", "api", "azure-blob-storage", "bigquery", "couchbase", "doris", "dynamodb", "facebook-ads", "google-ads", "google-analytics", "google-search-console", "google-sheets", "hubspot", "oracledb", "pipedrive", "postmark", "redshift", "salesforce", "sftp", "snowflake", "stripe", "teradata", "trino", "twitter-ads", "zendesk", "all"]
+provides-extras = ["airtable", "api", "bigquery", "couchbase", "doris", "dynamodb", "facebook-ads", "google-ads", "google-analytics", "google-search-console", "google-sheets", "hubspot", "oracledb", "pipedrive", "postmark", "redshift", "salesforce", "sftp", "snowflake", "stripe", "teradata", "trino", "twitter-ads", "zendesk", "all"]
 
 [[package]]
 name = "mage-ml"

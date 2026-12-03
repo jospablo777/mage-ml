@@ -1,6 +1,6 @@
-//! The Amazon S3 and Google Cloud Storage Singer sources (ADR-0050): what
-//! `sources/amazon_s3` and `sources/google_cloud_storage` read, through the engine's source
-//! driver ([`mage_singer::source`]).
+//! The Amazon S3, Google Cloud Storage and Azure Blob Storage Singer sources (ADR-0050):
+//! what `sources/amazon_s3`, `sources/google_cloud_storage` and `sources/azure_blob_storage`
+//! read, through the engine's source driver ([`mage_singer::source`]).
 //!
 //! Amazon S3: a stream per `table_configs` entry (`prefix`, `search_pattern`, `table_name`),
 //! or one for the config's `prefix` and `search_pattern`, named after the folders of its
@@ -11,6 +11,10 @@
 //!
 //! Google Cloud Storage: a stream per non-empty object under `prefix` whose name ends in
 //! `.<file_type>`, named after the object without its extension (dots become `_`).
+//!
+//! Azure Blob Storage: one stream, named after the folders of the first non-empty blob
+//! under `prefix` in `container_name`, typed by it; a sync reads every blob under the prefix.
+//! The account comes from `connection_string` ([`super::azure_builder`]).
 //!
 //! Objects are CSV or Parquet: the config's `file_type` (S3), else `.parquet` or `.csv` in
 //! the key; other objects have no rows. CSV is typed as Polars typed it for the Python
@@ -120,9 +124,13 @@ impl FileSource {
         program: Program,
         config: &PyValue,
     ) -> Result<FileSource, SingerError> {
-        let bucket = text(config, "bucket").ok_or_else(|| {
+        let key = match program {
+            Program::AzureBlobStorage => "container_name",
+            _ => "bucket",
+        };
+        let bucket = text(config, key).filter(|b| !b.is_empty()).ok_or_else(|| {
             invalid(format!(
-                "The {} source needs bucket in its config.",
+                "The {} source needs {key} in its config.",
                 program.label()
             ))
         })?;
@@ -134,6 +142,22 @@ impl FileSource {
             bucket,
             config: config.clone(),
         })
+    }
+
+    /// A source reading `store` (tests).
+    pub fn with_store(
+        handle: Handle,
+        program: Program,
+        store: Arc<dyn ObjectStore>,
+        config: &PyValue,
+    ) -> FileSource {
+        FileSource {
+            handle,
+            program,
+            store,
+            bucket: "test".into(),
+            config: config.clone(),
+        }
     }
 
     /// `--test_connection`: the bucket answers with these credentials.
@@ -150,6 +174,7 @@ impl FileSource {
         match self.program {
             Program::AmazonS3 => format!("s3://{}/{key}", self.bucket),
             Program::GoogleCloudStorage => format!("gs://{}/{key}", self.bucket),
+            Program::AzureBlobStorage => format!("az://{}/{key}", self.bucket),
         }
     }
 
@@ -486,6 +511,13 @@ impl FileSource {
                     streams.push(catalog_entry(&name, &columns, false));
                 }
             }
+            Program::AzureBlobStorage => {
+                // One stream, named after the first blob's folders, typed by it.
+                if let Some(first) = self.azure_objects()?.first() {
+                    let columns = self.discovered_columns(first)?;
+                    streams.push(catalog_entry(&s3_stream_id(&first.key), &columns, false));
+                }
+            }
         }
         Ok(PyValue::Dict(vec![(
             "streams".into(),
@@ -513,7 +545,15 @@ impl FileSource {
                 .filter(|(name, _)| name == stream)
                 .map(|(_, object)| object)
                 .collect()),
+            // Every blob under the prefix: the source has one stream.
+            Program::AzureBlobStorage => self.azure_objects(),
         }
+    }
+
+    /// Azure: every non-empty blob under the config's prefix.
+    fn azure_objects(&self) -> Result<Vec<Object>, SingerError> {
+        let prefix = text(&self.config, "prefix").unwrap_or_default();
+        Ok(self.list(&prefix)?.into_iter().map(Object::new).collect())
     }
 
     /// `--load_sample_data`: each stream's first object, every column of it, as records.

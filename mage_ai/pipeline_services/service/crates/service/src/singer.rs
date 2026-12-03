@@ -46,6 +46,8 @@ pub(crate) const SOURCES: &[&str] = &[
     #[cfg(feature = "object-store")]
     "amazon_s3",
     #[cfg(feature = "object-store")]
+    "azure_blob_storage",
+    #[cfg(feature = "object-store")]
     "google_cloud_storage",
     #[cfg(feature = "mongodb")]
     "mongodb",
@@ -351,6 +353,9 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         (_, "google_cloud_storage") if DESTINATIONS.contains(&"google_cloud_storage") => {
             "GoogleCloudStorage"
         }
+        (Role::Source, "azure_blob_storage") if SOURCES.contains(&"azure_blob_storage") => {
+            "AzureBlobStorage"
+        }
         (Role::Destination, "delta_lake_s3") if DESTINATIONS.contains(&"delta_lake_s3") => {
             "DeltaLakeS3"
         }
@@ -456,7 +461,7 @@ fn source(
         return mongodb_source(args, lines, &config, selected.as_deref(), handle);
     }
     #[cfg(feature = "object-store")]
-    if name == "amazon_s3" || name == "google_cloud_storage" {
+    if ["amazon_s3", "azure_blob_storage", "google_cloud_storage"].contains(&name) {
         return file_source(args, lines, &config, selected.as_deref(), handle);
     }
     if args.test_connection {
@@ -591,7 +596,7 @@ fn write_samples(
         .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
 }
 
-/// The Amazon S3 and Google Cloud Storage sources, every mode.
+/// The Amazon S3, Azure Blob Storage and Google Cloud Storage sources, every mode.
 #[cfg(feature = "object-store")]
 fn file_source(
     args: &SingerArgs,
@@ -603,10 +608,10 @@ fn file_source(
     use mage_connector_objectstore::singer::Program;
     use mage_connector_objectstore::singer::source::FileSource;
 
-    let program = if args.name == "amazon_s3" {
-        Program::AmazonS3
-    } else {
-        Program::GoogleCloudStorage
+    let program = match args.name.as_str() {
+        "amazon_s3" => Program::AmazonS3,
+        "azure_blob_storage" => Program::AzureBlobStorage,
+        _ => Program::GoogleCloudStorage,
     };
     let source = FileSource::connect(handle, program, config)?;
     let print = |text: String| -> Result<(), SingerError> {

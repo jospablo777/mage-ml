@@ -25,3 +25,23 @@ To set up the Azure Blob Storage source, provide the following configuration par
   [Microsoft documentation](https://learn.microsoft.com/en-us/azure/applied-ai-services/form-recognizer/create-sas-tokens?view=form-recog-3.0.0#create-your-sas-tokens)
 
 <br/>
+
+## How the source reads
+
+The source runs on the engine (`mage-service`), installed with
+`uv pip install "mage-ml[integrations]"`. It writes the catalog and records that MageML's
+Python program wrote, which it replaced.
+
+- One stream, named after the folders of the first non-empty blob under the prefix
+  (`users/ds/20221225/a.csv` gives `users_ds_20221225`) and typed by it. A sync reads every
+  non-empty blob under the prefix, in name order; blobs with other columns give nulls for
+  the missing ones.
+- A blob is CSV or Parquet by `.csv` or `.parquet` in its name, read as the
+  [Amazon S3 source](amazon_s3.md) reads them; other blobs have no
+  rows. Every sync reads the whole stream.
+- The connection string names the account (`AccountName` and `AccountKey`, or a
+  `SharedAccessSignature`), and `BlobEndpoint` or `EndpointSuffix` for other endpoints.
+  `UseDevelopmentStorage=true` reaches Azurite at `AZURITE_BLOB_STORAGE_URL` (by default
+  `http://127.0.0.1:10000`).
+- Different from the Python program: CSV that is not UTF-8 is decoded from the encoding it
+  looks like (the Python program failed on it), and a missing prefix reads the container.

@@ -1,9 +1,6 @@
-import codecs
-import io
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import pandas as pd
-import polars as pl
 import pyarrow as pa
 import pyarrow.compute as pc
 
@@ -70,39 +67,3 @@ def frame_from_records(records: List[Dict], properties: Dict = None) -> pd.DataF
             continue
         columns[name] = values
     return pd.DataFrame(columns, index=pd.RangeIndex(len(records)))
-
-
-def read_file_frame(content: bytes, file_type: str, encoding: Optional[str] = None) -> pd.DataFrame:
-    """
-    A Parquet or CSV file as pyarrow-backed pandas, read by Polars.
-
-    pd.read_parquet turned integer columns with nulls into floats, rounding values above
-    2**53. pandas'
-    CSV parser read -2**63 as missing in a column with nulls, and dropped null rows of
-    one-column files. CSV in another encoding is decoded first, since Polars reads UTF-8.
-    """
-    if file_type == 'parquet':
-        frame = pl.read_parquet(io.BytesIO(content))
-    elif file_type == 'csv':
-        if encoding and codecs.lookup(encoding).name != 'utf-8':
-            content = content.decode(encoding).encode('utf-8')
-        frame = pl.read_csv(io.BytesIO(content), infer_schema_length=None)
-    else:
-        return pd.DataFrame()
-    return frame.to_pandas(use_pyarrow_extension_array=True)
-
-
-def nested_column_type(dtype) -> Optional[str]:
-    """The JSON schema type of a pyarrow-backed list or struct column."""
-    if not isinstance(dtype, pd.ArrowDtype):
-        return None
-    arrow_type = dtype.pyarrow_dtype
-    if (
-        pa.types.is_list(arrow_type)
-        or pa.types.is_large_list(arrow_type)
-        or pa.types.is_fixed_size_list(arrow_type)
-    ):
-        return 'array'
-    if pa.types.is_struct(arrow_type) or pa.types.is_map(arrow_type):
-        return 'object'
-    return None

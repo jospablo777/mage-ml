@@ -222,3 +222,144 @@ fn streams_are_named_as_the_python_sources_named_them() {
     assert_eq!(gcs_stream_id("data/orders.v2.csv"), "data/orders_v2");
     assert_eq!(gcs_stream_id("noext"), "");
 }
+
+mod with_a_store {
+    use std::sync::Arc;
+
+    use mage_singer::PyValue;
+    use object_store::memory::InMemory;
+    use object_store::path::Path;
+    use object_store::{ObjectStore, ObjectStoreExt, PutPayload};
+
+    use crate::singer::Program;
+    use crate::singer::source::FileSource;
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap()
+    }
+
+    fn source(runtime: &tokio::runtime::Runtime, objects: &[(&str, &[u8])]) -> FileSource {
+        let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
+        runtime.block_on(async {
+            for (key, body) in objects {
+                store
+                    .put(&Path::from(*key), PutPayload::from(body.to_vec()))
+                    .await
+                    .unwrap();
+            }
+        });
+        let config = PyValue::parse(r#"{"container_name": "c", "prefix": "lake/"}"#).unwrap();
+        FileSource::with_store(
+            runtime.handle().clone(),
+            Program::AzureBlobStorage,
+            store,
+            &config,
+        )
+    }
+
+    /// As sources/azure_blob_storage: one stream, named after the first blob's folders and
+    /// typed by it; a sync reads every blob under the prefix.
+    #[test]
+    fn azure_reads_every_blob_under_the_prefix_as_one_stream() {
+        let runtime = runtime();
+        let source = source(
+            &runtime,
+            &[
+                ("lake/orders/a.csv", b"n,s\n1,x\n"),
+                ("lake/orders/b.csv", b"n,s,extra\n2,y,e\n"),
+                ("lake/other/c.csv", b"n\n3\n"),
+                ("lake/zz-notes.txt", b"n\n9\n"),
+                ("elsewhere/d.csv", b"n\n4\n"),
+            ],
+        );
+        let catalog = source.discover().unwrap();
+        let streams = catalog.get("streams").and_then(PyValue::as_list).unwrap();
+        assert_eq!(streams.len(), 1);
+        let stream = &streams[0];
+        assert_eq!(
+            stream.get("tap_stream_id"),
+            Some(&PyValue::Str("lake_orders".into()))
+        );
+        assert_eq!(
+            stream.get("schema").unwrap().dumps(),
+            r#"{"properties": {"n": {"type": ["null", "integer"]}, "s": {"type": ["null", "string"]}}, "type": "object"}"#
+        );
+        // No _s3_last_modified and no valid-replication-keys, as the Python source.
+        assert!(!stream.dumps().contains("_s3_last_modified"));
+        assert!(!stream.dumps().contains("valid-replication-keys"));
+
+        let mut selected = catalog.clone();
+        let mut entry = stream.clone();
+        let metadata: Vec<PyValue> = entry
+            .get("metadata")
+            .and_then(PyValue::as_list)
+            .unwrap()
+            .iter()
+            .map(|m| {
+                let mut m = m.clone();
+                let mut inner = m.get("metadata").unwrap().clone();
+                inner.set("selected", PyValue::Bool(true));
+                m.set("metadata", inner);
+                m
+            })
+            .collect();
+        entry.set("metadata", PyValue::List(metadata));
+        selected.set("streams", PyValue::List(vec![entry]));
+        let mut out: Vec<u8> = Vec::new();
+        let mut log = |_: &str, _: &str, _: PyValue| {};
+        let counts = source
+            .sync(&selected, None, None, &mut out, &mut log)
+            .unwrap();
+        assert_eq!(counts, vec![("lake_orders".to_string(), 3)]);
+        let records: Vec<String> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .filter(|l| l.starts_with(r#"{"type": "RECORD""#))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(
+            records,
+            [
+                r#"{"type": "RECORD", "stream": "lake_orders", "record": {"n": 1, "s": "x"}}"#,
+                r#"{"type": "RECORD", "stream": "lake_orders", "record": {"n": 2, "s": "y"}}"#,
+                r#"{"type": "RECORD", "stream": "lake_orders", "record": {"n": 3, "s": null}}"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn azure_connection_strings_become_the_account() {
+        use crate::singer::{azure_builder, connection_pairs};
+        assert_eq!(
+            connection_pairs(
+                "DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=a2V5==;EndpointSuffix=core.windows.net"
+            ),
+            [
+                ("DefaultEndpointsProtocol".to_string(), "https".to_string()),
+                ("AccountName".to_string(), "acct".to_string()),
+                ("AccountKey".to_string(), "a2V5==".to_string()),
+                ("EndpointSuffix".to_string(), "core.windows.net".to_string()),
+            ]
+        );
+        for connection in [
+            "DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=a2V5;EndpointSuffix=core.windows.net",
+            "BlobEndpoint=https://acct.blob.core.windows.net/;SharedAccessSignature=sv=2024&sig=abc",
+            "UseDevelopmentStorage=true",
+            "AccountName=acct;AccountKey=a2V5;EndpointSuffix=core.chinacloudapi.cn",
+        ] {
+            assert!(
+                azure_builder(connection, "c").unwrap().build().is_ok(),
+                "{connection}"
+            );
+        }
+        let error = azure_builder("AccountKey=a2V5", "c")
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("names no AccountName"), "{error}");
+    }
+}

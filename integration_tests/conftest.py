@@ -267,6 +267,20 @@ def gcs(gcs_url, monkeypatch):
 
 
 @pytest.fixture
+def azure_container():
+    """A container of Azurite (CI only) used by one test, removed after it."""
+    connection = os.getenv('MAGE_TEST_AZURE_CONNECTION')
+    if not connection:
+        pytest.skip('Azure Blob Storage is not configured: MAGE_TEST_AZURE_CONNECTION unset')
+    from azure.storage.blob import BlobServiceClient
+
+    client = BlobServiceClient.from_connection_string(connection)
+    container = client.create_container(f'it{uuid.uuid4().hex[:12]}')
+    yield connection, container
+    container.delete_container()
+
+
+@pytest.fixture
 def mage_s3(s3_settings):
     """Mage's S3 client."""
     from mage_ai.io.s3 import S3

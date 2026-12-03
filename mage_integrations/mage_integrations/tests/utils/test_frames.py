@@ -1,15 +1,9 @@
-import io
 import unittest
 
 import pandas as pd
 import polars as pl
 
-from mage_integrations.utils.frames import (
-    frame_from_records,
-    nested_column_type,
-    read_file_frame,
-    records_from_frame,
-)
+from mage_integrations.utils.frames import frame_from_records, records_from_frame
 
 
 class FrameFromRecordsTest(unittest.TestCase):
@@ -74,30 +68,3 @@ class RecordsFromFrameTest(unittest.TestCase):
         self.assertEqual(records_from_frame(frame), [
             {'s': 'a', 'f': 1.0}, {'s': None, 'f': None},
         ])
-
-
-class ReadFileFrameTest(unittest.TestCase):
-    def test_csv_keeps_the_int64_minimum_and_null_rows(self):
-        content = b'n\n1\n\n-9223372036854775808\n'
-
-        frame = read_file_frame(content, 'csv')
-
-        self.assertEqual(frame['n'].tolist(), [1, pd.NA, -(2**63)])
-
-    def test_csv_in_another_encoding(self):
-        content = 'name,n\nñandú,1\n'.encode('latin-1')
-
-        frame = read_file_frame(content, 'csv', encoding='latin-1')
-
-        self.assertEqual(frame['name'].tolist(), ['ñandú'])
-
-    def test_parquet_with_fixed_size_lists_holding_nulls(self):
-        buffer = io.BytesIO()
-        pl.DataFrame(
-            {'v': [[1.0, 2.0], None]}, schema={'v': pl.Array(pl.Float64, 2)},
-        ).write_parquet(buffer)
-
-        frame = read_file_frame(buffer.getvalue(), 'parquet')
-
-        self.assertEqual(nested_column_type(frame['v'].dtype), 'array')
-        self.assertEqual(records_from_frame(frame), [{'v': [1.0, 2.0]}, {'v': None}])
