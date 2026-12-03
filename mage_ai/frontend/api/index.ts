@@ -101,6 +101,7 @@ export const INTEGRATION_SAMPLES = 'integration_samples';
 export const INTEGRATION_SOURCES = 'integration_sources';
 export const INTEGRATION_SOURCE_STREAMS = 'integration_source_streams';
 export const INTERACTIONS: 'interactions' = 'interactions';
+export const BLOCK_RUN_APPROVALS: 'block_run_approvals' = 'block_run_approvals';
 export const KERNELS: 'kernels' = 'kernels';
 export const LOGS = 'logs';
 export const MODEL_RELEASES: 'model_releases' = 'model_releases';
@@ -236,6 +237,7 @@ const RESOURCES_PAIRS_ARRAY: any[][] = [
   [INTEGRATION_SOURCE_STREAMS],
   [INTERACTIONS, PIPELINE_INTERACTIONS],
   [INTERACTIONS],
+  [BLOCK_RUN_APPROVALS],
   [KERNELS],
   [LOGS, PIPELINES],
   [MODEL_RELEASES],

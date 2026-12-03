@@ -84,6 +84,16 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
+### Approval steps
+
+- A block with `configuration.approval` waits in triggered runs until someone approves it
+  (the block runs) or rejects it (it fails, and the blocks after it do not run). The
+  pipeline's notifications go out once with the message; `timeout` (24h) and
+  `on_timeout` (reject or approve) decide when nobody does. Decide on the run page, with
+  `mage approvals` and `mage approve`, or through `/api/block_run_approvals`; who decided,
+  when and the comment stay in the block run's metrics. Block settings has the switch.
+  Tutorial: [Approve a price load](../guides/pipelines/approve-price-load.md).
+
 ### Retrain on drift
 
 - A monitor's `on_fail` starts a pipeline when it fails (`run_pipeline`, `variables`,

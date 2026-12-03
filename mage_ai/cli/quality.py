@@ -1,6 +1,6 @@
 """
 Commands that check and explain runs: data contracts, run records and reproducing a run,
-model releases, monitors, partitions and change previews.
+model releases, monitors, partitions, change previews and approval steps.
 """
 import json
 import logging
@@ -516,6 +516,69 @@ def preview_change(
         typer.echo(previews.format_preview(result))
     if result['state'] != 'done' or any(b['status'] == 'failed' for b in result['blocks']):
         raise typer.Exit(code=1)
+
+
+def _approvals_setup(project_path: str):
+    from mage_ai.settings.repo import set_repo_path
+
+    project_path = os.path.abspath(project_path)
+    set_repo_path(project_path)
+    add_project_to_sys_path(project_path)
+
+    from mage_ai.orchestration.db import db_connection
+
+    db_connection.start_session()
+    return project_path
+
+
+@app.command('approvals')
+def approvals_list(
+    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    pipeline: Union[str, None] = typer.Option(None, help='only this pipeline\'s runs.'),
+):
+    """List the block runs that wait for an approval."""
+    from mage_ai.orchestration import approvals
+
+    _approvals_setup(project_path)
+    waiting = approvals.pending(pipeline)
+    if not waiting:
+        typer.echo('No block run waits for an approval.')
+        return
+    for block_run in waiting:
+        state = approvals.state(block_run)
+        typer.echo(
+            f'{block_run.id}: {block_run.pipeline_run.pipeline_uuid} run '
+            f'{block_run.pipeline_run_id}, block {block_run.block_uuid}, since '
+            f'{state.get("requested_at")}: {state.get("message")}'
+        )
+
+
+@app.command('approve')
+def approve(
+    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    block_run_id: int = typer.Argument(..., help='the block run that waits (mage approvals).'),
+    reject: bool = typer.Option(False, help='reject it instead: the block fails.'),
+    comment: str = typer.Option('', help='why, kept with the decision.'),
+):
+    """Approve a block run that waits for an approval, or reject it with --reject."""
+    import getpass
+
+    from mage_ai.orchestration import approvals
+    from mage_ai.orchestration.db.models.schedules import BlockRun
+
+    _approvals_setup(project_path)
+    block_run = BlockRun.query.filter(BlockRun.id == block_run_id).first()
+    if block_run is None:
+        print(f'[red]Block run {_e(block_run_id)} does not exist.[/red]')
+        raise typer.Exit(code=2)
+    try:
+        state = approvals.decide(
+            block_run, 'reject' if reject else 'approve', getpass.getuser(), comment,
+        )
+    except approvals.ApprovalError as error:
+        print(f'[red]{_e(error)}[/red]')
+        raise typer.Exit(code=1)
+    typer.echo(f'Block run {block_run_id} {state["status"]} by {state["decided_by"]}.')
 
 
 SPARK_ENV_DEFAULT = typer.Option(

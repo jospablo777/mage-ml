@@ -346,6 +346,8 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Resources and shared limits](guides/pipelines/resources.md)
 - [Monitoring block outputs](guides/pipelines/monitoring.md)
 - [Retrain when the data drifts](guides/pipelines/retrain-on-drift.md)
+- [Approval steps](guides/pipelines/approval-steps.md)
+- [Approve a price load](guides/pipelines/approve-price-load.md)
 - [Community Examples](guides/community-examples.md)
 - [Pipeline documentation](guides/pipelines/documentation.md)
 - [Pipeline dependencies](guides/pipelines/dependencies.md)

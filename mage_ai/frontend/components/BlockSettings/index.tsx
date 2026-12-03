@@ -83,6 +83,7 @@ const BLOCK_COLOR_HEX_CODE_MAPPING = getBlockColorHexCodeMapping();
 
 // Settings in a block's configuration, not its variables: the variables table hides them.
 const RESERVED_BLOCK_CONFIG_KEYS = [
+  'approval',
   'contract',
   'data_integration',
   'disable_output_preview',
@@ -980,6 +981,92 @@ function BlockSettings({
             <Text muted small>
               An upstream block that was skipped or failed gives this block None as its input.
               A failed block still fails the run.
+            </Text>
+          </Spacing>
+        )}
+
+        {pipeline?.type === PipelineTypeEnum.PYTHON && (
+          <Spacing mb={UNITS_BETWEEN_SECTIONS} px={PADDING_UNITS}>
+            <Headline level={5}>Approval</Headline>
+            <Spacing mb={1} />
+            <Checkbox
+              checked={!!blockAttributes?.configuration?.approval}
+              label="Wait for an approval before this block runs"
+              onClick={() => setBlockAttributes(prev => ({
+                ...prev,
+                configuration: {
+                  ...prev?.configuration,
+                  approval: prev?.configuration?.approval
+                    ? null
+                    : { on_timeout: 'reject', timeout: '24h' },
+                },
+              }))}
+            />
+            {!!blockAttributes?.configuration?.approval && (
+              <>
+                <Spacing mb={1} />
+                <TextInput
+                  label="Message for the approver"
+                  monospace
+                  name="approval_message"
+                  onChange={e => setBlockAttributes(prev => ({
+                    ...prev,
+                    configuration: {
+                      ...prev?.configuration,
+                      approval: {
+                        ...prev?.configuration?.approval,
+                        message: e.target.value || undefined,
+                      },
+                    },
+                  }))}
+                  primary
+                  setContentOnMount
+                  value={blockAttributes?.configuration?.approval?.message || ''}
+                />
+                <Spacing mb={1} />
+                <TextInput
+                  label="Wait at most (30m, 24h, 2d)"
+                  monospace
+                  name="approval_timeout"
+                  onChange={e => setBlockAttributes(prev => ({
+                    ...prev,
+                    configuration: {
+                      ...prev?.configuration,
+                      approval: {
+                        ...prev?.configuration?.approval,
+                        timeout: e.target.value || undefined,
+                      },
+                    },
+                  }))}
+                  primary
+                  setContentOnMount
+                  value={blockAttributes?.configuration?.approval?.timeout || ''}
+                />
+                <Spacing mb={1} />
+                <Select
+                  monospace
+                  onChange={e => setBlockAttributes(prev => ({
+                    ...prev,
+                    configuration: {
+                      ...prev?.configuration,
+                      approval: {
+                        ...prev?.configuration?.approval,
+                        on_timeout: e.target.value,
+                      },
+                    },
+                  }))}
+                  primary
+                  value={blockAttributes?.configuration?.approval?.on_timeout || 'reject'}
+                >
+                  <option value="reject">Without a decision: reject (the run fails)</option>
+                  <option value="approve">Without a decision: approve (the block runs)</option>
+                </Select>
+              </>
+            )}
+            <Spacing mb={1} />
+            <Text muted small>
+              Triggered runs wait at this block and notify the pipeline&apos;s channels. Approve or
+              reject on the run page or with mage approve. Notebook runs do not wait.
             </Text>
           </Spacing>
         )}

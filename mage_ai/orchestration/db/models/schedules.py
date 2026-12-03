@@ -1282,6 +1282,12 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
                         )
                     )
 
+            # A block with an approval step waits for a person (orchestration/approvals.py).
+            if completed and block is not None and block_run.block_uuid == block.uuid:
+                from mage_ai.orchestration import approvals
+
+                completed = approvals.gate(pipeline, self, block_run, block)
+
             if completed:
                 executable_block_runs.append(block_run)
 

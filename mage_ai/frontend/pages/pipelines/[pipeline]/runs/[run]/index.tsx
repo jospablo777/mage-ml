@@ -6,6 +6,7 @@ import BlockRunsTable, {
   COL_IDX_TO_BLOCK_RUN_ATTR_MAPPING,
   DEFAULT_SORTABLE_BR_COL_INDEXES,
 } from '@components/PipelineDetail/BlockRuns/Table';
+import ApprovalSteps from '@components/PipelineDetail/ApprovalSteps';
 import BlockRunType, { BlockRunReqQueryParamsType } from '@interfaces/BlockRunType';
 import Button from '@oracle/elements/Button';
 import Divider from '@oracle/elements/Divider';
@@ -363,6 +364,15 @@ function PipelineBlockRuns({
           )}
         </FlexContainer>
       </Spacing>
+
+      {pipelineRunProp?.id && pipelineRunStatus === 'running' && (
+        <Spacing mt={PADDING_UNITS} px={PADDING_UNITS}>
+          <ApprovalSteps
+            pipelineRunId={pipelineRunProp.id}
+            pipelineUUID={pipelineUUID}
+          />
+        </Spacing>
+      )}
 
       {pipelineRunProp?.id && ['failed', 'cancelled'].includes(pipelineRunStatus) && (
         <Spacing mt={PADDING_UNITS} px={PADDING_UNITS}>

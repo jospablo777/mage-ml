@@ -524,6 +524,8 @@
               "guides/pipelines/resources",
               "guides/pipelines/monitoring",
               "guides/pipelines/retrain-on-drift",
+              "guides/pipelines/approval-steps",
+              "guides/pipelines/approve-price-load",
               "guides/community-examples",
               "guides/pipelines/documentation",
               "guides/pipelines/dependencies",

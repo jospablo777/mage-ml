@@ -135,6 +135,9 @@ def alone_reason(pipeline, block) -> Optional[str]:
         return f'its trigger rule ({block_trigger_rule(block)}) decides whether it runs'
     if getattr(block, 'conditional_blocks', None):
         return 'conditions decide whether it runs'
+    # It waits for a person before it runs (orchestration/approvals.py).
+    if configuration.get('approval'):
+        return 'it waits for an approval before it runs'
     return stage_problem(pipeline, block)
 
 
