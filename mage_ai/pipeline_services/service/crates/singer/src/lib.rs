@@ -17,6 +17,7 @@ pub mod postgres;
 pub mod pyvalue;
 pub mod records;
 pub mod schema;
+pub mod sdk;
 pub mod source;
 pub mod validate;
 

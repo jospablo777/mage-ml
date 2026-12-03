@@ -101,3 +101,10 @@ class SingerRuntimeTest(TestCase):
             stream, dict(conn_kwargs=dict(ssl_ca='/ca.pem'))))
         self.assertIsNone(singer_runtime.needs_python(
             stream, dict(connection_method='direct', conn_kwargs={})))
+        for config in (dict(sqlalchemy_url='clickhouse://h/d'),
+                       dict(sqlalchemy_url='clickhouse+native://h/d'),
+                       dict(sqlalchemy_url='clickhouse+http://h/d?verify=false'),
+                       dict(stream_maps={'s': None})):
+            self.assertIsNotNone(singer_runtime.needs_python(stream, config), config)
+        self.assertIsNone(singer_runtime.needs_python(
+            stream, dict(sqlalchemy_url='clickhouse+http://u:p@h:8123/d?protocol=https')))

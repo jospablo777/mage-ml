@@ -20,6 +20,8 @@ pub(crate) enum Role {
 
 /// The connectors the engine has, by role: the names MageML's integrations use.
 pub(crate) const DESTINATIONS: &[&str] = &[
+    #[cfg(feature = "clickhouse")]
+    "clickhouse",
     #[cfg(feature = "kafka")]
     "kafka",
     #[cfg(feature = "mysql")]
@@ -316,6 +318,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         (Role::Source, "mysql") if SOURCES.contains(&"mysql") => "MySQL",
         (Role::Destination, "mysql") if DESTINATIONS.contains(&"mysql") => "MySQL",
         (Role::Destination, "kafka") if DESTINATIONS.contains(&"kafka") => "Kafka",
+        (Role::Destination, "clickhouse") if DESTINATIONS.contains(&"clickhouse") => "Clickhouse",
         (role, name) => {
             eprintln!(
                 "The engine has no Singer {} named {name}; it has: {}.",
@@ -507,6 +510,8 @@ fn destination(
     }
     let config = args.config()?;
     match args.name.as_str() {
+        #[cfg(feature = "clickhouse")]
+        "clickhouse" => clickhouse_destination(args, lines, &config),
         #[cfg(feature = "kafka")]
         "kafka" => {
             use mage_connector_kafka::singer_destination::SingerKafka;
@@ -530,6 +535,55 @@ fn destination(
             write_destination(args, lines, &config, &mut writer, SingerPostgres::truncate)
         }
     }
+}
+
+/// The ClickHouse destination: singer-sdk's run (`mage_singer::sdk`), not base.py's.
+#[cfg(feature = "clickhouse")]
+fn clickhouse_destination(
+    args: &SingerArgs,
+    lines: &mut Lines,
+    config: &PyValue,
+) -> Result<(), SingerError> {
+    use mage_connector_clickhouse::singer_destination::SingerClickHouse;
+    use mage_singer::sdk::{SdkOptions, SdkRun};
+
+    if args.show_templates {
+        return Err(SingerError::Invalid(
+            "--show_templates: the config templates are the Python program's.".into(),
+        ));
+    }
+    let mut writer = SingerClickHouse::connect(config)?;
+    if args.test_connection {
+        lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));
+        return writer.check();
+    }
+    if args.truncate_table {
+        return Err(SingerError::Invalid(
+            "Clickhouse cannot truncate its table before a FULL_TABLE sync.".into(),
+        ));
+    }
+    let table_name = config
+        .get("table_name")
+        .and_then(PyValue::as_str)
+        .filter(|t| !t.trim().is_empty())
+        .map(str::to_string);
+    let options = SdkOptions {
+        table_name,
+        // Python writes every 10,000 records; ClickHouse prefers fewer, larger inserts.
+        max_size: 100_000,
+        retry: mage_singer::RetryPolicy::from_env(),
+        sleep: Box::new(std::thread::sleep),
+    };
+    let input: Box<dyn BufRead> = match &args.input_file_path {
+        Some(path) => Box::new(BufReader::with_capacity(
+            1 << 20,
+            std::fs::File::open(path).map_err(|e| {
+                SingerError::Invalid(format!("reading the input {}: {e}", path.display()))
+            })?,
+        )),
+        None => Box::new(BufReader::with_capacity(1 << 20, std::io::stdin())),
+    };
+    SdkRun::new(options, &mut writer, lines).run(input)
 }
 
 /// Runs a destination's writer: a connection test, a truncation, or the input's lines.

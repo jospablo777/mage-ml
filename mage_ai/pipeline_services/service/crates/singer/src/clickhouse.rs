@@ -102,6 +102,43 @@ pub fn column_type(schema: &PyValue) -> String {
     }
 }
 
+/// Appends a value as clickhouse-sqlalchemy's HTTP driver writes it into `INSERT ...
+/// VALUES` (`Escaper.escape_item`): NULL, numbers and booleans as Python prints them
+/// (`True`), text quoted with `\b \f \r \n \t \0 \\ \'` escaped; lists and dicts as
+/// their JSON text, as the ClickHouse sink makes them first (`simplejson.dumps`).
+pub fn write_value(value: &PyValue, out: &mut String) {
+    match value {
+        PyValue::Null => out.push_str("NULL"),
+        PyValue::Bool(true) => out.push_str("True"),
+        PyValue::Bool(false) => out.push_str("False"),
+        PyValue::Int(digits) => out.push_str(digits),
+        PyValue::Float(f) => out.push_str(&crate::pyvalue::float_str(*f)),
+        PyValue::Decimal(text) => out.push_str(&crate::pyvalue::float_str(
+            text.parse::<f64>().unwrap_or(f64::NAN),
+        )),
+        PyValue::Str(text) => escape_string(text, out),
+        PyValue::List(_) | PyValue::Dict(_) => escape_string(&value.dumps(), out),
+    }
+}
+
+fn escape_string(text: &str, out: &mut String) {
+    out.push('\'');
+    for c in text.chars() {
+        match c {
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\r' => out.push_str("\\r"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +158,27 @@ mod tests {
                 None => assert!(conform_name(name).is_err(), "{name:?}"),
             }
         }
+    }
+
+    #[test]
+    fn values_are_written_as_the_python_driver_writes_them() {
+        let mut out = String::new();
+        for value in [
+            PyValue::Null,
+            PyValue::Bool(true),
+            PyValue::Int("-12".into()),
+            PyValue::Float(1e16),
+            PyValue::Float(f64::NAN),
+            PyValue::Str("it's \\ \t\n\u{0}ü".into()),
+            PyValue::parse(r#"{"a": [1, "é"]}"#).unwrap(),
+        ] {
+            write_value(&value, &mut out);
+            out.push(',');
+        }
+        assert_eq!(
+            out,
+            r#"NULL,True,-12,1e+16,nan,'it\'s \\ \t\n\0ü','{"a": [1, "\\u00e9"]}',"#
+        );
     }
 
     #[test]

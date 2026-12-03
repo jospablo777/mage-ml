@@ -21,6 +21,7 @@
 //! `allow_reserved_words`, `mirror`.
 
 mod mirror;
+pub mod singer_destination;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

@@ -62,6 +62,17 @@ def needs_python(stream: Optional[dict], config: Optional[dict] = None) -> Optio
             return 'connection_method ssh_tunnel opens the tunnel in Python'
         if config.get('conn_kwargs'):
             return 'conn_kwargs are arguments of the Python database client'
+        for key in ('stream_maps', 'add_record_metadata', 'datetime_error_treatment'):
+            if config.get(key):
+                return f'{key} is read by the Python program'
+        url = config.get('sqlalchemy_url')
+        if isinstance(url, str) and url:
+            scheme, _, rest = url.partition('://')
+            options = [o for o in rest.partition('?')[2].split('&') if o]
+            if scheme not in ('clickhouse+http', 'clickhouse+https'):
+                return f'{scheme} URLs are spoken by the Python client'
+            if any(o not in ('protocol=http', 'protocol=https') for o in options):
+                return 'the sqlalchemy_url options are read by the Python client'
     if not stream:
         return None
     if stream.get('replication_method') == 'LOG_BASED':
