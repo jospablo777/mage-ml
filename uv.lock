@@ -4349,7 +4349,6 @@ all = [
     { name = "pendulum" },
     { name = "protobuf" },
     { name = "pyairtable" },
-    { name = "pymongo" },
     { name = "python-magic" },
     { name = "redshift-connector" },
     { name = "simple-salesforce" },
@@ -4418,10 +4417,6 @@ google-sheets = [
 ]
 hubspot = [
     { name = "attrs" },
-]
-mongodb = [
-    { name = "pymongo" },
-    { name = "terminaltables" },
 ]
 oracledb = [
     { name = "oracledb" },
@@ -4509,7 +4504,6 @@ requires-dist = [
     { name = "mage-integrations", extras = ["google-search-console"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["google-sheets"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["hubspot"], marker = "extra == 'all'", editable = "mage_integrations" },
-    { name = "mage-integrations", extras = ["mongodb"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["oracledb"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["pipedrive"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["postmark"], marker = "extra == 'all'", editable = "mage_integrations" },
@@ -4538,7 +4532,6 @@ requires-dist = [
     { name = "protobuf", marker = "extra == 'snowflake'", specifier = ">=6.0,<7" },
     { name = "pyairtable", marker = "extra == 'airtable'", specifier = ">=2.3.3" },
     { name = "pyarrow", specifier = ">=26.0.0" },
-    { name = "pymongo", marker = "extra == 'mongodb'", specifier = ">=4.6.3,<5" },
     { name = "python-dateutil", specifier = ">=2.9" },
     { name = "python-magic", marker = "extra == 'api'", specifier = "==0.4.27" },
     { name = "pytz", specifier = ">=2022.2.1" },
@@ -4552,7 +4545,6 @@ requires-dist = [
     { name = "sshtunnel", marker = "extra == 'doris'", specifier = "==0.4.0" },
     { name = "stripe", marker = "extra == 'stripe'", specifier = "==5.5.0" },
     { name = "teradatasql", marker = "extra == 'teradata'" },
-    { name = "terminaltables", marker = "extra == 'mongodb'", specifier = "==3.1.10" },
     { name = "terminaltables", marker = "extra == 'sftp'", specifier = "==3.1.10" },
     { name = "trino", marker = "extra == 'trino'", specifier = "~=0.326" },
     { name = "twitter-ads", marker = "extra == 'twitter-ads'", specifier = "==11.0.0" },
@@ -4560,7 +4552,7 @@ requires-dist = [
     { name = "xmltodict", marker = "extra == 'salesforce'", specifier = ">=1.0" },
     { name = "zenpy", marker = "extra == 'zendesk'", specifier = ">=2.0.57" },
 ]
-provides-extras = ["airtable", "amazon-s3", "api", "azure-blob-storage", "bigquery", "couchbase", "doris", "dynamodb", "facebook-ads", "google-ads", "google-analytics", "google-cloud-storage", "google-search-console", "google-sheets", "hubspot", "mongodb", "oracledb", "pipedrive", "postmark", "redshift", "salesforce", "sftp", "snowflake", "stripe", "teradata", "trino", "twitter-ads", "zendesk", "all"]
+provides-extras = ["airtable", "amazon-s3", "api", "azure-blob-storage", "bigquery", "couchbase", "doris", "dynamodb", "facebook-ads", "google-ads", "google-analytics", "google-cloud-storage", "google-search-console", "google-sheets", "hubspot", "oracledb", "pipedrive", "postmark", "redshift", "salesforce", "sftp", "snowflake", "stripe", "teradata", "trino", "twitter-ads", "zendesk", "all"]
 
 [[package]]
 name = "mage-ml"

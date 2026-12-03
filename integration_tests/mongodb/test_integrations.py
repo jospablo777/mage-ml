@@ -1,7 +1,6 @@
 """
-The MongoDB source of mage_integrations and the engine's MongoDB destination against MongoDB,
-run as programs the way Mage runs them: the source writes Singer messages, the destination
-reads them.
+The engine's MongoDB source and destination against MongoDB, run as programs the way Mage
+runs them: the source writes Singer messages, the destination reads them.
 """
 import datetime as dt
 import json
@@ -12,6 +11,8 @@ from pathlib import Path
 from bson import Decimal128, Int64
 
 ROOT = Path(__file__).resolve().parents[2] / 'mage_integrations' / 'mage_integrations'
+# The Python source program, removed (ADR-0050): run() runs SOURCE on the engine, and
+# the parity tests' recordings came from it.
 SOURCE = ROOT / 'sources' / 'mongodb' / '__init__.py'
 # The Python destination program, removed (ADR-0050): the parity tests' recordings came
 # from it.
@@ -24,9 +25,19 @@ def host_and_port(mongodb_url):
     return host, int(port)
 
 
+def source_command():
+    """The source on the engine (its Python program was removed, ADR-0050)."""
+    from integration_tests.postgres.test_integrations import singer_binary
+
+    return [str(singer_binary()), 'singer', 'source', 'mongodb']
+
+
 def run(args, **kwargs):
-    result = subprocess.run([sys.executable, *map(str, args)], capture_output=True, text=True,
-                            timeout=120, **kwargs)
+    """A program's standard output: the source (SOURCE) runs on the engine."""
+    args = list(map(str, args))
+    command = (source_command() + args[1:] if args and args[0] == str(SOURCE)
+               else [sys.executable, *args])
+    result = subprocess.run(command, capture_output=True, text=True, timeout=120, **kwargs)
     assert result.returncode == 0, result.stderr[-3000:]
     return result.stdout
 

@@ -14,9 +14,9 @@
 
 ### Connector extras
 
-The PostgreSQL and MySQL sources and destinations, and the ClickHouse, Amazon S3, Google
-Cloud Storage, Kafka, Delta Lake and MongoDB destinations, run on the engine and need nothing
-else. A Python connector with libraries of
+The PostgreSQL, MySQL and MongoDB sources and destinations, and the ClickHouse, Amazon S3,
+Google Cloud Storage, Kafka, Delta Lake, Elasticsearch and OpenSearch destinations, run on the
+engine and need nothing else. A Python connector with libraries of
 its own has an extra of `mage-integrations`, so an installation holds only the libraries of
 the connectors it uses (`mage-integrations[all]`, or `mage-ml[integrations-all]`, installs
 them all: about 140 packages and 1 GB). A run whose connector's libraries are missing stops
@@ -33,7 +33,6 @@ before it starts and gives the command, such as `uv pip install
 | `couchbase` | couchbase source |
 | `doris` | doris destination, doris source |
 | `dynamodb` | dynamodb source |
-| `elasticsearch` | elasticsearch destination |
 | `facebook-ads` | facebook_ads source |
 | `google-ads` | google_ads source |
 | `google-analytics` | google_analytics source |
@@ -41,8 +40,6 @@ before it starts and gives the command, such as `uv pip install
 | `google-search-console` | google_search_console source |
 | `google-sheets` | google_sheets source |
 | `hubspot` | hubspot source |
-| `mongodb` | mongodb source |
-| `opensearch` | opensearch destination |
 | `oracledb` | oracledb destination, oracledb source |
 | `pipedrive` | pipedrive source |
 | `postmark` | postmark source |

@@ -1,18 +1,17 @@
 """
 docs/guides/mongodb-copy.mdx as a test: a MongoDB collection copied into another database by
-a data integration pipeline Mage runs (the source on Python, the destination on the
-engine), run twice with documents removed from the source between the runs.
-MAGE_TEST_PIPELINE_ROWS sets the documents (the tutorial: 200,000).
+a data integration pipeline Mage runs, both ends on the engine, run twice with documents
+removed from the source between the runs. MAGE_TEST_PIPELINE_ROWS sets the documents (the
+tutorial: 200,000).
 """
 import datetime as dt
 import json
 import os
 import subprocess
-import sys
 import textwrap
 import uuid
 
-from integration_tests.mongodb.test_integrations import SOURCE, host_and_port
+from integration_tests.mongodb.test_integrations import host_and_port, source_command
 from integration_tests.postgres.test_integrations import singer_binary
 
 ROWS = int(os.getenv('MAGE_TEST_PIPELINE_ROWS', '5000'))
@@ -45,7 +44,7 @@ def test_the_tutorial_pipeline_copies_the_collection(mage_project, mongodb_url, 
     monkeypatch.setenv('MAGE_ENGINE_PATH', str(singer_binary()))
     host, port = host_and_port(mongodb_url)
     source = dict(host=host, port=port, database=mongo.name, direct_connection='true')
-    found = subprocess.run([sys.executable, str(SOURCE), '--config_json', json.dumps(source),
+    found = subprocess.run([*source_command(), '--config_json', json.dumps(source),
                             '--discover'], capture_output=True, text=True, timeout=120,
                            check=True)
     catalog = json.loads(found.stdout)

@@ -33,6 +33,7 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
 pub mod singer_destination;
+pub mod singer_source;
 
 const PARTITION: PartitionId = PartitionId(0);
 const CHECKPOINTS: &str = "_mage_stream_checkpoints";

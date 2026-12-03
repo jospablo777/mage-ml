@@ -1,3 +1,4 @@
+import base64
 from datetime import datetime
 from typing import Dict, Generator, List
 
@@ -8,7 +9,6 @@ from singer.schema import Schema
 
 # TODO: refactor this common row_to_singer_record function
 # to util file to share between different sources.
-import mage_integrations.sources.mongodb.tap_mongodb.sync_strategies.common as common
 from mage_integrations.sources.base import Source, main
 from mage_integrations.sources.catalog import Catalog, CatalogEntry
 from mage_integrations.sources.constants import (
@@ -210,15 +210,22 @@ class DynamoDb(Source):
             data = []
 
             for item in result.get(ITEMS, []):
-                record_message = common.row_to_singer_record(
-                        stream.to_dict(),
-                        item,
-                        None,
-                        None,
-                    )
-                data.append(record_message.record)
+                data.append({key: record_value(value) for key, value in item.items()})
 
             yield data
+
+
+def record_value(value):
+    """A value of an item as a record holds it: lists and maps item by item, bytes as base64
+    text, the rest as boto3 read it (what the MongoDB tap's row_to_singer_record did with
+    DynamoDB's values)."""
+    if isinstance(value, list):
+        return [record_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: record_value(item) for key, item in value.items()}
+    if isinstance(value, bytes):
+        return base64.b64encode(value).decode('utf-8')
+    return value
 
 
 if __name__ == '__main__':

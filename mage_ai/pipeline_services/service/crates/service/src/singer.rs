@@ -42,10 +42,13 @@ pub(crate) const DESTINATIONS: &[&str] = &[
     "opensearch",
     "postgresql",
 ];
-#[cfg(feature = "mysql")]
-pub(crate) const SOURCES: &[&str] = &["mysql", "postgresql"];
-#[cfg(not(feature = "mysql"))]
-pub(crate) const SOURCES: &[&str] = &["postgresql"];
+pub(crate) const SOURCES: &[&str] = &[
+    #[cfg(feature = "mongodb")]
+    "mongodb",
+    #[cfg(feature = "mysql")]
+    "mysql",
+    "postgresql",
+];
 
 #[derive(Args, Debug)]
 pub(crate) struct SingerArgs {
@@ -331,6 +334,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
     let caller = match (args.role, args.name.as_str()) {
         (Role::Destination, "postgresql") | (Role::Source, "postgresql") => "PostgreSQL",
         (Role::Source, "mysql") if SOURCES.contains(&"mysql") => "MySQL",
+        (Role::Source, "mongodb") if SOURCES.contains(&"mongodb") => "MongoDB",
         (Role::Destination, "mysql") if DESTINATIONS.contains(&"mysql") => "MySQL",
         (Role::Destination, "kafka") if DESTINATIONS.contains(&"kafka") => "Kafka",
         (Role::Destination, "clickhouse") if DESTINATIONS.contains(&"clickhouse") => "Clickhouse",
@@ -445,6 +449,10 @@ fn source(
             })
         });
     let name = args.name.as_str();
+    #[cfg(feature = "mongodb")]
+    if name == "mongodb" {
+        return mongodb_source(args, lines, &config, selected.as_deref(), handle);
+    }
     if args.test_connection {
         return source_mode(name, &handle, &config, Mode::TestConnection);
     }
@@ -486,36 +494,7 @@ fn source(
         let streams = selected.clone().unwrap_or_default();
         let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
         let samples = sample_source(name, &handle, &config, &catalog, &streams, &mut log)?;
-        let mut stdout = std::io::stdout().lock();
-        for (stream, records) in samples {
-            // As Python writes it: frame_from_records(rows, properties).to_json(...).
-            let properties = catalog
-                .get("streams")
-                .and_then(PyValue::as_list)
-                .and_then(|all| {
-                    all.iter()
-                        .find(|s| s.get("tap_stream_id").and_then(PyValue::as_str) == Some(&stream))
-                })
-                .and_then(|s| s.get("schema"))
-                .and_then(|s| s.get("properties"))
-                .cloned();
-            let rows = records.len();
-            let columns = mage_singer::pandas::columns(records, properties.as_ref());
-            let line = PyValue::Dict(vec![
-                ("stream_id".into(), PyValue::Str(stream)),
-                (
-                    "sample_data".into(),
-                    PyValue::Str(mage_singer::pandas::to_json(&columns, rows)),
-                ),
-                ("type".into(), PyValue::Str("SAMPLE_DATA".into())),
-            ]);
-            stdout
-                .write_all(format!("{}\n", line.simplejson()).as_bytes())
-                .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))?;
-        }
-        return stdout
-            .flush()
-            .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")));
+        return write_samples(&catalog, samples);
     }
     if args.count_records {
         // As Python prints them: [{"count", "id", "stream"}, ...].
@@ -554,6 +533,195 @@ fn source(
             let stdout = std::io::stdout();
             let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
             sync_source(name, &handle, request, &mut out, &mut log)?
+        }
+    };
+    for (stream, count) in counts {
+        lines.log(
+            "INFO",
+            &format!("Sync for stream {stream} completed."),
+            PyValue::Dict(vec![
+                ("records".into(), PyValue::Int(count.to_string())),
+                ("stream".into(), PyValue::Str(stream)),
+            ]),
+        );
+    }
+    Ok(())
+}
+
+/// The sample lines: each stream's records as the frame Python made of them
+/// (`frame_from_records(rows, properties).to_json(...)`).
+fn write_samples(
+    catalog: &PyValue,
+    samples: Vec<(String, Vec<PyValue>)>,
+) -> Result<(), SingerError> {
+    let mut stdout = std::io::stdout().lock();
+    for (stream, records) in samples {
+        let properties = catalog
+            .get("streams")
+            .and_then(PyValue::as_list)
+            .and_then(|all| {
+                all.iter()
+                    .find(|s| s.get("tap_stream_id").and_then(PyValue::as_str) == Some(&stream))
+            })
+            .and_then(|s| s.get("schema"))
+            .and_then(|s| s.get("properties"))
+            .cloned();
+        let rows = records.len();
+        let columns = mage_singer::pandas::columns(records, properties.as_ref());
+        let line = PyValue::Dict(vec![
+            ("stream_id".into(), PyValue::Str(stream)),
+            (
+                "sample_data".into(),
+                PyValue::Str(mage_singer::pandas::to_json(&columns, rows)),
+            ),
+            ("type".into(), PyValue::Str("SAMPLE_DATA".into())),
+        ]);
+        stdout
+            .write_all(format!("{}\n", line.simplejson()).as_bytes())
+            .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))?;
+    }
+    stdout
+        .flush()
+        .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
+}
+
+/// The MongoDB source, every mode (its discovery, counts and samples are its own).
+#[cfg(feature = "mongodb")]
+fn mongodb_source(
+    args: &SingerArgs,
+    lines: &mut Lines,
+    config: &PyValue,
+    selected: Option<&[String]>,
+    handle: tokio::runtime::Handle,
+) -> Result<(), SingerError> {
+    use mage_connector_mongodb::singer_source::MongoSource;
+
+    let source = MongoSource::connect(handle, config)?;
+    let print = |text: String| -> Result<(), SingerError> {
+        let mut stdout = std::io::stdout().lock();
+        stdout
+            .write_all(format!("{text}\n").as_bytes())
+            .and_then(|_| stdout.flush())
+            .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
+    };
+    if args.test_connection {
+        return source.check();
+    }
+    if args.discover {
+        if args.discover_streams {
+            return print(source.stream_names()?.dumps());
+        }
+        let sample_size = config
+            .get("discover_sample_size")
+            .and_then(PyValue::py_str)
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        return print(mage_singer::discovery::dumps_indented(
+            &source.discover(selected, sample_size)?,
+        ));
+    }
+    let catalog = args.catalog()?.ok_or_else(|| {
+        SingerError::Invalid("The source needs a catalog (--catalog or --catalog_json).".into())
+    })?;
+    let state = match &args.state {
+        Some(path) => Some(read_json_file(path, "state")?),
+        None => parse_json(&args.state_json, "--state_json")?,
+    };
+    let query = parse_json(&args.query_json, "--query_json")?;
+    let empty = PyValue::Dict(Vec::new());
+    let streams: Vec<&PyValue> = catalog
+        .get("streams")
+        .and_then(PyValue::as_list)
+        .unwrap_or_default()
+        .iter()
+        .collect();
+    let named = |s: &PyValue| {
+        let id = s
+            .get("tap_stream_id")
+            .and_then(PyValue::as_str)
+            .unwrap_or_default();
+        selected.is_none_or(|names| names.iter().any(|n| n == id))
+    };
+    if args.load_sample_data {
+        let mut samples = Vec::new();
+        for name in selected.unwrap_or_default() {
+            let Some(stream) = streams
+                .iter()
+                .find(|s| s.get("tap_stream_id").and_then(PyValue::as_str) == Some(name))
+            else {
+                continue;
+            };
+            samples.push((name.clone(), source.sample(stream, &empty)?));
+        }
+        return write_samples(&catalog, samples);
+    }
+    if args.count_records {
+        // As the Python source counted: from the query when there is one, else the state.
+        let from = match &query {
+            Some(q) if q.truthy() => q.clone(),
+            _ => state.clone().unwrap_or_else(|| empty.clone()),
+        };
+        let selected_root = |s: &PyValue| {
+            s.get("metadata")
+                .and_then(PyValue::as_list)
+                .is_some_and(|items| {
+                    items.iter().any(|m| {
+                        m.get("breadcrumb")
+                            .and_then(PyValue::as_list)
+                            .is_some_and(<[PyValue]>::is_empty)
+                            && m.get("metadata").and_then(|m| m.get("selected"))
+                                == Some(&PyValue::Bool(true))
+                    })
+                })
+        };
+        let mut counts = Vec::new();
+        for stream in streams
+            .iter()
+            .copied()
+            .filter(|s| selected_root(s) && named(s))
+        {
+            let id = stream
+                .get("tap_stream_id")
+                .and_then(PyValue::as_str)
+                .unwrap_or_default();
+            counts.push(PyValue::Dict(vec![
+                (
+                    "count".into(),
+                    PyValue::Int(source.count(stream, &from)?.to_string()),
+                ),
+                ("id".into(), PyValue::Str(id.into())),
+                ("stream".into(), PyValue::Str(id.into())),
+            ]));
+        }
+        return print(PyValue::List(counts).dumps());
+    }
+    let mut chosen = catalog.clone();
+    chosen.set(
+        "streams",
+        PyValue::List(
+            streams
+                .iter()
+                .copied()
+                .filter(|s| named(s))
+                .cloned()
+                .collect(),
+        ),
+    );
+    let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
+    let counts = match &args.output_file_path {
+        Some(path) => {
+            let file = std::fs::File::create(path)
+                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+            let counts = source.sync(&chosen, state.as_ref(), &mut out, &mut log)?;
+            out.flush()
+                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+            counts
+        }
+        None => {
+            let stdout = std::io::stdout();
+            let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+            source.sync(&chosen, state.as_ref(), &mut out, &mut log)?
         }
     };
     for (stream, count) in counts {

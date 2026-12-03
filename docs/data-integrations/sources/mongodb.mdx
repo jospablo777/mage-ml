@@ -21,6 +21,12 @@ To set up the MongoDB source, provide the following configuration parameters:
 | `ssl`            | (Optional) Use SSL for the connection. Default is `false`.                   | `false`               |
 | `authSource`     | (Optional) Authentication source database name.                             | `the_database`        |
 | `authMechanism`  | (Optional) Authentication mechanism. Default is none. Example: `SCRAM-SHA-256`. | `SCRAM-SHA-256`    |
+| `direct_connection` | (Optional) `"true"` connects to this server only, not its replica set.    | `"true"`              |
+| `verify_mode`    | (Optional) With `ssl`, `"false"` accepts any certificate. Default `"true"`. | `"true"`              |
+| `discover_sample_size` | (Optional) Documents read per collection to type its fields; 0 reads them all. | `0`          |
+
+`host` can also be a connection URI (`mongodb://...` or `mongodb+srv://...`); the other
+settings then add to it.
 
 <br/>
 
@@ -35,3 +41,31 @@ docker run -p 27017:27017 \
   --name mongo \
   mongo:latest
 ```
+
+<br/>
+
+## How the source reads
+
+The source runs on the engine (`mage-service`), installed with
+`uv pip install "mage-ml[integrations]"` (Linux x86_64 and aarch64, macOS on Apple
+silicon). It writes the catalog, records, state and versions that MageML's Python program
+wrote, which it replaced.
+
+- Discovery types each top-level field by the BSON types its values have in every document
+  (or in `discover_sample_size` of them): integers, numbers (doubles and Decimal128),
+  booleans, objects, arrays, and text for the rest; dates and timestamps are text with the
+  `date-time` format.
+- `FULL_TABLE` reads every document in `_id` order. A run cut short continues after the
+  last `_id` it wrote, up to the largest `_id` the run started with. Each sync has a
+  version, and `ACTIVATE_VERSION` messages let a destination remove the documents of older
+  versions (the MongoDB destination does).
+- `INCREMENTAL` reads the documents whose replication key is at or after the bookmark, in
+  that key's order; the key can be a date, a number, text, an ObjectId or a timestamp.
+- A STATE line follows every 1,000 documents.
+- Values: ObjectIds as their hex text, dates as `2026-01-02T03:04:05.123000Z`, binary data
+  as base64, Decimal128 as its exact decimal, regular expressions, code and DBRefs as
+  objects. `MinKey` and `MaxKey` fields are left out. A NaN or infinite double stops the
+  run: JSON has no such numbers.
+- `LOG_BASED` is not supported (the Python program failed on it); use `INCREMENTAL` with a
+  replication key such as an update time.
+

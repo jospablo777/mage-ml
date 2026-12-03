@@ -41,7 +41,6 @@ google-cloud-storage = ["charset-normalizer", "google-cloud-storage>=2.10,<4", "
 google-search-console = ["google-api-python-client>=2.201"]
 google-sheets = ["google-api-python-client>=2.201"]
 hubspot = ["attrs>=24.2"]
-mongodb = ["pymongo>=4.6.3,<5", "terminaltables==3.1.10"]
 oracledb = ["oracledb>=26.0.1"]
 pipedrive = ["pendulum>=3.2"]
 postmark = ["httpx[http2]>=0.27.0"]
@@ -70,7 +69,6 @@ all = [
   "mage-integrations[google-search-console]",
   "mage-integrations[google-sheets]",
   "mage-integrations[hubspot]",
-  "mage-integrations[mongodb]",
   "mage-integrations[oracledb]",
   "mage-integrations[pipedrive]",
   "mage-integrations[postmark]",

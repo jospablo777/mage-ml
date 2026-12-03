@@ -143,6 +143,17 @@ class ConnectorExtrasTest(TestCase):
             self.assertEqual(singer_runtime.program('source', 'titanic', titanic, titanic),
                              [PYTHON_COMMAND, titanic])
 
+    def test_the_docs_list_every_extra(self):
+        """The overview's table of extras: an extra removed with its connector stayed listed."""
+        import re
+
+        docs = os.path.join(self.ROOT, '..', 'docs', 'data-integrations', 'overview.mdx')
+        if not os.path.exists(docs):
+            self.skipTest('the docs are not in this checkout')
+        with open(docs) as f:
+            listed = set(re.findall(r'^\| `([a-z0-9-]+)` \|', f.read(), re.M))
+        self.assertEqual(listed, set(self.extras()) - {'all'})
+
     def test_every_extra_named_exists_and_all_installs_each(self):
         extras = self.extras()
         named = {extra for extra, _ in singer_runtime.CONNECTOR_EXTRAS.values()}

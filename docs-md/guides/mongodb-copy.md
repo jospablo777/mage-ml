@@ -1,6 +1,6 @@
 # Copy a MongoDB collection into another database
 
-*Copy a MongoDB collection into another database with a data integration pipeline, the destination on the engine, then run it again after the source loses documents.*
+*Copy a MongoDB collection into another database with a data integration pipeline on the engine, then run it again after the source loses documents.*
 
 You build a data integration pipeline that copies a MongoDB collection of 200,000 documents
 into another database, run it, remove a tenth of the source's documents, and run it again:
@@ -8,10 +8,9 @@ the copy follows the source. It takes about ten minutes.
 
 ## Before you start
 
-- MageML with the integrations and the MongoDB source's libraries:
-  `uv pip install "mage-ml[integrations]" "mage-integrations[mongodb]"`. The first installs
-  the engine (`mage-service`, Linux x86_64 and aarch64, macOS on Apple silicon), which runs
-  the MongoDB destination; the source runs on Python.
+- MageML with the integrations: `uv pip install "mage-ml[integrations]"`. It installs the
+  engine (`mage-service`, Linux x86_64 and aarch64, macOS on Apple silicon), which runs the
+  MongoDB source and the destination.
 - Docker, for MongoDB.
 
 ## 1. Start MongoDB with a source collection

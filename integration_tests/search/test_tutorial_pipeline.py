@@ -1,19 +1,18 @@
 """
 docs/guides/elasticsearch-index.mdx as a test: a MongoDB collection indexed in Elasticsearch
-by a data integration pipeline Mage runs (the source on Python, the destination on the
-engine), one index per month, run twice. MAGE_TEST_PIPELINE_ROWS sets the orders (the
-tutorial: 100,000 a minute apart; here they are spread over the same three months).
+by a data integration pipeline Mage runs, both ends on the engine, one index per month, run
+twice. MAGE_TEST_PIPELINE_ROWS sets the orders (the tutorial: 100,000 a minute apart; here
+they are spread over the same three months).
 """
 import collections
 import datetime as dt
 import json
 import os
 import subprocess
-import sys
 import textwrap
 import uuid
 
-from integration_tests.mongodb.test_integrations import SOURCE, host_and_port
+from integration_tests.mongodb.test_integrations import host_and_port, source_command
 from integration_tests.postgres.test_integrations import singer_binary
 from integration_tests.search.test_singer_destination_parity import call
 
@@ -38,7 +37,7 @@ def test_the_tutorial_pipeline_indexes_the_collection(mage_project, mongodb_url,
     monkeypatch.setenv('MAGE_ENGINE_PATH', str(singer_binary()))
     host, port = host_and_port(mongodb_url)
     source = dict(host=host, port=port, database=mongo.name, direct_connection='true')
-    found = subprocess.run([sys.executable, str(SOURCE), '--config_json', json.dumps(source),
+    found = subprocess.run([*source_command(), '--config_json', json.dumps(source),
                             '--discover'], capture_output=True, text=True, timeout=120,
                            check=True)
     catalog = json.loads(found.stdout)

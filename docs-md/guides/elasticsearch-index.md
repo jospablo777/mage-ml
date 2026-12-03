@@ -1,6 +1,6 @@
 # Index a MongoDB collection in Elasticsearch
 
-*Index a MongoDB collection in Elasticsearch with a data integration pipeline, one index per month of each document's date, the destination on the engine.*
+*Index a MongoDB collection in Elasticsearch with a data integration pipeline, one index per month of each document's date, on the engine.*
 
 You build a data integration pipeline that indexes a MongoDB collection of 100,000 orders
 in Elasticsearch, one index per month of each order's date, with the order's `_id` as the
@@ -9,10 +9,9 @@ takes about ten minutes.
 
 ## Before you start
 
-- MageML with the integrations and the MongoDB source's libraries:
-  `uv pip install "mage-ml[integrations]" "mage-integrations[mongodb]"`. The first installs
-  the engine (`mage-service`, Linux x86_64 and aarch64, macOS on Apple silicon), which runs
-  the Elasticsearch destination; the source runs on Python.
+- MageML with the integrations: `uv pip install "mage-ml[integrations]"`. It installs the
+  engine (`mage-service`, Linux x86_64 and aarch64, macOS on Apple silicon), which runs the
+  MongoDB source and the destination.
 - Docker, for MongoDB and Elasticsearch.
 
 ## 1. Start MongoDB with orders, and Elasticsearch
