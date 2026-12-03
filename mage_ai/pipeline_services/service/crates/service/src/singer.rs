@@ -51,6 +51,8 @@ pub(crate) const SOURCES: &[&str] = &[
     "api",
     #[cfg(feature = "object-store")]
     "azure_blob_storage",
+    #[cfg(feature = "dynamodb")]
+    "dynamodb",
     #[cfg(feature = "object-store")]
     "google_cloud_storage",
     #[cfg(feature = "mongodb")]
@@ -366,6 +368,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
             "AzureBlobStorage"
         }
         (Role::Source, "sftp") if SOURCES.contains(&"sftp") => "SFTP",
+        (Role::Source, "dynamodb") if SOURCES.contains(&"dynamodb") => "DynamoDb",
         (Role::Destination, "delta_lake_s3") if DESTINATIONS.contains(&"delta_lake_s3") => {
             "DeltaLakeS3"
         }
@@ -473,6 +476,10 @@ fn source(
     #[cfg(feature = "sftp")]
     if name == "sftp" {
         return sftp_source(args, lines, &config, selected.as_deref(), handle);
+    }
+    #[cfg(feature = "dynamodb")]
+    if name == "dynamodb" {
+        return dynamodb_source(args, lines, &config, selected.as_deref(), handle);
     }
     if name == "api" {
         return api_source(args, lines, &config, selected.as_deref());
@@ -747,6 +754,92 @@ fn api_source(
 }
 
 /// The SFTP source, every mode.
+/// The DynamoDB source, every mode.
+#[cfg(feature = "dynamodb")]
+fn dynamodb_source(
+    args: &SingerArgs,
+    lines: &mut Lines,
+    config: &PyValue,
+    selected: Option<&[String]>,
+    handle: tokio::runtime::Handle,
+) -> Result<(), SingerError> {
+    use mage_connector_dynamodb::singer_source::DynamoSource;
+
+    let print = |text: String| -> Result<(), SingerError> {
+        let mut stdout = std::io::stdout().lock();
+        stdout
+            .write_all(format!("{text}\n").as_bytes())
+            .and_then(|_| stdout.flush())
+            .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
+    };
+    let source = DynamoSource::connect(handle, config)?;
+    if args.test_connection {
+        return source.check();
+    }
+    let discover = |lines: &mut Lines, streams: Option<&[String]>| {
+        let (catalog, skipped) = source.discover(streams)?;
+        for message in skipped {
+            lines.log("ERROR", &message, PyValue::Dict(Vec::new()));
+        }
+        Ok::<PyValue, SingerError>(catalog)
+    };
+    if args.discover {
+        if args.discover_streams {
+            return print(source.stream_names()?.dumps());
+        }
+        let catalog = discover(lines, selected)?;
+        return print(mage_singer::discovery::dumps_indented(&catalog));
+    }
+    let mut catalog = args.catalog()?.ok_or_else(|| {
+        SingerError::Invalid("The source needs a catalog (--catalog or --catalog_json).".into())
+    })?;
+    let adding = mage_singer::discovery::streams_adding_fields(&catalog);
+    if !adding.is_empty() {
+        let discovered = discover(lines, Some(&adding))?;
+        mage_singer::discovery::add_new_fields(&mut catalog, &discovered);
+    }
+    let state = match &args.state {
+        Some(path) => Some(read_json_file(path, "state")?),
+        None => parse_json(&args.state_json, "--state_json")?,
+    };
+    if args.load_sample_data {
+        let streams = selected.map(<[String]>::to_vec).unwrap_or_default();
+        return write_samples(&catalog, source.sample(&streams)?);
+    }
+    if args.count_records {
+        // The Python source counted nothing: 0 for each selected stream named.
+        return print(zero_counts(&catalog, selected).dumps());
+    }
+    let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
+    let counts = match &args.output_file_path {
+        Some(path) => {
+            let file = std::fs::File::create(path)
+                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+            let counts = source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?;
+            out.flush()
+                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+            counts
+        }
+        None => {
+            let stdout = std::io::stdout();
+            let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+            source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?
+        }
+    };
+    for (stream, count) in counts {
+        lines.log(
+            "INFO",
+            &format!("Sync for stream {stream} completed."),
+            PyValue::Dict(vec![
+                ("records".into(), PyValue::Int(count.to_string())),
+                ("stream".into(), PyValue::Str(stream)),
+            ]),
+        );
+    }
+    Ok(())
+}
+
 #[cfg(feature = "sftp")]
 fn sftp_source(
     args: &SingerArgs,

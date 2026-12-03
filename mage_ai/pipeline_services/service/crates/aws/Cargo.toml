@@ -1,0 +1,20 @@
+[package]
+name = "mage-aws"
+description = "AWS for Mage's connectors: SigV4-signed calls to JSON protocol services, regions and endpoints as boto3 finds them, and assumed IAM roles"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The credential chain (AWS_* variables, web identity, ECS and instance roles), SigV4 and
+# the HTTP client, as the object storage and Kinesis connectors use them.
+object_store = { version = "0.14", default-features = false, features = ["aws"] }
+tokio = { version = "1.47", features = ["sync"] }
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+http = "1"
+bytes = "1"
+
+[dev-dependencies]
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "net", "io-util"] }

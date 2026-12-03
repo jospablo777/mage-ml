@@ -480,6 +480,40 @@ def influxdb():
 
 
 @pytest.fixture(scope='session')
+def dynamodb_url():
+    url = os.getenv('MAGE_TEST_DYNAMODB_URL')
+    if not url:
+        pytest.skip('DynamoDB is not configured: MAGE_TEST_DYNAMODB_URL unset')
+    return url
+
+
+@pytest.fixture
+def dynamodb(dynamodb_url):
+    """A boto3 DynamoDB client of DynamoDB Local, and the tables one test made, deleted
+    after it."""
+    import boto3
+
+    client = boto3.client('dynamodb', endpoint_url=dynamodb_url, region_name='us-west-2',
+                          aws_access_key_id='mage', aws_secret_access_key='mage-secret')
+    made = []
+
+    def table(name, keys, definitions):
+        name = f'{name}_{uuid.uuid4().hex[:8]}'
+        client.create_table(
+            TableName=name, BillingMode='PAY_PER_REQUEST',
+            KeySchema=[{'AttributeName': k, 'KeyType': kind} for k, kind in keys],
+            AttributeDefinitions=[{'AttributeName': a, 'AttributeType': t}
+                                  for a, t in definitions])
+        made.append(name)
+        return name
+
+    client.make_table = table
+    yield client
+    for name in made:
+        client.delete_table(TableName=name)
+
+
+@pytest.fixture(scope='session')
 def mongodb_url():
     url = os.getenv('MAGE_TEST_MONGODB_URL')
     if not url:

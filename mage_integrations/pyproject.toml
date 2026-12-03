@@ -30,7 +30,6 @@ airtable = ["pyairtable>=2.3.3"]
 bigquery = ["google-cloud-bigquery>=3.46,<4", "google-cloud-bigquery-storage>=2.42,<3", "protobuf<7,>=6.0"]
 couchbase = ["couchbase>=4.6.3,<5", "protobuf<7,>=6.0"]
 doris = ["mysql-connector-python>=9.1,<10", "paramiko>=5.0", "sshtunnel==0.4.0"]
-dynamodb = ["boto3>=1.35"]
 facebook-ads = ["attrs>=24.2", "facebook_business==22.0.2", "pendulum>=3.2"]
 google-ads = ["google-ads==30.0.0", "protobuf<7,>=6.0"]
 google-analytics = ["google-analytics-data>=0.20.0", "protobuf<7,>=6.0"]
@@ -52,7 +51,6 @@ all = [
   "mage-integrations[bigquery]",
   "mage-integrations[couchbase]",
   "mage-integrations[doris]",
-  "mage-integrations[dynamodb]",
   "mage-integrations[facebook-ads]",
   "mage-integrations[google-ads]",
   "mage-integrations[google-analytics]",

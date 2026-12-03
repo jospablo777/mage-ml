@@ -15,7 +15,7 @@
 ### Connector extras
 
 The PostgreSQL, MySQL, MongoDB, Amazon S3 and Google Cloud Storage sources and destinations,
-the API, Azure Blob Storage and SFTP sources, and the Amplitude, ClickHouse, Kafka, Delta Lake,
+the API, Azure Blob Storage, DynamoDB and SFTP sources, and the Amplitude, ClickHouse, Kafka, Delta Lake,
 Elasticsearch, OpenSearch and Trino destinations, run on the engine and need nothing else. A Python connector with libraries of
 its own has an extra of `mage-integrations`, so an installation holds only the libraries of
 the connectors it uses (`mage-integrations[all]`, or `mage-ml[integrations-all]`, installs
@@ -29,7 +29,6 @@ before it starts and gives the command, such as `uv pip install
 | `bigquery` | bigquery destination, bigquery source |
 | `couchbase` | couchbase source |
 | `doris` | doris destination, doris source |
-| `dynamodb` | dynamodb source |
 | `facebook-ads` | facebook_ads source |
 | `google-ads` | google_ads source |
 | `google-analytics` | google_analytics source |

@@ -4,8 +4,8 @@
 
 ### Data integration connectors on the engine
 
-- The PostgreSQL, MySQL, MongoDB, API, Amazon S3, Google Cloud Storage, Azure Blob Storage
-  and SFTP sources and the PostgreSQL, MySQL, Amplitude, ClickHouse, Amazon S3, Google Cloud
+- The PostgreSQL, MySQL, MongoDB, API, Amazon S3, Google Cloud Storage, Azure Blob Storage,
+  DynamoDB and SFTP sources and the PostgreSQL, MySQL, Amplitude, ClickHouse, Amazon S3, Google Cloud
   Storage, Kafka, Delta Lake (S3, Azure), MongoDB, Elasticsearch, OpenSearch and Trino
   destinations run on the engine
   (`mage-service singer`), which `uv pip install "mage-ml[integrations]"` installs. Their
@@ -40,6 +40,16 @@
   a payload under a JSON Content-Type was sent as a form; TLS certificates were never
   checked (`verify_ssl: false` keeps that); a headerless workbook's SCHEMA had no columns.
   The [API to PostgreSQL tutorial](../guides/api-json-to-postgres.md) loads a JSON API.
+- DynamoDB source: 50,000 items in 0.6 s (Python 2.4 s) with a fifth of the memory. Fixed:
+  records held DynamoDB's typed form (`{"N": "2"}`) instead of values; only the key's
+  attributes were discovered and read; there was no endpoint setting (DynamoDB Local, VPC
+  endpoints), and the connection test failed on them; keys were required unless `role_arn`
+  was set. Sets and lists of one type say their items' type, so a list of maps is a `JSONB[]`
+  column in PostgreSQL. The [DynamoDB to PostgreSQL tutorial](../guides/dynamodb-to-postgres.md)
+  copies a table and updates its changed rows.
+- File sources read with bounded memory: S3, GCS, Azure and SFTP objects download to
+  temporary files and are read a batch or a row at a time (a 128 MB CSV or Parquet object
+  syncs in under 80 MB), as are CSV answers of the API source.
 - Trino destination: the same tables, types and rows in the memory, Iceberg and Delta Lake
   catalogs, with upserts by MERGE. Fixed: a sync that added two or more columns failed (one
   ALTER TABLE for all); truncating a memory table failed (TRUNCATE TABLE where DELETE is

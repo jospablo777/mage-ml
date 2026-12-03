@@ -5296,6 +5296,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mage-aws"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
+ "http",
+ "object_store 0.14.2",
+ "tokio",
+]
+
+[[package]]
 name = "mage-checks"
 version = "0.1.0"
 dependencies = [
@@ -5344,6 +5356,17 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "mage-connector-dynamodb"
+version = "0.1.0"
+dependencies = [
+ "mage-aws",
+ "mage-singer",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -5518,6 +5541,7 @@ dependencies = [
  "encoding_rs",
  "futures-util",
  "http",
+ "mage-aws",
  "mage-service-core",
  "mage-singer",
  "mage-stream-core",
@@ -5718,6 +5742,7 @@ dependencies = [
  "mage-connector-activemq",
  "mage-connector-clickhouse",
  "mage-connector-delta",
+ "mage-connector-dynamodb",
  "mage-connector-http",
  "mage-connector-ibmmq",
  "mage-connector-iceberg",

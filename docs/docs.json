@@ -423,6 +423,7 @@
               "guides/sftp-files",
               "guides/api-json-to-postgres",
               "guides/postgres-to-trino",
+              "guides/dynamodb-to-postgres",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

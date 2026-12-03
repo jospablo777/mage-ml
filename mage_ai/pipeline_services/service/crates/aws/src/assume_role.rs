@@ -1,8 +1,8 @@
-//! Credentials of an assumed IAM role (the S3 destination's `role_arn` without keys): STS
+//! Credentials of an assumed IAM role (a connector's `role_arn` without keys): STS
 //! AssumeRole signed with the environment's credentials (instance profile, `AWS_*`
-//! variables, web identity), as boto3's `sts.assume_role` is in the Python program. The
+//! variables, web identity), as boto3's `sts.assume_role` is in the Python programs. The
 //! role's keys are kept and asked for again five minutes before they expire, where the
-//! Python program kept them for the whole run (an hour by default) and failed after.
+//! Python programs kept them for the whole run (an hour by default) and failed after.
 //!
 //! The endpoint is `AWS_ENDPOINT_URL_STS` when set (as boto3 reads it), else the region's.
 
@@ -32,7 +32,7 @@ pub struct AssumedRole {
 
 fn failure(message: String) -> object_store::Error {
     object_store::Error::Generic {
-        store: "S3",
+        store: "AWS",
         source: message.into(),
     }
 }
@@ -75,7 +75,7 @@ impl AssumedRole {
             .with_bucket_name("mage-credentials")
             .with_region(region)
             .build()
-            .map_err(|e| format!("S3 role_arn: the environment's credentials: {e}"))?
+            .map_err(|e| format!("role_arn: the environment's credentials: {e}"))?
             .credentials()
             .clone();
         let options = ClientOptions::new()
@@ -83,7 +83,7 @@ impl AssumedRole {
             .with_allow_http(endpoint.starts_with("http://"));
         let http = ReqwestConnector::default()
             .connect(&options)
-            .map_err(|e| format!("S3 role_arn: {e}"))?;
+            .map_err(|e| format!("role_arn: {e}"))?;
         Ok(AssumedRole {
             role_arn: role_arn.to_string(),
             session_name: session_name.to_string(),

@@ -11,7 +11,7 @@
 //! Unicode digits in text that an integer column converts are kept as text.
 
 pub mod arrow;
-pub mod assume_role;
+pub use mage_aws::assume_role;
 pub mod source;
 
 use std::collections::hash_map::RandomState;

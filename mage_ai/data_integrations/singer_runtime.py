@@ -45,8 +45,8 @@ ENGINE_ONLY = {
     'destination': ('amazon_s3', 'amplitude', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
                     'elasticsearch', 'google_cloud_storage', 'kafka', 'mongodb', 'mysql',
                     'opensearch', 'postgresql', 'trino'),
-    'source': ('amazon_s3', 'api', 'azure_blob_storage', 'google_cloud_storage', 'mongodb',
-               'mysql', 'postgresql', 'sftp'),
+    'source': ('amazon_s3', 'api', 'azure_blob_storage', 'dynamodb', 'google_cloud_storage',
+               'mongodb', 'mysql', 'postgresql', 'sftp'),
 }
 
 
@@ -60,7 +60,6 @@ CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ('source', 'couchbase'): ('couchbase', 'couchbase'),
     ('source', 'doris'): ('doris', 'mysql.connector'),
     ('destination', 'doris'): ('doris', 'mysql.connector'),
-    ('source', 'dynamodb'): ('dynamodb', 'boto3'),
     ('source', 'facebook_ads'): ('facebook-ads', 'facebook_business'),
     ('source', 'google_ads'): ('google-ads', 'google.ads.googleads'),
     ('source', 'google_analytics'): ('google-analytics', 'google.analytics.data_v1beta'),

@@ -51,7 +51,13 @@ const LAYERS: &[Layer] = &[
     },
     Layer {
         name: "support",
-        crates: &["mage-log", "mage-log-window", "mage-pg", "mage-ssh-tunnel"],
+        crates: &[
+            "mage-aws",
+            "mage-log",
+            "mage-log-window",
+            "mage-pg",
+            "mage-ssh-tunnel",
+        ],
         may_depend_on: &["domain"],
         isolated: true,
         banned: &[],
@@ -63,6 +69,7 @@ const LAYERS: &[Layer] = &[
             "mage-connector-activemq",
             "mage-connector-clickhouse",
             "mage-connector-delta",
+            "mage-connector-dynamodb",
             "mage-connector-http",
             "mage-connector-ibmmq",
             "mage-connector-iceberg",

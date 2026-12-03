@@ -1,0 +1,18 @@
+[package]
+name = "mage-connector-dynamodb"
+description = "The Amazon DynamoDB Singer source for Mage's data integration pipelines, over DynamoDB's JSON protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mage-singer = { path = "../singer" }
+mage-aws = { path = "../aws" }
+tokio = { version = "1.47", features = ["rt", "time", "sync", "macros"] }
+serde = { workspace = true }
+# A page's items as spans of its text (raw_value).
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "time", "sync"] }

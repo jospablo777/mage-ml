@@ -267,6 +267,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Load new SFTP files into PostgreSQL](guides/sftp-files.md)
 - [Load a JSON API into PostgreSQL](guides/api-json-to-postgres.md)
 - [Load a PostgreSQL table into Trino](guides/postgres-to-trino.md)
+- [Copy a DynamoDB table into PostgreSQL](guides/dynamodb-to-postgres.md)
 - **Amplitude**
   - [Amplitude](guides/amplitude/overview.md)
   - [Amplitude events in a warehouse](guides/amplitude/warehouse.md)
