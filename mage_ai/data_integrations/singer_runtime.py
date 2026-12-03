@@ -43,7 +43,8 @@ def engine_connectors(binary: str, role: str) -> Tuple[str, ...]:
 # the editor reads.
 ENGINE_ONLY = {
     'destination': ('amazon_s3', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
-                    'google_cloud_storage', 'kafka', 'mongodb', 'mysql', 'postgresql'),
+                    'elasticsearch', 'google_cloud_storage', 'kafka', 'mongodb', 'mysql',
+                    'opensearch', 'postgresql'),
     'source': ('mysql', 'postgresql'),
 }
 
@@ -62,7 +63,6 @@ CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ('source', 'doris'): ('doris', 'mysql.connector'),
     ('destination', 'doris'): ('doris', 'mysql.connector'),
     ('source', 'dynamodb'): ('dynamodb', 'boto3'),
-    ('destination', 'elasticsearch'): ('elasticsearch', 'elasticsearch'),
     ('source', 'facebook_ads'): ('facebook-ads', 'facebook_business'),
     ('source', 'google_ads'): ('google-ads', 'google.ads.googleads'),
     ('source', 'google_analytics'): ('google-analytics', 'google.analytics.data_v1beta'),
@@ -71,7 +71,6 @@ CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ('source', 'google_sheets'): ('google-sheets', 'googleapiclient'),
     ('source', 'hubspot'): ('hubspot', 'attr'),
     ('source', 'mongodb'): ('mongodb', 'pymongo'),
-    ('destination', 'opensearch'): ('opensearch', 'opensearchpy'),
     ('source', 'oracledb'): ('oracledb', 'oracledb'),
     ('destination', 'oracledb'): ('oracledb', 'oracledb'),
     ('source', 'pipedrive'): ('pipedrive', 'pendulum'),

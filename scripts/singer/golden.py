@@ -1218,9 +1218,12 @@ def sdk_dates():
             except Exception as error:
                 cases.append(dict(text=text, kind=kind, error=type(error).__name__))
                 continue
+            # The search destinations' client sent the parsed value's isoformat().
+            iso = value.isoformat()
             if value.tzinfo is not None:
                 value = value.astimezone(datetime_module.timezone.utc).replace(tzinfo=None)
-            cases.append(dict(text=text, kind=kind, written=value.strftime('%Y-%m-%d %H:%M:%S.%f')))
+            cases.append(dict(text=text, kind=kind, iso=iso,
+                              written=value.strftime('%Y-%m-%d %H:%M:%S.%f')))
     return cases
 
 

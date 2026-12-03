@@ -4332,7 +4332,6 @@ all = [
     { name = "boto3" },
     { name = "charset-normalizer" },
     { name = "couchbase" },
-    { name = "elasticsearch" },
     { name = "facebook-business" },
     { name = "gnupg" },
     { name = "google-ads" },
@@ -4345,7 +4344,6 @@ all = [
     { name = "lxml" },
     { name = "mysql-connector-python" },
     { name = "openpyxl" },
-    { name = "opensearch-py" },
     { name = "oracledb" },
     { name = "paramiko" },
     { name = "pendulum" },
@@ -4394,10 +4392,6 @@ doris = [
 dynamodb = [
     { name = "boto3" },
 ]
-elasticsearch = [
-    { name = "elasticsearch" },
-    { name = "singer-sdk" },
-]
 facebook-ads = [
     { name = "attrs" },
     { name = "facebook-business" },
@@ -4428,10 +4422,6 @@ hubspot = [
 mongodb = [
     { name = "pymongo" },
     { name = "terminaltables" },
-]
-opensearch = [
-    { name = "opensearch-py" },
-    { name = "singer-sdk" },
 ]
 oracledb = [
     { name = "oracledb" },
@@ -4490,7 +4480,6 @@ requires-dist = [
     { name = "boto3", marker = "extra == 'sftp'", specifier = ">=1.35" },
     { name = "charset-normalizer", marker = "extra == 'google-cloud-storage'" },
     { name = "couchbase", marker = "extra == 'couchbase'", specifier = ">=4.6.3,<5" },
-    { name = "elasticsearch", marker = "extra == 'elasticsearch'", specifier = ">=8.19.3,<9" },
     { name = "facebook-business", marker = "extra == 'facebook-ads'", specifier = "==22.0.2" },
     { name = "fastjsonschema", specifier = ">=2.19,<3" },
     { name = "gnupg", marker = "extra == 'sftp'", specifier = "==2.3.1" },
@@ -4513,7 +4502,6 @@ requires-dist = [
     { name = "mage-integrations", extras = ["couchbase"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["doris"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["dynamodb"], marker = "extra == 'all'", editable = "mage_integrations" },
-    { name = "mage-integrations", extras = ["elasticsearch"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["facebook-ads"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["google-ads"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["google-analytics"], marker = "extra == 'all'", editable = "mage_integrations" },
@@ -4522,7 +4510,6 @@ requires-dist = [
     { name = "mage-integrations", extras = ["google-sheets"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["hubspot"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["mongodb"], marker = "extra == 'all'", editable = "mage_integrations" },
-    { name = "mage-integrations", extras = ["opensearch"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["oracledb"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["pipedrive"], marker = "extra == 'all'", editable = "mage_integrations" },
     { name = "mage-integrations", extras = ["postmark"], marker = "extra == 'all'", editable = "mage_integrations" },
@@ -4538,7 +4525,6 @@ requires-dist = [
     { name = "mageml-singer-python", editable = "vendor/singer-python" },
     { name = "mysql-connector-python", marker = "extra == 'doris'", specifier = ">=9.1,<10" },
     { name = "openpyxl", marker = "extra == 'api'", specifier = ">=3.1" },
-    { name = "opensearch-py", marker = "extra == 'opensearch'", specifier = ">=2.8,<4" },
     { name = "oracledb", marker = "extra == 'oracledb'", specifier = ">=26.0.1" },
     { name = "paramiko", marker = "extra == 'doris'", specifier = ">=5.0" },
     { name = "paramiko", marker = "extra == 'sftp'", specifier = ">=5.0" },
@@ -4561,8 +4547,6 @@ requires-dist = [
     { name = "requests", specifier = ">=2.33" },
     { name = "simple-salesforce", marker = "extra == 'salesforce'", specifier = "~=1.12.5" },
     { name = "simplejson" },
-    { name = "singer-sdk", marker = "extra == 'elasticsearch'", specifier = ">=0.50,<1" },
-    { name = "singer-sdk", marker = "extra == 'opensearch'", specifier = ">=0.50,<1" },
     { name = "singer-sdk", marker = "extra == 'salesforce'", specifier = ">=0.50,<1" },
     { name = "snowflake-connector-python", marker = "extra == 'snowflake'", specifier = ">=4.0.0" },
     { name = "sshtunnel", marker = "extra == 'doris'", specifier = "==0.4.0" },
@@ -4576,7 +4560,7 @@ requires-dist = [
     { name = "xmltodict", marker = "extra == 'salesforce'", specifier = ">=1.0" },
     { name = "zenpy", marker = "extra == 'zendesk'", specifier = ">=2.0.57" },
 ]
-provides-extras = ["airtable", "amazon-s3", "api", "azure-blob-storage", "bigquery", "couchbase", "doris", "dynamodb", "elasticsearch", "facebook-ads", "google-ads", "google-analytics", "google-cloud-storage", "google-search-console", "google-sheets", "hubspot", "mongodb", "opensearch", "oracledb", "pipedrive", "postmark", "redshift", "salesforce", "sftp", "snowflake", "stripe", "teradata", "trino", "twitter-ads", "zendesk", "all"]
+provides-extras = ["airtable", "amazon-s3", "api", "azure-blob-storage", "bigquery", "couchbase", "doris", "dynamodb", "facebook-ads", "google-ads", "google-analytics", "google-cloud-storage", "google-search-console", "google-sheets", "hubspot", "mongodb", "oracledb", "pipedrive", "postmark", "redshift", "salesforce", "sftp", "snowflake", "stripe", "teradata", "trino", "twitter-ads", "zendesk", "all"]
 
 [[package]]
 name = "mage-ml"

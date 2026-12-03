@@ -371,6 +371,23 @@ services:
       timeout: 5s
       retries: 80
 
+  # Elasticsearch 8.19 (the version of the Python client the Singer destination's recorded
+  # output came from), one node with a heap of 256 MB and security off.
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.3
+    mem_limit: 768m
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms256m -Xmx256m
+    ports:
+      - "${MAGE_TEST_ELASTICSEARCH_PORT:-19201}:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9200/_cluster/health"]
+      interval: 3s
+      timeout: 5s
+      retries: 80
+
   # InfluxDB 2.7, set up with an org, a bucket and an operator token for the stream sinks.
   influxdb:
     image: influxdb:2.7-alpine

@@ -417,6 +417,7 @@
               "guides/delta-rust-destination",
               "guides/s3-rust-destination",
               "guides/mongodb-copy",
+              "guides/elasticsearch-index",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

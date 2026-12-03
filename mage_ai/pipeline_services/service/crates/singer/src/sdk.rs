@@ -336,6 +336,11 @@ pub trait SdkWriter {
     fn reconnect(&mut self) -> Result<(), SingerError> {
         Ok(())
     }
+    /// What the last write left out without failing (a document the cluster refused, with
+    /// failures turned into warnings): logged as WARNING lines.
+    fn notices(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// A date-like value's text as the destination writes it.
     fn datelike(&self, column: &SdkColumn, text: &str) -> Result<PyValue, SingerError>;
     /// ACTIVATE_VERSION: the table keeps the rows of this version (and later ones); the
@@ -366,6 +371,10 @@ pub struct SdkOptions {
     /// singer-sdk's validation of each record (Draft 7 with formats): ClickHouse's sink
     /// turned it off, MongoDB's kept it.
     pub validate: bool,
+    /// Full table versions: each versioned record keeps its version, and ACTIVATE_VERSION
+    /// removes older ones (ClickHouse, MongoDB). Without, ACTIVATE_VERSION is logged and
+    /// ignored, as singer-sdk's sinks did (the search destinations).
+    pub versions: bool,
     pub retry: RetryPolicy,
     pub sleep: Box<dyn Fn(std::time::Duration)>,
 }
@@ -572,7 +581,9 @@ impl<'a> SdkRun<'a> {
         });
         // A versioned stream's record keeps its version (with record metadata, it is one).
         let version = match message.get("version") {
-            Some(version) if !self.options.record_metadata && !version.is_null() => {
+            Some(version)
+                if self.options.versions && !self.options.record_metadata && !version.is_null() =>
+            {
                 version_number(&stream, version)?;
                 self.version_column(at)?;
                 Some(version.clone())
@@ -697,13 +708,20 @@ impl<'a> SdkRun<'a> {
             .and_then(PyValue::as_str)
             .ok_or_else(|| invalid("An ACTIVATE_VERSION line has no stream.".into()))?
             .to_string();
-        let version = message.get("version").unwrap_or(&PyValue::Null);
-        let version = version_number(&stream, version)?;
         let Some(at) = self.sinks.iter().position(|p| p.sink.stream == stream) else {
             return Err(invalid(format!(
                 "An ACTIVATE_VERSION for stream {stream} came before its schema."
             )));
         };
+        if !self.options.versions {
+            self.log(
+                "ACTIVATE_VERSION message received but not implemented by this target. \
+                 Ignoring.",
+            );
+            return Ok(());
+        }
+        let version = message.get("version").unwrap_or(&PyValue::Null);
+        let version = version_number(&stream, version)?;
         let mut retired = std::mem::take(&mut self.retired);
         for pending in retired.iter_mut().filter(|p| p.sink.stream == stream) {
             let sink = pending.sink.clone();
@@ -797,6 +815,16 @@ impl<'a> SdkRun<'a> {
             };
             match result {
                 Ok(rows) => {
+                    for notice in self.writer.notices() {
+                        self.output.log(
+                            "WARNING",
+                            &notice,
+                            PyValue::Dict(vec![(
+                                "stream".into(),
+                                PyValue::Str(sink.stream.clone()),
+                            )]),
+                        );
+                    }
                     *self.written.entry(sink.stream.clone()).or_default() += rows;
                     self.output.log(
                         "INFO",
@@ -940,6 +968,7 @@ mod tests {
             names: SdkNames::Conformed,
             coerce: false,
             validate: false,
+            versions: true,
             retry: RetryPolicy {
                 retries: 2,
                 first_wait: std::time::Duration::ZERO,

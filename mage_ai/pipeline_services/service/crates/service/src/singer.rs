@@ -28,6 +28,8 @@ pub(crate) const DESTINATIONS: &[&str] = &[
     "delta_lake_azure",
     #[cfg(feature = "delta")]
     "delta_lake_s3",
+    #[cfg(feature = "search")]
+    "elasticsearch",
     #[cfg(feature = "object-store")]
     "google_cloud_storage",
     #[cfg(feature = "kafka")]
@@ -36,6 +38,8 @@ pub(crate) const DESTINATIONS: &[&str] = &[
     "mongodb",
     #[cfg(feature = "mysql")]
     "mysql",
+    #[cfg(feature = "search")]
+    "opensearch",
     "postgresql",
 ];
 #[cfg(feature = "mysql")]
@@ -331,6 +335,10 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         (Role::Destination, "kafka") if DESTINATIONS.contains(&"kafka") => "Kafka",
         (Role::Destination, "clickhouse") if DESTINATIONS.contains(&"clickhouse") => "Clickhouse",
         (Role::Destination, "mongodb") if DESTINATIONS.contains(&"mongodb") => "MongoDb",
+        (Role::Destination, "elasticsearch") if DESTINATIONS.contains(&"elasticsearch") => {
+            "Elasticsearch"
+        }
+        (Role::Destination, "opensearch") if DESTINATIONS.contains(&"opensearch") => "Opensearch",
         (Role::Destination, "amazon_s3") if DESTINATIONS.contains(&"amazon_s3") => "AmazonS3",
         (Role::Destination, "google_cloud_storage")
             if DESTINATIONS.contains(&"google_cloud_storage") =>
@@ -728,6 +736,8 @@ fn destination(
         "clickhouse" => clickhouse_destination(args, lines, &config),
         #[cfg(feature = "mongodb")]
         "mongodb" => mongodb_destination(args, lines, &config, handle),
+        #[cfg(feature = "search")]
+        "elasticsearch" | "opensearch" => search_destination(args, lines, &config, handle),
         #[cfg(feature = "object-store")]
         "amazon_s3" | "google_cloud_storage" => {
             use mage_connector_objectstore::singer::{Program, SingerObjects};
@@ -837,6 +847,7 @@ fn clickhouse_destination(
         // The ClickHouse sink turned singer-sdk's validation off.
         coerce: false,
         validate: false,
+        versions: true,
         retry: mage_singer::RetryPolicy::from_env(),
         sleep: Box::new(std::thread::sleep),
     };
@@ -881,6 +892,50 @@ fn mongodb_destination(
         names: SdkNames::AsSent,
         coerce: true,
         validate: true,
+        versions: true,
+        retry: mage_singer::RetryPolicy::from_env(),
+        sleep: Box::new(std::thread::sleep),
+    };
+    SdkRun::new(options, &mut writer, lines).run(input(args)?)
+}
+
+/// The Elasticsearch and OpenSearch destinations: singer-sdk's run with its validation,
+/// names as sent, a batch of the bulk helper's chunk.
+#[cfg(feature = "search")]
+fn search_destination(
+    args: &SingerArgs,
+    lines: &mut Lines,
+    config: &PyValue,
+    handle: tokio::runtime::Handle,
+) -> Result<(), SingerError> {
+    use mage_connector_search::singer_destination::{Flavor, SingerSearch};
+    use mage_singer::sdk::{SdkNames, SdkOptions, SdkRun};
+
+    let (flavor, caller) = if args.name == "opensearch" {
+        (Flavor::OpenSearch, "Opensearch")
+    } else {
+        (Flavor::Elasticsearch, "Elasticsearch")
+    };
+    let mut writer = SingerSearch::connect(handle, flavor, config)?;
+    if args.test_connection {
+        lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));
+        return writer.check();
+    }
+    if args.truncate_table {
+        return Err(SingerError::Invalid(format!(
+            "{caller} cannot truncate its table before a FULL_TABLE sync."
+        )));
+    }
+    let options = SdkOptions {
+        table_name: None,
+        record_metadata: config
+            .get("add_record_metadata")
+            .is_some_and(PyValue::truthy),
+        max_size: writer.chunk_size(),
+        names: SdkNames::AsSent,
+        coerce: false,
+        validate: true,
+        versions: false,
         retry: mage_singer::RetryPolicy::from_env(),
         sleep: Box::new(std::thread::sleep),
     };

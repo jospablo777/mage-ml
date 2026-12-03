@@ -34,7 +34,6 @@ bigquery = ["google-cloud-bigquery>=3.46,<4", "google-cloud-bigquery-storage>=2.
 couchbase = ["couchbase>=4.6.3,<5", "protobuf<7,>=6.0"]
 doris = ["mysql-connector-python>=9.1,<10", "paramiko>=5.0", "sshtunnel==0.4.0"]
 dynamodb = ["boto3>=1.35"]
-elasticsearch = ["elasticsearch>=8.19.3,<9", "singer-sdk>=0.50,<1"]
 facebook-ads = ["attrs>=24.2", "facebook_business==22.0.2", "pendulum>=3.2"]
 google-ads = ["google-ads==30.0.0", "protobuf<7,>=6.0"]
 google-analytics = ["google-analytics-data>=0.20.0", "protobuf<7,>=6.0"]
@@ -43,7 +42,6 @@ google-search-console = ["google-api-python-client>=2.201"]
 google-sheets = ["google-api-python-client>=2.201"]
 hubspot = ["attrs>=24.2"]
 mongodb = ["pymongo>=4.6.3,<5", "terminaltables==3.1.10"]
-opensearch = ["opensearch-py>=2.8,<4", "singer-sdk>=0.50,<1"]
 oracledb = ["oracledb>=26.0.1"]
 pipedrive = ["pendulum>=3.2"]
 postmark = ["httpx[http2]>=0.27.0"]
@@ -65,7 +63,6 @@ all = [
   "mage-integrations[couchbase]",
   "mage-integrations[doris]",
   "mage-integrations[dynamodb]",
-  "mage-integrations[elasticsearch]",
   "mage-integrations[facebook-ads]",
   "mage-integrations[google-ads]",
   "mage-integrations[google-analytics]",
@@ -74,7 +71,6 @@ all = [
   "mage-integrations[google-sheets]",
   "mage-integrations[hubspot]",
   "mage-integrations[mongodb]",
-  "mage-integrations[opensearch]",
   "mage-integrations[oracledb]",
   "mage-integrations[pipedrive]",
   "mage-integrations[postmark]",

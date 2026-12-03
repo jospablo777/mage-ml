@@ -222,13 +222,44 @@ fn offset(text: &str) -> Result<(&str, Option<i64>), DateError> {
 
 /// A date or date-time value as the destination writes it: UTC, `%Y-%m-%d %H:%M:%S.%f`.
 pub fn written(text: &str) -> Result<String, DateError> {
+    let (date, micros, zone) = parsed(text)?;
+    Ok(utc_text(&date, micros, zone))
+}
+
+/// A date or date-time value as Python's `datetime.isoformat()` writes what dateutil read:
+/// its own clock and offset (`+00:00` for `Z`, none without one), the fraction only when
+/// there is one. The search destinations' client sent records' dates so.
+pub fn isoformat(text: &str) -> Result<String, DateError> {
+    let (date, micros, zone) = parsed(text)?;
+    let (seconds, fraction) = (micros / 1_000_000, micros % 1_000_000);
+    let mut out = format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+        date.year,
+        date.month,
+        date.day,
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    );
+    if fraction != 0 {
+        out.push_str(&format!(".{fraction:06}"));
+    }
+    if let Some(east) = zone {
+        let sign = if east < 0 { '-' } else { '+' };
+        let minutes = east.abs() / 60_000_000;
+        out.push_str(&format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60));
+    }
+    Ok(out)
+}
+
+/// The date, the time of day in microseconds and the offset east of UTC dateutil reads.
+fn parsed(text: &str) -> Result<(Date, i64, Option<i64>), DateError> {
     let text = text.trim_matches(crate::clickhouse::is_python_space);
     if text.is_empty() {
         return Err(DateError::Invalid);
     }
     if has_name(text) {
-        let (date, micros, zone) = words(text)?;
-        return Ok(utc_text(&date, micros, zone));
+        return words(text);
     }
     let (body, zone) = offset(text)?;
     let split = body.find(['T', 't', ' ']);
@@ -271,7 +302,7 @@ pub fn written(text: &str) -> Result<String, DateError> {
             );
         }
     };
-    Ok(utc_text(&date, micros, zone))
+    Ok((date, micros, zone))
 }
 
 /// A local date and time, and its offset east of UTC, as UTC `%Y-%m-%d %H:%M:%S.%f`.
@@ -527,7 +558,14 @@ mod tests {
             let ours = written(text);
             match case["written"].as_str() {
                 Some(expected) => match ours {
-                    Ok(value) => assert_eq!(value, expected, "{text:?}"),
+                    Ok(value) => {
+                        assert_eq!(value, expected, "{text:?}");
+                        assert_eq!(
+                            isoformat(text).unwrap(),
+                            case["iso"].as_str().unwrap(),
+                            "{text:?} isoformat"
+                        );
+                    }
                     Err(DateError::Unsupported) => unsupported.push(text.to_string()),
                     Err(e) => panic!("{text:?}: {e:?}, dateutil wrote {expected}"),
                 },

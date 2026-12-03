@@ -261,6 +261,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Copy a PostgreSQL table into Delta Lake](guides/delta-rust-destination.md)
 - [Export a PostgreSQL table to Parquet on S3](guides/s3-rust-destination.md)
 - [Copy a MongoDB collection into another database](guides/mongodb-copy.md)
+- [Index a MongoDB collection in Elasticsearch](guides/elasticsearch-index.md)
 - **Amplitude**
   - [Amplitude](guides/amplitude/overview.md)
   - [Amplitude events in a warehouse](guides/amplitude/warehouse.md)

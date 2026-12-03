@@ -423,6 +423,14 @@ def opensearch_url():
 
 
 @pytest.fixture(scope='session')
+def elasticsearch_url():
+    url = os.getenv('MAGE_TEST_ELASTICSEARCH_URL')
+    if not url:
+        pytest.skip('Elasticsearch is not configured: MAGE_TEST_ELASTICSEARCH_URL unset')
+    return url
+
+
+@pytest.fixture(scope='session')
 def influxdb():
     """The test InfluxDB: its URL, org, bucket and operator token (compose.yaml)."""
     url = os.getenv('MAGE_TEST_INFLUXDB_URL')

@@ -8,7 +8,7 @@
 
 ## Configuration Parameters
 
-By default, the `table` name is used to set the Elasticsearch **index** name.
+By default, the stream's `table` name is the Elasticsearch **index** name.
 
 | Key               | Description                                                                                                                                                 | Default     | Required     |
 |--------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------|--------------|
@@ -22,10 +22,34 @@ By default, the `table` name is used to set the Elasticsearch **index** name.
 | `api_key`          | API key for key-based authentication.                                                                                                                       | `None`      | ❌            |
 | `ssl_ca_file`      | Path to SSL certificate file used for TLS verification.                                                                                                     | `None`      | ❌            |
 | `verify_certs`     | Whether to verify SSL certificates when using HTTPS.                                                                                                        | `True`      | ❌            |
-| `index_schema_fields` | JSONPath mapping for selecting values from the record to generate index names dynamically.                                                                | `None`      | ❌            |
-| `_op_type`         | Operation type for the Elasticsearch request. Typically `index`, but can be `create`, `update`, or `delete`.                                                | `index`     | ❌            |
-| `metadata_fields`  | Dictionary used to map fields in the input record to metadata (e.g. `_id`) in the Elasticsearch index request.                                               | `None`      | ❌            |
-| `bulk_kwargs`      | Settings that control Elasticsearch `bulk` behavior. Useful for tuning performance and retries. See table below.                                            | `None`      | ❌            |
+| `index_format`     | The index name: a Jinja template (see below).                                                                                                               | `{{ stream_name }}` | ❌     |
+| `index_schema_fields` | Per stream, names for record values (JSONPath) that `index_format` uses.                                                                               | `None`      | ❌            |
+| `_op_type`         | The bulk action: `index`, `create` (data streams) or `update` (the record's fields update the document `_id` names).                                       | `index`     | ❌            |
+| `metadata_fields`  | Per stream, the bulk action's metadata from record values (JSONPath): `_id`, `routing`, `pipeline`, `version`, ...                                          | `None`      | ❌            |
+| `bulk_kwargs`      | `chunk_size` (records per bulk request, 500) and `raise_on_error` (true). Other keys are not read.                                                          | `None`      | ❌            |
+
+---
+
+## Index names
+
+`index_format` is a Jinja template. It has `stream_name` (the stream's table), the names
+`index_schema_fields` gives the stream, the dates `current_timestamp_daily` (`2026.12.03`),
+`current_timestamp_monthly` and `current_timestamp_yearly`, and the helpers `to_daily()`,
+`to_monthly()` and `to_yearly()`, which read a record's date. Each `_` of the result becomes
+`-`. Each index is created with the cluster's defaults before its first documents.
+
+```yaml
+index_format: "{% raw %}{{ stream_name }}-{{ to_monthly(created_at) }}{% endraw %}"
+index_schema_fields:
+  orders:
+    created_at: created_at
+```
+
+writes the stream `orders` into `orders-2026.12`, `orders-2027.01`, ... by each record's
+`created_at`. In a block's YAML, put the template between `{% raw %}` and `{% endraw %}`:
+MageML renders a block's settings with Jinja first, and would read it as its own. A JSONPath
+is a field name (`region`), a path (`$.meta.kind`, `meta.kind`), or
+an item (`tags[0]`); it must find one value in every record, or the run stops.
 
 ---
 
@@ -42,27 +66,11 @@ metadata_fields:
 **Example:**
 ```yaml
 metadata_fields:
-  stream_name:
-    _id: my_id
+  orders:
+    _id: order_id
 ```
-> This will set the `_id` of each indexed document to the value of the `my_id` field in the input record.
-
----
-
-## Bulk Operation Settings (`bulk_kwargs`)
-
-All options below are optional, but useful for controlling indexing performance and fault tolerance.
-
-| Key              | Description                                                                                                                                      | Default     |
-|-------------------|--------------------------------------------------------------------------------------------------------------------------------------------------|-------------|
-| `use_parallel`    | If `true`, enables parallel bulk indexing using multiple threads. Can significantly improve throughput.                                          | `false`     |
-| `chunk_size`      | Max number of records per bulk request.                                                                                                          | `500`       |
-| `max_chunk_bytes` | Max size in bytes of each bulk request payload.                                                                                                  | `104857600` |
-| `max_retries`     | *(Only with `use_parallel: false`)* Number of retry attempts on HTTP 429 (too many requests) errors.                                              | `0`         |
-| `initial_backoff` | *(Only with `use_parallel: false`)* Initial wait time (in seconds) before retry. Each subsequent retry backs off exponentially.                  | `2`         |
-| `max_backoff`     | *(Only with `use_parallel: false`)* Maximum time to wait before retrying.                                                                        | `600`       |
-| `thread_count`    | *(Only with `use_parallel: true`)* Number of threads to use in the bulk operation thread pool.                                                   | `4`         |
-| `queue_size`      | *(Only with `use_parallel: true`)* Size of the task queue buffering chunks between the main thread and processing threads.                       | `4`         |
+> This sets the `_id` of each document to the record's `order_id`, so a second run replaces
+> the documents instead of adding new ones.
 
 ---
 
@@ -73,25 +81,40 @@ scheme: http
 host: localhost
 port: 9200
 metadata_fields:
-  stream_name:
-    _id: my_id
+  orders:
+    _id: order_id
 bulk_kwargs:
-  use_parallel: true
-  chunk_size: 500
+  chunk_size: 1000
 ```
+
 ---
 
-## Notes
+## How the destination writes
 
-- You can authenticate with **basic auth**, **bearer tokens**, or **API keys**.
-- Set `_op_type: create` if you want to avoid overwriting documents with the same `_id`.
-- For production environments, it's recommended to use `https`, enable `verify_certs`, and configure `ssl_ca_file`.
-- Performance tuning with `bulk_kwargs` is especially helpful for large datasets or real-time indexing.
+The destination runs on the engine (`mage-service`), installed with
+`uv pip install "mage-ml[integrations]"` (Linux x86_64 and aarch64, macOS on Apple
+silicon). It writes the indices, documents and state that MageML's Python program wrote,
+which it replaced. Measured with Elasticsearch 8.19 in Docker, Apple silicon:
+
+| | Python program (removed) | Engine |
+| --- | --- | --- |
+| 50,000 records of 8 fields | 9.7 s, 143 MB | 2.2 s, 42 MB |
+
+- Each record is checked against the stream's schema (formats included: `date-time`,
+  `date`, `time`, `email`, `ipv4`, `ipv6`, `uuid`); a record that fails stops the run.
+  `date-time` and `date` values are sent in ISO 8601 with their own offset
+  (`2026-01-02T03:04:05+02:00`); fields the schema does not have are sent as they are.
+- A record's `_id` field (a MongoDB source sends one) is the document's id, not a field of
+  the document, which the cluster refuses; a `metadata_fields` `_id` comes first.
+- A bulk request that the cluster answers with refused documents stops the run, naming the
+  first. With `raise_on_error: false` the other documents are written and each refused one
+  is a WARNING line. A request lost on the way, or answered 429 or 5xx, is sent again when
+  every document has an `_id` (otherwise a second request could index them twice).
+- Each batch's `Export data completed.` log line has `records_inserted` and `write_ms`.
 
 ---
 
 ## Related Resources
 
 - [Elasticsearch Bulk API Docs](https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-bulk.html)
-- [Elasticsearch Python Client (elasticsearch-py)](https://elasticsearch-py.readthedocs.io/en/v8.11.1/)
 - [Elasticsearch Index Lifecycle Management](https://www.elastic.co/guide/en/elasticsearch/reference/current/index-lifecycle-management.html)

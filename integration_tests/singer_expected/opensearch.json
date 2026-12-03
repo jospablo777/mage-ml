@@ -1,0 +1,44 @@
+{
+ "chunks": {
+  "indices": {
+   "<table>": {
+    "count": 1234,
+    "sha256": "f59e3a8fbb56d2e826fe87be1eb53d0a2f68e1eb0192edc9d4e27e67ac3c6332"
+   }
+  },
+  "state": {}
+ },
+ "fails_date_time_with_a_space": {
+  "failed": true
+ },
+ "fails_not_a_date": {
+  "failed": true
+ },
+ "fails_not_an_integer": {
+  "failed": true
+ },
+ "fails_record_before_schema": {
+  "failed": true
+ },
+ "refused": {
+  "failed": true
+ },
+ "values": {
+  "indices": {
+   "<table>": [
+    "{\"a\": [\"one\", \"two\"], \"at\": \"2024-01-02T03:04:05.123456+02:00\", \"b\": true, \"clock\": \"12:34:56\", \"day\": \"2024-05-06T00:00:00\", \"i\": 1, \"n\": 0.5, \"o\": {\"k\": [{\"x\": null}, {\"x\": \"y\"}]}, \"s\": \"ñ \\\"q\\\"\"}",
+    "{\"a\": [], \"at\": \"2024-01-02T03:04:05+00:00\", \"b\": false, \"clock\": null, \"day\": \"2024-02-29T00:00:00\", \"i\": 9007199254740993, \"n\": 1.5e+20, \"o\": {}, \"s\": \"\"}",
+    "{\"a\": null, \"at\": null, \"b\": null, \"day\": null, \"i\": null, \"n\": null, \"o\": null, \"s\": null}",
+    "{\"at\": \"2024-01-02T03:04:05.500000-05:30\", \"i\": -7, \"n\": -0.0}",
+    "{\"extra\": \"not in the schema\"}"
+   ]
+  },
+  "state": {
+   "bookmarks": {
+    "values": {
+     "i": 2
+    }
+   }
+  }
+ }
+}

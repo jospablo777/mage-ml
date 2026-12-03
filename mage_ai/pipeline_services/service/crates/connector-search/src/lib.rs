@@ -30,6 +30,8 @@ use object_store::client::{
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
+pub mod singer_destination;
+
 const MAX_DOCUMENTS: usize = 5_000;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 
