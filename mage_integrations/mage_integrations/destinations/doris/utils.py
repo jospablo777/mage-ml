@@ -1,6 +1,6 @@
 from typing import Dict, List
 
-from mage_integrations.destinations.mysql.constants import RESERVED_WORDS
+from mage_integrations.destinations.doris.constants import RESERVED_WORDS
 from mage_integrations.destinations.sql.constants import SQL_RESERVED_WORDS
 from mage_integrations.destinations.sql.utils import (
     convert_column_to_type as convert_column_to_type_orig,
