@@ -78,6 +78,9 @@ rust_audit() {
   # the AVX-512 backend, which 4.x compiles only on nightly Rust; MageML builds on stable, so
   # the serial or AVX2 backend runs. The fix is 5.1.0, through ed25519-dalek 3 and nkeys
   # 0.5, and async-nats (0.53, the newest) still requires nkeys 0.4 (NATS credentials).
+  # proc-macro-error2 unmaintained (RUSTSEC-2026-0173), 2026-12-03: a build-time proc macro
+  # of validator_derive, through delta-rs (deltalake-core 1.1, the engine's delta feature);
+  # a notice, no known vulnerability, no maintained release to move to.
   local lock
   for lock in $(git ls-files '*Cargo.lock'); do
     echo "== Rust: $lock"
@@ -86,7 +89,8 @@ rust_audit() {
       --ignore RUSTSEC-2025-0141 --ignore RUSTSEC-2025-0134 \
       --ignore RUSTSEC-2026-0381 \
       --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2026-0555 --ignore RUSTSEC-2026-0542 \
-      --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0620 || status=1
+      --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0620 \
+      --ignore RUSTSEC-2026-0173 || status=1
   done
 }
 
