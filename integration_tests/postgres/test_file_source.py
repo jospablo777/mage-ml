@@ -89,7 +89,8 @@ def kept(pg, schema, stream) -> int:
         )
         found = cursor.fetchone()
     pg.rollback()
-    if not found:
+    # A row whose position is not set yet holds nothing either.
+    if not found or found[0] is None:
         return 0
     file, row = int(found[0]) >> 32, int(found[0]) & 0xFFFFFFFF
     return file * ROWS_PER_FILE + row
@@ -110,6 +111,9 @@ def test_each_line_is_one_row_through_killed_engines(mage_project, pg, schema, t
         assert stream['source']['kind'] == 'object_storage'
         binary = stream_service_binary()
         reached = 0
+        # Each kill's count: the stream can finish between the count and the kill on a fast
+        # machine, so the test asks that kills landed mid-stream, not that the last did.
+        counts = []
         for kill in range(KILLS):
             service = RunningService(binary, directory, tmp_path / 'data')
             service.start()
@@ -120,9 +124,10 @@ def test_each_line_is_one_row_through_killed_engines(mage_project, pg, schema, t
             target = min(TOTAL - 1, reached + 4000)
             wait_for(lambda target=target: kept(pg, schema, pipeline.uuid) >= target,
                      timeout=180)
-            reached = kept(pg, schema, pipeline.uuid)
             service.process.kill()
             service.process.wait()
+            reached = kept(pg, schema, pipeline.uuid)
+            counts.append(reached)
             print(f'killed {kill + 1}: {reached} of {TOTAL} kept')
         service = RunningService(binary, directory, tmp_path / 'data')
         service.start()
@@ -138,7 +143,8 @@ def test_each_line_is_one_row_through_killed_engines(mage_project, pg, schema, t
             amount, note = cursor.fetchone()
         pg.rollback()
 
-        assert reached < TOTAL, 'the last kill came after the stream had kept all'
+        mid_stream = sum(1 for count in counts if count < TOTAL)
+        assert mid_stream >= 2, f'only {mid_stream} kills came before the stream kept all: {counts}'
         assert (distinct, low, high) == (TOTAL, 0, TOTAL - 1), 'a line was lost'
         assert rows == TOTAL, f'{rows - TOTAL} lines written twice'
         assert files == FILES
