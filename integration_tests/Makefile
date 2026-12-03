@@ -259,8 +259,10 @@ warm-rust:
 	done
 	# A warm-up only builds: a cold build with every feature (the ml group's) passed the tests'
 	# 30 min limit (I-641). The tests' marks read the limit from the environment (a mark
-	# overrides --timeout); the job's own limit still applies.
-	cd .. && MAGE_TEST_RUST_BUILD_TIMEOUT=3600 $(PYTHON) -m pytest -p no:cacheprovider -q --timeout=3600 $(WARM_TESTS)
+	# overrides --timeout); the job's own limit still applies. The block build has a 30 min
+	# limit of its own, which stopped a cold Polars and MongoDB build (I-772).
+	cd .. && MAGE_TEST_RUST_BUILD_TIMEOUT=3600 MAGE_RUST_BUILD_TIMEOUT_SECONDS=3600 \
+		$(PYTHON) -m pytest -p no:cacheprovider -q --timeout=3600 $(WARM_TESTS)
 
 # CI fails on any skipped test, so a service that is not configured cannot pass silently.
 ci: up r-env ci-tests

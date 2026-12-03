@@ -119,3 +119,29 @@ def test_a_missing_object_names_the_path(mage_project, storage_workspace, bucket
     run = execute_pipeline(pipeline, bucket=bucket, minimum=0)
     assert run.status.value == 'failed'
     assert f's3://{bucket}/events/*.parquet' in error_of(run, 'load')
+
+
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
+def test_the_storage_templates_write_and_read_back_files(
+    mage_project, storage_workspace, s3, bucket,
+):
+    """The block menus' cloud storage loader and exporter, against MinIO: Parquet and CSV."""
+    from integration_tests.rust_templates import template
+
+    put_parquet(s3, bucket, 'in/part-0.parquet', part(0, 20))
+    profile = dict(data_provider_profile='s3')
+    for suffix in ('parquet', 'csv'):
+        copy = build(mage_project, [
+            dict(uuid='read', type='data_loader', language='rust',
+                 code=template('data_loaders/rust/cloud_storage.rs'), config=profile),
+            dict(uuid='write', type='data_exporter', language='rust',
+                 code=template('data_exporters/rust/cloud_storage.rs'), upstream=['read'],
+                 config=profile),
+        ])
+        run = execute_pipeline(copy, path=f's3://{bucket}/in/*.parquet',
+                               output_path=f's3://{bucket}/out/copy.{suffix}')
+        assert run.status.value == 'completed', error_of(run)
+    written = pq.read_table(io.BytesIO(get(s3, bucket, 'out/copy.parquet'))).to_pandas()
+    assert written['id'].tolist() == list(range(20))
+    csv = pd.read_csv(io.BytesIO(get(s3, bucket, 'out/copy.csv')))
+    assert csv['amount'].tolist() == [i / 4 for i in range(20)]

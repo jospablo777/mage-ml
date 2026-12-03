@@ -149,10 +149,13 @@ fn transform(rows: DataFrame) -> Result<DataFrame> {
                     )
                     rust_build.build(prepared)
                     continue
-                if name in ('clickhouse.rs', 'duckdb.rs', 'mongodb.rs', 'mssql.rs', 'mysql.rs'):
-                    # Built and run against their databases by
-                    # integration_tests/<database>/test_rust_<database>.py: their clients
-                    # take minutes to compile the first time.
+                if name in ('clickhouse.rs', 'duckdb.rs', 'mongodb.rs', 'mssql.rs', 'mysql.rs',
+                            'cloud_storage.rs'):
+                    # Built and run against their servers by
+                    # integration_tests/<database>/test_rust_<database>.py and
+                    # integration_tests/s3/test_rust_storage.py: their clients take minutes to
+                    # compile the first time (the cloud clients of mage::storage past the unit
+                    # tests' 15 minutes on a cold cache, run 47177190996).
                     continue
                 if name == 'quality.rs':
                     # It fails by design on these rows: a missing id and repeated ids.
