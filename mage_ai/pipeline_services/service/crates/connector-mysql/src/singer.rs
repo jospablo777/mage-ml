@@ -27,7 +27,14 @@ pub(crate) fn settings(config: &PyValue) -> Result<Settings, SingerError> {
     }
     let json: serde_json::Value = serde_json::from_str(&config.dumps())
         .map_err(|e| SingerError::Invalid(format!("The config: {e}")))?;
-    Settings::new(&json).map_err(|e| SingerError::Invalid(e.message))
+    // The stream source's wording ("MySQL source settings need host") is the config's here,
+    // a destination's as well as a source's.
+    Settings::new(&json).map_err(|e| {
+        SingerError::Invalid(
+            e.message
+                .replace("MySQL source settings need", "The config needs"),
+        )
+    })
 }
 
 pub(crate) async fn open(settings: &Settings) -> Result<Conn, SingerError> {
@@ -86,6 +93,17 @@ mod tests {
                 r#"{"conn_kwargs": {}, "connection_method": "direct"}"#
             ))
             .is_none()
+        );
+    }
+
+    #[test]
+    fn a_missing_setting_is_named_for_the_config() {
+        let error = settings(&PyValue::parse(r#"{"database": "d", "username": "u"}"#).unwrap())
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "The config need host.".replace("need", "needs")
         );
     }
 

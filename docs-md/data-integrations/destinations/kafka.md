@@ -38,6 +38,36 @@ This is ideal for:
 
 ---
 
+## The Rust destination
+
+With the stream engine installed (`uv pip install "mage-ml[services]"`), MageML sends to
+Kafka with the engine's Rust program instead of the Python one. Each message has the same
+key, value and partition as before. Measured on 1M records into a topic of 3 partitions
+(Kafka 4.1 in Docker, Apple silicon):
+
+| | Python | Rust |
+| --- | --- | --- |
+| 1M records | 36.0 s, 3.5 GB | 2.6 s, 680 MB |
+| 10 records | 0.30 s, 60 MB | 0.13 s, 19 MB |
+
+- Each batch waits until every replica has acknowledged its messages; the Python program
+  waited for the partition leader only. Messages keep their order in each partition
+  through retries. A retry after a lost acknowledgement can deliver a message twice, as
+  with any Kafka producer that is not transactional.
+- A broker that is down or restarting is waited for, up to 60 seconds per message, where
+  the Python program failed at once. A batch that still fails is sent again on a new
+  producer after 1, 2, 4, 8 and 16 seconds (`MAGE_SINGER_RETRIES`,
+  `MAGE_SINGER_RETRY_SECONDS`); messages the broker already took may then arrive twice.
+- A missing topic or a message the broker refuses fails at once, with Kafka's reason.
+- The connection also reads the stream engine's Kafka settings: `security_protocol`,
+  `sasl_config` (`mechanism`, `username`, `password`), `ssl_config` (`cafile`,
+  `certfile`, `keyfile`, `password`, `check_hostname`) and `librdkafka` (any librdkafka
+  property). `api_version` is not needed: the client and the broker agree on one.
+
+`MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`.
+
+---
+
 ## Example Configuration
 
 ```yaml

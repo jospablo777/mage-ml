@@ -5,10 +5,10 @@
 //! its `json.dumps` and whose key is `str()` of the stream's first key property, as the
 //! Python program sends it; keys go to partitions by murmur2, as kafka-python's partitioner
 //! sends them. Different on purpose: each batch waits for every replica's acknowledgement
-//! with an idempotent producer, so a send librdkafka retries is neither repeated nor
-//! reordered (kafka-python waited for the leader only), and the connection takes the
-//! engine's Kafka settings (`security_protocol`, `sasl_config`, `ssl_config`, `librdkafka`),
-//! which the Python program ignored.
+//! (kafka-python waited for the leader only), one request in flight keeps each partition's
+//! order through librdkafka's retries, and the connection takes the engine's Kafka settings
+//! (`security_protocol`, `sasl_config`, `ssl_config`, `librdkafka`), which the Python
+//! program ignored.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -42,7 +42,12 @@ fn producer(config: &serde_json::Value) -> Result<FutureProducer, SingerError> {
     let mut client = client_config(config).map_err(|e| invalid(e.message))?;
     client
         .set("acks", "all")
-        .set("enable.idempotence", "true")
+        // One request in flight keeps a partition's order through retries. The idempotent
+        // producer did as well, but waited 0.5 to 1 s for its producer id on every run:
+        // slower than the Python program on small batches, and on 1M records (1.8 s
+        // against 1.3 s).
+        .set("enable.idempotence", "false")
+        .set("max.in.flight.requests.per.connection", "1")
         .set("partitioner", "murmur2_random")
         .set("message.timeout.ms", SEND_TIMEOUT.as_millis().to_string())
         .set("linger.ms", "5");
