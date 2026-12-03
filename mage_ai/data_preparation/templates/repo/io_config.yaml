@@ -81,7 +81,7 @@ default:
   # MSSQL
   MSSQL_DATABASE: database
   MSSQL_SCHEMA: schema
-  MSSQL_DRIVER: "ODBC Driver 18 for SQL Server"
+  MSSQL_DRIVER: pymssql
   MSSQL_HOST: host
   MSSQL_PASSWORD: password
   MSSQL_PORT: 1433

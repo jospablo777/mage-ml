@@ -72,7 +72,7 @@ jobs:
           docker run --rm --entrypoint uv mageml:${{ github.sha }} pip check --python /opt/mage/bin/python
           docker run --rm --entrypoint uv mageml:${{ github.sha }} pip check --python /opt/mage-livy/bin/python
           docker run --rm --entrypoint /opt/mage/bin/python mageml:${{ github.sha }} -c \
-            'import pandas, pyodbc, singer; import mage_integrations.sources; assert pandas.__version__.startswith("3.")'
+            'import pandas, pymssql, singer; import mage_integrations.sources; assert pandas.__version__.startswith("3.")'
           docker run --rm --entrypoint /opt/mage-livy/bin/python mageml:${{ github.sha }} -c \
             'import pandas; import sparkmagic.kernels.pysparkkernel.pysparkkernel; assert pandas.__version__.startswith("2.")'
 
@@ -88,6 +88,7 @@ jobs:
             mage_ai.tests.orchestration.triggers.test_polling \
             mage_ai.tests.data.test_batch_reader \
             mage_ai.tests.io.create_table.test_mssql \
+            mage_ai.tests.io.test_mssql_port \
             mage_ai.tests.server.test_kernel_execution \
             mage_ai.tests.server.test_subscriber \
             mage_ai.tests.shared.test_queues

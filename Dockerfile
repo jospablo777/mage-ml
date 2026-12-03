@@ -14,15 +14,8 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 COPY --from=uv /uv /uvx /usr/local/bin/
 
 RUN apt-get update && apt-get upgrade -y && \
-    apt-get install -y --no-install-recommends ca-certificates curl git openssh-client && \
-    curl -fsSL https://packages.microsoft.com/config/debian/13/packages-microsoft-prod.deb \
-      -o /tmp/packages-microsoft-prod.deb && \
-    dpkg -i /tmp/packages-microsoft-prod.deb && \
-    rm /tmp/packages-microsoft-prod.deb && \
-    apt-get update && \
-    ACCEPT_EULA=Y apt-get install -y --no-install-recommends \
-      tini msodbcsql18 libodbc2 libgssapi-krb5-2 libgomp1 \
-      graphviz postgresql-client && \
+    apt-get install -y --no-install-recommends ca-certificates curl git openssh-client \
+      tini libgssapi-krb5-2 libgomp1 graphviz postgresql-client && \
     uv pip uninstall --system pip && \
     rm -rf /var/lib/apt/lists/*
 

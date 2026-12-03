@@ -17,7 +17,7 @@ version: 0.1.1
 default:
   MSSQL_DATABASE: database
   MSSQL_SCHEMA: schema
-  MSSQL_DRIVER: "ODBC Driver 18 for SQL Server"
+  MSSQL_DRIVER: pymssql
   MSSQL_HOST: host
   MSSQL_PASSWORD: password
   MSSQL_PORT: 1433
@@ -30,14 +30,18 @@ MageML's SQL Server client has no SSH tunnel option.
 
 ## Dependencies
 
-To connect without an ODBC driver, install `mage-ml[mssql]` and set `MSSQL_DRIVER: pymssql`:
-pymssql's wheels carry FreeTDS, an open source client for SQL Server's protocol. Exported
-services always connect this way.
+The client connects with pymssql (`mage-ml[mssql]`, in the image): its wheels carry FreeTDS,
+an open source client for SQL Server's protocol, so no ODBC driver is needed. Exported
+services connect the same way, and `exact_types` and `polars` loads use MageML's Rust
+client, which needs neither.
 
-With an ODBC driver name in `MSSQL_DRIVER`, the driver must be installed.
-The image built from the repository's Dockerfile includes ODBC Driver 18.
-To use another ODBC driver version, build a custom image on top of the MageML image and install the driver.
-Here is the doc for installing ODBC drivers for SQL Server: https://learn.microsoft.com/en-us/sql/connect/odbc/linux-mac/installing-the-microsoft-odbc-driver-for-sql-server
+To connect through an ODBC driver instead, install it and pyodbc
+(`uv pip install "mage-ml[mssql-odbc]"`) and name the driver in `MSSQL_DRIVER`, such as
+`ODBC Driver 18 for SQL Server`. MageML's image has no ODBC driver: a profile that names
+one connects with pymssql and says so. To have the driver, build an image on top of
+MageML's and install it there, following
+[Microsoft's instructions](https://learn.microsoft.com/en-us/sql/connect/odbc/linux-mac/installing-the-microsoft-odbc-driver-for-sql-server).
+The dbt adapters `dbt-sqlserver` and `dbt-synapse` need that driver too.
 
 ---
 

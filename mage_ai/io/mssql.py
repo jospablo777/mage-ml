@@ -21,8 +21,20 @@ from mage_ai.shared.hash import extract
 from mage_ai.shared.parsers import encode_complex
 
 # MSSQL_DRIVER values that connect with pymssql, whose wheels carry FreeTDS: no ODBC driver
-# to install. Exported services use it (pipeline_services/runtime/sql.py).
+# to install. It is the default, and exported services use it (pipeline_services/runtime/sql.py).
 PYMSSQL_DRIVERS = ('pymssql', 'freetds')
+
+
+def odbc_driver_installed(driver: str) -> bool:
+    """Whether pyodbc is installed and lists the ODBC driver."""
+    try:
+        import pyodbc
+    except ImportError:
+        return False
+    try:
+        return driver in pyodbc.drivers()
+    except Exception:
+        return False
 
 MERGE_TABLE_SQL = '''MERGE {table_name} AS t
 USING (VALUES
@@ -65,8 +77,28 @@ class MSSQL(BaseSQL):
 
     @property
     def uses_pymssql(self) -> bool:
-        settings = getattr(self, 'settings', None) or {}
-        return str(settings.get('driver') or '').lower() in PYMSSQL_DRIVERS
+        """
+        Whether the client connects with pymssql (FreeTDS): unless MSSQL_DRIVER names an ODBC
+        driver that is installed, with pyodbc. A profile naming an ODBC driver that is not
+        installed connects with pymssql, saying so: the image has no ODBC driver.
+        """
+        known = getattr(self, '_uses_pymssql', None)
+        if known is not None:
+            return known
+        settings = getattr(self, 'settings', None)
+        if settings is None:
+            return True
+        driver = str(settings.get('driver') or '').strip()
+        uses = not driver or driver.lower() in PYMSSQL_DRIVERS
+        if not uses and not odbc_driver_installed(driver):
+            uses = True
+            print(
+                f'MSSQL_DRIVER {driver} is not installed: connecting with pymssql (FreeTDS), '
+                'which needs no ODBC driver. Set MSSQL_DRIVER: pymssql to leave this out, or '
+                'install pyodbc (mage-ml[mssql-odbc]) and the driver to use it.'
+            )
+        self._uses_pymssql = uses
+        return uses
 
     @property
     def placeholder(self) -> str:
@@ -184,7 +216,12 @@ class MSSQL(BaseSQL):
 
     def open(self) -> None:
         if self.uses_pymssql:
-            import pymssql
+            try:
+                import pymssql
+            except ImportError as error:
+                raise ImportError(
+                    'SQL Server needs pymssql: uv pip install "mage-ml[mssql]"'
+                ) from error
 
             with self.printer.print_msg('Opening connection to MSSQL database'):
                 options = dict(

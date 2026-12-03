@@ -107,6 +107,10 @@ For each dbt run you can:
 1. `dbt-synapse`
 1. `dbt-trino`
 
+`dbt-sqlserver` and `dbt-synapse` connect through Microsoft's ODBC driver, which MageML's
+image does not include: see [SQL Server](../../integrations/databases/MicrosoftSQLServer.md#dependencies)
+to add it in an image of your own.
+
 ## Tutorials
 
 Set up and run your first dbt models:

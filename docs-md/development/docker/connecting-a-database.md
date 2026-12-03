@@ -136,17 +136,16 @@ mcr.microsoft.com/mssql/server:2022-latest
 
 ```bash
    docker run --network mage-app -it -p 6789:6789 -v $(pwd):/home/src \
-   -e MAGE_DATABASE_CONNECTION_URL="mssql+pyodbc://?odbc_connect=DRIVER={ODBC Driver 18 for SQL Server};SERVER=mssql_db;DATABASE=master;UID=SA;PWD=test_Password123;ENCRYPT=yes;TrustServerCertificate=yes;" \
+   -e MAGE_DATABASE_CONNECTION_URL="mssql+pymssql://SA:test_Password123@mssql_db:1433/master" \
    mageml \
    /app/run_app.sh mage start [project_name]
    ```
    Here are the parameters we're using in that command:
 
-   * `DRIVER={ODBC Driver 18 for SQL Server}`: a formatted string with a version number matching that of the SQL server
-   * `SERVER=database_server`: the name or IP address of the database server
-   * `DATABASE=database`: the name of the database
-   * `UID=user`: the user ID for the database
-   * `PWD=password`: the password for the user
+   * `mssql+pymssql`: SQLAlchemy's pymssql dialect, which needs no ODBC driver
+   * `SA:test_Password123`: the user and its password
+   * `mssql_db:1433`: the database server's name or IP address, and its port
+   * `master`: the name of the database
    * `ENCRYPT=yes`: whether to use encryption
    * `TrustServerCertificate=yes`: whether to trust the server certificate
 

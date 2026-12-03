@@ -4617,7 +4617,6 @@ all = [
     { name = "pyiceberg", extra = ["pyarrow", "pyiceberg-core"] },
     { name = "pymongo" },
     { name = "pymssql" },
-    { name = "pyodbc" },
     { name = "redshift-connector" },
     { name = "requests-aws4auth" },
     { name = "skops" },
@@ -4712,6 +4711,10 @@ mongodb = [
 ]
 mssql = [
     { name = "pymssql" },
+]
+mssql-odbc = [
+    { name = "pymssql" },
+    { name = "pyodbc" },
 ]
 mysql = [
     { name = "mysql-connector-python" },
@@ -4884,6 +4887,7 @@ requires-dist = [
     { name = "mage-ml", extras = ["mlflow"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["mongodb"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["mssql"], marker = "extra == 'all'" },
+    { name = "mage-ml", extras = ["mssql"], marker = "extra == 'mssql-odbc'" },
     { name = "mage-ml", extras = ["oracle"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["pinot"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["pointblank"], marker = "extra == 'all'" },
@@ -4933,7 +4937,7 @@ requires-dist = [
     { name = "pymongo", marker = "extra == 'mongodb'", specifier = ">=4.6.3,<5" },
     { name = "pymongo", marker = "extra == 'streaming'", specifier = ">=4.6.3,<5" },
     { name = "pymssql", marker = "extra == 'mssql'", specifier = ">=2.4.6,<3" },
-    { name = "pyodbc", marker = "extra == 'all'", specifier = ">=5.2,<6" },
+    { name = "pyodbc", marker = "extra == 'mssql-odbc'", specifier = ">=5.2,<6" },
     { name = "pyspark", extras = ["connect"], marker = "extra == 'spark-connect'", specifier = ">=4.1,<5" },
     { name = "python-dateutil", specifier = ">=2.9" },
     { name = "pytz", specifier = ">=2022.2.1" },
@@ -4973,7 +4977,7 @@ requires-dist = [
     { name = "werkzeug", marker = "extra == 'dbt'", specifier = ">=3.1.6" },
     { name = "zstandard", marker = "extra == 'streaming'", specifier = ">=0.23" },
 ]
-provides-extras = ["airtable", "azure", "bigquery", "chroma", "clickhouse", "dbt", "duckdb", "geo", "great-expectations", "google-cloud-storage", "hdf5", "mongodb", "pinot", "mysql", "oracle", "pointblank", "postgres", "db2", "druid", "mssql", "ibm-mq", "ibm", "mlflow", "qdrant", "redshift", "s3", "snowflake", "spark", "spark-connect", "streaming", "r", "rust", "trino", "integrations", "integrations-all", "services", "all"]
+provides-extras = ["airtable", "azure", "bigquery", "chroma", "clickhouse", "dbt", "duckdb", "geo", "great-expectations", "google-cloud-storage", "hdf5", "mongodb", "pinot", "mysql", "oracle", "pointblank", "postgres", "db2", "druid", "mssql", "mssql-odbc", "ibm-mq", "ibm", "mlflow", "qdrant", "redshift", "s3", "snowflake", "spark", "spark-connect", "streaming", "r", "rust", "trino", "integrations", "integrations-all", "services", "all"]
 
 [package.metadata.requires-dev]
 dev = [

@@ -32,7 +32,10 @@ The expected format of the secret is JSON string with the following keys:
 * dbname
 
 ## MSSQL (not officially supported)
-`export MAGE_DATABASE_CONNECTION_URL="mssql+pyodbc://?odbc_connect=DRIVER={ODBC Driver 18 for SQL Server};SERVER=host;DATABASE=dbname;UID=user;PWD=password;ENCRYPT=yes;TrustServerCertificate=yes;"`
+`export MAGE_DATABASE_CONNECTION_URL="mssql+pymssql://user:password@host:1433/dbname"`
+
+pymssql needs no ODBC driver. An `mssql+pyodbc` URL works where pyodbc and an ODBC driver
+are installed (not in MageML's image).
 
 ## Database migrations
 

@@ -92,6 +92,12 @@
   pyarrow-backed or Polars columns with SQL Server's types, without pymssql or an ODBC
   driver.
 - Tutorial: [SQL Server in Rust blocks and Polars](/guides/sqlserver-rust-blocks).
+- The image no longer includes Microsoft's ODBC driver (msodbcsql18) or unixODBC, and
+  pyodbc left `mage-ml[all]`. `MSSQL` connects with pymssql (FreeTDS) by default; a profile
+  that names an ODBC driver that is not installed connects with pymssql and says so.
+  `mage-ml[mssql-odbc]` installs pyodbc for machines with the driver; `dbt-sqlserver` and
+  `dbt-synapse` need the driver in an image of your own. Mage's own database on SQL Server
+  takes an `mssql+pymssql://` URL.
 
 ### Delta Lake for streams, and tables from Spark streams
 
