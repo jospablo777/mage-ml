@@ -655,6 +655,65 @@ fn sigterm_lets_a_short_run_finish_and_stops_a_long_one() {
     assert_eq!(run["status"], "cancelled", "{run}");
 }
 
+/// A service started by a run that is killed (the scheduler stops a triggered stream so)
+/// stops when its starter is gone, as on SIGTERM, instead of running on alone.
+#[test]
+fn a_service_stops_when_the_process_that_started_it_is_killed() {
+    let service = Service::create(false);
+    let log_path = service.dir.path().join("service.log");
+    // A shell starts the service as its child and names itself the parent to follow.
+    let script = format!(
+        "MAGE_SERVICE_PARENT_PID=$$ '{}' serve > '{}' 2>&1 & echo $!; wait",
+        env!("CARGO_BIN_EXE_mage-service"),
+        log_path.display()
+    );
+    let mut starter = Command::new("sh")
+        .arg("-c")
+        .arg(script)
+        .env("MAGE_SERVICE_DIR", service.dir.path())
+        .env("MAGE_SERVICE_WORKER", worker())
+        .env("MAGE_SERVICE_PYTHON", python())
+        .env("MAGE_SERVICE_PORT", "0")
+        .env("MAGE_SERVICE_TOKEN", TOKEN)
+        .env("MAGE_SERVICE_READ_TOKEN", READ_TOKEN)
+        .env("MAGE_SERVICE_SHUTDOWN_SECONDS", "2")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(starter.stdout.take().unwrap()),
+        &mut line,
+    )
+    .unwrap();
+    let pid: libc::pid_t = line.trim().parse().unwrap();
+    let alive = |pid| unsafe { libc::kill(pid, 0) } == 0;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while listening_port(&std::fs::read_to_string(&log_path).unwrap_or_default()).is_none() {
+        assert!(Instant::now() < deadline, "the service did not start");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Followed and running: still alive a moment later.
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(alive(pid));
+
+    starter.kill().unwrap();
+    starter.wait().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while alive(pid) {
+        if Instant::now() > deadline {
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+            panic!("the service runs on after its starter was killed");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let log = std::fs::read_to_string(&log_path).unwrap();
+    assert!(
+        log.contains("the process that started the service has ended"),
+        "{log}"
+    );
+}
+
 #[test]
 fn a_condition_skips_its_block_and_the_blocks_after_it() {
     let mut service = Service::create(false);

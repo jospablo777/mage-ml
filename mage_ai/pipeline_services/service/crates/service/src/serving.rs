@@ -455,12 +455,38 @@ pub(crate) fn terminate_signal() -> Option<tokio::signal::unix::Signal> {
 
 pub(crate) async fn shutdown_signal(terminate: Option<tokio::signal::unix::Signal>) {
     let Some(mut terminate) = terminate else {
-        let _ = tokio::signal::ctrl_c().await;
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = parent_gone() => {}
+        }
         return;
     };
     tokio::select! {
         _ = terminate.recv() => {}
         _ = tokio::signal::ctrl_c() => {}
+        _ = parent_gone() => {}
+    }
+}
+
+/// The process that started the service, when it asks to be followed
+/// (MAGE_SERVICE_PARENT_PID, its pid): resolves once the service's parent is another process
+/// (the starter died and the service was given to init), so a service a killed run started
+/// stops as on SIGTERM instead of running on alone. The parent is compared, not probed by
+/// pid, as a pid is reused.
+async fn parent_gone() {
+    let expected = std::env::var("MAGE_SERVICE_PARENT_PID")
+        .ok()
+        .and_then(|value| value.trim().parse::<libc::pid_t>().ok());
+    let Some(expected) = expected else {
+        return std::future::pending().await;
+    };
+    loop {
+        // SAFETY: getppid has no preconditions and cannot fail.
+        if unsafe { libc::getppid() } != expected {
+            log::info("Stopping: the process that started the service has ended.");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
 
