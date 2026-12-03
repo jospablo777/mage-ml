@@ -581,6 +581,43 @@ def approve(
     typer.echo(f'Block run {block_run_id} {state["status"]} by {state["decided_by"]}.')
 
 
+
+@app.command('openapi')
+def openapi_document(
+    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    pipeline_uuid: str = typer.Argument(..., help='the pipeline whose API triggers it describes.'),
+    output: Union[str, None] = typer.Option(None, help='write it to this file, not stdout.'),
+    server_url: str = typer.Option('/', help="the server's base URL in the document."),
+):
+    """Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables."""
+    import json
+
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+    from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+    from mage_ai.orchestration.run_variables import RunVariableError, openapi
+
+    project_path = _approvals_setup(project_path)
+    if pipeline_uuid not in Pipeline.get_all_pipelines(project_path):
+        print(f'[red]Pipeline {_e(pipeline_uuid)} is not in project {_e(project_path)}.[/red]')
+        raise typer.Exit(code=2)
+    pipeline = Pipeline.get(pipeline_uuid, repo_path=project_path)
+    schedules = PipelineSchedule.query.filter(
+        PipelineSchedule.pipeline_uuid == pipeline_uuid,
+    ).order_by(PipelineSchedule.id).all()
+    try:
+        document = openapi(pipeline, schedules, server_url=server_url)
+    except RunVariableError as error:
+        print(f'[red]{_e(error)}[/red]')
+        raise typer.Exit(code=1)
+    text = json.dumps(document, indent=2, default=str)
+    if output:
+        with open(output, 'w') as file:
+            file.write(text + '\n')
+        count = len(document['paths'])
+        typer.echo(f'Wrote {output}: {count} API trigger{"" if count == 1 else "s"}.')
+    else:
+        typer.echo(text)
+
 SPARK_ENV_DEFAULT = typer.Option(
     [], '--env', help='a variable the settings read, as NAME=value; repeatable.',
 )

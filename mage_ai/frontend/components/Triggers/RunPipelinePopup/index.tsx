@@ -4,6 +4,7 @@ import BookmarkValues, { BookmarkValuesMapping } from '../BookmarkValues';
 import Button from '@oracle/elements/Button';
 import ButtonTabs, { TabType } from '@oracle/components/Tabs/ButtonTabs';
 import Divider from '@oracle/elements/Divider';
+import Flex from '@oracle/components/Flex';
 import FlexContainer from '@oracle/components/FlexContainer';
 import Headline from '@oracle/elements/Headline';
 import OverwriteVariables from '../OverwriteVariables';
@@ -20,6 +21,7 @@ import { TAB_BOOKMARK_VALUES, TAB_RUNTIME_VARIABLES, getTabs } from './constants
 import { blocksWithStreamsWithIncrementalReplicationMethod } from '@utils/models/pipeline';
 import { parseVariables } from '@components/Sidekick/utils';
 import { randomNameGenerator } from '@utils/string';
+import { runVariableProblems } from '@utils/models/runVariables';
 
 type RunPipelinePopupProps = {
   initialPipelineSchedulePayload: PipelineScheduleType,
@@ -65,6 +67,12 @@ function RunPipelinePopup({
     enableVariablesOverwrite,
     runtimeVariables,
   ]);
+
+  // A Run@once trigger's runs get nothing else, so every required variable needs a value.
+  const variableProblems = useMemo(() => runVariableProblems(
+    pipeline?.variable_types,
+    { ...(pipeline?.variables || {}), ...(runtimeVariables || {}) },
+  ), [pipeline, runtimeVariables]);
 
   const blocksWithStreamsMapping = useMemo(() => pipeline?.blocks
     ? blocksWithStreamsWithIncrementalReplicationMethod(pipeline)
@@ -121,7 +129,16 @@ function RunPipelinePopup({
           fullWidth
           justifyContent="flex-end"
         >
+          {variableProblems.length >= 1 && (
+            <Flex flex={1}>
+              <Text danger small>
+                {variableProblems.join(' ')}
+              </Text>
+            </Flex>
+          )}
+          <Spacing mr={1} />
           <Button
+            disabled={variableProblems.length >= 1}
             onClick={() => {
               onSuccess({
                 pipeline_schedule: finalPipelineSchedulePayload,
@@ -183,6 +200,7 @@ function RunPipelinePopup({
             runtimeVariables={runtimeVariables}
             setEnableVariablesOverwrite={setEnableVariablesOverwrite}
             setRuntimeVariables={setRuntimeVariables}
+            variableTypes={pipeline?.variable_types}
           />
         </>
       )}

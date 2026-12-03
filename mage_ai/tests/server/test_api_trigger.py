@@ -16,19 +16,19 @@ class ApiTriggerBodyTest(AsyncHTTPTestCase):
              ApiTriggerPipelineHandler),
         ])
 
-    def trigger(self, body, token='secret', skip=False, running=0):
+    def trigger(self, body, token='secret', skip=False, running=0, pipeline=None):
         from mage_ai.data_preparation.models.triggers import SettingsConfig
 
         schedule = SimpleNamespace(
             schedule_type=ScheduleType.API, token='secret', pipeline_uuid='p', repo_path='r',
             get_settings=lambda: SettingsConfig(skip_if_previous_running=skip),
-            running_pipeline_run_count=running, initial_pipeline_runs=[],
+            running_pipeline_run_count=running, initial_pipeline_runs=[], variables=None,
         )
         run = SimpleNamespace(to_dict=lambda: {'id': 1})
         self.cancelled = None
         with patch('mage_ai.server.api.triggers.PipelineSchedule.get_by_id',
                    return_value=schedule), \
-                patch('mage_ai.server.api.triggers.Pipeline.get'), \
+                patch('mage_ai.server.api.triggers.Pipeline.get', return_value=pipeline), \
                 patch('mage_ai.server.api.triggers.create_and_cancel_pipeline_run',
                       return_value=SimpleNamespace(to_dict=lambda: {'id': 2})) as cancel, \
                 patch('mage_ai.server.api.triggers.create_and_start_pipeline_run',
@@ -100,3 +100,25 @@ class ApiTriggerBodyTest(AsyncHTTPTestCase):
         _, _, payload = self.trigger('{}', token='other')
 
         self.assertIsNone(payload)
+
+    def test_typed_variables_are_checked_and_typed(self):
+        """A wrong value is refused with every problem named; text becomes its type."""
+        pipeline = SimpleNamespace(
+            variables={}, variable_types={'top': {'type': 'integer', 'max': 50},
+                                          'region': {'type': 'choice', 'values': ['eu']}},
+        )
+        _, answer, payload = self.trigger(json.dumps(
+            {'pipeline_run': {'variables': {'top': '99', 'region': 'asia'}}},
+        ), pipeline=pipeline)
+        self.assertIsNone(payload)
+        self.assertEqual(answer['error']['code'], 400)
+        self.assertEqual(
+            answer['error']['message'],
+            "Variable top (integer): '99' is more than 50. "
+            "Variable region (choice): 'asia' is not one of eu.",
+        )
+
+        _, _, payload = self.trigger(json.dumps(
+            {'pipeline_run': {'variables': {'top': '20'}}},
+        ), pipeline=pipeline)
+        self.assertEqual(payload['variables'], {'top': 20})

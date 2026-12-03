@@ -181,6 +181,7 @@ def _create_run(pipeline, mode: str, variables: Dict, execution_date: datetime) 
         _trigger(pipeline, mode),
         pipeline.type,
         dict(execution_date=execution_date, variables=dict(variables or {})),
+        pipeline=pipeline,
     )
     return PipelineRun.create(metrics={fusion.VERIFY_FUSION_METRIC: mode}, **payload)
 

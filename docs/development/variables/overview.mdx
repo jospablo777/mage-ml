@@ -27,6 +27,8 @@ Runtime Variables are a set of global variables that can be used by every block 
 
 If you're familiar with Airflow, runtime variables are similar to the Airflow "context" object. You can use runtime variables to pass information between blocks in a pipeline. Read more [here](/getting-started/runtime-variable).
 
+A pipeline can declare each runtime variable's type; runs with a missing or wrong value are then refused before they start. Read more in [Typed run variables](/development/variables/typed-run-variables).
+
 ## Block variables
 
 In addition to the global runtime variables that can be used by any block in a pipeline, there are also variables scoped at the block-level, meaning they are accessible in a specific block but not other blocks in the same pipeline. Block variables are not accessible by other pipelines that use the same block. Read more [here](/development/variables/block-variables).

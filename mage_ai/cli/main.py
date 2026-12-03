@@ -333,6 +333,13 @@ def run(
         pipeline = Pipeline.get(pipeline_uuid, repo_path=project_path)
 
         if pipeline_run_id is None:
+            from mage_ai.orchestration.run_variables import RunVariableError, check_run
+
+            try:
+                runtime_variables = check_run(pipeline, None, runtime_variables)
+            except RunVariableError as error:
+                print(f'[red]{_e(error)}[/red]')
+                raise typer.Exit(code=2)
             default_variables = get_global_variables(pipeline_uuid)
             global_vars = merge_dict(default_variables, runtime_variables)
         else:

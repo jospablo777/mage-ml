@@ -53,6 +53,17 @@ def check_after_run(pipeline_uuid, schedule_type, settings, schedule_id=None, re
         raise ApiError(dict(code=400, message=' '.join(problems)))
 
 
+
+def _typed_variables(pipeline, schedule_type, variables):
+    """The trigger's variables typed as the pipeline declares them (run_variables.py)."""
+    from mage_ai.orchestration.run_variables import RunVariableError, check_trigger
+
+    try:
+        return check_trigger(pipeline, schedule_type, variables)
+    except RunVariableError as error:
+        raise ApiError(dict(ApiError.RESOURCE_INVALID, message=str(error)))
+
+
 class PipelineScheduleResource(DatabaseResource):
     datetime_keys = ['start_time']
     model_class = PipelineSchedule
@@ -317,6 +328,11 @@ class PipelineScheduleResource(DatabaseResource):
             pipeline.uuid, payload.get('schedule_type'), payload.get('settings'),
             repo_path=payload.get('repo_path'),
         )
+        typed = _typed_variables(
+            pipeline, payload.get('schedule_type'), payload.get('variables') or {},
+        )
+        if payload.get('variables') is not None:
+            payload['variables'] = typed
 
         # Tags are associations, not a column; they were dropped on create.
         tag_names = payload.pop('tags', None)
@@ -334,6 +350,12 @@ class PipelineScheduleResource(DatabaseResource):
             schedule_id=self.model.id,
             repo_path=self.model.repo_path,
         )
+        if 'variables' in payload:
+            payload['variables'] = _typed_variables(
+                Pipeline.get(self.model.pipeline_uuid, repo_path=self.model.repo_path),
+                payload.get('schedule_type', self.model.schedule_type),
+                payload.get('variables'),
+            )
 
         # Update associated event matchers
         arr = payload.pop('event_matchers', None)

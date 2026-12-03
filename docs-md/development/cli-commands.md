@@ -374,6 +374,38 @@ mage monitor-silence <project_path> <monitor> --hours 6 [--reason "..."]
 mage monitor-silence <project_path> <monitor> --clear
 ```
 
+## Approval steps
+
+#### `approvals`
+
+List the block runs that wait for an approval: id, pipeline, run, block, since when and the message. See [Approval steps](../guides/pipelines/approval-steps.md).
+
+```bash
+mage approvals <project_path> [--pipeline <pipeline_uuid>]
+```
+
+---
+
+#### `approve`
+
+Approve a block run that waits, or reject it with `--reject` (the block fails). The shell's user is recorded as the approver, with the comment.
+
+```bash
+mage approve <project_path> <block_run_id> [--reject] [--comment "why"]
+```
+
+## Typed run variables
+
+#### `openapi`
+
+Print an OpenAPI 3.1 description of a pipeline's API triggers, their variables typed as the pipeline declares them. Tokens are not in it. See [Typed run variables](variables/typed-run-variables.md#openapi-for-api-triggers).
+
+```bash
+mage openapi <project_path> <pipeline_uuid> [--output file.json] [--server-url https://mage.example.com]
+```
+
+`mage run` checks `--var` and `--runtime-vars` values against the declared types before any block runs, and exits with code 2 naming each wrong value.
+
 ## Block fusion
 
 #### `verify-fusion`

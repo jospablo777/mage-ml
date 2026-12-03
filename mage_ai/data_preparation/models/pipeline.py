@@ -156,6 +156,8 @@ class Pipeline:
         self.retry_config = {}
         # The pipeline's partitions declaration (orchestration/partitions.py), as written.
         self.partitions = None
+        # The types of its run variables (orchestration/run_variables.py), as written.
+        self.variable_types = None
         self.run_pipeline_in_one_process = RUN_PIPELINE_IN_ONE_PROCESS
         self.schedules = []
         self.settings = {}
@@ -1009,6 +1011,7 @@ class Pipeline:
         self.widget_configs = config.get('widgets') or []
         self.execution_framework = config.get('execution_framework')
         self.variables = config.get('variables')
+        self.variable_types = config.get('variable_types') or None
 
         saved_statuses = self.saved_block_statuses()
 
@@ -1193,6 +1196,8 @@ class Pipeline:
             base['environment'] = self.environment
         if self.partitions:
             base['partitions'] = self.partitions
+        if self.variable_types:
+            base['variable_types'] = self.variable_types
 
         if (
             include_execution_framework
@@ -1473,6 +1478,13 @@ class Pipeline:
             if key in data and data.get(key) != getattr(self, key):
                 setattr(self, key, data.get(key))
                 should_save = True
+
+        if 'variable_types' in data and data.get('variable_types') != self.variable_types:
+            from mage_ai.orchestration.run_variables import parse
+
+            parse(data.get('variable_types'))
+            self.variable_types = data.get('variable_types') or None
+            should_save = True
 
         if 'settings' in data and data.get('settings') != self.settings.to_dict():
             self.settings = PipelineSettings.load(**(data.get('settings') or {}))
@@ -2349,6 +2361,11 @@ class Pipeline:
         return block
 
     def update_global_variable(self, key, value):
+        from mage_ai.orchestration.run_variables import check, types_of
+
+        types = types_of(self)
+        if key in types:
+            value = check({key: types[key]}, {key: value}, require=False).get(key, value)
         if not is_yaml_serializable(key, value):
             raise SerializationError(
                 f'Failed to update variable {key} because the value is not serializable.'

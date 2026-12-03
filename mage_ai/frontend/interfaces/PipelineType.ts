@@ -11,6 +11,7 @@ import {
   PipelineExecutionFrameworkUUIDEnum,
 } from './PipelineExecutionFramework/types';
 import { LastCompiledType } from '@utils/models/compilation';
+import { RunVariableTypes } from '@utils/models/runVariables';
 
 export enum PipelineTypeEnum {
   EXECUTION_FRAMEWORK = 'execution_framework',
@@ -179,6 +180,8 @@ export default interface PipelineType {
   type?: PipelineTypeEnum;
   updated_at?: string;
   uuid: string;
+  // The types of its run variables, checked before a run (orchestration/run_variables.py).
+  variable_types?: RunVariableTypes;
   variables?: { [keyof: string]: string };
   widgets?: BlockType[];
 }

@@ -73,6 +73,7 @@ def create_and_cancel_pipeline_run(
         pipeline_schedule,
         pipeline.type,
         payload_copy,
+        pipeline=pipeline,
     )
     configured_payload['create_block_runs'] = False
     pipeline_run = PipelineRun.create(**configured_payload)
@@ -102,6 +103,7 @@ def create_and_start_pipeline_run(
         pipeline_schedule,
         pipeline.type,
         payload,
+        pipeline=pipeline,
     )
 
     if remote_blocks:

@@ -34,6 +34,7 @@ class PipelinePresenter(BasePresenter):
         'type',
         'updated_at',
         'uuid',
+        'variable_types',
         'variables',
         'variables_dir',
         'widgets',

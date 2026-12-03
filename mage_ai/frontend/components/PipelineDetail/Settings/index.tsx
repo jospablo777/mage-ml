@@ -18,6 +18,7 @@ import BlockWorkers from './BlockWorkers';
 import NewPythonWorker from './NewPythonWorker';
 import WorkerCombination from './WorkerCombination';
 import PythonWorkerStatus, { PythonWorkerType, workerLabel } from './PythonWorker';
+import RunVariableTypes from './RunVariableTypes';
 import Select from '@oracle/elements/Inputs/Select';
 import SetupSection, { SetupSectionRow } from '@components/shared/SetupSection';
 import Spacing from '@oracle/elements/Spacing';
@@ -668,6 +669,29 @@ function PipelineSettings({
 
       <Spacing mt={UNITS_BETWEEN_SECTIONS}>
         <Headline>
+          Run variables
+        </Headline>
+
+        <Text muted>
+          Typed variables are checked before a run starts: Run@once, triggers, the API and
+          mage run refuse a wrong or missing value and name it. Defaults are the
+          pipeline&apos;s global variables.
+        </Text>
+
+        <Spacing mt={1}>
+          <RunVariableTypes
+            onChange={variableTypes => setPipelineAttributes(prev => ({
+              ...prev,
+              variable_types: variableTypes,
+            }))}
+            types={pipelineAttributes?.variable_types}
+            variables={pipeline?.variables}
+          />
+        </Spacing>
+      </Spacing>
+
+      <Spacing mt={UNITS_BETWEEN_SECTIONS}>
+        <Headline>
           Executor type
         </Headline>
 
@@ -886,6 +910,7 @@ function PipelineSettings({
               run_pipeline_in_one_process: pipelineAttributes?.run_pipeline_in_one_process,
               settings: pipelineAttributes?.settings,
               tags: pipelineAttributes?.tags,
+              variable_types: pipelineAttributes?.variable_types || null,
               // @ts-ignore
             }).then(() => setPipelineAttributesTouched(false))}
             primary

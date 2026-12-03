@@ -165,6 +165,21 @@ class PipelineScheduler:
 
         is_integration = PipelineType.INTEGRATION == self.pipeline.type
 
+        problem = self.__check_variables()
+        if problem:
+            lock.release_lock(lock_key)
+            self.logger.error(problem, **tags)
+            self.pipeline_run.update(
+                status=PipelineRun.PipelineRunStatus.FAILED,
+                metrics=merge_dict(self.pipeline_run.metrics or {}, dict(variables_error=problem)),
+            )
+            self.notification_sender.send_pipeline_run_failure_message(
+                pipeline=self.pipeline,
+                pipeline_run=self.pipeline_run,
+                error=problem,
+            )
+            return False
+
         try:
             block_runs = BlockRun.query.filter(
                 BlockRun.pipeline_run_id == self.pipeline_run.id
@@ -214,6 +229,29 @@ class PipelineScheduler:
         if should_schedule:
             self.schedule()
         return True
+
+    def __check_variables(self) -> Optional[str]:
+        """
+        The run's variables against the pipeline's declared types (run_variables.py), for
+        runs no API checked (schedules, backfills): the problem, or None; typed values the
+        run set are stored typed.
+        """
+        from mage_ai.orchestration.run_variables import RunVariableError, check_run
+
+        try:
+            schedule = self.pipeline_run.pipeline_schedule
+            typed = check_run(
+                self.pipeline,
+                schedule.variables if schedule else None,
+                self.pipeline_run.variables,
+            )
+        except RunVariableError as error:
+            return f'The run was not started: {error}'
+        except Exception as error:
+            return f'The run was not started: its variable types are wrong: {error}'
+        if typed != (self.pipeline_run.variables or {}):
+            self.pipeline_run.update(variables=typed)
+        return None
 
     def __record_run(self) -> None:
         """The run's manifest: its code, environment and variables (run_records.py)."""
@@ -1974,12 +2012,25 @@ def configure_pipeline_run_payload(
     pipeline_schedule: PipelineSchedule,
     pipeline_type: PipelineType,
     payload: Dict = None,
+    pipeline: Pipeline = None,
 ) -> Tuple[Dict, bool]:
     if payload is None:
         payload = dict()
 
     if not payload.get('variables'):
         payload['variables'] = {}
+
+    # Typed run variables (run_variables.py): a wrong or missing value refuses the run
+    # here, with every problem named, and values sent as text become their type.
+    from mage_ai.orchestration.run_variables import check_run
+
+    if pipeline is None:
+        pipeline = Pipeline.get(
+            pipeline_schedule.pipeline_uuid, repo_path=pipeline_schedule.repo_path,
+        )
+    payload['variables'] = check_run(
+        pipeline, pipeline_schedule.variables, payload['variables'],
+    )
 
     payload['pipeline_schedule_id'] = pipeline_schedule.id
     payload['pipeline_uuid'] = pipeline_schedule.pipeline_uuid

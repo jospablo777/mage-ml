@@ -156,6 +156,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - **Variables**
   - [MageML variables](development/variables/overview.md)
   - [Accessing variables in MageML](development/variables/referencing-variables.md)
+  - [Typed run variables](development/variables/typed-run-variables.md)
   - **Variable Types**
     - [MageML environment variables](development/variables/environment-variables.md)
     - [Pipeline variables and keyword arguments](getting-started/runtime-variable.md)
@@ -348,6 +349,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Retrain when the data drifts](guides/pipelines/retrain-on-drift.md)
 - [Approval steps](guides/pipelines/approval-steps.md)
 - [Approve a price load](guides/pipelines/approve-price-load.md)
+- [Check a report's run variables](guides/pipelines/typed-run-variables.md)
 - [Community Examples](guides/community-examples.md)
 - [Pipeline documentation](guides/pipelines/documentation.md)
 - [Pipeline dependencies](guides/pipelines/dependencies.md)

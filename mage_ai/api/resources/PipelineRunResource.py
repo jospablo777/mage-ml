@@ -4,6 +4,7 @@ import pytz
 from sqlalchemy import and_, desc, func
 from sqlalchemy.orm import selectinload
 
+from mage_ai.api.errors import ApiError
 from mage_ai.api.operations.constants import META_KEY_LIMIT, META_KEY_OFFSET
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
 from mage_ai.api.utils import get_query_timestamps
@@ -334,11 +335,17 @@ class PipelineRunResource(DatabaseResource):
 
         repo_path = get_repo_path(user=user)
         pipeline = Pipeline.get(pipeline_schedule.pipeline_uuid, repo_path=repo_path)
-        configured_payload, _ = configure_pipeline_run_payload(
-            pipeline_schedule,
-            pipeline.type,
-            payload,
-        )
+        from mage_ai.orchestration.run_variables import RunVariableError
+
+        try:
+            configured_payload, _ = configure_pipeline_run_payload(
+                pipeline_schedule,
+                pipeline.type,
+                payload,
+                pipeline=pipeline,
+            )
+        except RunVariableError as error:
+            raise ApiError(dict(ApiError.RESOURCE_INVALID, message=str(error)))
 
         def _create_callback(resource):
             schedule = PipelineSchedule.get(

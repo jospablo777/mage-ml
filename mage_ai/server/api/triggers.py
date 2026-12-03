@@ -79,6 +79,15 @@ class ApiTriggerPipelineHandler(BaseHandler):
         # The trigger's "skip if the previous run is still running" applied to schedules
         # only: each call started a run (upstream PR 5961). A skipped call gets a cancelled
         # run, so the caller sees it was not run.
+        from mage_ai.orchestration.run_variables import RunVariableError, check_run
+
+        try:
+            payload['variables'] = check_run(
+                pipeline, pipeline_schedule.variables, payload['variables'],
+            )
+        except RunVariableError as error:
+            raise ApiError(dict(ApiError.RESOURCE_INVALID, message=str(error)))
+
         if pipeline_schedule.get_settings().skip_if_previous_running and (
             pipeline_schedule.running_pipeline_run_count > 0
             or pipeline_schedule.initial_pipeline_runs

@@ -603,10 +603,15 @@ class PipelineResource(BaseResource):
             update_content = update_content[0]
 
         pipeline_type = self.model.type
-        await self.model.update(
-            ignore_keys(payload, ['add_upstream_for_block_uuid']),
-            update_content=update_content,
-        )
+        from mage_ai.orchestration.run_variables import RunVariableError
+
+        try:
+            await self.model.update(
+                ignore_keys(payload, ['add_upstream_for_block_uuid']),
+                update_content=update_content,
+            )
+        except RunVariableError as error:
+            raise ApiError(dict(ApiError.RESOURCE_INVALID, message=str(error)))
         try:
             kernel_name = PIPELINE_TO_KERNEL_NAME[self.model.type]
             switch_active_kernel(

@@ -364,6 +364,7 @@ function BackfillEdit({
           runtimeVariables={runtimeVariables}
           setEnableVariablesOverwrite={setEnableVariablesOverwrite}
           setRuntimeVariables={setRuntimeVariables}
+          variableTypes={pipeline?.variable_types}
         />,
       ]);
     }

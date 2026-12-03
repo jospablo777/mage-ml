@@ -710,6 +710,7 @@ def run_reproduction(pipeline, original, log=print):
         pipeline.type,
         # Without the original's execution partition: the run stores its own outputs.
         dict(execution_date=original.execution_date, variables=run_variables(original)),
+        pipeline=pipeline,
     )
     run = PipelineRun.create(**payload)
     log(f'Reproducing pipeline run {original.id} as pipeline run {run.id}.')

@@ -84,6 +84,19 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
+### Typed run variables
+
+- A pipeline declares its run variables' types in **Settings** (`variable_types` in
+  `metadata.yaml`): string, integer, number, boolean, date, datetime, choice, list and
+  json, with required, limits and descriptions. Run@once, trigger and backfill forms
+  show typed inputs and name each wrong value; API triggers, the run API,
+  `trigger_pipeline` and `mage run` refuse a missing or wrong value before the run is
+  created; scheduled runs fail before any block runs. Values sent as text reach blocks as
+  their type.
+- `mage openapi` and `/api/pipeline_openapis/<pipeline>` describe a pipeline's API
+  triggers in OpenAPI 3.1, variables typed. Tutorial:
+  [Check a report's run variables](/guides/pipelines/typed-run-variables).
+
 ### Approval steps
 
 - A block with `configuration.approval` waits in triggered runs until someone approves it

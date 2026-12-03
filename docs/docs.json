@@ -254,6 +254,7 @@
                 "pages": [
                   "development/variables/overview",
                   "development/variables/referencing-variables",
+                  "development/variables/typed-run-variables",
                   {
                     "group": "Variable Types",
                     "pages": [
@@ -526,6 +527,7 @@
               "guides/pipelines/retrain-on-drift",
               "guides/pipelines/approval-steps",
               "guides/pipelines/approve-price-load",
+              "guides/pipelines/typed-run-variables",
               "guides/community-examples",
               "guides/pipelines/documentation",
               "guides/pipelines/dependencies",

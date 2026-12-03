@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import Button from '@oracle/elements/Button';
+import Select from '@oracle/elements/Inputs/Select';
 import Divider from '@oracle/elements/Divider';
 import Flex from '@oracle/components/Flex';
 import FlexContainer from '@oracle/components/FlexContainer';
@@ -15,6 +16,13 @@ import { PADDING_UNITS, UNIT } from '@oracle/styles/units/spacing';
 import { ToggleStyle } from '../RunPipelinePopup/index.style';
 import { ignoreKeys } from '@utils/hash';
 import { isJsonString } from '@utils/string';
+import {
+  RunVariableSpec,
+  RunVariableTypes,
+  normalizedTypes,
+  typeSummary,
+  valueProblem,
+} from '@utils/models/runVariables';
 
 type OverwriteVariablesProps = {
   borderless?: boolean;
@@ -24,6 +32,8 @@ type OverwriteVariablesProps = {
   runtimeVariables: { [keyof: string]: string };
   setEnableVariablesOverwrite: (enableVariablesOverwrite: boolean) => void;
   setRuntimeVariables: (runtimeVariables: any) => void;
+  // The pipeline's variable types: typed inputs, and each wrong value named.
+  variableTypes?: RunVariableTypes;
 };
 
 function OverwriteVariables({
@@ -34,7 +44,9 @@ function OverwriteVariables({
   runtimeVariables,
   setEnableVariablesOverwrite,
   setRuntimeVariables,
+  variableTypes,
 }: OverwriteVariablesProps) {
+  const specs = normalizedTypes(variableTypes);
   const [textAreaElementMapping, setTextAreaElementMapping] = useState({});
   const [newVariableUUID, setNewVariableUUID] = useState(null);
   const [newVariableValue, setNewVariableValue] = useState(null);
@@ -81,6 +93,40 @@ function OverwriteVariables({
       value,
     };
 
+    const spec: RunVariableSpec = specs[uuid];
+    if (spec?.type === 'boolean' || spec?.type === 'choice') {
+      const options = spec.type === 'boolean'
+        ? ['true', 'false']
+        : (spec.values || []).map(v => String(v));
+      return (
+        <Select
+          {...sharedValueElProps}
+          value={value === null || typeof value === 'undefined' ? '' : String(value)}
+        >
+          <option value="">{spec.required ? 'Choose a value' : 'Not set'}</option>
+          {options.map(option => <option key={option} value={option}>{option}</option>)}
+        </Select>
+      );
+    }
+    if (spec && ['date', 'integer', 'number'].includes(spec.type)) {
+      return (
+        <TextInput
+          {...sharedValueElProps}
+          placeholder={spec.type === 'date' ? 'YYYY-MM-DD' : 'Variable value'}
+          type={spec.type === 'date' ? 'date' : 'number'}
+          value={value === null || typeof value === 'undefined' ? '' : String(value)}
+        />
+      );
+    }
+    if (spec?.type === 'datetime') {
+      return (
+        <TextInput
+          {...sharedValueElProps}
+          placeholder="2026-12-01T10:00:00Z"
+        />
+      );
+    }
+
     if (textAreaElementMapping[uuid]) {
       return (
         <TextArea
@@ -94,6 +140,26 @@ function OverwriteVariables({
     return (
       <TextInput {...sharedValueElProps} />
     );
+  };
+
+  // Declared variables the run has no value for yet get an empty row.
+  const rows: [string, any][] = [
+    ...Object.entries(runtimeVariables || {}),
+    ...Object.keys(specs)
+      .filter(name => !(name in (runtimeVariables || {})))
+      .map(name => [name, ''] as [string, any]),
+  ];
+
+  const problemOf = (uuid: string, value: any): string | null => {
+    const spec = specs[uuid];
+    if (!spec) {
+      return null;
+    }
+    if (value === null || typeof value === 'undefined' || String(value).trim() === '') {
+      return spec.required ? 'Required.' : null;
+    }
+    const problem = valueProblem(spec, value);
+    return problem ? `${String(value)} ${problem}.` : null;
   };
 
   return (
@@ -116,8 +182,7 @@ function OverwriteVariables({
         </FlexContainer>
       </ToggleStyle>*/}
 
-      {enableVariablesOverwrite && runtimeVariables
-        && Object.entries(runtimeVariables).length > 0
+      {enableVariablesOverwrite && rows.length > 0
         && (
         <Table
           columnFlex={[null, 1, null]}
@@ -133,16 +198,31 @@ function OverwriteVariables({
               uuid: 'Action'
             },
           ]}
-          rows={Object.entries(runtimeVariables).map(([uuid, value]) => [
-            <Text
-              default
-              key={`variable_${uuid}`}
-              monospace
-            >
-              {uuid}
-            </Text>,
-            buildValueRowEl(uuid, value),
-            !originalVariables?.[uuid] && (
+          rows={rows.map(([uuid, value]) => [
+            <div key={`variable_${uuid}`}>
+              <Text default monospace>
+                {uuid}
+              </Text>
+              {specs[uuid] && (
+                <Text muted small>
+                  {typeSummary(specs[uuid])}
+                </Text>
+              )}
+              {specs[uuid]?.description && (
+                <Text muted small>
+                  {specs[uuid].description}
+                </Text>
+              )}
+            </div>,
+            <div key={`value_${uuid}`}>
+              {buildValueRowEl(uuid, value)}
+              {specs[uuid] && problemOf(uuid, value) && (
+                <Text danger small>
+                  {problemOf(uuid, value)}
+                </Text>
+              )}
+            </div>,
+            !originalVariables?.[uuid] && !specs[uuid] && (
               <Button
                 iconOnly
                 onClick={() => {

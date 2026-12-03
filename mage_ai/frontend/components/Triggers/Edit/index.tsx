@@ -1754,6 +1754,7 @@ function Edit({
             originalVariables={pipelineSchedule?.variables}
             runtimeVariables={runtimeVariables}
             setRuntimeVariables={setRuntimeVariables}
+            variableTypes={pipeline?.variable_types}
           />
         </Spacing>
       </Spacing>
