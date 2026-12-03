@@ -361,6 +361,41 @@ class MonitorFlowTest(DBTestCase):
         with self.assertRaises(monitors.MonitorError):
             monitors.silence(self.pipeline, definition, 0)
 
+    def test_a_failed_monitor_starts_its_retraining_pipeline_once(self):
+        from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+        retrain = Pipeline.create(self.faker.unique.name(), repo_path=self.repo_path)
+        self.set_monitor(textwrap.dedent(f'''
+            on_fail:
+              run_pipeline: {retrain.uuid}
+              variables: {{window_days: 90}}
+              when: each
+              cooldown: 1h
+        '''))
+        newest = datetime.now(timezone.utc).isoformat()
+        self.run_pipeline(seed=1, newest=newest)
+        _, shifted = self.run_pipeline(seed=2, shift=2, newest=newest)
+        record = shifted.metrics['monitors'][0]
+        self.assertEqual(record['result'], 'fail')
+        started = record['on_fail']
+        self.assertEqual(started['pipeline'], retrain.uuid)
+        run = PipelineRun.query.filter(PipelineRun.id == started['pipeline_run_id']).first()
+        self.assertEqual(run.pipeline_uuid, retrain.uuid)
+        self.assertEqual(run.variables['window_days'], 90)
+        self.assertEqual(run.variables['monitor'], self.pipeline.uuid)
+        self.assertIn('drift score', run.variables['failed_checks'])
+        self.assertIn(f'Started {retrain.uuid}', monitors.summary(record))
+
+        # Failing again while the retraining has not run: nothing new starts.
+        _, again = self.run_pipeline(seed=3, newest=newest)
+        skipped = again.metrics['monitors'][0]['on_fail']
+        self.assertIn('still running', skipped['skipped'])
+        self.assertEqual(
+            PipelineRun.query.filter(PipelineRun.pipeline_uuid == retrain.uuid).count(), 1,
+        )
+        with self.assertRaises(monitors.MonitorError):
+            monitors._on_fail_settings(dict(run_pipeline='x', when='always'), 'm')
+
     def test_each_segment_is_compared_with_its_baseline(self):
         self.set_monitor('segments: {column: segment, top: 5}\n')
         self.run_pipeline(seed=1)

@@ -523,6 +523,7 @@
               "guides/pipelines/model-inference",
               "guides/pipelines/resources",
               "guides/pipelines/monitoring",
+              "guides/pipelines/retrain-on-drift",
               "guides/community-examples",
               "guides/pipelines/documentation",
               "guides/pipelines/dependencies",

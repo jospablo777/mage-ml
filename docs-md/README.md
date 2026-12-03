@@ -345,6 +345,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Model inference](guides/pipelines/model-inference.md)
 - [Resources and shared limits](guides/pipelines/resources.md)
 - [Monitoring block outputs](guides/pipelines/monitoring.md)
+- [Retrain when the data drifts](guides/pipelines/retrain-on-drift.md)
 - [Community Examples](guides/community-examples.md)
 - [Pipeline documentation](guides/pipelines/documentation.md)
 - [Pipeline dependencies](guides/pipelines/dependencies.md)

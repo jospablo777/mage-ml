@@ -418,6 +418,8 @@ def _monitor_checks(pipeline, block, project: Path, where: str, problems: List[s
                 continue
             entry['baseline'] = _json_safe(record)
         engines = [name for name in ('evidently', 'nannyml') if getattr(monitor, name)]
+        if monitor.on_fail:
+            engines.append(f'on_fail (starting {monitor.on_fail["run_pipeline"]})')
         notes.append(
             f'{where}: the service runs monitor {monitor.name} after the block; its results are '
             'in the run log and /metrics'

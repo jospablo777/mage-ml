@@ -84,6 +84,14 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
+### Retrain on drift
+
+- A monitor's `on_fail` starts a pipeline when it fails (`run_pipeline`, `variables`,
+  `when: on_change` or `each`, `cooldown`), with the monitor's context in the run's
+  variables: `failed_checks`, `monitored_run_id` and more. It does not start again within
+  the cooldown or while the last run is still running; the record says why. The retrained
+  model goes through the release checks. Tutorial: [Retrain when the data drifts](/guides/pipelines/retrain-on-drift).
+
 ### Row expectations with quarantine
 
 - Data contract rules take `on_violation`: `fail` (the default), `warn`, or `drop`. Dropped

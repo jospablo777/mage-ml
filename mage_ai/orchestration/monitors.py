@@ -21,6 +21,11 @@ Monitors: a block's output watched across pipeline runs, against a baseline run.
     min_rows: 30              # fewer rows (now or in the baseline) hold the drift checks
     fail_block: false         # true: a failed check fails the block run
     notify: true              # a failed check sends the pipeline's notifications
+    on_fail:                  # a failed check starts a pipeline (retraining)
+      run_pipeline: retrain_churn
+      variables: {window_days: 90}
+      when: on_change         # or each: every failed run
+      cooldown: 1d            # no new start within this, nor while the last one runs
 
 When a block run that a monitor watches completes, Rust profiles the whole stored output
 and compares it with the baseline (the mage-checks crate, pipeline_services/service/crates/
@@ -47,7 +52,7 @@ _KEYS = {
     'pipeline', 'block', 'output', 'baseline', 'columns', 'drift', 'missing', 'rows',
     'freshness', 'min_rows', 'fail_block', 'notify', 'description', 'bins', 'top', 'rolling', 'lag',
     'segments',
-    'performance', 'evidently', 'nannyml', 'environment',
+    'performance', 'evidently', 'nannyml', 'environment', 'on_fail',
 }
 # The engines' versions tested with this fork (pandas 3, NumPy 2, Python 3.12).
 ENGINE_REQUIREMENTS = {'evidently': 'evidently==0.7.23', 'nannyml': 'nannyml==0.13.1'}
@@ -106,6 +111,8 @@ class Monitor:
     nannyml: Dict[str, Any] = field(default_factory=dict)
     # The requirements the engines run with; ENGINE_REQUIREMENTS by default.
     environment: Dict[str, Any] = field(default_factory=dict)
+    # {run_pipeline, variables, when, cooldown}: the pipeline a failed check starts.
+    on_fail: Dict[str, Any] = field(default_factory=dict)
 
 
 def parse_duration(value: Any, what: str) -> float:
@@ -230,6 +237,7 @@ def load_monitor(name: str, repo_path: str) -> Monitor:
         if severity not in ('warn', 'fail'):
             raise MonitorError(f'The {engine} severity of monitor {name} is warn or fail.')
         engines[engine] = dict(settings, severity=severity)
+    on_fail = _on_fail_settings(document.get('on_fail'), name)
     environment = document.get('environment') or {}
     if not isinstance(environment, dict) or set(environment) - {'requirements', 'python'}:
         raise MonitorError(
@@ -259,7 +267,92 @@ def load_monitor(name: str, repo_path: str) -> Monitor:
         evidently=engines['evidently'],
         nannyml=engines['nannyml'],
         environment=environment,
+        on_fail=on_fail,
     )
+
+
+def _on_fail_settings(raw: Any, name: str) -> Dict:
+    """The on_fail of a monitor: the pipeline a failed check starts, checked."""
+    if raw in (None, False, {}):
+        return {}
+    if isinstance(raw, str):
+        raw = dict(run_pipeline=raw)
+    if not isinstance(raw, dict) or set(raw) - {'run_pipeline', 'variables', 'when', 'cooldown'}:
+        raise MonitorError(
+            f'The on_fail of monitor {name} takes run_pipeline, variables, when and cooldown.'
+        )
+    if not isinstance(raw.get('run_pipeline'), str) or not raw['run_pipeline'].strip():
+        raise MonitorError(f'The on_fail of monitor {name} needs run_pipeline: a pipeline uuid.')
+    variables = raw.get('variables') or {}
+    if not isinstance(variables, dict):
+        raise MonitorError(f'The on_fail variables of monitor {name} must be a mapping.')
+    when = raw.get('when', 'on_change')
+    if when not in ('on_change', 'each'):
+        raise MonitorError(f'The on_fail when of monitor {name} is on_change or each.')
+    return dict(
+        run_pipeline=raw['run_pipeline'].strip(),
+        variables=variables,
+        when=when,
+        cooldown=parse_duration(raw.get('cooldown', '1d'), f'The on_fail cooldown of {name}'),
+    )
+
+
+def _start_on_fail(pipeline, monitor: Monitor, record: Dict) -> Dict:
+    """
+    Starts the monitor's on_fail pipeline for a failed record, with the monitor's context in
+    its variables, unless one started within the cooldown or is still running. Returns what
+    happened: {pipeline, pipeline_run_id} or {pipeline, skipped} or {pipeline, error}.
+    """
+    from mage_ai.orchestration.db.models.schedules import PipelineRun
+    from mage_ai.orchestration.triggers.api import trigger_pipeline
+
+    settings = monitor.on_fail
+    target = settings['run_pipeline']
+    storage = pipeline.variable_manager.storage
+    state_path = os.path.join(_records_dir(pipeline, monitor), 'on_fail.json')
+    state = storage.read_json_file(state_path) if storage.path_exists(state_path) else {}
+    now = datetime.now(timezone.utc)
+    last = state.get('started_at')
+    if last:
+        elapsed = (now - datetime.fromisoformat(last)).total_seconds()
+        running = None
+        if state.get('pipeline_run_id'):
+            running = PipelineRun.query.filter(
+                PipelineRun.id == state['pipeline_run_id'],
+            ).first()
+        if running is not None and running.status in (
+            PipelineRun.PipelineRunStatus.INITIAL, PipelineRun.PipelineRunStatus.RUNNING,
+        ):
+            return dict(pipeline=target, skipped=f'run {running.id} is still running')
+        if elapsed < settings['cooldown']:
+            return dict(pipeline=target, skipped=(
+                f'run {state.get("pipeline_run_id")} started {int(elapsed)} s ago, within the '
+                f'cooldown of {int(settings["cooldown"])} s'
+            ))
+    variables = dict(
+        settings['variables'],
+        monitor=monitor.name,
+        monitored_pipeline=pipeline.uuid,
+        monitored_block=monitor.block,
+        monitored_run_id=record['pipeline_run_id'],
+        failed_checks=[
+            ' '.join(str(p) for p in (c.get('check'), c.get('column')) if p)
+            for c in record.get('checks') or [] if c.get('result') == 'fail'
+        ],
+    )
+    try:
+        run = trigger_pipeline(
+            target, repo_path=pipeline.repo_path, variables=variables,
+            schedule_name=f'monitor {monitor.name}', verbose=False,
+        )
+    except Exception as error:
+        return dict(pipeline=target, error=str(error))
+    storage.makedirs(os.path.dirname(state_path), exist_ok=True)
+    storage.write_json_file(state_path, dict(
+        started_at=now.isoformat(timespec='seconds'), pipeline_run_id=run.id,
+        monitored_run_id=record['pipeline_run_id'],
+    ))
+    return dict(pipeline=target, pipeline_run_id=run.id)
 
 
 def _drift_settings(raw: Any, name: str, defaults: Optional[Dict] = None) -> Dict:
@@ -688,6 +781,10 @@ def check_block_run(pipeline, block_uuid: str, pipeline_run, block_run_id: int) 
             notify=monitor.notify,
             profile=profile,
         )
+        if monitor.on_fail and result['result'] == 'fail' and not quiet and (
+            monitor.on_fail['when'] == 'each' or turned
+        ):
+            record['on_fail'] = _start_on_fail(pipeline, monitor, record)
         storage = pipeline.variable_manager.storage
         folder = _records_dir(pipeline, monitor)
         storage.makedirs(folder, exist_ok=True)
@@ -712,6 +809,13 @@ def summary(record: Dict) -> str:
         lines.append(f'- {check["check"]}{where}: {check["result"]}; {check["detail"]}')
     if passed:
         lines.append(f'- passed: {", ".join(passed)}')
+    started = record.get('on_fail')
+    if started:
+        if started.get('pipeline_run_id'):
+            lines.append(f'Started {started["pipeline"]}: run {started["pipeline_run_id"]}.')
+        else:
+            lines.append(f'Did not start {started["pipeline"]}: '
+                         f'{started.get("skipped") or started.get("error")}.')
     return '\n'.join(lines)
 
 

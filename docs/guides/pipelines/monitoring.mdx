@@ -72,6 +72,27 @@ segments:                  # the missing-value and drift checks for each country
 notify: on_change          # notify when the result turns to fail, not on every failed run
 ```
 
+### Retrain when a monitor fails
+
+`on_fail` starts a pipeline when the monitor fails, such as the one that retrains the
+model whose inputs drifted:
+
+```yaml
+on_fail:
+  run_pipeline: retrain_churn
+  variables: {window_days: 90}   # added to the run's variables
+  when: on_change                # or each: every failed run, not only a turn to fail
+  cooldown: 1d                   # no new start within a day, nor while the last one runs
+```
+
+The started run gets the monitor's context as variables too: `monitor`,
+`monitored_pipeline`, `monitored_block`, `monitored_run_id` and `failed_checks` (such as
+`drift score`). The monitor's record and log say which run started, or why none did (the
+last one still running, the cooldown). A silenced monitor starts nothing. The retraining
+pipeline's model then goes through the [model release](/guides/pipelines/model-releases)
+checks as any other run's, so a worse model is not promoted. Exported services report the
+monitor but do not start pipelines; `on_fail` runs in MageML.
+
 ### Model performance
 
 When the block's output holds the labels next to the predictions, the monitor can check
