@@ -1,0 +1,13 @@
+<!-- Where spark-submit resolves the image's packages: Google's mirror of Maven Central
+     first, Maven Central second. CI jobs build this image at the same time, and Central
+     answered them all with "not found" (run 47088124962). -->
+<ivysettings>
+  <settings defaultResolver="mirrors"/>
+  <resolvers>
+    <chain name="mirrors" returnFirst="true">
+      <ibiblio name="google-maven-central" m2compatible="true"
+               root="https://maven-central.storage-download.googleapis.com/maven2/"/>
+      <ibiblio name="central" m2compatible="true" root="https://repo1.maven.org/maven2/"/>
+    </chain>
+  </resolvers>
+</ivysettings>

@@ -28,7 +28,7 @@ dependencies = [
 [project.optional-dependencies]
 airtable = ["pyairtable>=2.3.3"]
 amazon-s3 = ["boto3>=1.35"]
-api = ["python-magic==0.4.27"]
+api = ["openpyxl>=3.1", "python-magic==0.4.27"]
 azure-blob-storage = ["azure-storage-blob>=12.31"]
 bigquery = ["google-cloud-bigquery>=3.46,<4", "google-cloud-bigquery-storage>=2.42,<3", "protobuf<7,>=6.0"]
 couchbase = ["couchbase>=4.6.3,<5", "protobuf<7,>=6.0"]

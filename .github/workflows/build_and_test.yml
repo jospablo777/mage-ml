@@ -659,6 +659,11 @@ jobs:
       # Rust blocks compile into one cargo target directory. Restore it, build Polars and the
       # block SDK into it before the tests, and save it at once, so no test pays for a cold
       # build within its time limit and a failing test run still keeps the cache.
+      # Cache keys cannot hold commas: the feature list joins with dashes.
+      - name: Name the Rust blocks' features
+        if: matrix.warm != ''
+        id: rust-features
+        run: echo "key=${MAGE_RUST_FEATURES//,/-}" >> "$GITHUB_OUTPUT"
       - name: Restore the Rust blocks' build directory
         if: matrix.warm != ''
         id: rust-blocks
@@ -670,7 +675,7 @@ jobs:
           # The build's inputs only: an edit to integration_tests/Makefile (its test
           # settings) changed the key, and every group built Polars cold (77 minutes, past
           # the streaming group's limit) until the pipelines group saved it again.
-          key: rust-blocks-${{ matrix.id == 'ml' && 'ml-' || '' }}${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('mage_ai/data_preparation/models/block/rust/sdk/Cargo.toml', 'mage_ai/data_preparation/models/block/rust/sdk/Cargo.lock', 'mage_ai/data_preparation/models/block/rust/workspace.py') }}-${{ env.MAGE_RUST_FEATURES }}
+          key: rust-blocks-${{ matrix.id == 'ml' && 'ml-' || '' }}${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('mage_ai/data_preparation/models/block/rust/sdk/Cargo.toml', 'mage_ai/data_preparation/models/block/rust/sdk/Cargo.lock', 'mage_ai/data_preparation/models/block/rust/workspace.py') }}-${{ steps.rust-features.outputs.key }}
           restore-keys: |
             rust-blocks-${{ matrix.id == 'ml' && 'ml-' || '' }}${{ runner.os }}-${{ env.RUST_VERSION }}-
             rust-blocks-${{ runner.os }}-${{ env.RUST_VERSION }}-

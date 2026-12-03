@@ -22,11 +22,18 @@ RUN uv venv --python 3.12 /opt/workers \
 ENV PYSPARK_PYTHON=/opt/workers/bin/python
 
 # spark-submit resolves --packages before it looks for the class, which it then does not
-# find; the resolved jars go into Spark's own.
+# find; the resolved jars go into Spark's own. From a mirror of Maven Central first
+# (ivysettings.xml), tried again after a pause when a server refuses.
+COPY ivysettings.xml /opt/ivysettings.xml
 USER spark
-RUN /opt/spark/bin/spark-submit --conf spark.jars.ivy=/opt/ivy \
+RUN for attempt in 1 2 3 4 5; do \
+      /opt/spark/bin/spark-submit --conf spark.jars.ivy=/opt/ivy \
+        --conf spark.jars.ivySettings=/opt/ivysettings.xml \
         --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.4,org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0,org.apache.iceberg:iceberg-aws-bundle:1.12.0,io.delta:delta-spark_4.1_2.13:4.4.1 \
-        --class none.Resolve /opt/spark/examples/jars/spark-examples.jar || true; \
+        --class none.Resolve /opt/spark/examples/jars/spark-examples.jar > /tmp/resolve.log 2>&1; \
+      ls /opt/ivy/jars/*spark-sql-kafka*.jar > /dev/null 2>&1 && break; \
+      tail -40 /tmp/resolve.log; sleep $((attempt * 20)); \
+    done; \
     ls /opt/ivy/jars/*spark-sql-kafka*.jar
 USER root
 RUN cp /opt/ivy/jars/*.jar /opt/spark/jars/
