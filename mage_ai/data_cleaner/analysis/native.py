@@ -265,3 +265,21 @@ def column_statistics(series: pd.Series, column_type):
         (name, _counts(value) if name in DICT_STATISTICS else value)
         for name, value in json.loads(result)
     ]
+
+
+def strip_text(series: pd.Series) -> Optional[pd.Series]:
+    """
+    clean_series' first step for a text column: ' ', "'" and '"' stripped from both ends,
+    empty text null, as a str column (the type Python's apply and map make of it), by
+    pyarrow's utf8_trim on the Arrow buffers. None for other columns.
+    """
+    if not enabled():
+        return None
+    array = arrow_column(series)
+    if array is None or not pa.types.is_large_string(array.type):
+        return None
+    import pyarrow.compute as pc
+
+    trimmed = pc.utf8_trim(array, characters=' \'"')
+    trimmed = pc.if_else(pc.equal(trimmed, ''), pa.scalar(None, trimmed.type), trimmed)
+    return pd.Series(trimmed, dtype='str', index=series.index, name=series.name)

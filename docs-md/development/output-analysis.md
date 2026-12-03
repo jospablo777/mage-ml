@@ -19,6 +19,7 @@ column or fails.
 | `analysis_text_statistics` | the TEXT statistics of `StatisticsCalculator` | statistics stage 1.24 s to 0.70 s (5 of the 50 columns TEXT) |
 | `analysis_infer_text_type` | `column_type_detector.infer_object_type` | type inference 0.54 s to 0.07 s (25 of the 50 columns text) |
 | `analysis_column_statistics` | `StatisticsCalculator.statistics_overview`, per column | statistics 1.22 s to 0.51 s (with the text kernel inside) |
+| pyarrow `utf8_trim` (no kernel) | `clean_series`' first step for text columns | cleaning 0.35 s to 0.04 s |
 | `analysis_capitalization` | `StandardizeCapitalizationSubRule.evaluate` (suggestions) | suggestions 0.58 s to 0.14 s (20 of the 50 columns category, text or email) |
 
 Columns the kernels take: int64, float64 and bool; datetime64 of any resolution, with or
@@ -43,6 +44,10 @@ neither phone numbers nor zip codes by its name runs Python, which decides by an
 cast.
 
 Golden fixtures: `python scripts/analysis/golden.py` writes them from Python and pandas.
+
+Text cleaning (quotes and spaces stripped from both ends, empty text null) runs as
+pyarrow's `utf8_trim` on the Arrow buffers; the result is the `str` column Python's
+`apply` and `map` make, for `str` and object columns alike.
 
 Column statistics: number columns (int64, float64), categories and true-or-false
 (int64, float64, bool, text), text and datetime columns; email, phone, zip code and list

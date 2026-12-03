@@ -400,3 +400,36 @@ class ColumnStatisticsKernelTest(TestCase):
                 with python_only():
                     python = calculator.statistics_overview(series, name)
                 self.assertEqual(stored(rust), stored(python))
+
+
+class StripTextTest(TestCase):
+    def test_clean_series_is_the_same_for_every_type(self):
+        from mage_ai.data_cleaner.shared.utils import clean_series
+
+        rng = np.random.default_rng(51)
+        pools = {
+            ColumnType.CATEGORY: [' a ', '"b"', '', "'c'", 'd\xa0', ' ', '"', 'Zürich '],
+            ColumnType.TEXT: [' some words ', '"quoted text"', "it's", ''],
+            ColumnType.EMAIL: [' a@b.co ', '"x@y.z"', 'bad', ''],
+            ColumnType.NUMBER: [' 12 ', '"3"', '1,000', "'7'", ''],
+            ColumnType.NUMBER_WITH_DECIMALS: [' 1.5 ', '$2', '50%', '"3.25"'],
+            ColumnType.ZIP_CODE: [' 12345 ', '"90210"', ''],
+            ColumnType.PHONE_NUMBER: [' 555-123-4567 ', '"(555) 123-4567"'],
+            ColumnType.DATETIME: [' 2026-01-02 ', '"Jan 5, 2020"', 'soon'],
+            ColumnType.LIST: [' [1, 2] ', '"(a, b)"', '[]'],
+        }
+        for column_type, pool in pools.items():
+            values = [str(rng.choice(pool)) for _ in range(200)]
+            for dtype in ('str', object):
+                series = pd.Series(values, dtype=dtype, name='c')
+                series[::9] = None
+                with self.subTest(column_type=column_type.value, dtype=str(dtype)):
+                    self.assertIsNotNone(native.strip_text(series))
+                    for dropna in (False, True):
+                        rust = clean_series(series, column_type, dropna=dropna)
+                        with python_only():
+                            python = clean_series(series, column_type, dropna=dropna)
+                        pd.testing.assert_series_equal(rust, python)
+                        self.assertEqual(
+                            [type(v) for v in rust], [type(v) for v in python]
+                        )

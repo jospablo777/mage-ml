@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 from pandas.core.indexes.frozen import FrozenList
 
+from mage_ai.data_cleaner.analysis import native
 from mage_ai.data_cleaner.column_types.constants import NUMBER_TYPES, ColumnType
 from mage_ai.data_cleaner.transformer_actions.constants import CURRENCY_SYMBOLS
 from mage_ai.shared.custom_types import FrozenDict
@@ -20,7 +21,10 @@ PAREN_LIKE_CLOSE = frozenset([']', ')'])
 
 
 def clean_series(series, column_type, dropna=True):
-    if is_string_dtype(series.dtype):
+    stripped = native.strip_text(series) if is_string_dtype(series.dtype) else None
+    if stripped is not None:
+        series_cleaned = stripped
+    elif is_string_dtype(series.dtype):
         series_cleaned = series.apply(lambda x: x.strip(' \'\"') if type(x) is str else x)
         series_cleaned = series_cleaned.map(
             lambda x: x if (not isinstance(x, str) or x != '') else np.nan
