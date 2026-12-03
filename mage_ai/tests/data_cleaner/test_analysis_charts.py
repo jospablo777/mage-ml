@@ -140,3 +140,49 @@ class BlockOutputProfileTests(TestCase):
         analysis = self.profile(feature_frame())
 
         self.assertNotIn(None, analysis['column_types'].values())
+
+
+class OverviewCountsTest(TestCase):
+    def test_bucket_counts_are_the_rows_each_bucket_holds(self):
+        """The counts are the rows of the frame each bucket filtered, as they were."""
+        import numpy as np
+
+        from mage_ai.shared.pandas_utils import datetime_to_epoch_seconds
+
+        rng = np.random.default_rng(3)
+        rows = 1000
+        df = pd.DataFrame({
+            'at': pd.Series(pd.Timestamp('2026-01-01') + pd.to_timedelta(
+                rng.integers(0, 10**7, rows), unit='s')).where(rng.random(rows) > 0.1),
+            'when': pd.Series(pd.Timestamp('2026-01-01', tz='UTC') + pd.to_timedelta(
+                rng.integers(0, 50, rows), unit='ms')),
+            'amount': rng.normal(size=rows),
+        })
+        features = [dict(uuid='at', column_type=ColumnType.DATETIME),
+                    dict(uuid='when', column_type=ColumnType.DATETIME)]
+        overview = charts.build_overview_data(df, features, ['amount'])
+
+        for chart, feature in zip(overview['time_series'], features):
+            column = feature['uuid']
+            df_copy = df.copy()
+            df_copy[column] = datetime_to_epoch_seconds(
+                pd.to_datetime(df[column], format='mixed', errors='coerce'))
+            expected = [
+                len(df_copy[(df_copy[column] >= x['min']) & (df_copy[column] < x['max'])].index)
+                for x in chart['x']
+            ]
+            self.assertEqual([y['count'] for y in chart['y']], expected)
+            self.assertEqual(sum(expected), df[column].count())
+
+
+class LabelEncoderOrderTest(TestCase):
+    def test_labels_follow_the_column_order(self):
+        from mage_ai.data_cleaner.estimators.encoders import MultipleColumnLabelEncoder
+
+        columns = [f'c{i}' for i in range(12)]
+        df = pd.DataFrame({column: ['b', 'a', 'c'] * 5 for column in columns})
+        encoder = MultipleColumnLabelEncoder(input_type=str)
+        encoded = encoder.fit_transform(df)
+        self.assertEqual(list(encoder.encoders), columns)
+        self.assertEqual(list(encoder.encoders['c0'].label_classes()), ['a', 'b', 'c'])
+        self.assertEqual(encoded['c3'].tolist()[:3], [1, 0, 2])

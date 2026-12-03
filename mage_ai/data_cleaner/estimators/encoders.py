@@ -64,9 +64,10 @@ class MultipleColumnLabelEncoder(BaseEstimator):
         self.encoders = {}
 
     def fit(self, X, y=None):
-        execute_parallel(
-            [(self.fit_column, [X[column], column]) for column in X.columns],
-        )
+        # In column order, on this thread: the analysis fits a few columns of 200 sampled
+        # rows, and starting a thread pool for them cost more than the fits (0.1 s).
+        for column in X.columns:
+            self.fit_column(X[column], column)
         return self
 
     def fit_column(self, X, column):

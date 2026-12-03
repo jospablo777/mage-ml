@@ -260,7 +260,6 @@ def build_overview_data(
     increment(f"{DD_KEY}.build_overview_data.start")
 
     time_series = []
-    df_copy = df.copy()
 
     for feature in datetime_features:
         column_type = feature["column_type"]
@@ -268,31 +267,28 @@ def build_overview_data(
         tags = dict(datetime_column=datetime_column)
         increment(f"{DD_KEY}.build_overview_time_series.start", tags)
 
-        if df_copy[datetime_column].count() <= 1:
+        if df[datetime_column].count() <= 1:
             continue
 
-        df_copy[datetime_column] = pd.to_datetime(
-            df[datetime_column], format='mixed', errors="coerce"
+        # Only the rows each bucket holds are counted: one column, no copies of the frame
+        # (it was copied whole, and filtered whole for each of the 40 buckets).
+        epochs = datetime_to_epoch_seconds(
+            pd.to_datetime(df[datetime_column], format='mixed', errors="coerce")
         )
-        df_copy[datetime_column] = datetime_to_epoch_seconds(df_copy[datetime_column])
 
-        min_value1 = df_copy[datetime_column].min()
-        max_value1 = df_copy[datetime_column].max()
+        min_value1 = epochs.min()
+        max_value1 = epochs.max()
         buckets, bucket_interval = build_buckets(
             min_value1, max_value1, TIME_SERIES_BUCKETS, column_type
         )
 
         x = []
         y = []
+        values = epochs.to_numpy()
 
         for bucket in buckets:
             max_value = bucket["max_value"]
             min_value = bucket["min_value"]
-
-            df_filtered = df_copy[
-                (df_copy[datetime_column] >= min_value)
-                & (df_copy[datetime_column] < max_value)
-            ]
 
             x.append(
                 dict(
@@ -303,7 +299,7 @@ def build_overview_data(
 
             y.append(
                 dict(
-                    count=len(df_filtered.index),
+                    count=int(np.count_nonzero((values >= min_value) & (values < max_value))),
                 )
             )
 
