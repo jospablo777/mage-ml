@@ -27,6 +27,19 @@ from integration_tests.mysql.test_singer_source_parity import singer_binary
 INTERNAL = ('_mage_created_at', '_mage_updated_at')
 
 
+@pytest.fixture(autouse=True, params=['load_data', 'insert'])
+def write_path(request, monkeypatch, my):
+    """Every test through both ways the Rust destination writes: LOAD DATA LOCAL INFILE
+    (the server set to allow it) and multi-row INSERT."""
+    if request.param == 'load_data':
+        with my.cursor() as cursor:
+            cursor.execute('SET GLOBAL local_infile = 1')
+        monkeypatch.delenv('MAGE_SINGER_MYSQL_LOAD_DATA', raising=False)
+    else:
+        monkeypatch.setenv('MAGE_SINGER_MYSQL_LOAD_DATA', 'off')
+    return request.param
+
+
 def command(program, config, input_path, state_path=None, catalog=None, flags=()):
     arguments = ['--config_json', json.dumps(config), '--input_file_path', str(input_path),
                  *flags]
@@ -210,6 +223,8 @@ def test_names_and_values_python_writes_oddly(mysql_settings, my, mysql_database
                payload='plain text', flag=False, n_text='-0'),
         record('s', ID=3, **{'Customer Name': {'nested': True}, 'select': ''},
                payload=7, when=None, n_text='True'),
+        # Text with a space is not a number to LOAD DATA: the batch goes by INSERT.
+        record('s', ID=5, **{'Größe': ' 1.5'}),
         record('s', ID=4, **{'Customer Name': True, 'Größe': -0.0}, payload=None,
                when='2026-03-04 05:06:07.5'),
     ]
@@ -217,7 +232,7 @@ def test_names_and_values_python_writes_oddly(mysql_settings, my, mysql_database
         table = f'names_{lower_case}'.lower()
         python, rust = both(mysql_settings, mysql_database, lines, tmp_path, table=table,
                             lower_case=lower_case)
-        assert_same(my, mysql_database, python, rust, table=table, rows=4)
+        assert_same(my, mysql_database, python, rust, table=table, rows=5)
 
 
 def test_arrays(mysql_settings, my, mysql_database, tmp_path):
@@ -269,6 +284,7 @@ def test_failures_fail_both(mysql_settings, my, mysql_database, tmp_path):
         'unknown_type': [schema_line('s', properties), json.dumps(dict(type='WHAT'))],
         'record_before_schema': [record('s', id=1)],
         'value_mysql_refuses': [schema_line('s', properties), record('s', id=10 ** 30)],
+        'text_mysql_refuses': [schema_line('s', properties), record('s', id='2.5')],
         'duplicate_key': [schema_line('s', properties, key_properties=['id']),
                           record('s', id=1), record('s', id=1)],
     }
@@ -344,7 +360,8 @@ def inserting(my, table):
     with my.cursor() as cursor:
         cursor.execute(
             "SELECT id FROM information_schema.processlist WHERE command = 'Query' "
-            'AND info LIKE %s AND id <> CONNECTION_ID()', (f'INSERT%`{table}`%',))
+            'AND (info LIKE %s OR info LIKE %s) AND id <> CONNECTION_ID()',
+            (f'INSERT%`{table}`%', f'LOAD DATA%`{table}`%'))
         return [row[0] for row in cursor.fetchall()]
 
 
@@ -387,7 +404,8 @@ def kill_inserts(mysql_settings, table, stop, killed, times):
             with watcher.cursor() as cursor:
                 cursor.execute(
                     "SELECT id FROM information_schema.processlist WHERE command = 'Query' "
-                    'AND info LIKE %s AND id <> CONNECTION_ID()', (f'INSERT%{table}%',))
+                    'AND (info LIKE %s OR info LIKE %s) AND id <> CONNECTION_ID()',
+                    (f'INSERT%{table}%', f'LOAD DATA%{table}%'))
                 for (pid,) in cursor.fetchall():
                     try:
                         cursor.execute(f'KILL CONNECTION {int(pid)}')

@@ -13,9 +13,11 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, sync_channel};
 
+use bytes::Bytes;
 use mage_singer::destination::{INTERNAL_CREATED_AT, Records, StreamSchema, Writer};
 use mage_singer::mysql::{
-    MySql, alter_table, clean_column_name, full_table_name, quote, write_value,
+    MySql, alter_table, clean_column_name, full_table_name, load_assignment, load_field, load_text,
+    quote, write_value,
 };
 use mage_singer::schema::{Column, columns};
 use mage_singer::{PyValue, SingerError};
@@ -43,6 +45,10 @@ pub struct SingerMySql {
     backslash_escapes: bool,
     /// The longest statement the server takes, less room for its header.
     max_statement: usize,
+    /// Whether batches go by LOAD DATA LOCAL INFILE first: the server allows it and
+    /// MAGE_SINGER_MYSQL_LOAD_DATA is not off.
+    load_data: bool,
+    load_data_allowed: bool,
     columns: Option<(String, u64, Vec<Column>)>,
 }
 
@@ -82,6 +88,11 @@ impl SingerMySql {
             skip_schema_creation,
             backslash_escapes: true,
             max_statement: STATEMENT_BYTES,
+            load_data: false,
+            load_data_allowed: !matches!(
+                std::env::var("MAGE_SINGER_MYSQL_LOAD_DATA").as_deref(),
+                Ok("off" | "0" | "false")
+            ),
             columns: None,
         };
         writer.reconnect()?;
@@ -234,11 +245,18 @@ async fn prepare_table(
     result.and(released)
 }
 
-/// Statements and the rows each inserts.
-type Built = Vec<(String, u64)>;
+/// A chunk of a batch, encoded.
+enum Built {
+    /// INSERT statements and the rows each inserts.
+    Statements(Vec<(String, u64)>),
+    /// LOAD DATA rows (tab-separated lines) and how many.
+    Rows(Vec<u8>, u64),
+    /// A value only the INSERT expression writes as Python does: the batch goes by INSERT.
+    NeedsInsert,
+}
 
-/// How a batch's statements are built.
-struct Statements<'a> {
+/// How a batch's chunks are encoded.
+struct Encoder<'a> {
     columns: &'a [Column],
     /// `INSERT [IGNORE] INTO table (columns) VALUES `
     head: String,
@@ -246,12 +264,45 @@ struct Statements<'a> {
     tail: String,
     backslash_escapes: bool,
     max_bytes: usize,
+    /// LOAD DATA rows instead of INSERT statements.
+    load: bool,
 }
 
-impl Statements<'_> {
+impl Encoder<'_> {
+    fn build(&self, records: &dyn Records, start: usize, end: usize) -> Result<Built, SingerError> {
+        if self.load {
+            self.rows(records, start, end)
+        } else {
+            self.statements(records, start, end).map(Built::Statements)
+        }
+    }
+
+    fn rows(&self, records: &dyn Records, start: usize, end: usize) -> Result<Built, SingerError> {
+        let mut out = Vec::with_capacity((end - start) * 64 * self.columns.len().max(1));
+        for index in start..end {
+            let record = records.record(index)?;
+            for (i, column) in self.columns.iter().enumerate() {
+                if i > 0 {
+                    out.push(b'\t');
+                }
+                match load_text(column, record.get(&column.name))? {
+                    Ok(text) => load_field(text.as_deref(), &mut out),
+                    Err(()) => return Ok(Built::NeedsInsert),
+                }
+            }
+            out.push(b'\n');
+        }
+        Ok(Built::Rows(out, (end - start) as u64))
+    }
+
     /// The statements of records `start..end` with their rows, each under `max_bytes`
     /// when a row fits.
-    fn build(&self, records: &dyn Records, start: usize, end: usize) -> Result<Built, SingerError> {
+    fn statements(
+        &self,
+        records: &dyn Records,
+        start: usize,
+        end: usize,
+    ) -> Result<Vec<(String, u64)>, SingerError> {
         let mut statements = Vec::new();
         let mut statement = String::new();
         let mut rows = 0u64;
@@ -298,7 +349,7 @@ impl Statements<'_> {
 /// (chunk `i` from receiver `i % workers`), each worker at most two chunks ahead.
 fn spawn_encoders<'scope>(
     scope: &'scope std::thread::Scope<'scope, '_>,
-    statements: &'scope Statements<'scope>,
+    encoder: &'scope Encoder<'scope>,
     records: &'scope dyn Records,
     stop: &'scope AtomicBool,
 ) -> Vec<Receiver<Result<Built, SingerError>>> {
@@ -317,7 +368,7 @@ fn spawn_encoders<'scope>(
                     }
                     let start = chunk * CHUNK;
                     let end = (start + CHUNK).min(records.len());
-                    let built = statements.build(records, start, end);
+                    let built = encoder.build(records, start, end);
                     let failed = built.is_err();
                     if sender.send(built).is_err() || failed {
                         return;
@@ -341,9 +392,14 @@ async fn write_batch(
         .map_err(|e| error("starting the transaction", e))?;
     let mut written = 0u64;
     for chunk in 0..records.div_ceil(CHUNK) {
-        let built = receivers[chunk % receivers.len()]
+        let Built::Statements(built) = receivers[chunk % receivers.len()]
             .recv()
-            .map_err(|_| SingerError::Invalid("An encoder stopped.".into()))??;
+            .map_err(|_| SingerError::Invalid("An encoder stopped.".into()))??
+        else {
+            return Err(SingerError::Invalid(
+                "A LOAD DATA chunk in an INSERT batch.".into(),
+            ));
+        };
         for (statement, rows) in built {
             conn.query_drop(statement)
                 .await
@@ -362,15 +418,19 @@ impl Writer for SingerMySql {
     fn reconnect(&mut self) -> Result<(), SingerError> {
         close(&self.handle, self.conn.take());
         let settings = self.settings.clone();
-        let (conn, sql_mode, packet) = self.handle.block_on(async {
+        let (conn, sql_mode, packet, local_infile) = self.handle.block_on(async {
             let mut conn = open(&settings).await?;
-            let row: Option<(String, u64)> = conn
-                .query_first("SELECT @@SESSION.sql_mode, @@SESSION.max_allowed_packet")
+            let row: Option<(String, u64, i64)> = conn
+                .query_first(
+                    "SELECT @@SESSION.sql_mode, @@SESSION.max_allowed_packet, \
+                     @@GLOBAL.local_infile",
+                )
                 .await
                 .map_err(|e| error("reading the session", e))?;
-            let (mode, packet) = row.unwrap_or_default();
-            Ok::<_, SingerError>((conn, mode, packet))
+            let (mode, packet, local_infile) = row.unwrap_or_default();
+            Ok::<_, SingerError>((conn, mode, packet, local_infile == 1))
         })?;
+        self.load_data = local_infile && self.load_data_allowed;
         self.backslash_escapes = !sql_mode.contains("NO_BACKSLASH_ESCAPES");
         let packet = usize::try_from(packet).unwrap_or(usize::MAX);
         self.max_statement = STATEMENT_BYTES.min(packet.saturating_sub(64 * 1024).max(64 * 1024));
@@ -427,20 +487,50 @@ impl Writer for SingerMySql {
         } else {
             String::new()
         };
-        let statements = Statements {
+        // LOAD DATA for inserts, and for upserts into an empty table: committed only when
+        // MySQL skipped nothing and warned of nothing (LOCAL turns errors into warnings),
+        // else the batch goes again by INSERT, which fails or writes as Python does.
+        let mut load = self.load_data && !ignore;
+        if load && upserting {
+            let full = full_table_name(&database, &table);
+            let conn = self.conn()?;
+            let any: Option<u8> = handle
+                .block_on(conn.query_first(format!("SELECT 1 FROM {full} LIMIT 1")))
+                .map_err(|e| error("checking the table", e))?;
+            load = any.is_none();
+        }
+        let mut encoder = Encoder {
             columns: &columns,
             head,
             tail,
             backslash_escapes: self.backslash_escapes,
             max_bytes: self.max_statement,
+            load,
         };
+        if load {
+            let statement = load_statement(&database, &table, &columns, &names);
+            let conn = self
+                .conn
+                .as_mut()
+                .ok_or_else(|| SingerError::Retryable("No connection.".into()))?;
+            match load_batch(&handle, conn, &encoder, records, &statement)? {
+                Loaded::Written(rows) => return Ok(rows),
+                Loaded::Refused => {
+                    // The server or client turned it down: INSERT from now on.
+                    self.load_data = false;
+                }
+                Loaded::Unclean => {}
+                Loaded::Aborted => self.reconnect()?,
+            }
+            encoder.load = false;
+        }
         let stop = AtomicBool::new(false);
         let conn = self
             .conn
             .as_mut()
             .ok_or_else(|| SingerError::Retryable("No connection.".into()))?;
         std::thread::scope(|scope| {
-            let receivers = spawn_encoders(scope, &statements, records, &stop);
+            let receivers = spawn_encoders(scope, &encoder, records, &stop);
             let result = handle.block_on(async {
                 let written = write_batch(conn, &receivers, records.len(), ignore).await;
                 if written.is_err() {
@@ -458,9 +548,143 @@ impl Writer for SingerMySql {
     }
 }
 
+/// `LOAD DATA LOCAL INFILE` into the table: each field into a user variable, each column
+/// assigned as the INSERT expression would convert it. Separators in hex, which read the
+/// same with or without NO_BACKSLASH_ESCAPES.
+fn load_statement(database: &str, table: &str, columns: &[Column], names: &[String]) -> String {
+    let variables: Vec<String> = (0..columns.len()).map(|i| format!("@c{i}")).collect();
+    let sets: Vec<String> = columns
+        .iter()
+        .zip(names)
+        .zip(&variables)
+        .map(|((column, name), var)| format!("{name} = {}", load_assignment(column, var)))
+        .collect();
+    format!(
+        "LOAD DATA LOCAL INFILE 'mageml-batch' INTO TABLE {} CHARACTER SET utf8mb4 \
+         FIELDS TERMINATED BY X'09' ESCAPED BY X'5C' LINES TERMINATED BY X'0A' ({}) SET {}",
+        full_table_name(database, table),
+        variables.join(", "),
+        sets.join(", ")
+    )
+}
+
+/// How a LOAD DATA attempt ended.
+enum Loaded {
+    /// Committed: the rows written.
+    Written(u64),
+    /// Rolled back: rows skipped or warned of, or a value only INSERT writes right.
+    Unclean,
+    /// The server or the client refused LOAD DATA itself.
+    Refused,
+    /// The rows stopped on their way; the connection is not to be trusted.
+    Aborted,
+}
+
+/// One transaction: the batch's rows streamed into LOAD DATA as the encoders make them.
+fn load_batch(
+    handle: &Handle,
+    conn: &mut Conn,
+    encoder: &Encoder<'_>,
+    records: &dyn Records,
+    statement: &str,
+) -> Result<Loaded, SingerError> {
+    let stop = AtomicBool::new(false);
+    let needs_insert = AtomicBool::new(false);
+    let failure: std::sync::Mutex<Option<SingerError>> = std::sync::Mutex::new(None);
+    let rows = std::sync::atomic::AtomicU64::new(0);
+    let (sender, receiver) = tokio::sync::mpsc::channel::<std::io::Result<Bytes>>(4);
+    std::thread::scope(|scope| {
+        let receivers = spawn_encoders(scope, encoder, records, &stop);
+        let chunks = records.len().div_ceil(CHUNK);
+        let (needs_insert, failure, rows) = (&needs_insert, &failure, &rows);
+        scope.spawn(move || {
+            for chunk in 0..chunks {
+                let abort = match receivers[chunk % receivers.len()].recv() {
+                    Ok(Ok(Built::Rows(data, n))) => {
+                        rows.fetch_add(n, Ordering::Relaxed);
+                        if sender.blocking_send(Ok(Bytes::from(data))).is_err() {
+                            return;
+                        }
+                        continue;
+                    }
+                    Ok(Ok(Built::NeedsInsert)) => {
+                        needs_insert.store(true, Ordering::Release);
+                        "a value goes by INSERT"
+                    }
+                    Ok(Ok(Built::Statements(_))) | Err(_) => "an encoder stopped",
+                    Ok(Err(e)) => {
+                        *failure.lock().expect("not poisoned") = Some(e);
+                        "a record failed"
+                    }
+                };
+                let _ = sender.blocking_send(Err(std::io::Error::other(abort)));
+                return;
+            }
+        });
+        let result = handle.block_on(async {
+            conn.query_drop("START TRANSACTION")
+                .await
+                .map_err(|e| error("starting the transaction", e))?;
+            let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
+                receiver.recv().await.map(|item| (item, receiver))
+            });
+            conn.set_infile_handler(async move { Ok(Box::pin(stream) as mysql_async::InfileData) });
+            let loaded = conn.query_drop(statement).await;
+            let clean = loaded.is_ok() && conn.get_warnings() == 0 && skipped(&conn.info()) == 0;
+            if !clean {
+                let _ = conn.query_drop("ROLLBACK").await;
+                return Ok(match loaded {
+                    Ok(()) => Loaded::Unclean,
+                    Err(mysql_async::Error::Server(e)) if [1148, 2068, 3948].contains(&e.code) => {
+                        Loaded::Refused
+                    }
+                    Err(mysql_async::Error::Server(_)) => Loaded::Unclean,
+                    Err(e) if needs_insert.load(Ordering::Acquire) => {
+                        let _ = e;
+                        Loaded::Aborted
+                    }
+                    Err(e) if failure.lock().expect("not poisoned").is_some() => {
+                        let _ = e;
+                        Loaded::Aborted
+                    }
+                    Err(e) => return Err(error("loading the rows", e)),
+                });
+            }
+            conn.query_drop("COMMIT")
+                .await
+                .map_err(|e| error("committing the batch", e))?;
+            Ok(Loaded::Written(rows.load(Ordering::Relaxed)))
+        });
+        stop.store(true, Ordering::Release);
+        result
+    })
+    .and_then(|loaded| match failure.into_inner().expect("not poisoned") {
+        Some(e) => Err(e),
+        None => Ok(loaded),
+    })
+}
+
+/// `Skipped: N` of LOAD DATA's info line.
+fn skipped(info: &str) -> u64 {
+    info.split("Skipped:")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn load_info_lines() {
+        assert_eq!(
+            skipped("Records: 3  Deleted: 0  Skipped: 2  Warnings: 2"),
+            2
+        );
+        assert_eq!(skipped(""), 0);
+    }
 
     #[test]
     fn lock_names_fit_mysql() {

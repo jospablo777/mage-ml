@@ -12,6 +12,7 @@
 //! are refused by column (Python's `nan` was an unknown column).
 
 use crate::names::{MYSQL_RESERVED, clean_column_name as clean_python};
+use crate::pyvalue::float_str;
 use crate::records::literal_eval;
 use crate::schema::{Column, Dialect, FORMAT_DATETIME};
 use crate::{PyValue, SingerError};
@@ -347,6 +348,94 @@ pub fn write_value(
     Ok(())
 }
 
+/// How LOAD DATA assigns a column from its user variable `var`, so MySQL converts the text
+/// [`load_text`] gives as the INSERT expression would: the same CAST for JSON and date-times,
+/// the text itself for numbers and text.
+pub fn load_assignment(column: &Column, var: &str) -> String {
+    let kind = column.type_converted.as_str();
+    if column.is_array() || kind == "SIGNED" || kind.contains("DOUBLE") || kind == "CHAR" {
+        var.to_string()
+    } else {
+        format!("CAST({var} AS {kind})")
+    }
+}
+
+/// A value's text for LOAD DATA (None: NULL), or `Ok(Err(()))` when only the INSERT
+/// expression gives Python's value: text in a numeric column that is not a number, a list
+/// or dict there. Refuses what [`write_value`] refuses.
+#[allow(clippy::result_unit_err)]
+pub fn load_text(
+    column: &Column,
+    value: Option<&PyValue>,
+) -> Result<Result<Option<String>, ()>, SingerError> {
+    let Some(value) = value.filter(|v| !v.is_null()) else {
+        return Ok(Ok(None));
+    };
+    let kind = column.type_converted.as_str();
+    if column.is_array() {
+        // The literal is the text, quoted; its quotes and backslashes are the SQL's.
+        let mut literal = String::new();
+        write_value(column, Some(value), false, &mut literal)?;
+        let text = &literal[1..literal.len() - 1];
+        return Ok(Ok(Some(text.replace("''", "'"))));
+    }
+    let json =
+        matches!(value, PyValue::Dict(_) | PyValue::List(_)) || column.singer_type == "object";
+    if kind.contains("DOUBLE") {
+        return Ok(match value {
+            PyValue::Float(f) if !f.is_finite() => {
+                return Err(refuse(
+                    column,
+                    format!("{} is not a number MySQL holds.", float_str(*f)),
+                ));
+            }
+            PyValue::Float(f) => Ok(Some(float_str(*f))),
+            PyValue::Int(digits) | PyValue::Decimal(digits) => Ok(Some(digits.clone())),
+            PyValue::Bool(b) => Ok(Some(if *b { "1" } else { "0" }.into())),
+            PyValue::Str(s) if !json && number_literal(s) => Ok(Some(s.clone())),
+            _ => Err(()),
+        });
+    }
+    let text = if json {
+        value.dumps()
+    } else {
+        value.py_str().expect("a scalar")
+    };
+    if kind == "SIGNED" {
+        return Ok(match text.as_str() {
+            "True" => Ok(Some("1".into())),
+            "False" => Ok(Some("0".into())),
+            _ => python_int(&text).map(Some).ok_or(()),
+        });
+    }
+    if kind.starts_with("DATETIME")
+        && let Some(rest) = text.strip_suffix(['Z', 'z'])
+        && rest.ends_with(|c: char| c.is_ascii_digit())
+    {
+        return Ok(Ok(Some(format!("{rest}+00:00"))));
+    }
+    Ok(Ok(Some(text)))
+}
+
+/// Appends a LOAD DATA field: `\N` for NULL; backslash, tab, newline, carriage return and
+/// NUL escaped with a backslash.
+pub fn load_field(text: Option<&str>, out: &mut Vec<u8>) {
+    let Some(text) = text else {
+        out.extend_from_slice(b"\\N");
+        return;
+    };
+    for b in text.bytes() {
+        match b {
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            b'\n' => out.extend_from_slice(b"\\n"),
+            b'\r' => out.extend_from_slice(b"\\r"),
+            0 => out.extend_from_slice(b"\\0"),
+            b => out.push(b),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,6 +582,64 @@ mod tests {
             same > 350 && different < 60,
             "{same} same, {different} different"
         );
+    }
+
+    /// LOAD DATA's text of every fixture cell is what the INSERT expression holds: the CAST's
+    /// text, the number, or NULL; values only CAST gets right go to INSERT.
+    #[test]
+    fn load_text_matches_the_insert_expression() {
+        let (mut loaded, mut inserted) = (0, 0);
+        for case in fixture("mysql_cells").as_array().unwrap() {
+            let Some(kind) = case["type"].as_str() else {
+                continue;
+            };
+            let property = match kind {
+                "integer" => r#"{"type": ["null", "integer"]}"#,
+                "boolean" => r#"{"type": ["null", "boolean"]}"#,
+                "number" => r#"{"type": ["null", "number"]}"#,
+                "object" => r#"{"type": ["null", "object"]}"#,
+                "datetime" => r#"{"type": ["null", "string"], "format": "date-time"}"#,
+                _ => r#"{"type": ["null", "string"]}"#,
+            };
+            let schema =
+                PyValue::parse(&format!(r#"{{"properties": {{"v": {property}}}}}"#)).unwrap();
+            let column = &columns(&schema, &MySql).unwrap()[0];
+            let raw = case["json"].as_str().unwrap();
+            let record = PyValue::parse(&format!(r#"{{"v": {raw}}}"#)).unwrap();
+            let mut insert = String::new();
+            let Ok(()) = write_value(column, record.get("v"), false, &mut insert) else {
+                assert!(load_text(column, record.get("v")).is_err(), "{raw}");
+                continue;
+            };
+            match load_text(column, record.get("v")).unwrap() {
+                Err(()) => {
+                    assert!(insert.starts_with("CAST("), "{raw} {kind}: {insert}");
+                    inserted += 1;
+                }
+                Ok(None) => assert_eq!(insert, "NULL"),
+                Ok(Some(text)) => {
+                    let expected = match insert.strip_prefix("CAST('") {
+                        Some(rest) => rest[..rest.rfind("' AS ").unwrap()].replace("''", "'"),
+                        None => match insert.as_str() {
+                            "True" => "1".into(),
+                            "False" => "0".into(),
+                            other => other.to_string(),
+                        },
+                    };
+                    assert_eq!(text, expected, "{raw} {kind}");
+                    loaded += 1;
+                }
+            }
+        }
+        assert!(
+            loaded > 200 && inserted > 50,
+            "{loaded} loaded, {inserted} inserted"
+        );
+        let mut out = Vec::new();
+        load_field(Some("a\tb\\c\n\0"), &mut out);
+        out.push(b'\t');
+        load_field(None, &mut out);
+        assert_eq!(out, b"a\\tb\\\\c\\n\\0\t\\N");
     }
 
     #[test]

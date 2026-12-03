@@ -55,16 +55,21 @@ in Docker, Apple silicon):
 
 | | Python | Rust |
 | --- | --- | --- |
-| Into a new table | 20.2 s, 2.48 GB | 6.7 s, 355 MB |
-| Again, every row updated by key | 22.9 s, 2.48 GB | 9.4 s, 355 MB |
-| A 10-row run | 0.31 s, 73 MB | 0.03 s, 21 MB |
+| Into a new table | 20.4 s, 2.48 GB | 5.1 s, 338 MB |
+| Again, every row updated by key | 23.0 s, 2.48 GB | 9.1 s, 354 MB |
+| A 10-row run | 0.22 s, 74 MB | 0.03 s, 21 MB |
 
 - Each batch (up to `maximum_batch_size_mb`, 100 MB of lines by default) is one
   transaction: it is written whole or not at all, and the state moves on only after it
   commits. A run stopped in the middle of a batch leaves none of its rows; the next run
   writes the batch again. The Python program committed every 10 MB of statements.
-- Rows go in multi-row `INSERT` statements built on several threads while MySQL runs the
-  previous one; each value is the same SQL expression the Python program writes.
+- When the server allows `LOAD DATA LOCAL INFILE` (`local_infile` on), rows are streamed
+  into it for plain inserts and for upserts into an empty table. MySQL turns errors into
+  warnings in such a load, so a load with any warning or skipped row is rolled back and
+  the batch is written again by `INSERT`: the outcome is always what the Python program's
+  statements give. `MAGE_SINGER_MYSQL_LOAD_DATA=off` turns it off.
+- Otherwise rows go in multi-row `INSERT` statements built on several threads while MySQL
+  runs the previous one; each value is the same SQL expression the Python program writes.
 - Batches of one stream running at the same time wait for each other's `CREATE TABLE`
   (a named lock), where they raced before.
 - A column added to the stream's schema while a run is under way is added to the table
