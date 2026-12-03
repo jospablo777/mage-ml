@@ -64,8 +64,9 @@ class MultipleColumnLabelEncoder(BaseEstimator):
         self.encoders = {}
 
     def fit(self, X, y=None):
-        # In column order, on this thread: the analysis fits a few columns of 200 sampled
-        # rows, and starting a thread pool for them cost more than the fits (0.1 s).
+        # In column order, on this thread: on a thread pool the encoders came in the order
+        # the threads ran, so the scatter plot's labels changed between runs (I-680), and
+        # the pool cost more than fitting a few columns of 200 sampled rows (0.1 s).
         for column in X.columns:
             self.fit_column(X[column], column)
         return self
