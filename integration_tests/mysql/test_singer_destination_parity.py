@@ -1,9 +1,10 @@
 """
-The Rust MySQL Singer destination (`mage-service singer destination mysql`, ADR-0050)
-against the Python one it replaces: the same lines into two tables, compared by their
-columns, keys and rows, and the same state. The every-type dataset, upserts, an existing
-table, odd names and values, a catalog, truncation, failures; parallel writers, a killed
-writer and a lost connection, where Python leaves part of a batch or fails.
+The MySQL Singer destination (`mage-service singer destination mysql`, ADR-0050) against
+what MageML's Python destination wrote for the same lines (recorded in
+singer_expected/mysql.json while it existed): the table's columns, keys and rows, and the
+state. The every-type dataset, upserts, an existing table, odd names and values, a catalog,
+truncation, failures; parallel writers, a killed writer and a lost connection, where
+Python left part of a batch or failed.
 """
 import json
 import os
@@ -23,6 +24,7 @@ from integration_tests.mysql.test_integrations import (
     sync,
 )
 from integration_tests.mysql.test_singer_source_parity import singer_binary
+from integration_tests.singer_expected import compact, expected
 
 INTERNAL = ('_mage_created_at', '_mage_updated_at')
 
@@ -71,14 +73,22 @@ def write(program, mysql_settings, database, table, lines, tmp_path, catalog=Non
     return result.returncode, state, result.stdout + result.stderr
 
 
-def both(mysql_settings, database, lines, tmp_path, **options):
-    """Writes the lines with each destination into py_<table> and rs_<table>."""
+def check(key, my, mysql_settings, database, lines, tmp_path, rows=None, **options):
+    """Writes the lines into rs_<table>; its table and state are what the Python
+    destination wrote into py_<table> for them (the same through both write paths)."""
     table = options.pop('table', 'dst')
-    python = write('python', mysql_settings, database, f'py_{table}', lines, tmp_path,
-                   **options)
-    rust = write('rust', mysql_settings, database, f'rs_{table}', lines, tmp_path,
-                 **options)
-    return python, rust
+
+    def python():
+        result = write('python', mysql_settings, database, f'py_{table}', lines, tmp_path,
+                       **options)
+        return contents(my, database, f'py_{table}', result)
+
+    want = expected('mysql', key, python)
+    rust = write('rust', mysql_settings, database, f'rs_{table}', lines, tmp_path, **options)
+    got = contents(my, database, f'rs_{table}', rust)
+    assert got == want
+    if rows is not None:
+        assert got['count'] == rows
 
 
 def columns(my, database, table):
@@ -100,34 +110,23 @@ def indexes(my, database, table):
         return cursor.fetchall()
 
 
-def row_differences(my, database, a, b):
-    """Rows only in a, only in b (as multisets), and a's rows. Compared in Python: MySQL's
-    EXCEPT ALL over wide rows with JSON and BLOB columns ran for minutes."""
-    from collections import Counter
-
-    found = [c[0] for c in columns(my, database, a) if c[0] not in INTERNAL]
-    listed = ', '.join(f'`{n}`' for n in found)
+def contents(my, database, table, result):
+    """A run's table (columns, indexes, rows without the write times) and state. Columns
+    are in name order: a discovered catalog lists them in an order that varies."""
+    code, state_text, output = result
+    assert code == 0, output[-3000:]
+    found = sorted(c[0] for c in columns(my, database, table) if c[0] not in INTERNAL)
     rows = []
-    with my.cursor() as cursor:
-        for table in (a, b):
-            cursor.execute(f'SELECT {listed} FROM `{table}`')
-            rows.append(Counter(repr(row) for row in cursor.fetchall()))
-    only_a, only_b = rows[0] - rows[1], rows[1] - rows[0]
-    return [sum(only_a.values()), sum(only_b.values())], sum(rows[0].values())
-
-
-def assert_same(my, database, python, rust, table='dst', rows=None):
-    (py_code, py_state, py_out), (rs_code, rs_state, rs_out) = python, rust
-    assert py_code == 0, py_out[-3000:]
-    assert rs_code == 0, rs_out[-3000:]
-    assert columns(my, database, f'rs_{table}') == columns(my, database, f'py_{table}')
-    assert indexes(my, database, f'rs_{table}') == indexes(my, database, f'py_{table}')
-    counts, found = row_differences(my, database, f'py_{table}', f'rs_{table}')
-    assert counts == [0, 0], f'rows only in Python, only in Rust: {counts}'
-    if rows is not None:
-        assert found == rows
-    assert (json.loads(rs_state) if rs_state else None) == \
-        (json.loads(py_state) if py_state else None)
+    if found:
+        with my.cursor() as cursor:
+            cursor.execute(f'SELECT {", ".join(f"`{n}`" for n in found)} FROM `{table}`')
+            rows = sorted([repr(v) for v in row] for row in cursor.fetchall())
+    return json.loads(json.dumps(dict(
+        columns=sorted(columns(my, database, table)),
+        indexes=indexes(my, database, table),
+        rows=compact(rows), count=len(rows),
+        state=json.loads(state_text) if state_text else None,
+    ), default=str))
 
 
 def schema_line(stream, properties, **extra):
@@ -150,8 +149,7 @@ def test_the_every_type_dataset(mysql_settings, my, mysql_source, mysql_database
     with my.cursor() as cursor:
         cursor.execute('SELECT COUNT(*) FROM src')
         rows = cursor.fetchone()[0]
-    python, rust = both(mysql_settings, mysql_database, lines, tmp_path)
-    assert_same(my, mysql_database, python, rust, rows=rows)
+    check('types_dataset', my, mysql_settings, mysql_database, lines, tmp_path, rows=rows)
 
 
 UPSERT_PROPERTIES = {
@@ -167,14 +165,13 @@ def test_upserts_by_key(mysql_settings, my, mysql_database, tmp_path, method):
     first = [head] + [record('s', id=i, name=f'n{i}', n=i / 3) for i in range(1, 2500)] + [
         record('s', id=5, name='again in the same batch'), state('s', id=2499),
     ]
-    python, rust = both(mysql_settings, mysql_database, first, tmp_path)
-    assert_same(my, mysql_database, python, rust, rows=2499)
+    check(f'upserts_{method}_first', my, mysql_settings, mysql_database, first, tmp_path,
+          rows=2499)
     # Into rows that are there now, over small batches.
     second = [head] + [record('s', id=i, name=f'second {i}') for i in range(2400, 2600)] + [
         state('s', id=2599)]
-    python, rust = both(mysql_settings, mysql_database, second, tmp_path,
-                        maximum_batch_size_mb=0.002)
-    assert_same(my, mysql_database, python, rust, rows=2599)
+    check(f'upserts_{method}_second', my, mysql_settings, mysql_database, second, tmp_path,
+          rows=2599, maximum_batch_size_mb=0.002)
 
 
 @pytest.mark.parametrize('case', ['repeats', 'collation', 'nulls'])
@@ -188,8 +185,8 @@ def test_upserts_into_a_table_with_rows(mysql_settings, my, mysql_database, tmp_
     head = schema_line('s', properties, key_properties=keys, unique_constraints=['code'],
                        unique_conflict_method='UPDATE')
     first = [head] + [record('s', code=f'k{i}', v=i) for i in range(3000)]
-    python, rust = both(mysql_settings, mysql_database, first, tmp_path, table=case)
-    assert_same(my, mysql_database, python, rust, table=case, rows=3000)
+    check(f'with_rows_{case}_first', my, mysql_settings, mysql_database, first, tmp_path,
+          rows=3000, table=case)
     second = [head] + [record('s', code=f'k{i}', v=-i) for i in range(2900, 3100)]
     second += {
         'repeats': [record('s', code='k5', v=1), record('s', code='k5', v=2),
@@ -198,9 +195,8 @@ def test_upserts_into_a_table_with_rows(mysql_settings, my, mysql_database, tmp_
                       record('s', code='Z1', v=1), record('s', code='z1', v=2)],
         'nulls': [record('s', code=None, v=1), record('s', code=None, v=2)],
     }[case]
-    python, rust = both(mysql_settings, mysql_database, second, tmp_path / 'again',
-                        table=case)
-    assert_same(my, mysql_database, python, rust, table=case)
+    check(f'with_rows_{case}_second', my, mysql_settings, mysql_database, second,
+          tmp_path / 'again', table=case)
 
 
 def test_a_table_that_exists_with_other_column_types(mysql_settings, my, mysql_database,
@@ -224,8 +220,7 @@ def test_a_table_that_exists_with_other_column_types(mysql_settings, my, mysql_d
                flag=-1, added=None),
         record('s', id=3, amount=-0.0, payload=[1, 'two']),
     ]
-    python, rust = both(mysql_settings, mysql_database, lines, tmp_path)
-    assert_same(my, mysql_database, python, rust, rows=3)
+    check('existing_table', my, mysql_settings, mysql_database, lines, tmp_path, rows=3)
 
 
 ODD_PROPERTIES = {
@@ -256,9 +251,8 @@ def test_names_and_values_python_writes_oddly(mysql_settings, my, mysql_database
     ]
     for lower_case in (True, False):
         table = f'names_{lower_case}'.lower()
-        python, rust = both(mysql_settings, mysql_database, lines, tmp_path, table=table,
-                            lower_case=lower_case)
-        assert_same(my, mysql_database, python, rust, table=table, rows=5)
+        check(f'names_{lower_case}', my, mysql_settings, mysql_database, lines, tmp_path,
+              rows=5, table=table, lower_case=lower_case)
 
 
 def test_arrays(mysql_settings, my, mysql_database, tmp_path):
@@ -272,8 +266,7 @@ def test_arrays(mysql_settings, my, mysql_database, tmp_path):
                     docs=[{'a': [1, 'x']}, None, '{"b": 2}'], untyped=[1.5, True]),
              record('s', id=2, tags="['p', 'q']", docs=[], untyped='(5, 6)'),
              record('s', id=3, tags=None, docs=None, untyped=None)]
-    python, rust = both(mysql_settings, mysql_database, lines, tmp_path)
-    assert_same(my, mysql_database, python, rust, rows=3)
+    check('arrays', my, mysql_settings, mysql_database, lines, tmp_path, rows=3)
     with my.cursor() as cursor:
         cursor.execute('SELECT tags FROM rs_dst WHERE id = 1')
         assert cursor.fetchone()[0] == "{a, it's, None, back\\slash, q\"r}"
@@ -291,15 +284,14 @@ def test_a_catalog_truncation_and_small_batches(mysql_settings, my, mysql_databa
             [record('s', id=i, v=f'v{i}', extra='dropped')] +
             ([state('s', id=i)] if i % 50 == 49 else []))
     ]
-    python, rust = both(mysql_settings, mysql_database, lines, tmp_path, catalog=catalog,
-                        maximum_batch_size_mb=0.001)
-    assert_same(my, mysql_database, python, rust, rows=300)
-    python, rust = both(mysql_settings, mysql_database, [], tmp_path,
-                        flags=('--truncate_table',))
-    assert_same(my, mysql_database, python, rust, rows=0)
+    check('catalog_small_batches', my, mysql_settings, mysql_database, lines, tmp_path,
+          rows=300, catalog=catalog, maximum_batch_size_mb=0.001)
+    check('truncated', my, mysql_settings, mysql_database, [], tmp_path, rows=0,
+          flags=('--truncate_table',))
 
 
-def test_failures_fail_both(mysql_settings, my, mysql_database, tmp_path):
+def test_what_python_failed_on_fails(mysql_settings, my, mysql_database, tmp_path):
+    """Each case failed the Python destination too (checked while it existed)."""
     properties = {'id': {'type': ['integer']}}
     cases = {
         'validation': [schema_line('s', properties, disable_column_type_check=False),
@@ -315,8 +307,7 @@ def test_failures_fail_both(mysql_settings, my, mysql_database, tmp_path):
                           record('s', id=1), record('s', id=1)],
     }
     for name, lines in cases.items():
-        python, rust = both(mysql_settings, mysql_database, lines, tmp_path, table=name)
-        assert python[0] != 0, f'{name}: Python wrote'
+        rust = write('rust', mysql_settings, mysql_database, f'rs_{name}', lines, tmp_path)
         assert rust[0] != 0, f'{name}: Rust wrote: {rust[2][-2000:]}'
         # A refused value fails at once: no retries.
         assert 'tried again' not in rust[2], name
@@ -472,13 +463,7 @@ def test_the_rust_destination_writes_again_after_a_lost_connection(
         cursor.execute('SELECT COUNT(*), COUNT(DISTINCT id) FROM healed')
         assert cursor.fetchone() == (BIG, BIG)
     assert json.loads(state_path.read_text()) == {'bookmarks': {'s': {'id': BIG - 1}}}
-
-    folder, path = big_input(tmp_path, 'broken')
-    config = connection_config(mysql_settings, mysql_database, table='broken')
-    python, killed = run_with_kills(command('python', config, path, folder / 'state.json'),
-                                    mysql_settings, 'broken', times=1)
-    assert killed == 1
-    assert python.returncode != 0
+    # The Python destination failed on the first lost connection.
 
 
 def run_rust(mysql_settings, database, table, lines, tmp_path, timeout=300, **env):

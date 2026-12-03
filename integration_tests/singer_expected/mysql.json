@@ -1,0 +1,1198 @@
+{
+ "arrays": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "docs",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "id",
+    "bigint",
+    "NO",
+    ""
+   ],
+   [
+    "tags",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "untyped",
+    "longtext",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 3,
+  "indexes": [],
+  "rows": [
+   [
+    "'{{\\'a\\': [1, \\'x\\']}, None, {\"b\": 2}}'",
+    "1",
+    "'{a, it\\'s, None, back\\\\slash, q\"r}'",
+    "'{1.5, True}'"
+   ],
+   [
+    "'{}'",
+    "2",
+    "'{p, q}'",
+    "'{5, 6}'"
+   ],
+   [
+    "None",
+    "3",
+    "None",
+    "None"
+   ]
+  ],
+  "state": null
+ },
+ "catalog_small_batches": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "id",
+    "bigint",
+    "NO",
+    "PRI"
+   ],
+   [
+    "v",
+    "longtext",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 300,
+  "indexes": [
+   [
+    0,
+    "id"
+   ],
+   [
+    0,
+    "id"
+   ]
+  ],
+  "rows": {
+   "count": 300,
+   "sha256": "7f6cdc5ed5a8b22a970df49642ebd910726610423fb1021a60814d3a496dfb42"
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 299
+    }
+   }
+  }
+ },
+ "existing_table": {
+  "columns": [
+   [
+    "_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_name",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "added",
+    "tinyint(1)",
+    "YES",
+    ""
+   ],
+   [
+    "amount",
+    "decimal(10,2)",
+    "YES",
+    ""
+   ],
+   [
+    "at",
+    "datetime",
+    "YES",
+    ""
+   ],
+   [
+    "flag",
+    "smallint",
+    "YES",
+    ""
+   ],
+   [
+    "id",
+    "int",
+    "YES",
+    ""
+   ],
+   [
+    "name",
+    "varchar(12)",
+    "YES",
+    ""
+   ],
+   [
+    "payload",
+    "json",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 3,
+  "indexes": [],
+  "rows": [
+   [
+    "None",
+    "None",
+    "None",
+    "Decimal('0.00')",
+    "None",
+    "None",
+    "3",
+    "None",
+    "'[1, \"two\"]'"
+   ],
+   [
+    "datetime.datetime(2026, 3, 4, 0, 0)",
+    "'x'",
+    "None",
+    "Decimal('12345678.13')",
+    "None",
+    "-1",
+    "2",
+    "None",
+    "'\"text\"'"
+   ],
+   [
+    "datetime.datetime(2026, 3, 4, 3, 6, 7)",
+    "'short'",
+    "1",
+    "Decimal('1.01')",
+    "None",
+    "3",
+    "1",
+    "None",
+    "'{\"k\": [1, 2]}'"
+   ]
+  ],
+  "state": null
+ },
+ "names_False": {
+  "columns": [
+   [
+    "Customer_Name",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "Größe",
+    "double",
+    "YES",
+    ""
+   ],
+   [
+    "ID",
+    "bigint",
+    "NO",
+    ""
+   ],
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_select",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "_when",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "big",
+    "bigint unsigned",
+    "YES",
+    ""
+   ],
+   [
+    "flag",
+    "tinyint(1)",
+    "YES",
+    ""
+   ],
+   [
+    "n_text",
+    "bigint",
+    "YES",
+    ""
+   ],
+   [
+    "payload",
+    "json",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 5,
+  "indexes": [],
+  "rows": [
+   [
+    "'42'",
+    "0.1",
+    "123456789012",
+    "None",
+    "None",
+    "None",
+    "0",
+    "0",
+    "'\"plain text\"'"
+   ],
+   [
+    "'True'",
+    "0.0",
+    "4",
+    "None",
+    "datetime.datetime(2026, 3, 4, 5, 6, 7, 500000)",
+    "None",
+    "None",
+    "None",
+    "None"
+   ],
+   [
+    "'it\\'s \"q\" back\\\\slash\\ttab\\nline end\\\\'",
+    "1e+16",
+    "1",
+    "'Zürich 🚀'",
+    "datetime.datetime(2026, 1, 2, 3, 4, 5, 123456)",
+    "18446744073709551615",
+    "1",
+    "1000",
+    "'{\"n\": 0.0000001, \"q\": \"it\\'s\", \"emoji\": \"🚀\"}'"
+   ],
+   [
+    "'{\"nested\": true}'",
+    "None",
+    "3",
+    "''",
+    "None",
+    "None",
+    "None",
+    "1",
+    "'7'"
+   ],
+   [
+    "None",
+    "1.5",
+    "5",
+    "None",
+    "None",
+    "None",
+    "None",
+    "None",
+    "None"
+   ]
+  ],
+  "state": null
+ },
+ "names_True": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_select",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "_when",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "big",
+    "bigint unsigned",
+    "YES",
+    ""
+   ],
+   [
+    "customer_name",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "flag",
+    "tinyint(1)",
+    "YES",
+    ""
+   ],
+   [
+    "größe",
+    "double",
+    "YES",
+    ""
+   ],
+   [
+    "id",
+    "bigint",
+    "NO",
+    ""
+   ],
+   [
+    "n_text",
+    "bigint",
+    "YES",
+    ""
+   ],
+   [
+    "payload",
+    "json",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 5,
+  "indexes": [],
+  "rows": [
+   [
+    "''",
+    "None",
+    "None",
+    "'{\"nested\": true}'",
+    "None",
+    "None",
+    "3",
+    "1",
+    "'7'"
+   ],
+   [
+    "'Zürich 🚀'",
+    "datetime.datetime(2026, 1, 2, 3, 4, 5, 123456)",
+    "18446744073709551615",
+    "'it\\'s \"q\" back\\\\slash\\ttab\\nline end\\\\'",
+    "1",
+    "1e+16",
+    "1",
+    "1000",
+    "'{\"n\": 0.0000001, \"q\": \"it\\'s\", \"emoji\": \"🚀\"}'"
+   ],
+   [
+    "None",
+    "None",
+    "None",
+    "'42'",
+    "0",
+    "0.1",
+    "123456789012",
+    "0",
+    "'\"plain text\"'"
+   ],
+   [
+    "None",
+    "None",
+    "None",
+    "None",
+    "None",
+    "1.5",
+    "5",
+    "None",
+    "None"
+   ],
+   [
+    "None",
+    "datetime.datetime(2026, 3, 4, 5, 6, 7, 500000)",
+    "None",
+    "'True'",
+    "None",
+    "0.0",
+    "4",
+    "None",
+    "None"
+   ]
+  ],
+  "state": null
+ },
+ "truncated": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "id",
+    "bigint",
+    "NO",
+    "PRI"
+   ],
+   [
+    "v",
+    "longtext",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 0,
+  "indexes": [
+   [
+    0,
+    "id"
+   ],
+   [
+    0,
+    "id"
+   ]
+  ],
+  "rows": [],
+  "state": null
+ },
+ "types_dataset": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "c_bigint",
+    "bigint",
+    "YES",
+    ""
+   ],
+   [
+    "c_binary",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "c_bit",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "c_blob",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "c_bool",
+    "bigint",
+    "YES",
+    ""
+   ],
+   [
+    "c_char",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "c_date",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "c_datetime",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "c_decimal",
+    "double",
+    "YES",
+    ""
+   ],
+   [
+    "c_decimal_wide",
+    "double",
+    "YES",
+    ""
+   ],
+   [
+    "c_double",
+    "double",
+    "YES",
+    ""
+   ],
+   [
+    "c_enum",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "c_float",
+    "double",
+    "YES",
+    ""
+   ],
+   [
+    "c_int",
+    "bigint",
+    "YES",
+    ""
+   ],
+   [
+    "c_json",
+    "json",
+    "YES",
+    ""
+   ],
+   [
+    "c_mediumint",
+    "bigint",
+    "YES",
+    ""
+   ],
+   [
+    "c_set",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "c_smallint",
+    "bigint",
+    "YES",
+    ""
+   ],
+   [
+    "c_text",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "c_time",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "c_timestamp",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "c_tinyint",
+    "bigint",
+    "YES",
+    ""
+   ],
+   [
+    "c_ubigint",
+    "bigint unsigned",
+    "YES",
+    ""
+   ],
+   [
+    "c_uint",
+    "bigint unsigned",
+    "YES",
+    ""
+   ],
+   [
+    "c_varchar",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "c_year",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "id",
+    "bigint",
+    "NO",
+    "PRI"
+   ]
+  ],
+  "count": 2005,
+  "indexes": [
+   [
+    0,
+    "id"
+   ],
+   [
+    0,
+    "id"
+   ]
+  ],
+  "rows": {
+   "count": 2005,
+   "sha256": "88009910fb23f6cb8f5b65616676d40591dd13e1c2cb1fa98439a172052b91ee"
+  },
+  "state": null
+ },
+ "upserts_IGNORE_first": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_name",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "id",
+    "bigint",
+    "NO",
+    "PRI"
+   ],
+   [
+    "n",
+    "double",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 2499,
+  "indexes": [
+   [
+    0,
+    "id"
+   ],
+   [
+    0,
+    "id"
+   ]
+  ],
+  "rows": {
+   "count": 2499,
+   "sha256": "18c63ca1be8154b073a656880ffb9e2e065f9459079c68505805bb44bdd947cb"
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 2499
+    }
+   }
+  }
+ },
+ "upserts_IGNORE_second": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_name",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "id",
+    "bigint",
+    "NO",
+    "PRI"
+   ],
+   [
+    "n",
+    "double",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 2599,
+  "indexes": [
+   [
+    0,
+    "id"
+   ],
+   [
+    0,
+    "id"
+   ]
+  ],
+  "rows": {
+   "count": 2599,
+   "sha256": "c362c61c73ed84fd296bbea5131c7c63ef9191fde707eb3d35e5739ebc85195f"
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 2599
+    }
+   }
+  }
+ },
+ "upserts_UPDATE_first": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_name",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "id",
+    "bigint",
+    "NO",
+    "PRI"
+   ],
+   [
+    "n",
+    "double",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 2499,
+  "indexes": [
+   [
+    0,
+    "id"
+   ],
+   [
+    0,
+    "id"
+   ]
+  ],
+  "rows": {
+   "count": 2499,
+   "sha256": "c6ee4086e29234ebab39fa7488b2341be9658cc4ea02bd01eafc87795061ddde"
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 2499
+    }
+   }
+  }
+ },
+ "upserts_UPDATE_second": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_name",
+    "longtext",
+    "YES",
+    ""
+   ],
+   [
+    "id",
+    "bigint",
+    "NO",
+    "PRI"
+   ],
+   [
+    "n",
+    "double",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 2599,
+  "indexes": [
+   [
+    0,
+    "id"
+   ],
+   [
+    0,
+    "id"
+   ]
+  ],
+  "rows": {
+   "count": 2599,
+   "sha256": "c8b6be41bf2d893b485fd826904d44444749fd7643b72eb62ae2f82e93f85ef1"
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 2599
+    }
+   }
+  }
+ },
+ "with_rows_collation_first": {
+  "columns": [
+   [
+    "_code",
+    "varchar(255)",
+    "NO",
+    "PRI"
+   ],
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "v",
+    "bigint",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 3000,
+  "indexes": [
+   [
+    0,
+    "_code"
+   ],
+   [
+    0,
+    "_code"
+   ]
+  ],
+  "rows": {
+   "count": 3000,
+   "sha256": "27162259e122542df3f49e8dcc23f2b8d28d70384ddfe5a4733ecd6eb5e762a9"
+  },
+  "state": null
+ },
+ "with_rows_collation_second": {
+  "columns": [
+   [
+    "_code",
+    "varchar(255)",
+    "NO",
+    "PRI"
+   ],
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "v",
+    "bigint",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 3101,
+  "indexes": [
+   [
+    0,
+    "_code"
+   ],
+   [
+    0,
+    "_code"
+   ]
+  ],
+  "rows": {
+   "count": 3101,
+   "sha256": "9dbb1a078b796b2ae27e01a3a8466ccfba4e7a59f4dcdfc53fc7800c63b63e85"
+  },
+  "state": null
+ },
+ "with_rows_nulls_first": {
+  "columns": [
+   [
+    "_code",
+    "varchar(255)",
+    "YES",
+    "UNI"
+   ],
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "v",
+    "bigint",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 3000,
+  "indexes": [
+   [
+    0,
+    "_code"
+   ]
+  ],
+  "rows": {
+   "count": 3000,
+   "sha256": "27162259e122542df3f49e8dcc23f2b8d28d70384ddfe5a4733ecd6eb5e762a9"
+  },
+  "state": null
+ },
+ "with_rows_nulls_second": {
+  "columns": [
+   [
+    "_code",
+    "varchar(255)",
+    "YES",
+    "UNI"
+   ],
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "v",
+    "bigint",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 3102,
+  "indexes": [
+   [
+    0,
+    "_code"
+   ]
+  ],
+  "rows": {
+   "count": 3102,
+   "sha256": "06a175d552fcb75af0ca2e5b75e973f8342ee7ebe9ae422efa5390b5e85744d0"
+  },
+  "state": null
+ },
+ "with_rows_repeats_first": {
+  "columns": [
+   [
+    "_code",
+    "varchar(255)",
+    "NO",
+    "PRI"
+   ],
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "v",
+    "bigint",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 3000,
+  "indexes": [
+   [
+    0,
+    "_code"
+   ],
+   [
+    0,
+    "_code"
+   ]
+  ],
+  "rows": {
+   "count": 3000,
+   "sha256": "27162259e122542df3f49e8dcc23f2b8d28d70384ddfe5a4733ecd6eb5e762a9"
+  },
+  "state": null
+ },
+ "with_rows_repeats_second": {
+  "columns": [
+   [
+    "_code",
+    "varchar(255)",
+    "NO",
+    "PRI"
+   ],
+   [
+    "_mage_created_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "_mage_updated_at",
+    "datetime(6)",
+    "YES",
+    ""
+   ],
+   [
+    "v",
+    "bigint",
+    "YES",
+    ""
+   ]
+  ],
+  "count": 3101,
+  "indexes": [
+   [
+    0,
+    "_code"
+   ],
+   [
+    0,
+    "_code"
+   ]
+  ],
+  "rows": {
+   "count": 3101,
+   "sha256": "7e32857188de0d8ff5a0dc6025d78ce43e12c31fab8db9f775c43c63ad1d4fef"
+  },
+  "state": null
+ }
+}

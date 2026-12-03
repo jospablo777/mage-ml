@@ -131,6 +131,9 @@ fn tunnel_settings(
             .filter(|v| !v.trim().is_empty())
             .map(str::to_string)
     };
+    // Checked in the order a person fills them: the bastion, the user, then how it signs in.
+    let host = need("ssh_host")?;
+    let user = need("ssh_username")?;
     let auth = match (raw("ssh_pkey"), raw("ssh_password")) {
         (Some(key), _) => Auth::Key {
             key: key.trim().to_string(),
@@ -152,12 +155,12 @@ fn tunnel_settings(
         (None, None) => HostKey::Any,
     };
     Ok(Some(TunnelSettings {
-        host: need("ssh_host")?,
+        host,
         port: text(config, "ssh_port")
             .unwrap_or_else(|| "22".into())
             .parse()
             .map_err(|_| ConnectorError::fatal("ssh_port is a port number."))?,
-        user: need("ssh_username")?,
+        user,
         auth,
         host_key,
         connect_timeout,

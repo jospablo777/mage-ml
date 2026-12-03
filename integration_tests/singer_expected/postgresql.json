@@ -1,0 +1,853 @@
+{
+ "catalog_small_batches": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_updated_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "id",
+    "bigint",
+    "int8",
+    null
+   ],
+   [
+    "v",
+    "text",
+    "text",
+    null
+   ]
+  ],
+  "constraints": [
+   "PRIMARY KEY (id)"
+  ],
+  "count": 300,
+  "rows": {
+   "count": 300,
+   "sha256": "ff1b563fd8ce841c3babc511b74e51dbed7377b0edf32615e64f1f85543e9d96"
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 299
+    }
+   }
+  }
+ },
+ "existing_table": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_updated_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "added",
+    "boolean",
+    "bool",
+    null
+   ],
+   [
+    "amount",
+    "numeric",
+    "numeric",
+    null
+   ],
+   [
+    "at",
+    "timestamp without time zone",
+    "timestamp",
+    null
+   ],
+   [
+    "flag",
+    "smallint",
+    "int2",
+    null
+   ],
+   [
+    "id",
+    "integer",
+    "int4",
+    null
+   ],
+   [
+    "name",
+    "character varying",
+    "varchar",
+    12
+   ],
+   [
+    "payload",
+    "json",
+    "json",
+    null
+   ],
+   [
+    "tags",
+    "ARRAY",
+    "_varchar",
+    null
+   ]
+  ],
+  "constraints": [],
+  "count": 3,
+  "rows": [
+   [
+    "true",
+    "1.01",
+    "2026-03-04 03:06:07",
+    "3",
+    "1",
+    "short",
+    "{\"k\": [1, 2]}",
+    "{a,b}"
+   ],
+   [
+    null,
+    "0.00",
+    null,
+    null,
+    "3",
+    null,
+    "[1, \"two\"]",
+    "{}"
+   ],
+   [
+    null,
+    "12345678.13",
+    "2026-03-04 00:00:00",
+    "-1",
+    "2",
+    "x",
+    "\"text\"",
+    "{c}"
+   ]
+  ],
+  "state": null
+ },
+ "names_False": {
+  "columns": [
+   [
+    "Customer_Name",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "Größe",
+    "double precision",
+    "float8",
+    null
+   ],
+   [
+    "ID",
+    "bigint",
+    "int8",
+    null
+   ],
+   [
+    "_mage_created_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_updated_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_select",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "docs",
+    "ARRAY",
+    "_jsonb",
+    null
+   ],
+   [
+    "flag",
+    "boolean",
+    "bool",
+    null
+   ],
+   [
+    "payload",
+    "jsonb",
+    "jsonb",
+    null
+   ],
+   [
+    "tags",
+    "ARRAY",
+    "_text",
+    null
+   ],
+   [
+    "when",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ]
+  ],
+  "constraints": [],
+  "count": 4,
+  "rows": [
+   [
+    "42",
+    "0.1",
+    "123456789012",
+    null,
+    "{}",
+    "false",
+    "\"plain text\"",
+    "{j,k}",
+    null
+   ],
+   [
+    "True",
+    null,
+    "4",
+    null,
+    null,
+    null,
+    null,
+    "{}",
+    null
+   ],
+   [
+    "it's \"q\" back\\slash\ttab\nline",
+    "1e+16",
+    "1",
+    "Zürich 🚀",
+    "{\"{\\\"a\\\": 1}\",NULL,\"{\\\"b\\\": 2}\"}",
+    "true",
+    "{\"n\": 0.0000001, \"emoji\": \"🚀\"}",
+    "{a,\"b,c\",NULL,\"q\\\"r\"}",
+    "2026-01-02 03:04:05.123456+00"
+   ],
+   [
+    "{\"nested\": true}",
+    null,
+    "3",
+    "",
+    null,
+    null,
+    "7",
+    "{p,q}",
+    null
+   ]
+  ],
+  "state": null
+ },
+ "names_True": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_updated_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_select",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "customer_name",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "docs",
+    "ARRAY",
+    "_jsonb",
+    null
+   ],
+   [
+    "flag",
+    "boolean",
+    "bool",
+    null
+   ],
+   [
+    "größe",
+    "double precision",
+    "float8",
+    null
+   ],
+   [
+    "id",
+    "bigint",
+    "int8",
+    null
+   ],
+   [
+    "payload",
+    "jsonb",
+    "jsonb",
+    null
+   ],
+   [
+    "tags",
+    "ARRAY",
+    "_text",
+    null
+   ],
+   [
+    "when",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ]
+  ],
+  "constraints": [],
+  "count": 4,
+  "rows": [
+   [
+    "",
+    "{\"nested\": true}",
+    null,
+    null,
+    null,
+    "3",
+    "7",
+    "{p,q}",
+    null
+   ],
+   [
+    "Zürich 🚀",
+    "it's \"q\" back\\slash\ttab\nline",
+    "{\"{\\\"a\\\": 1}\",NULL,\"{\\\"b\\\": 2}\"}",
+    "true",
+    "1e+16",
+    "1",
+    "{\"n\": 0.0000001, \"emoji\": \"🚀\"}",
+    "{a,\"b,c\",NULL,\"q\\\"r\"}",
+    "2026-01-02 03:04:05.123456+00"
+   ],
+   [
+    null,
+    "42",
+    "{}",
+    "false",
+    "0.1",
+    "123456789012",
+    "\"plain text\"",
+    "{j,k}",
+    null
+   ],
+   [
+    null,
+    "True",
+    null,
+    null,
+    null,
+    "4",
+    null,
+    "{}",
+    null
+   ]
+  ],
+  "state": null
+ },
+ "truncated": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_updated_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "id",
+    "bigint",
+    "int8",
+    null
+   ],
+   [
+    "v",
+    "text",
+    "text",
+    null
+   ]
+  ],
+  "constraints": [
+   "PRIMARY KEY (id)"
+  ],
+  "count": 0,
+  "rows": [],
+  "state": null
+ },
+ "types_dataset": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_updated_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "c_bigint",
+    "bigint",
+    "int8",
+    null
+   ],
+   [
+    "c_bigint_array",
+    "ARRAY",
+    "_int8",
+    null
+   ],
+   [
+    "c_bool",
+    "boolean",
+    "bool",
+    null
+   ],
+   [
+    "c_bool_array",
+    "ARRAY",
+    "_bool",
+    null
+   ],
+   [
+    "c_bytea",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "c_char",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "c_date",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "c_date_array",
+    "ARRAY",
+    "_text",
+    null
+   ],
+   [
+    "c_double",
+    "double precision",
+    "float8",
+    null
+   ],
+   [
+    "c_enum",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "c_float_array",
+    "ARRAY",
+    "_float8",
+    null
+   ],
+   [
+    "c_int_array",
+    "ARRAY",
+    "_int8",
+    null
+   ],
+   [
+    "c_int_matrix",
+    "ARRAY",
+    "_int8",
+    null
+   ],
+   [
+    "c_integer",
+    "bigint",
+    "int8",
+    null
+   ],
+   [
+    "c_interval",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "c_json",
+    "jsonb",
+    "jsonb",
+    null
+   ],
+   [
+    "c_jsonb",
+    "jsonb",
+    "jsonb",
+    null
+   ],
+   [
+    "c_numeric",
+    "double precision",
+    "float8",
+    null
+   ],
+   [
+    "c_numeric_array",
+    "ARRAY",
+    "_float8",
+    null
+   ],
+   [
+    "c_numeric_free",
+    "double precision",
+    "float8",
+    null
+   ],
+   [
+    "c_real",
+    "double precision",
+    "float8",
+    null
+   ],
+   [
+    "c_smallint",
+    "bigint",
+    "int8",
+    null
+   ],
+   [
+    "c_text",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "c_text_array",
+    "ARRAY",
+    "_text",
+    null
+   ],
+   [
+    "c_time",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "c_timestamp",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "c_timestamptz",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "c_timetz",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "c_uuid",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "c_uuid_array",
+    "ARRAY",
+    "_text",
+    null
+   ],
+   [
+    "c_varchar",
+    "text",
+    "text",
+    null
+   ],
+   [
+    "id",
+    "bigint",
+    "int8",
+    null
+   ]
+  ],
+  "constraints": [
+   "PRIMARY KEY (id)"
+  ],
+  "count": 2506,
+  "rows": {
+   "count": 2506,
+   "sha256": "9f64292f86c027348c47dbe1dd98fe1cb9efffa1ff54795516d5982389e190c9"
+  },
+  "state": null
+ },
+ "upserts_IGNORE_first": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_deleted_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_updated_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "id",
+    "bigint",
+    "int8",
+    null
+   ],
+   [
+    "n",
+    "double precision",
+    "float8",
+    null
+   ],
+   [
+    "name",
+    "text",
+    "text",
+    null
+   ]
+  ],
+  "constraints": [
+   "PRIMARY KEY (id)"
+  ],
+  "count": 2500,
+  "rows": {
+   "count": 2500,
+   "sha256": "760d0f783c3708d2cb30a53c112c40c9d59d125a80fc0783e89db2fd9460f646"
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 2499
+    }
+   }
+  }
+ },
+ "upserts_IGNORE_second": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_deleted_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_updated_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "id",
+    "bigint",
+    "int8",
+    null
+   ],
+   [
+    "n",
+    "double precision",
+    "float8",
+    null
+   ],
+   [
+    "name",
+    "text",
+    "text",
+    null
+   ]
+  ],
+  "constraints": [
+   "PRIMARY KEY (id)"
+  ],
+  "count": 2600,
+  "rows": {
+   "count": 2600,
+   "sha256": "81e726c8f4dcf209a305715fc7988aa2877145cdd4304ffc83eae2d10d311202"
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 2599
+    }
+   }
+  }
+ },
+ "upserts_UPDATE_first": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_deleted_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_updated_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "id",
+    "bigint",
+    "int8",
+    null
+   ],
+   [
+    "n",
+    "double precision",
+    "float8",
+    null
+   ],
+   [
+    "name",
+    "text",
+    "text",
+    null
+   ]
+  ],
+  "constraints": [
+   "PRIMARY KEY (id)"
+  ],
+  "count": 2500,
+  "rows": {
+   "count": 2500,
+   "sha256": "0a906295b64163d133de149186d6be154c6ebaf8cb3ddbb337b95fd6b053bf82"
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 2499
+    }
+   }
+  }
+ },
+ "upserts_UPDATE_second": {
+  "columns": [
+   [
+    "_mage_created_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_deleted_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "_mage_updated_at",
+    "timestamp with time zone",
+    "timestamptz",
+    null
+   ],
+   [
+    "id",
+    "bigint",
+    "int8",
+    null
+   ],
+   [
+    "n",
+    "double precision",
+    "float8",
+    null
+   ],
+   [
+    "name",
+    "text",
+    "text",
+    null
+   ]
+  ],
+  "constraints": [
+   "PRIMARY KEY (id)"
+  ],
+  "count": 2600,
+  "rows": {
+   "count": 2600,
+   "sha256": "4aa029aefb02a0a43ef1c49cdda95d4fcb06fe7a389d2d7d591e18658265fda8"
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 2599
+    }
+   }
+  }
+ }
+}

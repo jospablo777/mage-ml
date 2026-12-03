@@ -1,8 +1,9 @@
 """
-The Rust PostgreSQL Singer source (`mage-service singer source postgresql`, ADR-0050)
-against the Python one it replaces: the same catalog, state and query through each, and
-every SCHEMA, RECORD and STATE line compared as text. The 32-type dataset, a table of odd
-values, incremental bookmarks, a batch with a filter, a column subset; failures fail both.
+The PostgreSQL Singer source (`mage-service singer source postgresql`, ADR-0050) against
+what MageML's Python source wrote for the same catalog, state and query (recorded in
+singer_expected/postgresql_source.json while it existed): every SCHEMA, RECORD and STATE
+line, its keys sorted and its numbers as their text. The 32-type dataset, a table of odd
+values, incremental bookmarks, a batch with a filter, a column subset; failures.
 """
 import json
 import subprocess
@@ -12,6 +13,7 @@ import pytest
 
 from integration_tests.postgres.test_integrations import SOURCE, discover, select
 from integration_tests.postgres.test_singer_destination_parity import singer_binary
+from integration_tests.singer_expected import expected, lines_digest
 
 
 def run(program, config_path, catalog_path, tmp_path, state=None, query=None):
@@ -33,26 +35,26 @@ def run(program, config_path, catalog_path, tmp_path, state=None, query=None):
     return result.returncode, lines, result.stdout[-3000:] + result.stderr[-3000:]
 
 
-def both(config_path, catalog_path, tmp_path, **options):
-    return (run('python', config_path, catalog_path, tmp_path, **options),
-            run('rust', config_path, catalog_path, tmp_path, **options))
+def check(key, config_path, catalog_path, tmp_path, rows=None, **options):
+    """The engine's lines, as the Python source wrote them; the engine's lines."""
+    def lines(program):
+        code, found, output = run(program, config_path, catalog_path, tmp_path, **options)
+        assert code == 0, output
+        return dict(lines=lines_digest(found),
+                    records=sum(1 for line in found if '"RECORD"' in line[:20]))
 
-
-def assert_same(python, rust, rows=None):
-    (py_code, py_lines, py_out), (rs_code, rs_lines, rs_out) = python, rust
-    assert py_code == 0, py_out
-    assert rs_code == 0, rs_out
-    assert len(rs_lines) == len(py_lines), (len(rs_lines), len(py_lines))
-    for i, (ours, theirs) in enumerate(zip(rs_lines, py_lines)):
-        assert ours == theirs, f'line {i}:\nrust   {ours[:600]}\npython {theirs[:600]}'
+    want = expected('postgresql_source', key, lambda: lines('python'))
+    got = lines('rust')
+    assert got == want
     if rows is not None:
-        assert sum(1 for line in py_lines if '"RECORD"' in line[:20]) == rows
+        assert got['records'] == rows
+    return got
 
 
 def test_the_32_type_dataset(postgres_settings, schema, source_table, source_rows, tmp_path):
     config, catalog = discover(postgres_settings, schema, tmp_path)
     catalog_path = select(catalog, tmp_path)
-    assert_same(*both(config, catalog_path, tmp_path), rows=len(source_rows))
+    check('types_dataset', config, catalog_path, tmp_path, rows=len(source_rows))
 
 
 ODD_TABLE = """
@@ -90,7 +92,7 @@ def test_a_table_of_odd_values(postgres_settings, pg, schema, tmp_path):
     pg.commit()
     config, catalog = discover(postgres_settings, schema, tmp_path)
     catalog_path = select(catalog, tmp_path, stream='odd')
-    assert_same(*both(config, catalog_path, tmp_path), rows=3)
+    check('odd', config, catalog_path, tmp_path, rows=3)
 
 
 @pytest.fixture
@@ -114,13 +116,13 @@ def test_incremental_bookmarks_batches_and_filters(postgres_settings, pg, schema
                           replication_method='INCREMENTAL', replication_key='updated_at')
     # From a bookmark: a STATE line follows each record.
     bookmark = {'bookmarks': {'events': {'updated_at': '2026-01-03T00:00:00+00:00'}}}
-    assert_same(*both(config, catalog_path, tmp_path, state=bookmark))
+    check('from_bookmark', config, catalog_path, tmp_path, state=bookmark)
     # A batch of a run: its rows only.
-    assert_same(*both(config, catalog_path, tmp_path, query={'_offset': 1000, '_limit': 700}),
-                rows=700)
+    check('batch', config, catalog_path, tmp_path, rows=700,
+          query={'_offset': 1000, '_limit': 700})
     # A filter on a column, with a quote in its value.
-    assert_same(*both(config, catalog_path, tmp_path, query={'name': "row 7'"}), rows=0)
-    assert_same(*both(config, catalog_path, tmp_path, query={'name': 'row 7'}), rows=1)
+    check('filter_quoted', config, catalog_path, tmp_path, rows=0, query={'name': "row 7'"})
+    check('filter', config, catalog_path, tmp_path, rows=1, query={'name': 'row 7'})
 
 
 def test_a_column_subset(postgres_settings, pg, schema, events, tmp_path):
@@ -136,17 +138,18 @@ def test_a_column_subset(postgres_settings, pg, schema, events, tmp_path):
             metadata['metadata']['selected'] = True
     catalog['streams'][0]['replication_method'] = 'FULL_TABLE'
     path.write_text(json.dumps(catalog))
-    python, rust = both(config, path, tmp_path)
-    assert_same(python, rust, rows=5000)
-    assert '"name"' not in python[1][1]
+    check('subset', config, path, tmp_path, rows=5000)
+    _, lines, _ = run('rust', config, path, tmp_path)
+    assert '"name"' not in lines[1]
 
 
-def test_values_python_cannot_read_fail_both(postgres_settings, pg, schema, tmp_path):
+def test_values_python_could_not_read_fail(postgres_settings, pg, schema, tmp_path):
+    """A BC date failed the Python source too (checked while it existed)."""
     with pg.cursor() as cursor:
         cursor.execute(f"CREATE TABLE {schema}.old (id integer, d date)")
         cursor.execute(f"INSERT INTO {schema}.old VALUES (1, '0044-03-15 BC')")
     pg.commit()
     config, catalog = discover(postgres_settings, schema, tmp_path)
     catalog_path = select(catalog, tmp_path, stream='old')
-    python, rust = both(config, catalog_path, tmp_path)
-    assert python[0] != 0 and rust[0] != 0, (python[2], rust[2])
+    rust = run('rust', config, catalog_path, tmp_path)
+    assert rust[0] != 0, rust[2]

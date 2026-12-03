@@ -239,6 +239,24 @@ def _real(fake: Faker) -> float:
     return float(np.float32(fake.pyfloat(min_value=-1e6, max_value=1e6)))
 
 
+# Faker's relative ranges ('-100y') move with the day they run on: the dates are drawn
+# around this day instead, so the same seed gives the same rows on every run.
+REFERENCE_DAY = datetime.datetime(2026, 1, 1)
+
+
+def years_from(years: int) -> datetime.datetime:
+    return REFERENCE_DAY.replace(year=REFERENCE_DAY.year + years)
+
+
+DATE_RANGE = (years_from(-120).date(), years_from(30).date())
+ARRAY_DATE_RANGE = (years_from(-50).date(), years_from(5).date())
+
+
+def clock(local: Faker) -> datetime.time:
+    """A time of day, drawn up to the reference day rather than now."""
+    return local.time_object(end_datetime=REFERENCE_DAY)
+
+
 def faker_rows(count: int, start_id: int = 1000, seed: int = SEED) -> List[Dict]:
     fake = Faker(FAKER_LOCALES)
     Faker.seed(seed)
@@ -250,7 +268,7 @@ def faker_rows(count: int, start_id: int = 1000, seed: int = SEED) -> List[Dict]
         timezone = datetime.timezone(
             datetime.timedelta(minutes=rng.randrange(-12 * 60, 14 * 60, 15))
         )
-        timestamp = local.date_time_between('-100y', '+30y').replace(
+        timestamp = local.date_time_between(years_from(-100), years_from(30)).replace(
             microsecond=rng.randrange(10**6)
         )
         rows.append(
@@ -268,9 +286,9 @@ def faker_rows(count: int, start_id: int = 1000, seed: int = SEED) -> List[Dict]
                 c_varchar=_maybe(local, local.name()[:64]),
                 c_char=_maybe(local, local.lexify('?????')),
                 c_bytea=_maybe(local, local.binary(length=rng.randint(0, 64))),
-                c_date=_maybe(local, local.date_between('-120y', '+30y')),
-                c_time=_maybe(local, local.time_object().replace(microsecond=rng.randrange(10**6))),
-                c_timetz=_maybe(local, local.time_object().replace(tzinfo=timezone)),
+                c_date=_maybe(local, local.date_between(*DATE_RANGE)),
+                c_time=_maybe(local, clock(local).replace(microsecond=rng.randrange(10**6))),
+                c_timetz=_maybe(local, clock(local).replace(tzinfo=timezone)),
                 c_timestamp=_maybe(local, timestamp),
                 c_timestamptz=_maybe(local, timestamp.replace(tzinfo=timezone)),
                 c_interval=_maybe(
@@ -318,7 +336,8 @@ def faker_rows(count: int, start_id: int = 1000, seed: int = SEED) -> List[Dict]
                     ],
                 ),
                 c_date_array=_maybe(
-                    local, [local.date_between('-50y', '+5y') for _ in range(rng.randint(0, 3))]
+                    local,
+                    [local.date_between(*ARRAY_DATE_RANGE) for _ in range(rng.randint(0, 3))],
                 ),
                 c_uuid_array=_maybe(
                     local,

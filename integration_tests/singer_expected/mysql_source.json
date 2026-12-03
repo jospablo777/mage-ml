@@ -1,0 +1,61 @@
+{
+ "batch": {
+  "lines": {
+   "count": 1401,
+   "sha256": "53a188093dd2dbd9e35ef09d38e1b3ce8475b1bbe6599537da2f6edc169fcfb0"
+  },
+  "records": 700
+ },
+ "conn_kwargs": {
+  "lines": [
+   "{\"key_properties\": [\"id\"], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"dt\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"id\": {\"type\": [\"integer\"]}}, \"type\": \"object\"}, \"stream\": \"src\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\", \"unique_constraints\": [\"id\"]}",
+   "{\"record\": {\"at\": \"2026-01-01T08:00:00.123000\", \"dt\": \"2026-01-01T00:00:00\", \"id\": \"#number:1\"}, \"stream\": \"src\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"at\": null, \"dt\": null, \"id\": \"#number:2\"}, \"stream\": \"src\", \"type\": \"RECORD\"}"
+  ],
+  "records": 2
+ },
+ "filter": {
+  "lines": [
+   "{\"bookmark_properties\": [\"updated_at\"], \"key_properties\": [\"id\"], \"replication_method\": \"INCREMENTAL\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"events\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\", \"unique_constraints\": [\"id\"]}",
+   "{\"record\": {\"id\": \"#number:7\", \"name\": \"row 7\", \"updated_at\": \"2026-01-01T00:07:00\"}, \"stream\": \"events\", \"type\": \"RECORD\"}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"events\": {\"updated_at\": \"2026-01-01T00:07:00\"}}}}"
+  ],
+  "records": 1
+ },
+ "filter_quoted": {
+  "lines": [
+   "{\"bookmark_properties\": [\"updated_at\"], \"key_properties\": [\"id\"], \"replication_method\": \"INCREMENTAL\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"events\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\", \"unique_constraints\": [\"id\"]}"
+  ],
+  "records": 0
+ },
+ "from_bookmark": {
+  "lines": {
+   "count": 4243,
+   "sha256": "4f07d299cccf2e92ac890982eaa2fbd35c45089979aab7dd8df5221ca6dbdf07"
+  },
+  "records": 2121
+ },
+ "odd": {
+  "lines": [
+   "{\"key_properties\": [\"id\"], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"b64\": {\"type\": [\"null\", \"string\"]}, \"b9\": {\"type\": [\"null\", \"string\"]}, \"bl\": {\"type\": [\"null\", \"string\"]}, \"bn\": {\"type\": [\"null\", \"string\"]}, \"bu\": {\"minimum\": \"#number:0\", \"type\": [\"null\", \"integer\"]}, \"ch\": {\"type\": [\"null\", \"string\"]}, \"d\": {\"type\": [\"null\", \"number\"]}, \"db\": {\"type\": [\"null\", \"number\"]}, \"dbig\": {\"type\": [\"null\", \"number\"]}, \"dt\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"dtm\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"dtm6\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"dz\": {\"type\": [\"null\", \"number\"]}, \"en\": {\"type\": [\"null\", \"string\"]}, \"f\": {\"type\": [\"null\", \"number\"]}, \"id\": {\"type\": [\"integer\"]}, \"js\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}, \"st\": {\"type\": [\"null\", \"string\"]}, \"ti\": {\"type\": [\"null\", \"integer\"]}, \"tib\": {\"type\": [\"null\", \"integer\"]}, \"tm\": {\"type\": [\"null\", \"string\"]}, \"tm6\": {\"type\": [\"null\", \"string\"]}, \"ts\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"tx\": {\"type\": [\"null\", \"string\"]}, \"vb\": {\"type\": [\"null\", \"string\"]}, \"vbin\": {\"type\": [\"null\", \"string\"]}, \"vc\": {\"type\": [\"null\", \"string\"]}, \"y\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"odd\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\", \"unique_constraints\": [\"id\"]}",
+   "{\"record\": {\"b64\": \"#number:18446744073709551615\", \"b9\": \"#number:257\", \"bl\": \"✓\", \"bn\": \"\\\\x00ff1000\", \"bu\": \"#number:18446744073709551615\", \"ch\": \"ab\", \"d\": \"#number:-12.50\", \"db\": \"#number:1e+16\", \"dbig\": \"#number:1.000000000000000000000000000001\", \"dt\": \"9999-12-31\", \"dtm\": \"1000-01-01T00:00:00\", \"dtm6\": \"2026-01-02T03:04:05.000001\", \"dz\": \"#number:1.000E-7\", \"en\": \"b\", \"f\": \"#number:3.4e+38\", \"id\": \"#number:1\", \"js\": {\"a\": [\"#number:1\", \"z\"], \"b\": \"#number:1.1\", \"big\": \"#number:1.2345678901234566e+29\"}, \"st\": \"a,z\", \"ti\": \"#number:-128\", \"tib\": \"#number:1\", \"tm\": \"-838:59:59\", \"tm6\": \"838:59:59\", \"ts\": null, \"tx\": \"it's \\\\\\\\ tab\\\\t nl\\\\n \\\"q\\\"\", \"vb\": \"é\", \"vbin\": \"Bin\", \"vc\": \"Zürich 🚀\", \"y\": \"#number:2155\"}, \"stream\": \"odd\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"b64\": \"#number:0\", \"b9\": \"#number:0\", \"bl\": \"\\\\xff\", \"bn\": \"abcd\", \"bu\": \"#number:0\", \"ch\": \"\", \"d\": \"#number:0.00\", \"db\": \"#number:0.30000000000000004\", \"dbig\": \"#number:0E-30\", \"dt\": null, \"dtm\": null, \"dtm6\": \"2026-01-02T00:00:00\", \"dz\": \"#number:0E-10\", \"en\": \"a\", \"f\": \"#number:0.1\", \"id\": \"#number:2\", \"js\": null, \"st\": \"\", \"ti\": \"#number:0\", \"tib\": \"#number:0\", \"tm\": \"0:00:00\", \"tm6\": \"-0:00:00.000001\", \"ts\": null, \"tx\": \"\", \"vb\": \"\", \"vbin\": \"\", \"vc\": \"\", \"y\": \"#number:1901\"}, \"stream\": \"odd\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"b64\": null, \"b9\": null, \"bl\": null, \"bn\": null, \"bu\": null, \"ch\": null, \"d\": null, \"db\": \"#number:0.0\", \"dbig\": null, \"dt\": null, \"dtm\": null, \"dtm6\": null, \"dz\": null, \"en\": null, \"f\": \"#number:-1.5e-07\", \"id\": \"#number:3\", \"js\": [\"#number:1\", \"#number:2.5\", \"t\", {\"k\": null}], \"st\": \"y\", \"ti\": null, \"tib\": null, \"tm\": \"-1:02:04\", \"tm6\": \"12:00:00.500000\", \"ts\": \"1970-01-01T06:00:01\", \"tx\": null, \"vb\": null, \"vbin\": null, \"vc\": null, \"y\": \"#number:0\"}, \"stream\": \"odd\", \"type\": \"RECORD\"}"
+  ],
+  "records": 3
+ },
+ "subset": {
+  "lines": {
+   "count": 501,
+   "sha256": "1feebe543a17f18639f7a0ec562d3556d6137ce63ba1fef65b4608e41f4735cc"
+  },
+  "records": 500
+ },
+ "types_dataset": {
+  "lines": {
+   "count": 2006,
+   "sha256": "1c8887c9566a0c7f939117009476f0e5e22f85f06ec186d7125104e0538e1f75"
+  },
+  "records": 2005
+ }
+}

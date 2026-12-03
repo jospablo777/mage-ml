@@ -1,0 +1,61 @@
+{
+ "auto_add_new_fields": {
+  "lines": [
+   "{\"key_properties\": [\"id\"], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"a\": {\"type\": [\"null\", \"string\"]}, \"b\": {\"type\": [\"null\", \"integer\"]}, \"c\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}, \"id\": {\"type\": [\"integer\"]}}, \"type\": \"object\"}, \"stream\": \"src\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\", \"unique_constraints\": [\"id\"]}",
+   "{\"record\": {\"a\": \"x\", \"b\": null, \"c\": null, \"id\": \"#number:1\"}, \"stream\": \"src\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"a\": \"y\", \"b\": \"#number:7\", \"c\": {\"k\": \"#number:1\"}, \"id\": \"#number:2\"}, \"stream\": \"src\", \"type\": \"RECORD\"}"
+  ],
+  "records": 2
+ },
+ "batch": {
+  "lines": {
+   "count": 1401,
+   "sha256": "afe48b491b01d2695a68de29839c7fe99859e2bee337607b4cc9205bb31fdb4a"
+  },
+  "records": 700
+ },
+ "filter": {
+  "lines": [
+   "{\"bookmark_properties\": [\"updated_at\"], \"key_properties\": [\"id\"], \"replication_method\": \"INCREMENTAL\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"events\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\", \"unique_constraints\": [\"id\"]}",
+   "{\"record\": {\"id\": \"#number:7\", \"name\": \"row 7\", \"updated_at\": \"2026-01-01T00:07:00+00:00\"}, \"stream\": \"events\", \"type\": \"RECORD\"}",
+   "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"events\": {\"updated_at\": \"2026-01-01T00:07:00+00:00\"}}}}"
+  ],
+  "records": 1
+ },
+ "filter_quoted": {
+  "lines": [
+   "{\"bookmark_properties\": [\"updated_at\"], \"key_properties\": [\"id\"], \"replication_method\": \"INCREMENTAL\", \"schema\": {\"properties\": {\"id\": {\"type\": [\"integer\"]}, \"name\": {\"type\": [\"null\", \"string\"]}, \"updated_at\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"events\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\", \"unique_constraints\": [\"id\"]}"
+  ],
+  "records": 0
+ },
+ "from_bookmark": {
+  "lines": {
+   "count": 4243,
+   "sha256": "832ee6b2e95c10b26ca70abd80ec73685efccdb841200eb7555656cf541cc45a"
+  },
+  "records": 2121
+ },
+ "odd": {
+  "lines": [
+   "{\"key_properties\": [\"id\"], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"b\": {\"type\": [\"null\", \"boolean\"]}, \"ba\": {\"type\": [\"null\", \"string\"]}, \"bigs\": {\"items\": {\"type\": [\"null\", \"integer\"]}, \"type\": [\"null\", \"array\"]}, \"bools\": {\"items\": {\"type\": [\"null\", \"boolean\"]}, \"type\": [\"null\", \"array\"]}, \"c\": {\"type\": [\"null\", \"string\"]}, \"d\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"dates\": {\"items\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"type\": [\"null\", \"array\"]}, \"f4\": {\"type\": [\"null\", \"number\"]}, \"f8\": {\"type\": [\"null\", \"number\"]}, \"id\": {\"type\": [\"integer\"]}, \"ints\": {\"items\": {\"type\": [\"null\", \"integer\"]}, \"type\": [\"null\", \"array\"]}, \"ip\": {\"type\": [\"null\", \"string\"]}, \"iv\": {\"type\": [\"null\", \"string\"]}, \"j\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}, \"jb\": {\"properties\": {}, \"type\": [\"null\", \"object\"]}, \"jbs\": {\"items\": {\"type\": [\"null\", \"object\"]}, \"type\": [\"null\", \"array\"]}, \"m\": {\"type\": [\"null\", \"string\"]}, \"mood\": {\"type\": [\"null\", \"string\"]}, \"n\": {\"type\": [\"null\", \"number\"]}, \"n2\": {\"type\": [\"null\", \"number\"]}, \"nums\": {\"items\": {\"type\": [\"null\", \"number\"]}, \"type\": [\"null\", \"array\"]}, \"t\": {\"type\": [\"null\", \"string\"]}, \"texts\": {\"items\": {\"type\": [\"null\", \"string\"]}, \"type\": [\"null\", \"array\"]}, \"tm\": {\"type\": [\"null\", \"string\"]}, \"tmtz\": {\"type\": [\"null\", \"string\"]}, \"ts\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"tstz\": {\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, \"u\": {\"format\": \"uuid\", \"type\": [\"null\", \"string\"]}, \"vc\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"odd\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\", \"unique_constraints\": [\"id\"]}",
+   "{\"record\": {\"b\": true, \"ba\": \"\\\\x00ff5c\", \"bigs\": [\"#number:9223372036854775807\"], \"bools\": [true, false], \"c\": \"ab   \", \"d\": \"9999-12-31\", \"dates\": [\"2026-01-01\", \"2026-12-31\"], \"f4\": null, \"f8\": null, \"id\": \"#number:1\", \"ints\": [\"#number:1\", null, \"#number:3\"], \"ip\": \"192.168.0.1/24\", \"iv\": \"10276:05:06.500000\", \"j\": \"text\", \"jb\": {\"a\": \"#number:1.1\", \"z\": [\"#number:100\"]}, \"jbs\": [{\"k\": \"#number:1\"}, null], \"m\": \"$1,234.50\", \"mood\": \"happy\", \"n\": null, \"n2\": \"#number:1.50\", \"nums\": [\"#number:1.50\", null], \"t\": \"\", \"texts\": [\"a b\", \"c,d\", null, \"q\\\"r\", \"\"], \"tm\": \"00:00:00\", \"tmtz\": \"03:04:05.500000+05:30\", \"ts\": \"9999-12-31T23:59:59.999999\", \"tstz\": \"0001-01-01T00:00:00+00:00\", \"u\": \"0f8fad5b-d9cb-469f-a165-70867728950e\", \"vc\": \"x\"}, \"stream\": \"odd\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"b\": false, \"ba\": \"\\\\x\", \"bigs\": [], \"bools\": [], \"c\": null, \"d\": \"0001-01-01\", \"dates\": [], \"f4\": \"#number:0.0\", \"f8\": \"#number:1e-320\", \"id\": \"#number:2\", \"ints\": [], \"ip\": \"::1\", \"iv\": \"-22:00:00\", \"j\": null, \"jb\": {\"ctl\": \"\\u0001\", \"emoji\": \"🚀\"}, \"jbs\": [], \"m\": \"-$0.01\", \"mood\": \"sad\", \"n\": \"#number:0.000\", \"n2\": null, \"nums\": [], \"t\": \"tab\\there\\nline \\\\ \\\"q\\\" 's Zürich 🚀\", \"texts\": [], \"tm\": \"00:00:00.000001\", \"tmtz\": \"00:00:00+00:00\", \"ts\": \"2026-01-02T03:04:05.000001\", \"tstz\": \"2026-01-02T03:04:05.123000+00:00\", \"u\": null, \"vc\": null}, \"stream\": \"odd\", \"type\": \"RECORD\"}",
+   "{\"record\": {\"b\": null, \"ba\": null, \"bigs\": null, \"bools\": null, \"c\": \"abcde\", \"d\": \"2026-02-28\", \"dates\": null, \"f4\": \"#number:3.4028235e+38\", \"f8\": \"#number:-1.7976931348623157e+308\", \"id\": \"#number:3\", \"ints\": [[\"#number:1\", \"#number:2\"], [\"#number:3\", \"#number:4\"]], \"ip\": null, \"iv\": \"-1561440:00:00\", \"j\": [\"#number:1\", \"#number:2.5\", null], \"jb\": \"#number:123456789012345678901234567890\", \"jbs\": null, \"m\": null, \"mood\": null, \"n\": \"#number:123456789012345678901234567890.123456789\", \"n2\": \"#number:-99999.99\", \"nums\": null, \"t\": null, \"texts\": [\"{braces}\", \"back\\\\slash\"], \"tm\": null, \"tmtz\": null, \"ts\": null, \"tstz\": null, \"u\": null, \"vc\": \"Größe\"}, \"stream\": \"odd\", \"type\": \"RECORD\"}"
+  ],
+  "records": 3
+ },
+ "subset": {
+  "lines": {
+   "count": 5001,
+   "sha256": "92c37dc38249b118f07866a3aa710f94133a1c9da84ac4f04bcdd93ea382e87e"
+  },
+  "records": 5000
+ },
+ "types_dataset": {
+  "lines": {
+   "count": 2507,
+   "sha256": "4100f66e5bf700831f759879feb1821d0d180b3b038107e7e32217972254e3af"
+  },
+  "records": 2506
+ }
+}

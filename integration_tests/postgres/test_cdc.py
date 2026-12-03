@@ -12,13 +12,13 @@ import uuid
 import pytest
 
 from integration_tests.postgres.test_integrations import (
-    DESTINATION,
     SOURCE,
     connection_config,
+    destination,
     discover,
     run,
+    singer_binary,
 )
-from integration_tests.postgres.test_singer_destination_parity import singer_binary
 
 LARGE = 'x' * 20_000
 
@@ -140,7 +140,7 @@ def write(postgres_settings, schema, messages, tmp_path):
     input_path = tmp_path / 'input.jsonl'
     input_path.write_text('\n'.join(json.dumps(m) for m in messages) + '\n')
     config = json.dumps(connection_config(postgres_settings, schema, table='dst'))
-    run([DESTINATION, '--config_json', config, '--input_file_path', input_path,
+    run([*destination(), '--config_json', config, '--input_file_path', input_path,
          '--state', tmp_path / 'state_out.json'])
 
 

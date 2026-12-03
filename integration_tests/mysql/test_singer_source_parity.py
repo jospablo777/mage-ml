@@ -1,9 +1,10 @@
 """
-The Rust MySQL Singer source (`mage-service singer source mysql`, ADR-0050) against the
-Python one it replaces: the same catalog, state and query through each, and every SCHEMA,
-RECORD and STATE line compared as text. The every-type dataset, a table of odd values,
-incremental bookmarks, a batch with a filter, a column subset; the Rust source continues
-after a lost connection, where the Python one fails.
+The MySQL Singer source (`mage-service singer source mysql`, ADR-0050) against what
+MageML's Python source wrote for the same catalog, state and query (recorded in
+singer_expected/mysql_source.json while it existed): every SCHEMA, RECORD and STATE line,
+its keys sorted and its numbers as their text. The every-type dataset, a table of odd
+values, incremental bookmarks, a batch with a filter, a column subset; the source
+continues after a lost connection, where the Python one failed.
 """
 import json
 import os
@@ -12,12 +13,13 @@ import sys
 import threading
 import time
 
-from integration_tests.exported_services import stream_service_binary
-from integration_tests.mysql.test_integrations import SOURCE, discover, select
-
-
-def singer_binary():
-    return stream_service_binary()
+from integration_tests.mysql.test_integrations import (
+    SOURCE,
+    discover,
+    select,
+    singer_binary,
+)
+from integration_tests.singer_expected import expected, lines_digest
 
 
 def command(program, config_path, catalog_path, state=None, query=None, output=None):
@@ -49,20 +51,20 @@ def run(program, config_path, catalog_path, **options):
             result.stdout[-3000:] + result.stderr[-3000:])
 
 
-def both(config_path, catalog_path, **options):
-    return (run('python', config_path, catalog_path, **options),
-            run('rust', config_path, catalog_path, **options))
+def check(key, config_path, catalog_path, rows=None, **options):
+    """The engine's lines, as the Python source wrote them; the engine's lines."""
+    def lines(program):
+        code, found, output = run(program, config_path, catalog_path, **options)
+        assert code == 0, output
+        return dict(lines=lines_digest(found),
+                    records=sum(1 for line in found if '"RECORD"' in line[:20]))
 
-
-def assert_same(python, rust, rows=None):
-    (py_code, py_lines, py_out), (rs_code, rs_lines, rs_out) = python, rust
-    assert py_code == 0, py_out
-    assert rs_code == 0, rs_out
-    assert len(rs_lines) == len(py_lines), (len(rs_lines), len(py_lines))
-    for i, (ours, theirs) in enumerate(zip(rs_lines, py_lines)):
-        assert ours == theirs, f'line {i}:\nrust   {ours[:600]}\npython {theirs[:600]}'
+    want = expected('mysql_source', key, lambda: lines('python'))
+    got = lines('rust')
+    assert got == want
     if rows is not None:
-        assert sum(1 for line in py_lines if '"RECORD"' in line[:20]) == rows
+        assert got['records'] == rows
+    return run('rust', config_path, catalog_path, **options)
 
 
 def test_the_every_type_dataset(mysql_settings, my, mysql_source, mysql_database, tmp_path):
@@ -72,7 +74,7 @@ def test_the_every_type_dataset(mysql_settings, my, mysql_source, mysql_database
     with my.cursor() as cursor:
         cursor.execute('SELECT COUNT(*) FROM src')
         rows = cursor.fetchone()[0]
-    assert_same(*both(config, catalog_path), rows=rows)
+    check('types_dataset', config, catalog_path, rows=rows)
 
 
 ODD_TABLE = """
@@ -110,7 +112,7 @@ def test_a_table_of_odd_values(mysql_settings, my, mysql_database, tmp_path):
             cursor.execute(f'INSERT INTO odd VALUES {row}')
     config, catalog = discover(mysql_settings, mysql_database, tmp_path)
     catalog_path = select(catalog, tmp_path, stream='odd')
-    assert_same(*both(config, catalog_path), rows=3)
+    check('odd', config, catalog_path, rows=3)
 
 
 def events(my, rows=5000):
@@ -135,13 +137,13 @@ def test_incremental_bookmarks_batches_and_filters(mysql_settings, my, mysql_dat
                           replication_method='INCREMENTAL', replication_key='updated_at')
     # From a bookmark: a STATE line follows each record.
     bookmark = {'bookmarks': {'events': {'updated_at': '2026-01-03T00:00:00'}}}
-    assert_same(*both(config, catalog_path, state=bookmark))
+    check('from_bookmark', config, catalog_path, state=bookmark)
     # A batch of a run: its rows only.
-    assert_same(*both(config, catalog_path, query={'_offset': 1000, '_limit': 700}),
+    check('batch', config, catalog_path, query={'_offset': 1000, '_limit': 700},
                 rows=700)
     # A filter on a column, with a quote and a backslash in its value.
-    assert_same(*both(config, catalog_path, query={'name': "row 7'\\"}), rows=0)
-    assert_same(*both(config, catalog_path, query={'name': 'row 7'}), rows=1)
+    check('filter_quoted', config, catalog_path, query={'name': "row 7'\\"}, rows=0)
+    check('filter', config, catalog_path, query={'name': 'row 7'}, rows=1)
 
 
 def test_a_column_subset(mysql_settings, my, mysql_database, tmp_path):
@@ -153,13 +155,12 @@ def test_a_column_subset(mysql_settings, my, mysql_database, tmp_path):
     catalog['streams'][0]['replication_method'] = 'FULL_TABLE'
     path = tmp_path / 'subset.json'
     path.write_text(json.dumps(catalog))
-    python, rust = both(config, path)
-    assert_same(python, rust, rows=500)
-    assert '"name"' not in python[1][1]
+    rust = check('subset', config, path, rows=500)
+    assert '"name"' not in rust[1][1]
 
 
-def test_configs_the_python_source_keeps_fail_clearly(mysql_settings, my, mysql_database,
-                                                      tmp_path):
+def test_an_ssh_tunnel_without_its_bastion_fails_clearly(mysql_settings, my, mysql_database,
+                                                        tmp_path):
     events(my, rows=5)
     config, catalog = discover(mysql_settings, mysql_database, tmp_path)
     catalog_path = select(catalog, tmp_path, stream='events')
@@ -168,7 +169,7 @@ def test_configs_the_python_source_keeps_fail_clearly(mysql_settings, my, mysql_
                                       connection_method='ssh_tunnel')))
     code, _, output = run('rust', tunnel, catalog_path)
     assert code != 0
-    assert 'MAGE_SINGER_RUNTIME=python' in output
+    assert 'connection_method ssh_tunnel needs ssh_host' in output, output
 
 
 def kill_when(mysql_settings, table, stop, killed, times, after_ms):
@@ -236,15 +237,7 @@ def test_the_rust_source_continues_after_a_lost_connection(mysql_settings, my,
     assert result.returncode == 0, result.stdout[-3000:]
     assert 'continues in 0.2 s' in result.stdout
     assert healed.read_bytes() == whole.read_bytes()
-
-    # The Python source in one page, killed while the page is on its way.
-    one_page = tmp_path / 'one_page.json'
-    one_page.write_text(json.dumps(dict(json.loads(config.read_text()),
-                                        batch_fetch_limit=ROWS)))
-    python, killed = run_with_kills(command('python', one_page, catalog_path),
-                                    mysql_settings, 'big')
-    assert killed == 1
-    assert python.returncode != 0
+    # The Python source failed when its page's connection was killed.
 
 
 def test_connection_arguments_are_taken_as_python_takes_them(mysql_settings, my,
@@ -262,8 +255,7 @@ def test_connection_arguments_are_taken_as_python_takes_them(mysql_settings, my,
                                  charset='utf8mb4')
     config_path.write_text(json.dumps(config))
     catalog_path = select(catalog, tmp_path)
-    python, rust = both(config_path, catalog_path)
-    assert_same(python, rust, rows=2)
+    rust = check('conn_kwargs', config_path, catalog_path, rows=2)
 
     def at(lines):
         record = next(json.loads(line) for line in lines if '"RECORD"' in line[:20])

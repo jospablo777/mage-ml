@@ -1,21 +1,35 @@
 """
-The MySQL source and destination of mage_integrations against MySQL 8.4, run as programs
-the way Mage runs them: the source writes Singer messages, the destination reads them.
+The MySQL Singer source and destination (the engine's, ADR-0050) against MySQL 8.4, run as
+programs the way Mage runs them: the source writes Singer messages, the destination reads
+them. The bugs named were the Python programs', fixed there and kept fixed on the engine.
 """
 import json
 import subprocess
-import sys
 from pathlib import Path
 
+from integration_tests.exported_services import stream_service_binary
+
 ROOT = Path(__file__).resolve().parents[2] / 'mage_integrations' / 'mage_integrations'
+# MageML's Python programs, run only to record their output (singer_expected).
 SOURCE = ROOT / 'sources' / 'mysql' / '__init__.py'
 DESTINATION = ROOT / 'destinations' / 'mysql' / '__init__.py'
 
 
+def singer_binary():
+    return stream_service_binary()
+
+
+def source():
+    return [singer_binary(), 'singer', 'source', 'mysql']
+
+
+def destination():
+    return [singer_binary(), 'singer', 'destination', 'mysql']
+
+
 def run(args, **kwargs):
     result = subprocess.run(
-        [sys.executable, *map(str, args)], capture_output=True, text=True, timeout=300,
-        **kwargs,
+        [*map(str, args)], capture_output=True, text=True, timeout=300, **kwargs,
     )
     assert result.returncode == 0, result.stderr[-4000:]
     return result.stdout
@@ -31,7 +45,7 @@ def connection_config(mysql_settings, database, **extra):
 def discover(mysql_settings, database, tmp_path):
     config = tmp_path / 'source.json'
     config.write_text(json.dumps(connection_config(mysql_settings, database)))
-    output = run([SOURCE, '--config', config, '--discover'])
+    output = run([*source(), '--config', config, '--discover'])
     lines = output.splitlines()
     start = next(i for i, line in enumerate(lines) if line == '{')
     return config, json.loads('\n'.join(lines[start:]))
@@ -50,7 +64,7 @@ def select(catalog, tmp_path, stream='src', replication_method='FULL_TABLE', **o
 
 
 def sync(config, catalog_path, state_path=None):
-    args = [SOURCE, '--config', config, '--catalog', catalog_path]
+    args = [*source(), '--config', config, '--catalog', catalog_path]
     if state_path:
         args += ['--state', state_path]
     output = run(args)
@@ -62,7 +76,7 @@ def write(mysql_settings, database, table, messages, tmp_path):
     input_path = tmp_path / 'input.jsonl'
     input_path.write_text('\n'.join(json.dumps(m) for m in messages) + '\n')
     config = json.dumps(connection_config(mysql_settings, database, table=table))
-    run([DESTINATION, '--config_json', config, '--input_file_path', input_path,
+    run([*destination(), '--config_json', config, '--input_file_path', input_path,
          '--state', tmp_path / 'state_out.json'])
 
 
@@ -235,8 +249,8 @@ def test_truncate_before_a_full_table_sync(
     assert count() == rows
 
     config_json = json.dumps(connection_config(mysql_settings, mysql_database, table='dst'))
-    run([DESTINATION, '--config_json', config_json, '--state', tmp_path / 'state_out.json',
-         '--truncate_table'])
+    run([*destination(), '--config_json', config_json, '--state',
+         tmp_path / 'state_out.json', '--truncate_table'])
     write(mysql_settings, mysql_database, 'dst', messages, tmp_path)
 
     assert count() == rows - 1

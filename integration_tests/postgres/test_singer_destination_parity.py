@@ -1,36 +1,30 @@
 """
-The Rust PostgreSQL Singer destination (`mage-service singer destination postgresql`,
-ADR-0050) against the Python one it replaces: the same Singer lines written by each into
-its own table, then the tables compared: columns, their types and order, constraints, every
-row (EXCEPT ALL both ways, without the write times), the state written, and the exit code.
-Odd input on purpose: the 32-type dataset, upserts and deletes, a table that exists with
-other column types, Unicode and reserved column names, arrays as text, values that need
-PostgreSQL's casts, a catalog, truncation, small batches.
+The PostgreSQL Singer destination (`mage-service singer destination postgresql`, ADR-0050)
+against what MageML's Python destination wrote for the same Singer lines (recorded in
+singer_expected/postgresql.json while it existed): the table's columns, their types and
+order, constraints, every row (without the write times), the state written, and the exit
+code. Odd input on purpose: the 32-type dataset, upserts and deletes, a table that exists
+with other column types, Unicode and reserved column names, arrays as text, values that
+need PostgreSQL's casts, a catalog, truncation, small batches.
 """
 import json
 import os
 import subprocess
 import sys
 import uuid
-from pathlib import Path
 
 import pytest
 
-from integration_tests.exported_services import service_binary
 from integration_tests.postgres.test_integrations import (
     DESTINATION,
     discover,
     select,
+    singer_binary,
     sync,
 )
+from integration_tests.singer_expected import compact, expected
 
 INTERNAL = ('_mage_created_at', '_mage_updated_at')
-
-
-def singer_binary() -> Path:
-    if os.getenv('MAGE_TEST_SERVICE_BINARY'):
-        return Path(os.environ['MAGE_TEST_SERVICE_BINARY'])
-    return service_binary()
 
 
 def config_for(postgres_settings, schema, table, **extra):
@@ -66,13 +60,44 @@ def write(program, postgres_settings, schema, table, lines, tmp_path, catalog=No
     return result.returncode, state, result.stdout + result.stderr
 
 
-def both(postgres_settings, schema, lines, tmp_path, **options):
-    """Writes the lines with each destination into py_<table> and rs_<table>."""
+def contents(pg, schema, table, result):
+    """A run's table (columns, constraints, rows without the write times) and state.
+    Columns are in name order: a discovered catalog lists them in an order that varies from
+    run to run."""
+    code, state_text, output = result
+    assert code == 0, output[-3000:]
+    found = sorted(c for c in columns(pg, schema, table) if c[0] not in INTERNAL)
+    listed = ', '.join(f'"{n}"::text' for n, _, _, _ in found)
+    rows = []
+    if found:
+        with pg.cursor() as cursor:
+            cursor.execute(f'SELECT {listed} FROM "{schema}"."{table}"')
+            rows = sorted(cursor.fetchall(), key=lambda r: [(v is None, v) for v in r])
+        pg.rollback()
+    return json.loads(json.dumps(dict(
+        columns=sorted(columns(pg, schema, table)),
+        constraints=[c[1] for c in constraints(pg, schema, table)],
+        rows=compact(rows), count=len(rows),
+        state=json.loads(state_text) if state_text else None,
+    )))
+
+
+def check(key, pg, postgres_settings, schema, lines, tmp_path, rows=None, **options):
+    """Writes the lines into rs_<table>; its table and state are what the Python
+    destination wrote into py_<table> for them."""
     table = options.pop('table', 'dst')
-    python = write('python', postgres_settings, schema, f'py_{table}', lines, tmp_path,
-                   **options)
+
+    def python():
+        result = write('python', postgres_settings, schema, f'py_{table}', lines, tmp_path,
+                       **options)
+        return contents(pg, schema, f'py_{table}', result)
+
+    want = expected('postgresql', key, python)
     rust = write('rust', postgres_settings, schema, f'rs_{table}', lines, tmp_path, **options)
-    return python, rust
+    got = contents(pg, schema, f'rs_{table}', rust)
+    assert got == want
+    if rows is not None:
+        assert got['count'] == rows
 
 
 def columns(pg, schema, table):
@@ -98,40 +123,6 @@ def constraints(pg, schema, table):
     return found
 
 
-def row_differences(pg, schema, a, b):
-    found = [c for c in columns(pg, schema, a) if c[0] not in INTERNAL]
-    # json has no equality: compared as its text, which is stricter.
-    listed = ', '.join(f'"{n}"::text' if kind == 'json' else f'"{n}"'
-                       for n, kind, _, _ in found)
-    with pg.cursor() as cursor:
-        counts = []
-        for x, y in ((a, b), (b, a)):
-            cursor.execute(
-                f'SELECT count(*) FROM (SELECT {listed} FROM "{schema}"."{x}" '
-                f'EXCEPT ALL SELECT {listed} FROM "{schema}"."{y}") d'
-            )
-            counts.append(cursor.fetchone()[0])
-        cursor.execute(f'SELECT count(*) FROM "{schema}"."{a}"')
-        rows = cursor.fetchone()[0]
-    pg.rollback()
-    return counts, rows
-
-
-def assert_same(pg, schema, python, rust, table='dst', rows=None):
-    (py_code, py_state, py_out), (rs_code, rs_state, rs_out) = python, rust
-    assert py_code == 0, py_out[-3000:]
-    assert rs_code == 0, rs_out[-3000:]
-    assert columns(pg, schema, f'rs_{table}') == columns(pg, schema, f'py_{table}')
-    assert [c[1] for c in constraints(pg, schema, f'rs_{table}')] == \
-        [c[1] for c in constraints(pg, schema, f'py_{table}')]
-    counts, found = row_differences(pg, schema, f'py_{table}', f'rs_{table}')
-    assert counts == [0, 0], f'rows only in Python, only in Rust: {counts}'
-    if rows is not None:
-        assert found == rows
-    assert (json.loads(rs_state) if rs_state else None) == \
-        (json.loads(py_state) if py_state else None)
-
-
 def schema_line(stream, properties, **extra):
     return json.dumps(dict(type='SCHEMA', stream=stream, schema=dict(properties=properties),
                            replication_method=extra.pop('replication_method', 'FULL_TABLE'),
@@ -151,8 +142,8 @@ def test_the_32_type_dataset(postgres_settings, pg, schema, source_table, source
     config, catalog = discover(postgres_settings, schema, tmp_path)
     messages = sync(config, select(catalog, tmp_path))
     lines = [json.dumps(m) for m in messages]
-    python, rust = both(postgres_settings, schema, lines, tmp_path)
-    assert_same(pg, schema, python, rust, rows=len(source_rows))
+    check('types_dataset', pg, postgres_settings, schema, lines, tmp_path,
+          rows=len(source_rows))
 
 
 UPSERT_PROPERTIES = {
@@ -172,15 +163,13 @@ def test_upserts_and_deletes_by_key(postgres_settings, pg, schema, tmp_path, met
         record('s', id=9000, _mage_deleted_at='2026-01-02T00:00:00Z'),
         state('s', id=2499),
     ]
-    python, rust = both(postgres_settings, schema, first, tmp_path)
-    assert_same(pg, schema, python, rust)
+    check(f'upserts_{method}_first', pg, postgres_settings, schema, first, tmp_path)
     # Into rows that are there now: updates, deletes, inserts, over small batches.
     second = [head] + [record('s', id=i, name=f'second {i}') for i in range(2400, 2600)] + [
         record('s', id=3, _mage_deleted_at='2026-02-01T00:00:00Z'), state('s', id=2599),
     ]
-    python, rust = both(postgres_settings, schema, second, tmp_path,
-                        maximum_batch_size_mb=0.002)
-    assert_same(pg, schema, python, rust)
+    check(f'upserts_{method}_second', pg, postgres_settings, schema, second, tmp_path,
+          maximum_batch_size_mb=0.002)
 
 
 def test_a_table_that_exists_with_other_column_types(postgres_settings, pg, schema,
@@ -208,8 +197,7 @@ def test_a_table_that_exists_with_other_column_types(postgres_settings, pg, sche
                payload='text', flag=-1, added=None),
         record('s', id=3, amount=-0.0, payload=[1, 'two'], tags=[]),
     ]
-    python, rust = both(postgres_settings, schema, lines, tmp_path)
-    assert_same(pg, schema, python, rust, rows=3)
+    check('existing_table', pg, postgres_settings, schema, lines, tmp_path, rows=3)
 
 
 def test_names_values_and_arrays_python_writes_oddly(postgres_settings, pg, schema, tmp_path):
@@ -236,9 +224,8 @@ def test_names_values_and_arrays_python_writes_oddly(postgres_settings, pg, sche
     ]
     for lower_case in (True, False):
         table = f'names_{lower_case}'.lower()
-        python, rust = both(postgres_settings, schema, lines, tmp_path, table=table,
-                            lower_case=lower_case)
-        assert_same(pg, schema, python, rust, table=table, rows=4)
+        check(f'names_{lower_case}', pg, postgres_settings, schema, lines, tmp_path,
+              table=table, rows=4, lower_case=lower_case)
 
 
 def test_a_catalog_truncation_and_small_batches(postgres_settings, pg, schema, tmp_path):
@@ -253,14 +240,14 @@ def test_a_catalog_truncation_and_small_batches(postgres_settings, pg, schema, t
             [record('s', id=i, v=f'v{i}', extra='dropped')] +
             ([state('s', id=i)] if i % 50 == 49 else []))
     ]
-    python, rust = both(postgres_settings, schema, lines, tmp_path, catalog=catalog,
-                        maximum_batch_size_mb=0.001)
-    assert_same(pg, schema, python, rust, rows=300)
-    python, rust = both(postgres_settings, schema, [], tmp_path, flags=('--truncate_table',))
-    assert_same(pg, schema, python, rust, rows=0)
+    check('catalog_small_batches', pg, postgres_settings, schema, lines, tmp_path,
+          rows=300, catalog=catalog, maximum_batch_size_mb=0.001)
+    check('truncated', pg, postgres_settings, schema, [], tmp_path, rows=0,
+          flags=('--truncate_table',))
 
 
-def test_failures_fail_both(postgres_settings, pg, schema, tmp_path):
+def test_what_python_failed_on_fails(postgres_settings, pg, schema, tmp_path):
+    """Each case failed the Python destination too (checked while it existed)."""
     properties = {'id': {'type': ['integer']}}
     cases = {
         'validation': [schema_line('s', properties, disable_column_type_check=False),
@@ -274,8 +261,7 @@ def test_failures_fail_both(postgres_settings, pg, schema, tmp_path):
                                      record('s', id=10 ** 30)],
     }
     for name, lines in cases.items():
-        python, rust = both(postgres_settings, schema, lines, tmp_path, table=name)
-        assert python[0] != 0, f'{name}: Python wrote'
+        rust = write('rust', postgres_settings, schema, f'rs_{name}', lines, tmp_path)
         assert rust[0] != 0, f'{name}: Rust wrote: {rust[2][-2000:]}'
 
 

@@ -1,16 +1,34 @@
 """
-The PostgreSQL source and destination of mage_integrations against PostgreSQL 16, run as
-programs the way Mage runs them: the source writes Singer messages, the destination reads
-them.
+The PostgreSQL Singer source and destination (the engine's, ADR-0050) against PostgreSQL
+16, run as programs the way Mage runs them: the source writes Singer messages, the
+destination reads them. The bugs named were the Python programs', fixed there and kept
+fixed on the engine.
 """
 import json
+import os
 import subprocess
-import sys
 from pathlib import Path
 
+from integration_tests.exported_services import service_binary
+
 ROOT = Path(__file__).resolve().parents[2] / 'mage_integrations' / 'mage_integrations'
+# MageML's Python programs, run only to record their output (singer_expected).
 SOURCE = ROOT / 'sources' / 'postgresql' / '__init__.py'
 DESTINATION = ROOT / 'destinations' / 'postgresql' / '__init__.py'
+
+
+def singer_binary() -> Path:
+    if os.getenv('MAGE_TEST_SERVICE_BINARY'):
+        return Path(os.environ['MAGE_TEST_SERVICE_BINARY'])
+    return service_binary()
+
+
+def source():
+    return [singer_binary(), 'singer', 'source', 'postgresql']
+
+
+def destination():
+    return [singer_binary(), 'singer', 'destination', 'postgresql']
 
 # How each source column compares with what the destination wrote. Singer has no date,
 # decimal, interval or binary type: the destination writes dates as timestamptz at
@@ -48,8 +66,7 @@ NOT_IN_JSON = {
 
 def run(args, **kwargs):
     result = subprocess.run(
-        [sys.executable, *map(str, args)], capture_output=True, text=True, timeout=300,
-        **kwargs,
+        [*map(str, args)], capture_output=True, text=True, timeout=300, **kwargs,
     )
     assert result.returncode == 0, result.stderr[-4000:]
     return result.stdout
@@ -66,7 +83,7 @@ def connection_config(postgres_settings, schema, **extra):
 def discover(postgres_settings, schema, tmp_path):
     config = tmp_path / 'source.json'
     config.write_text(json.dumps(connection_config(postgres_settings, schema)))
-    output = run([SOURCE, '--config', config, '--discover'])
+    output = run([*source(), '--config', config, '--discover'])
     # Log messages come first, one JSON object per line; the catalog follows, indented.
     lines = output.splitlines()
     start = next(i for i, line in enumerate(lines) if line == '{')
@@ -86,7 +103,7 @@ def select(catalog, tmp_path, stream='src', replication_method='FULL_TABLE', **o
 
 
 def sync(config, catalog_path, state_path=None):
-    args = [SOURCE, '--config', config, '--catalog', catalog_path]
+    args = [*source(), '--config', config, '--catalog', catalog_path]
     if state_path:
         args += ['--state', state_path]
     output = run(args)
@@ -98,7 +115,7 @@ def write(postgres_settings, schema, table, messages, tmp_path):
     input_path = tmp_path / 'input.jsonl'
     input_path.write_text('\n'.join(json.dumps(m) for m in messages) + '\n')
     config = json.dumps(connection_config(postgres_settings, schema, table=table))
-    run([DESTINATION, '--config_json', config, '--input_file_path', input_path,
+    run([*destination(), '--config_json', config, '--input_file_path', input_path,
          '--state', tmp_path / 'state_out.json'])
 
 
@@ -208,8 +225,12 @@ def test_upserts_on_unique_constraints(postgres_settings, pg, schema, source_tab
 
 def truncate(postgres_settings, schema, table, tmp_path):
     config = json.dumps(connection_config(postgres_settings, schema, table=table))
-    return run([DESTINATION, '--config_json', config, '--log_to_stdout', '1',
-                '--state', tmp_path / 'state_out.json', '--truncate_table'])
+    result = subprocess.run(
+        [*map(str, destination()), '--config_json', config, '--log_to_stdout', '1',
+         '--state', str(tmp_path / 'state_out.json'), '--truncate_table'],
+        capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stderr[-4000:]
+    return result.stdout + result.stderr
 
 
 def test_truncate_before_a_full_table_sync(

@@ -9,6 +9,7 @@ import sys
 
 from integration_tests.mysql.test_integrations import SOURCE, connection_config
 from integration_tests.mysql.test_singer_source_parity import ODD_TABLE, singer_binary
+from integration_tests.singer_expected import expected
 
 MORE = [
     """CREATE TABLE keyed (
@@ -42,22 +43,28 @@ def test_discovery_is_the_same(mysql_settings, my, mysql_database):
         for statement in MORE:
             cursor.execute(statement)
     config = connection_config(mysql_settings, mysql_database)
-    for flags in (['--discover'],
-                  ['--discover', '--selected_streams_json', json.dumps(['odd', 'keyed'])],
-                  ['--discover', '--discover_streams']):
-        python = run('python', config, *flags)
+    for key, flags in (
+            ('discover', ['--discover']),
+            ('discover_some', ['--discover', '--selected_streams_json',
+                               json.dumps(['odd', 'keyed'])]),
+            ('discover_streams', ['--discover', '--discover_streams'])):
+        def python(flags=flags):
+            code, output, error = run('python', config, *flags)
+            assert code == 0, error
+            return output.replace(mysql_database, '{database}')
+
+        want = expected('mysql_discovery', key, python)
         rust = run('rust', config, *flags)
-        assert python[0] == 0, python[2]
         assert rust[0] == 0, rust[2]
-        assert rust[1] == python[1], flags
+        assert rust[1].replace(mysql_database, '{database}') == want, flags
         assert json.loads(rust[1]), flags
 
 
 def test_a_connection_test_fails_and_passes_as_in_python(mysql_settings, mysql_database):
     config = connection_config(mysql_settings, mysql_database)
     assert run('rust', config, '--test_connection')[0] == 0
+    # A wrong password failed the Python source too.
     wrong = dict(config, password='not the password')
-    assert run('python', wrong, '--test_connection')[0] != 0
     rust = run('rust', wrong, '--test_connection')
     assert rust[0] != 0
     assert 'denied' in rust[2].lower(), rust[2]
@@ -82,18 +89,22 @@ def test_counts_are_the_same(mysql_settings, my, mysql_database, tmp_path):
                 replication_method='INCREMENTAL', bookmark_properties=['updated_at']),
          dict(bookmarks=dict(src=dict(updated_at='2026-01-10T00:00:00'))), dict(kind='a')),
     ]
-    for catalog_path, state, query in cases:
+    for index, (catalog_path, state, query) in enumerate(cases):
         flags = ['--catalog', str(catalog_path), '--selected_streams_json', '["src"]',
                  '--count_records']
         if state:
             flags += ['--state_json', json.dumps(state)]
         if query:
             flags += ['--query_json', json.dumps(query)]
-        python = run('python', config, *flags)
+        def python(flags=flags):
+            code, output, error = run('python', config, *flags)
+            assert code == 0, error
+            return output
+
+        want = expected('mysql_discovery', f'counts_{index}', python)
         rust = run('rust', config, *flags)
-        assert python[0] == 0, python[2]
         assert rust[0] == 0, rust[2]
-        assert rust[1] == python[1]
+        assert rust[1] == want
         assert json.loads(rust[1])[0]['count'] > 0
 
 
@@ -123,10 +134,15 @@ def test_sample_data_is_the_same(mysql_settings, my, mysql_database, tmp_path):
         lines = [line for line in result.stdout.splitlines() if '"SAMPLE_DATA"' in line]
         return result.returncode, lines, result.stderr[-2000:]
 
-    python, rust = sample('python'), sample('rust')
-    assert python[0] == 0, python[2]
+    def python():
+        code, lines, error = sample('python')
+        assert code == 0, error
+        return json.loads(lines[0])
+
+    py_line = expected('mysql_discovery', 'sample_src', python)
+    rust = sample('rust')
     assert rust[0] == 0, rust[2]
-    py_line, rs_line = json.loads(python[1][0]), json.loads(rust[1][0])
+    rs_line = json.loads(rust[1][0])
     rs_data, py_data = json.loads(rs_line['sample_data']), json.loads(py_line['sample_data'])
     # The engine shows each value as the sync writes it: a JSON column's objects, where
     # Python's sample showed their text (I-695).

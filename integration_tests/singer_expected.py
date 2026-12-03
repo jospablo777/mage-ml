@@ -36,3 +36,23 @@ def compact(rows: list, limit: int = 200):
         return rows
     text = json.dumps(sorted(json.dumps(r, sort_keys=True, default=str) for r in rows))
     return dict(count=len(rows), sha256=hashlib.sha256(text.encode()).hexdigest())
+
+
+def canonical(line: str) -> str:
+    """A JSON line with its keys sorted, numbers kept as their text (1.50 is not 1.5):
+    lines compare whatever order a discovered catalog listed the columns in."""
+    def number(text):
+        return f'#number:{text}'
+
+    return json.dumps(json.loads(line, parse_float=number, parse_int=number,
+                                 parse_constant=number),
+                      sort_keys=True, ensure_ascii=False)
+
+
+def lines_digest(lines: list, limit: int = 200):
+    """Canonical lines as themselves, or past `limit` their count and a SHA-256 of them in
+    their order."""
+    lines = [canonical(line) for line in lines]
+    if len(lines) <= limit:
+        return lines
+    return dict(count=len(lines), sha256=hashlib.sha256('\n'.join(lines).encode()).hexdigest())

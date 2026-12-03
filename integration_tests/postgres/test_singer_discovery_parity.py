@@ -1,15 +1,20 @@
 """
-Discovery on the engine (`mage-service singer source postgresql --discover`) against the
-Python source's, on the same tables: the same catalog text for all streams and for some,
-the same stream list, and the same connection test outcome.
+Discovery on the engine (`mage-service singer source postgresql --discover`) against what
+the Python source wrote on the same tables (recorded in singer_expected/
+postgresql_discovery.json while it existed): the same catalog text for all streams and for
+some, the same stream list, the same counts and samples, and a connection test.
 """
 import json
 import subprocess
 import sys
 
-from integration_tests.postgres.test_integrations import SOURCE, connection_config
-from integration_tests.postgres.test_singer_destination_parity import singer_binary
+from integration_tests.postgres.test_integrations import (
+    SOURCE,
+    connection_config,
+    singer_binary,
+)
 from integration_tests.postgres.test_singer_source_parity import ODD_TABLE
+from integration_tests.singer_expected import expected
 
 MORE = """
 CREATE TABLE {schema}.keyed (
@@ -46,14 +51,20 @@ def test_discovery_is_the_same(postgres_settings, pg, schema):
         cursor.execute(MORE.replace('{schema}', schema))
     pg.commit()
     config = connection_config(postgres_settings, schema)
-    for flags in (['--discover'],
-                  ['--discover', '--selected_streams_json', json.dumps(['odd', 'keyed'])],
-                  ['--discover', '--discover_streams']):
-        python = run('python', config, *flags)
+    for key, flags in (
+            ('discover', ['--discover']),
+            ('discover_some', ['--discover', '--selected_streams_json',
+                               json.dumps(['odd', 'keyed'])]),
+            ('discover_streams', ['--discover', '--discover_streams'])):
+        def python(flags=flags):
+            code, output, error = run('python', config, *flags)
+            assert code == 0, error
+            return output.replace(schema, '{schema}')
+
+        want = expected('postgresql_discovery', key, python)
         rust = run('rust', config, *flags)
-        assert python[0] == 0, python[2]
         assert rust[0] == 0, rust[2]
-        assert rust[1] == python[1], flags
+        assert rust[1].replace(schema, '{schema}') == want, flags
         assert json.loads(rust[1]), flags
     catalog = json.loads(run('rust', config, '--discover')[1])
     assert {s['tap_stream_id'] for s in catalog['streams']} == {
@@ -63,17 +74,18 @@ def test_discovery_is_the_same(postgres_settings, pg, schema):
 def test_a_connection_test_fails_and_passes_as_in_python(postgres_settings, schema):
     config = connection_config(postgres_settings, schema)
     assert run('rust', config, '--test_connection')[0] == 0
+    # A wrong password failed the Python source too.
     wrong = dict(config, password='not the password')
-    python = run('python', wrong, '--test_connection')
     rust = run('rust', wrong, '--test_connection')
-    assert python[0] != 0 and rust[0] != 0
+    assert rust[0] != 0
     assert 'password' in rust[2].lower(), rust[2]
 
 
 def test_streams_that_add_new_fields_sync_the_new_columns(postgres_settings, pg, schema,
                                                          tmp_path):
     from integration_tests.postgres.test_integrations import discover, select
-    from integration_tests.postgres.test_singer_source_parity import assert_same, both
+    from integration_tests.postgres.test_singer_source_parity import check
+    from integration_tests.postgres.test_singer_source_parity import run as sync
 
     with pg.cursor() as cursor:
         cursor.execute(f'CREATE TABLE {schema}.src (id integer PRIMARY KEY, a text)')
@@ -90,9 +102,9 @@ def test_streams_that_add_new_fields_sync_the_new_columns(postgres_settings, pg,
         cursor.execute(f'ALTER TABLE {schema}.src ADD COLUMN b integer, ADD COLUMN c jsonb')
         cursor.execute(f"""INSERT INTO {schema}.src VALUES (2, 'y', 7, '{{"k": 1}}')""")
     pg.commit()
-    python, rust = both(config_path, catalog_path, tmp_path)
-    assert_same(python, rust, rows=2)
-    schema_line = next(line for line in rust[1] if line.startswith('{"type": "SCHEMA"'))
+    check('auto_add_new_fields', config_path, catalog_path, tmp_path, rows=2)
+    _, lines, _ = sync('rust', config_path, catalog_path, tmp_path)
+    schema_line = next(line for line in lines if line.startswith('{"type": "SCHEMA"'))
     assert '"b"' in schema_line and '"c"' in schema_line, schema_line
 
 
@@ -115,18 +127,22 @@ def test_counts_are_the_same(postgres_settings, pg, schema, tmp_path):
          dict(bookmarks=dict(src=dict(updated_at='2026-01-10T00:00:00+00:00'))),
          dict(kind='a')),
     ]
-    for catalog_path, state, query in cases:
+    for index, (catalog_path, state, query) in enumerate(cases):
         flags = ['--catalog', str(catalog_path), '--selected_streams_json', '["src"]',
                  '--count_records']
         if state:
             flags += ['--state_json', json.dumps(state)]
         if query:
             flags += ['--query_json', json.dumps(query)]
-        python = run('python', config, *flags)
+        def python(flags=flags):
+            code, output, error = run('python', config, *flags)
+            assert code == 0, error
+            return output
+
+        want = expected('postgresql_discovery', f'counts_{index}', python)
         rust = run('rust', config, *flags)
-        assert python[0] == 0, python[2]
         assert rust[0] == 0, rust[2]
-        assert rust[1] == python[1]
+        assert rust[1] == want
         assert json.loads(rust[1])[0]['count'] > 0
 
 
@@ -158,21 +174,24 @@ def test_sample_data_is_the_same(postgres_settings, pg, schema, tmp_path):
             lines = [line for line in result.stdout.splitlines() if '"SAMPLE_DATA"' in line]
             return result.returncode, lines, result.stderr[-2000:]
 
-        python, rust = sample('python'), sample('rust')
+        rust = sample('rust')
         assert rust[0] == 0, rust[2]
         rs_line = json.loads(rust[1][0])
         if stream == 'odd':
             # I-695: Python's sample of bytea and uuid columns failed (to_json read them as
             # bytes). The engine's shows each value as the sync writes it.
-            assert python[0] != 0 and 'UnicodeDecodeError' in python[2], python[2]
             values = json.loads(rs_line['sample_data'])
             assert len(values['id']) == 3
             assert values['tstz']['1'] == '2026-01-02T03:04:05.123000+00:00', values['tstz']
             assert values['d']['1'] == '0001-01-01', values['d']
             assert values['n2']['0'] == 1.5, values['n2']
             continue
-        assert python[0] == 0, python[2]
-        py_line = json.loads(python[1][0])
+        def python(sample=sample):
+            code, lines, error = sample('python')
+            assert code == 0, error
+            return json.loads(lines[0])
+
+        py_line = expected('postgresql_discovery', 'sample_src', python)
         assert rs_line == py_line, (stream, rs_line['sample_data'][:3000],
                                     py_line['sample_data'][:3000])
         assert len(json.loads(rs_line['sample_data'])['id']) == 120
