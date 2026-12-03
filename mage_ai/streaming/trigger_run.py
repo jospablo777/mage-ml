@@ -12,6 +12,10 @@ follows a stopped one takes its slot and positions back.
 The engine follows the process that started it (MAGE_SERVICE_PARENT_PID): when the
 scheduler stops the run by killing its process, the engine stops as on SIGTERM.
 
+The editor's "Execute pipeline" runs the same way with development positions (sources read
+with positions of their own, mage_ai/streaming/development.py), from
+.mage/dev-exec/<pipeline>/<slot>/: what runs in the editor is what a trigger runs.
+
 MAGE_STREAM_RUNTIME: auto (default: the engine, or Python when the pipeline has something
 the engine does not run, with the reason in the log), engine (never Python), python.
 """
@@ -19,11 +23,12 @@ import fcntl
 import os
 import secrets
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Callable, Dict, List, Optional
 
 TRIGGER_DIR = Path('.mage') / 'triggers'
+DEVELOPMENT_DIR = Path('.mage') / 'dev-exec'
 RUNTIMES = ('auto', 'engine', 'python')
 MAX_SLOTS = 64
 
@@ -34,6 +39,8 @@ class Prepared:
     env: Dict[str, str]
     # The slot's lock, held while the engine runs.
     lock: Optional[IO] = None
+    # What a development run reads differently (its positions).
+    notes: List[str] = field(default_factory=list)
 
 
 class EngineUnavailable(RuntimeError):
@@ -76,10 +83,21 @@ def take_slot(base: Path):
     raise EngineUnavailable([f'{MAX_SLOTS} runs of this pipeline already run on the engine.'])
 
 
-def prepare(repo_path: str, pipeline_uuid: str) -> Prepared:
-    """The engine's command and environment for the pipeline, or EngineUnavailable."""
+def prepare(
+    repo_path: str,
+    pipeline_uuid: str,
+    development: bool = False,
+    development_user: Optional[str] = None,
+) -> Prepared:
+    """
+    The engine's command and environment for the pipeline, or EngineUnavailable. A
+    development run reads with development positions.
+    """
+    import json
+
     from mage_ai.pipeline_services import definitions, engine, export, local_run
     from mage_ai.streaming.dev_run import project_secrets
+    from mage_ai.streaming.development import for_development_manifest
 
     try:
         binary = engine.engine_path()
@@ -91,9 +109,16 @@ def prepare(repo_path: str, pipeline_uuid: str) -> Prepared:
         raise EngineUnavailable(list(error.problems)) from None
     # The run's build, positions and logs stay out of Git (I-204).
     definitions.ensure_gitignore(repo_path)
-    folder, lock = take_slot(Path(repo_path) / TRIGGER_DIR / pipeline_uuid)
+    base = DEVELOPMENT_DIR if development else TRIGGER_DIR
+    folder, lock = take_slot(Path(repo_path) / base / pipeline_uuid)
+    notes = []
     try:
         box = Path(export.write(captured, str(folder / 'box'), force=True))
+        if development:
+            manifest_path = box / 'service.json'
+            manifest = json.loads(manifest_path.read_text())
+            notes = for_development_manifest(manifest, development_user)
+            manifest_path.write_text(json.dumps(manifest, indent=2))
         local_run._build_rust_blocks(box)
         data = folder / 'data'
         data.mkdir(parents=True, exist_ok=True)
@@ -109,7 +134,7 @@ def prepare(repo_path: str, pipeline_uuid: str) -> Prepared:
     except BaseException:
         lock.close()
         raise
-    return Prepared([str(binary), 'serve'], env, lock)
+    return Prepared([str(binary), 'serve'], env, lock, notes)
 
 
 def run(

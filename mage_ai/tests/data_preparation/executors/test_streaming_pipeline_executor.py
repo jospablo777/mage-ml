@@ -490,10 +490,11 @@ class DevelopmentRunTest(KafkaPipelineCase):
             def write(self, text):
                 printed.append(text)
 
-        seen = self.run_with(lambda p: p.execute_sync(
-            build_block_output_stdout=lambda block_uuid, **kwargs: Output(),
-            retry_config=dict(), development_user='Ada Lovelace',
-        ))
+        with patch.dict('os.environ', {'MAGE_STREAM_RUNTIME': 'python'}):
+            seen = self.run_with(lambda p: p.execute_sync(
+                build_block_output_stdout=lambda block_uuid, **kwargs: Output(),
+                retry_config=dict(), development_user='Ada Lovelace',
+            ))
 
         self.assertEqual(seen['config']['consumer_group'], 'scoring-dev-ada-lovelace')
         self.assertTrue(seen['checkpoint_path'].endswith('streaming_checkpoint_dev'))
@@ -567,7 +568,7 @@ class TriggerRuntimeTest(KafkaPipelineCase):
 
     def test_a_pipeline_the_engine_runs_runs_there(self):
         command = ['sh', '-c', 'echo "Listening on 127.0.0.1:1"; echo "batch done"']
-        logged, seen = self.execute('auto', lambda *a: self.prepared(command))
+        logged, seen = self.execute('auto', lambda *a, **k: self.prepared(command))
         self.assertIn('batch done', logged)
         self.assertTrue(any('runs on the engine' in line for line in logged))
         self.assertEqual(seen, {})
@@ -575,7 +576,7 @@ class TriggerRuntimeTest(KafkaPipelineCase):
     def test_a_pipeline_the_engine_cannot_run_runs_on_python_with_the_reason(self):
         from mage_ai.streaming.trigger_run import EngineUnavailable
 
-        def unavailable(*args):
+        def unavailable(*args, **kwargs):
             raise EngineUnavailable(['Block x: the kinesis sink has no engine connector.'])
 
         logged, seen = self.execute('auto', unavailable)
@@ -588,9 +589,44 @@ class TriggerRuntimeTest(KafkaPipelineCase):
 
     def test_an_engine_that_fails_fails_the_run(self):
         command = ['sh', '-c', 'echo "cannot connect"; exit 3']
-        logged, _ = self.execute('auto', lambda *a: self.prepared(command))
+        logged, _ = self.execute('auto', lambda *a, **k: self.prepared(command))
         self.assertIn('cannot connect', logged)
         self.assertTrue(any('exit code 3' in line for line in logged))
+
+    def test_the_editor_runs_on_the_engine_with_development_positions(self):
+        import json
+
+        from mage_ai.pipeline_services import engine, local_run
+
+        fake = Path(self.repo_path) / 'fake-engine'
+        fake.write_text('#!/bin/sh\necho "engine says hello"\n')
+        fake.chmod(0o755)
+        printed = []
+
+        class Output:
+            def write(self, text):
+                printed.append(text)
+
+        pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
+        with patch.object(engine, 'engine_path', return_value=fake), \
+                patch.object(local_run, '_validate'), \
+                patch('mage_ai.streaming.sources.source_factory.SourceFactory.get_source') \
+                as python_source:
+            pipeline.execute_sync(
+                build_block_output_stdout=lambda block_uuid, **kwargs: Output(),
+                retry_config=dict(retries=0), development_user='Ada Lovelace',
+            )
+        python_source.assert_not_called()
+        output = ''.join(printed)
+        self.assertIn('engine says hello', output)
+        self.assertIn('the group scoring keeps its position', output)
+        box = Path(self.repo_path) / '.mage' / 'dev-exec' / self.pipeline.uuid / '0' / 'box'
+        manifest = json.loads((box / 'service.json').read_text())
+        source = manifest['pipelines'][0]['stream']['source']['config']
+        self.assertEqual(source['consumer_group'], 'scoring-dev-ada-lovelace')
+        # Production's trigger folder is untouched.
+        self.assertFalse((Path(self.repo_path) / '.mage' / 'triggers' / self.pipeline.uuid)
+                         .exists())
 
     def test_prepare_exports_the_pipeline_and_follows_this_process(self):
         import os

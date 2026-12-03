@@ -129,7 +129,7 @@ class StreamingPipelineExecutor(PipelineExecutor):
                 try:
                     with redirect_stdout(stdout):
                         with redirect_stderr(stdout):
-                            if self.__execute_on_engine():
+                            if self.__execute_on_engine(build_block_output_stdout):
                                 return
                             self.__execute_in_python(
                                 build_block_output_stdout=build_block_output_stdout,
@@ -156,21 +156,26 @@ class StreamingPipelineExecutor(PipelineExecutor):
 
             raise e
 
-    def __execute_on_engine(self) -> bool:
+    def __execute_on_engine(self, build_block_output_stdout=None) -> bool:
         """
-        A triggered run on the local engine (mage_ai/streaming/trigger_run.py): True when it
-        ran there. False when it runs on Python: MAGE_STREAM_RUNTIME=python, a run from the
-        editor, or a pipeline the engine cannot run (the reason goes to the run's log;
-        MAGE_STREAM_RUNTIME=engine fails the run instead).
+        The run on the local engine (mage_ai/streaming/trigger_run.py), a trigger's or the
+        editor's (with development positions): True when it ran there. False when it runs on
+        Python: MAGE_STREAM_RUNTIME=python, or a pipeline the engine cannot run (the reason
+        goes to the run's log; MAGE_STREAM_RUNTIME=engine fails the run instead).
         """
         from mage_ai.streaming import trigger_run
 
         tags = getattr(self, 'logging_tags', None) or {}
         choice = trigger_run.runtime()
-        if self.development or choice == 'python':
+        if choice == 'python':
             return False
         try:
-            prepared = trigger_run.prepare(self.pipeline.repo_path, self.pipeline.uuid)
+            prepared = trigger_run.prepare(
+                self.pipeline.repo_path,
+                self.pipeline.uuid,
+                development=self.development,
+                development_user=self.development_user,
+            )
         except trigger_run.EngineUnavailable as error:
             if choice == 'engine':
                 raise RuntimeError(
@@ -183,11 +188,17 @@ class StreamingPipelineExecutor(PipelineExecutor):
                 **tags,
             )
             return False
+        if build_block_output_stdout:
+            # The editor: the engine's log in the pipeline's output.
+            def log(line):
+                self.__tell(build_block_output_stdout, self.pipeline.uuid, line)
+        else:
+            def log(line):
+                self.logger.info(line, **tags)
+        for note in prepared.notes:
+            log(note)
         trigger_run.run(
-            self.pipeline.repo_path,
-            self.pipeline.uuid,
-            log=lambda line: self.logger.info(line, **tags),
-            prepared=prepared,
+            self.pipeline.repo_path, self.pipeline.uuid, log=log, prepared=prepared,
         )
         return True
 

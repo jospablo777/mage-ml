@@ -121,6 +121,11 @@ A run from the editor is a development run, and it never moves production's posi
 `mage service run` reads with the same development positions. Triggers and deployed services
 use the configured ones.
 
+**Execute pipeline** in the editor runs the pipeline on the local engine too, as a trigger
+does, with these development positions, from `.mage/dev-exec/<pipeline>/`: the engine's log,
+what each block prints included, shows in the pipeline's output. A pipeline the engine
+cannot run (see [Run pipeline in production](#run-pipeline-in-production)) runs on Python.
+
 ## How the stream runs
 
 The **Compile** panel of a streaming pipeline shows how the engine runs it: the source, the
