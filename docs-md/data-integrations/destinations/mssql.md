@@ -41,8 +41,10 @@ was ported from that program's code.
   other than letters, digits and `_` made `_`, and `_` before a reserved word (`name` is
   `_name`).
 - Rows go by bulk load, each value in its column's type, so a table made before (with other
-  types) keeps them. A table with `money`, `datetime`, `text` or `xml` columns, or an
-  identity or computed column, gets `INSERT` statements of up to 1,000 rows instead.
+  types) keeps them. Identity and computed columns are the server's: a stream with a value
+  for one fails and names it. A table with `money`, `datetime`, `text` or `xml` columns
+  gets `INSERT` statements of up to 1,000 rows instead, as does one with `decimal` columns
+  on Babelfish for PostgreSQL.
 - A batch is one transaction: a run stopped in the middle leaves none of its rows.
 - With unique constraints and a conflict method, the batch is staged in a temporary table,
   then rows whose key matches are updated (`UPDATE`) or kept (`IGNORE`) and the others

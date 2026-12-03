@@ -24,9 +24,10 @@
 //!   concurrency faults); a key's last record in the batch wins.
 //! - Names in brackets, so a table or schema name any SQL Server accepts works; new columns
 //!   one ALTER TABLE each.
-//! - Rows sent by TDS bulk load, each value in its column's type ([`crate::bulk`]); a table
-//!   with a type bulk load is not used for (money, datetime, text, xml, ...), or with an
-//!   identity or computed column, gets INSERT statements of up to 1,000 rows instead. So
+//! - Rows sent by TDS bulk load, each value in its column's type ([`crate::bulk`]), to the
+//!   table's columns by name: identity and computed columns are left to the server. A
+//!   table with a type bulk load is not used for (money, datetime, text, xml, ...) gets
+//!   INSERT statements of up to 1,000 rows instead. So
 //!   does a table with a decimal column on Babelfish, which reads a bulk-loaded decimal's
 //!   magnitude as 16 bytes whatever the length the value gives.
 
@@ -463,8 +464,11 @@ impl Load<'_> {
                     (at, c.kind.expect("checked"), c.name.as_str())
                 })
                 .collect();
+            // The columns by name: the server fills identity and computed ones.
+            let listed: Vec<String> = sources.iter().map(|(_, _, name)| bracketed(name)).collect();
+            let listed: Vec<&str> = listed.iter().map(String::as_str).collect();
             let mut request = conn
-                .bulk_insert(&self.table)
+                .bulk_insert_columns(&self.table, &listed)
                 .await
                 .map_err(|e| error("starting the bulk load", e))?;
             for index in 0..records.len() {
@@ -576,8 +580,17 @@ impl Writer for SingerMssql {
         let table_columns = self.table_columns(&target)?;
         // Bulk load when it takes every column: a table with an identity or computed column
         // gets INSERT statements (servers differ on whether bulk load sends those columns).
-        let bulk_ready =
-            |cols: &[TableColumn]| cols.iter().all(|c| !c.filled_by_server && c.kind.is_some());
+        // Bulk load when it takes every column the rows fill. A stream with a value for an
+        // identity or computed column gets INSERT statements, whose error says so.
+        let bulk_ready = |cols: &[TableColumn]| {
+            cols.iter().all(|c| {
+                if c.filled_by_server {
+                    !names.iter().any(|n| n.eq_ignore_ascii_case(&c.name))
+                } else {
+                    c.kind.is_some()
+                }
+            })
+        };
         let stage = "[#mage_stage]";
         let load = if upsert {
             // The stage has the stream's columns, with the target's types.

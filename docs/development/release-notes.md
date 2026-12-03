@@ -55,7 +55,9 @@
   code page, booleans and date-times were text, batches past 1,000 rows failed, bookmark
   comparisons used casts SQL Server refuses, date-times came in two formats and lost
   `datetimeoffset` offsets; on Babelfish, decimal columns of tables made before are written
-  by INSERT, since Babelfish misreads bulk-loaded decimals. Tutorials: [SQL Server to PostgreSQL](/guides/sqlserver-to-postgres),
+  by INSERT, since Babelfish misreads bulk-loaded decimals. Tables with an identity or
+  computed column are bulk loaded too, by column name (they took INSERT statements, 7x
+  slower). Tutorials: [SQL Server to PostgreSQL](/guides/sqlserver-to-postgres),
   [PostgreSQL to SQL Server](/guides/postgres-to-sqlserver).
 - File sources read with bounded memory: S3, GCS, Azure and SFTP objects download to
   temporary files and are read a batch or a row at a time (a 128 MB CSV or Parquet object

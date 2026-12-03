@@ -245,8 +245,8 @@ def test_a_failed_batch_leaves_nothing(mssql_settings, mssql_schema):
 
 
 def test_tables_made_before_keep_their_types(mssql_settings, mssql_schema):
-    """Tables with types bulk load does not take (money, datetime) or an identity column are
-    written by INSERT statements, their own types kept and the identity filled."""
+    """Tables with types bulk load does not take (money, datetime) are written by INSERT
+    statements, their own types kept; an identity column is filled by the server."""
     schema, connection = mssql_schema
     execute(connection,
             f'CREATE TABLE {schema}.items (id BIGINT PRIMARY KEY, n MONEY, _at DATETIME)',
@@ -282,3 +282,23 @@ def test_decimal_columns_keep_their_values(mssql_settings, mssql_schema):
     decimal = __import__('decimal').Decimal
     assert rows(connection, f'SELECT id, amount, n FROM {schema}.items ORDER BY id') == [
         (1, decimal('1.25'), 0.5), (2, decimal('-10000000.01'), None), (3, None, 2.0)]
+
+
+def test_identity_and_computed_columns_are_the_servers(mssql_settings, mssql_schema):
+    """Bulk load names the stream's columns: the server fills the identity and computed
+    columns. A stream with a value for the identity column fails and says why."""
+    schema, connection = mssql_schema
+    execute(connection, f'CREATE TABLE {schema}.items (row_id INT IDENTITY(1, 1), '
+                        'id BIGINT, n FLOAT, twice AS (n * 2))')
+    plain = {'properties': {'id': {'type': ['integer']}, 'n': {'type': ['null', 'number']}}}
+    write(mssql_settings, schema, lines([dict(id=i, n=i / 2) for i in range(2500)], plain))
+    assert rows(connection, f'SELECT COUNT(*), MIN(row_id), MAX(row_id), SUM(twice) '
+                            f'FROM {schema}.items') == [(2500, 1, 2500, sum(range(2500)))]
+    with_identity = {'properties': {'id': {'type': ['integer']},
+                                    'row_id': {'type': ['integer']}}}
+    config = dict(settings(mssql_settings, schema), table='items')
+    result = run('destination', config, [],
+                 input_text=lines([dict(id=1, row_id=7)], with_identity))
+    assert result.returncode != 0
+    assert 'row_id' in result.stdout + result.stderr
+    assert rows(connection, f'SELECT COUNT(*) FROM {schema}.items') == [(2500,)]
