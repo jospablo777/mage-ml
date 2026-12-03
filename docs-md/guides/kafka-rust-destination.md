@@ -91,4 +91,4 @@ docker rm -f mysql kafka
 
 - [Kafka destination](../data-integrations/destinations/kafka.md#the-rust-destination): every
   replica's acknowledgement, retries, the engine's Kafka security settings.
-- [Faster MySQL syncs on the Rust engine](mysql-rust-sync.md).
+- [Copy a MySQL table into another database](mysql-rust-sync.md).

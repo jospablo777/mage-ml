@@ -252,8 +252,8 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 
 - [ETL pipeline tutorial](guides/load-api-data.md)
 - [How to build a data integration pipeline](guides/data-integration-pipeline.md)
-- [Faster PostgreSQL syncs on the Rust engine](guides/postgres-rust-destination.md)
-- [Faster MySQL syncs on the Rust engine](guides/mysql-rust-sync.md)
+- [Copy a PostgreSQL table into another](guides/postgres-rust-destination.md)
+- [Copy a MySQL table into another database](guides/mysql-rust-sync.md)
 - [Sync MySQL through an SSH bastion](guides/mysql-ssh-tunnel.md)
 - [Copy a PostgreSQL table, then its changes](guides/postgres-log-based.md)
 - [Export a MySQL table to Kafka](guides/kafka-rust-destination.md)

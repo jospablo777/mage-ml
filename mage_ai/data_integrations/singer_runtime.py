@@ -1,10 +1,8 @@
 """
-Which program runs a Singer source or destination (ADR-0050): the engine's Rust program when
-it has the connector, MageML's Python program otherwise. Both take the same flags and read and
-write the same files, so the caller only swaps the command's head.
-
-MAGE_SINGER_RUNTIME: auto (the default: Rust when an installed engine has the connector),
-rust (the engine's program or an error that says what is missing), or python.
+Which program runs a Singer source or destination (ADR-0050). A connector the engine has runs
+on the engine only: its Python program was removed once the engine's matched it (Rust only, no
+overlap). Every other connector runs on its Python program. Both take the same flags and read
+and write the same files, so the caller only swaps the command's head.
 """
 import functools
 import os
@@ -13,21 +11,9 @@ from typing import List, Optional, Tuple
 
 from mage_ai.data_preparation.models.constants import PYTHON_COMMAND
 
-RUNTIME_ENV = 'MAGE_SINGER_RUNTIME'
-RUNTIMES = ('auto', 'rust', 'python')
-
 
 class SingerRuntimeError(RuntimeError):
     pass
-
-
-def runtime() -> str:
-    value = (os.getenv(RUNTIME_ENV) or 'auto').strip().lower()
-    if value not in RUNTIMES:
-        raise SingerRuntimeError(
-            f'{RUNTIME_ENV} is {value!r}; use auto, rust or python.'
-        )
-    return value
 
 
 @functools.lru_cache(maxsize=None)
@@ -52,12 +38,12 @@ def engine_connectors(binary: str, role: str) -> Tuple[str, ...]:
     return tuple(line.strip() for line in result.stdout.splitlines() if line.strip())
 
 
-# MageML's connectors that run only on the engine: their Python programs were removed once
-# the engine's matched them (ADR-0050, Rust only). Their folders keep README and templates.
+# MageML's connectors that run on the engine. Their folders keep README and templates, which
+# the editor reads.
 ENGINE_ONLY = {
     'destination': ('amazon_s3', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
-                    'google_cloud_storage', 'kafka'),
-    'source': (),
+                    'google_cloud_storage', 'kafka', 'mysql', 'postgresql'),
+    'source': ('mysql', 'postgresql'),
 }
 
 
@@ -72,47 +58,24 @@ def is_engine(command: List[str]) -> bool:
 def program(role: str, uuid: str, module_file_path: str,
             standard_module_file_path: Optional[str] = None) -> List[str]:
     """
-    The command's head for a Singer program: [engine, 'singer', role, uuid] or
-    [python, module_file_path]. A module other than MageML's own (a project's custom
-    connector) always runs as it is. Every stream and config the engine's connector takes
-    runs on it; it refuses, with the reason, what it does not.
+    The command's head for a Singer program: [engine, 'singer', role, uuid] for a connector
+    the engine runs, [python, module_file_path] for the others. A module other than MageML's
+    own (a project's custom connector) always runs as it is.
     """
-    chosen = runtime()
     custom = (standard_module_file_path is not None and module_file_path
               and os.path.abspath(module_file_path) != os.path.abspath(standard_module_file_path))
     if engine_only(role, uuid) and not custom:
-        return _engine_program(role, uuid, chosen)
-    if chosen == 'python':
-        return [PYTHON_COMMAND, module_file_path]
-    binary = _engine()
-    has = binary is not None and uuid in engine_connectors(binary, role)
-    if has and not custom:
-        return [binary, 'singer', role, uuid]
-    if chosen == 'rust':
-        if custom:
-            reason = f'{module_file_path} is a custom {role}, which runs as Python'
-        elif binary is None:
-            reason = ('no engine is installed: uv pip install "mage-ml[services]", or set '
-                      'MAGE_ENGINE_PATH')
-        else:
-            available = ', '.join(engine_connectors(binary, role)) or 'none'
-            reason = f'the engine at {binary} has no {role} {uuid} (it has: {available})'
-        raise SingerRuntimeError(f'{RUNTIME_ENV}=rust: {reason}.')
+        return _engine_program(role, uuid)
     return [PYTHON_COMMAND, module_file_path]
 
 
-def _engine_program(role: str, uuid: str, chosen: str) -> List[str]:
-    """The engine's program for a connector that has no other, or why it cannot run."""
-    if chosen == 'python':
-        raise SingerRuntimeError(
-            f'{RUNTIME_ENV}=python: the {uuid} {role} runs on the engine only; unset it or '
-            'set it to auto.'
-        )
+def _engine_program(role: str, uuid: str) -> List[str]:
+    """The engine's program for a connector, or why it cannot run."""
     binary = _engine()
     if binary is None:
         raise SingerRuntimeError(
             f'The {uuid} {role} runs on the engine, which is not installed: '
-            'uv pip install "mage-ml[services]" (Linux x86_64 and aarch64, macOS on Apple '
+            'uv pip install "mage-ml[integrations]" (Linux x86_64 and aarch64, macOS on Apple '
             'silicon), or set MAGE_ENGINE_PATH to a mage-service binary.'
         )
     if uuid not in engine_connectors(binary, role):
@@ -124,23 +87,7 @@ def _engine_program(role: str, uuid: str, chosen: str) -> List[str]:
     return [binary, 'singer', role, uuid]
 
 
-# The modes the engine's programs run besides a sync; the others run on Python.
-ENGINE_MODES = {
-    'source': ('--discover', '--discover_streams', '--test_connection', '--count_records',
-               '--load_sample_data'),
-    'destination': ('--test_connection', '--truncate_table'),
-}
-MODES = ('--discover', '--discover_streams', '--test_connection', '--count_records',
-         '--load_sample_data', '--show_templates', '--truncate_table')
-
-
 def command(role: str, uuid: str, module_file_path: str, arguments: List[str]) -> List[str]:
-    """
-    The whole command for a Singer program run with `arguments`: the engine's program when
-    it has the connector and runs the mode the arguments ask for (discovery, a connection
-    test), MageML's Python program otherwise.
-    """
-    modes = [a for a in arguments if a in MODES]
-    if any(mode not in ENGINE_MODES[role] for mode in modes) and not engine_only(role, uuid):
-        return [PYTHON_COMMAND, module_file_path, *arguments]
+    """The whole command for a Singer program run with `arguments` (a sync, discovery, a
+    connection test, a count, a sample, a truncation)."""
     return [*program(role, uuid, module_file_path), *arguments]

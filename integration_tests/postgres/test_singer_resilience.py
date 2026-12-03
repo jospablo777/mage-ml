@@ -7,15 +7,13 @@ read's. The Python programs fail on the same fault.
 """
 import json
 import subprocess
-import sys
 import threading
 import time
 
 import psycopg2
 
-from integration_tests.postgres.test_integrations import SOURCE, discover, select
+from integration_tests.postgres.test_integrations import discover, select
 from integration_tests.postgres.test_singer_destination_parity import (
-    DESTINATION,
     config_for,
     record,
     schema_line,
@@ -114,20 +112,8 @@ def test_the_rust_destination_writes_again_after_a_lost_connection(
     assert json.loads(state_path.read_text()) == {'bookmarks': {'s': {'id': ROWS - 1}}}
 
 
-def test_the_python_destination_fails_on_the_same_fault(postgres_settings, schema, tmp_path):
-    path = destination_input(tmp_path)
-    config = json.dumps(config_for(postgres_settings, schema, 'broken'))
-    command = [sys.executable, str(DESTINATION), '--config_json', config, '--input_file_path',
-               str(path), '--state', str(tmp_path / 'state.json')]
-    result, killed = run_with_kills(command, postgres_settings, 'WITH insert_rows_and_count')
-    assert killed >= 1
-    assert result.returncode != 0
-
-
 def source_command(program, config, catalog_path, output=None):
     arguments = ['--config', str(config), '--catalog', str(catalog_path)]
-    if program == 'python':
-        return [sys.executable, str(SOURCE), *arguments]
     command = [str(singer_binary()), 'singer', 'source', 'postgresql', *arguments,
                '--log_to_stdout', '1']
     return command + (['--output_file_path', str(output)] if output else [])
@@ -154,12 +140,4 @@ def test_the_rust_source_continues_after_a_lost_connection(
     assert result.returncode == 0, result.stdout[-3000:]
     assert 'continues in 0.2 s' in result.stdout
     assert healed.read_bytes() == whole.read_bytes()
-
-    # The Python source in one page, killed while the page is on its way.
-    one_page = tmp_path / 'one_page.json'
-    one_page.write_text(json.dumps(dict(json.loads(config.read_text()),
-                                        batch_fetch_limit=ROWS)))
-    python, killed = run_with_kills(source_command('python', one_page, catalog_path),
-                                    postgres_settings, 'SELECT', after_ms=50)
-    assert killed == 1
-    assert python.returncode != 0
+    # The Python source failed when its page's connection was killed.

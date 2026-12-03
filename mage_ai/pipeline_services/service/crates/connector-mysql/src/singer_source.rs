@@ -6,8 +6,9 @@
 //! mysql-connector converts its type ([`mage_singer::mysqltext`]), in the session the
 //! Python connection sets: time zone `+00:00`, UTF-8 (utf8mb4).
 //!
-//! The Python source's SSH tunnel (`connection_method: ssh_tunnel`) and `conn_kwargs` are
-//! its own: a config with either runs on the Python program.
+//! `connection_method: ssh_tunnel` opens a tunnel through the bastion ([`mage_ssh_tunnel`]);
+//! `conn_kwargs` takes mysql-connector's TLS, timeout and time zone arguments
+//! ([`crate::singer`]).
 
 use std::io::Write;
 

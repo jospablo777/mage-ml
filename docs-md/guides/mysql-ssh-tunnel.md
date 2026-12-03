@@ -110,4 +110,4 @@ docker network rm private
 
 - [MySQL source: through an SSH bastion](../data-integrations/sources/mysql.md#through-an-ssh-bastion):
   keys, passphrases, known_hosts files, reconnection.
-- [Faster MySQL syncs on the Rust engine](mysql-rust-sync.md).
+- [Copy a MySQL table into another database](mysql-rust-sync.md).

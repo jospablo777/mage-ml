@@ -71,7 +71,6 @@ def test_the_engine_writes_the_files_the_python_destination_writes(
     monkeypatch.setenv('MAGE_ENGINE_PATH', str(stream_service_binary()))
 
     def synced(runtime):
-        monkeypatch.setenv('MAGE_SINGER_RUNTIME', runtime)
         singer_runtime._engine.cache_clear()
         pipeline = build(mage_project, postgres_settings, schema, tmp_path, place, runtime)
         run_integration_pipeline(pipeline)
@@ -81,7 +80,16 @@ def test_the_engine_writes_the_files_the_python_destination_writes(
         return json.loads(json.dumps(dict(columns=columns, rows=compact(rows),
                                           count=len(rows), pandas=pandas), default=str))
 
-    want = expected('amazon_s3', 'pipeline_from_postgres', lambda: synced('python'))
+    def by_name(found):
+        """The columns in name order: a discovered catalog lists them in an order that
+        varies from run to run, and the file follows it."""
+        found = json.loads(json.dumps(found))
+        found['columns'] = sorted(found['columns'])
+        found['pandas']['columns'] = sorted(found['pandas']['columns'],
+                                            key=lambda c: c['name'])
+        return found
+
+    want = by_name(expected('amazon_s3', 'pipeline_from_postgres', lambda: synced('python')))
     assert want['count'] == 5000
     assert 'pyarrow.Field<ordered_at: timestamp[us, tz=UTC]>' in want['columns']
-    assert synced('rust') == want
+    assert by_name(synced('rust')) == want

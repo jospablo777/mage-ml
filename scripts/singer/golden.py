@@ -20,13 +20,6 @@ GOLDEN = CRATE / 'tests' / 'golden'
 
 sys.path.insert(0, str(ROOT / 'mage_integrations'))
 
-from mage_integrations.destinations.postgresql import (  # noqa: E402
-    PostgreSQL,
-)
-from mage_integrations.destinations.postgresql.utils import (  # noqa: E402
-    array_literal,
-    convert_array,
-)
 from mage_integrations.destinations.sql.constants import (  # noqa: E402
     SQL_RESERVED_WORDS_SUBSET,
 )
@@ -217,6 +210,8 @@ def names():
 
 
 def postgres_types():
+    from mage_integrations.destinations.postgresql import PostgreSQL
+
     destination = PostgreSQL(config=dict(schema='s', table='t'))
     out = {}
     for name, schema in SCHEMAS.items():
@@ -235,6 +230,8 @@ def postgres_types():
 
 
 def postgres_ddl():
+    from mage_integrations.destinations.postgresql import PostgreSQL
+
     destination = PostgreSQL(config=dict(schema='s', table='t'))
     destination.key_properties = {}
     cases = []
@@ -264,6 +261,11 @@ def postgres_ddl():
 
 
 def postgres_arrays():
+    from mage_integrations.destinations.postgresql.utils import (
+        array_literal,
+        convert_array,
+    )
+
     cases = []
     for raw in ['[1, 2, 3]', '["a", "b,c", "d}e", "q\\"r", "back\\\\slash", null]',
                 '[true, false]', '[1.5, 0.1, 1e16]', '[[1, 2], [3, 4]]', '[]',
@@ -313,6 +315,7 @@ RECORDS = {
 def postgres_values():
     """Per record and column, what the PostgreSQL destination writes: a CAST's text and
     type, an array's text, a JSONB array's elements, or NULL."""
+    from mage_integrations.destinations.postgresql import PostgreSQL
     from mage_integrations.destinations.postgresql.utils import convert_array as _ca  # noqa
 
     destination = PostgreSQL(config=dict(schema='s', table='t'))
@@ -1348,7 +1351,9 @@ def kept(name, compute):
     """
     try:
         return compute()
-    except ModuleNotFoundError:
+    except ImportError:
+        # A connector folder left with its README and templates imports as an empty package:
+        # the name is missing rather than the module.
         return json.loads((GOLDEN / f'{name}.json').read_text())
 
 
@@ -1357,16 +1362,18 @@ def main():
     write_word_table()
     fixtures = dict(
         schemas=SCHEMAS, values=values(), floats=floats(), names=names(),
-        postgres_types=postgres_types(), postgres_ddl=postgres_ddl(),
-        postgres_arrays=postgres_arrays(), latest_by_key=latest(),
-        postgres_values=postgres_values(), literals=literals(),
+        postgres_types=kept('postgres_types', postgres_types),
+        postgres_ddl=kept('postgres_ddl', postgres_ddl),
+        postgres_arrays=kept('postgres_arrays', postgres_arrays), latest_by_key=latest(),
+        postgres_values=kept('postgres_values', postgres_values), literals=literals(),
         validation_schemas=VALIDATION_SCHEMAS, validation=validation(), driver=driver(),
-        source_plans=source_plans(),
-        source_plans_mysql=source_plans_mysql(),
-        mysql_schemas=MYSQL_SCHEMAS, mysql_names=mysql_names(), mysql_ddl=mysql_ddl(),
-        mysql_cells=mysql_cells(), sdk_names=kept('sdk_names', sdk_names),
+        source_plans=kept('source_plans', source_plans),
+        source_plans_mysql=kept('source_plans_mysql', source_plans_mysql),
+        mysql_schemas=MYSQL_SCHEMAS, mysql_names=kept('mysql_names', mysql_names),
+        mysql_ddl=kept('mysql_ddl', mysql_ddl), mysql_cells=kept('mysql_cells', mysql_cells),
+        sdk_names=kept('sdk_names', sdk_names),
         clickhouse_types=kept('clickhouse_types', clickhouse_types),
-        sdk_dates=sdk_dates(), discovery=discovery(),
+        sdk_dates=sdk_dates(), discovery=kept('discovery', discovery),
     )
     pg_text = postgres_text_values()
     if pg_text is not None:

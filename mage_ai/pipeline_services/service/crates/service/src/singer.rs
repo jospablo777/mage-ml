@@ -80,7 +80,8 @@ pub(crate) struct SingerArgs {
     /// Destination: empty the table before a FULL_TABLE sync, and exit.
     #[arg(long = "truncate_table")]
     truncate_table: bool,
-    /// Print the connector's config templates (the Python program's; not in the engine).
+    /// Print the connector's config templates: refused, MageML reads them from the
+    /// connector's templates folder.
     #[arg(long = "show_templates")]
     show_templates: bool,
     /// Source: the state (bookmarks) as JSON.
@@ -96,7 +97,7 @@ pub(crate) struct SingerArgs {
     /// output, where only the logs go.
     #[arg(long = "output_file_path")]
     output_file_path: Option<PathBuf>,
-    /// Source modes the Python program has; the engine syncs only.
+    /// Source modes besides a sync.
     #[arg(long)]
     discover: bool,
     #[arg(long = "discover_streams")]
@@ -713,7 +714,9 @@ fn destination(
 ) -> Result<(), SingerError> {
     if args.show_templates {
         return Err(SingerError::Invalid(
-            "--show_templates: the config templates are the Python program's.".into(),
+            "--show_templates: the engine has no templates; MageML reads them from the \
+             connector's templates folder in mage_integrations."
+                .into(),
         ));
     }
     let config = args.config()?;
@@ -796,7 +799,9 @@ fn clickhouse_destination(
 
     if args.show_templates {
         return Err(SingerError::Invalid(
-            "--show_templates: the config templates are the Python program's.".into(),
+            "--show_templates: the engine has no templates; MageML reads them from the \
+             connector's templates folder in mage_integrations."
+                .into(),
         ));
     }
     let mut writer = SingerClickHouse::connect(config)?;

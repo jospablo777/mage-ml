@@ -107,4 +107,4 @@ A slot that no pipeline reads keeps the log on the server: drop it
 
 - [PostgreSQL source: how log-based replication works](../data-integrations/sources/postgresql.md#how-log-based-replication-works):
   keys, `REPLICA IDENTITY`, reconnection.
-- [Faster PostgreSQL syncs on the Rust engine](postgres-rust-destination.md).
+- [Copy a PostgreSQL table into another](postgres-rust-destination.md).

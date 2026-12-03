@@ -1,13 +1,14 @@
 """
-SQL sources page within their batch and write bookmark and filter values as literals that
-PostgreSQL reads whole: I-651 (pages read past _limit), I-652 (timestamptz bookmarks lost
-their offset), I-653 (a quote ended the literal).
+SQL sources page within their batch and write filter values as whole literals: I-651
+(pages read past _limit), I-653 (a quote ended the literal). Through Redshift, a source
+whose program is the shared SQL one (PostgreSQL's runs on the engine, where I-652, a
+timestamptz bookmark that lost its offset, is tested).
 """
 import unittest
 from unittest.mock import patch
 
 from mage_integrations.sources.catalog import Catalog
-from mage_integrations.sources.postgresql import PostgreSQL
+from mage_integrations.sources.redshift import Redshift
 
 PROPERTIES = {
     'id': {'type': ['integer']},
@@ -24,9 +25,9 @@ def source(query, state=None, **config):
         tap_stream_id='t', stream='t', schema=dict(properties=PROPERTIES), metadata=metadata,
         replication_method='INCREMENTAL', replication_key='updated_at', key_properties=['id'],
     )]))
-    return PostgreSQL(
+    return Redshift(
         catalog=catalog, query=query, state=state, verbose=0,
-        config=dict(database='d', host='h', password='p', username='u', schema='s', **config),
+        config=dict(database='d', host='h', password='p', user='u', schema='s', **config),
     )
 
 
@@ -76,7 +77,7 @@ class PagingTest(unittest.TestCase):
 
 
 class LiteralsTest(unittest.TestCase):
-    def test_quotes_and_timestamptz_bookmarks_reach_postgresql_whole(self):
+    def test_quotes_reach_the_database_whole(self):
         pages = Pages(0)
         src = source({'name': "o'brien"})
         stream = src.catalog.streams[0]
@@ -84,6 +85,4 @@ class LiteralsTest(unittest.TestCase):
             list(src.load_data(stream, query=src.query,
                                bookmarks={'updated_at': '2026-01-02T03:04:05+05:30'}))
         sql = pages.queries[0]
-        self.assertIn(""""name" = CAST('o''brien' AS VARCHAR)""", sql)
-        # An untyped literal: PostgreSQL reads it as the column's type, offset included.
-        self.assertIn(""""updated_at" >= '2026-01-02T03:04:05+05:30'""", sql)
+        self.assertIn("""= CAST('o''brien' AS VARCHAR)""", sql)

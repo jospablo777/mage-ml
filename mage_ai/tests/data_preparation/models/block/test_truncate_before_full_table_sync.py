@@ -28,20 +28,7 @@ class ShouldTruncateTest(TestCase):
         self.assertFalse(should_truncate(None, 'FULL_TABLE'))
 
 
-class PythonRuntime:
-    """
-    The Python programs, whether or not an engine is installed: the patched Popen would
-    also answer the engine's connector list (CI installs the engine with the integrations).
-    """
-
-    def setUp(self):
-        super().setUp()
-        runtime = patch.dict(os.environ, MAGE_SINGER_RUNTIME='python')
-        runtime.start()
-        self.addCleanup(runtime.stop)
-
-
-class IntegrationPipelineTest(PythonRuntime, TestCase):
+class IntegrationPipelineTest(TestCase):
     """A stream's batches run in order in an integration pipeline: the first truncates."""
 
     def run_exporter(self, index: int, config: dict, replication_method='FULL_TABLE'):
@@ -87,7 +74,9 @@ class IntegrationPipelineTest(PythonRuntime, TestCase):
         )
 
 
-class BatchPipelineTest(PythonRuntime, TestCase):
+class BatchPipelineTest(TestCase):
+    """Through Redshift, a destination whose program is Python's: the patched Popen stands
+    for it (PostgreSQL's runs on the engine, which truncates on its own, tested there)."""
     """Batches run in parallel in a batch pipeline: the stream's controller truncates."""
 
     def block(self, config: dict, replication_method='FULL_TABLE'):
@@ -106,7 +95,7 @@ class BatchPipelineTest(PythonRuntime, TestCase):
                 tap_stream_id='users',
             )]),
             config=dict(config),
-            data_integration_uuid='postgresql',
+            data_integration_uuid='redshift',
         )
         return block
 

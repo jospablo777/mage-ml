@@ -1,18 +1,16 @@
 """
 Change data capture with the PostgreSQL source: LOG_BASED replication, which reads the
 write-ahead log through a logical replication slot with pgoutput, written to the PostgreSQL
-destination. Each test runs the Python program and the engine's.
+destination, on the engine (each test ran the Python program too while it existed).
 """
 import json
 import subprocess
-import sys
 import time
 import uuid
 
 import pytest
 
 from integration_tests.postgres.test_integrations import (
-    SOURCE,
     connection_config,
     destination,
     discover,
@@ -23,10 +21,9 @@ from integration_tests.postgres.test_integrations import (
 LARGE = 'x' * 20_000
 
 
-@pytest.fixture(params=['python', 'rust'])
-def cdc(request, postgres_settings, pg, schema):
-    """A table with a publication and a pgoutput replication slot of its own, and the
-    source program that reads it."""
+@pytest.fixture
+def cdc(postgres_settings, pg, schema):
+    """A table with a publication and a pgoutput replication slot of its own."""
     slot = f'it_{uuid.uuid4().hex[:12]}'
     publication = f'it_{uuid.uuid4().hex[:12]}'
     with pg.cursor() as cursor:
@@ -55,7 +52,7 @@ def cdc(request, postgres_settings, pg, schema):
             "SELECT pg_create_logical_replication_slot(%s, 'pgoutput')", (slot,),
         )
     pg.commit()
-    yield dict(slot=slot, publication=publication, program=request.param)
+    yield dict(slot=slot, publication=publication)
     with pg.cursor() as cursor:
         cursor.execute('SELECT pg_drop_replication_slot(%s)', (slot,))
         cursor.execute(f'DROP PUBLICATION {publication}')
@@ -74,7 +71,6 @@ class Syncs:
 
     def __init__(self, postgres_settings, schema, cdc, tmp_path, poll_seconds=30):
         self.tmp_path = tmp_path
-        self.program = cdc['program']
         self.state = None
         self.history = []
         config = connection_config(
@@ -95,9 +91,8 @@ class Syncs:
         self.catalog_path.write_text(json.dumps(catalog))
 
     def args(self):
-        head = ([sys.executable, str(SOURCE)] if self.program == 'python'
-                else [str(singer_binary()), 'singer', 'source', 'postgresql'])
-        args = [*head, '--config', str(self.config_path), '--catalog', str(self.catalog_path)]
+        args = [str(singer_binary()), 'singer', 'source', 'postgresql', '--config',
+                str(self.config_path), '--catalog', str(self.catalog_path)]
         if self.state is not None:
             state_path = self.tmp_path / 'state.json'
             state_path.write_text(json.dumps(self.state))

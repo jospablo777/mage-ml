@@ -40,14 +40,15 @@ Provide the following credentials when setting up PostgreSQL as a destination:
 
 ---
 
-## The Rust destination
+## How the destination writes
 
-With the stream engine installed (`uv pip install "mage-ml[services]"`), MageML writes to
-PostgreSQL with the engine's Rust program instead of the Python one. It writes the same
-tables, columns, types and values, and the same state; only the speed and the memory change.
-Measured on 1M rows of 8 columns (PostgreSQL 17 in Docker, Apple silicon):
+The destination runs on the engine (`mage-service`), installed with
+`uv pip install "mage-ml[integrations]"` (Linux x86_64 and aarch64, macOS on Apple
+silicon). It writes the tables, columns, types, values and state MageML's Python
+program wrote, which it replaced. Measured on 1M rows of 8 columns (PostgreSQL 17 in Docker,
+Apple silicon):
 
-| | Python | Rust |
+| | Python program (removed) | Engine |
 | --- | --- | --- |
 | Into a new table | 20.6 s | 2.5 s |
 | Again, every row updated by key | 22.5 s | 4.2 s |
@@ -63,7 +64,7 @@ Measured on 1M rows of 8 columns (PostgreSQL 17 in Docker, Apple silicon):
 - A column added to the stream's schema while a run is under way is added to the table
   before its rows are written.
 - The connection reads `PGSSLMODE`, `PGSSLROOTCERT`, `PGTZ`, `PGDATESTYLE`, `PGOPTIONS`,
-  `PGCONNECT_TIMEOUT` and `PGPASSWORD`, as the Python program's driver did; `sslmode` and
+  `PGCONNECT_TIMEOUT` and `PGPASSWORD`, as psycopg2 did; `sslmode` and
   `sslrootcert` in the config work too.
 - Each batch's log line `Export data completed.` says its rows (`records_inserted`) and its
   time (`write_ms`).
@@ -75,10 +76,8 @@ Measured on 1M rows of 8 columns (PostgreSQL 17 in Docker, Apple silicon):
 - Errors carry PostgreSQL's own detail, hint and place (for a value it refuses, the line and
   column of the batch).
 
-`MAGE_SINGER_RUNTIME` chooses: `auto` (the default: Rust when the installed engine has the
-destination), `rust` (an error when it cannot be used, which says why) or `python`. A
-project's own destination module always runs as it is. The [Rust destination
-tutorial](../../guides/postgres-rust-destination.md) compares the two on your machine.
+A project's own destination module runs as it is. The [PostgreSQL load
+tutorial](../../guides/postgres-rust-destination.md) copies a million rows.
 
 ## Notes
 

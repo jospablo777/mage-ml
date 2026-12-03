@@ -33,7 +33,6 @@ dependencies = [
   "paramiko>=5.0",
   "pendulum>=3.2",
   "protobuf<7,>=6.0",
-  "psycopg2-binary>=2.9.10",
   "pyarrow>=26.0.0",
   "pymongo>=4.6.3,<5",
   "python-dateutil>=2.9",

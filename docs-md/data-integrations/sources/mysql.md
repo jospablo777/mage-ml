@@ -36,14 +36,15 @@ To set up the MySQL source, provide the following configuration parameters:
 
 <br/>
 
-## The Rust source
+## How the source reads
 
-With the stream engine installed (`uv pip install "mage-ml[services]"`), FULL_TABLE and
-INCREMENTAL streams are read by the engine's Rust program instead of the Python one. Its
-output is the same, line for line; it is faster and lighter, and it heals. Measured on 1M
-rows of 8 columns (MySQL 8.4 in Docker, Apple silicon):
+The source runs on the engine (`mage-service`), installed with
+`uv pip install "mage-ml[integrations]"` (Linux x86_64 and aarch64, macOS on Apple
+silicon). Its output is, line for line, what MageML's Python program wrote, which it
+replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 columns (MySQL
+8.4 in Docker, Apple silicon):
 
-| | Python | Rust |
+| | Python program (removed) | Engine |
 | --- | --- | --- |
 | 1M rows, `batch_fetch_limit` 50,000 (the default) | 30.2 s, 243 MB | 1.1 s, 22 MB |
 | 1M rows, `batch_fetch_limit` 1,000,000 | 9.2 s, 928 MB | 1.1 s, 22 MB |
@@ -70,8 +71,7 @@ rows of 8 columns (MySQL 8.4 in Docker, Apple silicon):
   argument stops the run, naming it.
 - The MySQL source reads `FULL_TABLE` and `INCREMENTAL` streams; a `LOG_BASED` stream
   stops the sync with that reason (the Python source failed on it too). A stream pipeline's
-  MySQL source reads the binary log for changes. `MAGE_SINGER_RUNTIME` chooses: `auto`
-  (the default), `rust` or `python`.
+  MySQL source reads the binary log for changes.
 
 The [Rust MySQL sync tutorial](../../guides/mysql-rust-sync.md) compares the two on your
 machine.

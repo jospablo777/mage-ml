@@ -31,14 +31,15 @@ To set up the PostgreSQL source, provide the following connection parameters:
 
 <br/>
 
-## The Rust source
+## How the source reads
 
-With the stream engine installed (`uv pip install "mage-ml[services]"`), FULL_TABLE and
-INCREMENTAL streams are read by the engine's Rust program instead of the Python one. Its
-output is the same, line for line; it is faster and lighter, and it heals. Measured on 1M
-rows of 8 columns (PostgreSQL 17 in Docker, Apple silicon):
+The source runs on the engine (`mage-service`), installed with
+`uv pip install "mage-ml[integrations]"` (Linux x86_64 and aarch64, macOS on Apple
+silicon). Its output is, line for line, what MageML's Python program wrote, which it
+replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 columns
+(PostgreSQL 17 in Docker, Apple silicon):
 
-| | Python | Rust |
+| | Python program (removed) | Engine |
 | --- | --- | --- |
 | 1M rows | 30.1 s, 229 MB | 1.2 s, 20 MB |
 | 10 rows | 0.31 s, 142 MB | 0.01 s, 18 MB |
@@ -56,9 +57,8 @@ rows of 8 columns (PostgreSQL 17 in Docker, Apple silicon):
   at the start of each sync, their new columns added and selected. Sample data shows each
   value as the sync writes it (dates and decimals as their text and numbers, JSON columns
   as objects); the Python source's sample failed on `uuid` and `bytea` columns.
-- `LOG_BASED` streams run on the engine too: see
+- `LOG_BASED` streams: see
   [How log-based replication works](#how-log-based-replication-works).
-  `MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`.
 
 ## Change Data Capture (CDC)
 

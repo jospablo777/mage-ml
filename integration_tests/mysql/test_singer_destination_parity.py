@@ -373,12 +373,14 @@ def big_input(tmp_path, name):
     return folder, path
 
 
-def inserting(my, table):
+def inserting(my, table, database):
+    """The connections writing `table` of this test's database: tests run in parallel, and
+    another one's table may have the same name."""
     with my.cursor() as cursor:
         cursor.execute(
             "SELECT id FROM information_schema.processlist WHERE command = 'Query' "
-            'AND (info LIKE %s OR info LIKE %s) AND id <> CONNECTION_ID()',
-            (f'INSERT%`{table}`%', f'LOAD DATA%`{table}`%'))
+            'AND (info LIKE %s OR info LIKE %s) AND db = %s AND id <> CONNECTION_ID()',
+            (f'INSERT%`{table}`%', f'LOAD DATA%`{table}`%', database))
         return [row[0] for row in cursor.fetchall()]
 
 
@@ -394,7 +396,7 @@ def test_a_killed_destination_leaves_no_part_of_its_batch(mysql_settings, my, my
     cmd = command('rust', config, path, state_path)
     process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     deadline = time.monotonic() + 300
-    while time.monotonic() < deadline and not inserting(my, 'killed'):
+    while time.monotonic() < deadline and not inserting(my, 'killed', mysql_database):
         time.sleep(0.005)
     process.send_signal(signal.SIGKILL)
     process.wait()
@@ -411,7 +413,7 @@ def test_a_killed_destination_leaves_no_part_of_its_batch(mysql_settings, my, my
         assert cursor.fetchone() == (BIG, BIG)
 
 
-def kill_inserts(mysql_settings, table, stop, killed, times):
+def kill_inserts(mysql_settings, table, database, stop, killed, times):
     import mysql.connector
 
     watcher = mysql.connector.connect(**mysql_settings)
@@ -421,8 +423,9 @@ def kill_inserts(mysql_settings, table, stop, killed, times):
             with watcher.cursor() as cursor:
                 cursor.execute(
                     "SELECT id FROM information_schema.processlist WHERE command = 'Query' "
-                    'AND (info LIKE %s OR info LIKE %s) AND id <> CONNECTION_ID()',
-                    (f'INSERT%{table}%', f'LOAD DATA%{table}%'))
+                    'AND (info LIKE %s OR info LIKE %s) AND db = %s '
+                    'AND id <> CONNECTION_ID()',
+                    (f'INSERT%{table}%', f'LOAD DATA%{table}%', database))
                 for (pid,) in cursor.fetchall():
                     try:
                         cursor.execute(f'KILL CONNECTION {int(pid)}')
@@ -434,11 +437,11 @@ def kill_inserts(mysql_settings, table, stop, killed, times):
         watcher.close()
 
 
-def run_with_kills(cmd, mysql_settings, table, times):
+def run_with_kills(cmd, mysql_settings, table, database, times):
     env = dict(os.environ, MAGE_SINGER_RETRY_SECONDS='0.2', MAGE_SINGER_RETRIES='5')
     stop, killed = threading.Event(), [0]
     watcher = threading.Thread(target=kill_inserts,
-                               args=(mysql_settings, table, stop, killed, times))
+                               args=(mysql_settings, table, database, stop, killed, times))
     watcher.start()
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=env)
@@ -455,7 +458,7 @@ def test_the_rust_destination_writes_again_after_a_lost_connection(
     state_path = folder / 'state.json'
     config = connection_config(mysql_settings, mysql_database, table='healed')
     result, killed = run_with_kills(command('rust', config, path, state_path),
-                                    mysql_settings, 'healed', times=2)
+                                    mysql_settings, 'healed', mysql_database, times=2)
     assert killed == 2, result.stdout[-2000:]
     assert result.returncode == 0, result.stdout[-3000:]
     assert 'tried again in 0.2 s (retry 1 of 5)' in result.stdout

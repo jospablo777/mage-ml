@@ -4,9 +4,7 @@ from unittest.mock import MagicMock, patch
 from mage_integrations.destinations.bigquery import BigQuery
 from mage_integrations.destinations.doris import Doris
 from mage_integrations.destinations.mssql import MSSQL
-from mage_integrations.destinations.mysql import MySQL
 from mage_integrations.destinations.oracledb import OracleDB
-from mage_integrations.destinations.postgresql import PostgreSQL
 from mage_integrations.destinations.redshift import Redshift
 from mage_integrations.destinations.snowflake import Snowflake
 from mage_integrations.destinations.sql.base import Destination
@@ -26,9 +24,7 @@ class TruncateCommandTests(unittest.TestCase):
             BigQuery: 'TRUNCATE TABLE `db.sch.users`',
             Doris: 'TRUNCATE TABLE db.users',
             MSSQL: 'TRUNCATE TABLE sch.users',
-            MySQL: 'TRUNCATE TABLE db.users',
             OracleDB: 'TRUNCATE TABLE users',
-            PostgreSQL: 'TRUNCATE TABLE "sch"."users"',
             Redshift: 'TRUNCATE TABLE sch.users',
             Snowflake: 'TRUNCATE TABLE "db"."sch"."users"',
             Teradata: 'DELETE FROM db.users ALL',
@@ -52,7 +48,7 @@ class TruncateCommandTests(unittest.TestCase):
 
 class TruncateTableTests(unittest.TestCase):
     def destination(self, exists: bool):
-        destination = PostgreSQL(config=dict(schema='sch', table='users'))
+        destination = Redshift(config=dict(schema='sch', table='users'))
         connection = MagicMock()
         destination.build_connection = MagicMock(return_value=connection)
         destination.does_table_exist = MagicMock(return_value=exists)
@@ -64,7 +60,7 @@ class TruncateTableTests(unittest.TestCase):
         destination.truncate_table()
 
         connection.execute.assert_called_once_with(
-            ['TRUNCATE TABLE "sch"."users"'],
+            ['TRUNCATE TABLE sch.users'],
             commit=True,
         )
 
@@ -87,7 +83,7 @@ class TruncateTableTests(unittest.TestCase):
         destination, connection = self.destination(exists=True)
         destination.should_truncate_table = True
 
-        with patch.object(PostgreSQL, '_process') as process:
+        with patch.object(Redshift, '_process') as process:
             destination.process(None)
 
         process.assert_not_called()

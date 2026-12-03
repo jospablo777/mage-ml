@@ -48,14 +48,15 @@ You must provide the following parameters when configuring the MySQL destination
 
 ---
 
-## The Rust destination
+## How the destination writes
 
-With the stream engine installed (`uv pip install "mage-ml[services]"`), MageML writes to
-MySQL with the engine's Rust program instead of the Python one. It writes the same tables,
-columns, types and values, and the same state. Measured on 1M rows of 8 columns (MySQL 8.4
-in Docker, Apple silicon):
+The destination runs on the engine (`mage-service`), installed with
+`uv pip install "mage-ml[integrations]"` (Linux x86_64 and aarch64, macOS on Apple
+silicon). It writes the tables, columns, types, values and state MageML's Python
+program wrote, which it replaced. Measured on 1M rows of 8 columns (MySQL 8.4 in Docker,
+Apple silicon):
 
-| | Python | Rust |
+| | Python program (removed) | Engine |
 | --- | --- | --- |
 | Into a new table | 20.4 s, 2.48 GB | 4.7 s, 337 MB |
 | Again, every row updated by key | 22.4 s, 2.48 GB | 6.9 s, 442 MB |
@@ -94,10 +95,8 @@ in Docker, Apple silicon):
 - `connection_method: ssh_tunnel` runs on the engine: see
   [Through an SSH bastion](../sources/mysql.md#through-an-ssh-bastion).
 
-`MAGE_SINGER_RUNTIME` chooses: `auto` (the default: Rust when the installed engine has the
-destination), `rust` (an error when it cannot be used, which says why) or `python`. A
-project's own destination module always runs as it is. The [Rust MySQL sync
-tutorial](../../guides/mysql-rust-sync.md) compares the two on your machine.
+A project's own destination module runs as it is. The [MySQL sync
+tutorial](../../guides/mysql-rust-sync.md) copies a million rows.
 
 ---
 

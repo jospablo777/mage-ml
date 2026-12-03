@@ -9,7 +9,7 @@ from singer.schema import Schema
 from mage_integrations.sources.base import Source
 from mage_integrations.sources.catalog import Catalog, CatalogEntry
 from mage_integrations.sources.intercom import Intercom
-from mage_integrations.sources.postgresql import PostgreSQL
+from mage_integrations.sources.redshift import Redshift
 from mage_integrations.sources.stripe import Stripe
 
 ABSOLUTE_PATH = os.path.abspath(os.path.dirname(__file__))
@@ -56,7 +56,7 @@ class BaseSourceTests(unittest.TestCase):
 
     def test_templates(self):
         # Template folders exist in the different integration source folders.
-        source = PostgreSQL()
+        source = Redshift()
         templates = source.templates()
         self.assertEqual(
             templates,
@@ -65,11 +65,10 @@ class BaseSourceTests(unittest.TestCase):
                     'database': '',
                     'host': '',
                     'password': '',
-                    'port': 5432,
-                    'publication_name': '',
+                    'port': 5439,
+                    'region': '',
                     'schema': '',
-                    'username': '',
-                    'replication_slot': '',
+                    'user': '',
                 }
             },
         )

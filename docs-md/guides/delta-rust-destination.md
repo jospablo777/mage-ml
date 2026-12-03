@@ -96,4 +96,4 @@ Remove `shop/orders` from the bucket.
 - [Delta Lake (S3) destination](../data-integrations/destinations/delta_lake_s3.md#the-rust-destination):
   columns and types, `overwrite` with partitions, one commit per batch, no batch written
   twice after a lost reply.
-- [Faster PostgreSQL syncs on the Rust engine](postgres-rust-destination.md).
+- [Copy a PostgreSQL table into another](postgres-rust-destination.md).

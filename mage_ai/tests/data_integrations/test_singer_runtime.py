@@ -1,4 +1,5 @@
-"""Which program runs a Singer connector: the engine's Rust one, or MageML's Python one."""
+"""Which program runs a Singer connector: the engine's, for the connectors it has, else
+MageML's Python one."""
 import os
 import stat
 import tempfile
@@ -32,104 +33,82 @@ class SingerRuntimeTest(TestCase):
         singer_runtime.engine_connectors.cache_clear()
         self.folder = tempfile.mkdtemp()
 
-    def run_with(self, runtime=None, engine=None, module=MODULE, standard=MODULE,
-                 uuid='postgresql', role='destination'):
-        env = {k: v for k, v in os.environ.items()
-               if k not in ('MAGE_SINGER_RUNTIME', 'MAGE_ENGINE_PATH')}
-        if runtime:
-            env['MAGE_SINGER_RUNTIME'] = runtime
+    def engine(self, engine):
+        env = {k: v for k, v in os.environ.items() if k != 'MAGE_ENGINE_PATH'}
         if engine:
             env['MAGE_ENGINE_PATH'] = engine
-        with patch.dict(os.environ, env, clear=True), \
-                patch('mage_ai.pipeline_services.engine.shutil.which', return_value=None), \
-                patch('mage_ai.pipeline_services.engine._executable',
-                      side_effect=lambda p: str(p) == str(engine) and os.access(p, os.X_OK)):
+        return [
+            patch.dict(os.environ, env, clear=True),
+            patch('mage_ai.pipeline_services.engine.shutil.which', return_value=None),
+            patch('mage_ai.pipeline_services.engine._executable',
+                  side_effect=lambda p: str(p) == str(engine) and os.access(p, os.X_OK)),
+        ]
+
+    def run_with(self, engine=None, module=MODULE, standard=MODULE, uuid='postgresql',
+                 role='destination'):
+        patches = self.engine(engine)
+        for patcher in patches:
+            patcher.start()
+        try:
             singer_runtime._engine.cache_clear()
             return singer_runtime.program(role, uuid, module, standard)
+        finally:
+            for patcher in reversed(patches):
+                patcher.stop()
 
-    def test_auto_runs_the_engines_program_when_it_has_the_connector(self):
+    def test_the_engines_connectors_run_on_it(self):
+        engine = fake_engine(self.folder, destinations=('postgresql', 'mysql', 'kafka'))
+        for role, uuid in (('destination', 'postgresql'), ('source', 'postgresql'),
+                           ('source', 'mysql'), ('destination', 'kafka')):
+            module = f'/site-packages/mage_integrations/{role}s/{uuid}/__init__.py'
+            self.assertEqual(self.run_with(engine=engine, uuid=uuid, role=role, module=module,
+                                           standard=module),
+                             [engine, 'singer', role, uuid])
+
+    def test_the_others_run_on_python_whatever_engine_there_is(self):
         engine = fake_engine(self.folder)
-        self.assertEqual(self.run_with(engine=engine),
-                         [engine, 'singer', 'destination', 'postgresql'])
-        self.assertEqual(self.run_with(engine=engine, uuid='snowflake'),
-                         [PYTHON_COMMAND, MODULE])
-
-    def test_auto_runs_python_without_an_engine_or_with_an_older_one(self):
-        self.assertEqual(self.run_with(), [PYTHON_COMMAND, MODULE])
-        older = fake_engine(self.folder, singer=False)
-        self.assertEqual(self.run_with(engine=older), [PYTHON_COMMAND, MODULE])
+        snowflake = '/site-packages/mage_integrations/destinations/snowflake/__init__.py'
+        self.assertEqual(self.run_with(engine=engine, uuid='snowflake', module=snowflake,
+                                       standard=snowflake),
+                         [PYTHON_COMMAND, snowflake])
+        self.assertEqual(self.run_with(uuid='snowflake', module=snowflake, standard=snowflake),
+                         [PYTHON_COMMAND, snowflake])
 
     def test_a_projects_own_connector_runs_as_it_is(self):
         engine = fake_engine(self.folder)
         custom = '/project/custom/postgresql.py'
         self.assertEqual(self.run_with(engine=engine, module=custom),
                          [PYTHON_COMMAND, custom])
-        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'custom destination'):
-            self.run_with('rust', engine=engine, module=custom)
 
-    def test_python_and_rust_are_what_they_say(self):
-        engine = fake_engine(self.folder)
-        self.assertEqual(self.run_with('python', engine=engine), [PYTHON_COMMAND, MODULE])
-        self.assertEqual(self.run_with('RUST', engine=engine)[1:],
-                         ['singer', 'destination', 'postgresql'])
-        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'no engine is installed'):
-            self.run_with('rust')
-        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'it has: postgresql'):
-            self.run_with('rust', engine=engine, uuid='mysql')
-        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'use auto, rust'):
-            self.run_with('fast')
+    def test_without_the_engine_or_its_connector_the_reason_is_given(self):
+        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError,
+                                    'not installed: uv pip install "mage-ml\\[integrations\\]"'):
+            self.run_with()
+        older = fake_engine(self.folder, destinations=('postgresql',))
+        module = '/site-packages/mage_integrations/destinations/kafka/__init__.py'
+        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError,
+                                    'it has: postgresql.*update it'):
+            self.run_with(engine=older, uuid='kafka', module=module, standard=module)
+        without_singer = fake_engine(tempfile.mkdtemp(), singer=False)
+        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'it has: none'):
+            self.run_with(engine=without_singer)
 
-    def test_every_stream_runs_on_the_engine(self):
-        """LOG_BASED streams were the last the engine left to Python."""
-        engine = fake_engine(self.folder)
-        self.assertEqual(self.run_with(engine=engine, role='source')[1:],
-                         ['singer', 'source', 'postgresql'])
-
-    def test_commands_run_the_modes_the_engine_has_on_it(self):
+    def test_commands_run_every_mode_on_the_engine(self):
         engine = fake_engine(self.folder)
         source = '/site-packages/mage_integrations/sources/postgresql/__init__.py'
-        env = {k: v for k, v in os.environ.items()
-               if k not in ('MAGE_SINGER_RUNTIME', 'MAGE_ENGINE_PATH')}
-        env['MAGE_ENGINE_PATH'] = engine
-        with patch.dict(os.environ, env, clear=True), \
-                patch('mage_ai.pipeline_services.engine.shutil.which', return_value=None), \
-                patch('mage_ai.pipeline_services.engine._executable',
-                      side_effect=lambda p: str(p) == str(engine) and os.access(p, os.X_OK)):
-            singer_runtime._engine.cache_clear()
-            config = '{"schema": "s"}'
-
-            def command(role, *arguments):
-                return singer_runtime.command(role, 'postgresql',
-                                              source if role == 'source' else MODULE,
-                                              ['--config_json', config, *arguments])
-
-            for flags in (['--discover'], ['--discover', '--discover_streams'],
-                          ['--test_connection'], ['--count_records'], ['--load_sample_data']):
-                self.assertEqual(command('source', *flags)[:4],
-                                 [engine, 'singer', 'source', 'postgresql'], flags)
-            self.assertEqual(command('destination', '--test_connection')[:3],
-                             [engine, 'singer', 'destination'])
-            # Templates run on Python; every config runs on the engine (SSH tunnels,
-            # mysql-connector arguments, S3 roles), which refuses what it does not take.
-            self.assertEqual(command('source', '--show_templates')[:2],
-                             [PYTHON_COMMAND, source])
-            for config in ('{"connection_method": "ssh_tunnel"}',
-                           '{"conn_kwargs": {"ssl_ca": "/ca.pem"}}',
-                           '{"role_arn": "arn:aws:iam::1:role/r"}'):
-                self.assertEqual(command('source', '--discover')[:2], [engine, 'singer'],
-                                 config)
-
-    def test_a_connector_that_runs_only_on_the_engine_never_falls_back(self):
-        engine = fake_engine(self.folder, destinations=('postgresql', 'kafka'))
-        module = '/site-packages/mage_integrations/destinations/kafka/__init__.py'
-        self.assertEqual(self.run_with(engine=engine, uuid='kafka', module=module,
-                                       standard=module),
-                         [engine, 'singer', 'destination', 'kafka'])
-        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'not installed'):
-            self.run_with(uuid='kafka', module=module, standard=module)
-        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'engine only'):
-            self.run_with('python', engine=engine, uuid='kafka', module=module,
-                          standard=module)
-        older = fake_engine(tempfile.mkdtemp(), destinations=('postgresql',))
-        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'update it'):
-            self.run_with(engine=older, uuid='kafka', module=module, standard=module)
+        patches = self.engine(engine)
+        for patcher in patches:
+            patcher.start()
+        self.addCleanup(lambda: [p.stop() for p in reversed(patches)])
+        singer_runtime._engine.cache_clear()
+        for flags in (['--discover'], ['--discover', '--discover_streams'],
+                      ['--test_connection'], ['--count_records'], ['--load_sample_data'],
+                      []):
+            self.assertEqual(
+                singer_runtime.command('source', 'postgresql', source,
+                                       ['--config_json', '{"schema": "s"}', *flags]),
+                [engine, 'singer', 'source', 'postgresql', '--config_json', '{"schema": "s"}',
+                 *flags])
+        self.assertEqual(
+            singer_runtime.command('destination', 'postgresql', MODULE, ['--truncate_table'])[:4],
+            [engine, 'singer', 'destination', 'postgresql'])

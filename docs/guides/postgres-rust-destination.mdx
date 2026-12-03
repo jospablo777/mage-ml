@@ -1,27 +1,27 @@
 ---
-title: "Faster PostgreSQL syncs on the Rust engine"
-sidebarTitle: "Rust PostgreSQL sync"
-description: "Sync a million rows from one PostgreSQL table into another with a data integration pipeline, once with the Python source and destination and once with the engine's Rust ones, and compare."
+title: "Copy a PostgreSQL table into another"
+sidebarTitle: "PostgreSQL sync"
+description: "Copy a million-row PostgreSQL table into another schema with a data integration pipeline, on the engine, and check the copy against the source."
 ---
 
-You build a data integration pipeline that copies a table of a million rows from one
-PostgreSQL database into another, run it with the Python source and destination and then with
-the Rust ones, and check that both wrote the same rows. It takes about fifteen minutes.
+You build a data integration pipeline that copies a PostgreSQL table of a million rows into
+another schema, run it, and check the copy against the source. It takes about ten minutes.
 
 ## Before you start
 
-- MageML with the integrations and the stream engine:
-  `uv pip install "mage-ml[integrations,postgres,services]"`. The `services` extra installs
-  the engine (Linux x86_64 and aarch64, macOS on Apple silicon); without it MageML uses the
-  Python destination.
+- MageML with the integrations: `uv pip install "mage-ml[integrations,postgres]"`. It
+  installs the engine (`mage-service`, Linux x86_64 and aarch64, macOS on Apple silicon),
+  which runs the PostgreSQL source and destination.
 - Docker, for PostgreSQL.
 
 ## 1. Start PostgreSQL with a source table
 
 ```bash
 docker run -d --name postgres -e POSTGRES_PASSWORD=mage -p 5432:5432 postgres:17
+sleep 5
 docker exec postgres psql -U postgres -c "
   CREATE SCHEMA shop;
+  CREATE SCHEMA copy;
   CREATE TABLE shop.orders (id bigint PRIMARY KEY, customer text, amount numeric(12, 2),
     units integer, ordered_at timestamptz, paid boolean, note text);
   INSERT INTO shop.orders SELECT n, 'c' || (n % 5000), (n % 10000) / 100.0, n % 7,
@@ -31,7 +31,7 @@ docker exec postgres psql -U postgres -c "
 
 ## 2. Build the pipeline
 
-Start MageML (`mage start rust_demo`), then follow
+Start MageML (`PGPASSWORD=mage mage start sync_demo`), then follow
 [How to build a data integration pipeline](/guides/data-integration-pipeline):
 
 1. **New pipeline** → **Data integration**.
@@ -46,7 +46,7 @@ Start MageML (`mage start rust_demo`), then follow
    schema: shop
    ```
 
-3. Destination **PostgreSQL**, writing into the schema `copy_python`:
+3. Destination **PostgreSQL**, writing into the schema `copy`:
 
    ```yaml
    database: postgres
@@ -54,52 +54,32 @@ Start MageML (`mage start rust_demo`), then follow
    port: 5432
    username: postgres
    password: "{{ env_var('PGPASSWORD') }}"
-   schema: copy_python
+   schema: copy
    table: orders
    ```
 
-Start MageML with `PGPASSWORD=mage` in its environment.
+## 3. Run it
 
-## 3. Run it with the Python programs
+Run the pipeline once (**Run@once** in its triggers). The source's `Load data for stream
+orders completed.` line in the block runs' logs has `rows_per_second`, and each of the
+destination's `Export data completed.` lines has `records_inserted` and `write_ms`, the
+batch's write time in milliseconds.
 
-Stop MageML and start it again with the Python source and destination:
-
-```bash
-MAGE_SINGER_RUNTIME=python PGPASSWORD=mage mage start rust_demo
-```
-
-Run the pipeline once (**Run@once** in its triggers). When it completes, open the
-destination block's logs: the run time is in the block run's duration.
-
-## 4. Run it on the Rust engine
-
-Change the destination's `schema` to `copy_rust`, and start MageML with the default runtime:
-
-```bash
-PGPASSWORD=mage mage start rust_demo
-```
-
-Run the pipeline again. The source and the destination run on the engine now: the
-source's `Load data for stream orders completed.` line has `rows_per_second`, and each of
-the destination's `Export data completed.` lines has `records_inserted` and `write_ms`, the
-batch's write time in milliseconds. To be sure the Rust programs are the ones that run, start
-MageML with `MAGE_SINGER_RUNTIME=rust`: a run that cannot use them fails and says why.
-
-## 5. Compare the tables
+## 4. Check the copy
 
 ```bash
 docker exec postgres psql -U postgres -c "
-  SELECT (SELECT count(*) FROM copy_python.orders) AS python,
-         (SELECT count(*) FROM copy_rust.orders) AS rust,
-         (SELECT count(*) FROM (
-            SELECT id, customer, amount, units, ordered_at, paid, note FROM copy_python.orders
-            EXCEPT ALL
-            SELECT id, customer, amount, units, ordered_at, paid, note FROM copy_rust.orders
-         ) d) AS different"
+  SELECT count(*), count(DISTINCT id), sum(amount)::numeric(14, 2), min(ordered_at),
+    max(ordered_at) FROM shop.orders
+  UNION ALL
+  SELECT count(*), count(DISTINCT id), sum(amount)::numeric(14, 2), min(ordered_at),
+    max(ordered_at) FROM copy.orders"
 ```
 
-Both tables have 1,000,000 rows, and `different` is 0: the same columns, types and values.
-`\d copy_rust.orders` and `\d copy_python.orders` show the same table.
+The two lines are the same: 1,000,000 rows of 1,000,000 ids, the same sum of `amount` and
+first and last `ordered_at`. `\d copy.orders` shows `amount` as `double precision` (Singer
+has one number type) and `ordered_at` as `timestamp with time zone`, then
+`_mage_created_at` and `_mage_updated_at`.
 
 ## Clean up
 
@@ -109,7 +89,7 @@ docker rm -f postgres
 
 ## Next
 
-- [PostgreSQL destination](/data-integrations/destinations/postgresql#the-rust-destination)
-  and [PostgreSQL source](/data-integrations/sources/postgresql#the-rust-source): what the
-  Rust programs do differently (one transaction per batch, COPY, retries) and their
-  settings.
+- [PostgreSQL destination](/data-integrations/destinations/postgresql#how-the-destination-writes)
+  and [PostgreSQL source](/data-integrations/sources/postgresql#how-the-source-reads): one
+  transaction per batch, COPY, retries, and their settings.
+- [Copy a PostgreSQL table, then its changes](/guides/postgres-log-based).

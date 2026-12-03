@@ -5,6 +5,7 @@ with their times and customers, scores as user properties, and the second run, w
 changed order, adds no event twice.
 """
 import json
+import subprocess
 import textwrap
 import uuid
 
@@ -13,10 +14,10 @@ from mage_ai.tests.io.fixtures_amplitude import API_KEY, FakeAmplitude
 
 
 def build(project, fake_url, postgres_settings, schema):
+    from integration_tests.postgres.test_integrations import source as engine
     from mage_ai.data_preparation.models.block import Block
     from mage_ai.data_preparation.models.constants import PipelineType
     from mage_ai.data_preparation.models.pipeline import Pipeline
-    from mage_integrations.sources.postgresql import PostgreSQL
 
     name = f'to_amplitude_{uuid.uuid4().hex[:8]}'
     pipeline = Pipeline.create(name, pipeline_type=PipelineType.INTEGRATION, repo_path=project)
@@ -28,9 +29,12 @@ def build(project, fake_url, postgres_settings, schema):
         password=postgres_settings['password'],
         schema=schema,
     )
-    catalog = PostgreSQL(config=config).discover(streams=['orders', 'customer_scores'])
+    found = subprocess.run(
+        [*map(str, engine()), '--config_json', json.dumps(config), '--discover',
+         '--selected_streams_json', json.dumps(['orders', 'customer_scores'])],
+        capture_output=True, text=True, timeout=120, check=True)
     streams = []
-    for stream in catalog.to_dict()['streams']:
+    for stream in json.loads(found.stdout)['streams']:
         for entry in stream['metadata']:
             entry['metadata']['selected'] = True
         stream['replication_method'] = 'FULL_TABLE'

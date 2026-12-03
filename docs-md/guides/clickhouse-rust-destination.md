@@ -93,4 +93,4 @@ docker rm -f mysql clickhouse
 
 - [ClickHouse destination](../data-integrations/destinations/clickhouse.md): the URL options,
   types, the date forms read, record metadata, retries.
-- [Faster MySQL syncs on the Rust engine](mysql-rust-sync.md).
+- [Copy a MySQL table into another database](mysql-rust-sync.md).

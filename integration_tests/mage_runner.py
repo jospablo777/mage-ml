@@ -69,6 +69,20 @@ def execute_pipeline(pipeline_uuid: str, **variables):
     return run
 
 
+def _engine_for_singer_connectors():
+    """The engine the PostgreSQL, MySQL and other engine-only connectors run on: the test
+    build, unless MAGE_ENGINE_PATH names one."""
+    import os
+
+    from mage_ai.data_integrations import singer_runtime
+
+    if not os.getenv('MAGE_ENGINE_PATH'):
+        from integration_tests.exported_services import stream_service_binary
+
+        os.environ['MAGE_ENGINE_PATH'] = str(stream_service_binary())
+        singer_runtime._engine.cache_clear()
+
+
 def run_integration_pipeline(pipeline_uuid: str, **variables):
     """
     Run a data integration pipeline as the scheduler does, in this process: each stream of
@@ -80,6 +94,7 @@ def run_integration_pipeline(pipeline_uuid: str, **variables):
     from mage_ai.orchestration.triggers.api import trigger_pipeline
     from mage_ai.shared.dates import utc_now
 
+    _engine_for_singer_connectors()
     run = trigger_pipeline(pipeline_uuid, variables=variables)
     scheduler = PipelineScheduler(run)
     scheduler.start(should_schedule=False)
