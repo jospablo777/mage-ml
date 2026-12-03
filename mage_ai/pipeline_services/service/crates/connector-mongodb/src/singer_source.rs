@@ -15,7 +15,9 @@
 //! `YYYY-MM-DDTHH:MM:SS.ffffffZ`, binary as base64, Decimal128 as its exact decimal, regular
 //! expressions, code and DBRefs as objects; MinKey and MaxKey fields left out.
 //!
-//! LOG_BASED is refused: the Python source failed on it (I-725).
+//! LOG_BASED reads the collection's change stream (the Python source failed on it, I-725):
+//! the first run copies the collection and keeps the stream's position, the next ones read
+//! the changes after it.
 
 use std::io::Write;
 use std::time::Duration;
@@ -32,6 +34,13 @@ use tokio::runtime::Handle;
 
 /// Documents between STATE lines (`UPDATE_BOOKMARK_PERIOD`).
 const STATE_EVERY: u64 = 1_000;
+
+/// A LOG_BASED stream's bookmark: its change stream's resume token (`_data`).
+const TOKEN: &str = "resume_token";
+
+/// A LOG_BASED change that deleted its document: when (the column the PostgreSQL source
+/// writes too).
+const DELETED_COLUMN: &str = mage_singer::source::DELETED_COLUMN;
 
 pub type Log<'a> = &'a mut dyn FnMut(&str, &str, PyValue);
 
@@ -221,8 +230,12 @@ impl MongoSource {
         ))
     }
 
-    /// `count_records`: the documents from the stream's bookmark (or the query's).
+    /// `count_records`: the documents from the stream's bookmark (or the query's); 1 for a
+    /// LOG_BASED stream, as the Python source answered.
     pub fn count(&self, stream: &PyValue, state: &PyValue) -> Result<u64, SingerError> {
+        if stream.get("replication_method").and_then(PyValue::as_str) == Some("LOG_BASED") {
+            return Ok(1);
+        }
         let id = stream_id(stream)?;
         let filter = find_filter(stream, state)?;
         let collection = self.database.collection::<Document>(&id);
@@ -332,13 +345,7 @@ impl MongoSource {
         let written = match method.as_str() {
             "FULL_TABLE" => self.full_table(stream, &id, state, projection, out, log)?,
             "INCREMENTAL" => self.incremental(stream, &id, state, projection, out, log)?,
-            "LOG_BASED" => {
-                return Err(invalid(format!(
-                    "Stream {id}: LOG_BASED replication from MongoDB is not supported (the \
-                     Python source failed on it too); use INCREMENTAL with a replication key, \
-                     or FULL_TABLE."
-                )));
-            }
+            "LOG_BASED" => self.log_based(stream, &id, state, projection, out, log)?,
             other => {
                 return Err(invalid(format!(
                     "only FULL_TABLE, LOG_BASED, and INCREMENTAL replication methods are \
@@ -351,27 +358,59 @@ impl MongoSource {
         Ok(written)
     }
 
-    /// `write_schema_message`: the stream's schema as the catalog has it.
+    /// `write_schema_message`: the stream's schema as the catalog has it. A LOG_BASED
+    /// stream's records also say when their document was deleted (`_mage_deleted_at`), and
+    /// are keyed by `_id` unless the catalog names keys: a change replaces its document.
     fn schema_message(&self, stream: &PyValue) -> PyValue {
+        let log_based =
+            stream.get("replication_method").and_then(PyValue::as_str) == Some("LOG_BASED");
+        let mut schema = stream
+            .get("schema")
+            .map(|s| mage_singer::source::normalize_schema(s).unwrap_or_else(|_| s.clone()))
+            .unwrap_or(PyValue::Null);
+        if log_based && let Some(PyValue::Dict(properties)) = schema.get("properties").cloned() {
+            let mut properties = properties;
+            if !properties.iter().any(|(k, _)| k == DELETED_COLUMN) {
+                properties.push((
+                    DELETED_COLUMN.into(),
+                    PyValue::Dict(vec![
+                        (
+                            "type".into(),
+                            PyValue::List(vec![
+                                PyValue::Str("null".into()),
+                                PyValue::Str("string".into()),
+                            ]),
+                        ),
+                        ("format".into(), PyValue::Str("date-time".into())),
+                    ]),
+                ));
+            }
+            schema.set("properties", PyValue::Dict(properties));
+        }
+        let mut keys = stream
+            .get("key_properties")
+            .cloned()
+            .unwrap_or_else(|| PyValue::List(vec![PyValue::Str("_id".into())]));
+        if log_based && !keys.truthy() {
+            keys = PyValue::List(vec![PyValue::Str("_id".into())]);
+        }
         let mut fields = vec![
             ("type".to_string(), PyValue::Str("SCHEMA".into())),
             ("stream".into(), PyValue::Str(self.destination_name(stream))),
-            // As the catalog's Schema wrote it: singer's keys in singer's order.
-            (
-                "schema".into(),
-                stream
-                    .get("schema")
-                    .map(|s| mage_singer::source::normalize_schema(s).unwrap_or_else(|_| s.clone()))
-                    .unwrap_or(PyValue::Null),
-            ),
-            (
-                "key_properties".into(),
-                stream
-                    .get("key_properties")
-                    .cloned()
-                    .unwrap_or_else(|| PyValue::List(vec![PyValue::Str("_id".into())])),
-            ),
+            ("schema".into(), schema),
+            ("key_properties".into(), keys.clone()),
         ];
+        if log_based
+            && !stream
+                .get("unique_constraints")
+                .is_some_and(PyValue::truthy)
+        {
+            fields.push(("unique_constraints".into(), keys));
+            fields.push((
+                "unique_conflict_method".into(),
+                PyValue::Str("UPDATE".into()),
+            ));
+        }
         if let Some(bookmarks) = stream.get("bookmark_properties").filter(|b| b.truthy()) {
             fields.push(("bookmark_properties".into(), bookmarks.clone()));
         }
@@ -583,6 +622,146 @@ impl MongoSource {
         log(
             "INFO",
             &format!("Synced {written} records for {id}"),
+            PyValue::Dict(Vec::new()),
+        );
+        Ok(written)
+    }
+
+    /// LOG_BASED: the collection's changes from its change stream. The first run takes the
+    /// stream's position, copies the collection (FULL_TABLE, with its versions), and keeps
+    /// the position; each later run reads the changes after it until it has caught up, and
+    /// keeps the new one. Inserts, updates (their whole document now) and replacements are
+    /// records; a delete is `{_id, _mage_deleted_at}`.
+    fn log_based(
+        &self,
+        stream: &PyValue,
+        id: &str,
+        state: &mut PyValue,
+        projection: Option<Document>,
+        out: &mut dyn Write,
+        log: Log<'_>,
+    ) -> Result<u64, SingerError> {
+        use mongodb::change_stream::event::{ChangeStreamEvent, OperationType, ResumeToken};
+        use mongodb::options::FullDocumentType;
+
+        let collection = self.database.collection::<Document>(id);
+        let saved = bookmark(state, id, TOKEN).filter(PyValue::truthy);
+        let complete =
+            bookmark(state, id, "initial_full_table_complete") == Some(PyValue::Bool(true));
+        if saved.is_none() || !complete {
+            // The position before the copy, kept before it starts: the changes made while it
+            // runs come next time, and a copy cut short continues from the same position.
+            if saved.is_none() {
+                let token = self.handle.block_on(async {
+                    let stream = collection
+                        .watch()
+                        .await
+                        .map_err(|e| change_stream_error(id, e))?;
+                    Ok::<_, SingerError>(stream.resume_token())
+                })?;
+                if let Some(token) = token {
+                    write_bookmark(state, id, TOKEN, token_text(&token)?);
+                }
+            }
+            return self.full_table(stream, id, state, projection, out, log);
+        }
+        let token: ResumeToken = mongodb::bson::deserialize_from_bson(Bson::Document(
+            doc! {"_data": saved.and_then(|s| s.as_str().map(str::to_string)).unwrap_or_default()},
+        ))
+        .map_err(|e| {
+            invalid(format!(
+                "Stream {id}: the saved change position is not one: {e}"
+            ))
+        })?;
+        let version = match bookmark(state, id, "version") {
+            Some(PyValue::Int(digits)) => digits.parse().unwrap_or_else(|_| now_ms()),
+            _ => now_ms(),
+        };
+        let time_extracted = now_text();
+        log(
+            "INFO",
+            &format!("Reading the changes of {id}"),
+            PyValue::Dict(Vec::new()),
+        );
+        let mut written = 0u64;
+        self.handle.block_on(async {
+            let mut changes = collection
+                .watch()
+                .resume_after(token)
+                .full_document(FullDocumentType::UpdateLookup)
+                .max_await_time(Duration::from_millis(500))
+                .await
+                .map_err(|e| change_stream_error(id, e))?;
+            loop {
+                let event: Option<ChangeStreamEvent<Document>> = changes
+                    .next_if_any()
+                    .await
+                    .map_err(|e| change_stream_error(id, e))?;
+                let Some(event) = event else {
+                    // Caught up: what is left comes next run.
+                    break;
+                };
+                let document = match event.operation_type {
+                    OperationType::Insert | OperationType::Replace | OperationType::Update => {
+                        match event.full_document {
+                            Some(mut document) => {
+                                document.insert(DELETED_COLUMN, Bson::Null);
+                                Some(document)
+                            }
+                            // Updated, then deleted before the lookup: its delete comes too.
+                            None => None,
+                        }
+                    }
+                    OperationType::Delete => {
+                        let key = event
+                            .document_key
+                            .as_ref()
+                            .and_then(|k| k.get("_id").cloned())
+                            .unwrap_or(Bson::Null);
+                        let at = event.wall_time.unwrap_or_else(DateTime::now);
+                        Some(doc! {"_id": key, DELETED_COLUMN: at})
+                    }
+                    OperationType::Drop
+                    | OperationType::Rename
+                    | OperationType::DropDatabase
+                    | OperationType::Invalidate => {
+                        // The stream ends: the next run copies the collection again.
+                        clear_bookmark(state, id, TOKEN);
+                        clear_bookmark(state, id, "initial_full_table_complete");
+                        log(
+                            "WARNING",
+                            &format!(
+                                "Stream {id}: the collection was dropped or renamed; the next \
+                                 sync copies it again."
+                            ),
+                            PyValue::Dict(Vec::new()),
+                        );
+                        break;
+                    }
+                    _ => None,
+                };
+                if let Some(document) = document {
+                    written += 1;
+                    write_line(
+                        out,
+                        &self.record_message(stream, &document, version, &time_extracted)?,
+                    )?;
+                }
+                write_bookmark(state, id, TOKEN, token_text(&event.id)?);
+                if written > 0 && written.is_multiple_of(STATE_EVERY) {
+                    write_line(out, &state_message(state))?;
+                }
+            }
+            if let Some(token) = changes.resume_token()
+                && bookmark(state, id, "initial_full_table_complete") == Some(PyValue::Bool(true))
+            {
+                write_bookmark(state, id, TOKEN, token_text(&token)?);
+            }
+            Ok::<_, SingerError>(())
+        })?;
+        log(
+            "INFO",
+            &format!("Synced {written} changes for {id}"),
             PyValue::Dict(Vec::new()),
         );
         Ok(written)
@@ -863,6 +1042,33 @@ fn bson_truthy(value: &Bson) -> bool {
         Bson::Document(d) => !d.is_empty(),
         Bson::Binary(b) => !b.bytes.is_empty(),
         _ => true,
+    }
+}
+
+/// A resume token as its `_data` text.
+fn token_text(token: &mongodb::change_stream::event::ResumeToken) -> Result<PyValue, SingerError> {
+    let value = mongodb::bson::serialize_to_bson(token)
+        .map_err(|e| invalid(format!("keeping the change position: {e}")))?;
+    match value {
+        Bson::Document(d) => Ok(PyValue::Str(
+            d.get_str("_data").unwrap_or_default().to_string(),
+        )),
+        other => Err(invalid(format!(
+            "a change position that is not a document: {other}"
+        ))),
+    }
+}
+
+/// A change stream that cannot open, with what it needs.
+fn change_stream_error(id: &str, e: mongodb::error::Error) -> SingerError {
+    let text = e.to_string();
+    if text.contains("replica set") || text.contains("$changeStream") {
+        invalid(format!(
+            "Stream {id}: LOG_BASED reads the collection's change stream, which needs a replica \
+             set or a sharded cluster: {text}"
+        ))
+    } else {
+        driver(&format!("reading the changes of {id}"), e)
     }
 }
 

@@ -64,5 +64,12 @@ wrote, which it replaced.
   as base64, Decimal128 as its exact decimal, regular expressions, code and DBRefs as
   objects. `MinKey` and `MaxKey` fields are left out. A NaN or infinite double stops the
   run: JSON has no such numbers.
-- `LOG_BASED` is not supported (the Python program failed on it); use `INCREMENTAL` with a
-  replication key such as an update time.
+- `LOG_BASED` reads the collection's change stream, which needs a replica set or a sharded
+  cluster. The first run takes the stream's position, copies the collection (as a full
+  table sync, with its versions), and keeps the position in the state; each later run reads
+  the changes after it until it has caught up. Inserts, updates (the whole document as it
+  is now) and replacements are records with `_mage_deleted_at` null; a delete is the
+  document's `_id` with `_mage_deleted_at`, the time it was deleted. The stream's key is
+  `_id` unless the catalog names one, so destinations replace documents by it. A dropped or
+  renamed collection makes the next run copy it again. (The Python program failed on
+  `LOG_BASED`.) The [MongoDB changes tutorial](../../guides/mongodb-log-based.md) runs one.

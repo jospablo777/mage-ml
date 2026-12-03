@@ -1,7 +1,7 @@
 """
 The MongoDB Singer source on the engine beyond what the Python program's recordings cover:
-LOG_BASED refused with a reason (the Python program failed on it), a connection URI as the
-host, the lines written into --output_file_path, and the connection test.
+LOG_BASED through the change stream (the Python program failed on it), a connection URI as
+the host, the lines written into --output_file_path, and the connection test.
 """
 import json
 import subprocess
@@ -19,13 +19,56 @@ def run(arguments):
                           text=True, timeout=120)
 
 
-def test_log_based_is_refused_with_its_reason(mongodb_url, mongo, tmp_path):
-    mongo['s'].insert_one({'n': 1})
+def messages(result):
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
+    return [json.loads(line) for line in result.stdout.splitlines()
+            if line.startswith('{"type": ')]
+
+
+def test_log_based_reads_the_changes_after_the_copy(mongodb_url, mongo, tmp_path):
+    """The first run copies the collection and keeps its change stream's position; the next
+    reads what changed since: inserts, updates (the whole document) and deletes, then
+    nothing once caught up. (The Python source failed on LOG_BASED, I-725.)"""
+    mongo['s'].insert_many([{'_id': i, 'n': i, 'v': f'v{i}'} for i in range(5)])
     config, catalog = discover(mongodb_url, mongo.name, tmp_path)
-    result = run(['--config', config, '--catalog', select(catalog, tmp_path, 'LOG_BASED')])
-    assert result.returncode != 0
-    assert 'LOG_BASED replication from MongoDB is not supported' in (
-        result.stdout + result.stderr)
+    path = select(catalog, tmp_path, 'LOG_BASED')
+
+    first = messages(run(['--config', config, '--catalog', path]))
+    schema = next(m for m in first if m['type'] == 'SCHEMA')
+    assert schema['key_properties'] == ['_id']
+    assert schema['unique_constraints'] == ['_id']
+    assert schema['schema']['properties']['_mage_deleted_at']['format'] == 'date-time'
+    assert sorted(m['record']['_id'] for m in first if m['type'] == 'RECORD') == [0, 1, 2, 3, 4]
+    state = [m for m in first if m['type'] == 'STATE'][-1]['value']
+    assert state['bookmarks']['s']['resume_token']
+    assert state['bookmarks']['s']['initial_full_table_complete'] is True
+
+    mongo['s'].insert_one({'_id': 100, 'n': 100, 'v': 'new'})
+    mongo['s'].update_one({'_id': 1}, {'$set': {'v': 'changed'}})
+    mongo['s'].delete_one({'_id': 2})
+    second = messages(run(['--config', config, '--catalog', path, '--state_json',
+                           json.dumps(state)]))
+    records = [m['record'] for m in second if m['type'] == 'RECORD']
+    assert [r['_id'] for r in records] == [100, 1, 2]
+    assert records[0] == {'_id': 100, 'n': 100, 'v': 'new', '_mage_deleted_at': None}
+    assert records[1] == {'_id': 1, 'n': 1, 'v': 'changed', '_mage_deleted_at': None}
+    assert set(records[2]) == {'_id', '_mage_deleted_at'} and records[2]['_mage_deleted_at']
+    later = [m for m in second if m['type'] == 'STATE'][-1]['value']
+    assert later['bookmarks']['s']['resume_token'] != state['bookmarks']['s']['resume_token']
+
+    third = messages(run(['--config', config, '--catalog', path, '--state_json',
+                          json.dumps(later)]))
+    assert [m for m in third if m['type'] == 'RECORD'] == []
+
+
+def test_log_based_counts_one(mongodb_url, mongo, tmp_path):
+    """As the Python source answered: a LOG_BASED stream's count is 1."""
+    mongo['s'].insert_many([{'n': i} for i in range(3)])
+    config, catalog = discover(mongodb_url, mongo.name, tmp_path)
+    result = run(['--config', config, '--catalog', select(catalog, tmp_path, 'LOG_BASED'),
+                  '--count_records', '--selected_streams_json', '["s"]'])
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert '"count": 1' in result.stdout
 
 
 def test_a_connection_uri_as_the_host(mongodb_url, mongo, tmp_path):

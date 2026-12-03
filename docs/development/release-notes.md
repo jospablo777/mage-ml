@@ -14,7 +14,9 @@
 - Measured on 1M rows: the PostgreSQL source 30.1 s to 1.2 s, the MySQL source 30.2 s to
   1.1 s, the PostgreSQL destination 20.6 s to 2.5 s into a new table, with a fifth of the
   memory or less. The MongoDB source reads 200,000 documents in 0.75 s (Python 6.5 s), with
-  a quarter of the memory, its lines byte for byte the same.
+  a quarter of the memory, its lines byte for byte the same. Its `LOG_BASED` streams, which
+  failed in the Python source, read the collection's change stream: the first run copies
+  the collection, the next ones only its inserts, updates and deletes.
 - A destination batch is one transaction: a run stopped in the middle leaves none of its
   rows, and a batch that lost its connection is written again on a new one.
 - PostgreSQL `LOG_BASED` streams and MySQL sources through an SSH bastion run on the engine.
