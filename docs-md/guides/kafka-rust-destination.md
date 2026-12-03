@@ -1,18 +1,16 @@
-# Faster Kafka exports on the Rust engine
+# Export a MySQL table to Kafka
 
-*Send a million-row MySQL table to a Kafka topic with a data integration pipeline, once with the Python destination and once with the engine's Rust one, and compare the messages.*
+*Send a million-row MySQL table to a Kafka topic with a data integration pipeline, on the engine, and check every message arrived, keyed by its primary key.*
 
 You build a data integration pipeline that sends a MySQL table of a million rows to a Kafka
-topic, keyed by its primary key, run it with the Python destination and then with the Rust
-one, and check that both topics hold the same messages in the same partitions. It takes
-about fifteen minutes.
+topic, keyed by its primary key, run it, and check that the topic holds one message per row,
+each in the partition its key goes to. It takes about ten minutes.
 
 ## Before you start
 
-- MageML with the integrations and the stream engine:
-  `uv pip install "mage-ml[integrations,mysql,services]"`. The `services` extra installs
-  the engine (Linux x86_64 and aarch64, macOS on Apple silicon); without it MageML uses the
-  Python programs.
+- MageML with the integrations: `uv pip install "mage-ml[integrations,mysql]"`. It installs
+  the engine (`mage-service`, Linux x86_64 and aarch64, macOS on Apple silicon), which runs
+  the Kafka destination and the MySQL source.
 - Docker, for MySQL and Kafka.
 
 ## 1. Start MySQL with a source table, and Kafka
@@ -29,15 +27,13 @@ docker exec mysql mysql -uroot -pmage -e "
   INSERT INTO shop.orders WITH RECURSIVE n (i) AS (
     SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000000)
   SELECT i, CONCAT('c', i % 5000), (i % 10000) / 100.0, MD5(i) FROM n;"
-for topic in orders_python orders_rust; do
-  docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
-    --create --topic $topic --partitions 3
-done
+docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
+  --create --topic orders --partitions 3
 ```
 
 ## 2. Build the pipeline
 
-Start MageML (`mage start rust_demo`), then follow
+Start MageML (`MYSQL_PASSWORD=mage mage start kafka_demo`), then follow
 [How to build a data integration pipeline](data-integration-pipeline.md):
 
 1. **New pipeline** → **Data integration**.
@@ -52,54 +48,38 @@ Start MageML (`mage start rust_demo`), then follow
    password: "{{ env_var('MYSQL_PASSWORD') }}"
    ```
 
-3. Destination **Kafka**, sending to `orders_python`:
+3. Destination **Kafka**, sending to `orders`:
 
 ```yaml
    bootstrap_server: localhost:9092
-   topic: orders_python
+   topic: orders
    ```
 
-## 3. Run it with the Python programs
+## 3. Run it
 
-Stop MageML and start it again with the Python source and destination:
+Run the pipeline once (**Run@once** in its triggers). Each of the destination's
+`Export data completed.` lines in the block runs' logs has `records_inserted` and
+`write_ms`.
 
-```bash
-MAGE_SINGER_RUNTIME=python MYSQL_PASSWORD=mage mage start rust_demo
-```
-
-Run the pipeline once (**Run@once** in its triggers). When it completes, open the block
-runs: each block's run time is its duration.
-
-## 4. Run it on the Rust engine
-
-Change the destination's `topic` to `orders_rust`, and start MageML with the default
-runtime:
+## 4. Check the topic
 
 ```bash
-MYSQL_PASSWORD=mage mage start rust_demo
+docker exec kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 \
+  --topic orders
 ```
 
-Run the pipeline again. Each of the destination's `Export data completed.` lines has
-`records_inserted` and `write_ms`. To be sure the Rust programs are the ones that run,
-start MageML with `MAGE_SINGER_RUNTIME=rust`: a run that cannot use them fails and says why.
-
-## 5. Compare the topics
-
-```bash
-for topic in orders_python orders_rust; do
-  docker exec kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 \
-    --topic $topic
-done
-```
-
-Both topics have the same count in each partition, adding up to 1,000,000: a key goes to
-the same partition from either program. To see a message and its key:
+The three partitions' offsets add up to 1,000,000: one message per row. To see a message,
+its key (the row's `id`) and its partition:
 
 ```bash
 docker exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server \
-  localhost:9092 --topic orders_rust --from-beginning --max-messages 1 \
+  localhost:9092 --topic orders --from-beginning --max-messages 1 \
   --property print.key=true --property print.partition=true
 ```
+
+The value is the row as JSON, with `_mage_created_at` and `_mage_updated_at`. Run the
+pipeline again and each partition's offset doubles: a sync sends every row again, with the
+same key to the same partition.
 
 ## Clean up
 
@@ -109,7 +89,6 @@ docker rm -f mysql kafka
 
 ## Next
 
-- [Kafka destination](../data-integrations/destinations/kafka.md#the-rust-destination): what the
-  Rust destination does differently (every replica's acknowledgement, retries, the
-  engine's Kafka security settings).
+- [Kafka destination](../data-integrations/destinations/kafka.md#the-rust-destination): every
+  replica's acknowledgement, retries, the engine's Kafka security settings.
 - [Faster MySQL syncs on the Rust engine](mysql-rust-sync.md).

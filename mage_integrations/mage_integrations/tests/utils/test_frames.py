@@ -1,17 +1,12 @@
-import datetime as dt
 import io
-import json
 import unittest
 
 import pandas as pd
 import polars as pl
 
 from mage_integrations.utils.frames import (
-    batch_file_name,
     frame_from_records,
     nested_column_type,
-    nested_values_as_json,
-    parquet_frame,
     read_file_frame,
     records_from_frame,
 )
@@ -79,68 +74,6 @@ class RecordsFromFrameTest(unittest.TestCase):
         self.assertEqual(records_from_frame(frame), [
             {'s': 'a', 'f': 1.0}, {'s': None, 'f': None},
         ])
-
-
-class NestedValuesAsJsonTest(unittest.TestCase):
-    def test_dicts_and_lists_become_json(self):
-        frame = pd.DataFrame({'v': [{'a': None}, [1, 2], 'text', None]})
-
-        values = nested_values_as_json(frame)['v'].tolist()
-
-        self.assertEqual(json.loads(values[0]), {'a': None})
-        self.assertEqual(values[1:3], ['[1, 2]', 'text'])
-        # pandas 3 infers the str dtype, whose missing value is NaN.
-        self.assertTrue(pd.isna(values[3]))
-
-
-class ParquetFrameTest(unittest.TestCase):
-    def test_columns_pyarrow_cannot_type_are_written_as_text(self):
-        """I-688: each of these columns failed the whole batch."""
-        import pyarrow.parquet as pq
-
-        records = [
-            dict(s='a', d={'k': 1}, b=True, big=2**64, ok=1, nested={'x': [1, 2]}),
-            dict(s=1.5, d='x', b=1, big=1, ok=None, nested=None),
-            dict(s=None, d=None, b=None, big=None, ok=3, nested={'y': 'z'}),
-        ]
-        buffer = io.BytesIO()
-        parquet_frame(frame_from_records(records)).to_parquet(buffer)
-        table = pq.read_table(io.BytesIO(buffer.getvalue()))
-        self.assertEqual(
-            {f.name: str(f.type) for f in table.schema},
-            dict(s='large_string', d='large_string', b='large_string', big='large_string',
-                 ok='int64', nested='struct<x: list<element: int64>, y: string>'),
-        )
-        self.assertEqual(table.column('s').to_pylist(), ['a', '1.5', None])
-        self.assertEqual(table.column('d').to_pylist(), ['{"k": 1}', 'x', None])
-        self.assertEqual(table.column('b').to_pylist(), ['True', '1', None])
-        self.assertEqual(table.column('big').to_pylist(), [str(2**64), '1', None])
-
-    def test_objects_that_are_all_empty_are_text(self):
-        """I-691: Parquet cannot store a struct without fields; the batch failed."""
-        import pyarrow.parquet as pq
-
-        frame = frame_from_records([dict(a={}, b={'c': {}}), dict(a=None, b=None)])
-        buffer = io.BytesIO()
-        parquet_frame(frame).to_parquet(buffer)
-        table = pq.read_table(io.BytesIO(buffer.getvalue()))
-        self.assertEqual(table.column('a').to_pylist(), ['{}', None])
-        self.assertEqual(table.column('b').to_pylist(), ['{"c": {}}', None])
-
-    def test_a_frame_pyarrow_types_is_unchanged(self):
-        df = frame_from_records([dict(a=1, b='x', c={'k': 1})])
-        self.assertIs(parquet_frame(df), df)
-
-
-class BatchFileNameTest(unittest.TestCase):
-    def test_names_in_the_same_second_differ(self):
-        time = dt.datetime(2024, 1, 1, 12, 0, 0, 123456)
-
-        first, second = batch_file_name(time, 'parquet'), batch_file_name(time, 'parquet')
-
-        self.assertNotEqual(first, second)
-        self.assertTrue(first.startswith('20240101-120000-123456-'))
-        self.assertTrue(first.endswith('.parquet'))
 
 
 class ReadFileFrameTest(unittest.TestCase):

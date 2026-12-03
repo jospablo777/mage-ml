@@ -1,9 +1,10 @@
 """
-The Rust Kafka Singer destination (`mage-service singer destination kafka`, ADR-0050)
-against the Python one it replaces: the same lines into two topics, and every message
-compared by partition, order, key and value (their `_mage_created_at` and
-`_mage_updated_at` aside, which hold the run's time). Odd values and keys, small batches,
-failures; a broker that comes up after the destination started.
+The Kafka Singer destination (`mage-service singer destination kafka`, ADR-0050) against
+what MageML's Python program sent for the same lines (recorded in singer_expected/kafka.json
+while it existed): every message compared by partition, order, key and value (their
+`_mage_created_at` and `_mage_updated_at` aside, which hold the run's time), and the state.
+Odd values and keys, small batches, failures; a broker that comes up after the destination
+started.
 """
 import json
 import subprocess
@@ -15,6 +16,7 @@ import uuid
 from integration_tests.exported_services import stream_service_binary
 from integration_tests.kafka.test_broker_restart import broker  # noqa: F401 (fixture)
 from integration_tests.kafka.test_integrations import DESTINATION
+from integration_tests.singer_expected import compact, expected
 
 INTERNAL = ('_mage_created_at', '_mage_updated_at')
 
@@ -69,24 +71,27 @@ def consumed(kafka_bootstrap, topic):
     return found
 
 
-def both(kafka_bootstrap, lines, tmp_path, partitions=3, **extra):
-    topics = new_topic(kafka_bootstrap, partitions), new_topic(kafka_bootstrap, partitions)
-    python = write('python', kafka_bootstrap, topics[0], lines, tmp_path, **extra)
-    rust = write('rust', kafka_bootstrap, topics[1], lines, tmp_path, **extra)
-    return (python, consumed(kafka_bootstrap, topics[0])), (rust, consumed(kafka_bootstrap,
-                                                                          topics[1]))
+def sent(program, kafka_bootstrap, lines, tmp_path, partitions, **extra):
+    """A program's state and the messages it sent, into a new topic."""
+    topic = new_topic(kafka_bootstrap, partitions)
+    code, state, output = write(program, kafka_bootstrap, topic, lines, tmp_path, **extra)
+    assert code == 0, output[-3000:]
+    return json.loads(json.dumps(dict(
+        state=json.loads(state) if state else None,
+        messages={str(p): dict(count=len(m), messages=compact(json.loads(json.dumps(
+            m, default=str))))
+            for p, m in consumed(kafka_bootstrap, topic).items()},
+    ), default=str))
 
 
-def assert_same(python, rust, messages=None):
-    ((py_code, py_state, py_out), py_messages), ((rs_code, rs_state, rs_out), rs_messages) = \
-        python, rust
-    assert py_code == 0, py_out[-3000:]
-    assert rs_code == 0, rs_out[-3000:]
-    assert rs_messages == py_messages
+def check(key, kafka_bootstrap, lines, tmp_path, partitions=3, messages=None, **extra):
+    """The engine's messages and state, as the Python program sent them for these lines."""
+    want = expected('kafka', key, lambda: sent('python', kafka_bootstrap, lines, tmp_path,
+                                               partitions, **extra))
+    got = sent('rust', kafka_bootstrap, lines, tmp_path, partitions, **extra)
+    assert got == want
     if messages is not None:
-        assert sum(len(m) for m in py_messages.values()) == messages
-    assert (json.loads(rs_state) if rs_state else None) == \
-        (json.loads(py_state) if py_state else None)
+        assert sum(m['count'] for m in got['messages'].values()) == messages
 
 
 def schema_line(stream, properties, **extra):
@@ -106,7 +111,7 @@ def test_keyed_records_land_in_the_same_partitions(kafka_bootstrap, tmp_path):
     lines = [schema_line('s', {'id': {'type': ['integer']}, 'v': {'type': ['string']}},
                          key_properties=['id'])]
     lines += [record('s', id=i, v=f'ñ {i}') for i in range(3000)] + [state('s', id=2999)]
-    assert_same(*both(kafka_bootstrap, lines, tmp_path), messages=3000)
+    check('keyed_records', kafka_bootstrap, lines, tmp_path, messages=3000)
 
 
 ODD = {
@@ -128,15 +133,15 @@ def test_odd_values_and_keys(kafka_bootstrap, tmp_path):
         record('s', k='Ω', n=5e-324),
     ]
     # One partition: messages without a key go to a random one.
-    assert_same(*both(kafka_bootstrap, lines, tmp_path, partitions=1), messages=7)
+    check('odd_values_and_keys', kafka_bootstrap, lines, tmp_path, partitions=1, messages=7)
 
 
 def test_small_batches_and_streams_without_keys(kafka_bootstrap, tmp_path):
     lines = [schema_line('s', {'id': {'type': ['integer']}, 'pad': {'type': ['string']}})]
     lines += [line for i in range(500) for line in (
         [record('s', id=i, pad='x' * 100)] + ([state('s', id=i)] if i % 100 == 99 else []))]
-    assert_same(*both(kafka_bootstrap, lines, tmp_path, partitions=1,
-                      maximum_batch_size_mb=0.01), messages=500)
+    check('small_batches', kafka_bootstrap, lines, tmp_path, partitions=1, messages=500,
+          maximum_batch_size_mb=0.01)
 
 
 def test_a_record_that_fails_late_sends_nothing(kafka_bootstrap, tmp_path):
@@ -155,7 +160,7 @@ def test_a_record_that_fails_late_sends_nothing(kafka_bootstrap, tmp_path):
     assert ids == list(range(100000, 100010))
 
 
-def test_failures_fail_both(kafka_bootstrap, tmp_path):
+def test_failures_fail(kafka_bootstrap, tmp_path):
     properties = {'id': {'type': ['integer']}}
     cases = {
         'record_before_schema': [record('s', id=1)],
@@ -165,16 +170,14 @@ def test_failures_fail_both(kafka_bootstrap, tmp_path):
     }
     for name, lines in cases.items():
         topic = new_topic(kafka_bootstrap)
-        python = write('python', kafka_bootstrap, topic, lines, tmp_path / name)
         rust = write('rust', kafka_bootstrap, topic, lines, tmp_path / name)
-        assert python[0] != 0, f'{name}: Python wrote'
         assert rust[0] != 0, f'{name}: Rust wrote: {rust[2][-2000:]}'
 
 
 def test_the_rust_destination_waits_for_a_broker_coming_up(broker, tmp_path):  # noqa: F811
-    """The broker is down when the batch starts and up 5 seconds later: the Rust
-    destination delivers every message; the Python one fails at once. The test runs its
-    own broker (test_broker_restart's), so stopping it touches no other test."""
+    """The broker is down when the batch starts and up 5 seconds later: the destination
+    delivers every message (the Python one failed at once). The test runs its own broker
+    (test_broker_restart's), so stopping it touches no other test."""
     container, kafka_bootstrap = broker
     topic = new_topic(kafka_bootstrap)
     lines = [schema_line('s', {'id': {'type': ['integer']}}, key_properties=['id'])]
@@ -198,11 +201,3 @@ def test_the_rust_destination_waits_for_a_broker_coming_up(broker, tmp_path):  #
         if sum(len(m) for m in found.values()) == 2000:
             break
     assert sorted(int(k) for m in found.values() for k, _, _ in m) == list(range(2000))
-
-    subprocess.run(['docker', 'stop', container], check=True, capture_output=True)
-    try:
-        python = write('python', kafka_bootstrap, f'it_down_{uuid.uuid4().hex[:8]}', lines,
-                       tmp_path / 'py')
-    finally:
-        subprocess.run(['docker', 'start', container], check=True, capture_output=True)
-    assert python[0] != 0

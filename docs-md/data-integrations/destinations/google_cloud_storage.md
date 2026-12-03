@@ -37,13 +37,14 @@ You must provide the following parameters when configuring GCS as a destination:
 
 ## The Rust destination
 
-With the stream engine installed (`uv pip install "mage-ml[services]"`), MageML writes the
-files with the engine's Rust program instead of the Python one: the same columns, types,
-values and pandas metadata in Parquet, the same text in CSV, as measured for [Amazon
+This destination runs on the engine (`mage-service`), which `uv pip install
+"mage-ml[integrations]"` installs on Linux x86_64 and aarch64 and macOS on Apple silicon;
+elsewhere run MageML in Docker. MageML's Python program was removed once the engine's
+matched it: the same columns, types, values and
+pandas metadata in Parquet, the same text in CSV, as measured for [Amazon
 S3](amazon_s3.md#the-rust-destination). Credentials come from
 `google_application_credentials`, or else from the environment as Google's client libraries
 find them (`GOOGLE_APPLICATION_CREDENTIALS`, the instance's service account).
-`MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`.
 
 ---
 

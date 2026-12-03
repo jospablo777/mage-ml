@@ -1,13 +1,15 @@
 """
-The Kafka destination of mage_integrations against Kafka 4.1, run as a program the way
-Mage runs it, on Singer messages.
+The Kafka Singer destination against Kafka 4.1, run as a program the way Mage runs it, on
+Singer messages: the engine's (`mage-service singer destination kafka`). DESTINATION was
+MageML's Python program, which singer_expected's recordings came from.
 """
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 from kafka import KafkaConsumer
+
+from integration_tests.exported_services import stream_service_binary
 
 DESTINATION = (
     Path(__file__).resolve().parents[2]
@@ -37,7 +39,8 @@ def run_destination(kafka_bootstrap, topic, tmp_path, singer_messages, **config)
     input_path.write_text('\n'.join(json.dumps(m) for m in singer_messages) + '\n')
     config_json = json.dumps(dict(bootstrap_server=kafka_bootstrap, topic=topic, **config))
     result = subprocess.run(
-        [sys.executable, str(DESTINATION), '--config_json', config_json,
+        [str(stream_service_binary()), 'singer', 'destination', 'kafka', '--config_json',
+         config_json,
          '--input_file_path', str(input_path), '--state', str(tmp_path / 'state.json')],
         capture_output=True, text=True, timeout=180,
     )

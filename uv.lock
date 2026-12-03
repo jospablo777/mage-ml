@@ -4395,7 +4395,6 @@ dependencies = [
     { name = "google-cloud-bigquery-storage" },
     { name = "google-cloud-storage" },
     { name = "httpx", extra = ["http2"] },
-    { name = "kafka-python" },
     { name = "lxml" },
     { name = "mageml-singer-python" },
     { name = "mysql-connector-python" },
@@ -4450,7 +4449,6 @@ requires-dist = [
     { name = "google-cloud-storage", specifier = ">=2.10,<4" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "httpx", extras = ["http2"], specifier = ">=0.27.0" },
-    { name = "kafka-python", specifier = ">=2.3.2,<3" },
     { name = "lxml", specifier = ">=6.1,<7" },
     { name = "mageml-singer-python", editable = "vendor/singer-python" },
     { name = "mysql-connector-python", specifier = ">=9.1,<10" },
@@ -4692,6 +4690,7 @@ ibm-mq = [
 ]
 integrations = [
     { name = "mage-integrations" },
+    { name = "mageml-engine" },
 ]
 mlflow = [
     { name = "mlflow-skinny" },
@@ -4883,6 +4882,7 @@ requires-dist = [
     { name = "mage-ml", extras = ["spark"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["streaming"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["trino"], marker = "extra == 'all'" },
+    { name = "mageml-engine", marker = "extra == 'integrations'", editable = "packages/mageml-engine" },
     { name = "mageml-engine", marker = "extra == 'services'", editable = "packages/mageml-engine" },
     { name = "memory-profiler" },
     { name = "mlflow-skinny", marker = "extra == 'mlflow'", specifier = ">=3.17,<4" },

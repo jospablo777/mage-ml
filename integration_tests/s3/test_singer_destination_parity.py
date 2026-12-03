@@ -1,12 +1,14 @@
 """
-The Rust Amazon S3 Singer destination (`mage-service singer destination amazon_s3`,
-ADR-0050) against the Python one it replaces, in MinIO: the same lines under two prefixes,
-then every object compared. Parquet: the same columns, types, rows and pandas metadata;
-CSV: the same text. `_mage_created_at` and `_mage_updated_at` hold each run's time and are
-left out. Odd values, date-time columns, header case, date partitions, many batches, and a
-batch both programs refuse.
+The Amazon S3 Singer destination (`mage-service singer destination amazon_s3`, ADR-0050)
+against what MageML's Python program wrote for the same lines, in MinIO (recorded in
+singer_expected/amazon_s3.json while it existed): every object's folder and contents.
+Parquet: the same columns, types, rows and pandas metadata; CSV: the same text.
+`_mage_created_at` and `_mage_updated_at` hold each run's time and are left out. Odd
+values, date-time columns, header case, date partitions, many batches, and a batch the
+destination refuses.
 """
 import csv
+import datetime
 import io
 import json
 import subprocess
@@ -17,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from integration_tests.exported_services import stream_service_binary
+from integration_tests.singer_expected import compact, expected
 
 DESTINATION = (Path(__file__).resolve().parents[2] / 'mage_integrations' / 'mage_integrations'
                / 'destinations' / 'amazon_s3' / '__init__.py')
@@ -82,26 +85,40 @@ def csv_contents(data):
     return [[row[i] for i in keep] for row in rows]
 
 
-def both(place, lines, tmp_path, s3, **extra):
-    python = write('python', place, lines, tmp_path, **extra)
-    rust = write('rust', place, lines, tmp_path, **extra)
-    return (python, objects(s3, place['bucket'], 'lake/python/')), \
-        (rust, objects(s3, place['bucket'], 'lake/rust/'))
-
-
-def assert_same(python, rust, file_type='parquet', files=None):
-    ((py_code, py_state, py_out), py_objects), ((rs_code, rs_state, rs_out), rs_objects) = \
-        python, rust
-    assert py_code == 0, py_out[-3000:]
-    assert rs_code == 0, rs_out[-3000:]
-    assert (json.loads(rs_state) if rs_state else None) == \
-        (json.loads(py_state) if py_state else None)
-    assert [k for k, _ in rs_objects] == [k for k, _ in py_objects]
-    if files is not None:
-        assert len(py_objects) == files
+def contents(result, found, file_type):
+    """A run's state and its objects: each one's folder and contents."""
+    code, state, output = result
+    assert code == 0, output[-3000:]
     read = parquet_contents if file_type == 'parquet' else csv_contents
-    for (_, py_data), (_, rs_data) in zip(py_objects, rs_objects):
-        assert read(rs_data) == read(py_data)
+    files = []
+    for folder, data in found:
+        parsed = read(data)
+        if file_type == 'parquet':
+            columns, rows, pandas = parsed
+            parsed = dict(columns=columns, rows=compact(rows), pandas=pandas)
+        else:
+            parsed = compact(parsed)
+        # The date partition is the run's year.
+        year = str(datetime.datetime.now(datetime.timezone.utc).year)
+        files.append(dict(folder=folder.replace(year, '{year}'), contents=parsed))
+    return json.loads(json.dumps(dict(state=json.loads(state) if state else None,
+                                      files=files), default=str))
+
+
+def check(key, place, lines, tmp_path, s3, file_type='parquet', files=None, **extra):
+    """The engine's objects, as the Python program wrote them for these lines."""
+    extra = dict(extra, file_type=file_type)
+
+    def python():
+        result = write('python', place, lines, tmp_path, **extra)
+        return contents(result, objects(s3, place['bucket'], 'lake/python/'), file_type)
+
+    want = expected('amazon_s3', key, python)
+    rust = write('rust', place, lines, tmp_path, **extra)
+    got = contents(rust, objects(s3, place['bucket'], 'lake/rust/'), file_type)
+    assert got == want
+    if files is not None:
+        assert len(got['files']) == files
 
 
 def schema_line(properties, **extra):
@@ -141,8 +158,8 @@ def odd_lines():
 
 @pytest.mark.parametrize('file_type', ['parquet', 'csv'])
 def test_odd_values(place, tmp_path, s3, file_type):
-    assert_same(*both(place, odd_lines(), tmp_path, s3, table='odd', file_type=file_type),
-                file_type=file_type, files=1)
+    check(f'odd_{file_type}', place, odd_lines(), tmp_path, s3, file_type=file_type, files=1,
+          table='odd')
 
 
 @pytest.mark.parametrize('file_type', ['parquet', 'csv'])
@@ -150,16 +167,15 @@ def test_many_batches_header_case_and_date_partitions(place, tmp_path, s3, file_
     lines = [schema_line({'Id': {'type': ['integer']}, 'Value': {'type': ['string']},
                           'X': {'type': ['null', 'number']}})]
     lines += [record(Id=i, Value=f'v {i}', X=i / 7 if i % 3 else None) for i in range(6000)]
-    assert_same(*both(place, lines, tmp_path, s3, table='many', file_type=file_type,
-                      maximum_batch_size_mb=0.1, column_header_format='lower',
-                      date_partition_format='%Y'), file_type=file_type)
+    check(f'many_{file_type}', place, lines, tmp_path, s3, file_type=file_type,
+          table='many', maximum_batch_size_mb=0.1, column_header_format='lower',
+          date_partition_format='%Y')
 
 
-def test_a_date_that_is_not_iso_8601_fails_in_both(place, tmp_path, s3):
+def test_a_date_that_is_not_iso_8601_fails(place, tmp_path, s3):
     lines = [schema_line({'at': {'type': ['string'], 'format': 'date-time'}}),
              record(at='01/02/2026')]
-    (python, _), (rust, _) = both(place, lines, tmp_path, s3, table='bad', file_type='parquet')
-    assert python[0] != 0 and 'Column at' in python[2], python[2][-2000:]
+    rust = write('rust', place, lines, tmp_path, table='bad', file_type='parquet')
     assert rust[0] != 0 and 'Column at' in rust[2], rust[2][-2000:]
 
 

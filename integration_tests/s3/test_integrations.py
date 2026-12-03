@@ -5,6 +5,8 @@ Mage's data integration pipelines, against MinIO.
 import datetime as dt
 import decimal
 import io
+import json
+import subprocess
 
 import polars as pl
 import pytest
@@ -83,16 +85,27 @@ def test_source_reads_every_matching_object(connector_config, s3, bucket):
     assert sorted(r['n'] for r in records) == [0, 1, 2]
 
 
-def destination(connector_config, file_type, schema):
-    from mage_integrations.destinations.amazon_s3 import AmazonS3
+def write_with_engine(connector_config, file_type, schema, records, tmp_path):
+    """One sync of the S3 Singer destination (the engine's): the records, as Mage hands
+    them over (JSON lines), in one file."""
+    import simplejson
 
-    target = AmazonS3(
-        config=dict(connector_config, object_key_path='out', table='orders',
-                    file_type=file_type),
-        batch_processing=True,
+    from integration_tests.exported_services import stream_service_binary
+
+    folder = tmp_path / f'sync_{len(list(tmp_path.glob("sync_*")))}'
+    folder.mkdir()
+    lines = [json.dumps(dict(type='SCHEMA', stream='orders', schema=schema,
+                             key_properties=[]))]
+    lines += [simplejson.dumps(dict(type='RECORD', stream='orders', record=r),
+                               use_decimal=True, default=str) for r in records]
+    (folder / 'input.jsonl').write_text('\n'.join(lines) + '\n')
+    config = dict(connector_config, object_key_path='out', table='orders', file_type=file_type)
+    result = subprocess.run(
+        [str(stream_service_binary()), 'singer', 'destination', 'amazon_s3', '--config_json',
+         json.dumps(config), '--input_file_path', str(folder / 'input.jsonl')],
+        capture_output=True, text=True, timeout=300,
     )
-    target.schemas = {'orders': schema}
-    return target
+    assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
 
 
 def written(s3, bucket, file_type):
@@ -117,15 +130,14 @@ BATCHES = [
 
 
 @pytest.mark.parametrize('file_type', ['parquet', 'csv'])
-def test_destination_keeps_every_batch(connector_config, s3, bucket, file_type):
+def test_destination_keeps_every_batch(connector_config, s3, bucket, file_type, tmp_path):
     """
     Each batch is a file named after the time it was written. Names had one-second
     resolution, so batches written within the same second replaced each other.
     """
-    target = destination(connector_config, file_type, SCHEMA)
-
     for batch in BATCHES:
-        target.export_batch_data([dict(r, record=dict(r['record'])) for r in batch], 'orders')
+        write_with_engine(connector_config, file_type, SCHEMA, [r['record'] for r in batch],
+                          tmp_path)
 
     frames = written(s3, bucket, file_type)
     assert len(frames) == 2
@@ -143,16 +155,15 @@ def test_destination_keeps_every_batch(connector_config, s3, bucket, file_type):
     assert rows == expected
 
 
-def test_source_to_destination(connector_config, s3, bucket):
+def test_source_to_destination(connector_config, s3, bucket, tmp_path):
     """Records the source reads are written by the destination with the same values."""
     body = io.BytesIO()
-    FRAME.select(FLAT + ['day', 'record']).write_parquet(body)
+    FRAME.select(FLAT + ['record']).write_parquet(body)
     s3.put_object(Bucket=bucket, Key='orders/part-0.parquet', Body=body.getvalue())
     types, records = read_source(dict(connector_config, prefix='orders/'))
     schema = {'properties': {name: {'type': ['null', t]} for name, t in types.items()}}
 
-    target = destination(connector_config, 'parquet', schema)
-    target.export_batch_data([{'record': dict(r)} for r in records], 'orders')
+    write_with_engine(connector_config, 'parquet', schema, records, tmp_path)
 
     [frame] = written(s3, bucket, 'parquet')
     assert frame.to_dicts() == records

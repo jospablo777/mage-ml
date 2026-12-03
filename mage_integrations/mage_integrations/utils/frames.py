@@ -1,8 +1,5 @@
 import codecs
 import io
-import json
-import uuid
-from datetime import datetime
 from typing import Dict, List, Optional
 
 import pandas as pd
@@ -73,78 +70,6 @@ def frame_from_records(records: List[Dict], properties: Dict = None) -> pd.DataF
             continue
         columns[name] = values
     return pd.DataFrame(columns, index=pd.RangeIndex(len(records)))
-
-
-def nested_values_as_json(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    df with dicts and lists as JSON text, for CSV files. pandas writes them as Python
-    reprs, such as {'a': None}, which JSON readers cannot parse.
-    """
-    def as_json(value):
-        if isinstance(value, (dict, list)):
-            return json.dumps(value, default=str)
-        return value
-
-    result = df.copy(deep=False)
-    for position, dtype in enumerate(result.dtypes):
-        if not pd.api.types.is_object_dtype(dtype):
-            continue
-        column = result.iloc[:, position]
-        # Built as objects: Series.map inferred a type again, making integers past int64
-        # with nulls rounded floats (I-690).
-        result.isetitem(position, pd.Series(
-            [value if value is None else as_json(value) for value in column.tolist()],
-            index=column.index, dtype=object,
-        ))
-    return result
-
-
-def _as_text(value):
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, default=str)
-    return str(value)
-
-
-def _parquet_writable(arrow_type) -> bool:
-    """Whether Parquet can store the type: a struct needs a field (I-691)."""
-    if pa.types.is_struct(arrow_type):
-        return arrow_type.num_fields > 0 and all(
-            _parquet_writable(arrow_type.field(i).type) for i in range(arrow_type.num_fields))
-    if pa.types.is_list(arrow_type) or pa.types.is_large_list(arrow_type):
-        return _parquet_writable(arrow_type.value_type)
-    return True
-
-
-def parquet_frame(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    df with each column pyarrow cannot type as text: JSON for dicts and lists, str() for the
-    rest. Strings with numbers, dicts with strings, booleans with integers, and integers
-    past 64 bits failed the whole batch in to_parquet (I-688), and so did objects that are
-    all empty (I-691).
-    """
-    result = df
-    for position in range(df.shape[1]):
-        column = df.iloc[:, position]
-        if not pd.api.types.is_object_dtype(column.dtype):
-            continue
-        try:
-            if not _parquet_writable(pa.array(column, from_pandas=True).type):
-                raise pa.ArrowInvalid('Parquet cannot store a struct without fields')
-        except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
-            if result is df:
-                result = df.copy(deep=False)
-            result.isetitem(position, pd.Series(
-                column.map(_as_text, na_action='ignore'), index=column.index, dtype='str',
-            ))
-    return result
-
-
-def batch_file_name(time: datetime, file_type: str) -> str:
-    """
-    A file name for one batch of records. Names had one-second resolution, so batches
-    written within the same second replaced each other.
-    """
-    return f'{time:%Y%m%d-%H%M%S-%f}-{uuid.uuid4().hex[:8]}.{file_type}'
 
 
 def read_file_frame(content: bytes, file_type: str, encoding: Optional[str] = None) -> pd.DataFrame:

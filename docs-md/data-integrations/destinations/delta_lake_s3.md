@@ -39,11 +39,13 @@ files a failed earlier write left there are not read with the new table.
 
 ## The Rust destination
 
-With the stream engine installed (`uv pip install "mage-ml[services]"`), MageML writes the
-table with the engine's Rust program instead of the Python one: the same columns, types and
-rows. Measured on 1M records into MinIO (Apple silicon):
+This destination runs on the engine (`mage-service`), which `uv pip install
+"mage-ml[integrations]"` installs on Linux x86_64 and aarch64 and macOS on Apple silicon;
+elsewhere run MageML in Docker. MageML's Python program was removed once the engine's
+matched it: the same columns, types and rows.
+Compared with it on 1M records into MinIO (Apple silicon):
 
-| | Python | Rust |
+| | Python program (removed) | Engine |
 | --- | --- | --- |
 | 1M records | 11.7 s, 1.6 GB | 2.9 s, 410 MB |
 | 10 records | 0.67 s, 186 MB | 0.30 s, 38 MB |
@@ -56,7 +58,8 @@ rows. Measured on 1M records into MinIO (Apple silicon):
 - Storage that does not answer is tried again after 1, 2, 4, 8 and 16 seconds
   (`MAGE_SINGER_RETRIES`, `MAGE_SINGER_RETRY_SECONDS`).
 
-`MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`. The [Rust Delta Lake
+The [Delta Lake export tutorial](../../guides/delta-rust-destination.md) copies a million-row
+table into Delta Lake and checks it.
 
 ---
 

@@ -1,10 +1,11 @@
 """
-The Rust Delta Lake S3 Singer destination (`mage-service singer destination delta_lake_s3`,
-ADR-0050) against the Python one it replaces, in MinIO: the same lines into two tables, then
-the tables' columns (names and types, in order) and rows compared (`_mage_created_at` and
-`_mage_updated_at` aside, which hold the run's time). Types and odd values, columns added
-by later syncs, overwrite mode, partitions, a failing batch, and objects left in a table's
-place without a Delta log.
+The Delta Lake S3 Singer destination (`mage-service singer destination delta_lake_s3`,
+ADR-0050) against what MageML's Python program wrote for the same lines, in MinIO
+(recorded in singer_expected/delta_lake_s3.json while it existed): the table's columns
+(names and types, in order), rows and partition columns, and the state
+(`_mage_created_at` and `_mage_updated_at` aside, which hold the run's time). Types and odd
+values, columns added by later syncs, overwrite mode, partitions, a failing batch, and
+objects left in a table's place without a Delta log.
 """
 import json
 import subprocess
@@ -16,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from integration_tests.exported_services import stream_service_binary
+from integration_tests.singer_expected import compact, expected
 
 DESTINATION = (Path(__file__).resolve().parents[2] / 'mage_integrations' / 'mage_integrations'
                / 'destinations' / 'delta_lake_s3' / '__init__.py')
@@ -85,21 +87,32 @@ def read(place, table):
     return columns, rows, delta.metadata().partition_columns
 
 
-def both(place, lines, tmp_path, **extra):
-    return (write('python', place, 'python', lines, tmp_path, **extra),
-            write('rust', place, 'rust', lines, tmp_path, **extra))
+def python_outcome(place, lines, tmp_path, **extra):
+    """What the Python program wrote: its state and its table."""
+    code, state, output, _ = write('python', place, 'python', lines, tmp_path, **extra)
+    assert code == 0, output[-3000:]
+    return outcome(state, read(place, 'python'))
 
 
-def assert_same(place, python, rust, rows=None):
-    (py_code, py_state, py_out, _), (rs_code, rs_state, rs_out, _) = python, rust
-    assert py_code == 0, py_out[-3000:]
-    assert rs_code == 0, rs_out[-3000:]
-    assert (json.loads(rs_state) if rs_state else None) == \
-        (json.loads(py_state) if py_state else None)
-    py_table, rs_table = read(place, 'python'), read(place, 'rust')
-    assert rs_table == py_table
+def outcome(state, table):
+    columns, rows, partitions = table
+    return json.loads(json.dumps(dict(
+        state=json.loads(state) if state else None,
+        table=dict(columns=columns, rows=compact(rows), count=len(rows),
+                   partitions=partitions),
+    ), default=str))
+
+
+def check(key, place, lines, tmp_path, rows=None, **extra):
+    """The engine's table and state, as the Python program wrote them for these lines."""
+    want = expected('delta_lake_s3', key,
+                    lambda: python_outcome(place, lines, tmp_path, **extra))
+    code, state, output, _ = write('rust', place, 'rust', lines, tmp_path, **extra)
+    assert code == 0, output[-3000:]
+    got = outcome(state, read(place, 'rust'))
+    assert got == want
     if rows is not None:
-        assert len(py_table[1]) == rows
+        assert got['table']['count'] == rows
 
 
 def schema_line(properties, **extra):
@@ -138,23 +151,23 @@ def test_types_and_odd_values(place, tmp_path):
         record(id=4, n=5e-324, mixed=True, text=None),
         record(id=5, n=123, mixed=7),
     ] + [state(id=5)]
-    assert_same(place, *both(place, lines, tmp_path), rows=5)
+    check('types_and_odd_values', place, lines, tmp_path, rows=5)
 
 
 def test_many_records_in_several_batches(place, tmp_path):
     lines = [schema_line({'id': {'type': ['integer']}, 'v': {'type': ['string']},
                           'x': {'type': ['null', 'number']}})]
     lines += [record(id=i, v=f'value {i}', x=i / 7 if i % 3 else None) for i in range(20000)]
-    assert_same(place, *both(place, lines, tmp_path, maximum_batch_size_mb=0.5), rows=20000)
+    check('many_records', place, lines, tmp_path, rows=20000, maximum_batch_size_mb=0.5)
 
 
 def test_later_syncs_add_columns_and_cast_to_the_tables_types(place, tmp_path):
     first = [schema_line({'id': {'type': ['integer']}, 'k': {'type': ['string']}}),
              record(id=1, k='a')]
-    assert_same(place, *both(place, first, tmp_path))
+    check('later_syncs_first', place, first, tmp_path)
     second = [schema_line({'n': {'type': ['number']}, 'id': {'type': ['string']}}),
               record(id='2', n=1.5)]
-    assert_same(place, *both(place, second, tmp_path), rows=2)
+    check('later_syncs_second', place, second, tmp_path, rows=2)
 
 
 def test_partitioned_tables_and_new_columns(place, tmp_path):
@@ -162,10 +175,10 @@ def test_partitioned_tables_and_new_columns(place, tmp_path):
                   'b': {'type': ['integer']}}
     first = [schema_line(properties, partition_keys=['k']),
              record(a=1, k='x', b=2), record(a=3, k='y', b=4), record(a=5, k=None, b=6)]
-    assert_same(place, *both(place, first, tmp_path))
+    check('partitioned_first', place, first, tmp_path)
     second = [schema_line({'x': {'type': ['boolean']}, **properties}, partition_keys=['k']),
               record(x=True, a=7, k='z', b=8)]
-    assert_same(place, *both(place, second, tmp_path), rows=4)
+    check('partitioned_second', place, second, tmp_path, rows=4)
 
 
 @pytest.mark.parametrize('partitioned', [False, True])
@@ -173,18 +186,18 @@ def test_overwrite_replaces_once_per_sync(place, tmp_path, partitioned):
     extra = dict(partition_keys=['k']) if partitioned else {}
     schema = schema_line({'id': {'type': ['integer']}, 'k': {'type': ['string']}}, **extra)
     first = [schema] + [record(id=i, k='abc'[i % 3]) for i in range(30)]
-    assert_same(place, *both(place, first, tmp_path))
+    key = 'overwrite_partitioned' if partitioned else 'overwrite'
+    check(f'{key}_first', place, first, tmp_path)
     second = [schema] + [record(id=100 + i, k='ad'[i % 2]) for i in range(40)]
-    assert_same(place, *both(place, second, tmp_path, mode='overwrite',
-                             maximum_batch_size_mb=0.0005))
+    check(f'{key}_second', place, second, tmp_path, mode='overwrite',
+          maximum_batch_size_mb=0.0005)
 
 
-def test_a_float_with_a_fraction_fails_the_batch_in_both(place, tmp_path):
+def test_a_float_with_a_fraction_fails_the_batch(place, tmp_path):
     """I-683: Python wrote 2.5 as 2 into an integer column when type checks were off."""
     lines = [schema_line({'id': {'type': ['integer']}}, disable_column_type_check=True),
              record(id=1), record(id=2.5)]
-    python, rust = both(place, lines, tmp_path)
-    assert python[0] != 0 and 'is not an integer' in python[2], python[2][-2000:]
+    rust = write('rust', place, 'rust', lines, tmp_path)
     assert rust[0] != 0 and 'is not an integer' in rust[2], rust[2][-2000:]
 
 
@@ -193,11 +206,10 @@ def test_objects_left_without_a_delta_log_are_removed(place, s3, tmp_path):
         s3.put_object(Bucket=place['bucket'],
                       Key=f'{place["object_key_path"]}/{table}/part-old.parquet', Body=b'old')
     lines = [schema_line({'id': {'type': ['integer']}}), record(id=1)]
-    assert_same(place, *both(place, lines, tmp_path), rows=1)
-    for table in ('python', 'rust'):
-        keys = [o['Key'] for o in s3.list_objects_v2(
-            Bucket=place['bucket'], Prefix=f'{place["object_key_path"]}/{table}/')['Contents']]
-        assert not any(k.endswith('part-old.parquet') for k in keys)
+    check('objects_left', place, lines, tmp_path, rows=1)
+    keys = [o['Key'] for o in s3.list_objects_v2(
+        Bucket=place['bucket'], Prefix=f'{place["object_key_path"]}/rust/')['Contents']]
+    assert not any(k.endswith('part-old.parquet') for k in keys)
 
 
 def test_test_connection_and_truncate_table(place, tmp_path):
@@ -214,3 +226,19 @@ def test_test_connection_and_truncate_table(place, tmp_path):
                                config, '--truncate_table'], capture_output=True, text=True)
     assert truncate.returncode != 0
     assert 'DeltaLakeS3 cannot truncate its table before a FULL_TABLE sync.' in truncate.stderr
+
+
+def test_cleanup_without_a_log_leaves_other_tables(place, s3, tmp_path):
+    """Objects in a table's place without a Delta log are removed before the first write,
+    and only those: a table named orders kept orders_archive's objects."""
+    prefix = place['object_key_path']
+    s3.put_object(Bucket=place['bucket'], Key=f'{prefix}/orders/stale.parquet', Body=b'x')
+    s3.put_object(Bucket=place['bucket'], Key=f'{prefix}/orders_archive/keep.parquet',
+                  Body=b'x')
+    lines = [schema_line({'id': {'type': ['integer']}}), record(id=1)]
+    code, _, output, _ = write('rust', place, 'orders', lines, tmp_path)
+    assert code == 0, output[-3000:]
+    keys = {o['Key'] for o in s3.list_objects_v2(Bucket=place['bucket'],
+                                                 Prefix=f'{prefix}/')['Contents']}
+    assert f'{prefix}/orders_archive/keep.parquet' in keys
+    assert f'{prefix}/orders/stale.parquet' not in keys

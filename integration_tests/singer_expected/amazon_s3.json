@@ -1,0 +1,778 @@
+{
+ "many_csv": {
+  "files": [
+   {
+    "contents": {
+     "count": 1119,
+     "sha256": "3e62ca3d78e6cdb7efd24add944b792b30de38bc3f41e258672ff86b859ad9ea"
+    },
+    "folder": "many/{year}"
+   },
+   {
+    "contents": {
+     "count": 1094,
+     "sha256": "3a3aaadf5ff7ff38e4405c8fe1840f1b2079d73ec46a06f038eebdd5a8c37d3c"
+    },
+    "folder": "many/{year}"
+   },
+   {
+    "contents": {
+     "count": 1095,
+     "sha256": "b8f968ee99dade3ec2fda6175e77fb16ce2c340e094f443df5c967e721aa8981"
+    },
+    "folder": "many/{year}"
+   },
+   {
+    "contents": {
+     "count": 1098,
+     "sha256": "822519988959519a2c4218baf8be90015c51c9dcbbdd4daffb21239bddbfb756"
+    },
+    "folder": "many/{year}"
+   },
+   {
+    "contents": {
+     "count": 1099,
+     "sha256": "36a4cad1a1a0bd0a1288397735f714a308a6b19ff32ed87bf1f7c75d2e702674"
+    },
+    "folder": "many/{year}"
+   },
+   {
+    "contents": {
+     "count": 501,
+     "sha256": "f9decb649e5ea9d8899fe33f52bfa67ca93ceefa88880a9638a7eddd6cfc4251"
+    },
+    "folder": "many/{year}"
+   }
+  ],
+  "state": null
+ },
+ "many_parquet": {
+  "files": [
+   {
+    "contents": {
+     "columns": [
+      "pyarrow.Field<id: int64>",
+      "pyarrow.Field<value: large_string>",
+      "pyarrow.Field<x: double>"
+     ],
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [
+       {
+        "field_name": null,
+        "metadata": {
+         "encoding": "UTF-8"
+        },
+        "name": null,
+        "numpy_type": "str",
+        "pandas_type": "unicode"
+       }
+      ],
+      "columns": [
+       {
+        "field_name": "id",
+        "metadata": null,
+        "name": "id",
+        "numpy_type": "Int64",
+        "pandas_type": "int64"
+       },
+       {
+        "field_name": "value",
+        "metadata": null,
+        "name": "value",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "x",
+        "metadata": null,
+        "name": "x",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       }
+      ],
+      "index_columns": [
+       {
+        "kind": "range",
+        "name": null,
+        "start": 0,
+        "step": 1,
+        "stop": 1118
+       }
+      ]
+     },
+     "rows": {
+      "count": 1118,
+      "sha256": "e4e7029d784ba9ff9d769d096350f89abcf0caed4c06103826c6626c03f6677c"
+     }
+    },
+    "folder": "many/{year}"
+   },
+   {
+    "contents": {
+     "columns": [
+      "pyarrow.Field<id: int64>",
+      "pyarrow.Field<value: large_string>",
+      "pyarrow.Field<x: double>"
+     ],
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [
+       {
+        "field_name": null,
+        "metadata": {
+         "encoding": "UTF-8"
+        },
+        "name": null,
+        "numpy_type": "str",
+        "pandas_type": "unicode"
+       }
+      ],
+      "columns": [
+       {
+        "field_name": "id",
+        "metadata": null,
+        "name": "id",
+        "numpy_type": "Int64",
+        "pandas_type": "int64"
+       },
+       {
+        "field_name": "value",
+        "metadata": null,
+        "name": "value",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "x",
+        "metadata": null,
+        "name": "x",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       }
+      ],
+      "index_columns": [
+       {
+        "kind": "range",
+        "name": null,
+        "start": 0,
+        "step": 1,
+        "stop": 1093
+       }
+      ]
+     },
+     "rows": {
+      "count": 1093,
+      "sha256": "eb2db2c6d35369741dcf227ba2db19d74abb29adb41ac28d75a65fbc6a274d0e"
+     }
+    },
+    "folder": "many/{year}"
+   },
+   {
+    "contents": {
+     "columns": [
+      "pyarrow.Field<id: int64>",
+      "pyarrow.Field<value: large_string>",
+      "pyarrow.Field<x: double>"
+     ],
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [
+       {
+        "field_name": null,
+        "metadata": {
+         "encoding": "UTF-8"
+        },
+        "name": null,
+        "numpy_type": "str",
+        "pandas_type": "unicode"
+       }
+      ],
+      "columns": [
+       {
+        "field_name": "id",
+        "metadata": null,
+        "name": "id",
+        "numpy_type": "Int64",
+        "pandas_type": "int64"
+       },
+       {
+        "field_name": "value",
+        "metadata": null,
+        "name": "value",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "x",
+        "metadata": null,
+        "name": "x",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       }
+      ],
+      "index_columns": [
+       {
+        "kind": "range",
+        "name": null,
+        "start": 0,
+        "step": 1,
+        "stop": 1094
+       }
+      ]
+     },
+     "rows": {
+      "count": 1094,
+      "sha256": "5807eb5efd83d3adf0c351086e94c408709adbab77ac6c7c31f38a6cad794220"
+     }
+    },
+    "folder": "many/{year}"
+   },
+   {
+    "contents": {
+     "columns": [
+      "pyarrow.Field<id: int64>",
+      "pyarrow.Field<value: large_string>",
+      "pyarrow.Field<x: double>"
+     ],
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [
+       {
+        "field_name": null,
+        "metadata": {
+         "encoding": "UTF-8"
+        },
+        "name": null,
+        "numpy_type": "str",
+        "pandas_type": "unicode"
+       }
+      ],
+      "columns": [
+       {
+        "field_name": "id",
+        "metadata": null,
+        "name": "id",
+        "numpy_type": "Int64",
+        "pandas_type": "int64"
+       },
+       {
+        "field_name": "value",
+        "metadata": null,
+        "name": "value",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "x",
+        "metadata": null,
+        "name": "x",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       }
+      ],
+      "index_columns": [
+       {
+        "kind": "range",
+        "name": null,
+        "start": 0,
+        "step": 1,
+        "stop": 1097
+       }
+      ]
+     },
+     "rows": {
+      "count": 1097,
+      "sha256": "9e6f9edf4ae4e547bee07bf57412e14af71ae6e768e212cd31ddb0e4780379b0"
+     }
+    },
+    "folder": "many/{year}"
+   },
+   {
+    "contents": {
+     "columns": [
+      "pyarrow.Field<id: int64>",
+      "pyarrow.Field<value: large_string>",
+      "pyarrow.Field<x: double>"
+     ],
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [
+       {
+        "field_name": null,
+        "metadata": {
+         "encoding": "UTF-8"
+        },
+        "name": null,
+        "numpy_type": "str",
+        "pandas_type": "unicode"
+       }
+      ],
+      "columns": [
+       {
+        "field_name": "id",
+        "metadata": null,
+        "name": "id",
+        "numpy_type": "Int64",
+        "pandas_type": "int64"
+       },
+       {
+        "field_name": "value",
+        "metadata": null,
+        "name": "value",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "x",
+        "metadata": null,
+        "name": "x",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       }
+      ],
+      "index_columns": [
+       {
+        "kind": "range",
+        "name": null,
+        "start": 0,
+        "step": 1,
+        "stop": 1098
+       }
+      ]
+     },
+     "rows": {
+      "count": 1098,
+      "sha256": "0fe31f360e4e09d7f60e8187bf3eafdedc87dbc62632c5276068e4d01980cce8"
+     }
+    },
+    "folder": "many/{year}"
+   },
+   {
+    "contents": {
+     "columns": [
+      "pyarrow.Field<id: int64>",
+      "pyarrow.Field<value: large_string>",
+      "pyarrow.Field<x: double>"
+     ],
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [
+       {
+        "field_name": null,
+        "metadata": {
+         "encoding": "UTF-8"
+        },
+        "name": null,
+        "numpy_type": "str",
+        "pandas_type": "unicode"
+       }
+      ],
+      "columns": [
+       {
+        "field_name": "id",
+        "metadata": null,
+        "name": "id",
+        "numpy_type": "Int64",
+        "pandas_type": "int64"
+       },
+       {
+        "field_name": "value",
+        "metadata": null,
+        "name": "value",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "x",
+        "metadata": null,
+        "name": "x",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       }
+      ],
+      "index_columns": [
+       {
+        "kind": "range",
+        "name": null,
+        "start": 0,
+        "step": 1,
+        "stop": 500
+       }
+      ]
+     },
+     "rows": {
+      "count": 500,
+      "sha256": "02c01d3c797bb43f47d6f45afefbff67a7c7d0b8f6a13195449093c9e19709ca"
+     }
+    },
+    "folder": "many/{year}"
+   }
+  ],
+  "state": null
+ },
+ "odd_csv": {
+  "files": [
+   {
+    "contents": [
+     [
+      "id",
+      "n",
+      "b",
+      "text",
+      "obj",
+      "list",
+      "mixed",
+      "when",
+      "big"
+     ],
+     [
+      "1",
+      "1e+16",
+      "True",
+      "it's \"q\", \\ \t\n 🚀 Zürich",
+      "{\"z\": 1, \"a\": [1.5, null]}",
+      "[1, null]",
+      "a",
+      "2026-03-08 06:00:00+00:00",
+      "9223372036854775808"
+     ],
+     [
+      "2",
+      "-0.0",
+      "False",
+      "",
+      "{}",
+      "[]",
+      "1.5",
+      "2026-03-08 07:00:00.123456789+00:00",
+      ""
+     ],
+     [
+      "3",
+      "0.1",
+      "",
+      "",
+      "",
+      "",
+      "{\"nested\": true}",
+      "",
+      "18446744073709551616"
+     ],
+     [
+      "4",
+      "5e-324",
+      "",
+      "",
+      "{\"b\": \"y\"}",
+      "[2]",
+      "True",
+      "",
+      ""
+     ],
+     [
+      "5",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "7",
+      "2026-01-01 00:00:00+00:00",
+      ""
+     ]
+    ],
+    "folder": "odd"
+   }
+  ],
+  "state": null
+ },
+ "odd_parquet": {
+  "files": [
+   {
+    "contents": {
+     "columns": [
+      "pyarrow.Field<id: int64>",
+      "pyarrow.Field<n: double>",
+      "pyarrow.Field<b: bool>",
+      "pyarrow.Field<text: large_string>",
+      "pyarrow.Field<obj: struct<z: int64, a: list<element: double>, b: string>>",
+      "pyarrow.Field<list: list<element: int64>>",
+      "pyarrow.Field<mixed: large_string>",
+      "pyarrow.Field<when: timestamp[us, tz=UTC]>",
+      "pyarrow.Field<big: large_string>"
+     ],
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [
+       {
+        "field_name": null,
+        "metadata": {
+         "encoding": "UTF-8"
+        },
+        "name": null,
+        "numpy_type": "str",
+        "pandas_type": "unicode"
+       }
+      ],
+      "columns": [
+       {
+        "field_name": "id",
+        "metadata": null,
+        "name": "id",
+        "numpy_type": "Int64",
+        "pandas_type": "int64"
+       },
+       {
+        "field_name": "n",
+        "metadata": null,
+        "name": "n",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       },
+       {
+        "field_name": "b",
+        "metadata": null,
+        "name": "b",
+        "numpy_type": "object",
+        "pandas_type": "bool"
+       },
+       {
+        "field_name": "text",
+        "metadata": null,
+        "name": "text",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "obj",
+        "metadata": null,
+        "name": "obj",
+        "numpy_type": "object",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "list",
+        "metadata": null,
+        "name": "list",
+        "numpy_type": "object",
+        "pandas_type": "list[int64]"
+       },
+       {
+        "field_name": "mixed",
+        "metadata": null,
+        "name": "mixed",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "when",
+        "metadata": {
+         "timezone": "UTC"
+        },
+        "name": "when",
+        "numpy_type": "datetime64[ns]",
+        "pandas_type": "datetimetz"
+       },
+       {
+        "field_name": "big",
+        "metadata": null,
+        "name": "big",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       }
+      ],
+      "index_columns": [
+       {
+        "kind": "range",
+        "name": null,
+        "start": 0,
+        "step": 1,
+        "stop": 5
+       }
+      ]
+     },
+     "rows": [
+      {
+       "b": true,
+       "big": "9223372036854775808",
+       "id": 1,
+       "list": [
+        1,
+        null
+       ],
+       "mixed": "a",
+       "n": 1e+16,
+       "obj": {
+        "a": [
+         1.5,
+         null
+        ],
+        "b": null,
+        "z": 1
+       },
+       "text": "it's \"q\", \\ \t\n 🚀 Zürich",
+       "when": "2026-03-08 06:00:00+00:00"
+      },
+      {
+       "b": false,
+       "big": null,
+       "id": 2,
+       "list": [],
+       "mixed": "1.5",
+       "n": -0.0,
+       "obj": {
+        "a": null,
+        "b": null,
+        "z": null
+       },
+       "text": "",
+       "when": "2026-03-08 07:00:00.123456+00:00"
+      },
+      {
+       "b": null,
+       "big": "18446744073709551616",
+       "id": 3,
+       "list": null,
+       "mixed": "{\"nested\": true}",
+       "n": 0.1,
+       "obj": null,
+       "text": null,
+       "when": null
+      },
+      {
+       "b": null,
+       "big": null,
+       "id": 4,
+       "list": [
+        2
+       ],
+       "mixed": "True",
+       "n": 5e-324,
+       "obj": {
+        "a": null,
+        "b": "y",
+        "z": null
+       },
+       "text": null,
+       "when": null
+      },
+      {
+       "b": null,
+       "big": null,
+       "id": 5,
+       "list": null,
+       "mixed": "7",
+       "n": null,
+       "obj": null,
+       "text": null,
+       "when": "2026-01-01 00:00:00+00:00"
+      }
+     ]
+    },
+    "folder": "odd"
+   }
+  ],
+  "state": null
+ },
+ "pipeline_from_postgres": {
+  "columns": [
+   "pyarrow.Field<customer: large_string>",
+   "pyarrow.Field<extra: large_string>",
+   "pyarrow.Field<note: large_string>",
+   "pyarrow.Field<paid: bool>",
+   "pyarrow.Field<units: int64>",
+   "pyarrow.Field<id: int64>",
+   "pyarrow.Field<amount: double>",
+   "pyarrow.Field<ordered_at: timestamp[us, tz=UTC]>"
+  ],
+  "count": 5000,
+  "pandas": {
+   "attributes": {},
+   "column_indexes": [
+    {
+     "field_name": null,
+     "metadata": {
+      "encoding": "UTF-8"
+     },
+     "name": null,
+     "numpy_type": "str",
+     "pandas_type": "unicode"
+    }
+   ],
+   "columns": [
+    {
+     "field_name": "customer",
+     "metadata": null,
+     "name": "customer",
+     "numpy_type": "str",
+     "pandas_type": "object"
+    },
+    {
+     "field_name": "extra",
+     "metadata": null,
+     "name": "extra",
+     "numpy_type": "str",
+     "pandas_type": "object"
+    },
+    {
+     "field_name": "note",
+     "metadata": null,
+     "name": "note",
+     "numpy_type": "str",
+     "pandas_type": "object"
+    },
+    {
+     "field_name": "paid",
+     "metadata": null,
+     "name": "paid",
+     "numpy_type": "bool",
+     "pandas_type": "bool"
+    },
+    {
+     "field_name": "units",
+     "metadata": null,
+     "name": "units",
+     "numpy_type": "Int64",
+     "pandas_type": "int64"
+    },
+    {
+     "field_name": "id",
+     "metadata": null,
+     "name": "id",
+     "numpy_type": "Int64",
+     "pandas_type": "int64"
+    },
+    {
+     "field_name": "amount",
+     "metadata": null,
+     "name": "amount",
+     "numpy_type": "float64",
+     "pandas_type": "float64"
+    },
+    {
+     "field_name": "ordered_at",
+     "metadata": {
+      "timezone": "UTC"
+     },
+     "name": "ordered_at",
+     "numpy_type": "datetime64[us]",
+     "pandas_type": "datetimetz"
+    }
+   ],
+   "index_columns": [
+    {
+     "kind": "range",
+     "name": null,
+     "start": 0,
+     "step": 1,
+     "stop": 5000
+    }
+   ]
+  },
+  "rows": {
+   "count": 5000,
+   "sha256": "0e819533edbfe20e83c75a490bd1b01bc75bd79318def85224fd44c8ce3af952"
+  }
+ }
+}

@@ -1,0 +1,136 @@
+{
+ "keyed_records": {
+  "messages": {
+   "0": {
+    "count": 1037,
+    "messages": {
+     "count": 1037,
+     "sha256": "7781c0e7a3b078d0a15922beae46f6895141552c9ff9b9b406bd286513e17c35"
+    }
+   },
+   "1": {
+    "count": 959,
+    "messages": {
+     "count": 959,
+     "sha256": "cf8b372e71240e65f4ea7c57d5721380bdee15268b9951879ce60fcf89da884a"
+    }
+   },
+   "2": {
+    "count": 1004,
+    "messages": {
+     "count": 1004,
+     "sha256": "9d283f70d9e55a4c3faada6b4ac91f64d43c417755e5ec745ed7b41b963c22b5"
+    }
+   }
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 2999
+    }
+   }
+  }
+ },
+ "odd_values_and_keys": {
+  "messages": {
+   "0": {
+    "count": 7,
+    "messages": [
+     [
+      "b'a'",
+      "{\"k\": \"a\", \"n\": 1e+16, \"text\": \"it's \\\"q\\\" \\\\ \\t\\n \\ud83d\\ude80 Z\\u00fcrich\", \"obj\": {\"z\": 1, \"a\": [1.5]}, \"list\": [1, \"x\", null]",
+      {
+       "k": "a",
+       "list": [
+        1,
+        "x",
+        null
+       ],
+       "n": 1e+16,
+       "obj": {
+        "a": [
+         1.5
+        ],
+        "z": 1
+       },
+       "text": "it's \"q\" \\ \t\n 🚀 Zürich"
+      }
+     ],
+     [
+      "b'1.5'",
+      "{\"k\": 1.5, \"n\": -0.0, \"text\": \"\", \"obj\": {}, \"list\": []",
+      {
+       "k": 1.5,
+       "list": [],
+       "n": -0.0,
+       "obj": {},
+       "text": ""
+      }
+     ],
+     [
+      "b\"{'nested': True}\"",
+      "{\"k\": {\"nested\": true}, \"n\": 0.1, \"text\": null",
+      {
+       "k": {
+        "nested": true
+       },
+       "n": 0.1,
+       "text": null
+      }
+     ],
+     [
+      "b'True'",
+      "{\"k\": true, \"n\": 123456789012345678901234567890",
+      {
+       "k": true,
+       "n": 123456789012345678901234567890
+      }
+     ],
+     [
+      null,
+      "{\"k\": null, \"n\": 1e-07, \"extra\": \"not in the schema\"",
+      {
+       "extra": "not in the schema",
+       "k": null,
+       "n": 1e-07
+      }
+     ],
+     [
+      "b'7'",
+      "{\"k\": 7",
+      {
+       "k": 7
+      }
+     ],
+     [
+      "b'\\xce\\xa9'",
+      "{\"k\": \"\\u03a9\", \"n\": 5e-324",
+      {
+       "k": "Ω",
+       "n": 5e-324
+      }
+     ]
+    ]
+   }
+  },
+  "state": null
+ },
+ "small_batches": {
+  "messages": {
+   "0": {
+    "count": 500,
+    "messages": {
+     "count": 500,
+     "sha256": "ed21b7dfca8de2ecdd8048f7adb1f19716eae0354869e5b39683c22bf85decc9"
+    }
+   }
+  },
+  "state": {
+   "bookmarks": {
+    "s": {
+     "id": 499
+    }
+   }
+  }
+ }
+}

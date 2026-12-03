@@ -1,7 +1,7 @@
 """
 A PostgreSQL to Delta Lake (S3) data integration pipeline run by Mage as its scheduler runs
-it, once with the Python destination and once on the engine (MAGE_SINGER_RUNTIME=rust,
-which fails rather than fall back): both tables hold the same columns and rows.
+it, on the engine: the table holds the columns and rows MageML's Python destination wrote
+for the same source table (recorded in singer_expected/delta_lake_s3.json while it existed).
 """
 import json
 import textwrap
@@ -14,6 +14,7 @@ from integration_tests.delta.test_singer_destination_parity import (  # noqa: F4
 from integration_tests.exported_services import stream_service_binary
 from integration_tests.mage_runner import run_integration_pipeline
 from integration_tests.postgres.test_integrations import discover, select
+from integration_tests.singer_expected import compact, expected
 
 
 def build(project, postgres_settings, schema, tmp_path, place, table):  # noqa: F811
@@ -70,11 +71,16 @@ def test_the_engine_writes_the_table_the_python_destination_writes(
         ''')
     pg.commit()
     monkeypatch.setenv('MAGE_ENGINE_PATH', str(stream_service_binary()))
-    for runtime in ('python', 'rust'):
+
+    def synced(runtime):
         monkeypatch.setenv('MAGE_SINGER_RUNTIME', runtime)
         singer_runtime._engine.cache_clear()
         pipeline = build(mage_project, postgres_settings, schema, tmp_path, place, runtime)
         run_integration_pipeline(pipeline)
-    python, rust = read(place, 'python'), read(place, 'rust')
-    assert len(python[1]) == 5000
-    assert rust == python
+        columns, rows, partitions = read(place, runtime)
+        return dict(columns=columns, rows=compact(rows), count=len(rows),
+                    partitions=partitions)
+
+    want = expected('delta_lake_s3', 'pipeline_from_postgres', lambda: synced('python'))
+    assert want['count'] == 5000
+    assert json.loads(json.dumps(synced('rust'), default=str)) == want

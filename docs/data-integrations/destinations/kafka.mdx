@@ -32,7 +32,7 @@ This is ideal for:
 
 ## Notes
 
-- Records are serialized as **JSON** using the [Kafka Python client](https://kafka-python.readthedocs.io/en/master/).
+- Each record is a message whose value is its JSON.
 - To set Kafka message keys, define a `Key Property` in your source schema.
 - You can explicitly set the `api_version` to match your Kafka broker version if needed.
 - Compatible with self-hosted Kafka, Confluent Cloud, Amazon MSK, and other Kafka-compatible platforms.
@@ -41,12 +41,14 @@ This is ideal for:
 
 ## The Rust destination
 
-With the stream engine installed (`uv pip install "mage-ml[services]"`), MageML sends to
-Kafka with the engine's Rust program instead of the Python one. Each message has the same
-key, value and partition as before. Measured on 1M records into a topic of 3 partitions
-(Kafka 4.1 in Docker, Apple silicon):
+This destination runs on the engine (`mage-service`), which `uv pip install
+"mage-ml[integrations]"` installs on Linux x86_64 and aarch64 and macOS on Apple silicon;
+elsewhere run MageML in Docker. MageML's Python program was removed once the engine's
+matched it: each message has the key, value and partition the
+Python program gave it. Compared with it on 1M records into a topic of 3 partitions (Kafka
+4.1 in Docker, Apple silicon):
 
-| | Python | Rust |
+| | Python program (removed) | Engine |
 | --- | --- | --- |
 | 1M records | 36.0 s, 3.5 GB | 2.6 s, 680 MB |
 | 10 records | 0.30 s, 60 MB | 0.13 s, 19 MB |
@@ -65,8 +67,8 @@ key, value and partition as before. Measured on 1M records into a topic of 3 par
   `certfile`, `keyfile`, `password`, `check_hostname`) and `librdkafka` (any librdkafka
   property). `api_version` is not needed: the client and the broker agree on one.
 
-`MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`. The [Rust Kafka
-export tutorial](/guides/kafka-rust-destination) compares the two on your machine.
+The [Kafka export tutorial](/guides/kafka-rust-destination) exports a million rows to a
+topic and checks the messages.
 
 ---
 
@@ -83,5 +85,4 @@ api_version: (0, 10, 1)
 ## Related Resources
 
 - [Apache Kafka Documentation](https://kafka.apache.org/documentation/)
-- [Kafka Python Client (kafka-python)](https://kafka-python.readthedocs.io/en/master/)
 - [Confluent Kafka Topic Design](https://developer.confluent.io/learn/kafka/topic-design/)

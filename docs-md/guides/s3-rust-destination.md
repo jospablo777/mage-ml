@@ -1,17 +1,16 @@
-# Faster S3 exports on the Rust engine
+# Export a PostgreSQL table to Parquet on S3
 
-*Export a million-row PostgreSQL table to Parquet files on S3 with a data integration pipeline, once with the Python destination and once with the engine's Rust one, and compare the files.*
+*Export a million-row PostgreSQL table to Parquet files on S3 with a data integration pipeline, on the engine, and check the files.*
 
 You build a data integration pipeline that exports a PostgreSQL table of a million rows to
-Parquet files in an S3 bucket, run it with the Python destination and then with the Rust
-one, and check that both wrote the same files. It takes about fifteen minutes.
+Parquet files in an S3 bucket, run it, and check the files against the source. It takes
+about ten minutes.
 
 ## Before you start
 
-- MageML with the integrations and the stream engine:
-  `uv pip install "mage-ml[integrations,postgres,services]"`. The `services` extra installs
-  the engine (Linux x86_64 and aarch64, macOS on Apple silicon); without it MageML uses the
-  Python destination.
+- MageML with the integrations: `uv pip install "mage-ml[integrations,postgres]"`. It
+  installs the engine (`mage-service`, Linux x86_64 and aarch64, macOS on Apple silicon),
+  which runs the S3 destination.
 - Docker, for PostgreSQL.
 - An S3 bucket you can write to, and an access key for it. Any S3-compatible store works:
   give its address as `aws_endpoint` in step 2.
@@ -48,42 +47,25 @@ Start MageML (`mage start rust_demo`), then follow
    schema: shop
    ```
 
-3. Destination **Amazon S3**, writing Parquet under `exports/python` (put your bucket and
-   region; with another S3-compatible store, add its address as `aws_endpoint`):
+3. Destination **Amazon S3**, writing Parquet under `exports` (put your bucket and region;
+   with another S3-compatible store, add its address as `aws_endpoint`):
 
 ```yaml
    bucket: my-lake
-   object_key_path: exports/python
+   object_key_path: exports
    file_type: parquet
    aws_region: us-east-1
    aws_access_key_id: "{{ env_var('AWS_ACCESS_KEY_ID') }}"
    aws_secret_access_key: "{{ env_var('AWS_SECRET_ACCESS_KEY') }}"
    ```
 
-## 3. Run it with the Python destination
+## 3. Run it
 
-Stop MageML and start it again with the Python programs:
+Start MageML with the database password (`PGPASSWORD=mage mage start rust_demo`) and run
+the pipeline once (**Run@once** in its triggers). The destination writes one file per batch
+under `exports/orders/`.
 
-```bash
-MAGE_SINGER_RUNTIME=python PGPASSWORD=mage mage start rust_demo
-```
-
-Run the pipeline once (**Run@once** in its triggers). When it completes, open the block
-runs: each block's run time is its duration.
-
-## 4. Run it on the Rust engine
-
-Change the destination's `object_key_path` to `exports/rust`, and start MageML with the
-default runtime:
-
-```bash
-PGPASSWORD=mage mage start rust_demo
-```
-
-Run the pipeline again. To be sure the Rust programs are the ones that run, start MageML
-with `MAGE_SINGER_RUNTIME=rust`: a run that cannot use them fails and says why.
-
-## 5. Compare the files
+## 4. Check the files
 
 ```python
 import io
@@ -92,20 +74,17 @@ import boto3
 import pyarrow.parquet as pq
 
 s3 = boto3.client('s3')  # and endpoint_url=... for another store
-tables = {}
-for name in ('python', 'rust'):
-    keys = sorted(o['Key'] for o in s3.list_objects_v2(
-        Bucket='my-lake', Prefix=f'exports/{name}/')['Contents'])
-    parts = [pq.read_table(io.BytesIO(s3.get_object(Bucket='my-lake', Key=k)['Body'].read()))
-             for k in keys]
-    tables[name] = [t.drop_columns(['_mage_created_at', '_mage_updated_at']) for t in parts]
-    print(name, len(keys), 'files', sum(t.num_rows for t in parts), 'rows', parts[0].schema)
-print('equal:', all(a.equals(b) for a, b in zip(tables['python'], tables['rust'])))
+keys = sorted(o['Key'] for o in s3.list_objects_v2(
+    Bucket='my-lake', Prefix='exports/orders/')['Contents'])
+parts = [pq.read_table(io.BytesIO(s3.get_object(Bucket='my-lake', Key=k)['Body'].read()))
+         for k in keys]
+print(len(keys), 'files', sum(t.num_rows for t in parts), 'rows')
+print(parts[0].schema)
 ```
 
-Both prefixes hold the same number of files with 1,000,000 rows, the same column types
-(`ordered_at` a UTC timestamp, `details` its JSON text, as the source reads `jsonb`),
-and `equal: True`.
+The files hold 1,000,000 rows. `ordered_at` is a UTC timestamp (a `date-time` column),
+`details` its JSON text (the source reads `jsonb` as text), and the schema carries pandas'
+metadata, so `pandas.read_parquet` gives back the same dtypes.
 
 ## Clean up
 
@@ -113,10 +92,10 @@ and `equal: True`.
 docker rm -f postgres
 ```
 
-Remove `exports/python` and `exports/rust` from the bucket.
+Remove `exports/orders` from the bucket.
 
 ## Next
 
 - [Amazon S3 destination](../data-integrations/destinations/amazon_s3.md#columns): how columns
-  are typed, and what runs on the Python program.
-- [Faster Delta Lake exports on the Rust engine](delta-rust-destination.md).
+  are typed.
+- [Copy a PostgreSQL table into Delta Lake](delta-rust-destination.md).

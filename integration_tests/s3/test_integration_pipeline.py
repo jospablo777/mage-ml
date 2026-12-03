@@ -1,7 +1,7 @@
 """
 A PostgreSQL to Amazon S3 (Parquet) data integration pipeline run by Mage as its scheduler
-runs it, once with the Python destination and once on the engine (MAGE_SINGER_RUNTIME=rust,
-which fails rather than fall back): both write the same files.
+runs it, on the engine: it writes the file MageML's Python destination wrote for the same
+source table (recorded in singer_expected/amazon_s3.json while it existed).
 """
 import json
 import textwrap
@@ -15,6 +15,7 @@ from integration_tests.s3.test_singer_destination_parity import (  # noqa: F401 
     parquet_contents,
     place,
 )
+from integration_tests.singer_expected import compact, expected
 
 
 def build(project, postgres_settings, schema, tmp_path, place, table):  # noqa: F811
@@ -68,15 +69,19 @@ def test_the_engine_writes_the_files_the_python_destination_writes(
         ''')
     pg.commit()
     monkeypatch.setenv('MAGE_ENGINE_PATH', str(stream_service_binary()))
-    for runtime in ('python', 'rust'):
+
+    def synced(runtime):
         monkeypatch.setenv('MAGE_SINGER_RUNTIME', runtime)
         singer_runtime._engine.cache_clear()
         pipeline = build(mage_project, postgres_settings, schema, tmp_path, place, runtime)
         run_integration_pipeline(pipeline)
-    python = objects(s3, place['bucket'], 'exports/python/')
-    rust = objects(s3, place['bucket'], 'exports/rust/')
-    assert len(python) == len(rust) == 1
-    python_columns, python_rows, python_pandas = parquet_contents(python[0][1])
-    assert len(python_rows) == 5000
-    assert 'pyarrow.Field<ordered_at: timestamp[us, tz=UTC]>' in python_columns, python_columns
-    assert parquet_contents(rust[0][1]) == (python_columns, python_rows, python_pandas)
+        files = objects(s3, place['bucket'], f'exports/{runtime}/')
+        assert len(files) == 1
+        columns, rows, pandas = parquet_contents(files[0][1])
+        return json.loads(json.dumps(dict(columns=columns, rows=compact(rows),
+                                          count=len(rows), pandas=pandas), default=str))
+
+    want = expected('amazon_s3', 'pipeline_from_postgres', lambda: synced('python'))
+    assert want['count'] == 5000
+    assert 'pyarrow.Field<ordered_at: timestamp[us, tz=UTC]>' in want['columns']
+    assert synced('rust') == want

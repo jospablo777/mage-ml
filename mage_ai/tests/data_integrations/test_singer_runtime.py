@@ -143,3 +143,18 @@ class SingerRuntimeTest(TestCase):
                              [PYTHON_COMMAND, source])
             config = '{"connection_method": "ssh_tunnel"}'
             self.assertEqual(command('source', '--discover')[:2], [PYTHON_COMMAND, source])
+
+    def test_a_connector_that_runs_only_on_the_engine_never_falls_back(self):
+        engine = fake_engine(self.folder, destinations=('postgresql', 'kafka'))
+        module = '/site-packages/mage_integrations/destinations/kafka/__init__.py'
+        self.assertEqual(self.run_with(engine=engine, uuid='kafka', module=module,
+                                       standard=module),
+                         [engine, 'singer', 'destination', 'kafka'])
+        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'not installed'):
+            self.run_with(uuid='kafka', module=module, standard=module)
+        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'engine only'):
+            self.run_with('python', engine=engine, uuid='kafka', module=module,
+                          standard=module)
+        older = fake_engine(tempfile.mkdtemp(), destinations=('postgresql',))
+        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'update it'):
+            self.run_with(engine=older, uuid='kafka', module=module, standard=module)

@@ -78,6 +78,19 @@ def needs_python(stream: Optional[dict], config: Optional[dict] = None) -> Optio
     return None
 
 
+# MageML's connectors that run only on the engine: their Python programs were removed once
+# the engine's matched them (ADR-0050, Rust only). Their folders keep README and templates.
+ENGINE_ONLY = {
+    'destination': ('amazon_s3', 'delta_lake_azure', 'delta_lake_s3', 'google_cloud_storage',
+                    'kafka'),
+    'source': (),
+}
+
+
+def engine_only(role: str, uuid: str) -> bool:
+    return uuid in ENGINE_ONLY.get(role, ())
+
+
 def is_engine(command: List[str]) -> bool:
     return len(command) >= 2 and command[1] == 'singer'
 
@@ -91,10 +104,12 @@ def program(role: str, uuid: str, module_file_path: str,
     connector) always runs as it is, and so does a stream `python_only` names a reason for.
     """
     chosen = runtime()
-    if chosen == 'python':
-        return [PYTHON_COMMAND, module_file_path]
     custom = (standard_module_file_path is not None and module_file_path
               and os.path.abspath(module_file_path) != os.path.abspath(standard_module_file_path))
+    if engine_only(role, uuid) and not custom:
+        return _engine_program(role, uuid, chosen, python_only)
+    if chosen == 'python':
+        return [PYTHON_COMMAND, module_file_path]
     binary = _engine()
     has = binary is not None and uuid in engine_connectors(binary, role)
     if has and not custom and not python_only:
@@ -112,6 +127,32 @@ def program(role: str, uuid: str, module_file_path: str,
             reason = f'the engine at {binary} has no {role} {uuid} (it has: {available})'
         raise SingerRuntimeError(f'{RUNTIME_ENV}=rust: {reason}.')
     return [PYTHON_COMMAND, module_file_path]
+
+
+def _engine_program(role: str, uuid: str, chosen: str, python_only: Optional[str]) -> List[str]:
+    """The engine's program for a connector that has no other, or why it cannot run."""
+    if chosen == 'python':
+        raise SingerRuntimeError(
+            f'{RUNTIME_ENV}=python: the {uuid} {role} runs on the engine only; unset it or '
+            'set it to auto.'
+        )
+    if python_only:
+        raise SingerRuntimeError(f'The {uuid} {role} runs on the engine, which cannot: '
+                                 f'{python_only}.')
+    binary = _engine()
+    if binary is None:
+        raise SingerRuntimeError(
+            f'The {uuid} {role} runs on the engine, which is not installed: '
+            'uv pip install "mage-ml[services]" (Linux x86_64 and aarch64, macOS on Apple '
+            'silicon), or set MAGE_ENGINE_PATH to a mage-service binary.'
+        )
+    if uuid not in engine_connectors(binary, role):
+        available = ', '.join(engine_connectors(binary, role)) or 'none'
+        raise SingerRuntimeError(
+            f'The {uuid} {role} runs on the engine, and the engine at {binary} does not '
+            f'have it (it has: {available}); update it: uv pip install -U mageml-engine.'
+        )
+    return [binary, 'singer', role, uuid]
 
 
 # The modes the engine's programs run besides a sync; the others run on Python.
@@ -132,7 +173,7 @@ def command(role: str, uuid: str, module_file_path: str, arguments: List[str],
     test), MageML's Python program otherwise.
     """
     modes = [a for a in arguments if a in MODES]
-    if any(mode not in ENGINE_MODES[role] for mode in modes):
+    if any(mode not in ENGINE_MODES[role] for mode in modes) and not engine_only(role, uuid):
         return [PYTHON_COMMAND, module_file_path, *arguments]
     if python_only is None and '--config_json' in arguments:
         import json

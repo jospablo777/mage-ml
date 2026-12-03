@@ -1,11 +1,14 @@
-//! A batch of Singer records as the frame the Python S3 and Google Cloud Storage destinations
-//! write: `frame_from_records` (column order, nullable integers), pandas' type inference,
-//! pyarrow's types for object columns, `parquet_frame` (text for what pyarrow cannot type),
-//! the S3 program's date-time columns (`datetime_column`) and header case. Then the Arrow
-//! arrays and pandas metadata of its Parquet file, and the text of its CSV file
-//! (`nested_values_as_json(df).to_csv(index=False)`).
+//! A batch of Singer records as the frame MageML's Python S3 and Google Cloud Storage
+//! destinations wrote (they were removed once the engine's matched them): their
+//! `frame_from_records` (column order, nullable integers), pandas' type inference, pyarrow's
+//! types for object columns, their `parquet_frame` (text for what pyarrow cannot type), the
+//! S3 program's date-time columns (`datetime_column`) and header case. Then the pandas
+//! metadata of its Parquet file, the text of its CSV file
+//! (`nested_values_as_json(df).to_csv(index=False)`), and the sources' sample data
+//! (`df.to_json(date_format='iso', date_unit='us')`).
 //!
-//! `tests/golden/object_batches.json` holds what the Python functions give.
+//! connector-objectstore's `tests/golden` holds what those Python functions gave, recorded
+//! while they existed; it is the specification now.
 
 use std::collections::HashMap;
 

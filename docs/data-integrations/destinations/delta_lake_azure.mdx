@@ -19,10 +19,8 @@ To use **Delta Lake on Azure** as a destination, provide the following parameter
 ## Columns and the Rust destination
 
 Columns, types, later columns and partitions are as for [Delta Lake on
-S3](/data-integrations/destinations/delta_lake_s3#columns). With the stream engine installed
-(`uv pip install "mage-ml[services]"`), MageML writes the table with the engine's Rust
-program, as described [there](/data-integrations/destinations/delta_lake_s3#the-rust-destination).
-`MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`.
+S3](/data-integrations/destinations/delta_lake_s3#columns), and so is how it runs: on the
+engine, as described [there](/data-integrations/destinations/delta_lake_s3#the-rust-destination).
 
 ---
 
