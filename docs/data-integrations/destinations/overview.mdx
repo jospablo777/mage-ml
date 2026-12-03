@@ -21,7 +21,11 @@ All destinations should be a subclass of the `Destination` class defined in
 
 ## Configs
 
-* `maximum_batch_size_mb`: The destination processes records in batches. The maximum batch size can be configured.
+* `maximum_batch_size_mb`: the size of a batch, in megabytes of record lines (100 by
+  default). A batch is written at once, so it sets the destination's memory, whatever the
+  stream's size: on the engine, about 4 times the batch. The S3 Parquet destination peaks at
+  124 MB with 10, 273 MB with 50, 455 MB with 100, in about the same time. Lower it where
+  memory is tight.
 
 ## Contribute
 
