@@ -56,8 +56,9 @@ rows of 8 columns (PostgreSQL 17 in Docker, Apple silicon):
   at the start of each sync, their new columns added and selected. Sample data shows each
   value as the sync writes it (dates and decimals as their text and numbers, JSON columns
   as objects); the Python source's sample failed on `uuid` and `bytea` columns.
-- `LOG_BASED` streams run on the Python source. `MAGE_SINGER_RUNTIME` chooses: `auto` (the
-  default), `rust` or `python`.
+- `LOG_BASED` streams run on the engine too: see
+  [How log-based replication works](#how-log-based-replication-works).
+  `MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`.
 
 ## Change Data Capture (CDC)
 
@@ -185,9 +186,11 @@ replication method.
 
 #### How log-based replication works
 
-- The first sync reads the whole table and bookmarks the slot's confirmed position. Each
-  later sync reads the changes after the bookmark: inserts and updates, and deletes,
-  which have `_mage_deleted_at` set. Records have the types of the columns.
+- The first sync reads the whole table (with a replication key, as an `INCREMENTAL`
+  stream) and bookmarks the slot's confirmed position as `lsn`. Each later sync reads the
+  changes after the bookmark: inserts and updates, and deletes, which have
+  `_mage_deleted_at` set. Records have the types of the columns, as a full sync's, and
+  each has its change's log position in `lsn`.
 - A sync confirms to PostgreSQL only the bookmark it starts from, which the previous sync
   completed. If a destination fails, the next sync reads the same changes again.
 - From PostgreSQL 14, a sync stops as soon as it has read the changes committed before it
@@ -195,12 +198,20 @@ replication method.
   change.
 - With unique constraints and the `UPDATE` conflict method, the destination keeps the
   last change of each key in a batch. A delete marks the row as deleted and keeps its
-  values. When an update changes the primary key, the row of the old key is marked as
-  deleted.
+  values. When an update changes the stream's key, the row of the old key is marked as
+  deleted. With `REPLICA IDENTITY FULL`, the key is still the stream's key properties: an
+  update that keeps it is an update (the Python source wrote it as a delete and an
+  insert).
 - Values an update leaves unchanged and PostgreSQL stores out of line (TOAST), such as
-  long text, are not in the log; the source reads them from the table by primary key.
+  long text, are not in the log; the source reads them from the table by primary key,
+  also when the update changes the key (the Python source wrote null over them then).
   For tables without a primary key, run `ALTER TABLE ... REPLICA IDENTITY FULL`.
-- `TRUNCATE` is not replicated.
+- A sync whose replication connection is lost (a restart, a failover) connects again and
+  continues after the last change it wrote, so each change is written once.
+- `TRUNCATE` is not replicated: the log says so when the stream's table is truncated.
+
+The [PostgreSQL changes tutorial](/guides/postgres-log-based) copies a table, then its
+changes.
 
 <br />
 

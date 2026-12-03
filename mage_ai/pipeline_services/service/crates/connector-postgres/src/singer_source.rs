@@ -1,5 +1,6 @@
 //! The PostgreSQL Singer source (ADR-0050): what `sources/postgresql` writes for FULL_TABLE
-//! and INCREMENTAL streams, read with one `COPY (SELECT ...) TO STDOUT` per stream.
+//! and INCREMENTAL streams, read with one `COPY (SELECT ...) TO STDOUT` per stream, and for
+//! LOG_BASED streams, whose changes are read from the write-ahead log ([`crate::singer_log`]).
 //!
 //! The query and the lines come from [`mage_singer::source`]; each column's text is read as
 //! psycopg2 casts its type ([`mage_singer::pgtext`]), with the session psycopg2 relies on:
@@ -10,7 +11,9 @@ use std::io::Write;
 
 use futures_util::StreamExt;
 use mage_singer::pgtext::{ColumnCaster, caster, decode};
-use mage_singer::source::{Batch, Log, RowLines, SourceSession, SqlDialect, StreamPlan, plan};
+use mage_singer::source::{
+    Batch, Log, LogMode, RowLines, SourceSession, SqlDialect, StreamPlan, plan,
+};
 use mage_singer::{PyValue, RetryPolicy, SingerError};
 use tokio::runtime::Handle;
 
@@ -101,6 +104,36 @@ impl SourceSession for Session<'_> {
             .as_ref()
             .ok_or_else(|| SingerError::Retryable("No connection.".into()))?;
         self.handle.block_on(read_rows(client, stream, rows))
+    }
+
+    fn log_position(&mut self, _: &StreamPlan) -> Result<u64, SingerError> {
+        let client = self
+            .client
+            .as_ref()
+            .ok_or_else(|| SingerError::Retryable("No connection.".into()))?;
+        self.handle
+            .block_on(crate::singer_log::log_position(client, self.config))
+    }
+
+    fn read_changes(
+        &mut self,
+        stream: &StreamPlan,
+        after: u64,
+        rows: &mut RowLines<'_>,
+        log: Log<'_>,
+    ) -> Result<(), SingerError> {
+        let client = self
+            .client
+            .as_ref()
+            .ok_or_else(|| SingerError::Retryable("No connection.".into()))?;
+        self.handle.block_on(crate::singer_log::read_changes(
+            client,
+            self.config,
+            stream,
+            after,
+            rows,
+            log,
+        ))
     }
 }
 
@@ -302,7 +335,8 @@ pub fn count_records(
         let client = connect(request.config).await?;
         let mut counts = Vec::new();
         for stream in &plans {
-            if stream.replication_method == "LOG_BASED" {
+            // Python counts 1 for a read of the log; the initial read counts the table's.
+            if matches!(stream.log, Some(LogMode::Changes { .. })) {
                 counts.push((stream.tap_stream_id.clone(), 1));
                 continue;
             }

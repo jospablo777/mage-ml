@@ -33,7 +33,7 @@ class SingerRuntimeTest(TestCase):
         self.folder = tempfile.mkdtemp()
 
     def run_with(self, runtime=None, engine=None, module=MODULE, standard=MODULE,
-                 uuid='postgresql', python_only=None, role='destination'):
+                 uuid='postgresql', role='destination'):
         env = {k: v for k, v in os.environ.items()
                if k not in ('MAGE_SINGER_RUNTIME', 'MAGE_ENGINE_PATH')}
         if runtime:
@@ -45,7 +45,7 @@ class SingerRuntimeTest(TestCase):
                 patch('mage_ai.pipeline_services.engine._executable',
                       side_effect=lambda p: str(p) == str(engine) and os.access(p, os.X_OK)):
             singer_runtime._engine.cache_clear()
-            return singer_runtime.program(role, uuid, module, standard, python_only=python_only)
+            return singer_runtime.program(role, uuid, module, standard)
 
     def test_auto_runs_the_engines_program_when_it_has_the_connector(self):
         engine = fake_engine(self.folder)
@@ -79,19 +79,11 @@ class SingerRuntimeTest(TestCase):
         with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'use auto, rust'):
             self.run_with('fast')
 
-    def test_streams_the_engine_cannot_sync_run_on_python(self):
+    def test_every_stream_runs_on_the_engine(self):
+        """LOG_BASED streams were the last the engine left to Python."""
         engine = fake_engine(self.folder)
-        reason = singer_runtime.needs_python(dict(replication_method='LOG_BASED'))
-        self.assertIn('LOG_BASED', reason)
-        self.assertIsNone(singer_runtime.needs_python(dict(replication_method='INCREMENTAL')))
-        # The engine discovers again the streams that add new fields.
-        self.assertIsNone(singer_runtime.needs_python(dict(auto_add_new_fields=True)))
-        self.assertEqual(self.run_with(engine=engine, role='source', python_only=reason),
-                         [PYTHON_COMMAND, MODULE])
         self.assertEqual(self.run_with(engine=engine, role='source')[1:],
                          ['singer', 'source', 'postgresql'])
-        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'LOG_BASED'):
-            self.run_with('rust', engine=engine, role='source', python_only=reason)
 
     def test_commands_run_the_modes_the_engine_has_on_it(self):
         engine = fake_engine(self.folder)

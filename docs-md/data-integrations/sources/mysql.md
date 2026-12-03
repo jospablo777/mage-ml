@@ -68,8 +68,10 @@ rows of 8 columns (MySQL 8.4 in Docker, Apple silicon):
   `ssl_verify_cert`, `ssl_verify_identity`, `connection_timeout`, `time_zone` and a UTF-8
   `charset` (`use_pure`, `buffered`, `compress` and `autocommit` change nothing); any other
   argument stops the run, naming it.
-- `LOG_BASED` streams run on the Python source. `MAGE_SINGER_RUNTIME` chooses: `auto` (the
-  default), `rust` or `python`.
+- The MySQL source reads `FULL_TABLE` and `INCREMENTAL` streams; a `LOG_BASED` stream
+  stops the sync with that reason (the Python source failed on it too). A stream pipeline's
+  MySQL source reads the binary log for changes. `MAGE_SINGER_RUNTIME` chooses: `auto`
+  (the default), `rust` or `python`.
 
 The [Rust MySQL sync tutorial](../../guides/mysql-rust-sync.md) compares the two on your
 machine.

@@ -433,6 +433,7 @@ impl PgCdcSource {
                 &self.settings.slot,
                 &self.settings.publication,
                 self.settings.start_lsn.max(self.confirmed),
+                false,
             )
             .await?;
         self.connection = Some(connection);

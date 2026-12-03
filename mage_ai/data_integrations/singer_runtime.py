@@ -52,18 +52,6 @@ def engine_connectors(binary: str, role: str) -> Tuple[str, ...]:
     return tuple(line.strip() for line in result.stdout.splitlines() if line.strip())
 
 
-def needs_python(stream: Optional[dict]) -> Optional[str]:
-    """
-    Why a source stream runs on the Python program whatever the runtime: None if not. Every
-    config runs on the engine (SSH tunnels, mysql-connector arguments, S3 roles).
-    """
-    if not stream:
-        return None
-    if stream.get('replication_method') == 'LOG_BASED':
-        return 'LOG_BASED streams read the write-ahead log, which the engine does not yet'
-    return None
-
-
 # MageML's connectors that run only on the engine: their Python programs were removed once
 # the engine's matched them (ADR-0050, Rust only). Their folders keep README and templates.
 ENGINE_ONLY = {
@@ -82,28 +70,26 @@ def is_engine(command: List[str]) -> bool:
 
 
 def program(role: str, uuid: str, module_file_path: str,
-            standard_module_file_path: Optional[str] = None,
-            python_only: Optional[str] = None) -> List[str]:
+            standard_module_file_path: Optional[str] = None) -> List[str]:
     """
     The command's head for a Singer program: [engine, 'singer', role, uuid] or
     [python, module_file_path]. A module other than MageML's own (a project's custom
-    connector) always runs as it is, and so does a stream `python_only` names a reason for.
+    connector) always runs as it is. Every stream and config the engine's connector takes
+    runs on it; it refuses, with the reason, what it does not.
     """
     chosen = runtime()
     custom = (standard_module_file_path is not None and module_file_path
               and os.path.abspath(module_file_path) != os.path.abspath(standard_module_file_path))
     if engine_only(role, uuid) and not custom:
-        return _engine_program(role, uuid, chosen, python_only)
+        return _engine_program(role, uuid, chosen)
     if chosen == 'python':
         return [PYTHON_COMMAND, module_file_path]
     binary = _engine()
     has = binary is not None and uuid in engine_connectors(binary, role)
-    if has and not custom and not python_only:
+    if has and not custom:
         return [binary, 'singer', role, uuid]
     if chosen == 'rust':
-        if python_only:
-            reason = python_only
-        elif custom:
+        if custom:
             reason = f'{module_file_path} is a custom {role}, which runs as Python'
         elif binary is None:
             reason = ('no engine is installed: uv pip install "mage-ml[services]", or set '
@@ -115,16 +101,13 @@ def program(role: str, uuid: str, module_file_path: str,
     return [PYTHON_COMMAND, module_file_path]
 
 
-def _engine_program(role: str, uuid: str, chosen: str, python_only: Optional[str]) -> List[str]:
+def _engine_program(role: str, uuid: str, chosen: str) -> List[str]:
     """The engine's program for a connector that has no other, or why it cannot run."""
     if chosen == 'python':
         raise SingerRuntimeError(
             f'{RUNTIME_ENV}=python: the {uuid} {role} runs on the engine only; unset it or '
             'set it to auto.'
         )
-    if python_only:
-        raise SingerRuntimeError(f'The {uuid} {role} runs on the engine, which cannot: '
-                                 f'{python_only}.')
     binary = _engine()
     if binary is None:
         raise SingerRuntimeError(
@@ -151,8 +134,7 @@ MODES = ('--discover', '--discover_streams', '--test_connection', '--count_recor
          '--load_sample_data', '--show_templates', '--truncate_table')
 
 
-def command(role: str, uuid: str, module_file_path: str, arguments: List[str],
-            python_only: Optional[str] = None) -> List[str]:
+def command(role: str, uuid: str, module_file_path: str, arguments: List[str]) -> List[str]:
     """
     The whole command for a Singer program run with `arguments`: the engine's program when
     it has the connector and runs the mode the arguments ask for (discovery, a connection
@@ -161,4 +143,4 @@ def command(role: str, uuid: str, module_file_path: str, arguments: List[str],
     modes = [a for a in arguments if a in MODES]
     if any(mode not in ENGINE_MODES[role] for mode in modes) and not engine_only(role, uuid):
         return [PYTHON_COMMAND, module_file_path, *arguments]
-    return [*program(role, uuid, module_file_path, python_only=python_only), *arguments]
+    return [*program(role, uuid, module_file_path), *arguments]

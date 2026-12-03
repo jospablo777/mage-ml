@@ -504,16 +504,12 @@ def execute_data_integration(
 
         from mage_ai.data_integrations import singer_runtime
 
-        stream_entries = get_streams_from_catalog(catalog, [stream]) if catalog else []
-        # The engine's Rust program when it has the source and the stream (ADR-0050).
+        # The engine's Rust program when it has the source (ADR-0050).
         args = singer_runtime.program(
             'source',
             data_integration_uuid,
             module_file_path,
             source_module_file_path(data_integration_uuid),
-            python_only=singer_runtime.needs_python(
-                stream_entries[0] if stream_entries else None,
-            ),
         ) + [
             '--config_json',
             config_json,

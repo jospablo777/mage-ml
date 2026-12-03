@@ -253,18 +253,20 @@ impl Replication {
     }
 
     /// Starts reading the slot from `start` (the server starts at the slot's confirmed
-    /// position when that is later).
+    /// position when that is later); with `messages`, logical decoding messages too.
     pub async fn start(
         &mut self,
         slot: &str,
         publication: &str,
         start: u64,
+        messages: bool,
     ) -> Result<(), ConnectorError> {
         let query = format!(
-            "START_REPLICATION SLOT {} LOGICAL {} (proto_version '1', publication_names '{}')",
+            "START_REPLICATION SLOT {} LOGICAL {} (proto_version '1', publication_names '{}'{})",
             identifier(slot),
             lsn_text(start),
             identifier(publication).replace('\'', "''"),
+            if messages { ", messages 'true'" } else { "" },
         );
         frontend::query(&query, &mut self.write)
             .map_err(|e| ConnectorError::fatal(format!("PostgreSQL: {e}")))?;

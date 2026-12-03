@@ -27,6 +27,7 @@ pub mod lookup;
 pub mod mirror;
 mod replication;
 pub mod singer;
+mod singer_log;
 pub mod singer_source;
 pub mod transaction;
 

@@ -411,6 +411,7 @@
               "guides/postgres-rust-destination",
               "guides/mysql-rust-sync",
               "guides/mysql-ssh-tunnel",
+              "guides/postgres-log-based",
               "guides/kafka-rust-destination",
               "guides/clickhouse-rust-destination",
               "guides/delta-rust-destination",

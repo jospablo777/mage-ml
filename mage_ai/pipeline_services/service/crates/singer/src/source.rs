@@ -6,6 +6,13 @@
 //! Python's paging (`LIMIT fetch_limit OFFSET n` pages, a second between them) becomes one
 //! query over the batch (`_offset`, `_limit`), which reads the same rows when the order is
 //! total and each row once when it is not.
+//!
+//! LOG_BASED streams (PostgreSQL's `sources/postgresql`): without an `lsn` bookmark, the
+//! first sync reads the table (INCREMENTAL with a replication key, else FULL_TABLE) and,
+//! when its batch is the last (no `_limit`), ends with a STATE of the log position to read
+//! from ([`SourceSession::log_position`]); with one, the changes after it are read from the
+//! log ([`SourceSession::read_changes`]). Both write the `_mage_deleted_at` and `lsn`
+//! columns.
 
 use crate::{PyValue, SingerError};
 
@@ -30,6 +37,20 @@ const STANDARD_KEYS: [&str; 15] = [
 
 fn invalid(message: impl Into<String>) -> SingerError {
     SingerError::Invalid(message.into())
+}
+
+/// A LOG_BASED change's log position (the bookmark of the stream).
+pub const LSN_COLUMN: &str = "lsn";
+/// A LOG_BASED change that deleted its row: when it was read.
+pub const DELETED_COLUMN: &str = "_mage_deleted_at";
+
+/// How a LOG_BASED stream is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogMode {
+    /// No log position yet: the table, then the position to read the log from.
+    Initial,
+    /// The changes after this log position.
+    Changes { after: u64 },
 }
 
 /// `Schema.from_dict(schema).to_dict()`: properties and items normalized, the standard keys
@@ -100,6 +121,11 @@ pub struct StreamPlan {
     pub total_order: bool,
     /// Whether an OFFSET needs a LIMIT before it (MySQL's grammar).
     pub offset_needs_limit: bool,
+    /// LOG_BASED: how the stream is read. Its records end with [`DELETED_COLUMN`] and
+    /// [`LSN_COLUMN`] (null in the initial read).
+    pub log: Option<LogMode>,
+    /// The stream's key properties.
+    pub key_columns: Vec<String>,
     /// What every row's lines repeat, rendered on the first row.
     render: std::sync::OnceLock<Render>,
 }
@@ -129,16 +155,11 @@ impl Render {
             format!("{}{}: ", if index == 0 { "" } else { ", " }, quoted(name))
         };
         let stream = quoted(&plan.tap_stream_id);
+        let names = plan.record_columns();
         Render {
             record: format!(r#"{{"type": "RECORD", "stream": {stream}, "record": {{"#),
-            keys: plan
-                .columns
-                .iter()
-                .enumerate()
-                .map(|(i, c)| key(i, c))
-                .collect(),
-            objects: plan
-                .columns
+            keys: names.iter().enumerate().map(|(i, c)| key(i, c)).collect(),
+            objects: names
                 .iter()
                 .map(|c| plan.object_columns.contains(c))
                 .collect(),
@@ -147,13 +168,22 @@ impl Render {
                 .bookmark_properties
                 .iter()
                 .enumerate()
-                .map(|(i, b)| (key(i, b), plan.columns.iter().position(|c| c == b)))
+                .map(|(i, b)| (key(i, b), names.iter().position(|c| c == b)))
                 .collect(),
         }
     }
 }
 
 impl StreamPlan {
+    /// The columns of a record: the selected ones, then a LOG_BASED stream's own.
+    pub fn record_columns(&self) -> Vec<String> {
+        let mut names = self.columns.clone();
+        if self.log.is_some() {
+            names.extend([DELETED_COLUMN.to_string(), LSN_COLUMN.to_string()]);
+        }
+        names
+    }
+
     /// The query of the batch: one LIMIT for all its rows.
     pub fn batch_query(&self) -> String {
         self.batch_query_after(0)
@@ -175,11 +205,13 @@ impl StreamPlan {
         query
     }
 
-    /// A RECORD line for a row's values (in `columns` order), and its STATE line when the
-    /// stream keeps bookmarks.
+    /// A RECORD line for a row's values (in `record_columns` order; a LOG_BASED stream's
+    /// own columns are null when left out), and its STATE line when the stream keeps
+    /// bookmarks.
     pub fn row_lines(&self, values: Vec<PyValue>, out: &mut String) {
         let render = self.render.get_or_init(|| Render::new(self));
         let mut values = values;
+        values.resize(render.keys.len().max(values.len()), PyValue::Null);
         out.push_str(&render.record);
         for (index, value) in values.iter_mut().enumerate().take(render.keys.len()) {
             if render.objects[index]
@@ -336,14 +368,6 @@ fn predicate(name: &str) -> Result<&'static str, SingerError> {
     })
 }
 
-/// Why a stream must run on the Python source; None when the Rust one runs it.
-pub fn needs_python(entry: &PyValue) -> Option<&'static str> {
-    if entry.get("replication_method").and_then(PyValue::as_str) == Some("LOG_BASED") {
-        return Some("LOG_BASED streams read the write-ahead log");
-    }
-    None
-}
-
 /// The streams to sync and how, as `process` and `sync` choose them.
 pub fn plan(
     catalog: &PyValue,
@@ -392,11 +416,6 @@ pub fn plan(
         if !(schema_selected || stream_selected) {
             continue;
         }
-        if let Some(why) = needs_python(entry) {
-            return Err(invalid(format!(
-                "Run this stream with the Python source: {why}."
-            )));
-        }
         plans.push(plan_stream(entry, metadata, state, query, dialect, fetch)?);
     }
     Ok(plans)
@@ -422,11 +441,21 @@ pub fn sample_plans(
             .iter()
             .find(|s| text_of(s.get("tap_stream_id")).as_deref() == Some(id.as_str()))
             .ok_or_else(|| invalid(format!("Stream {id} is not in the catalog.")))?;
-        if let Some(why) = needs_python(entry) {
-            return Err(invalid(format!(
-                "Run this stream with the Python source: {why}."
-            )));
-        }
+        // A LOG_BASED stream's sample is its table's first rows, as its initial read's.
+        let initial;
+        let entry = if text_of(entry.get("replication_method")).as_deref() == Some("LOG_BASED") {
+            let mut copy = entry.clone();
+            let method = if replication_key(entry).is_empty() {
+                "FULL_TABLE"
+            } else {
+                "INCREMENTAL"
+            };
+            copy.set("replication_method", PyValue::Str(method.into()));
+            initial = copy;
+            &initial
+        } else {
+            entry
+        };
         let metadata = entry
             .get("metadata")
             .and_then(PyValue::as_list)
@@ -489,6 +518,41 @@ fn plan_stream(
     if !["FULL_TABLE", "INCREMENTAL", "LOG_BASED"].contains(&method.as_str()) {
         return Err(invalid(format!("Invalid replication_method {method}")));
     }
+    let stream_bookmarks = state
+        .and_then(|s| s.get("bookmarks"))
+        .and_then(|b| b.get(&tap_stream_id));
+    // `_replication_method`: a LOG_BASED stream without a log position reads its table.
+    let log = if method == "LOG_BASED" {
+        if matches!(dialect, SqlDialect::MySql) {
+            return Err(invalid(format!(
+                "Stream {tap_stream_id}: LOG_BASED streams read PostgreSQL's write-ahead log; \
+                 the MySQL source reads FULL_TABLE and INCREMENTAL streams."
+            )));
+        }
+        Some(match stream_bookmarks.and_then(|b| b.get(LSN_COLUMN)) {
+            Some(PyValue::Int(digits)) if digits.parse::<u64>().is_ok_and(|n| n > 0) => {
+                LogMode::Changes {
+                    after: digits.parse().expect("checked"),
+                }
+            }
+            None | Some(PyValue::Null) => LogMode::Initial,
+            Some(PyValue::Int(_)) => LogMode::Initial,
+            Some(other) => {
+                return Err(invalid(format!(
+                    "Stream {tap_stream_id}: the lsn bookmark {} is not a log position.",
+                    other.dumps()
+                )));
+            }
+        })
+    } else {
+        None
+    };
+    // The table is read as INCREMENTAL or FULL_TABLE in the initial read.
+    let read_method = match log {
+        Some(LogMode::Initial) if !replication_key(entry).is_empty() => "INCREMENTAL",
+        Some(LogMode::Initial) => "FULL_TABLE",
+        _ => method.as_str(),
+    };
     let normalized = normalize_schema(entry.get("schema").unwrap_or(&PyValue::Null))?;
     let properties = normalized
         .get("properties")
@@ -515,15 +579,24 @@ fn plan_stream(
         .iter()
         .filter_map(|c| properties.get(c).map(|p| (c.clone(), p.clone())))
         .collect();
+    let mut selected_properties = selected_properties;
+    if log.is_some() {
+        // internal_column_schema
+        selected_properties.push((
+            DELETED_COLUMN.into(),
+            PyValue::parse(r#"{"format": "date-time", "type": ["null", "string"]}"#)?,
+        ));
+        selected_properties.push((
+            LSN_COLUMN.into(),
+            PyValue::parse(r#"{"type": ["null", "integer"]}"#)?,
+        ));
+    }
     let mut schema = normalized.clone();
     schema.set("properties", PyValue::Dict(selected_properties));
-    let bookmark_properties: Vec<String> = if method == "INCREMENTAL" {
-        match text_of(entry.get("replication_key")) {
-            Some(key) => vec![key],
-            None => strings(entry.get("bookmark_properties")).unwrap_or_default(),
-        }
-    } else {
-        Vec::new()
+    let bookmark_properties: Vec<String> = match (read_method, log) {
+        (_, Some(LogMode::Changes { .. })) => vec![LSN_COLUMN.into()],
+        ("INCREMENTAL", _) => replication_key(entry),
+        _ => Vec::new(),
     };
     let key_properties = match entry.get("key_properties") {
         Some(PyValue::List(items)) => PyValue::List(items.clone()),
@@ -613,10 +686,10 @@ fn plan_stream(
         dialect.table(&tap_stream_id)
     );
     let mut conditions: Vec<String> = Vec::new();
-    let bookmarks = if method == "INCREMENTAL" || method == "LOG_BASED" {
-        state
-            .and_then(|s| s.get("bookmarks"))
-            .and_then(|b| b.get(&tap_stream_id))
+    // The bookmarks the table's read starts from (a LOG_BASED stream's initial read, as
+    // INCREMENTAL, continues from its replication key's).
+    let bookmarks = if read_method == "INCREMENTAL" {
+        stream_bookmarks
     } else {
         None
     };
@@ -681,8 +754,18 @@ fn plan_stream(
         offset: fetch.offset,
         total_order: !key_columns.is_empty() || unique.as_ref().is_some_and(|u| !u.is_empty()),
         offset_needs_limit: matches!(dialect, SqlDialect::MySql),
+        log,
+        key_columns,
         render: std::sync::OnceLock::new(),
     })
+}
+
+/// `_get_replication_key`: the stream's replication_key, else its bookmark_properties.
+fn replication_key(entry: &PyValue) -> Vec<String> {
+    match text_of(entry.get("replication_key")) {
+        Some(key) => vec![key],
+        None => strings(entry.get("bookmark_properties")).unwrap_or_default(),
+    }
 }
 
 /// How many rows each stream wrote.
@@ -700,6 +783,28 @@ pub trait SourceSession {
     fn open(&mut self) -> Result<(), SingerError>;
     /// Writes the lines of the stream's batch past its first `rows.read()` rows.
     fn read(&mut self, stream: &StreamPlan, rows: &mut RowLines<'_>) -> Result<(), SingerError>;
+    /// LOG_BASED, after the initial read: the position the next sync reads the log after.
+    fn log_position(&mut self, stream: &StreamPlan) -> Result<u64, SingerError> {
+        Err(invalid(format!(
+            "Stream {}: this source does not read a log.",
+            stream.tap_stream_id
+        )))
+    }
+    /// LOG_BASED: writes a row for each change of the stream after `after`, up to where
+    /// the log ended when the read began.
+    fn read_changes(
+        &mut self,
+        stream: &StreamPlan,
+        after: u64,
+        rows: &mut RowLines<'_>,
+        log: Log<'_>,
+    ) -> Result<(), SingerError> {
+        let _ = (after, rows, log);
+        Err(invalid(format!(
+            "Stream {}: this source does not read a log.",
+            stream.tap_stream_id
+        )))
+    }
 }
 
 /// The lines of a batch's rows, written in blocks: `read` counts the rows whose lines are
@@ -710,6 +815,10 @@ pub struct RowLines<'a> {
     read: u64,
     buffered: u64,
     lines: String,
+    /// The log position of the last change whose lines are written, and of the last one
+    /// buffered (LOG_BASED changes).
+    written_lsn: Option<u64>,
+    buffered_lsn: Option<u64>,
 }
 
 impl RowLines<'_> {
@@ -723,8 +832,18 @@ impl RowLines<'_> {
         self.read + self.buffered + 1
     }
 
+    /// The log position of the last change whose lines are written.
+    pub fn written_lsn(&self) -> Option<u64> {
+        self.written_lsn
+    }
+
     /// A row's values, in the stream's column order.
     pub fn row(&mut self, values: Vec<PyValue>) -> Result<(), SingerError> {
+        if matches!(self.stream.log, Some(LogMode::Changes { .. }))
+            && let Some(PyValue::Int(lsn)) = values.last()
+        {
+            self.buffered_lsn = lsn.parse().ok();
+        }
         self.stream.row_lines(values, &mut self.lines);
         self.buffered += 1;
         if self.lines.len() >= FLUSH_BYTES {
@@ -760,6 +879,9 @@ impl RowLines<'_> {
         self.lines.clear();
         self.read += self.buffered;
         self.buffered = 0;
+        if self.buffered_lsn.is_some() {
+            self.written_lsn = self.buffered_lsn;
+        }
         Ok(())
     }
 }
@@ -854,6 +976,11 @@ pub fn sync(
         let started = std::time::Instant::now();
         let mut read = 0u64;
         let mut attempt = 0u32;
+        // LOG_BASED changes: a read cut short continues after the last change written.
+        let mut after = match stream.log {
+            Some(LogMode::Changes { after }) => Some(after),
+            _ => None,
+        };
         loop {
             let mut rows = RowLines {
                 stream,
@@ -861,13 +988,22 @@ pub fn sync(
                 read,
                 buffered: 0,
                 lines: String::with_capacity(FLUSH_BYTES + 64 * 1024),
+                written_lsn: None,
+                buffered_lsn: None,
             };
-            let result = session.read(stream, &mut rows).and_then(|()| rows.write());
+            let result = match after {
+                Some(position) => session.read_changes(stream, position, &mut rows, log),
+                None => session.read(stream, &mut rows),
+            }
+            .and_then(|()| rows.write());
             read = rows.read;
+            if let (Some(position), Some(written)) = (after, rows.written_lsn) {
+                after = Some(position.max(written));
+            }
             match result {
                 Ok(()) => break,
                 Err(error) if error.is_retryable() && attempt < policy.retries => {
-                    if read > 0 && !stream.total_order {
+                    if read > 0 && !stream.total_order && after.is_none() {
                         return Err(invalid(format!(
                             "{error} (after {read} rows of {}, whose rows have no key to \
                              continue from: run the batch again)",
@@ -901,6 +1037,17 @@ pub fn sync(
                 }
                 Err(error) => return Err(error),
             }
+        }
+        if stream.log == Some(LogMode::Initial) && stream.limit.is_none() {
+            // `_after_load_data`: the table is read; the next sync reads the log after
+            // this position (a batch with _limit leaves it to the next sync, as Python).
+            let position = session.log_position(stream)?;
+            let mut line = String::from(r#"{"type": "STATE", "value": {"bookmarks": {"#);
+            PyValue::Str(stream.tap_stream_id.clone()).simplejson_into(&mut line);
+            line.push_str(&format!(r#": {{"{LSN_COLUMN}": {position}}}}}}}}}"#));
+            line.push('\n');
+            out.write_all(line.as_bytes())
+                .map_err(|e| invalid(format!("writing the lines: {e}")))?;
         }
         let seconds = started.elapsed().as_secs_f64();
         log(
@@ -1026,6 +1173,8 @@ mod tests {
             offset: 0,
             total_order: true,
             offset_needs_limit: false,
+            log: None,
+            key_columns: Vec::new(),
             render: std::sync::OnceLock::new(),
         };
         let mut out = String::new();
@@ -1041,6 +1190,97 @@ mod tests {
             out,
             "{\"type\": \"RECORD\", \"stream\": \"orders\", \"record\": {\"id\": 1, \"doc\": {\"a\": 1}, \"at\": \"2026-01-02T03:04:05\"}}\n\
              {\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"orders\": {\"at\": \"2026-01-02T03:04:05\"}}}}\n"
+        );
+    }
+
+    #[test]
+    fn log_based_streams_read_their_table_then_the_log() {
+        let catalog = |key: &str| {
+            PyValue::parse(&format!(
+                r#"{{"streams": [{{"tap_stream_id": "t", "replication_method": "LOG_BASED", {key}
+                "key_properties": ["id"], "schema": {{"properties": {{"id": {{"type": ["integer"]}},
+                "at": {{"type": ["null", "string"], "format": "date-time"}}}}}},
+                "metadata": [{{"breadcrumb": [], "metadata": {{"selected": true}}}},
+                {{"breadcrumb": ["properties", "id"], "metadata": {{"selected": true}}}},
+                {{"breadcrumb": ["properties", "at"], "metadata": {{"selected": true}}}}]}}]}}"#
+            ))
+            .unwrap()
+        };
+        let postgres = SqlDialect::Postgres { schema: "s".into() };
+        let empty = PyValue::Dict(Vec::new());
+        let one = |catalog: &PyValue, state: Option<&str>, dialect: &SqlDialect| {
+            let state = state.map(|s| PyValue::parse(s).unwrap());
+            plan(
+                catalog,
+                state.as_ref(),
+                &empty,
+                None,
+                dialect,
+                Batch::default(),
+            )
+            .map(|mut plans| plans.remove(0))
+        };
+        let initial = one(&catalog(""), None, &postgres).unwrap();
+        assert_eq!(initial.log, Some(LogMode::Initial));
+        assert!(initial.bookmark_properties.is_empty());
+        assert!(initial.schema_line.contains(
+            r#""_mage_deleted_at": {"format": "date-time", "type": ["null", "string"]}, "lsn": {"type": ["null", "integer"]}}"#
+        ));
+        assert_eq!(
+            initial.record_columns(),
+            ["id", "at", "_mage_deleted_at", "lsn"]
+        );
+        let mut line = String::new();
+        initial.row_lines(vec![PyValue::Int("1".into()), PyValue::Null], &mut line);
+        assert_eq!(
+            line,
+            r#"{"type": "RECORD", "stream": "t", "record": {"id": 1, "at": null, "_mage_deleted_at": null, "lsn": null}}"#.to_string() + "\n"
+        );
+        // A replication key: the initial read is INCREMENTAL, from its bookmark.
+        let keyed = one(
+            &catalog(r#""replication_key": "at","#),
+            Some(r#"{"bookmarks": {"t": {"at": "2026-01-01"}}}"#),
+            &postgres,
+        )
+        .unwrap();
+        assert_eq!(keyed.log, Some(LogMode::Initial));
+        assert_eq!(keyed.bookmark_properties, ["at"]);
+        assert!(
+            keyed.query.contains("WHERE \"at\" >= '2026-01-01'"),
+            "{}",
+            keyed.query
+        );
+        let changes = one(
+            &catalog(""),
+            Some(r#"{"bookmarks": {"t": {"lsn": 4096, "at": "x"}}}"#),
+            &postgres,
+        )
+        .unwrap();
+        assert_eq!(changes.log, Some(LogMode::Changes { after: 4096 }));
+        assert_eq!(changes.bookmark_properties, ["lsn"]);
+        assert!(
+            changes
+                .schema_line
+                .contains(r#""bookmark_properties": ["lsn"]"#)
+        );
+        let zero = one(
+            &catalog(""),
+            Some(r#"{"bookmarks": {"t": {"lsn": 0}}}"#),
+            &postgres,
+        );
+        assert_eq!(zero.unwrap().log, Some(LogMode::Initial));
+        let text = one(
+            &catalog(""),
+            Some(r#"{"bookmarks": {"t": {"lsn": "0/16"}}}"#),
+            &postgres,
+        );
+        assert!(text.unwrap_err().to_string().contains("not a log position"));
+        let mysql = one(&catalog(""), None, &SqlDialect::MySql);
+        assert!(
+            mysql
+                .unwrap_err()
+                .to_string()
+                .contains("the MySQL source reads FULL_TABLE")
         );
     }
 }
