@@ -473,8 +473,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install "uv==${{ env.UV_VERSION }}"
+      # mage-ml[integrations] needs the engine, which uv would build from the workspace
+      # source; the steps that need it build it with cargo and set MAGE_ENGINE_PATH.
       - name: Install dependencies
-        run: uv sync --locked --group dev --extra postgres --extra mlflow --extra duckdb --extra s3 --extra mysql --extra mongodb --extra pinot --extra clickhouse --extra trino --extra pointblank --extra streaming --extra ibm-mq --extra db2 --extra mssql --extra geo --extra integrations-all
+        run: uv sync --locked --group dev --extra postgres --extra mlflow --extra duckdb --extra s3 --extra mysql --extra mongodb --extra pinot --extra clickhouse --extra trino --extra pointblank --extra streaming --extra ibm-mq --extra db2 --extra mssql --extra geo --extra integrations-all --no-install-package mageml-engine
       # R 4.6 and rv for the groups with R blocks, which run with the rv environment in
       # integration_tests/r_env. make installs its packages from rv.lock.
       - name: Set up R
@@ -853,7 +855,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y freetds-dev unixodbc-dev libmagic1 libkrb5-dev
           uv sync --locked --group dev --extra all --extra integrations-all \
-            --extra great-expectations --extra qdrant --extra chroma
+            --extra great-expectations --extra qdrant --extra chroma \
+            --no-install-package mageml-engine
           uv pip check --system
       - name: Run focused Git tests
         run: |

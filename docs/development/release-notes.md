@@ -2,6 +2,25 @@
 
 ## Next release (unreleased)
 
+### Data integration connectors on the engine
+
+- The PostgreSQL and MySQL sources and the PostgreSQL, MySQL, ClickHouse, Amazon S3, Google
+  Cloud Storage, Kafka and Delta Lake (S3, Azure) destinations run on the engine
+  (`mage-service singer`), which `uv pip install "mage-ml[integrations]"` installs. Their
+  Python programs are removed. They take the same settings and write the same tables,
+  values, files and state; their tests compare each against output recorded from the
+  Python programs.
+- Measured on 1M rows: the PostgreSQL source 30.1 s to 1.2 s, the MySQL source 30.2 s to
+  1.1 s, the PostgreSQL destination 20.6 s to 2.5 s into a new table, with a fifth of the
+  memory or less.
+- A destination batch is one transaction: a run stopped in the middle leaves none of its
+  rows, and a batch that lost its connection is written again on a new one.
+- PostgreSQL `LOG_BASED` streams and MySQL sources through an SSH bastion run on the engine.
+- Each Python connector's libraries are an extra of `mage-integrations`
+  (`uv pip install "mage-integrations[snowflake]"`), so an installation holds only what its
+  connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
+  libraries are missing stops before it starts and names the command.
+
 ### Delta Lake for streams, and tables from Spark streams
 
 - A `delta` sink appends a stream's messages to a Delta Lake table on S3, Google Cloud

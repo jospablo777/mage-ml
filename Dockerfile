@@ -161,7 +161,10 @@ COPY --from=frontend /usr/local/bin/node /usr/local/bin/node
 COPY --from=frontend /opt/yarn-v1.22.22 /opt/yarn-v1.22.22
 RUN ln -s /opt/yarn-v1.22.22/bin/yarn /usr/local/bin/yarn
 COPY . /home/src
-RUN uv sync --locked --extra all --extra integrations-all --group dev && \
+# The runtime stage built and installed the engine; --inexact keeps it, instead of an
+# editable rebuild without that stage's cargo cache.
+RUN uv sync --locked --inexact --extra all --extra integrations-all --extra services \
+      --no-install-package mageml-engine --group dev && \
     uv pip check --python /opt/mage/bin/python
 WORKDIR /home/src/mage_ai/frontend
 RUN yarn install --frozen-lockfile --non-interactive && \
