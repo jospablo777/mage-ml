@@ -1,5 +1,4 @@
 import decimal
-import io
 import json
 import os
 from typing import IO, Dict, List, Mapping, Union
@@ -355,7 +354,7 @@ class MySQL(BaseSQL):
         except Exception:
             self._native = None
             return None
-        table = pa.ipc.open_stream(data).read_all()
+        table = pa.table(data)
         frame = table.to_pandas()
         for name in json.loads(sets):
             # mysql-connector's sets of the members ('' the empty set).
@@ -384,7 +383,7 @@ class MySQL(BaseSQL):
         except Exception:
             self._native = None
             return None
-        frame = pl.read_ipc_stream(io.BytesIO(data))
+        frame = pl.DataFrame(data)
         wide = json.loads(wide)
         if polars and not wide:
             return frame

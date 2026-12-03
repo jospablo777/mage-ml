@@ -222,7 +222,7 @@ def load_polars(cursor, connection, query: str) -> Optional[pl.DataFrame]:
     sql = query.strip().rstrip(';')
     cursor.execute(f'SELECT * FROM ({sql}) AS mage_probe LIMIT 0')
     description = cursor.description or []
-    native = pl.read_ipc_stream(io.BytesIO(connection.query(sql)))
+    native = pl.DataFrame(connection.query(sql))
     if native.columns != [d.name for d in description]:
         return None
     return pl.DataFrame([

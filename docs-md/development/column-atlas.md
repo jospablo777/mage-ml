@@ -8,6 +8,7 @@ The block output explorer. User guide: `docs/guides/blocks/column-atlas.mdx`.
 | --- | --- | --- |
 | Engine | `rust/column_atlas` | Rust crate on Polars 0.55: reads one Parquet file, applies a view, returns rows and summaries as JSON |
 | Extension | same crate, `python` feature | PyO3 module `column_atlas_native`, built by maturin as `column-atlas-native` (abi3, Python 3.12+) |
+| Database loads | same crate, `postgres`, `mysql`, `mssql` features | `PgConnection`, `MySqlConnection` and `MsSqlConnection` run queries with the Rust blocks' clients; a result reaches Python as an `ArrowFrame`, read once through the Arrow C stream interface (`polars.DataFrame(frame)`, `pyarrow.table(frame)`) without a copy |
 | Service | `mage_ai/column_atlas` | Validates requests, resolves sources, caches results, runs queries in worker processes |
 | API | `mage_ai/api/resources/ColumnAtlasQueryResource.py` | `POST /api/column_atlas_queries` |
 | UI | `mage_ai/frontend/components/ColumnAtlas` | Virtualized grid, profiles, filters, full window |

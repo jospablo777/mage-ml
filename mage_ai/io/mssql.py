@@ -1,4 +1,3 @@
-import io
 import json
 import struct
 from datetime import datetime, timedelta, timezone
@@ -179,8 +178,8 @@ class MSSQL(BaseSQL):
         query = self._enforce_limit(self._clean_query(query_string), limit)
 
         def __load():
-            data = self.__native_connection().query(query)
-            frame = pl.read_ipc_stream(io.BytesIO(data))
+            # The Arrow C stream: Polars takes the columns without a copy.
+            frame = pl.DataFrame(self.__native_connection().query(query))
             if polars:
                 return frame
             return frame.to_arrow().to_pandas(types_mapper=pd.ArrowDtype)

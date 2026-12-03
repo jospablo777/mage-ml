@@ -229,14 +229,6 @@ pub fn pandas_frame(
     Ok((DataFrame::new(height, columns).map_err(engine)?, sets))
 }
 
-fn ipc(mut frame: DataFrame) -> Result<Vec<u8>, AtlasError> {
-    let mut buffer = Vec::new();
-    IpcStreamWriter::new(&mut buffer)
-        .finish(&mut frame)
-        .map_err(engine)?;
-    Ok(buffer)
-}
-
 /// A connection kept for several queries.
 pub struct Connection {
     client: MySql,
@@ -264,27 +256,27 @@ impl Connection {
         Ok(())
     }
 
-    /// The result of a query as an Arrow IPC stream in the Python client's types, and its
-    /// wide DECIMAL columns as JSON (`[[name, precision, scale], ...]`).
-    pub fn query(&mut self, sql: &str) -> Result<(Vec<u8>, String), AtlasError> {
+    /// The result of a query in the Python client's types, and its wide DECIMAL columns as
+    /// JSON (`[[name, precision, scale], ...]`).
+    pub fn query(&mut self, sql: &str) -> Result<(DataFrame, String), AtlasError> {
         self.use_time_zone(UTC)?;
         let (frame, described) = self.client.query_as_python(sql).map_err(engine)?;
         let (frame, wide) = python_frame(frame, &described)?;
-        Ok((ipc(frame)?, serde_json::to_string(&wide).map_err(engine)?))
+        Ok((frame, serde_json::to_string(&wide).map_err(engine)?))
     }
 
-    /// The result of a query as an Arrow IPC stream in pandas read_sql's columns, with
-    /// TIMESTAMP values in `time_zone` (the Python connection's session time zone), and
-    /// its SET columns as JSON (`[name, ...]`).
+    /// The result of a query in pandas read_sql's columns, with TIMESTAMP values in
+    /// `time_zone` (the Python connection's session time zone), and its SET columns as JSON
+    /// (`[name, ...]`).
     pub fn query_pandas(
         &mut self,
         sql: &str,
         time_zone: &str,
-    ) -> Result<(Vec<u8>, String), AtlasError> {
+    ) -> Result<(DataFrame, String), AtlasError> {
         self.use_time_zone(time_zone)?;
         let (frame, described) = self.client.query_as_python(sql).map_err(engine)?;
         let (frame, sets) = pandas_frame(frame, &described)?;
-        Ok((ipc(frame)?, serde_json::to_string(&sets).map_err(engine)?))
+        Ok((frame, serde_json::to_string(&sets).map_err(engine)?))
     }
 }
 

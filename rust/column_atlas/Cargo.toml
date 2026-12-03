@@ -33,6 +33,8 @@ polars = { version = "=0.55.2", default-features = false, features = [
   "is_unique", "concat_str", "regex", "ipc", "ipc_streaming",
 ] }
 pyo3 = { version = "0.29", optional = true }
+# The Arrow C stream interface, by which frames reach Python without a copy (src/arrow_stream.rs).
+polars-arrow = { version = "=0.55.2", default-features = false }
 mage-block = { path = "../../mage_ai/data_preparation/models/block/rust/sdk", features = ["postgres"], optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 # Data contracts and monitors: the checks of the engine's workspace, which exported services

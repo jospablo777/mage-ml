@@ -461,6 +461,7 @@ dependencies = [
  "mage-log-window",
  "mage-service-core",
  "polars",
+ "polars-arrow",
  "pyo3",
  "rayon",
  "regex",

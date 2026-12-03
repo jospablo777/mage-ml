@@ -30,13 +30,8 @@ impl Connection {
         })
     }
 
-    /// The result of a query as an Arrow IPC stream.
-    pub fn query(&mut self, sql: &str) -> Result<Vec<u8>, AtlasError> {
-        let mut frame = self.client.query(sql).map_err(engine)?;
-        let mut buffer = Vec::new();
-        IpcStreamWriter::new(&mut buffer)
-            .finish(&mut frame)
-            .map_err(engine)?;
-        Ok(buffer)
+    /// The result of a query.
+    pub fn query(&mut self, sql: &str) -> Result<DataFrame, AtlasError> {
+        self.client.query(sql).map_err(engine)
     }
 }

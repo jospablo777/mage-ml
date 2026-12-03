@@ -172,18 +172,47 @@ fn monitor_performance(py: Python<'_>, monitor: String, path: String) -> PyResul
     json(&result)
 }
 
-/// The result of a query as an Arrow IPC stream, read through binary COPY.
+/// A frame for Python by the Arrow C stream interface (`__arrow_c_stream__`), read once:
+/// `polars.DataFrame(frame)` and `pyarrow.table(frame)` take its columns without a copy.
+#[pyclass(frozen)]
+struct ArrowFrame {
+    stream: std::sync::Mutex<Option<polars_arrow::ffi::ArrowArrayStream>>,
+}
+
+impl ArrowFrame {
+    fn new(frame: polars::prelude::DataFrame) -> Self {
+        ArrowFrame {
+            stream: std::sync::Mutex::new(Some(crate::arrow_stream::frame_stream(frame))),
+        }
+    }
+}
+
+#[pymethods]
+impl ArrowFrame {
+    /// The stream in a capsule; the frame's own types, whatever schema is requested.
+    #[pyo3(signature = (requested_schema=None))]
+    fn __arrow_c_stream__<'py>(
+        &self,
+        py: Python<'py>,
+        requested_schema: Option<Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, pyo3::types::PyCapsule>> {
+        let _ = requested_schema;
+        let stream = self
+            .stream
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("The frame was read already"))?;
+        pyo3::types::PyCapsule::new_with_value(py, stream, c"arrow_array_stream")
+    }
+}
+
+/// The result of a query, read through binary COPY.
 #[cfg(feature = "postgres")]
 #[pyfunction]
-fn pg_query<'py>(
-    py: Python<'py>,
-    settings: String,
-    sql: String,
-) -> PyResult<Bound<'py, pyo3::types::PyBytes>> {
-    let bytes = py
-        .detach(|| crate::postgres::query(&settings, &sql))
-        .map_err(to_python)?;
-    Ok(pyo3::types::PyBytes::new(py, &bytes))
+fn pg_query(py: Python<'_>, settings: String, sql: String) -> PyResult<ArrowFrame> {
+    py.detach(|| crate::postgres::query(&settings, &sql).map(ArrowFrame::new))
+        .map_err(to_python)
 }
 
 /// Writes an Arrow IPC stream into a table through binary COPY; returns the rows written.
@@ -220,21 +249,16 @@ impl PgConnection {
         })
     }
 
-    /// The result of a query as an Arrow IPC stream.
-    fn query<'py>(
-        &self,
-        py: Python<'py>,
-        sql: String,
-    ) -> PyResult<Bound<'py, pyo3::types::PyBytes>> {
-        let bytes = py
-            .detach(|| {
-                self.connection
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .query(&sql)
-            })
-            .map_err(to_python)?;
-        Ok(pyo3::types::PyBytes::new(py, &bytes))
+    /// The result of a query, as an Arrow C stream.
+    fn query(&self, py: Python<'_>, sql: String) -> PyResult<ArrowFrame> {
+        py.detach(|| {
+            self.connection
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .query(&sql)
+                .map(ArrowFrame::new)
+        })
+        .map_err(to_python)
     }
 }
 
@@ -258,41 +282,35 @@ impl MySqlConnection {
         })
     }
 
-    /// The result of a query as an Arrow IPC stream, and its DECIMAL columns past 38
-    /// digits as JSON (`[[name, precision, scale], ...]`), held as their text.
-    fn query<'py>(
-        &self,
-        py: Python<'py>,
-        sql: String,
-    ) -> PyResult<(Bound<'py, pyo3::types::PyBytes>, String)> {
-        let (bytes, wide) = py
-            .detach(|| {
-                self.connection
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .query(&sql)
-            })
-            .map_err(to_python)?;
-        Ok((pyo3::types::PyBytes::new(py, &bytes), wide))
+    /// The result of a query as an Arrow C stream, and its DECIMAL columns past 38 digits
+    /// as JSON (`[[name, precision, scale], ...]`), held as their text.
+    fn query(&self, py: Python<'_>, sql: String) -> PyResult<(ArrowFrame, String)> {
+        py.detach(|| {
+            self.connection
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .query(&sql)
+                .map(|(frame, wide)| (ArrowFrame::new(frame), wide))
+        })
+        .map_err(to_python)
     }
 
-    /// The result of a query as an Arrow IPC stream in pandas read_sql's columns, with
+    /// The result of a query as an Arrow C stream in pandas read_sql's columns, with
     /// TIMESTAMP values in `time_zone`, and its SET columns as JSON (`[name, ...]`).
-    fn query_pandas<'py>(
+    fn query_pandas(
         &self,
-        py: Python<'py>,
+        py: Python<'_>,
         sql: String,
         time_zone: String,
-    ) -> PyResult<(Bound<'py, pyo3::types::PyBytes>, String)> {
-        let (bytes, sets) = py
-            .detach(|| {
-                self.connection
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .query_pandas(&sql, &time_zone)
-            })
-            .map_err(to_python)?;
-        Ok((pyo3::types::PyBytes::new(py, &bytes), sets))
+    ) -> PyResult<(ArrowFrame, String)> {
+        py.detach(|| {
+            self.connection
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .query_pandas(&sql, &time_zone)
+                .map(|(frame, sets)| (ArrowFrame::new(frame), sets))
+        })
+        .map_err(to_python)
     }
 }
 
@@ -316,21 +334,16 @@ impl MsSqlConnection {
         })
     }
 
-    /// The result of a query as an Arrow IPC stream.
-    fn query<'py>(
-        &self,
-        py: Python<'py>,
-        sql: String,
-    ) -> PyResult<Bound<'py, pyo3::types::PyBytes>> {
-        let bytes = py
-            .detach(|| {
-                self.connection
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .query(&sql)
-            })
-            .map_err(to_python)?;
-        Ok(pyo3::types::PyBytes::new(py, &bytes))
+    /// The result of a query, as an Arrow C stream.
+    fn query(&self, py: Python<'_>, sql: String) -> PyResult<ArrowFrame> {
+        py.detach(|| {
+            self.connection
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .query(&sql)
+                .map(ArrowFrame::new)
+        })
+        .map_err(to_python)
     }
 }
 
@@ -621,6 +634,7 @@ fn column_atlas_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.add_function(wrap_pyfunction!(pg_copy_binary, module)?)?;
         module.add_class::<PgConnection>()?;
     }
+    module.add_class::<ArrowFrame>()?;
     #[cfg(feature = "mysql")]
     module.add_class::<MySqlConnection>()?;
     #[cfg(feature = "mssql")]

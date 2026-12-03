@@ -94,6 +94,9 @@
   pyarrow-backed or Polars columns with SQL Server's types, without pymssql or an ODBC
   driver.
 - Tutorial: [SQL Server in Rust blocks and Polars](/guides/sqlserver-rust-blocks).
+- Native loads (PostgreSQL by binary COPY, MySQL, SQL Server) hand their frames to Python
+  through the Arrow C stream interface instead of Arrow IPC bytes: 1M rows of nine columns
+  from SQL Server peak at 82 MB over the frame's 61 MB, down from 456 MB, at the same speed.
 - The image no longer includes Microsoft's ODBC driver (msodbcsql18) or unixODBC, and
   pyodbc left `mage-ml[all]`. `MSSQL` connects with pymssql (FreeTDS) by default; a profile
   that names an ODBC driver that is not installed connects with pymssql and says so.
