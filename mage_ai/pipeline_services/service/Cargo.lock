@@ -5312,6 +5312,7 @@ name = "mage-connector-http"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "mage-singer",
  "mage-stream-core",
  "mage-stream-ports",
  "ring",

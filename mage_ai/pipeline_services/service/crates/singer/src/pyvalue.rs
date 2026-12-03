@@ -229,6 +229,44 @@ impl PyValue {
 
     /// The key Python's `json.dumps(value, sort_keys=True)` gives, which destinations use to
     /// tell keys apart (`latest_by_key`).
+    /// `json.dumps(value, sort_keys=True, separators=(',', ':'))`: keys sorted, no spaces,
+    /// text in ASCII (`\u00f1`), floats as Python writes them.
+    pub fn compact_sorted_dumps(&self) -> String {
+        let mut out = String::new();
+        self.compact_sorted_into(&mut out);
+        out
+    }
+
+    fn compact_sorted_into(&self, out: &mut String) {
+        match self {
+            PyValue::List(items) => {
+                out.push('[');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    item.compact_sorted_into(out);
+                }
+                out.push(']');
+            }
+            PyValue::Dict(pairs) => {
+                let mut sorted: Vec<&(String, PyValue)> = pairs.iter().collect();
+                sorted.sort_by(|a, b| a.0.cmp(&b.0));
+                out.push('{');
+                for (i, (key, value)) in sorted.into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    dumps_str(key, out);
+                    out.push(':');
+                    value.compact_sorted_into(out);
+                }
+                out.push('}');
+            }
+            other => other.dumps_into(out),
+        }
+    }
+
     pub fn sorted_dumps(&self) -> String {
         match self {
             PyValue::List(items) => {

@@ -89,4 +89,10 @@ the first version.
 
 The bookmark of an incremental sync moves only after Amplitude took the batch.
 
+The destination runs on the engine (`mage-service`), installed with
+`uv pip install "mage-ml[integrations]"`; it sends the events MageML's Python program sent,
+with the same insert_ids, so rows the Python program sent in the last 7 days are not sent
+twice. A batch whose records do not all become events (a time that is not one) sends none
+of them.
+
 Tutorial: [Send data to Amplitude](/guides/amplitude/send).

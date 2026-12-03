@@ -5,8 +5,9 @@
 ### Data integration connectors on the engine
 
 - The PostgreSQL, MySQL, MongoDB, Amazon S3, Google Cloud Storage, Azure Blob Storage and
-  SFTP sources and the PostgreSQL, MySQL, ClickHouse, Amazon S3, Google Cloud Storage, Kafka, Delta Lake (S3,
-  Azure), MongoDB, Elasticsearch and OpenSearch destinations run on the engine
+  SFTP sources and the PostgreSQL, MySQL, Amplitude, ClickHouse, Amazon S3, Google Cloud
+  Storage, Kafka, Delta Lake (S3, Azure), MongoDB, Elasticsearch and OpenSearch
+  destinations run on the engine
   (`mage-service singer`), which `uv pip install "mage-ml[integrations]"` installs. Their
   Python programs are removed. They take the same settings and write the same tables,
   values, files and state; their tests compare each against output recorded from the

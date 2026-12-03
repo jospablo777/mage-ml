@@ -22,6 +22,7 @@ pub(crate) enum Role {
 pub(crate) const DESTINATIONS: &[&str] = &[
     #[cfg(feature = "object-store")]
     "amazon_s3",
+    "amplitude",
     #[cfg(feature = "clickhouse")]
     "clickhouse",
     #[cfg(feature = "delta")]
@@ -341,6 +342,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
     }
     let caller = match (args.role, args.name.as_str()) {
         (Role::Destination, "postgresql") | (Role::Source, "postgresql") => "PostgreSQL",
+        (Role::Destination, "amplitude") => "Amplitude",
         (Role::Source, "mysql") if SOURCES.contains(&"mysql") => "MySQL",
         (Role::Source, "mongodb") if SOURCES.contains(&"mongodb") => "MongoDB",
         (Role::Destination, "mysql") if DESTINATIONS.contains(&"mysql") => "MySQL",
@@ -1171,6 +1173,17 @@ fn destination(
     }
     let config = args.config()?;
     match args.name.as_str() {
+        "amplitude" => {
+            use mage_connector_http::singer_destination::SingerAmplitude;
+            let mut writer = SingerAmplitude::connect(handle, &config)?;
+            if args.test_connection {
+                lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));
+                return writer.check();
+            }
+            write_destination(args, lines, &config, &mut writer, |_| {
+                Ok("Amplitude has no table to truncate.".into())
+            })
+        }
         #[cfg(feature = "clickhouse")]
         "clickhouse" => clickhouse_destination(args, lines, &config),
         #[cfg(feature = "mongodb")]

@@ -42,7 +42,7 @@ def engine_connectors(binary: str, role: str) -> Tuple[str, ...]:
 # MageML's connectors that run on the engine. Their folders keep README and templates, which
 # the editor reads.
 ENGINE_ONLY = {
-    'destination': ('amazon_s3', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
+    'destination': ('amazon_s3', 'amplitude', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
                     'elasticsearch', 'google_cloud_storage', 'kafka', 'mongodb', 'mysql',
                     'opensearch', 'postgresql'),
     'source': ('amazon_s3', 'azure_blob_storage', 'google_cloud_storage', 'mongodb', 'mysql',

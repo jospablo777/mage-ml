@@ -317,6 +317,38 @@ impl AmplitudeSink {
         Ok(Some(Value::Object(event)))
     }
 
+    /// Sends events in requests of up to 2,000 events and 10 MB, each with an idempotency key
+    /// of `key` and its index; the events sent.
+    pub async fn upload(&self, events: &[Value], key: &str) -> Result<usize, ConnectorError> {
+        for (index, chunk) in chunks(events).into_iter().enumerate() {
+            self.send(chunk, format!("{key}:{index}")).await?;
+        }
+        Ok(events.len())
+    }
+
+    /// Checks the API key and region without sending an event, as the Python client's
+    /// `check_api_key`: an empty upload, which Amplitude refuses for the missing events once
+    /// the key is valid.
+    pub async fn check_api_key(&self) -> Result<(), ConnectorError> {
+        let (status, answer) = self
+            .client
+            .exchange(self.body(&[]), "application/json", "check".into())
+            .await?;
+        if status < 300 {
+            return Ok(());
+        }
+        let answer: Value = serde_json::from_str(&answer).unwrap_or(Value::String(answer));
+        let error = answer
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_lowercase();
+        if status == 400 && !error.contains("key") {
+            return Ok(());
+        }
+        Err(self.explain(status, &answer, &[]).await)
+    }
+
     fn body(&self, events: &[Value]) -> String {
         let mut body = json!({"api_key": self.api_key, "events": events});
         if let Some(length) = self.min_id_length {
@@ -470,8 +502,14 @@ fn text_of(value: &Value) -> String {
         .map_or_else(|| value.to_string(), str::to_string)
 }
 
+/// The SHA-256 of `json.dumps(value, sort_keys=True, separators=(',', ':'))`, as the Python
+/// client's `_insert_id` hashed it: the same rows get the same insert_ids whichever sent
+/// them, so Amplitude keeps one event of each.
 fn sha256(value: &Value) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA256, value.to_string().as_bytes());
+    let text = mage_singer::PyValue::parse(&value.to_string())
+        .map(|v| v.compact_sorted_dumps())
+        .unwrap_or_else(|_| value.to_string());
+    let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
     digest.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -600,6 +638,19 @@ mod tests {
         assert_eq!(event["event_properties"], json!({"sku": "merch-1"}));
         assert_eq!(event["insert_id"].as_str().unwrap().len(), 64);
         assert_eq!(sink.client.url, "https://api2.amplitude.com/batch");
+    }
+
+    #[test]
+    fn insert_ids_are_the_python_clients() {
+        // hashlib.sha256(json.dumps(event, sort_keys=True, default=str,
+        // separators=(',', ':')).encode()).hexdigest() for this event.
+        let event = json!({"user_id": "customer-2", "time": 1717236000000_i64,
+            "event_type": "Order Completed", "event_properties": {"order_id": 2,
+            "amount": 21.5, "status": "paid", "note": "ñ \"q\""}});
+        assert_eq!(
+            sha256(&event),
+            "17084bc81a7b2737e52e3864ecb15f9d99e157b5d0d2272ce024d532a65ea6b2"
+        );
     }
 
     #[test]
