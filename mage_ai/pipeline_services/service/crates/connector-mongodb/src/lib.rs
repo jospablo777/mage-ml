@@ -252,7 +252,7 @@ impl MongoSource {
         }
         let database = client.database(&self.database);
         let mut options = mongodb::options::ChangeStreamOptions::default();
-        if let Some(size) = self.config.get("batch_size").and_then(Value::as_u64) {
+        if let Some(size) = mage_stream_ports::settings::number::<u64>(&self.config, "batch_size") {
             options.batch_size = Some(size as u32);
         }
         options.full_document = match text(&self.config, "full_document").as_deref() {
@@ -272,9 +272,11 @@ impl MongoSource {
             options.start_after = json_to_bson(&self.config["start_after"].to_string())
                 .ok()
                 .and_then(|token| bson::deserialize_from_bson::<ResumeToken>(token).ok());
-        } else if let Some(seconds) = self.config.get("operation_time").and_then(Value::as_u64) {
+        } else if let Some(seconds) =
+            mage_stream_ports::settings::number::<u32>(&self.config, "operation_time")
+        {
             options.start_at_operation_time = Some(bson::Timestamp {
-                time: seconds as u32,
+                time: seconds,
                 increment: 0,
             });
         }

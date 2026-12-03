@@ -163,7 +163,7 @@ impl AmplitudeSink {
                 .unwrap_or(false),
             columns,
             key_columns,
-            min_id_length: config.get("min_id_length").and_then(Value::as_u64),
+            min_id_length: mage_stream_ports::settings::number(config, "min_id_length"),
             stream: stream.to_string(),
         })
     }

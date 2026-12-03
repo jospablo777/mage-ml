@@ -23,6 +23,12 @@ pub fn trimmed(config: &Value, key: &str) -> Option<String> {
     }
 }
 
+/// A number setting, written as a number or as its text: a value a template made (`{{
+/// variables('start_time') }}`) is text (I-765).
+pub fn number<T: std::str::FromStr>(config: &Value, key: &str) -> Option<T> {
+    trimmed(config, key)?.parse().ok()
+}
+
 /// A setting that names one thing or several (`key: id` or `key: [id, day]`); None when it
 /// is missing, empty, or a list holds something other than names.
 pub fn names(value: &Value) -> Option<Vec<String>> {
@@ -38,6 +44,16 @@ pub fn names(value: &Value) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn numbers_are_read_from_numbers_and_their_text() {
+        let config = serde_json::json!({"a": 7, "b": " 1796321710 ", "c": "x", "d": -1});
+        assert_eq!(super::number::<u64>(&config, "a"), Some(7));
+        assert_eq!(super::number::<u32>(&config, "b"), Some(1_796_321_710));
+        assert_eq!(super::number::<u64>(&config, "c"), None);
+        assert_eq!(super::number::<u64>(&config, "d"), None);
+        assert_eq!(super::number::<u64>(&config, "missing"), None);
+    }
+
     use super::*;
     use serde_json::json;
 

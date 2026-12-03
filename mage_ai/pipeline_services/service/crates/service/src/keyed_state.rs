@@ -42,13 +42,19 @@ struct Saved {
     /// Exactly-once: the state as of the last committed transaction.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     committed: Option<Box<Saved>>,
+    /// Exactly-once: the states saved after `committed` and before this one, oldest first,
+    /// whose transactions were not known to have committed: after a crash the source's
+    /// committed position may be any of theirs (I-766).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unconfirmed: Vec<Saved>,
 }
 
 impl Saved {
-    /// This state without its committed one (which is never nested).
+    /// This state without its committed and unconfirmed ones (which are never nested).
     fn alone(&self) -> Saved {
         Saved {
             committed: None,
+            unconfirmed: Vec::new(),
             ..self.clone()
         }
     }
@@ -78,6 +84,9 @@ pub struct Partition {
     pending: Vec<(Option<i64>, Update)>,
     /// Exactly-once: the state as of the last committed transaction, once reconciled.
     committed: Option<Saved>,
+    /// Exactly-once: each state saved since, with the position it was saved for, oldest
+    /// first; a transaction's commit takes the one saved for its positions (I-766).
+    saved_since: Vec<(Option<i64>, Saved)>,
     /// Exactly-once: the partition's first message since the load was looked at.
     reconciled: bool,
 }
@@ -196,6 +205,7 @@ impl KeyedState {
                     saved,
                     pending: Vec::new(),
                     committed: None,
+                    saved_since: Vec::new(),
                     reconciled: false,
                 })
             }
@@ -220,12 +230,22 @@ impl KeyedState {
             }
             state.reconciled = true;
             let committed = state.saved.committed.take();
+            let unconfirmed = std::mem::take(&mut state.saved.unconfirmed);
             if state.saved.applied.is_some_and(|applied| first <= applied) {
-                let base = committed.map(|c| c.alone()).unwrap_or_default();
+                // The newest state saved before the first message read: the state of the
+                // last transaction that committed.
+                let base = unconfirmed
+                    .into_iter()
+                    .rev()
+                    .find(|s| s.applied.is_none_or(|applied| applied < first))
+                    .or_else(|| committed.map(|c| *c))
+                    .map(|s| s.alone())
+                    .unwrap_or_default();
                 state.current = base.values.clone();
                 state.timers = base.timers.clone();
                 state.applied = base.applied;
                 state.pending.clear();
+                state.saved_since.clear();
                 state.committed = Some(base.clone());
                 state.saved = base;
                 true
@@ -244,8 +264,25 @@ impl KeyedState {
         }
         let mut partitions = self.partitions.write().unwrap_or_else(|p| p.into_inner());
         for commit in commits {
-            if let Some(state) = partitions.get_mut(&commit.partition.0) {
-                state.committed = Some(state.saved.alone());
+            let Some(state) = partitions.get_mut(&commit.partition.0) else {
+                continue;
+            };
+            let position = position_number(&commit.position);
+            // The newest save at or before the committed position.
+            let chosen = match position {
+                Some(position) => state
+                    .saved_since
+                    .iter()
+                    .rposition(|(at, _)| at.is_none_or(|at| at <= position)),
+                None => state.saved_since.len().checked_sub(1),
+            };
+            if let Some(index) = chosen {
+                let (_, saved) = state
+                    .saved_since
+                    .drain(..=index)
+                    .next_back()
+                    .expect("chosen");
+                state.committed = Some(saved);
             }
         }
     }
@@ -332,8 +369,12 @@ impl KeyedState {
                     }
                 }
                 if self.exactly_once {
-                    // Written with the new state: the transaction may not commit.
+                    // Written with the new state, the committed one and those between: the
+                    // transactions of the last ones may not commit.
                     state.saved.committed = state.committed.clone().map(Box::new);
+                    state.saved.unconfirmed =
+                        state.saved_since.iter().map(|(_, s)| s.clone()).collect();
+                    state.saved_since.push((committed, state.saved.alone()));
                 }
                 serde_json::to_vec(&state.saved).map_err(|e| e.to_string())?
             };
@@ -807,6 +848,30 @@ mod tests {
             .unwrap();
         assert!(!restarted.reconcile(0, 13).unwrap());
         assert_eq!(value_of(&mut restarted, "a"), Some(json!(9)));
+    }
+
+    #[test]
+    fn exactly_once_restarts_from_the_save_of_the_last_committed_transaction() {
+        // Transaction 20 commits only after the save for 30, whose transaction never
+        // commits (I-766): the state of 20 stands, not that of 10 or 30.
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = KeyedState::new(dir.path().to_path_buf()).exactly_once(true);
+        state.reconcile(0, 0).unwrap();
+        for (at, value) in [(10, 1), (20, 2), (30, 3)] {
+            state
+                .apply(0, Some(at), values(&[("a", Some(json!(value)))]))
+                .unwrap();
+            state.save(&[commit(at)]).unwrap();
+            if at == 10 {
+                state.transaction_committed(&[commit(10)]);
+            }
+        }
+        state.transaction_committed(&[commit(20)]);
+
+        let mut restarted = KeyedState::new(dir.path().to_path_buf()).exactly_once(true);
+        assert!(restarted.reconcile(0, 21).unwrap());
+        assert_eq!(value_of(&mut restarted, "a"), Some(json!(2)));
+        assert_eq!(restarted.applied(0).unwrap(), Some(20));
     }
 
     #[test]

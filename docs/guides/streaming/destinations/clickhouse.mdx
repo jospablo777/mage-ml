@@ -25,6 +25,11 @@ config:
 
 Without `create_table_statement`, the sink builds the `CREATE TABLE` statement from the data.
 
+Column names keep the messages' keys, reserved words too (ClickHouse quotes every name):
+characters other than letters, digits and `_` become `_`, and names are lower case unless
+`case_sensitive: true`. `allow_reserved_words: false` writes a reserved word with `_` before
+it (`text` as `_text`); `auto_clean_name: false` keeps the keys exactly.
+
 ## In an exported service
 
 [Exported services](/production/stream-services#clickhouse) run this sink in the Rust engine, one deduplicated insert per batch.

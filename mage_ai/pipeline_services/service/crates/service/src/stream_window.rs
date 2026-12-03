@@ -57,6 +57,9 @@ pub trait Logic: Send + 'static {
     fn open(&self, state: &Self::State) -> usize;
 }
 
+/// A partition's states saved since its last committed one, each with its position.
+type Saves<S> = Vec<(Option<i64>, PartitionState<S>)>;
+
 /// A message the block emits: its key, its value and its event time.
 pub struct Emitted {
     pub key: Option<String>,
@@ -75,6 +78,9 @@ struct PartitionState<S> {
     state: S,
     /// Exactly-once: the state as of the last committed transaction.
     committed: Option<Box<PartitionState<S>>>,
+    /// Exactly-once: the states saved after `committed` and before this one, oldest first,
+    /// not known to have committed (I-766).
+    unconfirmed: Vec<PartitionState<S>>,
 }
 
 /// A partition's saved file: the state under its logic's field (`windows`, `patterns`).
@@ -84,6 +90,8 @@ struct Saved {
     latest: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     committed: Option<Box<Saved>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unconfirmed: Vec<Saved>,
     #[serde(flatten)]
     state: Map<String, Value>,
 }
@@ -96,6 +104,7 @@ impl<S: Clone + Default + Serialize + DeserializeOwned> PartitionState<S> {
             arrived: self.arrived,
             state: self.state.clone(),
             committed: None,
+            unconfirmed: Vec::new(),
         }
     }
 
@@ -108,6 +117,11 @@ impl<S: Clone + Default + Serialize + DeserializeOwned> PartitionState<S> {
                 Some(committed) => Some(Box::new(committed.saved(field)?)),
                 None => None,
             },
+            unconfirmed: self
+                .unconfirmed
+                .iter()
+                .map(|s| s.saved(field))
+                .collect::<Result<_, _>>()?,
             state: Map::from_iter([(field.to_string(), state)]),
         })
     }
@@ -126,6 +140,11 @@ impl<S: Clone + Default + Serialize + DeserializeOwned> PartitionState<S> {
                 Some(committed) => Some(Box::new(Self::from_saved(*committed, field)?)),
                 None => None,
             },
+            unconfirmed: saved
+                .unconfirmed
+                .into_iter()
+                .map(|s| Self::from_saved(s, field))
+                .collect::<Result<_, _>>()?,
         })
     }
 }
@@ -187,10 +206,13 @@ pub struct EventSession<L: Logic> {
     pub late: u64,
     pub untimed: u64,
     exactly_once: bool,
-    /// Exactly-once, per partition: the state of the last committed transaction, the state
-    /// last saved, and whether the first message since the load was looked at.
+    /// Exactly-once, per partition: the state of the last committed transaction, each state
+    /// saved since with the position it was saved for (oldest first), and whether the first
+    /// message since the load was looked at. A transaction's commit takes the state saved
+    /// for its positions: a later save may already be there, for a transaction that has not
+    /// committed (I-766).
     committed: BTreeMap<u32, PartitionState<L::State>>,
-    last_saved: BTreeMap<u32, PartitionState<L::State>>,
+    saved_since: BTreeMap<u32, Saves<L::State>>,
     reconciled: std::collections::BTreeSet<u32>,
     /// The clock, in milliseconds since the Unix epoch.
     now: Box<dyn Fn() -> i64 + Send>,
@@ -264,7 +286,7 @@ impl<L: Logic> EventSession<L> {
             untimed: 0,
             exactly_once: false,
             committed: BTreeMap::new(),
-            last_saved: BTreeMap::new(),
+            saved_since: BTreeMap::new(),
             reconciled: Default::default(),
             now: Box::new(crate::stream_time::now_ms),
         }
@@ -300,11 +322,21 @@ impl<L: Logic> EventSession<L> {
         }
         let state = self.state(partition)?;
         let committed = state.committed.take();
+        let unconfirmed = std::mem::take(&mut state.unconfirmed);
         if state.applied.is_some_and(|applied| first <= applied) {
-            *state = committed.map(|c| c.alone()).unwrap_or_default();
+            // The newest state saved before the first message read: the state of the last
+            // transaction that committed.
+            *state = unconfirmed
+                .into_iter()
+                .rev()
+                .find(|s| s.applied.is_none_or(|applied| applied < first))
+                .or_else(|| committed.map(|c| *c))
+                .map(|s| s.alone())
+                .unwrap_or_default();
         }
         let base = state.alone();
         self.pending.remove(&partition);
+        self.saved_since.remove(&partition);
         self.committed.insert(partition, base);
         Ok(())
     }
@@ -313,8 +345,20 @@ impl<L: Logic> EventSession<L> {
     /// them is the committed one now.
     fn transaction_committed(&mut self, commits: &[Commit]) {
         for commit in commits {
-            if let Some(saved) = self.last_saved.get(&commit.partition.0) {
-                self.committed.insert(commit.partition.0, saved.clone());
+            let Some(saves) = self.saved_since.get_mut(&commit.partition.0) else {
+                continue;
+            };
+            let position = position_number(&commit.position);
+            // The newest save at or before the committed position.
+            let chosen = match position {
+                Some(position) => saves
+                    .iter()
+                    .rposition(|(at, _)| at.is_none_or(|at| at <= position)),
+                None => saves.len().checked_sub(1),
+            };
+            if let Some(index) = chosen {
+                let (_, saved) = saves.drain(..=index).next_back().expect("chosen");
+                self.committed.insert(commit.partition.0, saved);
             }
         }
     }
@@ -470,9 +514,21 @@ impl<L: Logic> EventSession<L> {
             pending.drain(..=index);
             if self.exactly_once {
                 snapshot = snapshot.alone();
-                self.last_saved.insert(partition, snapshot.clone());
-                // Written with the new state: the transaction may not commit.
+                self.saved_since
+                    .entry(partition)
+                    .or_default()
+                    .push((committed, snapshot.clone()));
+                // Written with the new state, the committed one and those between: the
+                // transactions of the last ones may not commit.
                 snapshot.committed = self.committed.get(&partition).cloned().map(Box::new);
+                snapshot.unconfirmed = self
+                    .saved_since
+                    .get(&partition)
+                    .map(|saves| {
+                        let earlier = saves.len().saturating_sub(1);
+                        saves[..earlier].iter().map(|(_, s)| s.clone()).collect()
+                    })
+                    .unwrap_or_default();
             }
             let bytes = serde_json::to_vec(&snapshot.saved(L::WHAT)?).map_err(|e| e.to_string())?;
             self.files.write(&Self::file(partition), &bytes)?;
@@ -543,7 +599,7 @@ impl<L: Logic> TransformSession for EventSession<L> {
         self.partitions.remove(&partition.0);
         self.pending.remove(&partition.0);
         self.committed.remove(&partition.0);
-        self.last_saved.remove(&partition.0);
+        self.saved_since.remove(&partition.0);
         self.reconciled.remove(&partition.0);
     }
 
@@ -795,6 +851,45 @@ mod tests {
                 assert_eq!(closed[0]["n"], 2, "{closed:?}");
             })
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn exactly_once_restarts_from_the_save_of_the_last_committed_transaction() {
+        // Saves and commits overlap: transaction 1 commits only after position 2's save,
+        // whose transaction never commits (I-766, 4 of 9,990 windows lost in CI).
+        let dir = tempfile::tempdir().unwrap();
+        let mut windows = session(dir.path()).exactly_once(true);
+        windows.transform(batch(&[(0, 0, "a", 1.0)])).await.unwrap();
+        windows.committed(&[commit(0)]).await.unwrap();
+        TransformSession::transaction_committed(&mut windows, &[commit(0)]);
+        // Position 1 closes [0, 60) and opens [60, 120); position 2 closes that one.
+        windows
+            .transform(batch(&[(1, 70, "a", 1.0)]))
+            .await
+            .unwrap();
+        windows.committed(&[commit(1)]).await.unwrap();
+        let second = windows
+            .transform(batch(&[(2, 130, "a", 1.0)]))
+            .await
+            .unwrap();
+        assert_eq!(results(&second).len(), 1);
+        windows.committed(&[commit(2)]).await.unwrap();
+        TransformSession::transaction_committed(&mut windows, &[commit(1)]);
+
+        // The source committed through 1: read again from 2. [0, 60) was output and
+        // committed; [60, 120) closes again, with its message of position 1.
+        let mut restarted = session(dir.path()).exactly_once(true);
+        let again = restarted
+            .transform(batch(&[(2, 130, "a", 1.0)]))
+            .await
+            .unwrap();
+        let closed = results(&again);
+        assert_eq!(closed.len(), 1, "{closed:?}");
+        assert_eq!(closed[0]["n"], 1);
+        assert_eq!(
+            closed[0]["window_start"],
+            results(&second)[0]["window_start"]
+        );
     }
 
     #[tokio::test]

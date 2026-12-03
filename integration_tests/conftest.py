@@ -7,6 +7,7 @@ reports skips. The Makefile sets the variables, so a run through it fails when a
 is unreachable.
 """
 
+import json
 import os
 import sys
 import time
@@ -249,21 +250,70 @@ def gcs_url():
     return url
 
 
+@pytest.fixture(autouse=True)
+def _fresh_boto3_session():
+    """boto3's default session keeps the credentials it first resolved for the whole
+    process: a test that set AWS_ACCESS_KEY_ID to another account's keys left them to the
+    next tests of its worker, whose S3 calls failed with InvalidAccessKeyId (I-762)."""
+    boto3 = sys.modules.get('boto3')
+    if boto3 is not None:
+        boto3.DEFAULT_SESSION = None
+    yield
+    boto3 = sys.modules.get('boto3')
+    if boto3 is not None:
+        boto3.DEFAULT_SESSION = None
+
+
 @pytest.fixture
 def gcs(gcs_url, monkeypatch):
     """A bucket of the emulator used by one test, with STORAGE_EMULATOR_HOST set for the
-    programs the test runs; emptied and removed after it."""
-    from google.auth.credentials import AnonymousCredentials
-    from google.cloud import storage
-
+    programs the test runs; emptied and removed after it. Through the emulator's JSON API:
+    no Google library (the GCS programs that brought one run on the engine now)."""
     monkeypatch.setenv('STORAGE_EMULATOR_HOST', gcs_url)
-    client = storage.Client(credentials=AnonymousCredentials(), project='test')
     # No '-': object_store writes it %2D in the URL, which the emulator does not decode.
-    bucket = client.create_bucket(f'it{uuid.uuid4().hex[:12]}')
+    bucket = _GcsBucket(gcs_url, f'it{uuid.uuid4().hex[:12]}')
     yield bucket
-    for blob in client.list_blobs(bucket.name):
-        blob.delete()
-    bucket.delete()
+    bucket.remove()
+
+
+class _GcsBucket:
+    """A bucket of fake-gcs-server: `name`, and `blob(name).upload_from_string(data)` as
+    google-cloud-storage's."""
+
+    def __init__(self, url, name):
+        self.url, self.name = url.rstrip('/'), name
+        self._call('POST', '/storage/v1/b?project=test', json.dumps({'name': name}).encode())
+
+    def _call(self, method, path, body=None, content_type='application/json'):
+        import urllib.request
+
+        request = urllib.request.Request(f'{self.url}{path}', data=body, method=method,
+                                         headers={'Content-Type': content_type})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            text = response.read()
+        return json.loads(text) if text else None
+
+    def blob(self, name):
+        bucket = self
+
+        class Blob:
+            def upload_from_string(self, data):
+                from urllib.parse import quote
+
+                data = data.encode() if isinstance(data, str) else data
+                bucket._call('POST', f'/upload/storage/v1/b/{bucket.name}/o?uploadType=media'
+                                     f'&name={quote(name, safe="")}', data,
+                             'application/octet-stream')
+
+        return Blob()
+
+    def remove(self):
+        from urllib.parse import quote
+
+        listed = self._call('GET', f'/storage/v1/b/{self.name}/o') or {}
+        for item in listed.get('items', []):
+            self._call('DELETE', f'/storage/v1/b/{self.name}/o/{quote(item["name"], safe="")}')
+        self._call('DELETE', f'/storage/v1/b/{self.name}')
 
 
 @pytest.fixture

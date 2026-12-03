@@ -138,7 +138,9 @@ impl Settings {
                 .ok_or_else(|| ConnectorError::fatal("ClickHouse settings need table."))?,
             case_sensitive: flag(config, "case_sensitive", false),
             auto_clean: flag(config, "auto_clean_name", true),
-            allow_reserved: flag(config, "allow_reserved_words", false),
+            // Reserved words kept, as Mage's ClickHouse export kept every name (ClickHouse
+            // quotes them); `allow_reserved_words: false` prefixes them with `_` (I-764).
+            allow_reserved: flag(config, "allow_reserved_words", true),
             mirror: mirror::Mirror::from_config(config)?,
         })
     }
@@ -539,6 +541,17 @@ pub fn retryable_answer(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reserved_words_are_kept_unless_the_sink_says_not() {
+        let base = serde_json::json!({"host": "h", "table": "t"});
+        let kept = Settings::new(&base).unwrap();
+        assert_eq!(kept.column("text"), "text");
+        assert_eq!(kept.column("Order Date"), "order_date");
+        let mut prefixed = base.clone();
+        prefixed["allow_reserved_words"] = serde_json::json!(false);
+        assert_eq!(Settings::new(&prefixed).unwrap().column("text"), "_text");
+    }
 
     #[test]
     fn busy_and_cancelled_answers_are_tried_again() {
