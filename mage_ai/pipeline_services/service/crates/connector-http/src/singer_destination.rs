@@ -43,6 +43,18 @@ impl SingerAmplitude {
     pub fn connect(handle: Handle, config: &PyValue) -> Result<SingerAmplitude, SingerError> {
         let config: Value = serde_json::from_str(&config.dumps())
             .map_err(|e| invalid(format!("The config: {e}")))?;
+        // env_var() of a variable that is not set renders as the text None (I-752).
+        let unset: Vec<&str> = ["api_key", "secret_key"]
+            .into_iter()
+            .filter(|key| config.get(*key).and_then(Value::as_str) == Some("None"))
+            .collect();
+        if !unset.is_empty() {
+            return Err(invalid(format!(
+                "Amplitude {} rendered as None: the environment variable or secret it reads \
+                 is not set where MageML runs.",
+                unset.join(" and ")
+            )));
+        }
         if config
             .get("api_key")
             .and_then(Value::as_str)
@@ -204,5 +216,37 @@ impl Writer for SingerAmplitude {
 
     fn needs_replication_method(&self) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn connect(config: &str) -> Result<SingerAmplitude, SingerError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        SingerAmplitude::connect(runtime.handle().clone(), &PyValue::parse(config).unwrap())
+    }
+
+    #[test]
+    fn a_key_that_rendered_as_none_says_so() {
+        let error = connect(r#"{"api_key": "None"}"#).err().unwrap().to_string();
+        assert!(
+            error.contains("api_key rendered as None: the environment variable"),
+            "{error}"
+        );
+        let error = connect(r#"{"api_key": "None", "secret_key": "None"}"#)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            error.contains("api_key and secret_key rendered as None"),
+            "{error}"
+        );
+        let error = connect(r#"{"api_key": ""}"#).err().unwrap().to_string();
+        assert!(error.contains("needs api_key"), "{error}");
+        assert!(connect(r#"{"api_key": "key"}"#).is_ok());
     }
 }

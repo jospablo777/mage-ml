@@ -14,6 +14,9 @@ import { expect, test } from './base';
  * with their keys and sync mode, and preview the events; then pick Amplitude as the
  * destination and test its API key. Runs are tested in
  * integration_tests/postgres/test_amplitude_pipeline.py and test_amplitude_destination.py.
+ *
+ * The destination runs on the engine only (MAGE_ENGINE_PATH on the server): without it, as
+ * in test_backend, its test skips; CI's streaming group, which builds an engine, runs it.
  */
 
 const PORT = Number(process.env.MAGE_E2E_AMPLITUDE_PORT || 18766);
@@ -160,6 +163,7 @@ test('an Amplitude source is set up, tested and previewed in the editor', async 
 });
 
 test('an Amplitude destination is set up and its API key tested', async ({ page }) => {
+  test.skip(!process.env.MAGE_ENGINE_PATH, 'the Amplitude destination needs the engine');
   test.setTimeout(180_000);
   await page.goto(`/pipelines/${pipelineUUID}/edit`);
 

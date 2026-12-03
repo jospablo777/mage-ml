@@ -388,7 +388,7 @@ jobs:
             name: "Integration: streaming and storage"
             services: kafka rabbitmq ibm-mq nats toxiproxy sqs kinesis pubsub opensearch influxdb activemq minio gcs azurite iceberg-rest postgres mongodb mysql clickhouse
             # The e2e specs that need these services and the engine (I-639).
-            e2e: tests/ingestion.spec.ts tests/ingestion_mysql.spec.ts tests/stream_run.spec.ts tests/stream_dead_letters.spec.ts
+            e2e: tests/ingestion.spec.ts tests/ingestion_mysql.spec.ts tests/stream_run.spec.ts tests/stream_dead_letters.spec.ts tests/amplitude_integration.spec.ts
             # The stream benchmark needs this group's systems; in CI it runs smaller, as a check.
             tests: integration_tests/kafka integration_tests/rabbitmq integration_tests/ibm_mq integration_tests/nats integration_tests/sqs integration_tests/kinesis integration_tests/pubsub integration_tests/opensearch integration_tests/influxdb integration_tests/activemq integration_tests/streaming integration_tests/s3 integration_tests/gcs integration_tests/azure integration_tests/iceberg integration_tests/delta integration_tests/benchmark/test_stream_benchmark.py
             r: false
@@ -727,6 +727,8 @@ jobs:
           MAGE_E2E_CLICKHOUSE: 127.0.0.1:18123:mage:test
           MAGE_TEST_KAFKA_BOOTSTRAP: 127.0.0.1:19092
           MAGE_TEST_SERVER_URL: http://127.0.0.1:6811
+          # The Amplitude stand-in server runs from MageML's environment.
+          MAGE_E2E_PYTHON: ${{ github.workspace }}/.venv/bin/python
           MAGE_E2E_R: ${{ matrix.r && '1' || '' }}
           MAGE_R_PROJECT_DIR: ${{ matrix.r && format('{0}/integration_tests/r_env', github.workspace) || '' }}
           PLAYWRIGHT_JUNIT_OUTPUT_NAME: ${{ github.workspace }}/integration_tests/results-${{ matrix.id }}-e2e.xml
