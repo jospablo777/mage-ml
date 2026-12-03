@@ -338,120 +338,14 @@ fn column(name: &str, values: Vec<Option<PyValue>>, properties: Option<&PyValue>
     pandas_infer(values)
 }
 
-/// A column's cells while a batch is gathered: typed while every value has one type (an
-/// integer in 16 bytes, not a value holding its digits' text), the values themselves once
-/// types mix. Turned back into values one column at a time, just before its inference.
-enum Cells {
-    /// No value yet: this many rows, all null.
-    Nulls(usize),
-    Ints(Vec<Option<i64>>),
-    Floats(Vec<Option<f64>>),
-    Bools(Vec<Option<bool>>),
-    Texts(Vec<Option<String>>),
-    Values(Vec<Option<PyValue>>),
-}
-
-impl Cells {
-    fn len(&self) -> usize {
-        match self {
-            Cells::Nulls(n) => *n,
-            Cells::Ints(v) => v.len(),
-            Cells::Floats(v) => v.len(),
-            Cells::Bools(v) => v.len(),
-            Cells::Texts(v) => v.len(),
-            Cells::Values(v) => v.len(),
-        }
-    }
-
-    /// Nulls up to `row`.
-    fn pad(&mut self, row: usize) {
-        match self {
-            Cells::Nulls(n) => *n = (*n).max(row),
-            Cells::Ints(v) => v.resize(row.max(v.len()), None),
-            Cells::Floats(v) => v.resize(row.max(v.len()), None),
-            Cells::Bools(v) => v.resize(row.max(v.len()), None),
-            Cells::Texts(v) => v.resize(row.max(v.len()), None),
-            Cells::Values(v) => v.resize(row.max(v.len()), None),
-        }
-    }
-
-    /// The cells as values: exactly the values pushed (integers' digits are written back
-    /// from i64, which JSON's integers without sign or leading zeros make lossless).
-    fn into_values(self) -> Vec<Option<PyValue>> {
-        match self {
-            Cells::Nulls(n) => vec![None; n],
-            Cells::Ints(v) => v
-                .into_iter()
-                .map(|c| c.map(|i| PyValue::Int(i.to_string())))
-                .collect(),
-            Cells::Floats(v) => v.into_iter().map(|c| c.map(PyValue::Float)).collect(),
-            Cells::Bools(v) => v.into_iter().map(|c| c.map(PyValue::Bool)).collect(),
-            Cells::Texts(v) => v.into_iter().map(|c| c.map(PyValue::Str)).collect(),
-            Cells::Values(v) => v,
-        }
-    }
-
-    /// Adds a value at the end (the cells are padded to its row first).
-    fn push(&mut self, value: PyValue) {
-        let int = |digits: &str| -> Option<i64> {
-            // Only the canonical text i64 writes back: no `+`, no leading zeros, no `-0`.
-            let n = digits.parse::<i64>().ok()?;
-            (n.to_string() == digits).then_some(n)
-        };
-        match (&mut *self, value) {
-            (Cells::Nulls(n), value) => {
-                let n = *n;
-                *self = match value {
-                    PyValue::Int(d) if int(&d).is_some() => {
-                        let mut v = vec![None; n];
-                        v.push(int(&d));
-                        Cells::Ints(v)
-                    }
-                    PyValue::Float(f) => {
-                        let mut v = vec![None; n];
-                        v.push(Some(f));
-                        Cells::Floats(v)
-                    }
-                    PyValue::Bool(b) => {
-                        let mut v = vec![None; n];
-                        v.push(Some(b));
-                        Cells::Bools(v)
-                    }
-                    PyValue::Str(t) => {
-                        let mut v = vec![None; n];
-                        v.push(Some(t));
-                        Cells::Texts(v)
-                    }
-                    other => {
-                        let mut v = vec![None; n];
-                        v.push(Some(other));
-                        Cells::Values(v)
-                    }
-                };
-            }
-            (Cells::Ints(v), PyValue::Int(d)) if int(&d).is_some() => v.push(int(&d)),
-            (Cells::Floats(v), PyValue::Float(f)) => v.push(Some(f)),
-            (Cells::Bools(v), PyValue::Bool(b)) => v.push(Some(b)),
-            (Cells::Texts(v), PyValue::Str(t)) => v.push(Some(t)),
-            (Cells::Values(v), value) => v.push(Some(value)),
-            (_, value) => {
-                // Types mix: the column holds the values from now on.
-                let mut values = std::mem::replace(self, Cells::Values(Vec::new())).into_values();
-                values.push(Some(value));
-                *self = Cells::Values(values);
-            }
-        }
-    }
-}
-
 /// Gathers a batch's records into columns, in the order their names first appear, one
-/// record at a time (records are dropped as they are taken, their values kept typed).
+/// record at a time (records are dropped as they are taken).
 pub struct Collector {
     rows: usize,
     row: usize,
     names: Vec<String>,
     index: HashMap<String, usize>,
-    cells: Vec<Cells>,
+    cells: Vec<Vec<Option<PyValue>>>,
 }
 
 impl Collector {
@@ -471,41 +365,25 @@ impl Collector {
                 let position = match self.index.get(&name) {
                     Some(position) => *position,
                     None => {
-                        self.cells.push(Cells::Nulls(0));
+                        self.cells.push(vec![None; self.rows]);
                         self.names.push(name.clone());
                         self.index.insert(name, self.names.len() - 1);
                         self.names.len() - 1
                     }
                 };
-                let cells = &mut self.cells[position];
-                // A repeated key keeps its last value, as a dict.
-                if cells.len() > self.row {
-                    let mut values =
-                        std::mem::replace(cells, Cells::Values(Vec::new())).into_values();
-                    values.truncate(self.row);
-                    *cells = Cells::Values(values);
-                }
-                cells.pad(self.row);
-                if value.is_null() {
-                    cells.pad(self.row + 1);
-                } else {
-                    cells.push(value);
-                }
+                self.cells[position][self.row] = (!value.is_null()).then_some(value);
             }
         }
         self.row += 1;
     }
 
-    /// frame_from_records' columns, each column's values made back just before its
-    /// inference.
+    /// frame_from_records' columns.
     pub fn finish(self, properties: Option<&PyValue>) -> Vec<Column> {
-        let rows = self.rows.max(self.row);
         self.names
             .into_iter()
             .zip(self.cells)
-            .map(|(name, mut cells)| {
-                cells.pad(rows);
-                let data = column(&name, cells.into_values(), properties);
+            .map(|(name, values)| {
+                let data = column(&name, values, properties);
                 Column { name, data }
             })
             .collect()
