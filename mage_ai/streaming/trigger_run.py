@@ -106,10 +106,12 @@ def prepare(
     pipeline_uuid: str,
     development: bool = False,
     development_user: Optional[str] = None,
+    variables: Optional[Dict] = None,
 ) -> Prepared:
     """
     The engine's command and environment for the pipeline, or EngineUnavailable. A
-    development run reads with development positions.
+    development run reads with development positions. `variables` are the run's, which the
+    blocks' settings read.
     """
     import json
 
@@ -122,7 +124,8 @@ def prepare(
     except engine.EngineNotFound as error:
         raise EngineUnavailable([str(error)]) from None
     try:
-        captured = export.capture(repo_path, [pipeline_uuid], name=f'trigger-{pipeline_uuid}')
+        captured = export.capture(repo_path, [pipeline_uuid], name=f'trigger-{pipeline_uuid}',
+                                  variables=variables)
     except export.ExportError as error:
         raise EngineUnavailable(list(error.problems)) from None
     # The run's build, positions and logs stay out of Git (I-204).

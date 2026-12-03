@@ -116,6 +116,27 @@ class StreamManifestTest(StreamExportTestCase):
         ))
         self.assertTrue(captured.needs_kafka)
 
+    def test_a_runs_variables_fill_the_stream_settings(self):
+        """A triggered or editor run on the engine read its blocks' settings without the
+        run's variables: {{ variables('topic') }} became the topic "None" (I-727)."""
+        source = SOURCE.replace('topic: orders', "topic: \"{{ variables('topic') }}\"")
+        sink = SINK.replace('topic: orders_clean', "topic: \"{{ variables('out') }}\"")
+        self.stream(source=source, sink=sink)
+        self.pipeline.variables = dict(topic='from_the_pipeline', out='kept')
+        self.pipeline.save()
+
+        captured = export.capture(self.repo_path, [self.pipeline.uuid],
+                                  variables=dict(topic='from_the_run'))
+
+        stream = captured.manifest['pipelines'][0]['stream']
+        self.assertEqual(stream['source']['config']['topic'], 'from_the_run')
+        self.assertEqual(stream['sinks'][0]['config']['topic'], 'kept')
+        default = export.capture(self.repo_path, [self.pipeline.uuid])
+        self.assertEqual(
+            default.manifest['pipelines'][0]['stream']['source']['config']['topic'],
+            'from_the_pipeline',
+        )
+
     def test_secret_fields_are_for_sample_capture_and_not_a_connector_setting(self):
         self.stream(source=SOURCE + '    secret_fields: [customer.email]\n')
 

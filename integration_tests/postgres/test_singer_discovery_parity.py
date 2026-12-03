@@ -1,8 +1,9 @@
 """
 Discovery on the engine (`mage-service singer source postgresql --discover`) against what
 the Python source wrote on the same tables (recorded in singer_expected/
-postgresql_discovery.json while it existed): the same catalog text for all streams and for
-some, the same stream list, the same counts and samples, and a connection test.
+postgresql_discovery.json while it existed): the same catalog for all streams and for some
+(in any order: the Python query had none), the same stream list, the same counts and
+samples, and a connection test.
 """
 import json
 import subprocess
@@ -45,6 +46,20 @@ def run(program, config, *flags):
     return result.returncode, output, result.stderr[-2000:]
 
 
+def unordered(text):
+    """A catalog or stream list whatever order the server gave its streams and columns in:
+    the Python source's query had no order, so its text depended on the server."""
+    value = json.loads(text)
+    if isinstance(value, dict) and 'streams' in value:
+        for stream in value['streams']:
+            stream['metadata'] = sorted(stream.get('metadata', []),
+                                        key=lambda m: json.dumps(m['breadcrumb']))
+        value['streams'] = sorted(value['streams'], key=lambda s: s['tap_stream_id'])
+    elif isinstance(value, list):
+        value = sorted(value, key=lambda s: json.dumps(s, sort_keys=True))
+    return value
+
+
 def test_discovery_is_the_same(postgres_settings, pg, schema):
     with pg.cursor() as cursor:
         cursor.execute(ODD_TABLE.replace('{schema}', schema))
@@ -64,7 +79,7 @@ def test_discovery_is_the_same(postgres_settings, pg, schema):
         want = expected('postgresql_discovery', key, python)
         rust = run('rust', config, *flags)
         assert rust[0] == 0, rust[2]
-        assert rust[1].replace(schema, '{schema}') == want, flags
+        assert unordered(rust[1].replace(schema, '{schema}')) == unordered(want), flags
         assert json.loads(rust[1]), flags
     catalog = json.loads(run('rust', config, '--discover')[1])
     assert {s['tap_stream_id'] for s in catalog['streams']} == {
@@ -192,6 +207,8 @@ def test_sample_data_is_the_same(postgres_settings, pg, schema, tmp_path):
             return json.loads(lines[0])
 
         py_line = expected('postgresql_discovery', 'sample_src', python)
-        assert rs_line == py_line, (stream, rs_line['sample_data'][:3000],
-                                    py_line['sample_data'][:3000])
+        # The frame's values, whatever order discovery gave the columns.
+        assert {**rs_line, 'sample_data': json.loads(rs_line['sample_data'])} == {
+            **py_line, 'sample_data': json.loads(py_line['sample_data'])}, (
+            stream, rs_line['sample_data'][:3000], py_line['sample_data'][:3000])
         assert len(json.loads(rs_line['sample_data'])['id']) == 120

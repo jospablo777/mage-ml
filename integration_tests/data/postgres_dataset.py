@@ -7,9 +7,12 @@ by rows from Faker with a fixed seed. Rows are inserted through psycopg2 adapter
 the source data does not depend on the Mage code under test.
 """
 
+import contextlib
 import datetime
 import decimal
+import os
 import random
+import time
 import uuid
 from typing import Dict, List, Optional, Tuple
 
@@ -257,7 +260,30 @@ def clock(local: Faker) -> datetime.time:
     return local.time_object(end_datetime=REFERENCE_DAY)
 
 
+@contextlib.contextmanager
+def recorded_zone():
+    """Faker turns naive bounds into timestamps in the process's zone (time.mktime), so the
+    rows moved with the zone a test ran in. The Python programs' outputs were recorded at
+    America/Costa_Rica: the rows are drawn there, wherever the tests run."""
+    previous = os.environ.get('TZ')
+    os.environ['TZ'] = 'America/Costa_Rica'
+    time.tzset()
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop('TZ', None)
+        else:
+            os.environ['TZ'] = previous
+        time.tzset()
+
+
 def faker_rows(count: int, start_id: int = 1000, seed: int = SEED) -> List[Dict]:
+    with recorded_zone():
+        return _faker_rows(count, start_id, seed)
+
+
+def _faker_rows(count: int, start_id: int, seed: int) -> List[Dict]:
     fake = Faker(FAKER_LOCALES)
     Faker.seed(seed)
     fake.seed_instance(seed)

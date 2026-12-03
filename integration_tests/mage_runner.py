@@ -141,6 +141,8 @@ def run_scheduled_pipeline(pipeline_uuid: str, **variables):
     from mage_ai.orchestration.pipeline_scheduler import PipelineScheduler
     from mage_ai.orchestration.triggers.api import trigger_pipeline
 
+    # Data integration blocks run their connectors on the engine.
+    _engine_for_singer_connectors()
     run = trigger_pipeline(pipeline_uuid, variables=variables)
     jobs = []
     job_manager = pipeline_scheduler_original.get_job_manager()

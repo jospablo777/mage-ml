@@ -129,7 +129,7 @@ class StreamingPipelineExecutor(PipelineExecutor):
                 try:
                     with redirect_stdout(stdout):
                         with redirect_stderr(stdout):
-                            if self.__execute_on_engine(build_block_output_stdout):
+                            if self.__execute_on_engine(build_block_output_stdout, global_vars):
                                 return
                             self.__execute_in_python(
                                 build_block_output_stdout=build_block_output_stdout,
@@ -156,7 +156,7 @@ class StreamingPipelineExecutor(PipelineExecutor):
 
             raise e
 
-    def __execute_on_engine(self, build_block_output_stdout=None) -> bool:
+    def __execute_on_engine(self, build_block_output_stdout=None, global_vars=None) -> bool:
         """
         The run on the local engine (mage_ai/streaming/trigger_run.py), a trigger's or the
         editor's (with development positions): True when it ran there. False when it runs on
@@ -175,6 +175,8 @@ class StreamingPipelineExecutor(PipelineExecutor):
                 self.pipeline.uuid,
                 development=self.development,
                 development_user=self.development_user,
+                # The run's variables: a block's {{ variables('name') }} reads them.
+                variables=global_vars,
             )
         except trigger_run.EngineUnavailable as error:
             if choice == 'engine':

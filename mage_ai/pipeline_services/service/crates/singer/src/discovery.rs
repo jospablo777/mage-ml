@@ -59,7 +59,8 @@ SELECT DISTINCT
             THEN 'NO'
         WHEN NOT pg_attribute.attnotnull
             THEN 'YES'
-    END AS is_nullable
+    END AS is_nullable,
+    pg_attribute.attnum AS column_position
 FROM pg_class
 LEFT JOIN
     pg_namespace ON pg_class.relnamespace = pg_namespace.oid
@@ -81,6 +82,10 @@ WHERE
     if let Some(names) = quoted_names(streams) {
         query.push_str(&format!("\nAND pg_class.relname IN ({names})"));
     }
+    // Python's query had no order: its streams and columns came in whatever order the
+    // server's DISTINCT left them, which differed between servers. Tables by name, columns
+    // as the table has them.
+    query.push_str("\nORDER BY table_name, column_position, column_key NULLS FIRST");
     query
 }
 
@@ -514,14 +519,24 @@ mod tests {
                     mysql_query(database, streams.as_deref()),
                 )
             };
+            // Python's PostgreSQL query, with the order the engine adds.
+            let ordered = |python: &str| {
+                if case["source"] != "postgresql" {
+                    return python.to_string();
+                }
+                python.replace(
+                    "    END AS is_nullable\nFROM",
+                    "    END AS is_nullable,\n    pg_attribute.attnum AS column_position\nFROM",
+                ) + "\nORDER BY table_name, column_position, column_key NULLS FIRST"
+            };
             // --discover asks for the selected streams, --discover_streams for all.
             assert_eq!(
-                case["queries"][0].as_str().unwrap(),
+                ordered(case["queries"][0].as_str().unwrap()),
                 query_some,
                 "{name}: query"
             );
             assert_eq!(
-                case["queries"][1].as_str().unwrap(),
+                ordered(case["queries"][1].as_str().unwrap()),
                 query_all,
                 "{name}: query"
             );

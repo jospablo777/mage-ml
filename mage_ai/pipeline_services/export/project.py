@@ -39,8 +39,11 @@ def capture(
     challengers: Optional[Dict[str, Dict]] = None,
     audits: Optional[Dict[str, Dict]] = None,
     alerts: Optional[Dict] = None,
+    variables: Optional[Dict] = None,
 ) -> Capture:
-    """Reads the pipelines and everything they need; raises ExportError with every problem."""
+    """Reads the pipelines and everything they need; raises ExportError with every problem.
+    `variables`, a run's, are read over each pipeline's own by the blocks' settings
+    ({{ variables('name') }})."""
     from mage_ai.settings.repo import set_repo_path
 
     project_path = Path(project).resolve()
@@ -71,6 +74,8 @@ def capture(
         if pipeline is None:
             problems.append(f'Pipeline {uuid} does not exist in {project_path}.')
             continue
+        if variables:
+            pipeline.variables = {**(pipeline.variables or {}), **variables}
         entry = _pipeline_entry(pipeline, project_path, repo_config, capture_, problems,
                                 max_concurrent_runs)
         if entry:
