@@ -117,3 +117,32 @@ def test_times_fields_outside_the_schema_and_partial_dates(clickhouse_settings,
     assert ch.query('SELECT id, opens, month FROM orders').result_rows == [
         (1, '10:30:00', dt.date(2024, 5, 1)),
     ]
+
+
+def test_records_without_some_fields_and_a_stream_with_a_schema(clickhouse_settings,
+                                                                 clickhouse_database, ch,
+                                                                 tmp_path):
+    """A record without a field the schema lists failed its batch (SQLAlchemy needs every
+    key in every row, I-675); a stream named <schema>-<table> wrote into <schema>.<table>,
+    a database that is not there (I-676)."""
+    schema = {
+        'type': 'SCHEMA', 'stream': 'shop-orders', 'key_properties': ['id'],
+        'schema': {'properties': {'id': {'type': ['integer']},
+                                  'note': {'type': ['null', 'string']}}},
+    }
+    records = [{'type': 'RECORD', 'stream': 'shop-orders', 'record': {'id': 1, 'note': 'a'}},
+               {'type': 'RECORD', 'stream': 'shop-orders', 'record': {'id': 2}}]
+    input_path = tmp_path / 'input.jsonl'
+    input_path.write_text('\n'.join(json.dumps(m) for m in [schema, *records]) + '\n')
+    settings = clickhouse_settings
+    config = json.dumps(dict(sqlalchemy_url=(
+        f"clickhouse+http://{settings['username']}:{settings['password']}"
+        f"@{settings['host']}:{settings['port']}/{clickhouse_database}")))
+    result = subprocess.run(
+        [sys.executable, str(DESTINATION), '--config_json', config,
+         '--input_file_path', str(input_path), '--state', str(tmp_path / 'state.json')],
+        capture_output=True, text=True, timeout=180,
+    )
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert ch.query('SELECT id, note FROM orders ORDER BY id').result_rows == [
+        (1, 'a'), (2, None)]

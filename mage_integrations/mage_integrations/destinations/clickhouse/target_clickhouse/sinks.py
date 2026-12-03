@@ -180,6 +180,15 @@ class ClickhouseSink(SQLSink):
     connector_class = ClickhouseConnector
 
     @property
+    def schema_name(self):
+        """
+        None: ClickHouse's database is the URL's. A stream named <schema>-<table> created
+        its table in the URL's database and wrote into <schema>.<table>, a database that
+        is not there (I-676).
+        """
+        return None
+
+    @property
     def full_table_name(self) -> str:
         """Return the fully qualified table name.
 
@@ -219,6 +228,11 @@ class ClickhouseSink(SQLSink):
         """
         # Need to convert any records with a dict type to a JSON string.
         records = list(records)
+        # Every column in every row: SQLAlchemy's insert of many rows needs each row's keys,
+        # so a record without a field the schema lists failed the batch (I-675).
+        for record in records:
+            for column in schema['properties']:
+                record.setdefault(column, None)
         for record in records:
             for key, value in record.items():
                 if isinstance(value, (dict, list)):
