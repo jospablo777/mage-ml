@@ -1,0 +1,1115 @@
+{
+ "incremental": {
+  "first": {
+   "records": [
+    "{\"record\": {\"_sdc_source_file\": \"<folder>/inc/1.csv\", \"_sdc_source_last_modified\": \"2024-01-02T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:2\", \"n\": \"#number:1\"}, \"stream\": \"inc\", \"type\": \"RECORD\"}",
+    "{\"record\": {\"_sdc_source_file\": \"<folder>/inc/2.csv\", \"_sdc_source_last_modified\": \"2024-01-03T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:2\", \"n\": \"#number:2\"}, \"stream\": \"inc\", \"type\": \"RECORD\"}"
+   ],
+   "schema": [
+    "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_sdc_extra\": {\"items\": {\"type\": \"string\"}, \"type\": [\"array\"]}, \"_sdc_source_file\": {\"type\": [\"string\"]}, \"_sdc_source_last_modified\": {\"format\": \"date-time\", \"type\": [\"string\"]}, \"_sdc_source_lineno\": {\"type\": [\"integer\"]}, \"n\": {\"type\": [\"null\", \"integer\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"inc\", \"type\": \"SCHEMA\"}"
+   ],
+   "states": [
+    "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"inc\": {\"modified_since\": \"2024-01-02T00:00:00+00:00\"}}}}",
+    "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"inc\": {\"modified_since\": \"2024-01-03T00:00:00+00:00\"}}}}",
+    "{\"type\": \"STATE\", \"value\": {}}"
+   ]
+  },
+  "second": {
+   "records": [
+    "{\"record\": {\"_sdc_source_file\": \"<folder>/inc/2.csv\", \"_sdc_source_last_modified\": \"2024-01-03T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:2\", \"n\": \"#number:2\"}, \"stream\": \"inc\", \"type\": \"RECORD\"}"
+   ],
+   "schema": [
+    "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_sdc_extra\": {\"items\": {\"type\": \"string\"}, \"type\": [\"array\"]}, \"_sdc_source_file\": {\"type\": [\"string\"]}, \"_sdc_source_last_modified\": {\"format\": \"date-time\", \"type\": [\"string\"]}, \"_sdc_source_lineno\": {\"type\": [\"integer\"]}, \"n\": {\"type\": [\"null\", \"integer\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"inc\", \"type\": \"SCHEMA\"}"
+   ],
+   "states": [
+    "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"inc\": {\"modified_since\": \"2024-01-02T00:00:00+00:00\"}}}}",
+    "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"inc\": {\"modified_since\": \"2024-01-03T00:00:00+00:00\"}}}}"
+   ]
+  }
+ },
+ "tables": {
+  "catalog": [
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "gz",
+       "selected": false,
+       "table-key-properties": [],
+       "valid-replication-keys": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "n"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "s"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_file"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_lineno"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_extra"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     }
+    ],
+    "replication_key": "",
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_sdc_extra": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "_sdc_source_file": {
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_lineno": {
+       "type": [
+        "integer"
+       ]
+      },
+      "n": {
+       "type": [
+        "null",
+        "integer",
+        "string"
+       ]
+      },
+      "s": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "gz",
+    "tap_stream_id": "gz"
+   },
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "keyed",
+       "selected": false,
+       "table-key-properties": [],
+       "valid-replication-keys": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "id"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "v"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_file"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_lineno"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_extra"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     }
+    ],
+    "replication_key": "",
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_sdc_extra": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "_sdc_source_file": {
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_lineno": {
+       "type": [
+        "integer"
+       ]
+      },
+      "id": {
+       "type": [
+        "null",
+        "integer",
+        "string"
+       ]
+      },
+      "v": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "keyed",
+    "tap_stream_id": "keyed"
+   },
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "latin",
+       "selected": false,
+       "table-key-properties": [],
+       "valid-replication-keys": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "name"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "n"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_file"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_lineno"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_extra"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     }
+    ],
+    "replication_key": "",
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_sdc_extra": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "_sdc_source_file": {
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_lineno": {
+       "type": [
+        "integer"
+       ]
+      },
+      "n": {
+       "type": [
+        "null",
+        "integer",
+        "string"
+       ]
+      },
+      "name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "latin",
+    "tap_stream_id": "latin"
+   },
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "selected": false,
+       "table-key-properties": [],
+       "valid-replication-keys": []
+      }
+     }
+    ],
+    "replication_key": "",
+    "replication_method": "FULL_TABLE",
+    "schema": {},
+    "stream": "nothing",
+    "tap_stream_id": "nothing"
+   },
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "orders",
+       "selected": false,
+       "table-key-properties": [],
+       "valid-replication-keys": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "id"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "amount"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "mixed"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "commas"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "spaced"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "under"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "empty"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "day"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "note"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_file"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_lineno"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_extra"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     }
+    ],
+    "replication_key": "",
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_sdc_extra": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "_sdc_source_file": {
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_lineno": {
+       "type": [
+        "integer"
+       ]
+      },
+      "amount": {
+       "type": [
+        "null",
+        "number",
+        "string"
+       ]
+      },
+      "commas": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "day": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        {
+         "type": [
+          "null",
+          "string"
+         ]
+        }
+       ]
+      },
+      "empty": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "id": {
+       "type": [
+        "null",
+        "integer",
+        "string"
+       ]
+      },
+      "mixed": {
+       "type": [
+        "null",
+        "integer",
+        "string"
+       ]
+      },
+      "note": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "spaced": {
+       "type": [
+        "null",
+        "integer",
+        "string"
+       ]
+      },
+      "under": {
+       "type": [
+        "null",
+        "integer",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "orders",
+    "tap_stream_id": "orders"
+   },
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "pipes",
+       "selected": false,
+       "table-key-properties": [],
+       "valid-replication-keys": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "x_1st_name"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "total_"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_n_code_key"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_file"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_lineno"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_extra"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     }
+    ],
+    "replication_key": "",
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_n_code_key": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "_sdc_extra": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "_sdc_source_file": {
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_lineno": {
+       "type": [
+        "integer"
+       ]
+      },
+      "total_": {
+       "type": [
+        "null",
+        "number",
+        "string"
+       ]
+      },
+      "x_1st_name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "pipes",
+    "tap_stream_id": "pipes"
+   },
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "skip",
+       "selected": false,
+       "table-key-properties": [],
+       "valid-replication-keys": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "n"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "s"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_file"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_lineno"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_extra"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     }
+    ],
+    "replication_key": "",
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_sdc_extra": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "_sdc_source_file": {
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_lineno": {
+       "type": [
+        "integer"
+       ]
+      },
+      "n": {
+       "type": [
+        "null",
+        "integer",
+        "string"
+       ]
+      },
+      "s": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "skip",
+    "tap_stream_id": "skip"
+   },
+   {
+    "auto_add_new_fields": false,
+    "key_properties": [],
+    "metadata": [
+     {
+      "breadcrumb": [],
+      "metadata": {
+       "forced-replication-method": "FULL_TABLE",
+       "inclusion": "available",
+       "schema-name": "zip",
+       "selected": false,
+       "table-key-properties": [],
+       "valid-replication-keys": []
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "n"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "s"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_file"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_lineno"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_source_last_modified"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     },
+     {
+      "breadcrumb": [
+       "properties",
+       "_sdc_extra"
+      ],
+      "metadata": {
+       "inclusion": "available"
+      }
+     }
+    ],
+    "replication_key": "",
+    "replication_method": "FULL_TABLE",
+    "schema": {
+     "properties": {
+      "_sdc_extra": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "array"
+       ]
+      },
+      "_sdc_source_file": {
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_last_modified": {
+       "format": "date-time",
+       "type": [
+        "string"
+       ]
+      },
+      "_sdc_source_lineno": {
+       "type": [
+        "integer"
+       ]
+      },
+      "n": {
+       "type": [
+        "null",
+        "integer",
+        "string"
+       ]
+      },
+      "s": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "type": "object"
+    },
+    "stream": "zip",
+    "tap_stream_id": "zip"
+   }
+  ],
+  "streams": {
+   "gz": {
+    "records": [
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/gz/a.csv.gz\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:2\", \"n\": \"#number:1\", \"s\": \"a\"}, \"stream\": \"gz\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/gz/a.csv.gz\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:3\", \"n\": \"#number:2\", \"s\": \"b\"}, \"stream\": \"gz\", \"type\": \"RECORD\"}"
+    ],
+    "schema": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_sdc_extra\": {\"items\": {\"type\": \"string\"}, \"type\": [\"array\"]}, \"_sdc_source_file\": {\"type\": [\"string\"]}, \"_sdc_source_last_modified\": {\"format\": \"date-time\", \"type\": [\"string\"]}, \"_sdc_source_lineno\": {\"type\": [\"integer\"]}, \"n\": {\"type\": [\"null\", \"integer\", \"string\"]}, \"s\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"gz\", \"type\": \"SCHEMA\"}"
+    ],
+    "states": [
+     "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"gz\": {\"modified_since\": \"2024-01-01T00:00:00+00:00\"}}}}",
+     "{\"type\": \"STATE\", \"value\": {}}"
+    ]
+   },
+   "keyed": {
+    "records": [
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/keyed/a.csv\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:2\", \"id\": \"#number:1\", \"v\": \"a\"}, \"stream\": \"keyed\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/keyed/a.csv\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:3\", \"id\": \"#number:2\", \"v\": \"b\"}, \"stream\": \"keyed\", \"type\": \"RECORD\"}"
+    ],
+    "schema": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_sdc_extra\": {\"items\": {\"type\": \"string\"}, \"type\": [\"array\"]}, \"_sdc_source_file\": {\"type\": [\"string\"]}, \"_sdc_source_last_modified\": {\"format\": \"date-time\", \"type\": [\"string\"]}, \"_sdc_source_lineno\": {\"type\": [\"integer\"]}, \"id\": {\"type\": [\"null\", \"integer\", \"string\"]}, \"v\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"keyed\", \"type\": \"SCHEMA\"}"
+    ],
+    "states": [
+     "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"keyed\": {\"modified_since\": \"2024-01-01T00:00:00+00:00\"}}}}",
+     "{\"type\": \"STATE\", \"value\": {}}"
+    ]
+   },
+   "latin": {
+    "records": [
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/latin/a.csv\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:2\", \"n\": \"#number:1\", \"name\": \"café crème\"}, \"stream\": \"latin\", \"type\": \"RECORD\"}"
+    ],
+    "schema": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_sdc_extra\": {\"items\": {\"type\": \"string\"}, \"type\": [\"array\"]}, \"_sdc_source_file\": {\"type\": [\"string\"]}, \"_sdc_source_last_modified\": {\"format\": \"date-time\", \"type\": [\"string\"]}, \"_sdc_source_lineno\": {\"type\": [\"integer\"]}, \"n\": {\"type\": [\"null\", \"integer\", \"string\"]}, \"name\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"latin\", \"type\": \"SCHEMA\"}"
+    ],
+    "states": [
+     "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"latin\": {\"modified_since\": \"2024-01-01T00:00:00+00:00\"}}}}",
+     "{\"type\": \"STATE\", \"value\": {}}"
+    ]
+   },
+   "nothing": {
+    "records": [],
+    "schema": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {}, \"stream\": \"nothing\", \"type\": \"SCHEMA\"}"
+    ],
+    "states": [
+     "{\"type\": \"STATE\", \"value\": {}}"
+    ]
+   },
+   "orders": {
+    "records": [
+     "{\"record\": {\"_sdc_extra\": [\"fields\", \"here\"], \"_sdc_source_file\": \"<folder>/orders/later/2024-01-05.csv\", \"_sdc_source_last_modified\": \"2024-01-05T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:3\", \"amount\": \"#number:1000.5\", \"commas\": \"4\", \"day\": \"not a date\", \"empty\": \"\", \"id\": \"#number:4\", \"mixed\": \"#number:4\", \"note\": \"extra\", \"spaced\": \"#number:10\", \"under\": \"#number:4\"}, \"stream\": \"orders\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/orders/2024-01-01.csv\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:2\", \"amount\": \"#number:1.5\", \"commas\": \"1,000\", \"day\": \"2024-01-02T00:00:00.000000Z\", \"empty\": \"\", \"id\": \"#number:1\", \"mixed\": \"#number:1\", \"note\": \"plain\", \"spaced\": \"#number:7\", \"under\": \"#number:1000\"}, \"stream\": \"orders\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/orders/2024-01-01.csv\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:3\", \"amount\": \"#number:2.0\", \"commas\": \"2\", \"day\": \"2024-01-03T10:00:00.000000Z\", \"empty\": \"\", \"id\": \"#number:2\", \"mixed\": \"x\", \"note\": \"multi\\nline\", \"spaced\": \"#number:8\", \"under\": \"#number:2\"}, \"stream\": \"orders\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/orders/later/2024-01-05.csv\", \"_sdc_source_last_modified\": \"2024-01-05T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:2\", \"amount\": \"#number:1000.0\", \"commas\": \"3,500\", \"day\": \"2024-03-04T00:00:00.000000Z\", \"empty\": \"\", \"id\": \"#number:3\", \"mixed\": \"#number:3\", \"note\": \"ñ\", \"spaced\": \"#number:9\", \"under\": \"#number:3\"}, \"stream\": \"orders\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/orders/later/2024-01-05.csv\", \"_sdc_source_last_modified\": \"2024-01-05T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:4\", \"amount\": \"#number:-0.5\", \"commas\": null, \"day\": null, \"empty\": null, \"id\": \"#number:5\", \"mixed\": \"#number:5\", \"note\": null, \"spaced\": null, \"under\": null}, \"stream\": \"orders\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/orders/later/2024-01-05.csv\", \"_sdc_source_last_modified\": \"2024-01-05T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:5\", \"amount\": \"#number:2.5\", \"commas\": \"6\", \"day\": \"2024-02-29T21:59:59.000000Z\", \"empty\": \"\", \"id\": \"#number:6\", \"mixed\": \"#number:6\", \"note\": \"q\\\"q\", \"spaced\": \"#number:11\", \"under\": \"#number:6\"}, \"stream\": \"orders\", \"type\": \"RECORD\"}"
+    ],
+    "schema": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_sdc_extra\": {\"items\": {\"type\": \"string\"}, \"type\": [\"array\"]}, \"_sdc_source_file\": {\"type\": [\"string\"]}, \"_sdc_source_last_modified\": {\"format\": \"date-time\", \"type\": [\"string\"]}, \"_sdc_source_lineno\": {\"type\": [\"integer\"]}, \"amount\": {\"type\": [\"null\", \"number\", \"string\"]}, \"commas\": {\"type\": [\"null\", \"string\"]}, \"day\": {\"anyOf\": [{\"format\": \"date-time\", \"type\": [\"null\", \"string\"]}, {\"type\": [\"null\", \"string\"]}]}, \"empty\": {\"type\": [\"null\", \"string\"]}, \"id\": {\"type\": [\"null\", \"integer\", \"string\"]}, \"mixed\": {\"type\": [\"null\", \"integer\", \"string\"]}, \"note\": {\"type\": [\"null\", \"string\"]}, \"spaced\": {\"type\": [\"null\", \"integer\", \"string\"]}, \"under\": {\"type\": [\"null\", \"integer\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"orders\", \"type\": \"SCHEMA\"}"
+    ],
+    "states": [
+     "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"orders\": {\"modified_since\": \"2024-01-01T00:00:00+00:00\"}}}}",
+     "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"orders\": {\"modified_since\": \"2024-01-05T00:00:00+00:00\"}}}}",
+     "{\"type\": \"STATE\", \"value\": {}}"
+    ]
+   },
+   "pipes": {
+    "records": [
+     "{\"record\": {\"_n_code_key\": \"x\", \"_sdc_source_file\": \"<folder>/pipes/a.psv\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:2\", \"total_\": \"#number:1.0\", \"x_1st_name\": \"ann\"}, \"stream\": \"pipes\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"_n_code_key\": \"y\", \"_sdc_source_file\": \"<folder>/pipes/a.psv\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:3\", \"total_\": \"#number:2.5\", \"x_1st_name\": \"bob\"}, \"stream\": \"pipes\", \"type\": \"RECORD\"}"
+    ],
+    "schema": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_n_code_key\": {\"type\": [\"null\", \"string\"]}, \"_sdc_extra\": {\"items\": {\"type\": \"string\"}, \"type\": [\"array\"]}, \"_sdc_source_file\": {\"type\": [\"string\"]}, \"_sdc_source_last_modified\": {\"format\": \"date-time\", \"type\": [\"string\"]}, \"_sdc_source_lineno\": {\"type\": [\"integer\"]}, \"total_\": {\"type\": [\"null\", \"number\", \"string\"]}, \"x_1st_name\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"pipes\", \"type\": \"SCHEMA\"}"
+    ],
+    "states": [
+     "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"pipes\": {\"modified_since\": \"2024-01-01T00:00:00+00:00\"}}}}",
+     "{\"type\": \"STATE\", \"value\": {}}"
+    ]
+   },
+   "skip": {
+    "records": [
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/skip/a.csv\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:2\", \"n\": \"#number:1\", \"s\": \"a\"}, \"stream\": \"skip\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/skip/a.csv\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:3\", \"n\": \"#number:2\", \"s\": \"b\"}, \"stream\": \"skip\", \"type\": \"RECORD\"}"
+    ],
+    "schema": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_sdc_extra\": {\"items\": {\"type\": \"string\"}, \"type\": [\"array\"]}, \"_sdc_source_file\": {\"type\": [\"string\"]}, \"_sdc_source_last_modified\": {\"format\": \"date-time\", \"type\": [\"string\"]}, \"_sdc_source_lineno\": {\"type\": [\"integer\"]}, \"n\": {\"type\": [\"null\", \"integer\", \"string\"]}, \"s\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"skip\", \"type\": \"SCHEMA\"}"
+    ],
+    "states": [
+     "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"skip\": {\"modified_since\": \"2024-01-01T00:00:00+00:00\"}}}}",
+     "{\"type\": \"STATE\", \"value\": {}}"
+    ]
+   },
+   "zip": {
+    "records": [
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/zip/a.zip\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:2\", \"n\": \"#number:1\", \"s\": \"a\"}, \"stream\": \"zip\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/zip/a.zip\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:3\", \"n\": \"#number:2\", \"s\": \"b\"}, \"stream\": \"zip\", \"type\": \"RECORD\"}",
+     "{\"record\": {\"_sdc_source_file\": \"<folder>/zip/a.zip\", \"_sdc_source_last_modified\": \"2024-01-01T00:00:00.000000Z\", \"_sdc_source_lineno\": \"#number:4\", \"n\": \"#number:3\", \"s\": \"c\"}, \"stream\": \"zip\", \"type\": \"RECORD\"}"
+    ],
+    "schema": [
+     "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"_sdc_extra\": {\"items\": {\"type\": \"string\"}, \"type\": [\"array\"]}, \"_sdc_source_file\": {\"type\": [\"string\"]}, \"_sdc_source_last_modified\": {\"format\": \"date-time\", \"type\": [\"string\"]}, \"_sdc_source_lineno\": {\"type\": [\"integer\"]}, \"n\": {\"type\": [\"null\", \"integer\", \"string\"]}, \"s\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"zip\", \"type\": \"SCHEMA\"}"
+    ],
+    "states": [
+     "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"zip\": {\"modified_since\": \"2024-01-01T00:00:00+00:00\"}}}}",
+     "{\"type\": \"STATE\", \"value\": {}}"
+    ]
+   }
+  }
+ }
+}

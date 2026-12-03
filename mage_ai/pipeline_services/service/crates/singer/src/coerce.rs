@@ -144,8 +144,8 @@ fn without_underscores(text: &str) -> Option<String> {
     Some(out)
 }
 
-/// `int(text)`: its digits without leading zeros, `-` for a negative number.
-fn python_int(text: &str) -> Option<String> {
+/// Python's `int(text)`: its digits without leading zeros, `-` for a negative number.
+pub fn python_int(text: &str) -> Option<String> {
     let text = strip(text);
     let (negative, digits) = match text.chars().next()? {
         '-' => (true, &text[1..]),
@@ -164,8 +164,8 @@ fn python_int(text: &str) -> Option<String> {
     })
 }
 
-/// `float(text)`.
-fn python_float(text: &str) -> Option<f64> {
+/// Python's `float(text)`.
+pub fn python_float(text: &str) -> Option<f64> {
     let text = without_underscores(strip(text))?;
     let body = text.trim_start_matches(['+', '-']);
     if body.len() + 1 < text.len() {

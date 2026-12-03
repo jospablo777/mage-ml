@@ -54,6 +54,8 @@ pub(crate) const SOURCES: &[&str] = &[
     #[cfg(feature = "mysql")]
     "mysql",
     "postgresql",
+    #[cfg(feature = "sftp")]
+    "sftp",
 ];
 
 #[derive(Args, Debug)]
@@ -356,6 +358,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         (Role::Source, "azure_blob_storage") if SOURCES.contains(&"azure_blob_storage") => {
             "AzureBlobStorage"
         }
+        (Role::Source, "sftp") if SOURCES.contains(&"sftp") => "SFTP",
         (Role::Destination, "delta_lake_s3") if DESTINATIONS.contains(&"delta_lake_s3") => {
             "DeltaLakeS3"
         }
@@ -459,6 +462,10 @@ fn source(
     #[cfg(feature = "mongodb")]
     if name == "mongodb" {
         return mongodb_source(args, lines, &config, selected.as_deref(), handle);
+    }
+    #[cfg(feature = "sftp")]
+    if name == "sftp" {
+        return sftp_source(args, lines, &config, selected.as_deref(), handle);
     }
     #[cfg(feature = "object-store")]
     if ["amazon_s3", "azure_blob_storage", "google_cloud_storage"].contains(&name) {
@@ -596,6 +603,159 @@ fn write_samples(
         .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
 }
 
+/// `--count_records` of a source whose Python program counted nothing (base.py's
+/// count_records): 0 for each selected stream named.
+#[cfg(any(feature = "object-store", feature = "sftp"))]
+fn zero_counts(catalog: &PyValue, selected: Option<&[String]>) -> PyValue {
+    let counts = catalog
+        .get("streams")
+        .and_then(PyValue::as_list)
+        .unwrap_or_default()
+        .iter()
+        .filter(|s| {
+            let root_selected = s
+                .get("metadata")
+                .and_then(PyValue::as_list)
+                .is_some_and(|items| {
+                    items.iter().any(|m| {
+                        m.get("breadcrumb")
+                            .and_then(PyValue::as_list)
+                            .is_some_and(<[PyValue]>::is_empty)
+                            && m.get("metadata")
+                                .and_then(|m| m.get("selected"))
+                                .is_some_and(PyValue::truthy)
+                    })
+                });
+            let id = s.get("tap_stream_id").and_then(PyValue::as_str);
+            (root_selected
+                || s.get("schema")
+                    .and_then(|x| x.get("selected"))
+                    .is_some_and(PyValue::truthy))
+                && selected.is_none_or(|names| names.iter().any(|n| Some(n.as_str()) == id))
+        })
+        .map(|s| {
+            let id = s.get("tap_stream_id").cloned().unwrap_or(PyValue::Null);
+            PyValue::Dict(vec![
+                ("count".into(), PyValue::Int("0".into())),
+                ("id".into(), id.clone()),
+                ("stream".into(), id),
+            ])
+        })
+        .collect();
+    PyValue::List(counts)
+}
+
+/// The SFTP source, every mode.
+#[cfg(feature = "sftp")]
+fn sftp_source(
+    args: &SingerArgs,
+    lines: &mut Lines,
+    config: &PyValue,
+    selected: Option<&[String]>,
+    handle: tokio::runtime::Handle,
+) -> Result<(), SingerError> {
+    use mage_connector_sftp::singer_source::SftpSource;
+
+    let print = |text: String| -> Result<(), SingerError> {
+        let mut stdout = std::io::stdout().lock();
+        stdout
+            .write_all(format!("{text}\n").as_bytes())
+            .and_then(|_| stdout.flush())
+            .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
+    };
+    let source = SftpSource::connect(handle, config)?;
+    if args.test_connection {
+        return Ok(());
+    }
+    if args.discover {
+        let catalog = source.discover(selected)?;
+        if args.discover_streams {
+            let names = catalog
+                .get("streams")
+                .and_then(PyValue::as_list)
+                .unwrap_or_default()
+                .iter()
+                .map(|s| {
+                    PyValue::Dict(vec![
+                        (
+                            "stream".into(),
+                            s.get("stream").cloned().unwrap_or(PyValue::Null),
+                        ),
+                        (
+                            "tap_stream_id".into(),
+                            s.get("tap_stream_id").cloned().unwrap_or(PyValue::Null),
+                        ),
+                    ])
+                })
+                .collect();
+            return print(PyValue::List(names).dumps());
+        }
+        return print(mage_singer::discovery::dumps_indented(&catalog));
+    }
+    let mut catalog = args.catalog()?.ok_or_else(|| {
+        SingerError::Invalid("The source needs a catalog (--catalog or --catalog_json).".into())
+    })?;
+    let adding = mage_singer::discovery::streams_adding_fields(&catalog);
+    if !adding.is_empty() {
+        mage_singer::discovery::add_new_fields(&mut catalog, &source.discover(Some(&adding))?);
+    }
+    let state = match &args.state {
+        Some(path) => Some(read_json_file(path, "state")?),
+        None => parse_json(&args.state_json, "--state_json")?,
+    };
+    if args.load_sample_data {
+        let streams = selected.map(<[String]>::to_vec).unwrap_or_default();
+        return write_samples(&catalog, source.sample(&catalog, &streams)?);
+    }
+    if args.count_records {
+        return print(zero_counts(&catalog, selected).dumps());
+    }
+    // As process(): the streams named by --selected_streams_json only.
+    if let Some(names) = selected.filter(|n| !n.is_empty()) {
+        let kept: Vec<PyValue> = catalog
+            .get("streams")
+            .and_then(PyValue::as_list)
+            .unwrap_or_default()
+            .iter()
+            .filter(|s| {
+                s.get("tap_stream_id")
+                    .and_then(PyValue::as_str)
+                    .is_some_and(|id| names.iter().any(|n| n == id))
+            })
+            .cloned()
+            .collect();
+        catalog.set("streams", PyValue::List(kept));
+    }
+    let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
+    let counts = match &args.output_file_path {
+        Some(path) => {
+            let file = std::fs::File::create(path)
+                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+            let counts = source.sync(&catalog, state.as_ref(), &mut out, &mut log)?;
+            out.flush()
+                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+            counts
+        }
+        None => {
+            let stdout = std::io::stdout();
+            let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+            source.sync(&catalog, state.as_ref(), &mut out, &mut log)?
+        }
+    };
+    for (stream, count) in counts {
+        lines.log(
+            "INFO",
+            &format!("Sync for stream {stream} completed."),
+            PyValue::Dict(vec![
+                ("records".into(), PyValue::Int(count.to_string())),
+                ("stream".into(), PyValue::Str(stream)),
+            ]),
+        );
+    }
+    Ok(())
+}
+
 /// The Amazon S3, Azure Blob Storage and Google Cloud Storage sources, every mode.
 #[cfg(feature = "object-store")]
 fn file_source(
@@ -664,42 +824,7 @@ fn file_source(
     }
     if args.count_records {
         // The Python sources counted nothing: 0 for each selected stream named.
-        let counts = catalog
-            .get("streams")
-            .and_then(PyValue::as_list)
-            .unwrap_or_default()
-            .iter()
-            .filter(|s| {
-                let root_selected =
-                    s.get("metadata")
-                        .and_then(PyValue::as_list)
-                        .is_some_and(|items| {
-                            items.iter().any(|m| {
-                                m.get("breadcrumb")
-                                    .and_then(PyValue::as_list)
-                                    .is_some_and(<[PyValue]>::is_empty)
-                                    && m.get("metadata")
-                                        .and_then(|m| m.get("selected"))
-                                        .is_some_and(PyValue::truthy)
-                            })
-                        });
-                let id = s.get("tap_stream_id").and_then(PyValue::as_str);
-                (root_selected
-                    || s.get("schema")
-                        .and_then(|x| x.get("selected"))
-                        .is_some_and(PyValue::truthy))
-                    && selected.is_none_or(|names| names.iter().any(|n| Some(n.as_str()) == id))
-            })
-            .map(|s| {
-                let id = s.get("tap_stream_id").cloned().unwrap_or(PyValue::Null);
-                PyValue::Dict(vec![
-                    ("count".into(), PyValue::Int("0".into())),
-                    ("id".into(), id.clone()),
-                    ("stream".into(), id),
-                ])
-            })
-            .collect();
-        return print(PyValue::List(counts).dumps());
+        return print(zero_counts(&catalog, selected).dumps());
     }
     let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
     let counts = match &args.output_file_path {

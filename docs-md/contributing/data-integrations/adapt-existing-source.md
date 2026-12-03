@@ -121,17 +121,12 @@ Don't forget to use absolute imports for these files. [HubSpot](https://github.c
 
 ### Add test connection method
 
-We need a `test_connection` method to enable testing the tap in the MageML UI. This is a simple method that instantiates the tap and closes it. Replace `YourSource` with the source class, e.g. `GitHub`, and provide the configuration arguments to the tap. Here's an [example](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/sources/sftp/__init__.py) from the SFTP tap:
+We need a `test_connection` method to enable testing the tap in the MageML UI. This is a simple method that instantiates the tap and closes it. Replace `YourSource` with the source class, e.g. `GitHub`, and provide the configuration arguments to the tap. Here's an [example](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/sources/github/__init__.py) from the GitHub tap:
 
 ```python
 def test_connection(self) -> None:
-        client = SFTPConnection(host=self.config['host'],
-                                username=self.config['username'],
-                                password=self.config['password'],
-                                private_key_file=self.config.get(
-                                    'private_key_file'),
-                                port=self.config['port'])
-        client.close()
+    client = GithubClient(self.config)
+    client.verify_access_for_repo()
 ```
 
 ### Overwrite `write_schema` method

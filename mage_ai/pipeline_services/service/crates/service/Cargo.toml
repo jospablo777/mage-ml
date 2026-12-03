@@ -26,6 +26,7 @@ mage-connector-nats = { path = "../connector-nats", optional = true }
 mage-connector-mongodb = { path = "../connector-mongodb", optional = true }
 mage-connector-ibmmq = { path = "../connector-ibmmq", optional = true }
 mage-connector-objectstore = { path = "../connector-objectstore", optional = true }
+mage-connector-sftp = { path = "../connector-sftp", optional = true }
 # Always built: the run history can be PostgreSQL in any image (MAGE_SERVICE_LEDGER_URL).
 mage-connector-postgres = { path = "../connector-postgres" }
 mage-singer = { path = "../singer" }
@@ -95,6 +96,8 @@ mongodb = ["dep:mage-connector-mongodb"]
 ibm-mq = ["dep:mage-connector-ibmmq"]
 # Object storage sinks: S3 and compatible stores, GCS, Azure Blob, local disk.
 object-store = ["dep:mage-connector-objectstore"]
+# The SFTP Singer source (CSV files over SSH).
+sftp = ["dep:mage-connector-sftp"]
 # PostgreSQL sinks.
 postgres = []
 # ClickHouse sinks.
@@ -120,7 +123,7 @@ sql = ["dep:polars"]
 # The standard connectors: the engine the mageml-engine wheel ships (ADR-0017).
 full = [
     "kafka", "rabbitmq", "nats", "mongodb", "ibm-mq", "object-store", "postgres", "clickhouse",
-    "sqs", "pubsub", "activemq", "search", "influxdb", "mysql", "kinesis", "delta",
+    "sqs", "pubsub", "activemq", "search", "influxdb", "mysql", "kinesis", "delta", "sftp",
 ]
 
 [dev-dependencies]

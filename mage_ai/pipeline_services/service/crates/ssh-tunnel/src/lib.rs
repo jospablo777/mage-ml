@@ -89,7 +89,8 @@ pub struct TunnelSettings {
     pub connect_timeout: Duration,
 }
 
-struct Checker {
+/// Checks the server's host key against the settings' [`HostKey`].
+pub struct Checker {
     host: String,
     port: u16,
     host_key: HostKey,
@@ -202,8 +203,9 @@ fn private_key(key: &str, passphrase: Option<&str>) -> Result<PrivateKey, Tunnel
     })
 }
 
-/// A signed-in session to the bastion, and the key it showed.
-async fn session(
+/// A signed-in session to the server, and the key it showed (a `SHA256:` fingerprint): for
+/// other subsystems over SSH, such as SFTP.
+pub async fn session(
     settings: &TunnelSettings,
 ) -> Result<(client::Handle<Checker>, String), TunnelError> {
     let config = Arc::new(client::Config {

@@ -1,8 +1,8 @@
-# An SSH bastion for the ssh_tunnel tests: OpenSSH's sshd, the user mage with a password
-# (keys are added by the tests), TCP forwarding allowed, on the compose network with the
-# databases. sshd keeps the first value of a setting: Alpine's own lines are removed.
+# An SSH bastion for the ssh_tunnel tests and an SFTP server for the SFTP source's: OpenSSH's
+# sshd with its sftp-server, the user mage with a password (keys are added by the tests),
+# TCP forwarding allowed, on the compose network with the databases. sshd keeps the first value of a setting: Alpine's own lines are removed.
 FROM alpine:3.22
-RUN apk add --no-cache openssh-server \
+RUN apk add --no-cache openssh-server openssh-sftp-server \
     && ssh-keygen -A \
     && adduser -D -s /bin/sh mage \
     && echo 'mage:bastion-pass' | chpasswd \

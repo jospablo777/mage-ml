@@ -46,7 +46,7 @@ ENGINE_ONLY = {
                     'elasticsearch', 'google_cloud_storage', 'kafka', 'mongodb', 'mysql',
                     'opensearch', 'postgresql'),
     'source': ('amazon_s3', 'azure_blob_storage', 'google_cloud_storage', 'mongodb', 'mysql',
-               'postgresql'),
+               'postgresql', 'sftp'),
 }
 
 
@@ -76,7 +76,6 @@ CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ('destination', 'redshift'): ('redshift', 'redshift_connector'),
     ('source', 'salesforce'): ('salesforce', 'simple_salesforce'),
     ('destination', 'salesforce'): ('salesforce', 'singer_sdk'),
-    ('source', 'sftp'): ('sftp', 'paramiko'),
     ('source', 'snowflake'): ('snowflake', 'snowflake.connector'),
     ('destination', 'snowflake'): ('snowflake', 'snowflake.connector'),
     ('source', 'stripe'): ('stripe', 'stripe'),
