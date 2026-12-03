@@ -7,9 +7,11 @@
 //! give (scripts/singer/golden.py), and the tests here compare against it.
 
 pub mod clickhouse;
+pub mod coerce;
 pub mod datelike;
 pub mod destination;
 pub mod discovery;
+pub mod formats;
 pub mod iso;
 pub mod mysql;
 pub mod mysqltext;

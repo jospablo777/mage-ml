@@ -1,0 +1,156 @@
+{
+ "batches": {
+  "collections": {
+   "target": {
+    "count": 120000,
+    "sha256": "453c101328666309bef9a41a9f2ab3552f6a51af2eccf686d7f48311a157df6a"
+   }
+  },
+  "state": {
+   "bookmarks": {
+    "big": 1
+   }
+  }
+ },
+ "converted": {
+  "collections": {
+   "target": [
+    "{\"i\": {\"$numberInt\": \"-7\"}, \"n\": {\"$numberInt\": \"3\"}, \"s\": \"1.5\", \"b\": false, \"a\": [{\"$numberInt\": \"1\"}, {\"k\": null}]}",
+    "{\"i\": {\"$numberInt\": \"1\"}, \"n\": {\"$numberDouble\": \"-1000.0\"}, \"s\": \"{'a': 1, 'b': [None, 'x']}\", \"b\": false}",
+    "{\"i\": {\"$numberInt\": \"1\"}, \"n\": {\"$numberDouble\": \"1.0\"}, \"s\": \"True\", \"b\": true, \"o\": {}, \"a\": []}",
+    "{\"i\": {\"$numberInt\": \"1000\"}, \"s\": \"['t', 2]\"}",
+    "{\"i\": {\"$numberInt\": \"42\"}, \"n\": {\"$numberDouble\": \"1.5\"}, \"s\": \"5\", \"b\": true, \"o\": {\"a\": [{\"$numberInt\": \"1\"}, {\"$numberInt\": \"2\"}]}, \"a\": [\"x\", \"y\"]}"
+   ]
+  },
+  "state": {}
+ },
+ "fails_boolean_not_boolean": {
+  "failed": true
+ },
+ "fails_date_out_of_range": {
+  "failed": true
+ },
+ "fails_date_time_with_a_space": {
+  "failed": true
+ },
+ "fails_date_time_without_offset": {
+  "failed": true
+ },
+ "fails_date_with_a_time": {
+  "failed": true
+ },
+ "fails_email_without_at": {
+  "failed": true
+ },
+ "fails_ipv4_leading_zero": {
+  "failed": true
+ },
+ "fails_none_of_the_types": {
+  "failed": true
+ },
+ "fails_not_a_date": {
+  "failed": true
+ },
+ "fails_not_an_integer": {
+  "failed": true
+ },
+ "fails_number_not_number": {
+  "failed": true
+ },
+ "fails_past_64_bits": {
+  "failed": true
+ },
+ "fails_record_before_schema": {
+  "failed": true
+ },
+ "fails_time_with_an_offset": {
+  "failed": true
+ },
+ "fails_unknown_field": {
+  "failed": true
+ },
+ "fails_uuid_without_hyphens": {
+  "failed": true
+ },
+ "keyed": {
+  "collections": {
+   "target": [
+    "{\"id\": {\"$numberInt\": \"1\"}, \"note\": \"first\", \"region\": \"eu\", \"v\": {\"$numberInt\": \"3\"}}",
+    "{\"id\": {\"$numberInt\": \"1\"}, \"region\": \"us\", \"v\": {\"$numberInt\": \"2\"}}",
+    "{\"id\": {\"$numberInt\": \"2\"}, \"note\": null, \"region\": \"eu\", \"v\": {\"$numberInt\": \"4\"}}"
+   ]
+  },
+  "state": {
+   "bookmarks": {
+    "keyed": {
+     "v": 4
+    }
+   }
+  }
+ },
+ "metadata": {
+  "collections": {
+   "target": [
+    "{\"_sdc_batched_at\": \"<datetime>\", \"_sdc_deleted_at\": null, \"_sdc_extracted_at\": \"<NoneType>\", \"_sdc_received_at\": \"<datetime>\", \"_sdc_sequence\": \"<Int64>\", \"_sdc_table_version\": null, \"id\": {\"$numberInt\": \"3\"}}",
+    "{\"_sdc_batched_at\": \"<datetime>\", \"_sdc_deleted_at\": null, \"_sdc_extracted_at\": \"<datetime>\", \"_sdc_received_at\": \"<datetime>\", \"_sdc_sequence\": \"<Int64>\", \"_sdc_table_version\": null, \"id\": {\"$numberInt\": \"1\"}, \"v\": \"a\"}",
+    "{\"_sdc_batched_at\": \"<datetime>\", \"_sdc_deleted_at\": {\"$date\": {\"$numberLong\": \"1709510400000\"}}, \"_sdc_extracted_at\": \"<NoneType>\", \"_sdc_received_at\": \"<datetime>\", \"_sdc_sequence\": \"<Int64>\", \"_sdc_table_version\": null, \"id\": {\"$numberInt\": \"2\"}, \"v\": \"b\"}"
+   ]
+  },
+  "state": {}
+ },
+ "object_ids": {
+  "collections": {
+   "target": [
+    "{\"_id\": \"0123456789abcdef0123456\", \"v\": {\"$numberInt\": \"6\"}}",
+    "{\"_id\": \"order-1\", \"v\": {\"$numberInt\": \"2\"}}",
+    "{\"_id\": {\"$oid\": \"0123456789abcdef01234567\"}, \"note\": \"first\", \"v\": {\"$numberInt\": \"4\"}}",
+    "{\"_id\": {\"$oid\": \"abcdefabcdef012345678901\"}, \"v\": {\"$numberInt\": \"5\"}}"
+   ]
+  },
+  "state": {
+   "bookmarks": {
+    "ids": {
+     "v": 6
+    }
+   }
+  }
+ },
+ "stream_names": {
+  "collections": {
+   "orders": [
+    "{\"extra\": true, \"id\": {\"$numberInt\": \"2\"}, \"v\": \"d\"}",
+    "{\"id\": {\"$numberInt\": \"1\"}, \"v\": \"c\"}"
+   ],
+   "public-line%20items/%C3%BC": [
+    "{\"id\": {\"$numberInt\": \"1\"}, \"v\": \"b\"}"
+   ]
+  },
+  "state": {
+   "bookmarks": {
+    "orders": {
+     "id": 2
+    }
+   }
+  }
+ },
+ "values": {
+  "collections": {
+   "target": [
+    "{\"i\": null, \"n\": null, \"s\": null, \"b\": null, \"o\": null, \"a\": null, \"at\": null, \"day\": null}",
+    "{\"i\": {\"$numberInt\": \"1\"}, \"n\": {\"$numberDouble\": \"0.5\"}, \"s\": \"\\u00f1 \\\"q\\\"\", \"b\": true, \"o\": {\"k\": [{\"$numberInt\": \"1\"}, {\"x\": null}]}, \"a\": [{\"$numberInt\": \"1\"}, \"two\"], \"at\": {\"$date\": {\"$numberLong\": \"1704157445123\"}}, \"day\": {\"$date\": {\"$numberLong\": \"1714953600000\"}}, \"clock\": \"12:34:56\"}",
+    "{\"i\": {\"$numberInt\": \"2147483647\"}, \"n\": {\"$numberDouble\": \"1e+300\"}, \"s\": \"\", \"b\": false, \"o\": {}, \"a\": [], \"at\": {\"$date\": {\"$numberLong\": \"1704164645000\"}}, \"day\": {\"$date\": {\"$numberLong\": \"1709164800000\"}}, \"clock\": null}",
+    "{\"i\": {\"$numberLong\": \"-9223372036854775808\"}, \"n\": {\"$numberLong\": \"9007199254740993\"}, \"at\": {\"$date\": {\"$numberLong\": \"-1\"}}}",
+    "{\"i\": {\"$numberLong\": \"2147483648\"}, \"n\": {\"$numberDouble\": \"-0.0\"}, \"at\": {\"$date\": {\"$numberLong\": \"1704184445999\"}}}",
+    "{\"i\": {\"$numberLong\": \"9223372036854775807\"}, \"o\": {\"deep\": {\"n\": {\"$numberLong\": \"1099511627776\"}, \"f\": {\"$numberDouble\": \"1.25\"}, \"l\": [[{\"$numberInt\": \"1\"}], [true]]}}}",
+    "{}"
+   ]
+  },
+  "state": {
+   "bookmarks": {
+    "values": {
+     "i": 2
+    }
+   }
+  }
+ }
+}

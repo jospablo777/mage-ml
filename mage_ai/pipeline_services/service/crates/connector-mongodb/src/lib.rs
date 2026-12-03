@@ -32,6 +32,8 @@ use mongodb::{Client, Collection};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
+pub mod singer_destination;
+
 const PARTITION: PartitionId = PartitionId(0);
 const CHECKPOINTS: &str = "_mage_stream_checkpoints";
 

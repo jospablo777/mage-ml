@@ -27,9 +27,12 @@
 //! sink).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::clickhouse::conform_name;
+use crate::coerce::coerce;
 use crate::destination::{Output, utc_now_text};
+use crate::validate::Draft7Validator;
 use crate::{PyValue, RetryPolicy, SingerError};
 
 /// singer-sdk's record metadata (`add_record_metadata`), in the order the columns are added:
@@ -138,10 +141,46 @@ pub struct SdkSink {
     pub columns: Vec<SdkColumn>,
     /// The key properties conformed.
     pub keys: Vec<String>,
-    /// The table: the config's `table_name`, else the stream name's last `-` part, conformed.
+    /// The table: the config's `table_name`, else the stream name's last `-` part, conformed
+    /// (a document sink: the stream name URL quoted).
     pub table: String,
     /// Each column's position by its name in the stream.
     index: HashMap<String, usize>,
+    /// Draft 7 validation of each record, for the sinks that validate.
+    validator: Option<Arc<Draft7Validator>>,
+}
+
+/// How a sink names its table and columns.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SdkNames {
+    /// SQL sinks (ClickHouse): `conform_name`; the table is the stream name's last `-` part.
+    Conformed,
+    /// Document sinks (MongoDB): names as sent; the collection is the stream name URL quoted
+    /// (`urllib.parse.quote`).
+    AsSent,
+}
+
+impl SdkNames {
+    fn name(self, name: &str) -> Result<String, SingerError> {
+        match self {
+            SdkNames::Conformed => conform_name(name),
+            SdkNames::AsSent => Ok(name.to_string()),
+        }
+    }
+}
+
+/// `urllib.parse.quote(text)`: letters, digits, `_.-~` and `/` as they are, the other bytes
+/// of the UTF-8 text as `%XX`.
+pub fn url_quote(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"_.-~/".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 impl SdkSink {
@@ -149,9 +188,13 @@ impl SdkSink {
         stream: &str,
         schema: PyValue,
         key_properties: Option<Vec<String>>,
-        table_name: Option<&str>,
-        record_metadata: bool,
+        options: &SdkOptions,
     ) -> Result<SdkSink, SingerError> {
+        let (table_name, record_metadata, names) = (
+            options.table_name.as_deref(),
+            options.record_metadata,
+            options.names,
+        );
         let properties = schema
             .get("properties")
             .and_then(PyValue::as_dict)
@@ -166,7 +209,7 @@ impl SdkSink {
             }
             columns.push(SdkColumn {
                 name: name.clone(),
-                conformed: conform_name(name)?,
+                conformed: names.name(name)?,
                 schema: property.clone(),
                 datelike: datelike(property),
             });
@@ -196,18 +239,38 @@ impl SdkSink {
         let keys = key_properties
             .iter()
             .flatten()
-            .map(|k| conform_name(k))
+            .map(|k| names.name(k))
             .collect::<Result<_, _>>()?;
         let last = stream.rsplit('-').next().unwrap_or(stream);
-        let table = match table_name {
-            Some(table) => table.to_string(),
-            None => conform_name(last)?,
+        let table = match (table_name, names) {
+            (Some(table), _) => table.to_string(),
+            (None, SdkNames::Conformed) => conform_name(last)?,
+            (None, SdkNames::AsSent) => url_quote(stream),
         };
         let index = columns
             .iter()
             .enumerate()
             .map(|(i, c)| (c.name.clone(), i))
             .collect();
+        // singer-sdk validates against the schema as the sink changed it: the record
+        // metadata columns added, or taken out.
+        let validator = if options.validate {
+            let mut checked = schema.clone();
+            checked.set(
+                "properties",
+                PyValue::Dict(
+                    columns
+                        .iter()
+                        .map(|c| (c.name.clone(), c.schema.clone()))
+                        .collect(),
+                ),
+            );
+            Some(Arc::new(Draft7Validator::new(&checked).map_err(|e| {
+                invalid(format!("Stream {stream}: the schema cannot be read: {e}"))
+            })?))
+        } else {
+            None
+        };
         Ok(SdkSink {
             stream: stream.to_string(),
             schema,
@@ -216,6 +279,7 @@ impl SdkSink {
             keys,
             table,
             index,
+            validator,
         })
     }
 }
@@ -295,6 +359,13 @@ pub struct SdkOptions {
     pub record_metadata: bool,
     /// Records a sink holds before it writes them (singer-sdk: 10,000).
     pub max_size: usize,
+    pub names: SdkNames,
+    /// The MongoDB sink's `preprocess_record`: values converted to their column's type
+    /// ([`crate::coerce`]), and a field outside the schema refused.
+    pub coerce: bool,
+    /// singer-sdk's validation of each record (Draft 7 with formats): ClickHouse's sink
+    /// turned it off, MongoDB's kept it.
+    pub validate: bool,
     pub retry: RetryPolicy,
     pub sleep: Box<dyn Fn(std::time::Duration)>,
 }
@@ -471,13 +542,7 @@ impl<'a> SdkRun<'a> {
             let old = self.sinks.remove(at);
             self.retired.push(old);
         }
-        let sink = SdkSink::new(
-            &stream,
-            schema,
-            keys,
-            self.options.table_name.as_deref(),
-            self.options.record_metadata,
-        )?;
+        let sink = SdkSink::new(&stream, schema, keys, &self.options)?;
         self.log(&format!("Initializing target sink for stream {stream} ..."));
         self.retried(
             &format!("Preparing the table of stream {stream}"),
@@ -524,17 +589,40 @@ impl<'a> SdkRun<'a> {
         };
         if let Some((time_extracted, version)) = metadata {
             add_metadata(&mut fields, time_extracted, version);
+        } else {
+            fields.retain(|(name, _)| {
+                !(name.starts_with("_sdc_") && METADATA.iter().any(|(m, _)| m == name))
+            });
         }
         let sink = &self.sinks[at].sink;
+        // The MongoDB sink converts values before singer-sdk validates the record; both
+        // read the text of dates, which are parsed after.
+        if self.options.coerce {
+            for (name, value) in fields.iter_mut() {
+                let column = sink.index.get(name.as_str()).ok_or_else(|| {
+                    invalid(format!(
+                        "Stream {stream}: the record has {name}, which its schema does not."
+                    ))
+                })?;
+                let taken = std::mem::replace(value, PyValue::Null);
+                *value = coerce(name, &sink.columns[*column].schema, taken)
+                    .map_err(|e| invalid(format!("Stream {stream}: {e}")))?;
+            }
+        }
+        if let Some(validator) = &sink.validator {
+            let record = PyValue::Dict(fields);
+            validator
+                .validate(&record)
+                .map_err(|e| invalid(format!("Stream {stream}: a record is not valid: {e}")))?;
+            let PyValue::Dict(checked) = record else {
+                unreachable!("a record is a dict")
+            };
+            fields = checked;
+        }
+        let names = self.options.names;
         let mut prepared = Vec::with_capacity(fields.len());
         let mut extra = false;
         for (name, value) in fields {
-            if !self.options.record_metadata
-                && name.starts_with("_sdc_")
-                && METADATA.iter().any(|(m, _)| *m == name)
-            {
-                continue;
-            }
             let column = sink.index.get(&name).map(|&i| &sink.columns[i]);
             extra |= column.is_none();
             let value = match (column, &value) {
@@ -552,7 +640,7 @@ impl<'a> SdkRun<'a> {
             };
             let conformed = match column {
                 Some(column) => column.conformed.clone(),
-                None => conform_name(&name)?,
+                None => names.name(&name)?,
             };
             prepared.push((name, conformed, value));
         }
@@ -761,6 +849,20 @@ impl<'a> SdkRun<'a> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn collection_names_quote_as_urllib_quotes_them() {
+        for (name, quoted) in [
+            ("public-line items/ü", "public-line%20items/%C3%BC"),
+            ("a.b_c-d~e", "a.b_c-d~e"),
+            ("x?y&z=1#f", "x%3Fy%26z%3D1%23f"),
+            ("100%", "100%25"),
+            ("ñ 🚀", "%C3%B1%20%F0%9F%9A%80"),
+            ("", ""),
+        ] {
+            assert_eq!(url_quote(name), quoted, "{name}");
+        }
+    }
+
     #[derive(Default)]
     struct Memory {
         setups: Vec<String>,
@@ -835,6 +937,9 @@ mod tests {
             table_name: None,
             record_metadata,
             max_size,
+            names: SdkNames::Conformed,
+            coerce: false,
+            validate: false,
             retry: RetryPolicy {
                 retries: 2,
                 first_wait: std::time::Duration::ZERO,

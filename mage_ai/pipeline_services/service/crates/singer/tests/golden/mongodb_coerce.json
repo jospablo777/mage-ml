@@ -1,0 +1,1335 @@
+[
+ {
+  "types": [
+   "integer"
+  ],
+  "value": "42",
+  "out": 42
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": " -7 ",
+  "out": -7
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": "+5",
+  "out": 5
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": "1_000",
+  "out": 1000
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": "٣",
+  "out": 3
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": "1.5",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": "x",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": "",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": true,
+  "out": 1
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": false,
+  "out": 0
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": 1.9,
+  "out": 1
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": -1.9,
+  "out": -1
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": 1e+20,
+  "out": 100000000000000000000
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": [
+   1
+  ],
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": {
+   "a": 1
+  },
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": null,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "integer"
+  ],
+  "value": 7,
+  "out": 7
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": "42",
+  "out": 42
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": " -7 ",
+  "out": -7
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": "+5",
+  "out": 5
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": "1_000",
+  "out": 1000
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": "٣",
+  "out": 3
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": "1.5",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": "x",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": "",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": true,
+  "out": 1
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": false,
+  "out": 0
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": 1.9,
+  "out": 1
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": -1.9,
+  "out": -1
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": 1e+20,
+  "out": 100000000000000000000
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": [
+   1
+  ],
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": {
+   "a": 1
+  },
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": null,
+  "out": null
+ },
+ {
+  "types": [
+   "null",
+   "integer"
+  ],
+  "value": 7,
+  "out": 7
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": "1.5",
+  "out": 1.5
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": " 2 ",
+  "out": 2.0
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": "1e3",
+  "out": 1000.0
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": "nan",
+  "out": "NaN"
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": "inf",
+  "out": "Infinity"
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": "-Infinity",
+  "out": "-Infinity"
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": "1_0.5",
+  "out": 10.5
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": "x",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": true,
+  "out": 1.0
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": 3,
+  "out": 3
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": 2.5,
+  "out": 2.5
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": [
+   1
+  ],
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "number"
+  ],
+  "value": null,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": "1.5",
+  "out": 1.5
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": " 2 ",
+  "out": 2.0
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": "1e3",
+  "out": 1000.0
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": "nan",
+  "out": "NaN"
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": "inf",
+  "out": "Infinity"
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": "-Infinity",
+  "out": "-Infinity"
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": "1_0.5",
+  "out": 10.5
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": "x",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": true,
+  "out": 1.0
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": 3,
+  "out": 3
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": 2.5,
+  "out": 2.5
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": [
+   1
+  ],
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "number"
+  ],
+  "value": null,
+  "out": null
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": "yes",
+  "out": true
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": "Y",
+  "out": true
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": " true ",
+  "out": true
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": "On",
+  "out": true
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": "0",
+  "out": false
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": "off",
+  "out": false
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": "F",
+  "out": false
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": "maybe",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": "",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": 1,
+  "out": true
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": 0,
+  "out": false
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": 2,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": 1.0,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": 0.0,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": null,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": [
+   1
+  ],
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "boolean"
+  ],
+  "value": true,
+  "out": true
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": "yes",
+  "out": true
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": "Y",
+  "out": true
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": " true ",
+  "out": true
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": "On",
+  "out": true
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": "0",
+  "out": false
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": "off",
+  "out": false
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": "F",
+  "out": false
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": "maybe",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": "",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": 1,
+  "out": true
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": 0,
+  "out": false
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": 2,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": 1.0,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": 0.0,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": null,
+  "out": null
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": [
+   1
+  ],
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "boolean"
+  ],
+  "value": true,
+  "out": true
+ },
+ {
+  "types": [
+   "object"
+  ],
+  "value": "{\"a\": [1, 2]}",
+  "out": {
+   "a": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "types": [
+   "object"
+  ],
+  "value": "{}",
+  "out": {}
+ },
+ {
+  "types": [
+   "object"
+  ],
+  "value": "[1]",
+  "out": [
+   1
+  ]
+ },
+ {
+  "types": [
+   "object"
+  ],
+  "value": "1",
+  "out": 1
+ },
+ {
+  "types": [
+   "object"
+  ],
+  "value": "x",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "object"
+  ],
+  "value": "{'a': 1}",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "object"
+  ],
+  "value": [
+   1
+  ],
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "object"
+  ],
+  "value": 5,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "object"
+  ],
+  "value": null,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "object"
+  ],
+  "value": {
+   "k": 1
+  },
+  "out": {
+   "k": 1
+  }
+ },
+ {
+  "types": [
+   "null",
+   "object"
+  ],
+  "value": "{\"a\": [1, 2]}",
+  "out": {
+   "a": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "types": [
+   "null",
+   "object"
+  ],
+  "value": "{}",
+  "out": {}
+ },
+ {
+  "types": [
+   "null",
+   "object"
+  ],
+  "value": "[1]",
+  "out": [
+   1
+  ]
+ },
+ {
+  "types": [
+   "null",
+   "object"
+  ],
+  "value": "1",
+  "out": 1
+ },
+ {
+  "types": [
+   "null",
+   "object"
+  ],
+  "value": "x",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "object"
+  ],
+  "value": "{'a': 1}",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "object"
+  ],
+  "value": [
+   1
+  ],
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "object"
+  ],
+  "value": 5,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "object"
+  ],
+  "value": null,
+  "out": null
+ },
+ {
+  "types": [
+   "null",
+   "object"
+  ],
+  "value": {
+   "k": 1
+  },
+  "out": {
+   "k": 1
+  }
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": "['x', 'y']",
+  "out": [
+   "x",
+   "y"
+  ]
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": "[1, {\"k\": None}]",
+  "out": [
+   1,
+   {
+    "k": null
+   }
+  ]
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": "[]",
+  "out": []
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": "(1, 2)",
+  "out": {
+   "tuple": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": "[True, None]",
+  "out": [
+   true,
+   null
+  ]
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": "{1, 2}",
+  "out": {
+   "set": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": "x",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": "\"x\"",
+  "out": "x"
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": "1",
+  "out": 1
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": 5,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": {
+   "a": 1
+  },
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": null,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "array"
+  ],
+  "value": [
+   1
+  ],
+  "out": [
+   1
+  ]
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": "['x', 'y']",
+  "out": [
+   "x",
+   "y"
+  ]
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": "[1, {\"k\": None}]",
+  "out": [
+   1,
+   {
+    "k": null
+   }
+  ]
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": "[]",
+  "out": []
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": "(1, 2)",
+  "out": {
+   "tuple": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": "[True, None]",
+  "out": [
+   true,
+   null
+  ]
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": "{1, 2}",
+  "out": {
+   "set": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": "x",
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": "\"x\"",
+  "out": "x"
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": "1",
+  "out": 1
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": 5,
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": {
+   "a": 1
+  },
+  "error": "Exception"
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": null,
+  "out": null
+ },
+ {
+  "types": [
+   "null",
+   "array"
+  ],
+  "value": [
+   1
+  ],
+  "out": [
+   1
+  ]
+ },
+ {
+  "types": [
+   "string"
+  ],
+  "value": 5,
+  "out": "5"
+ },
+ {
+  "types": [
+   "string"
+  ],
+  "value": 1.5,
+  "out": "1.5"
+ },
+ {
+  "types": [
+   "string"
+  ],
+  "value": -0.0,
+  "out": "-0.0"
+ },
+ {
+  "types": [
+   "string"
+  ],
+  "value": 1e+300,
+  "out": "1e+300"
+ },
+ {
+  "types": [
+   "string"
+  ],
+  "value": 100000000000000000000,
+  "out": "100000000000000000000"
+ },
+ {
+  "types": [
+   "string"
+  ],
+  "value": true,
+  "out": "True"
+ },
+ {
+  "types": [
+   "string"
+  ],
+  "value": null,
+  "out": "None"
+ },
+ {
+  "types": [
+   "string"
+  ],
+  "value": {
+   "a": 1,
+   "b": [
+    null,
+    "x"
+   ]
+  },
+  "out": "{'a': 1, 'b': [None, 'x']}"
+ },
+ {
+  "types": [
+   "string"
+  ],
+  "value": [
+   "t",
+   2
+  ],
+  "out": "['t', 2]"
+ },
+ {
+  "types": [
+   "string"
+  ],
+  "value": {
+   "q": "it's"
+  },
+  "out": "{'q': \"it's\"}"
+ },
+ {
+  "types": [
+   "string"
+  ],
+  "value": "x",
+  "out": "x"
+ },
+ {
+  "types": [
+   "null",
+   "string"
+  ],
+  "value": 5,
+  "out": "5"
+ },
+ {
+  "types": [
+   "null",
+   "string"
+  ],
+  "value": 1.5,
+  "out": "1.5"
+ },
+ {
+  "types": [
+   "null",
+   "string"
+  ],
+  "value": -0.0,
+  "out": "-0.0"
+ },
+ {
+  "types": [
+   "null",
+   "string"
+  ],
+  "value": 1e+300,
+  "out": "1e+300"
+ },
+ {
+  "types": [
+   "null",
+   "string"
+  ],
+  "value": 100000000000000000000,
+  "out": "100000000000000000000"
+ },
+ {
+  "types": [
+   "null",
+   "string"
+  ],
+  "value": true,
+  "out": "True"
+ },
+ {
+  "types": [
+   "null",
+   "string"
+  ],
+  "value": null,
+  "out": null
+ },
+ {
+  "types": [
+   "null",
+   "string"
+  ],
+  "value": {
+   "a": 1,
+   "b": [
+    null,
+    "x"
+   ]
+  },
+  "out": "{'a': 1, 'b': [None, 'x']}"
+ },
+ {
+  "types": [
+   "null",
+   "string"
+  ],
+  "value": [
+   "t",
+   2
+  ],
+  "out": "['t', 2]"
+ },
+ {
+  "types": [
+   "null",
+   "string"
+  ],
+  "value": {
+   "q": "it's"
+  },
+  "out": "{'q': \"it's\"}"
+ },
+ {
+  "types": [
+   "null",
+   "string"
+  ],
+  "value": "x",
+  "out": "x"
+ }
+]

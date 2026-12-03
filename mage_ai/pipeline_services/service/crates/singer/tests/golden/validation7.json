@@ -1,0 +1,788 @@
+[
+ {
+  "schema": "draft7",
+  "record": "{}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"i\": 1}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"i\": 1.0}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"i\": 1.5}",
+  "ok": false,
+  "error": "ValidationError: 1.5 is not of type 'integer'\n\nFailed validating 'type' in schema['properties']['i']:\n    {'type': ['integer']}\n\nOn instance['i']:\n    1.5"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"i\": true}",
+  "ok": false,
+  "error": "ValidationError: True is not of type 'integer'\n\nFailed validating 'type' in schema['properties']['i']:\n    {'type': ['integer']}\n\nOn instance['i']:\n    True"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"i\": 1000000000000000000000000000000}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"i\": \"1\"}",
+  "ok": false,
+  "error": "ValidationError: '1' is not of type 'integer'\n\nFailed validating 'type' in schema['properties']['i']:\n    {'type': ['integer']}\n\nOn instance['i']:\n    '1'"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"i\": null}",
+  "ok": false,
+  "error": "ValidationError: None is not of type 'integer'\n\nFailed validating 'type' in schema['properties']['i']:\n    {'type': ['integer']}\n\nOn instance['i']:\n    None"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"n\": 0}",
+  "ok": false,
+  "error": "ValidationError: 0 is less than or equal to the minimum of 0\n\nFailed validating 'exclusiveMinimum' in schema['properties']['n']:\n    {'type': ['null', 'number'],\n     'exclusiveMinimum': 0,\n     'exclusiveMaximum': 10"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"n\": 0.001}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"n\": 10}",
+  "ok": false,
+  "error": "ValidationError: 10 is greater than or equal to the maximum of 10\n\nFailed validating 'exclusiveMaximum' in schema['properties']['n']:\n    {'type': ['null', 'number'],\n     'exclusiveMinimum': 0,\n     'exclusiveMaximum"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"n\": 9.99}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"n\": null}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"n\": true}",
+  "ok": false,
+  "error": "ValidationError: True is not of type 'null', 'number'\n\nFailed validating 'type' in schema['properties']['n']:\n    {'type': ['null', 'number'],\n     'exclusiveMinimum': 0,\n     'exclusiveMaximum': 10}\n\nOn instance['n']"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"m\": 1}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"m\": 1.5}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"m\": 2.5}",
+  "ok": false,
+  "error": "ValidationError: 2.5 is greater than the maximum of 2\n\nFailed validating 'maximum' in schema['properties']['m']:\n    {'type': 'number', 'minimum': 1, 'maximum': 2, 'multipleOf': 0.5}\n\nOn instance['m']:\n    2.5"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"m\": 1.25}",
+  "ok": false,
+  "error": "ValidationError: 1.25 is not a multiple of 0.5\n\nFailed validating 'multipleOf' in schema['properties']['m']:\n    {'type': 'number', 'minimum': 1, 'maximum': 2, 'multipleOf': 0.5}\n\nOn instance['m']:\n    1.25"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"m\": 0.5}",
+  "ok": false,
+  "error": "ValidationError: 0.5 is less than the minimum of 1\n\nFailed validating 'minimum' in schema['properties']['m']:\n    {'type': 'number', 'minimum': 1, 'maximum': 2, 'multipleOf': 0.5}\n\nOn instance['m']:\n    0.5"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"c\": 1}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"c\": 1.0}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"c\": true}",
+  "ok": false,
+  "error": "ValidationError: 1 was expected\n\nFailed validating 'const' in schema['properties']['c']:\n    {'const': 1}\n\nOn instance['c']:\n    True"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"c\": \"1\"}",
+  "ok": false,
+  "error": "ValidationError: 1 was expected\n\nFailed validating 'const' in schema['properties']['c']:\n    {'const': 1}\n\nOn instance['c']:\n    '1'"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"cs\": {\"a\": [1, \"x\"]}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"cs\": {\"a\": [1.0, \"x\"]}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"cs\": {\"a\": [true, \"x\"]}}",
+  "ok": false,
+  "error": "ValidationError: {'a': [1, 'x']} was expected\n\nFailed validating 'const' in schema['properties']['cs']:\n    {'const': {'a': [1, 'x']}}\n\nOn instance['cs']:\n    {'a': [True, 'x']}"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"cs\": {\"a\": [1]}}",
+  "ok": false,
+  "error": "ValidationError: {'a': [1, 'x']} was expected\n\nFailed validating 'const' in schema['properties']['cs']:\n    {'const': {'a': [1, 'x']}}\n\nOn instance['cs']:\n    {'a': [1]}"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"e\": 1}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"e\": true}",
+  "ok": false,
+  "error": "ValidationError: True is not one of [1, 'two', None, [1]]\n\nFailed validating 'enum' in schema['properties']['e']:\n    {'enum': [1, 'two', None, [1]]}\n\nOn instance['e']:\n    True"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"e\": null}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"e\": [1]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"e\": [1.0]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"e\": \"one\"}",
+  "ok": false,
+  "error": "ValidationError: 'one' is not one of [1, 'two', None, [1]]\n\nFailed validating 'enum' in schema['properties']['e']:\n    {'enum': [1, 'two', None, [1]]}\n\nOn instance['e']:\n    'one'"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"has\": [\"x\"]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"has\": [1, \"y\"]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"has\": [1, 2]}",
+  "ok": false,
+  "error": "ValidationError: None of [1, 2] are valid under the given schema\n\nFailed validating 'contains' in schema['properties']['has']:\n    {'type': 'array', 'contains': {'type': 'string'}}\n\nOn instance['has']:\n    [1, 2]"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"has\": []}",
+  "ok": false,
+  "error": "ValidationError: None of [] are valid under the given schema\n\nFailed validating 'contains' in schema['properties']['has']:\n    {'type': 'array', 'contains': {'type': 'string'}}\n\nOn instance['has']:\n    []"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"names\": {\"ab\": 1}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"names\": {\"Ab\": 1}}",
+  "ok": false,
+  "error": "ValidationError: 'Ab' does not match '^[a-z]+$'\n\nFailed validating 'pattern' in schema['properties']['names']['propertyNames']:\n    {'pattern': '^[a-z]+$'}\n\nOn instance['names']:\n    'Ab'"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"names\": {}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"cond\": 7}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"cond\": 3}",
+  "ok": false,
+  "error": "ValidationError: 3 is less than the minimum of 5\n\nFailed validating 'minimum' in schema['properties']['cond']['then']:\n    {'minimum': 5}\n\nOn instance['cond']:\n    3"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"cond\": \"x\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"cond\": 1.5}",
+  "ok": false,
+  "error": "ValidationError: 1.5 is not of type 'string'\n\nFailed validating 'type' in schema['properties']['cond']['else']:\n    {'type': 'string'}\n\nOn instance['cond']:\n    1.5"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"cond\": null}",
+  "ok": false,
+  "error": "ValidationError: None is not of type 'string'\n\nFailed validating 'type' in schema['properties']['cond']['else']:\n    {'type': 'string'}\n\nOn instance['cond']:\n    None"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"yes\": [1, {\"a\": null}]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"no\": 1}",
+  "ok": false,
+  "error": "ValidationError: False schema does not allow 1\n\nFailed validating None in schema:\n    False\n\nOn instance:\n    1"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"no\": null}",
+  "ok": false,
+  "error": "ValidationError: False schema does not allow None\n\nFailed validating None in schema:\n    False\n\nOn instance:\n    None"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"dep\": {\"a\": 1, \"b\": 2}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"dep\": {\"a\": 1}}",
+  "ok": false,
+  "error": "ValidationError: 'b' is a dependency of 'a'\n\nFailed validating 'dependencies' in schema['properties']['dep']:\n    {'type': 'object',\n     'dependencies': {'a': ['b'], 'c': {'required': ['d']}}}\n\nOn instance['dep']:\n  "
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"dep\": {\"c\": 1, \"d\": 1}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"dep\": {\"c\": 1}}",
+  "ok": false,
+  "error": "ValidationError: 'd' is a required property\n\nFailed validating 'required' in schema['properties']['dep']['dependencies']['c']:\n    {'required': ['d']}\n\nOn instance['dep']:\n    {'c': 1}"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"dep\": {\"b\": 1}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"items\": [1]}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"items\": [1, 2]}",
+  "ok": false,
+  "error": "ValidationError: Additional items are not allowed (2 was unexpected)\n\nFailed validating 'additionalItems' in schema['properties']['items']:\n    {'type': 'array',\n     'items': [{'type': 'integer'}],\n     'additionalIt"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"items\": [\"x\"]}",
+  "ok": false,
+  "error": "ValidationError: 'x' is not of type 'integer'\n\nFailed validating 'type' in schema['properties']['items']['items'][0]:\n    {'type': 'integer'}\n\nOn instance['items'][0]:\n    'x'"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"items\": []}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"o\": {\"k\": \"v\"}}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"o\": {\"k\": 1}}",
+  "ok": false,
+  "error": "ValidationError: 1 is not of type 'string'\n\nFailed validating 'type' in schema['properties']['o']['properties']['k']:\n    {'type': 'string'}\n\nOn instance['o']['k']:\n    1"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"o\": {}}",
+  "ok": false,
+  "error": "ValidationError: 'k' is a required property\n\nFailed validating 'required' in schema['properties']['o']:\n    {'type': 'object',\n     'properties': {'k': {'type': 'string'}},\n     'required': ['k'],\n     'additionalProp"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"o\": {\"k\": \"v\", \"z\": 1}}",
+  "ok": false,
+  "error": "ValidationError: Additional properties are not allowed ('z' was unexpected)\n\nFailed validating 'additionalProperties' in schema['properties']['o']:\n    {'type': 'object',\n     'properties': {'k': {'type': 'string'}},\n"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"ref\": 3}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"ref\": 4}",
+  "ok": false,
+  "error": "ValidationError: 4 is greater than the maximum of 3\n\nFailed validating 'maximum' in schema['properties']['ref']:\n    {'type': 'integer', 'maximum': 3}\n\nOn instance['ref']:\n    4"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"ref\": \"x\"}",
+  "ok": false,
+  "error": "ValidationError: 'x' is not of type 'integer'\n\nFailed validating 'type' in schema['properties']['ref']:\n    {'type': 'integer', 'maximum': 3}\n\nOn instance['ref']:\n    'x'"
+ },
+ {
+  "schema": "draft7",
+  "record": "{\"any\": 1}",
+  "ok": false,
+  "error": "UnknownType: Unknown type 'any' for validator with schema:\n    {'type': 'any'}\n\nWhile checking instance:\n    1"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-01-02T03:04:05Z\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-01-02T03:04:05.123456+02:00\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-01-02t03:04:05z\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-01-02 03:04:05Z\"}",
+  "ok": false,
+  "error": "ValidationError: '2024-01-02 03:04:05Z' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    '2024-01-02 03:04"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-01-02T03:04:05\"}",
+  "ok": false,
+  "error": "ValidationError: '2024-01-02T03:04:05' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    '2024-01-02T03:04:"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-02-30T00:00:00Z\"}",
+  "ok": false,
+  "error": "ValidationError: '2024-02-30T00:00:00Z' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    '2024-02-30T00:00"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-02-29T23:59:59-23:59\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2023-02-29T00:00:00Z\"}",
+  "ok": false,
+  "error": "ValidationError: '2023-02-29T00:00:00Z' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    '2023-02-29T00:00"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"0000-01-01T00:00:00Z\"}",
+  "ok": false,
+  "error": "ValidationError: '0000-01-01T00:00:00Z' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    '0000-01-01T00:00"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-01-02T24:00:00Z\"}",
+  "ok": false,
+  "error": "ValidationError: '2024-01-02T24:00:00Z' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    '2024-01-02T24:00"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-01-02T03:04:60Z\"}",
+  "ok": false,
+  "error": "ValidationError: '2024-01-02T03:04:60Z' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    '2024-01-02T03:04"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-1-02T03:04:05Z\"}",
+  "ok": false,
+  "error": "ValidationError: '2024-1-02T03:04:05Z' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    '2024-1-02T03:04:0"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-01-02T03:04:05.Z\"}",
+  "ok": false,
+  "error": "ValidationError: '2024-01-02T03:04:05.Z' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    '2024-01-02T03:0"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"2024-01-02T03:04:05+0200\"}",
+  "ok": false,
+  "error": "ValidationError: '2024-01-02T03:04:05+0200' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    '2024-01-02T0"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"\\uff12\\uff10\\uff12\\uff14-01-02T03:04:05Z\"}",
+  "ok": false,
+  "error": "ValidationError: '２０２４-01-02T03:04:05Z' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    '２０２４-01-02T03:04"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": null}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"dt\": \"\"}",
+  "ok": false,
+  "error": "ValidationError: '' is not a 'date-time'\n\nFailed validating 'format' in schema['properties']['dt']:\n    {'type': ['null', 'string'], 'format': 'date-time'}\n\nOn instance['dt']:\n    ''"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"d\": \"2024-02-29\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"d\": \"2023-02-29\"}",
+  "ok": false,
+  "error": "ValidationError: '2023-02-29' is not a 'date'\n\nFailed validating 'format' in schema['properties']['d']:\n    {'type': ['null', 'string'], 'format': 'date'}\n\nOn instance['d']:\n    '2023-02-29'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"d\": \"2024-13-01\"}",
+  "ok": false,
+  "error": "ValidationError: '2024-13-01' is not a 'date'\n\nFailed validating 'format' in schema['properties']['d']:\n    {'type': ['null', 'string'], 'format': 'date'}\n\nOn instance['d']:\n    '2024-13-01'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"d\": \"2024-1-01\"}",
+  "ok": false,
+  "error": "ValidationError: '2024-1-01' is not a 'date'\n\nFailed validating 'format' in schema['properties']['d']:\n    {'type': ['null', 'string'], 'format': 'date'}\n\nOn instance['d']:\n    '2024-1-01'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"d\": \"2024-01-02T00:00:00\"}",
+  "ok": false,
+  "error": "ValidationError: '2024-01-02T00:00:00' is not a 'date'\n\nFailed validating 'format' in schema['properties']['d']:\n    {'type': ['null', 'string'], 'format': 'date'}\n\nOn instance['d']:\n    '2024-01-02T00:00:00'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"d\": \"20240102\"}",
+  "ok": false,
+  "error": "ValidationError: '20240102' is not a 'date'\n\nFailed validating 'format' in schema['properties']['d']:\n    {'type': ['null', 'string'], 'format': 'date'}\n\nOn instance['d']:\n    '20240102'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"d\": \"0000-01-01\"}",
+  "ok": false,
+  "error": "ValidationError: '0000-01-01' is not a 'date'\n\nFailed validating 'format' in schema['properties']['d']:\n    {'type': ['null', 'string'], 'format': 'date'}\n\nOn instance['d']:\n    '0000-01-01'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"d\": \"9999-12-31\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"t\": \"12:34:56\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"t\": \"1:2:3\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"t\": \"23:59:61\"}",
+  "ok": false,
+  "error": "ValidationError: '23:59:61' is not a 'time'\n\nFailed validating 'format' in schema['properties']['t']:\n    {'type': ['null', 'string'], 'format': 'time'}\n\nOn instance['t']:\n    '23:59:61'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"t\": \"23:59:62\"}",
+  "ok": false,
+  "error": "ValidationError: '23:59:62' is not a 'time'\n\nFailed validating 'format' in schema['properties']['t']:\n    {'type': ['null', 'string'], 'format': 'time'}\n\nOn instance['t']:\n    '23:59:62'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"t\": \"24:00:00\"}",
+  "ok": false,
+  "error": "ValidationError: '24:00:00' is not a 'time'\n\nFailed validating 'format' in schema['properties']['t']:\n    {'type': ['null', 'string'], 'format': 'time'}\n\nOn instance['t']:\n    '24:00:00'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"t\": \"12:34:56Z\"}",
+  "ok": false,
+  "error": "ValidationError: '12:34:56Z' is not a 'time'\n\nFailed validating 'format' in schema['properties']['t']:\n    {'type': ['null', 'string'], 'format': 'time'}\n\nOn instance['t']:\n    '12:34:56Z'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"t\": \"12:34:56.5\"}",
+  "ok": false,
+  "error": "ValidationError: '12:34:56.5' is not a 'time'\n\nFailed validating 'format' in schema['properties']['t']:\n    {'type': ['null', 'string'], 'format': 'time'}\n\nOn instance['t']:\n    '12:34:56.5'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"t\": \"12:34\"}",
+  "ok": false,
+  "error": "ValidationError: '12:34' is not a 'time'\n\nFailed validating 'format' in schema['properties']['t']:\n    {'type': ['null', 'string'], 'format': 'time'}\n\nOn instance['t']:\n    '12:34'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"t\": \" 12:34:56\"}",
+  "ok": false,
+  "error": "ValidationError: ' 12:34:56' is not a 'time'\n\nFailed validating 'format' in schema['properties']['t']:\n    {'type': ['null', 'string'], 'format': 'time'}\n\nOn instance['t']:\n    ' 12:34:56'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"t\": \"07:08:09\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"mail\": \"a@b\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"mail\": \"@\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"mail\": \"nobody\"}",
+  "ok": false,
+  "error": "ValidationError: 'nobody' is not a 'email'\n\nFailed validating 'format' in schema['properties']['mail']:\n    {'type': 'string', 'format': 'email'}\n\nOn instance['mail']:\n    'nobody'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"mail\": \"\"}",
+  "ok": false,
+  "error": "ValidationError: '' is not a 'email'\n\nFailed validating 'format' in schema['properties']['mail']:\n    {'type': 'string', 'format': 'email'}\n\nOn instance['mail']:\n    ''"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v4\": \"10.0.0.1\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v4\": \"10.0.0.01\"}",
+  "ok": false,
+  "error": "ValidationError: '10.0.0.01' is not a 'ipv4'\n\nFailed validating 'format' in schema['properties']['v4']:\n    {'type': 'string', 'format': 'ipv4'}\n\nOn instance['v4']:\n    '10.0.0.01'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v4\": \"256.0.0.1\"}",
+  "ok": false,
+  "error": "ValidationError: '256.0.0.1' is not a 'ipv4'\n\nFailed validating 'format' in schema['properties']['v4']:\n    {'type': 'string', 'format': 'ipv4'}\n\nOn instance['v4']:\n    '256.0.0.1'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v4\": \"1.2.3\"}",
+  "ok": false,
+  "error": "ValidationError: '1.2.3' is not a 'ipv4'\n\nFailed validating 'format' in schema['properties']['v4']:\n    {'type': 'string', 'format': 'ipv4'}\n\nOn instance['v4']:\n    '1.2.3'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v4\": \"0.0.0.0\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v4\": \" 1.2.3.4\"}",
+  "ok": false,
+  "error": "ValidationError: ' 1.2.3.4' is not a 'ipv4'\n\nFailed validating 'format' in schema['properties']['v4']:\n    {'type': 'string', 'format': 'ipv4'}\n\nOn instance['v4']:\n    ' 1.2.3.4'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v4\": \"1.2.3.4 \"}",
+  "ok": false,
+  "error": "ValidationError: '1.2.3.4 ' is not a 'ipv4'\n\nFailed validating 'format' in schema['properties']['v4']:\n    {'type': 'string', 'format': 'ipv4'}\n\nOn instance['v4']:\n    '1.2.3.4 '"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v4\": \"01.2.3.4\"}",
+  "ok": false,
+  "error": "ValidationError: '01.2.3.4' is not a 'ipv4'\n\nFailed validating 'format' in schema['properties']['v4']:\n    {'type': 'string', 'format': 'ipv4'}\n\nOn instance['v4']:\n    '01.2.3.4'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v6\": \"::1\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v6\": \"fe80::1%eth0\"}",
+  "ok": false,
+  "error": "ValidationError: 'fe80::1%eth0' is not a 'ipv6'\n\nFailed validating 'format' in schema['properties']['v6']:\n    {'type': 'string', 'format': 'ipv6'}\n\nOn instance['v6']:\n    'fe80::1%eth0'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v6\": \"2001:db8::\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v6\": \"::ffff:1.2.3.4\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v6\": \"1::2::3\"}",
+  "ok": false,
+  "error": "ValidationError: '1::2::3' is not a 'ipv6'\n\nFailed validating 'format' in schema['properties']['v6']:\n    {'type': 'string', 'format': 'ipv6'}\n\nOn instance['v6']:\n    '1::2::3'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v6\": \"12345::\"}",
+  "ok": false,
+  "error": "ValidationError: '12345::' is not a 'ipv6'\n\nFailed validating 'format' in schema['properties']['v6']:\n    {'type': 'string', 'format': 'ipv6'}\n\nOn instance['v6']:\n    '12345::'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v6\": \"1:2:3:4:5:6:7:8\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v6\": \"1:2:3:4:5:6:7:8:9\"}",
+  "ok": false,
+  "error": "ValidationError: '1:2:3:4:5:6:7:8:9' is not a 'ipv6'\n\nFailed validating 'format' in schema['properties']['v6']:\n    {'type': 'string', 'format': 'ipv6'}\n\nOn instance['v6']:\n    '1:2:3:4:5:6:7:8:9'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v6\": \"g::1\"}",
+  "ok": false,
+  "error": "ValidationError: 'g::1' is not a 'ipv6'\n\nFailed validating 'format' in schema['properties']['v6']:\n    {'type': 'string', 'format': 'ipv6'}\n\nOn instance['v6']:\n    'g::1'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v6\": \"\"}",
+  "ok": false,
+  "error": "ValidationError: '' is not a 'ipv6'\n\nFailed validating 'format' in schema['properties']['v6']:\n    {'type': 'string', 'format': 'ipv6'}\n\nOn instance['v6']:\n    ''"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"v6\": \"::ffff:1.2.3.04\"}",
+  "ok": false,
+  "error": "ValidationError: '::ffff:1.2.3.04' is not a 'ipv6'\n\nFailed validating 'format' in schema['properties']['v6']:\n    {'type': 'string', 'format': 'ipv6'}\n\nOn instance['v6']:\n    '::ffff:1.2.3.04'"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"u\": \"01234567-89ab-cdef-0123-456789abcdef\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"u\": \"01234567-89AB-CDEF-0123-456789ABCDEF\"}",
+  "ok": true,
+  "error": null
+ },
+ {
+  "schema": "formats",
+  "record": "{\"u\": \"0123456789abcdef0123456789abcdef\"}",
+  "ok": false,
+  "error": "ValidationError: '0123456789abcdef0123456789abcdef' is not a 'uuid'\n\nFailed validating 'format' in schema['properties']['u']:\n    {'type': 'string', 'format': 'uuid'}\n\nOn instance['u']:\n    '0123456789abcdef0123456789"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"u\": \"{01234567-89ab-cdef-0123-456789abcdef}\"}",
+  "ok": false,
+  "error": "ValidationError: '{01234567-89ab-cdef-0123-456789abcdef}' is not a 'uuid'\n\nFailed validating 'format' in schema['properties']['u']:\n    {'type': 'string', 'format': 'uuid'}\n\nOn instance['u']:\n    '{01234567-89ab-cdef-"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"u\": \"urn:uuid:01234567-89ab-cdef-0123-456789abcdef\"}",
+  "ok": false,
+  "error": "ValidationError: 'urn:uuid:01234567-89ab-cdef-0123-456789abcdef' is not a 'uuid'\n\nFailed validating 'format' in schema['properties']['u']:\n    {'type': 'string', 'format': 'uuid'}\n\nOn instance['u']:\n    'urn:uuid:0123"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"u\": \"01234567-89ab-cdef-0123-456789abcdeg\"}",
+  "ok": false,
+  "error": "ValidationError: '01234567-89ab-cdef-0123-456789abcdeg' is not a 'uuid'\n\nFailed validating 'format' in schema['properties']['u']:\n    {'type': 'string', 'format': 'uuid'}\n\nOn instance['u']:\n    '01234567-89ab-cdef-012"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"u\": \"01234567-89ab-cdef-0123456789abcdef\"}",
+  "ok": false,
+  "error": "ValidationError: '01234567-89ab-cdef-0123456789abcdef' is not a 'uuid'\n\nFailed validating 'format' in schema['properties']['u']:\n    {'type': 'string', 'format': 'uuid'}\n\nOn instance['u']:\n    '01234567-89ab-cdef-0123"
+ },
+ {
+  "schema": "formats",
+  "record": "{\"num\": 5}",
+  "ok": true,
+  "error": null
+ }
+]

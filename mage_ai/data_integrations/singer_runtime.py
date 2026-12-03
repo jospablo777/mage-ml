@@ -43,7 +43,7 @@ def engine_connectors(binary: str, role: str) -> Tuple[str, ...]:
 # the editor reads.
 ENGINE_ONLY = {
     'destination': ('amazon_s3', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
-                    'google_cloud_storage', 'kafka', 'mysql', 'postgresql'),
+                    'google_cloud_storage', 'kafka', 'mongodb', 'mysql', 'postgresql'),
     'source': ('mysql', 'postgresql'),
 }
 
@@ -71,7 +71,6 @@ CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ('source', 'google_sheets'): ('google-sheets', 'googleapiclient'),
     ('source', 'hubspot'): ('hubspot', 'attr'),
     ('source', 'mongodb'): ('mongodb', 'pymongo'),
-    ('destination', 'mongodb'): ('mongodb', 'singer_sdk'),
     ('destination', 'opensearch'): ('opensearch', 'opensearchpy'),
     ('source', 'oracledb'): ('oracledb', 'oracledb'),
     ('destination', 'oracledb'): ('oracledb', 'oracledb'),

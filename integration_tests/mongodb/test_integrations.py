@@ -1,7 +1,7 @@
 """
-The MongoDB source and destination of mage_integrations against MongoDB 8, run as
-programs the way Mage runs them: the source writes Singer messages, the destination reads
-them.
+The MongoDB source of mage_integrations and the engine's MongoDB destination against MongoDB,
+run as programs the way Mage runs them: the source writes Singer messages, the destination
+reads them.
 """
 import datetime as dt
 import json
@@ -13,6 +13,8 @@ from bson import Decimal128, Int64
 
 ROOT = Path(__file__).resolve().parents[2] / 'mage_integrations' / 'mage_integrations'
 SOURCE = ROOT / 'sources' / 'mongodb' / '__init__.py'
+# The Python destination program, removed (ADR-0050): the parity tests' recordings came
+# from it.
 DESTINATION = ROOT / 'destinations' / 'mongodb' / '__init__.py'
 
 
@@ -131,12 +133,19 @@ def test_incremental_sync_keeps_documents_after_the_bookmark(mongodb_url, mongo,
 
 
 def destination(mongodb_url, database, tmp_path, messages, table_name='target'):
+    """The destination on the engine (its Python program was removed, ADR-0050)."""
+    from integration_tests.postgres.test_integrations import singer_binary
+
     input_path = tmp_path / 'input.jsonl'
     input_path.write_text('\n'.join(json.dumps(m) for m in messages) + '\n')
     config = json.dumps(dict(connection_string=mongodb_url, db_name=database,
                              table_name=table_name))
-    run([DESTINATION, '--config_json', config, '--input_file_path', input_path,
-         '--state', tmp_path / 'state_out.json'])
+    result = subprocess.run(
+        [str(singer_binary()), 'singer', 'destination', 'mongodb', '--config_json', config,
+         '--input_file_path', str(input_path), '--state', str(tmp_path / 'state_out.json')],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert result.returncode == 0, (result.stdout + result.stderr)[-3000:]
 
 
 def test_source_to_destination(mongodb_url, mongo, tmp_path):

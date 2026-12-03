@@ -5,7 +5,7 @@
 ### Data integration connectors on the engine
 
 - The PostgreSQL and MySQL sources and the PostgreSQL, MySQL, ClickHouse, Amazon S3, Google
-  Cloud Storage, Kafka and Delta Lake (S3, Azure) destinations run on the engine
+  Cloud Storage, Kafka, Delta Lake (S3, Azure) and MongoDB destinations run on the engine
   (`mage-service singer`), which `uv pip install "mage-ml[integrations]"` installs. Their
   Python programs are removed. They take the same settings and write the same tables,
   values, files and state; their tests compare each against output recorded from the
@@ -16,6 +16,12 @@
 - A destination batch is one transaction: a run stopped in the middle leaves none of its
   rows, and a batch that lost its connection is written again on a new one.
 - PostgreSQL `LOG_BASED` streams and MySQL sources through an SSH bastion run on the engine.
+- MongoDB destination: 120,000 records inserted in 0.8 s (Python 6.8 s), with a third of
+  the memory. Key fields get an index when none serves them (each update read the whole
+  collection: Python took 22 minutes to upsert 120,000 records, the engine 2.7 s). A full table sync
+  from MongoDB runs again (it failed on the duplicate `_id`s), and its `ACTIVATE_VERSION`
+  removes the documents the source no longer has. A null in a field whose type leaves
+  null out stops the run instead of being stored as the text `None`.
 - Each Python connector's libraries are an extra of `mage-integrations`
   (`uv pip install "mage-integrations[snowflake]"`), so an installation holds only what its
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's

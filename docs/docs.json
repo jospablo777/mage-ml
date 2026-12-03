@@ -416,6 +416,7 @@
               "guides/clickhouse-rust-destination",
               "guides/delta-rust-destination",
               "guides/s3-rust-destination",
+              "guides/mongodb-copy",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

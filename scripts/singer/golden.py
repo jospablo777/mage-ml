@@ -1344,6 +1344,163 @@ def discovery():
                 discover_streams=listed)
     return out
 
+# The singer-sdk sinks (MongoDB) validate with jsonschema's Draft7Validator and FormatChecker.
+VALIDATION7_SCHEMAS = {
+    'draft7': {'type': 'object', 'properties': {
+        'i': {'type': ['integer']}, 'n': {'type': ['null', 'number'], 'exclusiveMinimum': 0,
+                                          'exclusiveMaximum': 10},
+        'm': {'type': 'number', 'minimum': 1, 'maximum': 2, 'multipleOf': 0.5},
+        'c': {'const': 1}, 'cs': {'const': {'a': [1, 'x']}},
+        'e': {'enum': [1, 'two', None, [1]]},
+        'has': {'type': 'array', 'contains': {'type': 'string'}},
+        'names': {'type': 'object', 'propertyNames': {'pattern': '^[a-z]+$'}},
+        'cond': {'if': {'type': 'integer'}, 'then': {'minimum': 5},
+                 'else': {'type': 'string'}},
+        'yes': True, 'no': False,
+        'dep': {'type': 'object', 'dependencies': {'a': ['b'], 'c': {'required': ['d']}}},
+        'items': {'type': 'array', 'items': [{'type': 'integer'}], 'additionalItems': False},
+        'o': {'type': 'object', 'properties': {'k': {'type': 'string'}}, 'required': ['k'],
+              'additionalProperties': False},
+        'ref': {'$ref': '#/definitions/small'},
+        'any': {'type': 'any'},
+    }, 'definitions': {'small': {'type': 'integer', 'maximum': 3}}},
+    'formats': {'type': 'object', 'properties': {
+        'dt': {'type': ['null', 'string'], 'format': 'date-time'},
+        'd': {'type': ['null', 'string'], 'format': 'date'},
+        't': {'type': ['null', 'string'], 'format': 'time'},
+        'mail': {'type': 'string', 'format': 'email'},
+        'v4': {'type': 'string', 'format': 'ipv4'},
+        'v6': {'type': 'string', 'format': 'ipv6'},
+        'u': {'type': 'string', 'format': 'uuid'},
+        'num': {'type': 'integer', 'format': 'date-time'},
+    }},
+}
+
+VALIDATION7_RECORDS = {
+    'draft7': [
+        {}, {'i': 1}, {'i': 1.0}, {'i': 1.5}, {'i': True}, {'i': 10 ** 30}, {'i': '1'},
+        {'i': None}, {'n': 0}, {'n': 0.001}, {'n': 10}, {'n': 9.99}, {'n': None}, {'n': True},
+        {'m': 1}, {'m': 1.5}, {'m': 2.5}, {'m': 1.25}, {'m': 0.5},
+        {'c': 1}, {'c': 1.0}, {'c': True}, {'c': '1'}, {'cs': {'a': [1, 'x']}},
+        {'cs': {'a': [1.0, 'x']}}, {'cs': {'a': [True, 'x']}}, {'cs': {'a': [1]}},
+        {'e': 1}, {'e': True}, {'e': None}, {'e': [1]}, {'e': [1.0]}, {'e': 'one'},
+        {'has': ['x']}, {'has': [1, 'y']}, {'has': [1, 2]}, {'has': []},
+        {'names': {'ab': 1}}, {'names': {'Ab': 1}}, {'names': {}},
+        {'cond': 7}, {'cond': 3}, {'cond': 'x'}, {'cond': 1.5}, {'cond': None},
+        {'yes': [1, {'a': None}]}, {'no': 1}, {'no': None},
+        {'dep': {'a': 1, 'b': 2}}, {'dep': {'a': 1}}, {'dep': {'c': 1, 'd': 1}}, {'dep': {'c': 1}},
+        {'dep': {'b': 1}}, {'items': [1]}, {'items': [1, 2]}, {'items': ['x']}, {'items': []},
+        {'o': {'k': 'v'}}, {'o': {'k': 1}}, {'o': {}}, {'o': {'k': 'v', 'z': 1}},
+        {'ref': 3}, {'ref': 4}, {'ref': 'x'}, {'any': 1},
+    ],
+    'formats': [
+        {'dt': '2024-01-02T03:04:05Z'}, {'dt': '2024-01-02T03:04:05.123456+02:00'},
+        {'dt': '2024-01-02t03:04:05z'}, {'dt': '2024-01-02 03:04:05Z'},
+        {'dt': '2024-01-02T03:04:05'}, {'dt': '2024-02-30T00:00:00Z'},
+        {'dt': '2024-02-29T23:59:59-23:59'}, {'dt': '2023-02-29T00:00:00Z'},
+        {'dt': '0000-01-01T00:00:00Z'}, {'dt': '2024-01-02T24:00:00Z'},
+        {'dt': '2024-01-02T03:04:60Z'}, {'dt': '2024-1-02T03:04:05Z'},
+        {'dt': '2024-01-02T03:04:05.Z'}, {'dt': '2024-01-02T03:04:05+0200'},
+        {'dt': '２０２４-01-02T03:04:05Z'}, {'dt': None}, {'dt': ''},
+        {'d': '2024-02-29'}, {'d': '2023-02-29'}, {'d': '2024-13-01'}, {'d': '2024-1-01'},
+        {'d': '2024-01-02T00:00:00'}, {'d': '20240102'}, {'d': '0000-01-01'}, {'d': '9999-12-31'},
+        {'t': '12:34:56'}, {'t': '1:2:3'}, {'t': '23:59:61'}, {'t': '23:59:62'},
+        {'t': '24:00:00'}, {'t': '12:34:56Z'}, {'t': '12:34:56.5'}, {'t': '12:34'},
+        {'t': ' 12:34:56'}, {'t': '07:08:09'},
+        {'mail': 'a@b'}, {'mail': '@'}, {'mail': 'nobody'}, {'mail': ''},
+        {'v4': '10.0.0.1'}, {'v4': '10.0.0.01'}, {'v4': '256.0.0.1'}, {'v4': '1.2.3'},
+        {'v4': '0.0.0.0'}, {'v4': ' 1.2.3.4'}, {'v4': '1.2.3.4 '}, {'v4': '01.2.3.4'},
+        {'v6': '::1'}, {'v6': 'fe80::1%eth0'}, {'v6': '2001:db8::'}, {'v6': '::ffff:1.2.3.4'},
+        {'v6': '1::2::3'}, {'v6': '12345::'}, {'v6': '1:2:3:4:5:6:7:8'},
+        {'v6': '1:2:3:4:5:6:7:8:9'}, {'v6': 'g::1'}, {'v6': ''}, {'v6': '::ffff:1.2.3.04'},
+        {'u': '01234567-89ab-cdef-0123-456789abcdef'},
+        {'u': '01234567-89AB-CDEF-0123-456789ABCDEF'},
+        {'u': '0123456789abcdef0123456789abcdef'},
+        {'u': '{01234567-89ab-cdef-0123-456789abcdef}'},
+        {'u': 'urn:uuid:01234567-89ab-cdef-0123-456789abcdef'},
+        {'u': '01234567-89ab-cdef-0123-456789abcdeg'}, {'u': '01234567-89ab-cdef-0123456789abcdef'},
+        {'num': 5},
+    ],
+}
+
+
+def validation_draft7():
+    from jsonschema import Draft7Validator, FormatChecker
+
+    cases = []
+    for name, records in VALIDATION7_RECORDS.items():
+        validator = Draft7Validator(VALIDATION7_SCHEMAS[name], format_checker=FormatChecker())
+        for record in records:
+            raw = json.dumps(record)
+            try:
+                validator.validate(json.loads(raw))
+                cases.append(dict(schema=name, record=raw, ok=True, error=None))
+            except Exception as error:
+                cases.append(dict(schema=name, record=raw, ok=False,
+                                  error=f'{type(error).__name__}: {str(error)[:200]}'))
+    return cases
+
+
+MONGODB_COERCE = [
+    ('integer', ['42', ' -7 ', '+5', '1_000', '٣', '1.5', 'x', '', True, False, 1.9, -1.9, 1e20,
+                 [1], {'a': 1}, None, 7]),
+    ('number', ['1.5', ' 2 ', '1e3', 'nan', 'inf', '-Infinity', '1_0.5', 'x', True, 3, 2.5,
+                [1], None]),
+    ('boolean', ['yes', 'Y', ' true ', 'On', '0', 'off', 'F', 'maybe', '', 1, 0, 2, 1.0, 0.0,
+                 None, [1], True]),
+    ('object', ['{"a": [1, 2]}', '{}', '[1]', '1', 'x', "{'a': 1}", [1], 5, None, {'k': 1}]),
+    ('array', ["['x', 'y']", '[1, {"k": None}]', '[]', '(1, 2)', '[True, None]', '{1, 2}',
+               'x', '"x"', '1', 5, {'a': 1}, None, [1]]),
+    ('string', [5, 1.5, -0.0, 1e300, 10 ** 20, True, None, {'a': 1, 'b': [None, 'x']},
+                ['t', 2], {'q': "it's"}, 'x']),
+]
+
+
+def mongodb_coerce():
+    """What MongoDbSink.preprocess_record makes of a value of a column of one type (and of
+    the same type with null): the value stored, or the error."""
+    from mage_integrations.destinations.mongodb.target_mongodb.sinks import MongoDbSink
+
+    class Sink:
+        pass
+
+    cases = []
+    for kind, values in MONGODB_COERCE:
+        for types in ([kind], ['null', kind]):
+            for value in values:
+                sink = Sink()
+                sink.schema = {'properties': {'v': {'type': types}}}
+                try:
+                    out = MongoDbSink.preprocess_record(sink, {'v': value}, {})['v']
+                    if isinstance(out, float) and out != out:
+                        out = 'NaN'
+                    elif isinstance(out, float) and out in (float('inf'), float('-inf')):
+                        out = 'Infinity' if out > 0 else '-Infinity'
+                    elif isinstance(out, tuple):
+                        out = dict(tuple=list(out))
+                    elif isinstance(out, set):
+                        out = dict(set=sorted(out))
+                    cases.append(dict(types=types, value=value, out=out))
+                except Exception as error:
+                    cases.append(dict(types=types, value=value, error=type(error).__name__))
+    return cases
+
+
+def formats_draft7():
+    """jsonschema's FormatChecker on the formats the engine checks."""
+    from jsonschema import FormatChecker
+
+    checker = FormatChecker()
+    values = {
+        name: [r[key] for r in VALIDATION7_RECORDS['formats'] for key in r if key == field
+               and isinstance(r[key], str)]
+        for name, field in (('date-time', 'dt'), ('date', 'd'), ('time', 't'),
+                            ('email', 'mail'), ('ipv4', 'v4'), ('ipv6', 'v6'), ('uuid', 'u'))
+    }
+    return [dict(format=name, value=value, ok=checker.conforms(value, name))
+            for name, texts in values.items() for value in texts]
+
+
 def kept(name, compute):
     """
     A fixture recorded from a Python program, or, once the program is removed (ADR-0050,
@@ -1374,6 +1531,8 @@ def main():
         sdk_names=kept('sdk_names', sdk_names),
         clickhouse_types=kept('clickhouse_types', clickhouse_types),
         sdk_dates=sdk_dates(), discovery=kept('discovery', discovery),
+        validation7_schemas=VALIDATION7_SCHEMAS, validation7=validation_draft7(),
+        formats7=formats_draft7(), mongodb_coerce=kept('mongodb_coerce', mongodb_coerce),
     )
     pg_text = postgres_text_values()
     if pg_text is not None:

@@ -4427,7 +4427,6 @@ hubspot = [
 ]
 mongodb = [
     { name = "pymongo" },
-    { name = "singer-sdk" },
     { name = "terminaltables" },
 ]
 opensearch = [
@@ -4563,7 +4562,6 @@ requires-dist = [
     { name = "simple-salesforce", marker = "extra == 'salesforce'", specifier = "~=1.12.5" },
     { name = "simplejson" },
     { name = "singer-sdk", marker = "extra == 'elasticsearch'", specifier = ">=0.50,<1" },
-    { name = "singer-sdk", marker = "extra == 'mongodb'", specifier = ">=0.50,<1" },
     { name = "singer-sdk", marker = "extra == 'opensearch'", specifier = ">=0.50,<1" },
     { name = "singer-sdk", marker = "extra == 'salesforce'", specifier = ">=0.50,<1" },
     { name = "snowflake-connector-python", marker = "extra == 'snowflake'", specifier = ">=4.0.0" },

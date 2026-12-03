@@ -110,8 +110,46 @@ impl RecordValidator {
     }
 }
 
+/// A draft 7 bound: its keyword, whether a comparison passes it, and its words.
+type Bound = (&'static str, fn(Ordering) -> bool, &'static str);
+
+/// Which validator's rules: fastjsonschema's draft 4 (the base destinations) or jsonschema's
+/// Draft7Validator with its FormatChecker (the singer-sdk sinks).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Draft {
+    Four,
+    Seven,
+}
+
 struct Check<'a> {
     root: &'a PyValue,
+    draft: Draft,
+}
+
+/// A record checked as the singer-sdk sinks check it: jsonschema's `Draft7Validator` with
+/// `FormatChecker()`, over the whole schema (fields outside it pass unless the schema says
+/// otherwise). Formats checked as an installation of MageML checks them (jupyter-events
+/// brings `jsonschema[format-nongpl]`): `date-time`, `date`, `time`, `email`, `ipv4`,
+/// `ipv6` and `uuid`. Other formats (`uri`, `hostname`, `duration`, ...) are not checked:
+/// the same schema passed or failed by the packages a Python installation happened to hold.
+#[derive(Debug)]
+pub struct Draft7Validator {
+    schema: PyValue,
+}
+
+impl Draft7Validator {
+    pub fn new(schema: &PyValue) -> Result<Draft7Validator, SingerError> {
+        let validator = Draft7Validator {
+            schema: schema.clone(),
+        };
+        // Patterns and references that cannot be read fail now, not at the first record.
+        Check::seven(&validator.schema).compile_check(&validator.schema)?;
+        Ok(validator)
+    }
+
+    pub fn validate(&self, record: &PyValue) -> Result<(), SingerError> {
+        Check::seven(&self.schema).value(&self.schema, record, "data")
+    }
 }
 
 fn fail(path: &str, what: &str) -> SingerError {
@@ -176,16 +214,21 @@ pub(crate) fn py_eq(a: &PyValue, b: &PyValue) -> bool {
     }
 }
 
-fn is_type(value: &PyValue, name: &str) -> Result<bool, SingerError> {
+fn is_type(value: &PyValue, name: &str, draft: Draft) -> Result<bool, SingerError> {
     Ok(match name {
         "null" => value.is_null(),
         "boolean" => matches!(value, PyValue::Bool(_)),
-        "integer" => matches!(value, PyValue::Int(_)),
+        // Draft 6 on: a float with no fraction is an integer.
+        "integer" => match value {
+            PyValue::Int(_) => true,
+            PyValue::Float(f) => draft == Draft::Seven && f.is_finite() && f.fract() == 0.0,
+            _ => false,
+        },
         "number" => matches!(value, PyValue::Int(_) | PyValue::Float(_)),
         "string" => matches!(value, PyValue::Str(_)),
         "array" => matches!(value, PyValue::List(_)),
         "object" => matches!(value, PyValue::Dict(_)),
-        "any" => true,
+        "any" if draft == Draft::Four => true,
         other => {
             return Err(SingerError::Invalid(format!(
                 "Unknown type {other:?} in the stream schema."
@@ -215,7 +258,17 @@ fn regex(pattern: &str) -> Result<regex::Regex, SingerError> {
 
 impl<'a> Check<'a> {
     fn new(root: &'a PyValue) -> Self {
-        Check { root }
+        Check {
+            root,
+            draft: Draft::Four,
+        }
+    }
+
+    fn seven(root: &'a PyValue) -> Self {
+        Check {
+            root,
+            draft: Draft::Seven,
+        }
     }
 
     /// Checks that a schema's own parts can be read (types, patterns, references).
@@ -233,8 +286,11 @@ impl<'a> Check<'a> {
         for (key, value) in pairs {
             match key.as_str() {
                 "type" => {
-                    for name in types_of(Some(value)) {
-                        is_type(&PyValue::Null, &name)?;
+                    // jsonschema refuses an unknown type at the first value it checks.
+                    if self.draft == Draft::Four {
+                        for name in types_of(Some(value)) {
+                            is_type(&PyValue::Null, &name, self.draft)?;
+                        }
                     }
                 }
                 "pattern" => {
@@ -255,7 +311,15 @@ impl<'a> Check<'a> {
                         self.compile_check_at(sub, depth + 1)?;
                     }
                 }
-                "items" | "additionalItems" | "additionalProperties" | "not" => match value {
+                "items"
+                | "additionalItems"
+                | "additionalProperties"
+                | "not"
+                | "contains"
+                | "propertyNames"
+                | "if"
+                | "then"
+                | "else" => match value {
                     PyValue::List(items) => {
                         for item in items {
                             self.compile_check_at(item, depth + 1)?;
@@ -310,6 +374,9 @@ impl<'a> Check<'a> {
         }
         let PyValue::Dict(_) = schema else {
             // true/false schemas are draft 6; draft 4 treats them as no constraint.
+            if self.draft == Draft::Seven && matches!(schema, PyValue::Bool(false)) {
+                return Err(fail(path, "valid: the schema is false"));
+            }
             return Ok(());
         };
         if let Some(reference) = schema.get("$ref").and_then(PyValue::as_str) {
@@ -321,7 +388,7 @@ impl<'a> Check<'a> {
             let names = types_of(Some(types));
             let mut matched = false;
             for name in &names {
-                if is_type(value, name)? {
+                if is_type(value, name, self.draft)? {
                     matched = true;
                     break;
                 }
@@ -370,7 +437,27 @@ impl<'a> Check<'a> {
         {
             return Err(fail(path, "not valid by the not definition"));
         }
-        if let Some(n) = num(value) {
+        if self.draft == Draft::Seven {
+            if let Some(constant) = schema.get("const")
+                && !py_eq(constant, value)
+            {
+                return Err(fail(path, &format!("{} (const)", constant.dumps())));
+            }
+            if let Some(condition) = schema.get("if") {
+                let branch = if self.value_at(condition, value, path, depth + 1).is_ok() {
+                    schema.get("then")
+                } else {
+                    schema.get("else")
+                };
+                if let Some(branch) = branch {
+                    self.value_at(branch, value, path, depth + 1)?;
+                }
+            }
+        }
+        // jsonschema checks numbers' bounds on numbers only: True is not one there.
+        if let Some(n) = num(value)
+            && !(self.draft == Draft::Seven && matches!(value, PyValue::Bool(_)))
+        {
             self.numbers(schema, n, path)?;
         }
         match value {
@@ -385,6 +472,9 @@ impl<'a> Check<'a> {
     fn numbers(&self, schema: &PyValue, n: Num, path: &str) -> Result<(), SingerError> {
         let bound = |key: &str| schema.get(key).and_then(num);
         let exclusive = |key: &str| schema.get(key).is_some_and(PyValue::truthy);
+        if self.draft == Draft::Seven {
+            return self.numbers7(schema, n, path);
+        }
         if let Some(max) = bound("maximum") {
             let order = compare(n, max);
             let ok = if exclusive("exclusiveMaximum") {
@@ -441,7 +531,62 @@ impl<'a> Check<'a> {
         Ok(())
     }
 
+    /// Draft 7's bounds: `maximum` and `minimum` inclusive, `exclusiveMaximum` and
+    /// `exclusiveMinimum` numbers of their own.
+    fn numbers7(&self, schema: &PyValue, n: Num, path: &str) -> Result<(), SingerError> {
+        let bound = |key: &str| {
+            schema
+                .get(key)
+                .filter(|b| !matches!(b, PyValue::Bool(_)))
+                .and_then(num)
+        };
+        let checks: [Bound; 4] = [
+            (
+                "maximum",
+                |o| o != Ordering::Greater,
+                "smaller than or equal to",
+            ),
+            ("exclusiveMaximum", |o| o == Ordering::Less, "smaller than"),
+            (
+                "minimum",
+                |o| o != Ordering::Less,
+                "bigger than or equal to",
+            ),
+            (
+                "exclusiveMinimum",
+                |o| o == Ordering::Greater,
+                "bigger than",
+            ),
+        ];
+        for (key, ok, words) in checks {
+            if let Some(limit) = bound(key)
+                && !compare(n, limit).is_some_and(ok)
+            {
+                return Err(fail(
+                    path,
+                    &format!("{words} {}", schema.get(key).unwrap().dumps()),
+                ));
+            }
+        }
+        if let Some(step) = bound("multipleOf") {
+            let quotient = as_f64(n) / as_f64(step);
+            if quotient.fract() != 0.0 || !quotient.is_finite() {
+                return Err(fail(
+                    path,
+                    &format!("multiple of {}", schema.get("multipleOf").unwrap().dumps()),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn strings(&self, schema: &PyValue, s: &str, path: &str) -> Result<(), SingerError> {
+        if self.draft == Draft::Seven
+            && let Some(format) = schema.get("format").and_then(PyValue::as_str)
+            && !crate::formats::conforms(format, s)
+        {
+            return Err(fail(path, &format!("a valid {format}: {s:?} is not")));
+        }
         let length = s.chars().count();
         let limit = |key: &str| schema.get(key).and_then(num).map(as_f64);
         if let Some(max) = limit("maxLength")
@@ -523,7 +668,21 @@ impl<'a> Check<'a> {
                     self.value_at(sub, item, &format!("{path}[{i}]"), depth + 1)?;
                 }
             }
+            Some(PyValue::Bool(false)) if self.draft == Draft::Seven && !items.is_empty() => {
+                return Err(fail(path, "empty: its items schema is false"));
+            }
             _ => {}
+        }
+        if self.draft == Draft::Seven
+            && let Some(wanted) = schema.get("contains")
+            && !items
+                .iter()
+                .any(|item| self.value_at(wanted, item, path, depth + 1).is_ok())
+        {
+            return Err(fail(
+                path,
+                "containing an item valid by the contains definition",
+            ));
         }
         Ok(())
     }
@@ -558,6 +717,18 @@ impl<'a> Check<'a> {
                 .collect();
             if !missing.is_empty() {
                 return Err(fail(path, &format!("contain {missing:?} properties")));
+            }
+        }
+        if self.draft == Draft::Seven
+            && let Some(names) = schema.get("propertyNames")
+        {
+            for (key, _) in pairs {
+                self.value_at(
+                    names,
+                    &PyValue::Str(key.clone()),
+                    &format!("{path}.{key}"),
+                    depth + 1,
+                )?;
             }
         }
         let properties = schema.get("properties");
@@ -625,6 +796,26 @@ impl<'a> Check<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn records_pass_and_fail_as_draft7_judges_them() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/golden/validation7.json")).unwrap();
+        let schemas =
+            PyValue::parse(include_str!("../tests/golden/validation7_schemas.json")).unwrap();
+        for case in cases.as_array().unwrap() {
+            let name = case["schema"].as_str().unwrap();
+            let validator = Draft7Validator::new(schemas.get(name).unwrap()).unwrap();
+            let raw = case["record"].as_str().unwrap();
+            let result = validator.validate(&PyValue::parse(raw).unwrap());
+            assert_eq!(
+                result.is_ok(),
+                case["ok"].as_bool().unwrap(),
+                "{name} {raw}: Python said {}, we said {result:?}",
+                case["error"]
+            );
+        }
+    }
 
     #[test]
     fn records_pass_and_fail_as_python_judges_them() {

@@ -403,10 +403,18 @@ def test_the_rust_destination_writes_through_a_server_restart(restartable_clickh
 
 
 def test_a_table_prepared_while_the_server_restarts(restartable_clickhouse, tmp_path):
-    """The restart lands as the destination starts, while it makes the table: that is
-    tried again too (it failed the sync, I-706)."""
+    """The server is down as the destination starts and makes the table: that is tried
+    again too (it failed the sync, I-706). Stopped first, so the outage always lands on the
+    table's preparation (a restart begun beside the start landed on the write under load)."""
     container, settings = restartable_clickhouse
-    restarter = restart_soon(container, after=0)
+    subprocess.run(['docker', 'stop', '-t', '0', container], capture_output=True, check=True)
+
+    def start_again():
+        time.sleep(2)
+        subprocess.run(['docker', 'start', container], capture_output=True)
+
+    restarter = threading.Thread(target=start_again)
+    restarter.start()
     try:
         rust = write('rust', settings, 'test', 'prepared', rows(1000), tmp_path,
                      env=dict(MAGE_SINGER_RETRY_SECONDS='1', MAGE_SINGER_RETRIES='8'))

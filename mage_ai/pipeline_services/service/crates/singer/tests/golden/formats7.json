@@ -1,0 +1,322 @@
+[
+ {
+  "format": "date-time",
+  "value": "2024-01-02T03:04:05Z",
+  "ok": true
+ },
+ {
+  "format": "date-time",
+  "value": "2024-01-02T03:04:05.123456+02:00",
+  "ok": true
+ },
+ {
+  "format": "date-time",
+  "value": "2024-01-02t03:04:05z",
+  "ok": true
+ },
+ {
+  "format": "date-time",
+  "value": "2024-01-02 03:04:05Z",
+  "ok": false
+ },
+ {
+  "format": "date-time",
+  "value": "2024-01-02T03:04:05",
+  "ok": false
+ },
+ {
+  "format": "date-time",
+  "value": "2024-02-30T00:00:00Z",
+  "ok": false
+ },
+ {
+  "format": "date-time",
+  "value": "2024-02-29T23:59:59-23:59",
+  "ok": true
+ },
+ {
+  "format": "date-time",
+  "value": "2023-02-29T00:00:00Z",
+  "ok": false
+ },
+ {
+  "format": "date-time",
+  "value": "0000-01-01T00:00:00Z",
+  "ok": false
+ },
+ {
+  "format": "date-time",
+  "value": "2024-01-02T24:00:00Z",
+  "ok": false
+ },
+ {
+  "format": "date-time",
+  "value": "2024-01-02T03:04:60Z",
+  "ok": false
+ },
+ {
+  "format": "date-time",
+  "value": "2024-1-02T03:04:05Z",
+  "ok": false
+ },
+ {
+  "format": "date-time",
+  "value": "2024-01-02T03:04:05.Z",
+  "ok": false
+ },
+ {
+  "format": "date-time",
+  "value": "2024-01-02T03:04:05+0200",
+  "ok": false
+ },
+ {
+  "format": "date-time",
+  "value": "２０２４-01-02T03:04:05Z",
+  "ok": false
+ },
+ {
+  "format": "date-time",
+  "value": "",
+  "ok": false
+ },
+ {
+  "format": "date",
+  "value": "2024-02-29",
+  "ok": true
+ },
+ {
+  "format": "date",
+  "value": "2023-02-29",
+  "ok": false
+ },
+ {
+  "format": "date",
+  "value": "2024-13-01",
+  "ok": false
+ },
+ {
+  "format": "date",
+  "value": "2024-1-01",
+  "ok": false
+ },
+ {
+  "format": "date",
+  "value": "2024-01-02T00:00:00",
+  "ok": false
+ },
+ {
+  "format": "date",
+  "value": "20240102",
+  "ok": false
+ },
+ {
+  "format": "date",
+  "value": "0000-01-01",
+  "ok": false
+ },
+ {
+  "format": "date",
+  "value": "9999-12-31",
+  "ok": true
+ },
+ {
+  "format": "time",
+  "value": "12:34:56",
+  "ok": true
+ },
+ {
+  "format": "time",
+  "value": "1:2:3",
+  "ok": true
+ },
+ {
+  "format": "time",
+  "value": "23:59:61",
+  "ok": false
+ },
+ {
+  "format": "time",
+  "value": "23:59:62",
+  "ok": false
+ },
+ {
+  "format": "time",
+  "value": "24:00:00",
+  "ok": false
+ },
+ {
+  "format": "time",
+  "value": "12:34:56Z",
+  "ok": false
+ },
+ {
+  "format": "time",
+  "value": "12:34:56.5",
+  "ok": false
+ },
+ {
+  "format": "time",
+  "value": "12:34",
+  "ok": false
+ },
+ {
+  "format": "time",
+  "value": " 12:34:56",
+  "ok": false
+ },
+ {
+  "format": "time",
+  "value": "07:08:09",
+  "ok": true
+ },
+ {
+  "format": "email",
+  "value": "a@b",
+  "ok": true
+ },
+ {
+  "format": "email",
+  "value": "@",
+  "ok": true
+ },
+ {
+  "format": "email",
+  "value": "nobody",
+  "ok": false
+ },
+ {
+  "format": "email",
+  "value": "",
+  "ok": false
+ },
+ {
+  "format": "ipv4",
+  "value": "10.0.0.1",
+  "ok": true
+ },
+ {
+  "format": "ipv4",
+  "value": "10.0.0.01",
+  "ok": false
+ },
+ {
+  "format": "ipv4",
+  "value": "256.0.0.1",
+  "ok": false
+ },
+ {
+  "format": "ipv4",
+  "value": "1.2.3",
+  "ok": false
+ },
+ {
+  "format": "ipv4",
+  "value": "0.0.0.0",
+  "ok": true
+ },
+ {
+  "format": "ipv4",
+  "value": " 1.2.3.4",
+  "ok": false
+ },
+ {
+  "format": "ipv4",
+  "value": "1.2.3.4 ",
+  "ok": false
+ },
+ {
+  "format": "ipv4",
+  "value": "01.2.3.4",
+  "ok": false
+ },
+ {
+  "format": "ipv6",
+  "value": "::1",
+  "ok": true
+ },
+ {
+  "format": "ipv6",
+  "value": "fe80::1%eth0",
+  "ok": false
+ },
+ {
+  "format": "ipv6",
+  "value": "2001:db8::",
+  "ok": true
+ },
+ {
+  "format": "ipv6",
+  "value": "::ffff:1.2.3.4",
+  "ok": true
+ },
+ {
+  "format": "ipv6",
+  "value": "1::2::3",
+  "ok": false
+ },
+ {
+  "format": "ipv6",
+  "value": "12345::",
+  "ok": false
+ },
+ {
+  "format": "ipv6",
+  "value": "1:2:3:4:5:6:7:8",
+  "ok": true
+ },
+ {
+  "format": "ipv6",
+  "value": "1:2:3:4:5:6:7:8:9",
+  "ok": false
+ },
+ {
+  "format": "ipv6",
+  "value": "g::1",
+  "ok": false
+ },
+ {
+  "format": "ipv6",
+  "value": "",
+  "ok": false
+ },
+ {
+  "format": "ipv6",
+  "value": "::ffff:1.2.3.04",
+  "ok": false
+ },
+ {
+  "format": "uuid",
+  "value": "01234567-89ab-cdef-0123-456789abcdef",
+  "ok": true
+ },
+ {
+  "format": "uuid",
+  "value": "01234567-89AB-CDEF-0123-456789ABCDEF",
+  "ok": true
+ },
+ {
+  "format": "uuid",
+  "value": "0123456789abcdef0123456789abcdef",
+  "ok": false
+ },
+ {
+  "format": "uuid",
+  "value": "{01234567-89ab-cdef-0123-456789abcdef}",
+  "ok": false
+ },
+ {
+  "format": "uuid",
+  "value": "urn:uuid:01234567-89ab-cdef-0123-456789abcdef",
+  "ok": false
+ },
+ {
+  "format": "uuid",
+  "value": "01234567-89ab-cdef-0123-456789abcdeg",
+  "ok": false
+ },
+ {
+  "format": "uuid",
+  "value": "01234567-89ab-cdef-0123456789abcdef",
+  "ok": false
+ }
+]

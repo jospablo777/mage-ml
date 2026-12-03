@@ -32,6 +32,8 @@ pub(crate) const DESTINATIONS: &[&str] = &[
     "google_cloud_storage",
     #[cfg(feature = "kafka")]
     "kafka",
+    #[cfg(feature = "mongodb")]
+    "mongodb",
     #[cfg(feature = "mysql")]
     "mysql",
     "postgresql",
@@ -328,6 +330,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         (Role::Destination, "mysql") if DESTINATIONS.contains(&"mysql") => "MySQL",
         (Role::Destination, "kafka") if DESTINATIONS.contains(&"kafka") => "Kafka",
         (Role::Destination, "clickhouse") if DESTINATIONS.contains(&"clickhouse") => "Clickhouse",
+        (Role::Destination, "mongodb") if DESTINATIONS.contains(&"mongodb") => "MongoDb",
         (Role::Destination, "amazon_s3") if DESTINATIONS.contains(&"amazon_s3") => "AmazonS3",
         (Role::Destination, "google_cloud_storage")
             if DESTINATIONS.contains(&"google_cloud_storage") =>
@@ -723,6 +726,8 @@ fn destination(
     match args.name.as_str() {
         #[cfg(feature = "clickhouse")]
         "clickhouse" => clickhouse_destination(args, lines, &config),
+        #[cfg(feature = "mongodb")]
+        "mongodb" => mongodb_destination(args, lines, &config, handle),
         #[cfg(feature = "object-store")]
         "amazon_s3" | "google_cloud_storage" => {
             use mage_connector_objectstore::singer::{Program, SingerObjects};
@@ -828,10 +833,63 @@ fn clickhouse_destination(
             .is_some_and(PyValue::truthy),
         // Python writes every 10,000 records; ClickHouse prefers fewer, larger inserts.
         max_size: 100_000,
+        names: mage_singer::sdk::SdkNames::Conformed,
+        // The ClickHouse sink turned singer-sdk's validation off.
+        coerce: false,
+        validate: false,
         retry: mage_singer::RetryPolicy::from_env(),
         sleep: Box::new(std::thread::sleep),
     };
-    let input: Box<dyn BufRead> = match &args.input_file_path {
+    SdkRun::new(options, &mut writer, lines).run(input(args)?)
+}
+
+/// The MongoDB destination: singer-sdk's run, with the MongoDB sink's conversions and
+/// singer-sdk's validation.
+#[cfg(feature = "mongodb")]
+fn mongodb_destination(
+    args: &SingerArgs,
+    lines: &mut Lines,
+    config: &PyValue,
+    handle: tokio::runtime::Handle,
+) -> Result<(), SingerError> {
+    use mage_connector_mongodb::singer_destination::SingerMongo;
+    use mage_singer::sdk::{SdkNames, SdkOptions, SdkRun};
+
+    let mut writer = SingerMongo::connect(handle, config)?;
+    if args.test_connection {
+        lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));
+        return writer.check();
+    }
+    if args.truncate_table {
+        return Err(SingerError::Invalid(
+            "MongoDb cannot truncate its table before a FULL_TABLE sync.".into(),
+        ));
+    }
+    let options = SdkOptions {
+        table_name: config
+            .get("table_name")
+            .and_then(PyValue::as_str)
+            .filter(|t| !t.is_empty())
+            .map(str::to_string),
+        record_metadata: config
+            .get("add_record_metadata")
+            .is_some_and(PyValue::truthy),
+        // The Python sink held 100,000; what a batch holds changes neither the documents nor
+        // their order, and 10,000 keeps the peak below the Python program's (measured:
+        // 120,000 records, 422 MB at 100,000).
+        max_size: 10_000,
+        names: SdkNames::AsSent,
+        coerce: true,
+        validate: true,
+        retry: mage_singer::RetryPolicy::from_env(),
+        sleep: Box::new(std::thread::sleep),
+    };
+    SdkRun::new(options, &mut writer, lines).run(input(args)?)
+}
+
+/// The Singer lines: the input file, else standard input.
+fn input(args: &SingerArgs) -> Result<Box<dyn BufRead>, SingerError> {
+    Ok(match &args.input_file_path {
         Some(path) => Box::new(BufReader::with_capacity(
             1 << 20,
             std::fs::File::open(path).map_err(|e| {
@@ -839,8 +897,7 @@ fn clickhouse_destination(
             })?,
         )),
         None => Box::new(BufReader::with_capacity(1 << 20, std::io::stdin())),
-    };
-    SdkRun::new(options, &mut writer, lines).run(input)
+    })
 }
 
 /// Runs a destination's writer: a connection test, a truncation, or the input's lines.

@@ -1,0 +1,164 @@
+{
+ "draft7": {
+  "type": "object",
+  "properties": {
+   "i": {
+    "type": [
+     "integer"
+    ]
+   },
+   "n": {
+    "type": [
+     "null",
+     "number"
+    ],
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 10
+   },
+   "m": {
+    "type": "number",
+    "minimum": 1,
+    "maximum": 2,
+    "multipleOf": 0.5
+   },
+   "c": {
+    "const": 1
+   },
+   "cs": {
+    "const": {
+     "a": [
+      1,
+      "x"
+     ]
+    }
+   },
+   "e": {
+    "enum": [
+     1,
+     "two",
+     null,
+     [
+      1
+     ]
+    ]
+   },
+   "has": {
+    "type": "array",
+    "contains": {
+     "type": "string"
+    }
+   },
+   "names": {
+    "type": "object",
+    "propertyNames": {
+     "pattern": "^[a-z]+$"
+    }
+   },
+   "cond": {
+    "if": {
+     "type": "integer"
+    },
+    "then": {
+     "minimum": 5
+    },
+    "else": {
+     "type": "string"
+    }
+   },
+   "yes": true,
+   "no": false,
+   "dep": {
+    "type": "object",
+    "dependencies": {
+     "a": [
+      "b"
+     ],
+     "c": {
+      "required": [
+       "d"
+      ]
+     }
+    }
+   },
+   "items": {
+    "type": "array",
+    "items": [
+     {
+      "type": "integer"
+     }
+    ],
+    "additionalItems": false
+   },
+   "o": {
+    "type": "object",
+    "properties": {
+     "k": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "k"
+    ],
+    "additionalProperties": false
+   },
+   "ref": {
+    "$ref": "#/definitions/small"
+   },
+   "any": {
+    "type": "any"
+   }
+  },
+  "definitions": {
+   "small": {
+    "type": "integer",
+    "maximum": 3
+   }
+  }
+ },
+ "formats": {
+  "type": "object",
+  "properties": {
+   "dt": {
+    "type": [
+     "null",
+     "string"
+    ],
+    "format": "date-time"
+   },
+   "d": {
+    "type": [
+     "null",
+     "string"
+    ],
+    "format": "date"
+   },
+   "t": {
+    "type": [
+     "null",
+     "string"
+    ],
+    "format": "time"
+   },
+   "mail": {
+    "type": "string",
+    "format": "email"
+   },
+   "v4": {
+    "type": "string",
+    "format": "ipv4"
+   },
+   "v6": {
+    "type": "string",
+    "format": "ipv6"
+   },
+   "u": {
+    "type": "string",
+    "format": "uuid"
+   },
+   "num": {
+    "type": "integer",
+    "format": "date-time"
+   }
+  }
+ }
+}
