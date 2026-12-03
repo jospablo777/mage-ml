@@ -1,0 +1,162 @@
+[
+ {
+  "name": "id",
+  "conformed": "id"
+ },
+ {
+  "name": "ID",
+  "conformed": "id"
+ },
+ {
+  "name": "Customer Name",
+  "conformed": "customer_name"
+ },
+ {
+  "name": "order-id",
+  "conformed": "order_id"
+ },
+ {
+  "name": "a.b",
+  "conformed": "a_b"
+ },
+ {
+  "name": "select",
+  "conformed": "select"
+ },
+ {
+  "name": "Select",
+  "conformed": "select"
+ },
+ {
+  "name": "from",
+  "conformed": "from"
+ },
+ {
+  "name": "as",
+  "conformed": "as"
+ },
+ {
+  "name": "limit",
+  "conformed": "limit"
+ },
+ {
+  "name": "to",
+  "conformed": "to"
+ },
+ {
+  "name": "group",
+  "conformed": "group"
+ },
+ {
+  "name": "order",
+  "conformed": "order"
+ },
+ {
+  "name": "join",
+  "conformed": "join"
+ },
+ {
+  "name": "references",
+  "conformed": "references"
+ },
+ {
+  "name": "default",
+  "conformed": "default"
+ },
+ {
+  "name": "año",
+  "conformed": "ao"
+ },
+ {
+  "name": "Größe",
+  "conformed": "gre"
+ },
+ {
+  "name": "naïve",
+  "conformed": "nave"
+ },
+ {
+  "name": "x²",
+  "conformed": "x"
+ },
+ {
+  "name": "数据",
+  "error": "IndexError"
+ },
+ {
+  "name": "col$1",
+  "conformed": "col1"
+ },
+ {
+  "name": "é",
+  "conformed": "e"
+ },
+ {
+  "name": "_mage_created_at",
+  "conformed": "_mage_created_at"
+ },
+ {
+  "name": "",
+  "error": "IndexError"
+ },
+ {
+  "name": " ",
+  "error": "IndexError"
+ },
+ {
+  "name": "a b\tc",
+  "conformed": "a_b\tc"
+ },
+ {
+  "name": "émoji🚀",
+  "conformed": "moji"
+ },
+ {
+  "name": "Ⅻ",
+  "error": "IndexError"
+ },
+ {
+  "name": "٣",
+  "error": "IndexError"
+ },
+ {
+  "name": "ǅ",
+  "error": "IndexError"
+ },
+ {
+  "name": "1abc",
+  "conformed": "babc"
+ },
+ {
+  "name": "  padded  ",
+  "conformed": "padded"
+ },
+ {
+  "name": "a-b.c d",
+  "conformed": "a_b_c_d"
+ },
+ {
+  "name": "数据",
+  "error": "IndexError"
+ },
+ {
+  "name": "!!!",
+  "error": "IndexError"
+ },
+ {
+  "name": "x²",
+  "conformed": "x"
+ },
+ {
+  "name": "Größe",
+  "conformed": "gre"
+ },
+ {
+  "name": "9",
+  "conformed": "j"
+ },
+ {
+  "name": "MiXeD",
+  "conformed": "mixed"
+ }
+]

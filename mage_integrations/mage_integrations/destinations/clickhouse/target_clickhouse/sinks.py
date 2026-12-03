@@ -55,10 +55,19 @@ class ClickhouseConnector(SQLConnector):
         around to 1, numbers Float32, and date-times DateTime, without microseconds; and
         no column was Nullable, so NULL became 0, '', false or 1970-01-01.
         """
-        types = jsonschema_type.get('type') or ['string']
+        types = jsonschema_type.get('type') or []
         if isinstance(types, str):
             types = [types]
         string_format = jsonschema_type.get('format')
+        # A column typed by anyOf takes its options' types and format: it was a String that
+        # was not Nullable, so its nulls became '' (I-673).
+        for option in jsonschema_type.get('anyOf') or []:
+            if not isinstance(option, dict):
+                continue
+            option_types = option.get('type') or []
+            types = types + ([option_types] if isinstance(option_types, str) else option_types)
+            string_format = string_format or option.get('format')
+        types = types or ['string']
         if 'integer' in types:
             sql_type = ch_types.Int64()
         elif 'number' in types:

@@ -1,0 +1,131 @@
+[
+ {
+  "schema": {
+   "type": [
+    "integer"
+   ]
+  },
+  "type": "Int64"
+ },
+ {
+  "schema": {
+   "type": [
+    "null",
+    "integer"
+   ]
+  },
+  "type": "Nullable(Int64)"
+ },
+ {
+  "schema": {
+   "type": "number"
+  },
+  "type": "Float64"
+ },
+ {
+  "schema": {
+   "type": [
+    "boolean",
+    "null"
+   ]
+  },
+  "type": "Nullable(Bool)"
+ },
+ {
+  "schema": {
+   "type": [
+    "string"
+   ],
+   "format": "date-time"
+  },
+  "type": "DateTime64(6, 'UTC')"
+ },
+ {
+  "schema": {
+   "type": [
+    "null",
+    "string"
+   ],
+   "format": "date"
+  },
+  "type": "Nullable(Date32)"
+ },
+ {
+  "schema": {
+   "type": [
+    "string"
+   ],
+   "format": "time"
+  },
+  "type": "String"
+ },
+ {
+  "schema": {
+   "type": [
+    "object"
+   ]
+  },
+  "type": "String"
+ },
+ {
+  "schema": {
+   "type": [
+    "array",
+    "null"
+   ]
+  },
+  "type": "Nullable(String)"
+ },
+ {
+  "schema": {},
+  "type": "String"
+ },
+ {
+  "schema": {
+   "type": [
+    "string",
+    "integer"
+   ]
+  },
+  "type": "Nullable(Int64)"
+ },
+ {
+  "schema": {
+   "type": "null"
+  },
+  "type": "Nullable(String)"
+ },
+ {
+  "schema": {
+   "type": [
+    "number",
+    "null"
+   ],
+   "format": "date-time"
+  },
+  "type": "Nullable(Float64)"
+ },
+ {
+  "schema": {
+   "anyOf": [
+    {
+     "type": "string",
+     "format": "date-time"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "type": "Nullable(DateTime64(6, 'UTC'))"
+ },
+ {
+  "schema": {
+   "type": [
+    "integer",
+    "number"
+   ]
+  },
+  "type": "Nullable(Int64)"
+ }
+]

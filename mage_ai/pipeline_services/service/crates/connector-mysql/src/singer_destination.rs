@@ -158,6 +158,122 @@ impl SingerMySql {
         })
     }
 
+    /// An upsert into a table with rows, by a staging table: each key's last record loaded
+    /// into a TEMPORARY copy of the table's columns, then moved with one INSERT ... SELECT
+    /// ... ON DUPLICATE KEY UPDATE. None when it does not apply (a unique index on other
+    /// columns, where rows could conflict on either; a staging table MySQL refuses) or was
+    /// not clean: the batch then goes by INSERT.
+    #[allow(clippy::too_many_arguments)]
+    fn upsert_staged(
+        &mut self,
+        handle: &Handle,
+        stream: &StreamSchema,
+        records: &dyn Records,
+        columns: &[Column],
+        names: &[String],
+        tail: &str,
+        unique: &[String],
+    ) -> Result<Option<u64>, SingerError> {
+        let (database, table) = (self.database.clone(), self.table.clone());
+        let full = full_table_name(&database, &table);
+        let conn = self.conn()?;
+        let sets: Vec<String> = handle
+            .block_on(conn.exec(
+                "SELECT GROUP_CONCAT(LOWER(column_name) ORDER BY LOWER(column_name)) \
+                 FROM information_schema.statistics WHERE table_schema = ? \
+                 AND table_name = ? AND non_unique = 0 GROUP BY index_name",
+                (&database, &table),
+            ))
+            .map_err(|e| error("reading the table's unique indexes", e))?;
+        let mut wanted: Vec<String> = unique.iter().map(|c| c.to_lowercase()).collect();
+        wanted.sort();
+        let wanted = wanted.join(",");
+        if sets.is_empty() || sets.iter().any(|set| *set != wanted) {
+            return Ok(None);
+        }
+        let staged = handle.block_on(async {
+            conn.query_drop(format!("DROP TEMPORARY TABLE IF EXISTS {STAGE}"))
+                .await?;
+            conn.query_drop(format!(
+                "CREATE TEMPORARY TABLE {STAGE} AS SELECT {} FROM {full} LIMIT 0",
+                names.join(", ")
+            ))
+            .await
+        });
+        match staged {
+            Ok(()) => {}
+            Err(e @ mysql_async::Error::Server(_)) => {
+                let _ = e;
+                return Ok(None);
+            }
+            Err(e) => return Err(error("creating the staging table", e)),
+        }
+        let positions = last_positions(records, &stream.unique_constraints)?;
+        let picked = Picked {
+            records,
+            positions: &positions,
+        };
+        let encoder = Encoder {
+            columns,
+            head: String::new(),
+            tail: String::new(),
+            backslash_escapes: self.backslash_escapes,
+            max_bytes: self.max_statement,
+            load: true,
+        };
+        let not_null: Vec<String> = unique
+            .iter()
+            .map(|c| format!("{} IS NOT NULL", quote(c)))
+            .collect();
+        let check = format!(
+            "SELECT COUNT(*) = COUNT(DISTINCT {}) FROM {STAGE} WHERE {}",
+            unique
+                .iter()
+                .map(|c| quote(c))
+                .collect::<Vec<_>>()
+                .join(", "),
+            not_null.join(" AND ")
+        );
+        let upsert = format!(
+            "INSERT INTO {full} ({cols}) SELECT * FROM (SELECT {cols} FROM {STAGE}) AS new{}",
+            tail.trim_start_matches(" AS new"),
+            cols = names.join(", ")
+        );
+        let statement = load_statement(STAGE, columns, names);
+        let slice = self.max_statement.min(1 << 20);
+        let conn = self.conn()?;
+        let loaded = load_batch(
+            handle,
+            conn,
+            &encoder,
+            &picked,
+            &statement,
+            slice,
+            Finish::Upsert {
+                check: &check,
+                upsert: &upsert,
+            },
+        )?;
+        let dropped =
+            handle.block_on(conn.query_drop(format!("DROP TEMPORARY TABLE IF EXISTS {STAGE}")));
+        match loaded {
+            Loaded::Written(_) => {
+                dropped.map_err(|e| error("dropping the staging table", e))?;
+                // Every record of the batch was written, as the INSERT path counts them.
+                Ok(Some(records.len() as u64))
+            }
+            Loaded::Refused => {
+                self.load_data = false;
+                Ok(None)
+            }
+            Loaded::Unclean => Ok(None),
+            Loaded::Aborted => {
+                self.reconnect()?;
+                Ok(None)
+            }
+        }
+    }
+
     fn stream_columns(&mut self, stream: &StreamSchema) -> Result<Vec<Column>, SingerError> {
         if let Some((name, generation, columns)) = &self.columns
             && *name == stream.name
@@ -544,6 +660,20 @@ impl Writer for SingerMySql {
                 .block_on(conn.query_first(format!("SELECT 1 FROM {full} LIMIT 1")))
                 .map_err(|e| error("checking the table", e))?;
             load = any.is_none();
+            // Into a table with rows: staged by LOAD DATA, then one INSERT ... SELECT ...
+            // ON DUPLICATE KEY UPDATE.
+            if !load && update {
+                let unique: Vec<String> = stream
+                    .unique_constraints
+                    .iter()
+                    .map(|c| clean_column_name(c, lower_case))
+                    .collect();
+                if let Some(written) =
+                    self.upsert_staged(&handle, stream, records, &columns, &names, &tail, &unique)?
+                {
+                    return Ok(written);
+                }
+            }
         }
         let mut encoder = Encoder {
             columns: &columns,
@@ -554,13 +684,21 @@ impl Writer for SingerMySql {
             load,
         };
         if load {
-            let statement = load_statement(&database, &table, &columns, &names);
+            let statement = load_statement(&full_table_name(&database, &table), &columns, &names);
             let conn = self
                 .conn
                 .as_mut()
                 .ok_or_else(|| SingerError::Retryable("No connection.".into()))?;
             let slice = self.max_statement.min(1 << 20);
-            match load_batch(&handle, conn, &encoder, records, &statement, slice)? {
+            match load_batch(
+                &handle,
+                conn,
+                &encoder,
+                records,
+                &statement,
+                slice,
+                Finish::Commit,
+            )? {
                 Loaded::Written(rows) => return Ok(rows),
                 Loaded::Refused => {
                     // The server or client turned it down: INSERT from now on.
@@ -598,7 +736,7 @@ impl Writer for SingerMySql {
 /// `LOAD DATA LOCAL INFILE` into the table: each field into a user variable, each column
 /// assigned as the INSERT expression would convert it. Separators in hex, which read the
 /// same with or without NO_BACKSLASH_ESCAPES.
-fn load_statement(database: &str, table: &str, columns: &[Column], names: &[String]) -> String {
+fn load_statement(into: &str, columns: &[Column], names: &[String]) -> String {
     let variables: Vec<String> = (0..columns.len()).map(|i| format!("@c{i}")).collect();
     let sets: Vec<String> = columns
         .iter()
@@ -609,10 +747,106 @@ fn load_statement(database: &str, table: &str, columns: &[Column], names: &[Stri
     format!(
         "LOAD DATA LOCAL INFILE 'mageml-batch' INTO TABLE {} CHARACTER SET utf8mb4 \
          FIELDS TERMINATED BY X'09' ESCAPED BY X'5C' LINES TERMINATED BY X'0A' ({}) SET {}",
-        full_table_name(database, table),
+        into,
         variables.join(", "),
         sets.join(", ")
     )
+}
+
+/// What a LOAD DATA attempt does with the loaded rows before it commits.
+enum Finish<'a> {
+    Commit,
+    /// The rows were staged: `check` says (1) that no two share a key, `upsert` moves them.
+    Upsert {
+        check: &'a str,
+        upsert: &'a str,
+    },
+}
+
+/// The name of a connection's staging table (a TEMPORARY table: its own).
+const STAGE: &str = "`_mageml_stage`";
+
+/// The batch's records at `positions`.
+struct Picked<'a> {
+    records: &'a dyn Records,
+    positions: &'a [usize],
+}
+
+impl Records for Picked<'_> {
+    fn len(&self) -> usize {
+        self.positions.len()
+    }
+
+    fn record(&self, index: usize) -> Result<PyValue, SingerError> {
+        self.records.record(self.positions[index])
+    }
+}
+
+/// A chunk's index and each record's key (None: a null in it).
+type KeyedChunk = (usize, Result<Vec<Option<String>>, SingerError>);
+
+/// The position of each key's last record, in order: what an upsert that goes row by row
+/// leaves. A record with a null in its key conflicts with none and is kept.
+fn last_positions(records: &dyn Records, keys: &[String]) -> Result<Vec<usize>, SingerError> {
+    let chunks = records.len().div_ceil(CHUNK);
+    let workers = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, 8)
+        .min(chunks.max(1));
+    let mut found: Vec<KeyedChunk> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|worker| {
+                scope.spawn(move || {
+                    (worker..chunks)
+                        .step_by(workers)
+                        .map(|chunk| {
+                            let start = chunk * CHUNK;
+                            let end = (start + CHUNK).min(records.len());
+                            let keyed = (start..end)
+                                .map(|index| {
+                                    let record = records.record(index)?;
+                                    let mut key = String::new();
+                                    for column in keys {
+                                        match record.get(column) {
+                                            None | Some(PyValue::Null) => return Ok(None),
+                                            Some(value) => {
+                                                key.push_str(&value.sorted_dumps());
+                                                key.push('\u{1}');
+                                            }
+                                        }
+                                    }
+                                    Ok(Some(key))
+                                })
+                                .collect();
+                            (chunk, keyed)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("a key reader panicked"))
+            .collect()
+    });
+    found.sort_by_key(|(chunk, _)| *chunk);
+    let mut keyed = Vec::with_capacity(records.len());
+    for (_, chunk) in found {
+        keyed.extend(chunk?);
+    }
+    let mut last: std::collections::HashMap<&str, usize> =
+        std::collections::HashMap::with_capacity(keyed.len());
+    for (position, key) in keyed.iter().enumerate() {
+        if let Some(key) = key {
+            last.insert(key, position);
+        }
+    }
+    Ok(keyed
+        .iter()
+        .enumerate()
+        .filter(|(position, key)| key.as_deref().is_none_or(|k| last[k] == *position))
+        .map(|(position, _)| position)
+        .collect())
 }
 
 /// How a LOAD DATA attempt ended.
@@ -635,6 +869,7 @@ fn load_batch(
     records: &dyn Records,
     statement: &str,
     slice: usize,
+    finish: Finish<'_>,
 ) -> Result<Loaded, SingerError> {
     let stop = AtomicBool::new(false);
     let needs_insert = AtomicBool::new(false);
@@ -708,6 +943,31 @@ fn load_batch(
                     }
                     Err(e) => return Err(error("loading the rows", e)),
                 });
+            }
+            if let Finish::Upsert { check, upsert } = finish {
+                // Two staged rows of one key (by MySQL's collation, which the batch's own
+                // keys cannot know) would be written in no set order: the batch goes by
+                // INSERT, whose rows go in theirs.
+                let distinct: Option<i64> = match conn.query_first(check).await {
+                    Ok(found) => found,
+                    Err(e @ mysql_async::Error::Server(_)) => {
+                        let _ = e;
+                        None
+                    }
+                    Err(e) => return Err(error("checking the staged keys", e)),
+                };
+                if distinct != Some(1) {
+                    let _ = conn.query_drop("ROLLBACK").await;
+                    return Ok(Loaded::Unclean);
+                }
+                match conn.query_drop(upsert).await {
+                    Ok(()) => {}
+                    Err(mysql_async::Error::Server(_)) => {
+                        let _ = conn.query_drop("ROLLBACK").await;
+                        return Ok(Loaded::Unclean);
+                    }
+                    Err(e) => return Err(error("upserting the staged rows", e)),
+                }
             }
             conn.query_drop("COMMIT")
                 .await

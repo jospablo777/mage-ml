@@ -1118,6 +1118,93 @@ def mysql_cells():
     return cases
 
 
+SDK_NAMES = NAMES + ['1abc', '  padded  ', 'a-b.c d', '数据', '!!!', 'x²', 'Größe', '9', 'MiXeD']
+
+
+def sdk_names():
+    """singer-sdk's conform_name (SQLSink), as the ClickHouse destination names columns
+    and tables; an error where Python fails (a name of characters it strips)."""
+    import warnings
+
+    warnings.simplefilter('ignore')
+    from mage_integrations.destinations.sqlsink import SQLSink
+
+    cases = []
+    for name in SDK_NAMES:
+        try:
+            cases.append(dict(name=name, conformed=SQLSink.conform_name(None, name)))
+        except Exception as error:
+            cases.append(dict(name=name, error=type(error).__name__))
+    return cases
+
+
+CLICKHOUSE_TYPES = [
+    {'type': ['integer']}, {'type': ['null', 'integer']}, {'type': 'number'},
+    {'type': ['boolean', 'null']}, {'type': ['string'], 'format': 'date-time'},
+    {'type': ['null', 'string'], 'format': 'date'}, {'type': ['string'], 'format': 'time'},
+    {'type': ['object']}, {'type': ['array', 'null']}, {}, {'type': ['string', 'integer']},
+    {'type': 'null'}, {'type': ['number', 'null'], 'format': 'date-time'},
+    {'anyOf': [{'type': 'string', 'format': 'date-time'}, {'type': 'null'}]},
+    {'type': ['integer', 'number']},
+]
+
+
+def clickhouse_types():
+    """The ClickHouse destination's type of each JSON schema (to_sql_type)."""
+    import warnings
+
+    warnings.simplefilter('ignore')
+    from mage_integrations.destinations.clickhouse.target_clickhouse.sinks import (
+        ClickhouseConnector,
+    )
+
+    def text(sql_type):
+        name = type(sql_type).__name__
+        if name == 'Nullable':
+            return f'Nullable({text(sql_type.nested_type)})'
+        if name == 'DateTime64':
+            return f"DateTime64({sql_type.precision}, '{sql_type.timezone}')"
+        return {'Boolean': 'Bool'}.get(name, name)
+
+    return [dict(schema=schema, type=text(ClickhouseConnector.to_sql_type(None, schema)))
+            for schema in CLICKHOUSE_TYPES]
+
+
+SDK_DATES = [
+    '2024-02-29', '2024-02-29T12:34:56', '2024-02-29 12:34:56', '2024-02-29T12:34:56.5',
+    '2024-02-29T12:34:56.123456', '2024-02-29T12:34:56.1234567', '2024-02-29T12:34:56Z',
+    '2024-02-29T12:34:56.789+02:00', '2024-02-29T23:30:00-05:30', '2024-02-29T12:34:56+0200',
+    '2024-02-29T12:34:56+02', '2024-02-29T12:34', '2024-02-29T12', '2024-05', '2024',
+    '20240229', '20240229T123456', '2024/02/29', '2024/02/29 12:34:56', '10:30', '10:30:15',
+    '10:30:15.25', '2024-02-29T00:00:00z', '2024-02-29 12:34:56 +00:00', ' 2024-02-29 ',
+    '2024-13-01', '2024-02-30', 'not a date', 'Feb 29 2024', '29/02/2024', '02/29/2024',
+    '2024-02-29T24:00:00', '1969-12-31T23:59:59.999999Z', '9999-12-31T23:59:59.999999',
+    '2024-02-29T12:34:56.000000+00:00', '2024-W09-4',
+]
+
+
+def sdk_dates():
+    """What the singer-sdk destinations make of a date or date-time value: parsed by
+    parse_datelike (dateutil), then written by the ClickHouse sink as UTC text without an
+    offset; or the error parsing it."""
+    import datetime as datetime_module
+
+    from mage_integrations.destinations.sink import parse_datelike
+
+    cases = []
+    for text in SDK_DATES:
+        for kind in ('date-time', 'date'):
+            try:
+                value = parse_datelike(text, kind)
+            except Exception as error:
+                cases.append(dict(text=text, kind=kind, error=type(error).__name__))
+                continue
+            if value.tzinfo is not None:
+                value = value.astimezone(datetime_module.timezone.utc).replace(tzinfo=None)
+            cases.append(dict(text=text, kind=kind, written=value.strftime('%Y-%m-%d %H:%M:%S.%f')))
+    return cases
+
+
 def source_plans_mysql():
     """The same scenarios through the MySQL source."""
     from mage_integrations.sources.mysql import MySQL
@@ -1138,7 +1225,8 @@ def main():
         source_plans=source_plans(),
         source_plans_mysql=source_plans_mysql(),
         mysql_schemas=MYSQL_SCHEMAS, mysql_names=mysql_names(), mysql_ddl=mysql_ddl(),
-        mysql_cells=mysql_cells(),
+        mysql_cells=mysql_cells(), sdk_names=sdk_names(), clickhouse_types=clickhouse_types(),
+        sdk_dates=sdk_dates(),
     )
     pg_text = postgres_text_values()
     if pg_text is not None:

@@ -57,7 +57,7 @@ def write(program, mysql_settings, database, table, lines, tmp_path, catalog=Non
           flags=(), **extra):
     """Runs one destination on the lines; returns (exit code, state text, output)."""
     folder = tmp_path / f'{program}_{table}'
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     input_path = folder / 'input.jsonl'
     input_path.write_text('\n'.join(lines) + '\n')
     state_path = folder / 'state.json'
@@ -175,6 +175,32 @@ def test_upserts_by_key(mysql_settings, my, mysql_database, tmp_path, method):
     python, rust = both(mysql_settings, mysql_database, second, tmp_path,
                         maximum_batch_size_mb=0.002)
     assert_same(my, mysql_database, python, rust, rows=2599)
+
+
+@pytest.mark.parametrize('case', ['repeats', 'collation', 'nulls'])
+def test_upserts_into_a_table_with_rows(mysql_settings, my, mysql_database, tmp_path, case):
+    """Into a table with rows, by LOAD DATA into a staging table and one INSERT ... SELECT:
+    a key's last record wins, as row by row; keys MySQL's collation takes as one ('a',
+    'A') and null keys go as Python's statements send them."""
+    properties = {'code': {'type': ['null', 'string']}, 'v': {'type': ['null', 'integer']}}
+    # Null keys need a unique column that is not the primary key.
+    keys = [] if case == 'nulls' else ['code']
+    head = schema_line('s', properties, key_properties=keys, unique_constraints=['code'],
+                       unique_conflict_method='UPDATE')
+    first = [head] + [record('s', code=f'k{i}', v=i) for i in range(3000)]
+    python, rust = both(mysql_settings, mysql_database, first, tmp_path, table=case)
+    assert_same(my, mysql_database, python, rust, table=case, rows=3000)
+    second = [head] + [record('s', code=f'k{i}', v=-i) for i in range(2900, 3100)]
+    second += {
+        'repeats': [record('s', code='k5', v=1), record('s', code='k5', v=2),
+                    record('s', code='new', v=1), record('s', code='new', v=3)],
+        'collation': [record('s', code='K7', v=70), record('s', code='k7', v=71),
+                      record('s', code='Z1', v=1), record('s', code='z1', v=2)],
+        'nulls': [record('s', code=None, v=1), record('s', code=None, v=2)],
+    }[case]
+    python, rust = both(mysql_settings, mysql_database, second, tmp_path / 'again',
+                        table=case)
+    assert_same(my, mysql_database, python, rust, table=case)
 
 
 def test_a_table_that_exists_with_other_column_types(mysql_settings, my, mysql_database,

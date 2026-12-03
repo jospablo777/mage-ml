@@ -54,8 +54,8 @@ in Docker, Apple silicon):
 
 | | Python | Rust |
 | --- | --- | --- |
-| Into a new table | 20.4 s, 2.48 GB | 5.1 s, 338 MB |
-| Again, every row updated by key | 23.0 s, 2.48 GB | 9.1 s, 354 MB |
+| Into a new table | 20.4 s, 2.48 GB | 4.7 s, 337 MB |
+| Again, every row updated by key | 22.4 s, 2.48 GB | 6.9 s, 442 MB |
 | A 10-row run | 0.22 s, 74 MB | 0.03 s, 21 MB |
 
 - Each batch (up to `maximum_batch_size_mb`, 100 MB of lines by default) is one
@@ -63,7 +63,9 @@ in Docker, Apple silicon):
   commits. A run stopped in the middle of a batch leaves none of its rows; the next run
   writes the batch again. The Python program committed every 10 MB of statements.
 - When the server allows `LOAD DATA LOCAL INFILE` (`local_infile` on), rows are streamed
-  into it for plain inserts and for upserts into an empty table. MySQL turns errors into
+  into it for plain inserts and for upserts into an empty table; an upsert into a table
+  with rows loads each key's last record into a temporary table and moves them with one
+  `INSERT ... SELECT ... ON DUPLICATE KEY UPDATE`. MySQL turns errors into
   warnings in such a load, so a load with any warning or skipped row is rolled back and
   the batch is written again by `INSERT`: the outcome is always what the Python program's
   statements give. `MAGE_SINGER_MYSQL_LOAD_DATA=off` turns it off.

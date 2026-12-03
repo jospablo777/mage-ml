@@ -25,3 +25,16 @@ class TargetStateTests(unittest.TestCase):
                 self.assertEqual(json.loads(f.read()), {'bookmarks': {'s': {'id': 1}}})
         logged = ' '.join(str(call) for call in logger.mock_calls)
         self.assertNotIn('secret-pw', logged)
+
+
+class ClickhouseTypeTests(unittest.TestCase):
+    def test_a_column_typed_by_any_of_keeps_its_nulls(self):
+        """It was a String that was not Nullable: its nulls became '' (I-673)."""
+        from mage_integrations.destinations.clickhouse.target_clickhouse.sinks import (
+            ClickhouseConnector,
+        )
+
+        sql_type = ClickhouseConnector.to_sql_type(None, {'anyOf': [
+            {'type': 'string', 'format': 'date-time'}, {'type': 'null'}]})
+        self.assertEqual(str(sql_type), "Nullable(DateTime64(6, 'UTC'))")
+        self.assertEqual(str(ClickhouseConnector.to_sql_type(None, {})), 'String')
