@@ -137,9 +137,13 @@ def test_default_load_reads_timestamps_in_the_session_time_zone(mage_mysql, odd,
         python = load(mage_mysql, monkeypatch, False, query)
         mage_mysql.conn.rollback()
         same_frames(rust, python)
-    # The exact types still read TIMESTAMP in UTC on the same native connection.
+    # The exact types still read TIMESTAMP in UTC on the same native connection (the
+    # fixture's value depends on the server's zone: past 2038 in UTC it is a zero date).
     rust = load(mage_mysql, monkeypatch, True, query, exact_types=True)
-    assert str(rust['ts'][0]) == '2038-01-19 03:14:07.999000+00:00'
+    python = load(mage_mysql, monkeypatch, False, query, exact_types=True)
+    mage_mysql.conn.rollback()
+    pd.testing.assert_frame_equal(rust, python)
+    assert str(rust['ts'].dtype) == 'timestamp[us, tz=UTC][pyarrow]'
 
 
 def test_default_load_passes_read_sql_arguments_to_read_sql(mage_mysql, odd, monkeypatch):
