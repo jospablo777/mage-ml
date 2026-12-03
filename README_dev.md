@@ -61,7 +61,7 @@ The optional dependency groups in `pyproject.toml` map to the integrations Mage 
 uv sync --locked --extra postgres --extra dbt --group dev
 ```
 
-The production image selects `all` and `integrations`. Mage, `mage_integrations`, and the local Singer compatibility package share one uv workspace and lockfile. Install the connector package through `--extra integrations` from the repository root.
+The production image selects `all` and `integrations-all`. Mage, `mage_integrations`, and the local Singer compatibility package share one uv workspace and lockfile. Install the connector package through `--extra integrations` from the repository root (`--extra integrations-all` adds every Python connector's libraries).
 
 The production image uses Debian 13 slim. Compilers and development headers stay in the Python build stage; the runtime receives the installed environments and required native libraries. Docker excludes local environment files and databases at every directory depth.
 

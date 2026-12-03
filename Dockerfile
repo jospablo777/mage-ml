@@ -98,7 +98,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=cache,target=/build/engine-target \
     UV_LINK_MODE=copy CARGO_TARGET_DIR=/build/engine-target \
       uv sync --locked --no-editable --no-default-groups \
-      --extra all --extra integrations --extra services \
+      --extra all --extra integrations-all --extra services \
       --reinstall-package mage-ml --reinstall-package mage-integrations \
       --reinstall-package mageml-singer-python --reinstall-package column-atlas-native \
       --reinstall-package mageml-engine && \
@@ -106,7 +106,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     /opt/mage/bin/python scripts/check_installed_source.py mage_ai && \
     /opt/mage/bin/python -c 'import column_atlas_native' && \
     /opt/mage/bin/mage-service jobs --help > /dev/null && \
-    uv export --locked --no-default-groups --extra all --extra integrations \
+    uv export --locked --no-default-groups --extra all --extra integrations-all \
       --no-emit-workspace --no-hashes --no-header --output-file "$MAGE_RUNTIME_CONSTRAINTS"
 
 COPY runtimes/livy /build/livy
@@ -161,7 +161,7 @@ COPY --from=frontend /usr/local/bin/node /usr/local/bin/node
 COPY --from=frontend /opt/yarn-v1.22.22 /opt/yarn-v1.22.22
 RUN ln -s /opt/yarn-v1.22.22/bin/yarn /usr/local/bin/yarn
 COPY . /home/src
-RUN uv sync --locked --extra all --extra integrations --group dev && \
+RUN uv sync --locked --extra all --extra integrations-all --group dev && \
     uv pip check --python /opt/mage/bin/python
 WORKDIR /home/src/mage_ai/frontend
 RUN yarn install --frozen-lockfile --non-interactive && \

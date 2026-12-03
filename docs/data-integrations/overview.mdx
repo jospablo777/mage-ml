@@ -14,10 +14,55 @@ description: "Data integration is the process of synchronizing data between two 
 ## Requirements
 
 <Warning>
-Data integration pipelines need the `mage-integrations` package. The image built from the
-repository's Dockerfile includes it. In a source checkout, add `--extra integrations` to the
-`uv sync` command you installed with.
+Data integration pipelines need the `integrations` extra (`uv pip install
+"mage-ml[integrations]"`): the engine and the `mage-integrations` package. The image built
+from the repository's Dockerfile includes every connector's libraries. In a source
+checkout, add `--extra integrations-all` to the `uv sync` command you installed with.
 </Warning>
+
+### Connector extras
+
+The PostgreSQL, MySQL, ClickHouse, Amazon S3, Google Cloud Storage, Kafka and Delta Lake
+connectors run on the engine and need nothing else. A Python connector with libraries of
+its own has an extra of `mage-integrations`, so an installation holds only the libraries of
+the connectors it uses (`mage-integrations[all]`, or `mage-ml[integrations-all]`, installs
+them all: about 140 packages and 1 GB). A run whose connector's libraries are missing stops
+before it starts and gives the command, such as `uv pip install
+"mage-integrations[snowflake]"`. The other connectors need no extra.
+
+| Extra | Connectors |
+| --- | --- |
+| `airtable` | airtable destination, airtable source |
+| `amazon-s3` | amazon_s3 source |
+| `api` | api source |
+| `azure-blob-storage` | azure_blob_storage source |
+| `bigquery` | bigquery destination, bigquery source |
+| `couchbase` | couchbase source |
+| `doris` | doris destination, doris source |
+| `dynamodb` | dynamodb source |
+| `elasticsearch` | elasticsearch destination |
+| `facebook-ads` | facebook_ads source |
+| `google-ads` | google_ads source |
+| `google-analytics` | google_analytics source |
+| `google-cloud-storage` | google_cloud_storage source |
+| `google-search-console` | google_search_console source |
+| `google-sheets` | google_sheets source |
+| `hubspot` | hubspot source |
+| `mongodb` | mongodb destination, mongodb source |
+| `opensearch` | opensearch destination |
+| `oracledb` | oracledb destination, oracledb source |
+| `pipedrive` | pipedrive source |
+| `postmark` | postmark source |
+| `redshift` | redshift destination, redshift source |
+| `salesforce` | salesforce destination, salesforce source |
+| `sftp` | sftp source |
+| `snowflake` | snowflake destination, snowflake source |
+| `stripe` | stripe source |
+| `teradata` | teradata destination, teradata source |
+| `trino` | trino destination |
+| `twitter-ads` | twitter_ads source |
+| `zendesk` | zendesk source |
+
 
 ## Use cases
 

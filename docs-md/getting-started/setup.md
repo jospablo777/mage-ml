@@ -127,7 +127,9 @@ python3.12 -m venv .venv
 .venv/bin/mage start my_project
 ```
 
-For data integration pipelines, install `"mage-ml[integrations]"`. To pin MageML's own
+For data integration pipelines, install `"mage-ml[integrations]"`, and a Python
+connector's own extra when it has one (`"mage-integrations[snowflake]"`; see
+[Connector extras](../data-integrations/overview.md#connector-extras)). To pin MageML's own
 packages to a release's files and their SHA-256 hashes, install from its requirements
 file: `-r https://jospablo777.github.io/mage-ml/install/v0.5.0/base.txt` (or
 `integrations.txt`), with extras next to it: `-r .../base.txt "mage-ml[postgres]"`.
@@ -165,7 +167,7 @@ Add extras or block packages to the `uv pip install` line, for example
 ### The full image from the repository
 
 The repository's Dockerfile adds R, rv and the Rust toolchain for R and Rust blocks,
-and the `all` and `integrations` extras. Be sure
+and the `all` and `integrations-all` extras. Be sure
 [Docker](https://docs.docker.com/engine/install/) is installed, then build it:
 
 ```bash
@@ -328,7 +330,8 @@ uv sync --locked --no-default-groups --extra postgres --extra s3 --extra dbt
 | Extra                  | Description                                          |
 | ---------------------- | ---------------------------------------------------- |
 | `all`                  | the dependency profile of the container image        |
-| `integrations`         | the `mage-integrations` package and its connectors, for data integration pipelines |
+| `integrations`         | data integration pipelines: the engine, which runs the PostgreSQL, MySQL, ClickHouse, S3, GCS, Kafka and Delta Lake connectors, and `mage-integrations` without any connector's libraries |
+| `integrations-all`     | `integrations` and every Python connector's libraries (`mage-integrations[all]`) |
 | `airtable`             | Airtable                                             |
 | `azure`                | Azure packages                                       |
 | `bigquery`             | BigQuery                                             |
@@ -355,7 +358,7 @@ uv sync --locked --no-default-groups --extra postgres --extra s3 --extra dbt
 | `streaming`            | streaming pipelines                                  |
 | `trino`                | Trino                                                |
 
-The image built from the repository's Dockerfile includes the `all` and `integrations`
+The image built from the repository's Dockerfile includes the `all` and `integrations-all`
 extras. To add other Python packages to a project, see
 [Install dependencies](install-dependencies.md).
 

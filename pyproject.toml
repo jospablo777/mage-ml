@@ -275,6 +275,9 @@ trino = [
 # Python programs were replaced by its own (Amazon S3, GCS, Kafka and Delta Lake
 # destinations, and the faster PostgreSQL, MySQL and ClickHouse programs).
 integrations = ["mage-integrations==0.2.2", "mageml-engine>=0.2.3"]
+# Every Python connector's libraries too (the Docker image's and CI's); a single one is
+# mage-integrations[<connector>], such as mage-integrations[snowflake].
+integrations-all = ["mage-ml[integrations]", "mage-integrations[all]==0.2.2"]
 # Dependency profile used by the container image.
 # The Rust engine, mage-service: stream and pipeline services, and the scheduler's jobs in
 # warm workers (on by default when it is installed; MAGE_JOB_ENGINE=off turns it off).

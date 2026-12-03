@@ -10,7 +10,7 @@ dev_env:
 
 dev_env_all:
 	@echo "Creating the uv environment with production extras and dev dependencies"
-	$(UV) sync --locked --extra all --extra integrations --group dev
+	$(UV) sync --locked --extra all --extra integrations-all --group dev
 
 lock:
 	$(UV) lock
@@ -23,7 +23,7 @@ test:
 
 requirements:
 	$(UV) export --locked --no-hashes --no-annotate --no-emit-workspace \
-		--no-default-groups --extra all --extra integrations \
+		--no-default-groups --extra all --extra integrations-all \
 		--output-file requirements.txt
 
 # The playground: Mage built from this repository, PostgreSQL with a seeded shop, and

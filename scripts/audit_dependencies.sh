@@ -20,7 +20,7 @@ python_audit() {
   echo '== Python: the root lock, every extra'
   local requirements
   requirements="$(mktemp)"
-  uv export --locked --extra all --extra integrations --no-default-groups \
+  uv export --locked --extra all --extra integrations-all --no-default-groups \
     --no-hashes --no-emit-workspace --output-file "$requirements" >/dev/null || status=1
   # pip-audit has no until-fixed ignore; uv audit fails again once PyTables fixes it.
   uv run --no-sync pip-audit --disable-pip --no-deps --requirement "$requirements" \

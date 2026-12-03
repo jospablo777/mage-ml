@@ -7,9 +7,9 @@ drivers; these tests check what reaches the database and what comes back.
 
 Requirements: Docker with Compose v2, R 4.6 and rv 0.20 on `PATH`, and the project
 environment with the `postgres`, `mlflow`, `duckdb`, `s3`, `mysql`, `mongodb`, `clickhouse`,
-`trino`, `pointblank` and `integrations` extras (`uv sync --group dev --extra postgres
+`trino`, `pointblank` and `integrations-all` extras (`uv sync --group dev --extra postgres
 --extra mlflow --extra duckdb --extra s3 --extra mysql --extra mongodb --extra clickhouse
---extra trino --extra pointblank --extra integrations`).
+--extra trino --extra pointblank --extra integrations-all`).
 `make` installs the R packages of `r_env/` with `rv sync`.
 
 ```bash
@@ -75,7 +75,7 @@ test skips. CI runs `make ci` in the `integration` job of `build_and_test.yml`.
 | `compose.yaml` | PostgreSQL 16, MySQL 8.4, MongoDB 7.0 (8 does not start on Linux 6.19+), ClickHouse 25.8, Kafka 4.1, RabbitMQ 4.3, NATS 2.15, ElasticMQ 1.6 (SQS), Google's Pub/Sub emulator, ActiveMQ Classic 6.2, OpenSearch 2.19, InfluxDB 2.7, Toxiproxy 2.12, Trino 483, Redis 7, the test API, Feast, MLflow and MinIO, with health checks |
 | `conftest.py` | Connection settings and fixtures. Every test gets its own PostgreSQL schema, dropped afterwards |
 | `data/postgres_dataset.py` | Source table with 32 column types: hand-written edge rows plus seeded Faker rows in 8 locales. Also the SQL comparison used by every test |
-| `postgres/` | Load, export, duplicate handling, column names, values, round trips and pipelines; and the PostgreSQL source and destination of `mage_integrations` run as programs: discovery, full and incremental syncs, upserts, and change data capture through a logical replication slot (`test_cdc.py`) |
+| `postgres/` | Load, export, duplicate handling, column names, values, round trips and pipelines; and the PostgreSQL Singer source and destination (the engine's) run as programs: discovery, full and incremental syncs, upserts, LOG_BASED streams through a logical replication slot (`test_cdc.py`, `test_singer_log_based.py`), and parity with the recorded output of the Python programs they replaced |
 | `redis/` | The scheduler's distributed lock |
 | `services/api/` | A FastAPI service that serves and accepts data frames as JSON, NDJSON, CSV, Parquet and Arrow, exchanges images, and returns every kind of failure |
 | `api/` | Pulling and pushing frames with pandas and Polars, failure handling, images, and Mage pipelines that call the API |
@@ -88,10 +88,10 @@ test skips. CI runs `make ci` in the `integration` job of `build_and_test.yml`.
 | `services/clickhouse/` | ClickHouse memory limits, so the suite fits in a Docker VM with 12 GB |
 | `services/minio/` | MinIO RELEASE.2025-09-07T16-13-09Z built from source, since MinIO no longer publishes images |
 | `data/s3_dataset.py` | Polars frame with one column per type Parquet stores, limits and special values, and a frame comparison |
-| `s3/` | Mage's S3 client in each format with pandas, pyarrow-backed pandas and Polars, block output storage on S3, a pipeline whose block outputs live in S3, the S3 source and destination of `mage_integrations`, and its Delta Lake S3 destination |
+| `s3/` | Mage's S3 client in each format with pandas, pyarrow-backed pandas and Polars, block output storage on S3, a pipeline whose block outputs live in S3, the S3 source of `mage_integrations`, and the engine's S3 and Delta Lake S3 Singer destinations |
 | `data/mysql_dataset.py` | MySQL source table with one column per MySQL type, limits and special values, and a row comparison |
-| `mysql/` | Loads in each mode, exports to new and existing tables, names, upserts, transactions, and a Mage pipeline with Polars; and the MySQL source and destination of `mage_integrations` run as programs: discovery, full and incremental syncs and upserts |
-| `clickhouse/` | Mage's ClickHouse client: column types for every value, the table engine, names, write policies, appends, Polars frames and loads; a ClickHouse SQL block between Python blocks; and the ClickHouse destination of `mage_integrations` |
+| `mysql/` | Loads in each mode, exports to new and existing tables, names, upserts, transactions, and a Mage pipeline with Polars; and the MySQL Singer source and destination (the engine's) run as programs: discovery, full and incremental syncs, upserts, and SSH tunnels through an OpenSSH bastion (`test_ssh_tunnel.py`) |
+| `clickhouse/` | Mage's ClickHouse client: column types for every value, the table engine, names, write policies, appends, Polars frames and loads; a ClickHouse SQL block between Python blocks; and the engine's ClickHouse Singer destination |
 | `services/trino/` | Trino 483, with a heap of 768 MB, and three catalogs: memory; iceberg, with tables in MinIO and a JDBC catalog in PostgreSQL; delta, with Delta Lake tables and a file metastore in MinIO. `setup/` creates the catalog's database and tables and the bucket before Trino starts |
 | `trino/` | Mage's Trino client in each catalog: column types for every value, special values, write policies, appends by name, batched inserts, loads in each mode and errors; a Trino SQL block between Python blocks; and the Trino destination of `mage_integrations` |
 | `kafka/` | Mage's Kafka sink and source with the default settings, batches with every value type, acknowledged and failed sends, committed offsets in single-message mode, and metadata; and the Kafka destination of `mage_integrations` |; `test_stream_conformance.py`: two sinks with one failing (no early commit), a slow sink with bounded memory, and SIGTERM draining so a restart repeats nothing

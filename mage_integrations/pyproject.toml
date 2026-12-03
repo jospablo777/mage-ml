@@ -8,54 +8,85 @@ version = "0.2.2"
 description = "Data source and destination connectors for MageML, based on Mage."
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
+# The shared code's needs: the Singer library, schemas and values, and HTTP. Each Python
+# connector's own libraries are an extra (mage-integrations[snowflake]); [all] installs
+# every one. The PostgreSQL, MySQL, ClickHouse, S3, GCS, Kafka and Delta Lake connectors
+# run on the engine (mageml-engine) and need none.
 dependencies = [
-  "attrs>=24.2",
-  "azure-storage-blob>=12.31",
   "backoff",
-  "charset-normalizer",
-  "couchbase>=4.6.3,<5",
-  "elasticsearch>=8.19.3,<9",
-  "facebook_business==22.0.2",
   "fastjsonschema>=2.19,<3",
-  "gnupg==2.3.1",
-  "google-ads==30.0.0",
-  "google-analytics-data>=0.20.0",
-  "google-api-python-client>=2.201",
-  "google-cloud-bigquery>=3.46,<4",
-  "google-cloud-bigquery-storage>=2.42,<3",
-  "google-cloud-storage>=2.10,<4",
-  "httpx>=0.27.0",
-  "httpx[http2]>=0.27.0",
-  "mysql-connector-python>=9.1,<10",
-  "openpyxl>=3.1",
-  "opensearch-py>=2.8,<4",
-  "oracledb>=26.0.1",
-  "paramiko>=5.0",
-  "pendulum>=3.2",
-  "protobuf<7,>=6.0",
-  "pyarrow>=26.0.0",
-  "pymongo>=4.6.3,<5",
-  "python-dateutil>=2.9",
-  "python-magic==0.4.27",
-  "redshift-connector>=2.1.14,<3",
-  "requests>=2.33",
-  "simple_salesforce~=1.12.5",
-  "simplejson",
-  "singer-sdk>=0.50,<1",
-  "snowflake-connector-python>=4.0.0",
-  "sshtunnel==0.4.0",
-  "stripe==5.5.0",
-  "teradatasql",
-  "terminaltables==3.1.10",
-  "trino~=0.326",
-  "twitter-ads==11.0.0",
-  "tzlocal>=5.4",
-  "xlsx2csv>=0.8.6",
-  "xmltodict>=1.0",
-  "zenpy>=2.0.57",
+  "jsonschema>=4.25,<5",
   "mageml-singer-python==5.13.0.post3",
-  "lxml>=6.1,<7",
-  "async-timeout>=4,<6",
+  "pyarrow>=26.0.0",
+  "python-dateutil>=2.9",
+  "pytz>=2022.2.1",
+  "pyyaml~=6.0",
+  "requests>=2.33",
+  "simplejson",
+]
+
+[project.optional-dependencies]
+airtable = ["pyairtable>=2.3.3"]
+amazon-s3 = ["boto3>=1.35"]
+api = ["python-magic==0.4.27"]
+azure-blob-storage = ["azure-storage-blob>=12.31"]
+bigquery = ["google-cloud-bigquery>=3.46,<4", "google-cloud-bigquery-storage>=2.42,<3", "protobuf<7,>=6.0"]
+couchbase = ["couchbase>=4.6.3,<5", "protobuf<7,>=6.0"]
+doris = ["mysql-connector-python>=9.1,<10", "paramiko>=5.0", "sshtunnel==0.4.0"]
+dynamodb = ["boto3>=1.35"]
+elasticsearch = ["elasticsearch>=8.19.3,<9", "singer-sdk>=0.50,<1"]
+facebook-ads = ["attrs>=24.2", "facebook_business==22.0.2", "pendulum>=3.2"]
+google-ads = ["google-ads==30.0.0", "protobuf<7,>=6.0"]
+google-analytics = ["google-analytics-data>=0.20.0", "protobuf<7,>=6.0"]
+google-cloud-storage = ["charset-normalizer", "google-cloud-storage>=2.10,<4", "protobuf<7,>=6.0"]
+google-search-console = ["google-api-python-client>=2.201"]
+google-sheets = ["google-api-python-client>=2.201"]
+hubspot = ["attrs>=24.2"]
+mongodb = ["pymongo>=4.6.3,<5", "singer-sdk>=0.50,<1", "terminaltables==3.1.10"]
+opensearch = ["opensearch-py>=2.8,<4", "singer-sdk>=0.50,<1"]
+oracledb = ["oracledb>=26.0.1"]
+pipedrive = ["pendulum>=3.2"]
+postmark = ["httpx[http2]>=0.27.0"]
+redshift = ["lxml>=6.1,<7", "redshift-connector>=2.1.14,<3"]
+salesforce = ["lxml>=6.1,<7", "simple_salesforce~=1.12.5", "singer-sdk>=0.50,<1", "xmltodict>=1.0"]
+sftp = ["boto3>=1.35", "gnupg==2.3.1", "paramiko>=5.0", "terminaltables==3.1.10"]
+snowflake = ["snowflake-connector-python>=4.0.0", "protobuf<7,>=6.0"]
+stripe = ["stripe==5.5.0"]
+teradata = ["teradatasql"]
+trino = ["trino~=0.326", "tzlocal>=5.4"]
+twitter-ads = ["twitter-ads==11.0.0"]
+zendesk = ["zenpy>=2.0.57"]
+all = [
+  "mage-integrations[airtable]",
+  "mage-integrations[amazon-s3]",
+  "mage-integrations[api]",
+  "mage-integrations[azure-blob-storage]",
+  "mage-integrations[bigquery]",
+  "mage-integrations[couchbase]",
+  "mage-integrations[doris]",
+  "mage-integrations[dynamodb]",
+  "mage-integrations[elasticsearch]",
+  "mage-integrations[facebook-ads]",
+  "mage-integrations[google-ads]",
+  "mage-integrations[google-analytics]",
+  "mage-integrations[google-cloud-storage]",
+  "mage-integrations[google-search-console]",
+  "mage-integrations[google-sheets]",
+  "mage-integrations[hubspot]",
+  "mage-integrations[mongodb]",
+  "mage-integrations[opensearch]",
+  "mage-integrations[oracledb]",
+  "mage-integrations[pipedrive]",
+  "mage-integrations[postmark]",
+  "mage-integrations[redshift]",
+  "mage-integrations[salesforce]",
+  "mage-integrations[sftp]",
+  "mage-integrations[snowflake]",
+  "mage-integrations[stripe]",
+  "mage-integrations[teradata]",
+  "mage-integrations[trino]",
+  "mage-integrations[twitter-ads]",
+  "mage-integrations[zendesk]",
 ]
 
 [tool.setuptools.packages.find]

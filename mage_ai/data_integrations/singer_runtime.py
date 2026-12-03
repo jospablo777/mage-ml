@@ -5,9 +5,10 @@ overlap). Every other connector runs on its Python program. Both take the same f
 and write the same files, so the caller only swaps the command's head.
 """
 import functools
+import importlib.util
 import os
 import subprocess
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from mage_ai.data_preparation.models.constants import PYTHON_COMMAND
 
@@ -47,6 +48,66 @@ ENGINE_ONLY = {
 }
 
 
+# The extra of mage-integrations that installs a Python connector's libraries, and a module
+# of them to look for. A connector not named needs only mage-integrations itself.
+CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
+    ('source', 'airtable'): ('airtable', 'pyairtable'),
+    ('destination', 'airtable'): ('airtable', 'pyairtable'),
+    ('source', 'amazon_s3'): ('amazon-s3', 'boto3'),
+    ('source', 'api'): ('api', 'magic'),
+    ('source', 'azure_blob_storage'): ('azure-blob-storage', 'azure.storage.blob'),
+    ('source', 'bigquery'): ('bigquery', 'google.cloud.bigquery'),
+    ('destination', 'bigquery'): ('bigquery', 'google.cloud.bigquery'),
+    ('source', 'couchbase'): ('couchbase', 'couchbase'),
+    ('source', 'doris'): ('doris', 'mysql.connector'),
+    ('destination', 'doris'): ('doris', 'mysql.connector'),
+    ('source', 'dynamodb'): ('dynamodb', 'boto3'),
+    ('destination', 'elasticsearch'): ('elasticsearch', 'elasticsearch'),
+    ('source', 'facebook_ads'): ('facebook-ads', 'facebook_business'),
+    ('source', 'google_ads'): ('google-ads', 'google.ads.googleads'),
+    ('source', 'google_analytics'): ('google-analytics', 'google.analytics.data_v1beta'),
+    ('source', 'google_cloud_storage'): ('google-cloud-storage', 'google.cloud.storage'),
+    ('source', 'google_search_console'): ('google-search-console', 'googleapiclient'),
+    ('source', 'google_sheets'): ('google-sheets', 'googleapiclient'),
+    ('source', 'hubspot'): ('hubspot', 'attr'),
+    ('source', 'mongodb'): ('mongodb', 'pymongo'),
+    ('destination', 'mongodb'): ('mongodb', 'singer_sdk'),
+    ('destination', 'opensearch'): ('opensearch', 'opensearchpy'),
+    ('source', 'oracledb'): ('oracledb', 'oracledb'),
+    ('destination', 'oracledb'): ('oracledb', 'oracledb'),
+    ('source', 'pipedrive'): ('pipedrive', 'pendulum'),
+    ('source', 'postmark'): ('postmark', 'httpx'),
+    ('source', 'redshift'): ('redshift', 'redshift_connector'),
+    ('destination', 'redshift'): ('redshift', 'redshift_connector'),
+    ('source', 'salesforce'): ('salesforce', 'simple_salesforce'),
+    ('destination', 'salesforce'): ('salesforce', 'singer_sdk'),
+    ('source', 'sftp'): ('sftp', 'paramiko'),
+    ('source', 'snowflake'): ('snowflake', 'snowflake.connector'),
+    ('destination', 'snowflake'): ('snowflake', 'snowflake.connector'),
+    ('source', 'stripe'): ('stripe', 'stripe'),
+    ('source', 'teradata'): ('teradata', 'teradatasql'),
+    ('destination', 'teradata'): ('teradata', 'teradatasql'),
+    ('destination', 'trino'): ('trino', 'trino'),
+    ('source', 'twitter_ads'): ('twitter-ads', 'twitter_ads'),
+    ('source', 'zendesk'): ('zendesk', 'zenpy'),
+}
+
+
+def _installed(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def missing_extra(role: str, uuid: str) -> Optional[str]:
+    """The extra to install for a Python connector whose libraries are not installed."""
+    needs = CONNECTOR_EXTRAS.get((role, uuid))
+    if needs is None or _installed(needs[1]):
+        return None
+    return needs[0]
+
+
 def engine_only(role: str, uuid: str) -> bool:
     return uuid in ENGINE_ONLY.get(role, ())
 
@@ -66,6 +127,13 @@ def program(role: str, uuid: str, module_file_path: str,
               and os.path.abspath(module_file_path) != os.path.abspath(standard_module_file_path))
     if engine_only(role, uuid) and not custom:
         return _engine_program(role, uuid)
+    extra = None if custom else missing_extra(role, uuid)
+    if extra:
+        raise SingerRuntimeError(
+            f'The {uuid} {role} needs its libraries: uv pip install '
+            f'"mage-integrations[{extra}]" (or "mage-ml[integrations-all]" for every '
+            'connector).'
+        )
     return [PYTHON_COMMAND, module_file_path]
 
 
