@@ -1094,7 +1094,7 @@ partition_by: [region]
   Databricks, or delta-rs) on a schedule.
 - Storage credentials (`storage_options` keys with `KEY`, `SECRET`, `TOKEN`, `PASSWORD`,
   `CREDENTIAL`) come from the environment: written in the file, they stop the export.
-- The engine has Delta Lake only when a stream needs it (the `delta` feature).
+- The installed engine (`mage-ml[services]`) has Delta Lake; an exported service's engine has it when one of its streams writes to Delta Lake (the `delta` feature).
 - `mage-service check-connections` loads the table and reports its version and columns.
 
 ### Object storage

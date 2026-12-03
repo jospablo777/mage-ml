@@ -15,6 +15,7 @@
 //! missing table from the first messages `create_table: true`, `columns` (types that
 //! override the inferred ones) and `partition_by` (column names).
 
+pub mod singer_destination;
 mod table;
 pub mod transaction;
 

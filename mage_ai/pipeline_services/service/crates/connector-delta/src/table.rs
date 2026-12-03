@@ -46,7 +46,7 @@ pub(crate) fn lost_partitions(error: &DeltaTableError) -> bool {
 
 /// The S3, Google Cloud Storage and Azure stores. delta-rs registers them from constructors,
 /// which a linker may leave out of a binary; registering again only replaces them.
-fn register_stores() {
+pub(crate) fn register_stores() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         deltalake::aws::register_handlers(None);

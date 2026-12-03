@@ -11,16 +11,18 @@ To use **Delta Lake on Azure** as a destination, provide the following parameter
 |----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------|----------|
 | `account_name` | Your Azure Storage account name. This is the name of the account that hosts your Delta table.                                                                 | `myazurestorage`                        | ✅        |
 | `access_key`   | The access key for your Azure Storage account. Used to authenticate writes to your Delta table.                                                              | `ABC123...XYZ`                          | ✅        |
-| `table_uri`    | URI for the Delta table. Must follow the `abfs://<container>/<path>` format. For more options, refer to the [delta-rs docs](https://delta-io.github.io/delta-rs/python/usage.html). | `abfs://my-container/delta/my-table`    | ✅        |
-| `mode`         | Write mode. <br/>- `append`: Adds rows to the table. Errors if schema changes.<br/>- `overwrite`: Replaces all existing rows and recreates the table.         | `append` (default) or `overwrite`       | ✅        |
+| `table_uri`    | The table's location: `abfss://<container>@<account>.dfs.core.windows.net/<path>`, `abfs://<container>/<path>` or `az://<container>/<path>`. | `abfs://my-container/delta/my-table`    | ✅        |
+| `mode`         | `append` (the default) adds the rows. `overwrite` replaces the table with the sync's rows: the stream's first batch replaces it and later batches of the same sync append, or with partition keys each partition the sync writes is replaced. | `append` or `overwrite`       |          |
 
 ---
 
-## Notes
+## Columns and the Rust destination
 
-- The table URI must point to a valid **Delta Lake table path** accessible via Azure Data Lake Storage (Gen2) using the **ABFS** protocol.
-- MageML uses the [delta-rs](https://delta-io.github.io/delta-rs/python/usage.html) engine for interacting with Delta Lake.
-- If using `overwrite` mode, ensure downstream systems tolerate table recreation.
+Columns, types, later columns and partitions are as for [Delta Lake on
+S3](/data-integrations/destinations/delta_lake_s3#columns). With the stream engine installed
+(`uv pip install "mage-ml[services]"`), MageML writes the table with the engine's Rust
+program, as described [there](/data-integrations/destinations/delta_lake_s3#the-rust-destination).
+`MAGE_SINGER_RUNTIME` chooses: `auto` (the default), `rust` or `python`.
 
 ---
 

@@ -412,6 +412,7 @@
               "guides/mysql-rust-sync",
               "guides/kafka-rust-destination",
               "guides/clickhouse-rust-destination",
+              "guides/delta-rust-destination",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

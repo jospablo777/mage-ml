@@ -28,9 +28,13 @@ def arrow_type(properties: Dict) -> pa.DataType:
     The Arrow type of a column from its JSON schema. Arrays and objects are stored as
     JSON text, and date-time strings as text, as before.
     """
-    types = list(properties.get('type') or [])
+    def listed(value) -> List[str]:
+        # A single type is a string, which list() split into its letters (I-685).
+        return [value] if isinstance(value, str) else list(value or [])
+
+    types = listed(properties.get('type'))
     for any_of in properties.get('anyOf', []):
-        types += any_of.get('type', [])
+        types += listed(any_of.get('type'))
     column_type = find(lambda t: t != COLUMN_TYPE_NULL, types)
     if column_type == COLUMN_TYPE_INTEGER:
         return pa.int64()
@@ -63,6 +67,14 @@ def records_to_table(records: List[Dict], properties: Dict) -> pa.Table:
         values = [record.get(field.name) for record in records]
         if pa.types.is_string(field.type):
             values = [_as_text(value) for value in values]
+        elif pa.types.is_integer(field.type):
+            # pyarrow truncates floats into integers (2.5 became 2).
+            for value in values:
+                if isinstance(value, float) and not value.is_integer():
+                    raise ValueError(
+                        f'Column {field.name} is an integer column; {value!r} is not an '
+                        'integer.'
+                    )
         columns[field.name] = pa.array(values, type=field.type)
     return pa.table(columns, schema=pa.schema(fields))
 

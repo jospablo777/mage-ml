@@ -256,6 +256,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Faster MySQL syncs on the Rust engine](guides/mysql-rust-sync.md)
 - [Faster Kafka exports on the Rust engine](guides/kafka-rust-destination.md)
 - [Faster ClickHouse loads on the Rust engine](guides/clickhouse-rust-destination.md)
+- [Faster Delta Lake exports on the Rust engine](guides/delta-rust-destination.md)
 - **Amplitude**
   - [Amplitude](guides/amplitude/overview.md)
   - [Amplitude events in a warehouse](guides/amplitude/warehouse.md)

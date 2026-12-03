@@ -22,6 +22,10 @@ pub(crate) enum Role {
 pub(crate) const DESTINATIONS: &[&str] = &[
     #[cfg(feature = "clickhouse")]
     "clickhouse",
+    #[cfg(feature = "delta")]
+    "delta_lake_azure",
+    #[cfg(feature = "delta")]
+    "delta_lake_s3",
     #[cfg(feature = "kafka")]
     "kafka",
     #[cfg(feature = "mysql")]
@@ -319,6 +323,12 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         (Role::Destination, "mysql") if DESTINATIONS.contains(&"mysql") => "MySQL",
         (Role::Destination, "kafka") if DESTINATIONS.contains(&"kafka") => "Kafka",
         (Role::Destination, "clickhouse") if DESTINATIONS.contains(&"clickhouse") => "Clickhouse",
+        (Role::Destination, "delta_lake_s3") if DESTINATIONS.contains(&"delta_lake_s3") => {
+            "DeltaLakeS3"
+        }
+        (Role::Destination, "delta_lake_azure") if DESTINATIONS.contains(&"delta_lake_azure") => {
+            "DeltaLakeAzure"
+        }
         (role, name) => {
             eprintln!(
                 "The engine has no Singer {} named {name}; it has: {}.",
@@ -512,6 +522,25 @@ fn destination(
     match args.name.as_str() {
         #[cfg(feature = "clickhouse")]
         "clickhouse" => clickhouse_destination(args, lines, &config),
+        #[cfg(feature = "delta")]
+        "delta_lake_s3" | "delta_lake_azure" => {
+            use mage_connector_delta::singer_destination::SingerDelta;
+            let (mut writer, caller) = if args.name == "delta_lake_s3" {
+                (SingerDelta::s3(handle, &config)?, "DeltaLakeS3")
+            } else {
+                (SingerDelta::azure(handle, &config)?, "DeltaLakeAzure")
+            };
+            if args.test_connection {
+                lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));
+                return writer.check();
+            }
+            if args.truncate_table {
+                return Err(SingerError::Invalid(format!(
+                    "{caller} cannot truncate its table before a FULL_TABLE sync."
+                )));
+            }
+            write_destination(args, lines, &config, &mut writer, |_| Ok(String::new()))
+        }
         #[cfg(feature = "kafka")]
         "kafka" => {
             use mage_connector_kafka::singer_destination::SingerKafka;

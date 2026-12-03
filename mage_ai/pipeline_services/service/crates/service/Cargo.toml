@@ -111,14 +111,16 @@ influxdb = ["dep:mage-connector-influxdb"]
 # Iceberg sinks through REST catalogs (ADR-0042): +6 MB, exports turn it on when a stream
 # has one.
 iceberg = ["dep:mage-connector-iceberg"]
-# Delta Lake sinks (delta-rs): exports turn it on when a stream has one.
+# Delta Lake sinks and Singer destinations (delta-rs). In the wheel's engine since the Rust
+# Delta Lake destinations (+27 MB: delta-rs brings its AWS SDK and Arrow 59 next to the
+# engine's Arrow 60).
 delta = ["dep:mage-connector-delta"]
 checks = ["dep:mage-checks"]
 sql = ["dep:polars"]
 # The standard connectors: the engine the mageml-engine wheel ships (ADR-0017).
 full = [
     "kafka", "rabbitmq", "nats", "mongodb", "ibm-mq", "object-store", "postgres", "clickhouse",
-    "sqs", "pubsub", "activemq", "search", "influxdb", "mysql", "kinesis",
+    "sqs", "pubsub", "activemq", "search", "influxdb", "mysql", "kinesis", "delta",
 ]
 
 [dev-dependencies]

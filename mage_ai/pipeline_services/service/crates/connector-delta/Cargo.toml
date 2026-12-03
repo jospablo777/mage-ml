@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 mage-stream-core = { path = "../stream-core" }
 mage-stream-ports = { path = "../stream-ports" }
+mage-singer = { path = "../singer" }
+futures = { version = "0.3", default-features = false, features = ["std"] }
 # delta-rs 1.1 is on Arrow 59 (the engine is on 60): messages decode straight into Arrow 59
 # with the table's columns, as the Iceberg sink does with 58. No DataFusion: appending
 # Parquet files and committing them needs none.
