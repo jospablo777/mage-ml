@@ -136,11 +136,7 @@ def text_statistics(series: pd.Series):
         array = arrow_column(series)
         if array is None or not pa.types.is_large_string(array.type) or array.null_count:
             return UNAVAILABLE
-        table = pa.Table.from_arrays([array], names=['c0'])
-        sink = pa.BufferOutputStream()
-        with pa.ipc.new_stream(sink, table.schema) as writer:
-            writer.write_table(table)
-        result = kernels.analysis_text_statistics(sink.getvalue().to_pybytes())
+        result = kernels.analysis_text_statistics(_single_column_ipc(array))
     except Exception:
         return UNAVAILABLE
     if result is None:
@@ -148,3 +144,41 @@ def text_statistics(series: pd.Series):
     statistics = json.loads(result)
     statistics['word_distribution'] = _counts(statistics['word_distribution'])
     return statistics
+
+
+def _single_column_ipc(array: pa.Array) -> bytes:
+    table = pa.Table.from_arrays([array], names=['c0'])
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+    return sink.getvalue().to_pybytes()
+
+
+def infer_text_type(series: pd.Series, column_name, category_threshold, patterns: Dict):
+    """
+    column_type_detector.infer_object_type for a column of text: a ColumnType, or
+    UNAVAILABLE (other values, a column name that is not text, or a column of integers
+    in text, whose type Python finds with an int64 cast).
+    """
+    if not enabled() or not isinstance(column_name, str):
+        return UNAVAILABLE
+    if not isinstance(category_threshold, int) or category_threshold < 0:
+        return UNAVAILABLE
+    kernels = _kernels()
+    if kernels is None or not hasattr(kernels, 'analysis_infer_text_type'):
+        return UNAVAILABLE
+    try:
+        array = arrow_column(series)
+        if array is None or not pa.types.is_large_string(array.type):
+            return UNAVAILABLE
+        inferred = kernels.analysis_infer_text_type(
+            _single_column_ipc(array),
+            column_name,
+            category_threshold,
+            json.dumps(patterns),
+        )
+    except Exception:
+        return UNAVAILABLE
+    if inferred is None:
+        return UNAVAILABLE
+    return ColumnType(inferred)

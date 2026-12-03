@@ -1,6 +1,7 @@
+import numpy as np
+
 from mage_ai.data_cleaner.cleaning_rules.base import BaseRule
 from mage_ai.data_cleaner.transformer_actions.constants import ActionType, Axis
-import numpy as np
 
 
 class RemoveCollinearColumns(BaseRule):
@@ -22,13 +23,19 @@ class RemoveCollinearColumns(BaseRule):
         if self.numeric_df.empty or len(self.numeric_df) < self.MIN_ENTRIES:
             return suggestions
 
-        sigma = self.numeric_df.cov().to_numpy()
-        std = self.numeric_df.std().to_numpy()
-        pairwise_std = std * np.expand_dims(std, axis=1)
-        C = sigma / (pairwise_std + self.EPSILON)
+        numeric_df = self.numeric_df
+        good_columns = self.numeric_columns.copy()
+        C = self._correlations(numeric_df)
+        # A column whose variance overflows (values past about 1e154) or is undefined has
+        # no correlation: left out, as eigvalsh fails on a matrix with inf or nan. The
+        # others' matrix is computed again without it, as for a frame without that column.
+        finite = np.isfinite(C).all(axis=0)
+        if not finite.all():
+            keep = np.flatnonzero(finite)
+            good_columns = [good_columns[i] for i in keep]
+            C = self._correlations(numeric_df.iloc[:, keep])
 
         collinear_columns = []
-        good_columns = self.numeric_columns.copy()
         while True:
             e_vals = np.linalg.eigvalsh(C)
             vifs = np.sign(e_vals) / (abs(e_vals) + self.EPSILON)
@@ -55,3 +62,9 @@ class RemoveCollinearColumns(BaseRule):
                 )
             )
         return suggestions
+
+    def _correlations(self, numeric_df):
+        sigma = numeric_df.cov().to_numpy()
+        std = numeric_df.std().to_numpy()
+        pairwise_std = std * np.expand_dims(std, axis=1)
+        return sigma / (pairwise_std + self.EPSILON)

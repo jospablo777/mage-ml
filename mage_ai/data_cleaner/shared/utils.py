@@ -35,14 +35,18 @@ def clean_series(series, column_type, dropna=True):
 
     dtype = type(series_cleaned.dropna().iloc[0])
     if column_type == ColumnType.NUMBER or column_type == ColumnType.NUMBER_WITH_DECIMALS:
-        is_percent = False
+        percent = None
         if dtype is str:
             series_cleaned = series_cleaned.str.replace(',', '')
-            if series_cleaned.str.count(CURRENCY_SYMBOLS).sum() != 0:
-                series_cleaned = series_cleaned.str.replace(CURRENCY_SYMBOLS, '', regex=True)
-            elif series_cleaned.str.contains('%').sum() != 0:
-                is_percent = True
+            # Currency symbols and percent signs are each removed, so a column holding both
+            # converts (it failed the cast); a value is divided by 100 only when it had a
+            # percent sign (all values were, when one had).
+            series_cleaned = series_cleaned.str.replace(CURRENCY_SYMBOLS, '', regex=True)
+            percent = series_cleaned.str.contains('%', regex=False).fillna(False).astype(bool)
+            if percent.any():
                 series_cleaned = series_cleaned.str.replace('%', '')
+            else:
+                percent = None
             series_cleaned = series_cleaned.str.replace(' ', '')
         if column_type == ColumnType.NUMBER:
             try:
@@ -51,8 +55,8 @@ def clean_series(series, column_type, dropna=True):
                 series_cleaned = series_cleaned.astype(float)
         else:
             series_cleaned = series_cleaned.astype(float)
-        if is_percent:
-            series_cleaned /= 100
+        if percent is not None:
+            series_cleaned = series_cleaned.where(~percent, series_cleaned / 100)
     elif column_type == ColumnType.DATETIME:
         series_cleaned = pd.to_datetime(
             series_cleaned, errors='coerce', format='mixed', utc=True

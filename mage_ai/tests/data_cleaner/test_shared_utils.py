@@ -26,3 +26,25 @@ class ParseListTest(TestCase):
         self.assertFalse(os.path.exists(marker))
         self.assertEqual(list(cleaned.iloc[0]), [None])
         self.assertEqual(list(cleaned.iloc[1]), [1])
+
+
+class CleanNumbersTest(TestCase):
+    def clean(self, values, column_type=ColumnType.NUMBER_WITH_DECIMALS, dtype='str'):
+        series = pd.Series(values, dtype=dtype)
+        return list(clean_series(series, column_type, dropna=False))
+
+    def test_currency_and_percent_in_one_column_convert(self):
+        # I-678: the percent sign stayed when a currency symbol was there, and the cast
+        # failed, which dropped the whole output analysis.
+        for dtype in ('str', object):
+            self.assertEqual(self.clean(['$2,000.25', '50%', '3'], dtype=dtype),
+                             [2000.25, 0.5, 3.0])
+
+    def test_only_values_with_a_percent_sign_are_divided(self):
+        self.assertEqual(self.clean(['50%', '3']), [0.5, 3.0])
+        self.assertEqual(self.clean(['50%', '25 %'], ColumnType.NUMBER), [0.5, 0.25])
+        self.assertEqual(self.clean(['€5', '1,000']), [5.0, 1000.0])
+        cleaned = self.clean(['10%', None, '7'], dtype=object)
+        self.assertEqual(cleaned[0], 0.1)
+        self.assertTrue(np.isnan(cleaned[1]))
+        self.assertEqual(cleaned[2], 7.0)

@@ -17,6 +17,7 @@ column or fails.
 | --- | --- | --- |
 | `analysis_time_series` | `charts.build_time_series_data` | 0.99 s to 0.11 s |
 | `analysis_text_statistics` | the TEXT statistics of `StatisticsCalculator` | statistics stage 1.24 s to 0.70 s (5 of the 50 columns TEXT) |
+| `analysis_infer_text_type` | `column_type_detector.infer_object_type` | type inference 0.54 s to 0.07 s (25 of the 50 columns text) |
 
 Columns the kernels take: int64, float64 and bool; datetime64 of any resolution, with or
 without a time zone; pandas `str` columns; object columns holding only str (or only
@@ -30,6 +31,16 @@ stripping and splitting on whitespace. Python's whitespace (`str.isspace`) and p
 differs on 'İ', on 'Σ' (Python lowers it by context) and on letters newer than Python
 3.12's Unicode 15; a column holding one of them runs Python. Elsewhere Rust's lowercase
 is Python's, checked on every code point against `tests/golden/python_lower.txt`.
+
+Type inference on text: the type patterns of `column_type_detector`, matched as pandas
+matches them on a `str` column (the inference casts every column with `astype(str)`):
+pyarrow's RE2 with the pattern wrapped in `^(...)`, so `\d` is `[0-9]`, `\s` is
+`[\t\n\f\r ]` and `$` is the end of the text. `re2_match_pattern` translates them,
+checked against `tests/golden/regex_matches.json`. A column of integers in text that is
+neither phone numbers nor zip codes by its name runs Python, which decides by an int64
+cast.
+
+Golden fixtures: `python scripts/analysis/golden.py` writes them from Python and pandas.
 
 `MAGE_ANALYSIS_NATIVE=off` turns the kernels off.
 

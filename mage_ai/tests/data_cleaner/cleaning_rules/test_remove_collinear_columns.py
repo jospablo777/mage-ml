@@ -1,9 +1,12 @@
-from mage_ai.data_cleaner.cleaning_rules.remove_collinear_columns import RemoveCollinearColumns
-from mage_ai.data_cleaner.shared.utils import clean_dataframe
-from mage_ai.tests.base_test import TestCase
-from pandas.testing import assert_frame_equal
 import numpy as np
 import pandas as pd
+from pandas.testing import assert_frame_equal
+
+from mage_ai.data_cleaner.cleaning_rules.remove_collinear_columns import (
+    RemoveCollinearColumns,
+)
+from mage_ai.data_cleaner.shared.utils import clean_dataframe
+from mage_ai.tests.base_test import TestCase
 
 
 class RemoveCollinearColumnsTests(TestCase):
@@ -114,6 +117,22 @@ class RemoveCollinearColumnsTests(TestCase):
             )
         ]
         self.assertEqual(results, expected_results)
+
+    def test_a_column_whose_variance_overflows_is_left_out(self):
+        # I-679: eigvalsh raised on the inf of such a column, and the editor stored no
+        # analysis for the output.
+        rng = np.random.default_rng(0)
+        df = pd.DataFrame({
+            'a': rng.normal(size=11),
+            'b': rng.normal(size=11),
+            'huge': [0.1, 1e300, 0.2, 0.2, 0.1, 0.2, 1e300, 0.2, 0.2, 1e300, 1e300],
+        })
+        df['a_again'] = df['a'] * 2 + rng.normal(size=11) * 1e-6
+        column_types = {column: 'number' for column in df.columns}
+        results = RemoveCollinearColumns(df, column_types, {}).evaluate()
+        removed = results[0]['action_payload']['action_arguments']
+        self.assertNotIn('huge', removed)
+        self.assertTrue(set(removed) & {'a', 'a_again'})
 
     def test_evaluate_bad_dtypes(self):
         df = pd.DataFrame(

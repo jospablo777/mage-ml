@@ -190,3 +190,94 @@ class TextStatisticsKernelTest(TestCase):
         series = pd.Series(['a b', 3, 'c'], dtype=object)
         self.assertIs(native.text_statistics(series), native.UNAVAILABLE)
         self.assert_same(series)
+
+
+def typed_columns(rows: int, seed: int) -> dict:
+    rng = np.random.default_rng(seed)
+
+    def pick(values):
+        return [str(rng.choice(values)) for _ in range(rows)]
+
+    sentence = ' '.join(['word'] * 45)
+    return {
+        'category': pick(['red', 'green', 'blue', "'red'", ' blue ']),
+        'high_cardinality': [f'c{i % 400}' for i in range(rows)],
+        'text': [f'note {i} {rng.integers(10**9)}' for i in range(rows)],
+        'long_text': [sentence if i % 3 else f'w{i % 5}' for i in range(rows)],
+        'email': [f'user{i % 30}@example.com' if i % 2 else f'x{i % 7}' for i in range(rows)],
+        'home_phone': pick(['555-123-4567', '(555) 123-4567', 'call me', '+1 555 123 4567']),
+        'zip': pick(['12345', '12345-6789', 'none', '00501']),
+        'zip_digits': pick(['12345', '90210', '00501', '10001']),
+        'tags': pick(['[1, 2]', '(a, b)', 'plain', '[x]']),
+        'when': pick(['2026-01-02', 'Jan 5, 2020', '1/2/2026', 'soon']),
+        'decimals': pick(['1.5', '$2,000.25', '3', '-4.75', '50%']),
+        'two': pick(['yes', 'no']),
+        'two_with_null': pick(['yes', 'no', 'maybe']),
+        'quoted_empty': pick(['""', "''", ' ', 'a', 'b', 'c', 'd']),
+        'unicode': pick(['١٢٣', 'Zürich', '東京', '🚀', 'naïve']),
+        'newlines': pick(['12\n', '1.5\n', 'a\nb', 'x']),
+        'digits': pick(['1', '22', '333', '4,444', '5.0']),
+    }
+
+
+class InferTextTypeKernelTest(TestCase):
+    def test_matches_python_on_every_branch(self):
+        from mage_ai.data_cleaner.column_types import column_type_detector as detector
+
+        for rows, seed in [(5, 1), (60, 2), (2_000, 3)]:
+            columns = typed_columns(rows, seed)
+            for dtype in ('str', object):
+                df = pd.DataFrame({
+                    name: pd.Series(values, dtype=dtype) for name, values in columns.items()
+                })
+                df.loc[df.index % 11 == 0, 'two_with_null'] = None
+                df.loc[df.index % 13 == 0, 'text'] = None
+                with self.subTest(rows=rows, dtype=str(dtype)):
+                    for name in df.columns:
+                        rust = native.infer_text_type(
+                            df[name], name, 255, detector.TYPE_PATTERNS
+                        )
+                        with python_only():
+                            python = detector.infer_column_type(
+                                df[name], name, df[name].dtype, {}
+                            )
+                        if name == 'digits':
+                            # Integers in text: Python decides by an int64 cast.
+                            self.assertIs(rust, native.UNAVAILABLE)
+                        else:
+                            self.assertIsNot(rust, native.UNAVAILABLE, name)
+                            self.assertEqual(rust, python, name)
+                        self.assertEqual(
+                            detector.infer_column_type(df[name], name, df[name].dtype, {}),
+                            python,
+                            name,
+                        )
+
+
+class WholeAnalysisTest(TestCase):
+    def test_the_stored_analysis_is_the_same(self):
+        from mage_ai.data_cleaner.data_cleaner import clean
+
+        rows = 3_000
+        rng = np.random.default_rng(21)
+        df = frame(rows, 21).drop(columns=['flags'])
+        for name, values in typed_columns(rows, 22).items():
+            df[name] = pd.Series(values, dtype='str' if len(name) % 2 else object)
+        df['sentence'] = texts(rows, 23)
+        df['amount'] = df['amount'].where(rng.random(rows) > 0.05)
+
+        def analysis():
+            # The scatter plot samples rows with numpy's global generator.
+            np.random.seed(0)
+            result = clean(df, df_original=df, transform=False, verbose=False)
+            return stored(dict(
+                column_types=result['column_types'],
+                statistics=result['statistics'],
+                insights=result['insights'],
+                suggestions=result['suggestions'],
+            ))
+
+        rust = analysis()
+        with python_only():
+            python = analysis()
+        self.assertEqual(rust, python)

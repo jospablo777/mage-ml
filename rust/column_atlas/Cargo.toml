@@ -44,6 +44,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The analysis kernels (src/cleaner.rs) run columns in parallel; polars uses it already.
 rayon = "1"
+# Column type patterns of the analysis (src/cleaner.rs); polars uses it already.
+regex = "1"
 
 [dev-dependencies]
 tempfile = "3"

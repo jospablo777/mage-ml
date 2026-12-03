@@ -152,7 +152,30 @@ def infer_column_type(series, column_name, dtype, kwargs):
     return mdtype
 
 
+TYPE_PATTERNS = dict(
+    number=REGEX_NUMBER_PATTERN,
+    integer=REGEX_INTEGER_PATTERN,
+    datetime=REGEX_DATETIME_PATTERN,
+    email=REGEX_EMAIL_PATTERN,
+    phone_number=REGEX_PHONE_NUMBER_PATTERN,
+    zip_code=REGEX_ZIP_CODE_PATTERN,
+    list=REGEX_LIST_PATTERN,
+)
+
+
 def infer_object_type(series, column_name, kwargs):
+    # The Rust kernel for text columns (the same type), Python for the rest.
+    from mage_ai.data_cleaner.analysis import native
+
+    inferred = native.infer_text_type(
+        series,
+        column_name,
+        kwargs.get("category_cardinality_threshold", 255),
+        TYPE_PATTERNS,
+    )
+    if inferred is not native.UNAVAILABLE:
+        return inferred
+
     clean_series = series.apply(lambda x: x.strip(" '\"") if type(x) is str else x)
     clean_series = clean_series.map(
         lambda x: x if (not isinstance(x, str) or x != "") else np.nan

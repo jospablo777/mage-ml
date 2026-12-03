@@ -418,6 +418,7 @@ dependencies = [
  "polars",
  "pyo3",
  "rayon",
+ "regex",
  "ring",
  "serde",
  "serde_json",

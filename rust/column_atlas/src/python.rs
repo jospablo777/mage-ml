@@ -341,6 +341,36 @@ fn analysis_text_statistics(py: Python<'_>, data: &[u8]) -> PyResult<Option<Stri
     .map_err(to_python)
 }
 
+/// `infer_object_type` for the first column (text) of an Arrow IPC stream: the column
+/// type's value, or None when Python decides. `patterns` is JSON: the type patterns.
+#[pyfunction]
+fn analysis_infer_text_type(
+    py: Python<'_>,
+    data: &[u8],
+    column_name: String,
+    category_threshold: usize,
+    patterns: String,
+) -> PyResult<Option<&'static str>> {
+    use polars::prelude::SerReader;
+    let patterns: crate::cleaner::TypePatterns = serde_json::from_str(&patterns)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let frame = polars::prelude::IpcStreamReader::new(std::io::Cursor::new(data))
+        .finish()
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    py.detach(|| {
+        let column = frame
+            .columns()
+            .first()
+            .ok_or_else(|| crate::error::AtlasError::Invalid("no column".into()))?;
+        let text = column
+            .str()
+            .map_err(|e| crate::error::AtlasError::Invalid(e.to_string()))?;
+        let values: Vec<Option<&str>> = text.iter().collect();
+        crate::cleaner::infer_text_type(&values, &column_name, category_threshold, &patterns)
+    })
+    .map_err(to_python)
+}
+
 /// For a frame as an Arrow IPC stream: the column types binary COPY writes and the COPY data.
 #[cfg(feature = "postgres")]
 #[pyfunction]
@@ -494,6 +524,7 @@ fn column_atlas_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<NativeTable>()?;
     module.add_function(wrap_pyfunction!(analysis_time_series, module)?)?;
     module.add_function(wrap_pyfunction!(analysis_text_statistics, module)?)?;
+    module.add_function(wrap_pyfunction!(analysis_infer_text_type, module)?)?;
     module.add_function(wrap_pyfunction!(validate_contract, module)?)?;
     module.add_function(wrap_pyfunction!(infer_contract, module)?)?;
     module.add_function(wrap_pyfunction!(check_contract, module)?)?;

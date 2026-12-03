@@ -655,6 +655,182 @@ pub fn text_statistics(values: &[&str]) -> Result<Option<String>, AtlasError> {
     serde_json::to_string(&statistics).map(Some).map_err(engine)
 }
 
+/// A pattern of `column_type_detector` as pandas matches it on a str column
+/// (`Series.str.match`, pyarrow's RE2): the leading `^` dropped and the pattern wrapped in
+/// `^(...)`; `\d` ASCII digits; `\s` RE2's `[\t\n\f\r ]`; `$` the end of the text.
+pub fn re2_match_pattern(python: &str) -> Result<regex::Regex, AtlasError> {
+    const META: &str = r"\.+*?()|[]{}^$#&-~";
+    let body = python.strip_prefix('^').unwrap_or(python);
+    let mut out = String::from("^(?:");
+    let mut chars = body.chars().peekable();
+    let mut in_class = false;
+    let mut class_start = false;
+    while let Some(c) = chars.next() {
+        let at_class_start = class_start;
+        class_start = false;
+        match c {
+            '\\' => {
+                let escaped = chars
+                    .next()
+                    .ok_or_else(|| AtlasError::Invalid("pattern ends with \\".into()))?;
+                match (escaped, in_class) {
+                    ('d', false) => out.push_str("[0-9]"),
+                    ('d', true) => out.push_str("0-9"),
+                    ('s', false) => out.push_str(r"[\t\n\f\r ]"),
+                    ('s', true) => out.push_str(r"\t\n\f\r "),
+                    ('n' | 'r' | 't' | 'f', _) => {
+                        out.push('\\');
+                        out.push(escaped);
+                    }
+                    (e, _) if e.is_ascii_punctuation() => {
+                        if META.contains(e) {
+                            out.push('\\');
+                        }
+                        out.push(e);
+                    }
+                    (e, _) => return Err(AtlasError::Invalid(format!("unsupported escape \\{e}"))),
+                }
+            }
+            '[' if !in_class => {
+                in_class = true;
+                class_start = true;
+                out.push('[');
+                if chars.peek() == Some(&'^') {
+                    out.push(chars.next().unwrap());
+                }
+            }
+            ']' if in_class && !at_class_start => {
+                in_class = false;
+                out.push(']');
+            }
+            c if in_class && META.contains(c) && c != '-' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push(')');
+    regex::Regex::new(&out).map_err(|e| AtlasError::Invalid(format!("{python}: {e}")))
+}
+
+/// The patterns of `column_type_detector`, compiled once per pattern text.
+fn cached_pattern(python: &str) -> Result<std::sync::Arc<regex::Regex>, AtlasError> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<regex::Regex>>>,
+    > = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(regex) = cache.get(python) {
+        return Ok(regex.clone());
+    }
+    let regex = std::sync::Arc::new(re2_match_pattern(python)?);
+    cache.insert(python.to_string(), regex.clone());
+    Ok(regex)
+}
+
+/// The patterns `infer_object_type` matches, by their names in column_type_detector.
+#[derive(serde::Deserialize)]
+pub struct TypePatterns {
+    number: String,
+    integer: String,
+    datetime: String,
+    email: String,
+    phone_number: String,
+    zip_code: String,
+    list: String,
+}
+
+const PHONE_WORDS: [&str; 2] = ["phone", "landline"];
+const ZIP_WORDS: [&str; 4] = ["zip", "postal", "zipcode", "postcode"];
+
+/// `column_type_detector.infer_object_type` for a column of text (None for null): the
+/// column type's value, or None when Python decides (text that all reads as integers, and
+/// is neither phone numbers nor zip codes by its name: Python tries an int64 cast).
+pub fn infer_text_type(
+    values: &[Option<&str>],
+    column_name: &str,
+    category_threshold: usize,
+    patterns: &TypePatterns,
+) -> Result<Option<&'static str>, AtlasError> {
+    let mut originals: PlHashMap<&str, ()> = PlHashMap::default();
+    let mut has_null = false;
+    let mut clean: Vec<&str> = Vec::with_capacity(values.len());
+    for value in values {
+        match value {
+            None => has_null = true,
+            Some(text) => {
+                originals.insert(text, ());
+                let stripped = text.trim_matches([' ', '\'', '"']);
+                if !stripped.is_empty() {
+                    clean.push(stripped);
+                }
+            }
+        }
+    }
+    let series_nunique = originals.len() + usize::from(has_null);
+    let clean_nunique = clean.iter().copied().collect::<PlHashSet<&str>>().len();
+    if clean_nunique <= 2 {
+        return Ok(Some("true_or_false"));
+    }
+    let length = clean.len() as f64;
+    let name = column_name.to_lowercase();
+    let named = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    let count = |pattern: &str| -> Result<f64, AtlasError> {
+        let regex = cached_pattern(pattern)?;
+        Ok(clean.iter().filter(|v| regex.is_match(v)).count() as f64)
+    };
+    let number = cached_pattern(&patterns.number)?;
+    if clean.iter().all(|v| number.is_match(v)) {
+        let integer = cached_pattern(&patterns.integer)?;
+        if !clean.iter().all(|v| integer.is_match(v)) {
+            return Ok(Some("number_with_decimals"));
+        }
+        if count(&patterns.phone_number)? / length >= 0.8 && named(&PHONE_WORDS) {
+            return Ok(Some("phone_number"));
+        }
+        if count(&patterns.zip_code)? / length >= 0.8 && named(&ZIP_WORDS) {
+            return Ok(Some("zip_code"));
+        }
+        return Ok(None);
+    }
+    if count(&patterns.datetime)? / length >= 0.5 {
+        return Ok(Some("datetime"));
+    }
+    if count(&patterns.email)? / length >= 0.3 {
+        return Ok(Some("email"));
+    }
+    if count(&patterns.phone_number)? / length >= 0.3 && named(&PHONE_WORDS) {
+        return Ok(Some("phone_number"));
+    }
+    if count(&patterns.zip_code)? / length >= 0.3 && named(&ZIP_WORDS) {
+        return Ok(Some("zip_code"));
+    }
+    if count(&patterns.list)? / length >= 0.3 {
+        return Ok(Some("list"));
+    }
+    if series_nunique == 2 {
+        return Ok(Some("true_or_false"));
+    }
+    if clean_nunique as f64 / length >= 0.8 {
+        return Ok(Some("text"));
+    }
+    // len(str(x).split(" ")): the spaces plus one.
+    let words = clean
+        .iter()
+        .map(|v| v.matches(' ').count() + 1)
+        .max()
+        .unwrap_or(0);
+    if words > 40 {
+        return Ok(Some("text"));
+    }
+    Ok(Some(if clean_nunique <= category_threshold {
+        "category"
+    } else {
+        "category_high_cardinality"
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -708,6 +884,29 @@ mod tests {
             serde_json::json!(["hello", 1])
         );
         assert!(text_statistics(&["İ"]).unwrap().is_none());
+    }
+
+    #[test]
+    fn patterns_match_as_pandas_matches_str_columns() {
+        let golden: Value =
+            serde_json::from_str(include_str!("../tests/golden/regex_matches.json")).unwrap();
+        let strings: Vec<&str> = golden["strings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap())
+            .collect();
+        for (name, pattern) in golden["patterns"].as_object().unwrap() {
+            let regex = re2_match_pattern(pattern.as_str().unwrap()).unwrap();
+            let expected = golden["matches"][name].as_array().unwrap();
+            for (text, matched) in strings.iter().zip(expected) {
+                assert_eq!(
+                    regex.is_match(text),
+                    matched.as_bool().unwrap(),
+                    "{name} on {text:?}"
+                );
+            }
+        }
     }
 
     #[test]
