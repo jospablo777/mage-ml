@@ -90,6 +90,19 @@ fn validate_contract(
     json(&report)
 }
 
+/// The drop rules (`on_violation: drop`) each row of a file breaks, as an Arrow C stream of
+/// one text column, `_broken_rules`, empty for a row that breaks none; None when the
+/// contract drops nothing.
+#[pyfunction]
+fn contract_broken_rows(
+    py: Python<'_>,
+    path: String,
+    contract: String,
+) -> PyResult<Option<ArrowFrame>> {
+    py.detach(|| crate::contract::broken_rows(&path, &contract).map(|f| f.map(ArrowFrame::new)))
+        .map_err(to_python)
+}
+
 /// Raises ValueError with the reason when a contract (JSON) is not valid.
 #[pyfunction]
 fn check_contract(contract: String) -> PyResult<()> {
@@ -664,6 +677,7 @@ fn column_atlas_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(analysis_capitalization, module)?)?;
     module.add_function(wrap_pyfunction!(analysis_column_statistics, module)?)?;
     module.add_function(wrap_pyfunction!(validate_contract, module)?)?;
+    module.add_function(wrap_pyfunction!(contract_broken_rows, module)?)?;
     module.add_function(wrap_pyfunction!(infer_contract, module)?)?;
     module.add_function(wrap_pyfunction!(check_contract, module)?)?;
     module.add_function(wrap_pyfunction!(contract_compatibility, module)?)?;

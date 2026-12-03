@@ -19,6 +19,7 @@ export type DataContractBindingType = {
 };
 
 type ViolationType = {
+  action?: 'fail' | 'warn' | 'drop';
   column?: string;
   examples?: number[];
   message: string;
@@ -33,6 +34,8 @@ type DataContractType = {
   name: string;
   report?: {
     passed: boolean;
+    quarantine?: string;
+    quarantined?: number;
     rows: number;
     violations: ViolationType[];
   };
@@ -194,15 +197,23 @@ function DataContract({
           <Text muted small>
             Last check in the notebook: {report.passed
               ? `passed (${report.rows.toLocaleString()} rows).`
-              : `${report.violations.length} broken (${report.rows.toLocaleString()} rows).`}
+              : `${report.violations.filter(
+                v => (v.action || 'fail') === 'fail',
+              ).length} broken (${report.rows.toLocaleString()} rows).`}
+            {report.quarantined
+              ? ` ${report.quarantined.toLocaleString()} rows broke drop rules and went to ` +
+                `quarantine: ${report.quarantine}`
+              : ''}
           </Text>
-          {report.violations?.map(violation => (
+          {report.violations?.filter(v => v.action !== 'drop').map(violation => (
             <Text
-              danger
+              danger={violation.action !== 'warn'}
               key={`${violation.column}-${violation.rule}`}
               preWrap
               small
+              warning={violation.action === 'warn'}
             >
+              {violation.action === 'warn' ? 'Warning: ' : ''}
               {violation.message}
               {violation.values?.length ? `; values: ${violation.values.join(', ')}` : ''}
               {violation.examples?.length ? `; rows: ${violation.examples.join(', ')}` : ''}

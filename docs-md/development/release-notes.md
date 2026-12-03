@@ -84,6 +84,14 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
+### Row expectations with quarantine
+
+- Data contract rules take `on_violation`: `fail` (the default), `warn`, or `drop`. Dropped
+  rows leave the block's output before downstream blocks read it, in fused chains too, and
+  go to a quarantine Parquet file with a `_broken_rules` column; the rest of the contract
+  is checked on the rows kept. Exported services do the same with `quarantine.parquet` next
+  to the output. Tutorial: [Quarantine bad rows with a data contract](../guides/blocks/contracts-quarantine.md).
+
 ### Rescued data and new columns in table sinks
 
 - `rescued_data_column` on the PostgreSQL sink: a value the table refuses goes into a

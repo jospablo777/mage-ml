@@ -67,6 +67,18 @@ parsing: unknown fields are errors, so a typo such as `nulable` isn't silently i
   orders NaN above every number. One `select` sums every rule. Each broken rule then reads
   its first row positions and its distinct values.
 
+## Row actions (0.7.0)
+
+`on_violation` (`fail`, `warn`, `drop`) on a column or the contract. mage-checks gives
+each check an action; `broken_rows` names the drop rules each row breaks (one text column,
+`_broken_rules`), and `quarantine` moves those rows for the service engine. MageML splits
+the stored Parquet with pyarrow (pandas metadata and categories survive), writes the
+quarantine under `.quarantine/<partition>/<block>/<output>.parquet`, updates
+`sample_data.parquet` and `statistics.json`, then validates the kept rows. Fused chains and
+`cache_block_output_in_memory` stop passing an output in memory when its contract dropped
+rows (`contracts.dropped_rows`), so the next block reads the stored rows. Outputs not
+stored locally refuse `drop`.
+
 ## Remaining gaps
 
 1. **Dynamic blocks**: each child is checked with its own output (by its index, as Mage

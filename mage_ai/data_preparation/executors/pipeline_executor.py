@@ -176,9 +176,17 @@ class PipelineExecutor:
                 *block_run_tasks, return_exceptions=allow_blocks_to_fail,
             )
             if self.pipeline.cache_block_output_in_memory:
+                from mage_ai.data_preparation import contracts
+
                 for idx, block_run in enumerate(executable_block_runs):
                     result = block_run_outputs[idx]
-                    if isinstance(result, dict):
+                    block = self.pipeline.get_block(block_run.block_uuid)
+                    # Rows a contract dropped are gone from the stored output only.
+                    if isinstance(result, dict) and not (
+                        block is not None and contracts.dropped_rows(
+                            block, pipeline_run.execution_partition,
+                        )
+                    ):
                         block_run_outputs_cache[block_run.block_uuid] = result.get('output', [])
                 self.__release_read_outputs(pipeline_run, block_run_outputs_cache)
             block_run_outputs = None

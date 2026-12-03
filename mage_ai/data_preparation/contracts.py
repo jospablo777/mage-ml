@@ -314,6 +314,79 @@ def _stored_file(block, binding: Binding, execution_partition, dynamic_block_uui
     return (path if os.path.isfile(path) else None), variable
 
 
+QUARANTINE_FOLDER = '.quarantine'
+BROKEN_RULES = '_broken_rules'
+
+
+def drops_rows(contract: Dict) -> bool:
+    """Whether a rule of the contract drops the rows that break it (on_violation: drop)."""
+    return contract.get('on_violation') == 'drop' or any(
+        (column.get('on_violation') == 'drop') for column in contract.get('columns') or []
+    )
+
+
+def quarantine_path(block, output: str, execution_partition=None,
+                    dynamic_block_uuid=None) -> Optional[str]:
+    """Where the rows a contract dropped from an output are kept, with the rules they broke."""
+    from mage_ai.shared.utils import clean_name
+
+    if block.pipeline is None:
+        return None
+    manager = block.pipeline.variable_manager
+    return os.path.join(
+        manager.pipeline_path(block.pipeline.uuid),
+        QUARANTINE_FOLDER,
+        execution_partition or '',
+        clean_name(dynamic_block_uuid or block.uuid),
+        f'{output}.parquet',
+    )
+
+
+def _quarantine(path: str, contract: Dict, destination: Optional[str]) -> int:
+    """
+    Moves the rows that break the contract's drop rules out of the stored output at `path`
+    into a Parquet file at `destination`, with a `_broken_rules` column naming the rules;
+    the output's sample and statistics follow. Returns the rows moved. pyarrow rewrites the
+    file, so pandas types and categories read back as they were written.
+    """
+    import column_atlas_native
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+
+    broken = column_atlas_native.contract_broken_rows(path, json.dumps(contract))
+    if broken is None:
+        return 0
+    # Polars gives text as string_view, which pyarrow's comparisons do not take.
+    rules = pa.table(broken).column(BROKEN_RULES).combine_chunks().cast(pa.string())
+    dropped = pc.not_equal(rules, '')
+    count = pc.sum(dropped).as_py() or 0
+    if not count:
+        return 0
+    table = pq.read_table(path)
+    kept = table.filter(pc.invert(dropped))
+    if destination:
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        moved = table.filter(dropped).append_column(BROKEN_RULES, rules.filter(dropped))
+        pq.write_table(moved.replace_schema_metadata(None), destination)
+    directory = os.path.dirname(path)
+    staged = os.path.join(directory, '.data.parquet.kept')
+    pq.write_table(kept, staged)
+    os.replace(staged, path)
+    sample = os.path.join(directory, 'sample_data.parquet')
+    if os.path.isfile(sample):
+        rows = pq.ParquetFile(sample).metadata.num_rows
+        pq.write_table(kept.slice(0, rows), sample)
+    statistics = os.path.join(directory, 'statistics.json')
+    if os.path.isfile(statistics):
+        with open(statistics) as file:
+            values = json.load(file) or {}
+        values['original_row_count'] = kept.num_rows
+        with open(statistics, 'w') as file:
+            json.dump(values, file)
+    return count
+
+
 def check_output(
     block,
     execution_partition: Optional[str] = None,
@@ -359,6 +432,20 @@ def check_output(
                     f'block {block.uuid} is '
                     + (type(frame).__name__ if frame is not None else 'not stored') + '.'
                 )
+            if drops_rows(contract):
+                raise ContractError(
+                    f'Contract {binding.name} drops rows (on_violation: drop), which needs the '
+                    f'output of block {block.uuid} stored as a file on this machine; it is not '
+                    '(remote variable storage, or an output kept in memory).'
+                )
+        quarantined = 0
+        if drops_rows(contract):
+            try:
+                quarantined = _quarantine(path, contract, quarantine_path(
+                    block, binding.output, execution_partition, dynamic_block_uuid,
+                ))
+            except ValueError as error:
+                raise ContractError(f'Contract {binding.name}: {error}')
         try:
             report = json.loads(
                 column_atlas_native.validate_contract(path, json.dumps(contract), EXAMPLES),
@@ -367,6 +454,11 @@ def check_output(
             raise ContractError(f'Contract {binding.name}: {error}')
     report['enforcement'] = binding.enforcement
     report['output'] = binding.output
+    report['quarantined'] = quarantined
+    if quarantined:
+        report['quarantine'] = quarantine_path(
+            block, binding.output, execution_partition, dynamic_block_uuid,
+        )
     _save_report(block, execution_partition, dynamic_block_uuid, report)
     return binding, report
 
@@ -404,20 +496,44 @@ def read_report(block, execution_partition=None, dynamic_block_uuid=None) -> Opt
     return storage.read_json_file(path)
 
 
+def dropped_rows(block, execution_partition=None, dynamic_block_uuid=None) -> int:
+    """
+    Rows the block's contract dropped from its output in this run: when there are, the
+    output in memory still has them, and downstream blocks must read the stored output.
+    """
+    binding = binding_of(block)
+    if binding is None or binding.enforcement == 'off':
+        return 0
+    try:
+        report = read_report(block, execution_partition, dynamic_block_uuid) or {}
+    except Exception:
+        return 0
+    return int(report.get('quarantined') or 0)
+
+
 def summary(binding: Binding, report: Dict) -> str:
     """The report as text for the block's output and logs."""
     version = f' {report["version"]}' if report.get('version') else ''
     title = f'Contract {report["contract"]}{version} on {binding.output}'
     rows = report.get('rows', 0)
+    quarantined = report.get('quarantined') or 0
+    moved = (f'; {quarantined:,} rows that broke drop rules went to quarantine'
+             if quarantined else '')
+    violations = [v for v in report.get('violations') or [] if v.get('action') != 'drop']
+    if report.get('passed') and not violations:
+        return f'{title}: passed ({rows:,} rows checked{moved}).'
+    failing = [v for v in violations if v.get('action', 'fail') == 'fail']
     if report.get('passed'):
-        return f'{title}: passed ({rows:,} rows checked).'
-    violations = report.get('violations') or []
-    lines = [
-        f'{title}: {len(violations)} rule'
-        f'{"" if len(violations) == 1 else "s"} broken ({rows:,} rows checked).'
-    ]
+        first = (f'{title}: passed with {len(violations)} warning'
+                 f'{"" if len(violations) == 1 else "s"} ({rows:,} rows checked{moved}).')
+    else:
+        first = (f'{title}: {len(failing)} rule'
+                 f'{"" if len(failing) == 1 else "s"} broken ({rows:,} rows checked{moved}).')
+    lines = [first]
     for violation in violations:
         line = f'- {violation["message"]}'
+        if violation.get('action') == 'warn':
+            line += ' (warning)'
         if violation.get('values'):
             line += '; values: ' + ', '.join(violation['values'])
         if violation.get('examples'):

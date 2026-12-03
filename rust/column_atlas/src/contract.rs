@@ -30,6 +30,15 @@ pub fn validate(path: &str, contract: &str, examples: usize) -> Result<Report, A
     Ok(mage_checks::contract::validate(path, contract, examples)?)
 }
 
+/// The drop rules each row of a file breaks (`_broken_rules`, empty for a row that
+/// breaks none); None when the contract drops nothing.
+pub fn broken_rows(
+    path: &str,
+    contract: &str,
+) -> Result<Option<polars::prelude::DataFrame>, AtlasError> {
+    Ok(mage_checks::contract::broken_rows(path, contract)?)
+}
+
 /// A contract draft with the columns, types and nullability of a file.
 pub fn infer(path: &str, name: &str) -> Result<Value, AtlasError> {
     Ok(mage_checks::contract::infer(path, name)?)

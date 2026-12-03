@@ -608,6 +608,12 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
         statuses[uuid] = BlockRun.BlockRunStatus.COMPLETED
         output = result.get('output') if isinstance(result, dict) else None
         previous = (uuid, output) if passes_in_memory(output) else None
+        if previous is not None:
+            from mage_ai.data_preparation import contracts
+
+            # Rows the contract dropped are gone from the stored output only.
+            if contracts.dropped_rows(block, execution_partition):
+                previous = None
         release_block(block)
 
 

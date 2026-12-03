@@ -122,6 +122,69 @@ class DataContractTest(DBTestCase):
         self.assertIsNone(error)
         self.assertNotIn('Contract', printed)
 
+    def test_rows_that_break_drop_rules_go_to_quarantine(self):
+        folder = Path(self.repo_path) / contracts.CONTRACTS_FOLDER
+        (folder / 'scores_dropped.yaml').write_text(textwrap.dedent('''
+            on_violation: warn
+            columns:
+              customer_id: {type: integer, nullable: false}
+              score: {type: float, min: 0, max: 1, on_violation: drop}
+              segment: {type: string, values: [active]}
+        '''))
+        self.addCleanup(lambda: (folder / 'scores_dropped.yaml').unlink(missing_ok=True))
+        block = self.block('load', 'data_loader', LOAD, contract='scores_dropped')
+
+        printed, error = self.run_in_notebook(block, scores=[0.1, 1.4, 0.3])
+
+        self.assertIsNone(error)
+        self.assertIn('passed with 1 warning', printed)
+        self.assertIn('1 rows that broke drop rules went to quarantine', printed)
+        self.assertIn('segment has values outside its allowed values (2 of 2 rows) (warning)',
+                      printed)
+        kept = self.pipeline.variable_manager.get_variable(
+            self.pipeline.uuid, block.uuid, 'output_0',
+        )
+        self.assertEqual(kept['score'].tolist(), [0.1, 0.3])
+        self.assertEqual(str(kept['customer_id'].dtype), 'Int64')
+        report = contracts.read_report(block)
+        self.assertTrue(report['passed'])
+        self.assertEqual(report['quarantined'], 1)
+        import pyarrow.parquet as pq
+
+        moved = pq.read_table(report['quarantine']).to_pylist()
+        self.assertEqual(
+            [(row['customer_id'], row['score'], row['_broken_rules']) for row in moved],
+            [(2, 1.4, 'score.max')],
+        )
+
+    def test_downstream_blocks_read_the_rows_kept(self):
+        from mage_ai.data_preparation.executors.executor_factory import ExecutorFactory
+
+        folder = Path(self.repo_path) / contracts.CONTRACTS_FOLDER
+        (folder / 'scores_kept.yaml').write_text(
+            'columns:\n  score: {type: float, max: 1, on_violation: drop}\n'
+        )
+        self.addCleanup(lambda: (folder / 'scores_kept.yaml').unlink(missing_ok=True))
+        load = self.block('load', 'data_loader', LOAD, contract='scores_kept')
+        self.block('export', 'data_exporter', '''
+from pathlib import Path
+
+
+@data_exporter
+def export(frame, *args, **kwargs):
+    Path(kwargs['marker']).write_text(str(len(frame)))
+''', upstream=[load])
+        marker = Path(self.repo_path) / f'{self.pipeline.uuid}.marker'
+        for fusion in ('chains', 'off'):
+            with self.subTest(block_fusion=fusion):
+                marker.unlink(missing_ok=True)
+                self.pipeline.block_fusion = fusion
+                ExecutorFactory.get_pipeline_executor(self.pipeline).execute(
+                    analyze_outputs=False, update_status=False, run_tests=False,
+                    global_vars=dict(scores=[0.1, 7.0, 0.3], marker=str(marker)),
+                )
+                self.assertEqual(marker.read_text(), '2')
+
     def test_polars_outputs_are_checked_with_their_keys(self):
         block = self.block('load', 'data_loader', LOAD_POLARS, contract='customer_scores')
         printed, error = self.run_in_notebook(block)

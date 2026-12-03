@@ -66,6 +66,37 @@ mage contract-draft <project path> <pipeline uuid> <block uuid> --name customer_
 | `extra_columns` | `allow` (the default) or `forbid`. With `forbid`, columns that aren't in the contract break it. |
 | `min_rows`, `max_rows` | Bounds on the number of rows. |
 | `version`, `owner`, `description` | For people reading the contract. A block can require a version (see below). |
+| `on_violation` | What a broken rule does, for every rule that does not set its own: `fail` (the default), `warn` or `drop`. See [Warn or drop rows](#warn-or-drop-rows). |
+
+### Warn or drop rows
+
+A rule can do something other than fail the block. Set `on_violation` on a column, or on the
+contract for every column:
+
+```yaml
+# contracts/orders.yaml
+on_violation: warn
+columns:
+  order_id: {type: integer, nullable: false, on_violation: fail}
+  amount: {type: float, min: 0, on_violation: drop}
+  email: {type: string, pattern: '[^@]+@[^@]+', on_violation: drop}
+  country: {type: string, values: [CR, US, DE]}
+```
+
+- `fail`: the block fails, as without the setting.
+- `warn`: the result shows as a warning and the run goes on.
+- `drop`: the rows that break the rule leave the output before downstream blocks read it,
+  and go to a quarantine file with a `_broken_rules` column naming the rules each broke
+  (`amount.min, email.pattern`). The rest of the contract is then checked on the rows
+  kept, so `min_rows` counts what downstream gets.
+
+`drop` applies to the rules about each row's values: `nullable`, `min`, `max`, `values`,
+the lengths and `pattern`. A column's type, `required` and `unique` have no row to drop, so
+they fail there instead. The quarantine file is a Parquet file with the pipeline's
+variables, `.quarantine/<execution partition>/<block>/<output>.parquet`; its path is in the
+contract report. Exported services keep it as `quarantine.parquet` next to the block's
+output. Dropping needs the output stored as a file on the machine that runs the block (the
+default); with remote variable storage the check says so.
 
 ## Use a contract in a block
 

@@ -73,8 +73,33 @@ pub fn check(
 #[cfg(feature = "checks")]
 fn validate(block: &Block, path: &str, output_dir: &Path, log: &RunLog) -> Result<(), String> {
     let contract = block.contract.as_ref().expect("checked by the caller");
-    let report = mage_checks::contract::validate(path, &contract.document.to_string(), EXAMPLES)
+    let document = contract.document.to_string();
+    // Rows that break drop rules leave the output first, kept next to it with the rules.
+    let quarantined =
+        mage_checks::contract::quarantine(path, &document, &output_dir.join("quarantine.parquet"))
+            .map_err(|error| format!("Contract {}: the check failed: {error}", contract.name))?;
+    if quarantined > 0 {
+        log.info(
+            Some(&block.uuid),
+            &format!(
+                "Contract {}: {quarantined} rows broke drop rules and went to quarantine.parquet.",
+                contract.name
+            ),
+        );
+    }
+    let mut report = mage_checks::contract::validate(path, &document, EXAMPLES)
         .map_err(|error| format!("Contract {}: the check failed: {error}", contract.name))?;
+    report.quarantined = quarantined;
+    for warning in report
+        .violations
+        .iter()
+        .filter(|v| v.action == mage_checks::contract::Action::Warn)
+    {
+        log.warn(
+            Some(&block.uuid),
+            &format!("Contract {}: {}", contract.name, warning.message),
+        );
+    }
     let text = serde_json::to_string_pretty(&report).unwrap_or_default();
     let _ = std::fs::write(output_dir.join("contract.json"), text);
     if report.passed {
@@ -90,6 +115,7 @@ fn validate(block: &Block, path: &str, output_dir: &Path, log: &RunLog) -> Resul
     let broken: Vec<String> = report
         .violations
         .iter()
+        .filter(|v| v.action == mage_checks::contract::Action::Fail)
         .map(|v| {
             let column = v.column.as_deref().unwrap_or("table");
             format!("{column} {} ({} rows)", v.rule, v.rows)
@@ -262,6 +288,45 @@ mod tests {
             let good = output(dir.path(), (vec![1, 2], vec![Some(0.5), Some(1.0)]), lz4);
             assert!(check(&block("fail"), &[good], dir.path(), &log(dir.path())).is_ok());
         }
+    }
+
+    #[cfg(feature = "checks")]
+    #[test]
+    fn rows_that_break_drop_rules_leave_the_output_for_quarantine() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut dropping = block("fail");
+        let contract = dropping.contract.as_mut().unwrap();
+        contract.document["columns"][1]["on_violation"] = json!("drop");
+        let out = output(
+            dir.path(),
+            (vec![1, 2, 3], vec![Some(0.5), None, Some(1.5)]),
+            true,
+        );
+        assert!(
+            check(
+                &dropping,
+                std::slice::from_ref(&out),
+                dir.path(),
+                &log(dir.path())
+            )
+            .is_ok()
+        );
+        let kept = mage_checks::contract::validate(
+            out["path"].as_str().unwrap(),
+            r#"{"name": "rows"}"#,
+            0,
+        )
+        .unwrap();
+        assert_eq!(kept.rows, 1);
+        let report: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join("contract.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            (report["passed"].clone(), report["quarantined"].clone()),
+            (json!(true), json!(2))
+        );
+        assert!(dir.path().join("quarantine.parquet").is_file());
     }
 
     #[cfg(not(feature = "checks"))]

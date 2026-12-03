@@ -31,6 +31,20 @@ fn yes() -> bool {
     true
 }
 
+/// What a broken rule does (`on_violation`): fail the block, warn, or drop the rows that
+/// break it (row rules only: missing values, bounds, allowed values, lengths, patterns).
+#[derive(Debug, Default, Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    #[default]
+    Fail,
+    Warn,
+    Drop,
+}
+
+/// The column holding the rules a quarantined row broke.
+pub const BROKEN_RULES: &str = "_broken_rules";
+
 #[derive(Debug, Default, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ExtraColumns {
@@ -60,6 +74,9 @@ pub struct Contract {
     pub min_rows: Option<u64>,
     #[serde(default)]
     pub max_rows: Option<u64>,
+    /// The action of every rule that does not set its own.
+    #[serde(default)]
+    pub on_violation: Option<Action>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,6 +104,9 @@ pub struct ColumnRule {
     /// A regular expression each value must match in full.
     #[serde(default)]
     pub pattern: Option<String>,
+    /// The action of this column's rules.
+    #[serde(default)]
+    pub on_violation: Option<Action>,
     #[serde(default)]
     pub description: Option<String>,
 }
@@ -102,6 +122,8 @@ pub struct Violation {
     pub examples: Vec<u64>,
     /// A few distinct violating values, as text.
     pub values: Vec<String>,
+    /// What the broken rule does: `fail` breaks the contract; `warn` and `drop` do not.
+    pub action: Action,
 }
 
 #[derive(Debug, Serialize)]
@@ -111,9 +133,33 @@ pub struct Report {
     pub rows: u64,
     pub passed: bool,
     pub violations: Vec<Violation>,
+    /// Rows dropped to quarantine before the check, set by the caller that dropped them.
+    #[serde(default)]
+    pub quarantined: u64,
 }
 
 impl Contract {
+    /// The action of the contract's own rules (unique, rows, extra columns), which cannot
+    /// drop rows.
+    fn own_action(&self) -> Action {
+        match self.on_violation.unwrap_or_default() {
+            Action::Drop => Action::Fail,
+            action => action,
+        }
+    }
+
+    /// The action of a column's rules: its row rules' and its schema rules' (type,
+    /// required, unique), which cannot drop rows.
+    fn actions(&self, rule: &ColumnRule) -> (Action, Action) {
+        let row = rule.on_violation.or(self.on_violation).unwrap_or_default();
+        let schema = if row == Action::Drop {
+            Action::Fail
+        } else {
+            row
+        };
+        (row, schema)
+    }
+
     pub fn parse(text: &str) -> Result<Self, AtlasError> {
         let contract: Contract = serde_json::from_str(text)
             .map_err(|error| AtlasError::invalid(format!("Invalid contract: {error}")))?;
@@ -305,6 +351,7 @@ struct Check {
     violates: Expr,
     /// The expression whose distinct values show in the report, if any.
     shown: Option<Expr>,
+    action: Action,
 }
 
 fn present(column: &str, violates: Expr) -> Expr {
@@ -314,6 +361,7 @@ fn present(column: &str, violates: Expr) -> Expr {
 fn column_checks(
     rule: &ColumnRule,
     dtype: &DataType,
+    (row_action, schema_action): (Action, Action),
     checks: &mut Vec<Check>,
     violations: &mut Vec<Violation>,
 ) -> Result<(), AtlasError> {
@@ -325,6 +373,7 @@ fn column_checks(
         message,
         examples: vec![],
         values: vec![],
+        action: schema_action,
     };
     if let Some(expected) = &rule.dtype
         && !type_matches(expected, dtype)
@@ -349,6 +398,7 @@ fn column_checks(
             message: format!("{name} has missing values"),
             violates: missing,
             shown: None,
+            action: row_action,
         });
     }
     for (rule_name, value, comparison) in [("min", &rule.min, true), ("max", &rule.max, false)] {
@@ -381,6 +431,7 @@ fn column_checks(
             ),
             violates: present(name, violates),
             shown: shown(),
+            action: row_action,
         });
     }
     if let Some(values) = &rule.values {
@@ -390,6 +441,7 @@ fn column_checks(
             message: format!("{name} has values outside its allowed values"),
             violates: present(name, allowed_values(values, dtype, name)?),
             shown: shown(),
+            action: row_action,
         });
     }
     let lengths = rule.min_length.is_some() || rule.max_length.is_some();
@@ -407,6 +459,7 @@ fn column_checks(
             message: format!("{name} has values shorter than {min} characters"),
             violates: present(name, text().str().len_chars().lt(lit(min))),
             shown: shown(),
+            action: row_action,
         });
     }
     if let Some(max) = rule.max_length {
@@ -416,6 +469,7 @@ fn column_checks(
             message: format!("{name} has values longer than {max} characters"),
             violates: present(name, text().str().len_chars().gt(lit(max))),
             shown: shown(),
+            action: row_action,
         });
     }
     if let Some(pattern) = &rule.pattern {
@@ -431,15 +485,16 @@ fn column_checks(
                     .not(),
             ),
             shown: shown(),
+            action: row_action,
         });
     }
     if rule.unique {
-        checks.push(unique_check(&[name.to_string()]));
+        checks.push(unique_check(&[name.to_string()], schema_action));
     }
     Ok(())
 }
 
-fn unique_check(columns: &[String]) -> Check {
+fn unique_check(columns: &[String], action: Action) -> Check {
     let (key, shown) = if columns.len() == 1 {
         let column = col(columns[0].as_str());
         (column.clone(), column.cast(DataType::String))
@@ -476,6 +531,7 @@ fn unique_check(columns: &[String]) -> Check {
         ),
         violates: key.is_duplicated(),
         shown: Some(shown),
+        action,
     }
 }
 
@@ -520,7 +576,13 @@ fn validate_unguarded(
     let mut checks = Vec::new();
     for rule in &contract.columns {
         match dtypes.get(rule.name.as_str()) {
-            Some(dtype) => column_checks(rule, dtype, &mut checks, &mut violations)?,
+            Some(dtype) => column_checks(
+                rule,
+                dtype,
+                contract.actions(rule),
+                &mut checks,
+                &mut violations,
+            )?,
             None if rule.required => violations.push(Violation {
                 column: Some(rule.name.clone()),
                 rule: "required",
@@ -528,6 +590,7 @@ fn validate_unguarded(
                 message: format!("{} is missing", rule.name),
                 examples: vec![],
                 values: vec![],
+                action: contract.actions(rule).1,
             }),
             None => {}
         }
@@ -547,6 +610,7 @@ fn validate_unguarded(
                     message: format!("{} is not in the contract", column.name),
                     examples: vec![],
                     values: vec![],
+                    action: contract.own_action(),
                 });
             }
         }
@@ -558,7 +622,7 @@ fn validate_unguarded(
             .filter(|column| !dtypes.contains_key(column.as_str()))
             .collect();
         if missing.is_empty() {
-            checks.push(unique_check(&contract.unique));
+            checks.push(unique_check(&contract.unique, contract.own_action()));
         } else {
             violations.push(Violation {
                 column: Some(contract.unique.join(", ")),
@@ -574,6 +638,7 @@ fn validate_unguarded(
                 ),
                 examples: vec![],
                 values: vec![],
+                action: contract.own_action(),
             });
         }
     }
@@ -617,6 +682,7 @@ fn validate_unguarded(
                 ),
                 examples: vec![],
                 values: vec![],
+                action: contract.own_action(),
             });
         }
     }
@@ -661,14 +727,102 @@ fn validate_unguarded(
             message: format!("{} ({count} of {rows} rows)", check.message),
             examples: found,
             values,
+            action: check.action,
         });
     }
     Ok(Report {
         contract: contract.name.clone(),
         version: contract.version.clone(),
         rows,
-        passed: violations.is_empty(),
+        passed: violations.iter().all(|v| v.action != Action::Fail),
         violations,
+        quarantined: 0,
+    })
+}
+
+/// The rules each row breaks among those whose action is `drop`, as one text column
+/// ([`BROKEN_RULES`], `column.rule` names joined by `, `, empty for a row that breaks
+/// none); None when the contract drops nothing.
+pub fn broken_rows(path: &str, contract: &str) -> Result<Option<DataFrame>, AtlasError> {
+    let contract = Contract::parse(contract)?;
+    guarded(path, || {
+        let table = Table::open(path, 0)?;
+        let dtypes: std::collections::HashMap<&str, &DataType> = table
+            .columns()
+            .iter()
+            .map(|column| (column.name.as_str(), &column.dtype))
+            .collect();
+        let mut checks = Vec::new();
+        let mut ignored = Vec::new();
+        for rule in &contract.columns {
+            if let Some(dtype) = dtypes.get(rule.name.as_str()) {
+                column_checks(
+                    rule,
+                    dtype,
+                    contract.actions(rule),
+                    &mut checks,
+                    &mut ignored,
+                )?;
+            }
+        }
+        let named: Vec<Expr> = checks
+            .into_iter()
+            .filter(|check| check.action == Action::Drop)
+            .map(|check| {
+                let name = format!("{}.{}", check.column.unwrap_or_default(), check.rule);
+                when(check.violates)
+                    .then(lit(name))
+                    .otherwise(lit(NULL).cast(DataType::String))
+            })
+            .collect();
+        if named.is_empty() {
+            return Ok(None);
+        }
+        let broken = concat_str(named, ", ", true).alias(BROKEN_RULES);
+        Ok(Some(table.collect(table.scan()?.select([broken]))?))
+    })
+}
+
+/// Moves the rows of the file at `path` that break the contract's drop rules into a
+/// Parquet file at `destination`, with [`BROKEN_RULES`] naming the rules, and rewrites the
+/// file with the rows kept, in its format (Parquet, or Arrow IPC with LZ4). Returns the
+/// rows moved; 0 leaves both files alone.
+pub fn quarantine(
+    path: &str,
+    contract: &str,
+    destination: &std::path::Path,
+) -> Result<u64, AtlasError> {
+    let Some(broken) = broken_rows(path, contract)? else {
+        return Ok(0);
+    };
+    guarded(path, || {
+        let rules = broken.column(BROKEN_RULES)?.str()?.clone();
+        let dropped = rules.not_equal("");
+        let count = dropped.sum().unwrap_or(0) as u64;
+        if count == 0 {
+            return Ok(0);
+        }
+        let table = Table::open(path, 0)?;
+        let frame = table.collect(table.scan()?)?;
+        let mut kept = frame.filter(&!&dropped)?;
+        let mut moved = frame.filter(&dropped)?;
+        moved.with_column(rules.filter(&dropped)?.into_series().into_column())?;
+        if let Some(folder) = destination.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| Error::Engine(e.to_string()))?;
+        }
+        let file = std::fs::File::create(destination).map_err(|e| Error::Engine(e.to_string()))?;
+        ParquetWriter::new(file).finish(&mut moved)?;
+        let staged = format!("{path}.kept");
+        let file = std::fs::File::create(&staged).map_err(|e| Error::Engine(e.to_string()))?;
+        if path.ends_with(".parquet") {
+            ParquetWriter::new(file).finish(&mut kept)?;
+        } else {
+            IpcWriter::new(file)
+                .with_compression(Some(IpcCompression::LZ4))
+                .finish(&mut kept)?;
+        }
+        std::fs::rename(&staged, path).map_err(|e| Error::Engine(e.to_string()))?;
+        Ok(count)
     })
 }
 
@@ -1107,6 +1261,96 @@ mod tests {
         assert_eq!(rule(&report, "email", "max_length").unwrap().rows, 4);
         assert_eq!(rule(&report, "day", "min").unwrap().examples, vec![0]);
         assert_eq!(rule(&report, "region", "required").unwrap().rows, 0);
+    }
+
+    #[test]
+    fn rules_warn_or_drop_rows_instead_of_failing() {
+        let file = scores();
+        let path = file.path().to_str().unwrap();
+        let contract = json!({
+            "name": "customer_scores",
+            "on_violation": "warn",
+            "columns": [
+                {"name": "customer_id", "type": "integer", "unique": true},
+                {"name": "score", "type": "float", "nullable": false, "min": 0, "max": 1,
+                 "on_violation": "drop"},
+                {"name": "email", "type": "string", "pattern": "[^@]+@[^@]+",
+                 "on_violation": "drop"},
+                {"name": "segment", "type": "string", "values": ["a", "b"]},
+            ],
+        })
+        .to_string();
+        // Rows 1 (score above max, bad email), 2 and 4 (missing scores) break drop rules.
+        let broken = broken_rows(path, &contract).unwrap().unwrap();
+        let names: Vec<&str> = broken
+            .column(BROKEN_RULES)
+            .unwrap()
+            .str()
+            .unwrap()
+            .iter()
+            .map(|v| v.unwrap_or("null"))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "",
+                "score.max, email.pattern",
+                "score.nullable",
+                "",
+                "score.nullable"
+            ]
+        );
+        // Warnings and drops do not break the contract; the unique key (a schema rule of a
+        // warning contract) warns.
+        let report = validate(path, &contract, 5).unwrap();
+        assert!(report.passed);
+        assert_eq!(
+            rule(&report, "segment", "values").unwrap().action,
+            Action::Warn
+        );
+        assert_eq!(rule(&report, "score", "max").unwrap().action, Action::Drop);
+        assert_eq!(
+            rule(&report, "customer_id", "unique").unwrap().action,
+            Action::Warn
+        );
+        // A contract without drop rules drops nothing; a failing rule still fails.
+        let failing = json!({"name": "c", "columns": [{"name": "segment", "values": ["a"]}]});
+        assert!(broken_rows(path, &failing.to_string()).unwrap().is_none());
+        assert!(!validate(path, &failing.to_string(), 0).unwrap().passed);
+        // A drop on a column's type rule fails instead: there is no row to drop.
+        let typed = json!({"name": "c", "columns": [
+            {"name": "segment", "type": "integer", "on_violation": "drop"}]});
+        let report = validate(path, &typed.to_string(), 0).unwrap();
+        assert!(!report.passed);
+        assert_eq!(
+            rule(&report, "segment", "type").unwrap().action,
+            Action::Fail
+        );
+    }
+
+    #[test]
+    fn quarantine_moves_the_dropped_rows_and_keeps_the_rest() {
+        let file = scores();
+        let path = file.path().to_str().unwrap();
+        let contract = json!({"name": "c", "columns": [
+            {"name": "score", "nullable": false, "max": 1, "on_violation": "drop"}]})
+        .to_string();
+        let folder = tempfile::tempdir().unwrap();
+        let destination = folder.path().join("q/output_0.parquet");
+        assert_eq!(quarantine(path, &contract, &destination).unwrap(), 3);
+        let table = Table::open(path, 0).unwrap();
+        let kept = table.collect(table.scan().unwrap()).unwrap();
+        assert_eq!(kept.height(), 2);
+        let moved = ParquetReader::new(std::fs::File::open(&destination).unwrap())
+            .finish()
+            .unwrap();
+        assert_eq!(moved.height(), 3);
+        assert_eq!(
+            moved.column(BROKEN_RULES).unwrap().str().unwrap().get(0),
+            Some("score.max")
+        );
+        // Nothing left to drop: both files stay.
+        assert_eq!(quarantine(path, &contract, &destination).unwrap(), 0);
     }
 
     #[test]
