@@ -159,7 +159,9 @@ class ClickhouseConnector(SQLConnector):
                 ),
             )
 
-        table_engine = engines.MergeTree(primary_key=primary_keys)
+        # A key column whose schema allows null is Nullable: ClickHouse refused it in the
+        # sorting key (ILLEGAL_COLUMN), so the table was never made (I-677).
+        table_engine = engines.MergeTree(primary_key=primary_keys, allow_nullable_key=1)
         _ = Table(table_name, meta, *columns, table_engine)
         meta.create_all(self._engine)
 

@@ -146,3 +146,26 @@ def test_records_without_some_fields_and_a_stream_with_a_schema(clickhouse_setti
     assert result.returncode == 0, result.stderr[-3000:]
     assert ch.query('SELECT id, note FROM orders ORDER BY id').result_rows == [
         (1, 'a'), (2, None)]
+
+
+def test_a_key_column_that_allows_null(clickhouse_settings, clickhouse_database, ch, tmp_path):
+    """ClickHouse refused a Nullable column in the sorting key, so the table was never
+    made and the sync failed (I-677)."""
+    schema = {'type': 'SCHEMA', 'stream': 'keyed', 'key_properties': ['id'],
+              'schema': {'properties': {'id': {'type': ['null', 'integer']}}}}
+    records = [{'type': 'RECORD', 'stream': 'keyed', 'record': {'id': 1}},
+               {'type': 'RECORD', 'stream': 'keyed', 'record': {'id': None}}]
+    input_path = tmp_path / 'input.jsonl'
+    input_path.write_text('\n'.join(json.dumps(m) for m in [schema, *records]) + '\n')
+    settings = clickhouse_settings
+    config = json.dumps(dict(sqlalchemy_url=(
+        f"clickhouse+http://{settings['username']}:{settings['password']}"
+        f"@{settings['host']}:{settings['port']}/{clickhouse_database}")))
+    result = subprocess.run(
+        [sys.executable, str(DESTINATION), '--config_json', config,
+         '--input_file_path', str(input_path), '--state', str(tmp_path / 'state.json')],
+        capture_output=True, text=True, timeout=180,
+    )
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert sorted(ch.query('SELECT id FROM keyed').result_rows,
+                  key=lambda r: (r[0] is None, r[0])) == [(1,), (None,)]
