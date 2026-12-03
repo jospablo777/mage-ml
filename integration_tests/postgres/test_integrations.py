@@ -5,11 +5,10 @@ destination reads them. The bugs named were the Python programs', fixed there an
 fixed on the engine.
 """
 import json
-import os
 import subprocess
 from pathlib import Path
 
-from integration_tests.exported_services import service_binary
+from integration_tests.exported_services import stream_service_binary
 
 ROOT = Path(__file__).resolve().parents[2] / 'mage_integrations' / 'mage_integrations'
 # MageML's Python programs, run only to record their output (singer_expected).
@@ -18,9 +17,10 @@ DESTINATION = ROOT / 'destinations' / 'postgresql' / '__init__.py'
 
 
 def singer_binary() -> Path:
-    if os.getenv('MAGE_TEST_SERVICE_BINARY'):
-        return Path(os.environ['MAGE_TEST_SERVICE_BINARY'])
-    return service_binary()
+    """The engine with every connector's Singer program: the engine built with the stream
+    connectors (CI builds it before the tests). The default build has PostgreSQL only, so the
+    other connectors' tests failed with "The engine has no Singer source named ..." (I-738)."""
+    return stream_service_binary()
 
 
 def source():

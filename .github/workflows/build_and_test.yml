@@ -549,8 +549,9 @@ jobs:
       # limit does not pay for librdkafka and OpenSSL. A release build, as services ship and
       # as the timing tests need; MAGE_TEST_STREAM_RELEASE makes every test use it.
       - name: Build the engine with its stream connectors
-        # pipelines: its R stream test runs an exported service too (I-571).
-        if: matrix.id == 'streaming' || matrix.id == 'sql' || matrix.id == 'pipelines'
+        # pipelines: its R stream test runs an exported service too (I-571); documents: the
+        # MongoDB and search Singer programs (I-738).
+        if: matrix.id == 'streaming' || matrix.id == 'sql' || matrix.id == 'pipelines' || matrix.id == 'documents'
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update -q

@@ -1381,7 +1381,8 @@ fn search_destination(
     SdkRun::new(options, &mut writer, lines).run(input(args)?)
 }
 
-/// The Singer lines: the input file, else standard input.
+/// The Singer lines: the input file, else standard input (the singer-sdk destinations).
+#[cfg(any(feature = "clickhouse", feature = "mongodb", feature = "search"))]
 fn input(args: &SingerArgs) -> Result<Box<dyn BufRead>, SingerError> {
     Ok(match &args.input_file_path {
         Some(path) => Box::new(BufReader::with_capacity(
