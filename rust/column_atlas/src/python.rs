@@ -345,6 +345,24 @@ impl MsSqlConnection {
         })
         .map_err(to_python)
     }
+
+    /// Runs the statements, then writes an Arrow IPC stream's rows into `table` by bulk load,
+    /// in one transaction; the rows written.
+    fn write(
+        &self,
+        py: Python<'_>,
+        data: &[u8],
+        table: String,
+        statements: Vec<String>,
+    ) -> PyResult<u64> {
+        py.detach(|| {
+            self.connection
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .write(data, &table, &statements)
+        })
+        .map_err(to_python)
+    }
 }
 
 /// `charts.build_time_series_data` on a frame given as an Arrow IPC stream: the charts as

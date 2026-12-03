@@ -1,4 +1,6 @@
+import io
 import json
+import os
 import struct
 from datetime import datetime, timedelta, timezone
 from typing import IO, Any, List, Union
@@ -14,7 +16,7 @@ from sqlalchemy.engine import URL
 from mage_ai.io.base import QUERY_ROW_LIMIT, ExportWritePolicy, shown_query
 from mage_ai.io.config import BaseConfigLoader, ConfigKey
 from mage_ai.io.constants import UNIQUE_CONFLICT_METHOD_UPDATE
-from mage_ai.io.export_utils import PandasTypes, insert_rows
+from mage_ai.io.export_utils import PandasTypes, infer_dtypes, insert_rows
 from mage_ai.io.sql import BaseSQL
 from mage_ai.shared.hash import extract
 from mage_ai.shared.parsers import encode_complex
@@ -210,6 +212,61 @@ class MSSQL(BaseSQL):
             self._native = column_atlas_native.MsSqlConnection(json.dumps(settings))
         return self._native
 
+    def __export_native(
+        self,
+        df: DataFrame,
+        schema_name: str,
+        table_name: str,
+        if_exists,
+        unique_constraints: List[str] = None,
+    ) -> bool:
+        """
+        Writes the frame through the Rust client (column_atlas_native) by TDS bulk load: the
+        schema, the table's DROP and CREATE (the columns get_type chooses) and the rows in one
+        transaction, without SQLAlchemy, which cannot connect to Babelfish and sends rows one
+        statement each. False when it does not apply (MAGE_MSSQL_NATIVE_EXPORTS=off, no
+        native client, a frame Arrow cannot hold): SQLAlchemy writes the frame then. A
+        failure of the write itself, which leaves the table as it was, is raised.
+        """
+        if (os.getenv('MAGE_MSSQL_NATIVE_EXPORTS') or '').strip().lower() in ('off', '0', 'false'):
+            return False
+        try:
+            native = self.__native_connection()
+        except Exception:
+            return False
+        try:
+            frame = df.copy()
+            for name in frame.columns:
+                if frame[name].dtype == object:
+                    frame[name] = frame[name].map(
+                        lambda value: simplejson.dumps(
+                            value, default=encode_complex, ignore_nan=True,
+                        ) if isinstance(value, (dict, list, np.ndarray)) else value
+                    )
+            buffer = io.BytesIO()
+            pl.from_pandas(frame).write_ipc_stream(buffer)
+        except Exception:
+            return False
+        schema_name = schema_name or self.default_schema()
+        policy = getattr(if_exists, 'value', if_exists) or ExportWritePolicy.REPLACE.value
+        full_table_name = f'[{schema_name}].[{table_name}]'
+        exists = self.table_exists(schema_name, table_name)
+        if exists and policy == ExportWritePolicy.FAIL.value:
+            raise ValueError(f'Table \'{schema_name}.{table_name}\' already exists in database.')
+        statements = ['SET QUOTED_IDENTIFIER ON', self.build_create_schema_command(schema_name)]
+        if exists and policy == ExportWritePolicy.REPLACE.value:
+            statements.append(f'DROP TABLE {full_table_name}')
+        if not exists or policy == ExportWritePolicy.REPLACE.value:
+            dtypes = infer_dtypes(df)
+            statements.append(self.build_create_table_command(
+                {name: self.get_type(df[name], dtypes[name]) for name in dtypes},
+                schema_name,
+                table_name,
+                unique_constraints=unique_constraints,
+            ))
+        native.write(buffer.getvalue(), f'{schema_name}.{table_name}', statements)
+        return True
+
     def default_schema(self) -> str:
         return self.settings.get('schema') or 'dbo'
 
@@ -327,6 +384,10 @@ class MSSQL(BaseSQL):
         if_exists: ExportWritePolicy = None,
         **kwargs,
     ):
+        if not (kwargs.get('unique_conflict_method') and kwargs.get('unique_constraints')) and \
+                self.__export_native(df, schema_name, table_name, if_exists,
+                                     kwargs.get('unique_constraints')):
+            return
         conn_kwargs = extract(kwargs, ['pool_size', 'max_overflow'])
         if self.uses_pymssql:
             connection_url = URL.create(

@@ -69,3 +69,58 @@ class MSSQLDriverTests(TestCase):
         with patch.dict('sys.modules', {'pymssql': None}):
             with self.assertRaisesRegex(ImportError, r'mage-ml\[mssql\]'):
                 client.open()
+
+
+class MSSQLNativeExportTests(TestCase):
+    def client(self):
+        return MSSQL(database='d', host='h', password='p', user='u', driver='pymssql',
+                     verbose=False)
+
+    def test_without_the_native_client_sqlalchemy_writes(self):
+        import pandas as pd
+
+        client = self.client()
+        frame = pd.DataFrame({'id': [1]})
+        with patch.object(MSSQL, '_MSSQL__native_connection', side_effect=RuntimeError('no')), \
+                patch('mage_ai.io.mssql.create_engine') as create_engine:
+            create_engine.side_effect = RuntimeError('sqlalchemy')
+            with self.assertRaisesRegex(RuntimeError, 'sqlalchemy'):
+                client.upload_dataframe_fast(frame, 'dbo', 't')
+
+    def test_the_native_client_writes_the_table_in_one_call(self):
+        import pandas as pd
+
+        client = self.client()
+        native = patch.object(MSSQL, '_MSSQL__native_connection').start()
+        self.addCleanup(patch.stopall)
+        patch.object(MSSQL, 'table_exists', return_value=True).start()
+        frame = pd.DataFrame({'id': [1, 2], 'doc': [{'a': 1}, None]})
+        with patch('mage_ai.io.mssql.create_engine') as create_engine:
+            client.upload_dataframe_fast(frame, 'dbo', 't', if_exists='replace')
+            create_engine.assert_not_called()
+        data, table, statements = native.return_value.write.call_args[0]
+        self.assertEqual(table, 'dbo.t')
+        self.assertIn('DROP TABLE [dbo].[t]', statements)
+        self.assertTrue(any(s.startswith('CREATE TABLE dbo.t') for s in statements))
+        import polars as pl
+
+        written = pl.read_ipc_stream(data)
+        self.assertEqual(written['doc'].to_list(), ['{"a": 1}', None])
+
+    def test_upserts_and_the_switch_keep_sqlalchemy(self):
+        import os
+
+        import pandas as pd
+
+        client = self.client()
+        frame = pd.DataFrame({'id': [1]})
+        with patch.object(MSSQL, '_MSSQL__native_connection') as native, \
+                patch('mage_ai.io.mssql.create_engine') as create_engine:
+            create_engine.side_effect = RuntimeError('sqlalchemy')
+            with self.assertRaisesRegex(RuntimeError, 'sqlalchemy'):
+                client.upload_dataframe_fast(frame, 'dbo', 't', unique_conflict_method='UPDATE',
+                                             unique_constraints=['id'])
+            with patch.dict(os.environ, {'MAGE_MSSQL_NATIVE_EXPORTS': 'off'}):
+                with self.assertRaisesRegex(RuntimeError, 'sqlalchemy'):
+                    client.upload_dataframe_fast(frame, 'dbo', 't')
+            native.return_value.write.assert_not_called()

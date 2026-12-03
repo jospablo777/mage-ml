@@ -347,7 +347,10 @@ fn export_data(totals: DataFrame) -> Result<()> {
   `sql_variant` and CLR types (`geography`, `hierarchyid`) cannot be read: select a
   `CAST` of them.
 - **Writing.** New tables get `BIGINT`, `FLOAT`, `DECIMAL(p, s)`, `NVARCHAR(MAX)`,
-  `DATETIME2(6)`, `DATETIMEOFFSET(6)` for zoned datetimes, and so on. Rows go by TDS bulk
+  `DATETIME2(6)`, `DATETIMEOFFSET(6)` for zoned datetimes, and so on. The table's `DROP`,
+  `CREATE` and rows are one transaction: a failed write leaves the table as it was.
+  `write_after(statements, frame, table)` runs statements of your own (a `DELETE`) in that
+  transaction before the rows. Rows go by TDS bulk
   load, each value converted to its column's type as the table has it, so
   `WritePolicy::Append` writes into tables made before with narrower types; a value that
   does not fit fails with its column and row. Tables with `money` or `xml` columns, and

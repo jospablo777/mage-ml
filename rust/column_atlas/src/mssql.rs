@@ -34,4 +34,20 @@ impl Connection {
     pub fn query(&mut self, sql: &str) -> Result<DataFrame, AtlasError> {
         self.client.query(sql).map_err(engine)
     }
+
+    /// Runs the statements, then writes an Arrow IPC stream's rows into `table` (`schema.table`)
+    /// by bulk load, by column name, in one transaction; the rows written.
+    pub fn write(
+        &mut self,
+        ipc: &[u8],
+        table: &str,
+        statements: &[String],
+    ) -> Result<u64, AtlasError> {
+        let frame = IpcStreamReader::new(std::io::Cursor::new(ipc))
+            .finish()
+            .map_err(engine)?;
+        self.client
+            .write_after(statements, &frame, table)
+            .map_err(engine)
+    }
 }

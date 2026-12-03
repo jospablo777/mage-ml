@@ -129,3 +129,31 @@ def test_a_frame_written_without_sqlalchemy_keeps_its_values(loader, mssql_schem
         (1, 2.5, 300, 'xxxxxxxx', True, 'a', decimal.Decimal('1.250')),
         (2, 0.125, 8, 'Zürich ñ', False, 'b', decimal.Decimal('0.001')),
     ]
+
+
+def test_exports_go_through_the_rust_client(loader, mssql_schema):
+    """The default export (no SQLAlchemy, which cannot connect to Babelfish): replace,
+    append and fail; a replace that fails leaves the table's rows as they were."""
+    import pandas as pd
+    import pytest
+
+    schema, connection = mssql_schema
+    frame = pd.DataFrame({'id': [1, 2], 'Amount': [2.5, None], 'note': ['é' * 400, None],
+                          'doc': [{'a': [1]}, None], 'at': pd.to_datetime(['2024-01-02', None])})
+    loader.export(frame, schema_name=schema, table_name='native')
+    loader.export(frame.assign(id=[3, 4]), schema_name=schema, table_name='native',
+                  if_exists='append')
+    assert rows(connection, f'SELECT id, amount, LEN(note), doc, _at FROM {schema}.native '
+                            'ORDER BY id') == [
+        (1, 2.5, 400, '{"a": [1]}', __import__('datetime').datetime(2024, 1, 2)),
+        (2, None, None, None, None),
+        (3, 2.5, 400, '{"a": [1]}', __import__('datetime').datetime(2024, 1, 2)),
+        (4, None, None, None, None),
+    ]
+    with pytest.raises(ValueError, match='already exists'):
+        loader.export(frame, schema_name=schema, table_name='native', if_exists='fail')
+    # A value the new table's column cannot take: nothing of the replace is kept.
+    bad = pd.DataFrame({'id': [1, 2], 'big': [1, 2 ** 70]})
+    with pytest.raises(Exception):
+        loader.export(bad, schema_name=schema, table_name='native')
+    assert rows(connection, f'SELECT COUNT(*) FROM {schema}.native') == [(4,)]

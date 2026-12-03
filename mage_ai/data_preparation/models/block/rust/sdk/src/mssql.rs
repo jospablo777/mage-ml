@@ -278,44 +278,82 @@ impl MsSql {
         Ok(frame.column("found")?.bool()?.get(0).unwrap_or(false))
     }
 
-    /// Writes the frame to the table by bulk load and returns the rows written.
+    /// Writes the frame to the table by bulk load and returns the rows written, in one
+    /// transaction with the table's DROP and CREATE: a failure leaves the table as it was.
     pub fn write(&mut self, frame: &DataFrame, table: &str, policy: WritePolicy) -> Result<u64> {
         let name = self.full_name(table);
         let exists = self.table_exists(table)?;
+        let mut statements = Vec::new();
         match (exists, policy) {
             (true, WritePolicy::Fail) => bail!("Table {table} already exists"),
             (true, WritePolicy::Replace) => {
-                self.execute(&format!("DROP TABLE {name}"))?;
-                self.create(frame, &name)?;
+                statements.push(format!("DROP TABLE {name}"));
+                statements.push(create_table(frame, &name)?);
             }
-            (false, _) => self.create(frame, &name)?,
+            (false, _) => statements.push(create_table(frame, &name)?),
             (true, WritePolicy::Append) => {}
         }
-        if frame.height() == 0 || frame.width() == 0 {
-            return Ok(0);
-        }
-        let babelfish = self.is_babelfish()?;
-        let client = &mut self.client;
-        self.runtime
-            .block_on(write_rows(client, frame, table, &name, babelfish))
+        self.write_after(&statements, frame, table)
     }
 
-    fn create(&mut self, frame: &DataFrame, name: &str) -> Result<()> {
-        let fields: Vec<String> = frame
-            .columns()
-            .iter()
-            .map(|c| {
-                let series = c.as_materialized_series();
-                Ok(format!(
-                    "{} {}",
-                    quote(series.name().as_str()),
-                    column_type(series.name().as_str(), series.dtype())?
-                ))
-            })
-            .collect::<Result<_>>()?;
-        self.execute(&format!("CREATE TABLE {name} ({})", fields.join(", ")))?;
-        Ok(())
+    /// Runs the statements (a CREATE TABLE, a DELETE), then writes the frame's rows into the
+    /// table by name, all in one transaction: a failure leaves the database as it was.
+    pub fn write_after(
+        &mut self,
+        statements: &[String],
+        frame: &DataFrame,
+        table: &str,
+    ) -> Result<u64> {
+        let name = self.full_name(table);
+        let babelfish = self.is_babelfish()?;
+        let client = &mut self.client;
+        self.runtime.block_on(async {
+            run(client, "BEGIN TRANSACTION")
+                .await
+                .map_err(|error| anyhow!("SQL Server could not begin a transaction: {error}"))?;
+            let written = async {
+                for statement in statements {
+                    run(client, statement).await.map_err(|error| {
+                        anyhow!("SQL Server could not run {statement}: {error}")
+                    })?;
+                }
+                if frame.height() == 0 || frame.width() == 0 {
+                    return Ok(0);
+                }
+                write_rows(client, frame, table, &name, babelfish).await
+            }
+            .await;
+            match written {
+                Ok(rows) => {
+                    run(client, "IF @@TRANCOUNT > 0 COMMIT")
+                        .await
+                        .map_err(|error| anyhow!("SQL Server could not commit: {error}"))?;
+                    Ok(rows)
+                }
+                Err(error) => {
+                    let _ = run(client, "IF @@TRANCOUNT > 0 ROLLBACK").await;
+                    Err(error)
+                }
+            }
+        })
     }
+}
+
+/// The CREATE TABLE of a frame's columns.
+fn create_table(frame: &DataFrame, name: &str) -> Result<String> {
+    let fields: Vec<String> = frame
+        .columns()
+        .iter()
+        .map(|c| {
+            let series = c.as_materialized_series();
+            Ok(format!(
+                "{} {}",
+                quote(series.name().as_str()),
+                column_type(series.name().as_str(), series.dtype())?
+            ))
+        })
+        .collect::<Result<_>>()?;
+    Ok(format!("CREATE TABLE {name} ({})", fields.join(", ")))
 }
 
 /// The SQL Server type a frame column is created with.

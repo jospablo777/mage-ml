@@ -257,3 +257,37 @@ fn decimals_money_and_xml_are_written() {
     assert!(texts("tm")[0].as_deref().unwrap().starts_with("01:02:03.5"));
     db.execute(&format!("DROP TABLE dbo.{name}")).unwrap();
 }
+
+#[test]
+fn a_failed_write_leaves_the_table_as_it_was() {
+    let Some(mut db) = client() else { return };
+    let name = table("sdk_atomic");
+    let first = df!("id" => [1i64, 2]).unwrap();
+    db.write(&first, &name, WritePolicy::Replace).unwrap();
+    // The new frame's second value does not fit the column the statements make.
+    let wider = df!("id" => [3i64, 4_000_000_000]).unwrap();
+    let statements = vec![
+        format!("DELETE FROM dbo.{name}"),
+        format!("ALTER TABLE dbo.{name} ALTER COLUMN id INT"),
+    ];
+    let error = db
+        .write_after(&statements, &wider, &name)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("out of the column's range"), "{error}");
+    let kept = db
+        .query(&format!("SELECT id FROM dbo.{name} ORDER BY id"))
+        .unwrap();
+    assert_eq!(kept.column("id").unwrap().dtype(), &DataType::Int64);
+    assert_eq!(kept.height(), 2);
+    assert_eq!(
+        db.write_after(
+            &[format!("DELETE FROM dbo.{name}")],
+            &first.head(Some(1)),
+            &name
+        )
+        .unwrap(),
+        1
+    );
+    db.execute(&format!("DROP TABLE dbo.{name}")).unwrap();
+}

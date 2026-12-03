@@ -94,6 +94,10 @@
   pyarrow-backed or Polars columns with SQL Server's types, without pymssql or an ODBC
   driver.
 - Tutorial: [SQL Server in Rust blocks and Polars](../guides/sqlserver-rust-blocks.md).
+- `MSSQL.export` writes through the Rust client by bulk load, the table's DROP, CREATE and
+  rows in one transaction: 100,000 rows in 0.9 s against 43 s by executemany, and it works
+  on Babelfish, where SQLAlchemy cannot connect. Upserts by MERGE still go through
+  SQLAlchemy.
 - `MSSQL.export(..., fast_execute=False)` creates text columns as `NVARCHAR(MAX)`, numbers
   as `FLOAT` and booleans as `BIT`: it made `CHAR(255)` (padded, and failing past 255
   characters), `DECIMAL(18, 0)` (2.5 stored as 3) and `CHAR(52)`.
