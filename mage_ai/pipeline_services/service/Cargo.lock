@@ -4909,6 +4909,7 @@ dependencies = [
  "apache-avro 0.22.0",
  "base64 0.22.1",
  "chrono",
+ "mage-singer",
  "mage-stream-core",
  "mage-stream-ports",
  "num-bigint 0.4.8",

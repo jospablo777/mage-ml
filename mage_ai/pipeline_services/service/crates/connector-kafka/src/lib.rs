@@ -50,6 +50,7 @@ mod committer;
 mod logs;
 mod rebalance;
 mod settings;
+pub mod singer_destination;
 mod sink;
 mod source;
 mod start;

@@ -453,3 +453,58 @@ def test_the_rust_destination_writes_again_after_a_lost_connection(
                                     mysql_settings, 'broken', times=1)
     assert killed == 1
     assert python.returncode != 0
+
+
+def run_rust(mysql_settings, database, table, lines, tmp_path, timeout=300, **env):
+    folder = tmp_path / table
+    folder.mkdir()
+    (folder / 'input.jsonl').write_text('\n'.join(lines) + '\n')
+    config = connection_config(mysql_settings, database, table=table)
+    return subprocess.run(command('rust', config, folder / 'input.jsonl'),
+                          capture_output=True, text=True, timeout=timeout,
+                          env=dict(os.environ, **env))
+
+
+def test_a_server_that_refuses_load_data(mysql_settings, my, mysql_database, tmp_path,
+                                         write_path):
+    """LOAD DATA tried (MAGE_SINGER_MYSQL_LOAD_DATA=on) on a server with local_infile off:
+    the server refuses it before asking for the rows, and the batch goes by INSERT. The
+    rows' channel stayed on the connection and the destination hung."""
+    if write_path == 'insert':
+        pytest.skip('one run is enough')
+    lines = [schema_line('s', {'id': {'type': ['integer']}, 'v': {'type': ['string']}})]
+    lines += [record('s', id=i, v='x' * 50) for i in range(20000)]
+    with my.cursor() as cursor:
+        cursor.execute('SET GLOBAL local_infile = 0')
+    try:
+        result = run_rust(mysql_settings, mysql_database, 'refused', lines, tmp_path,
+                          timeout=120, MAGE_SINGER_MYSQL_LOAD_DATA='on')
+    finally:
+        with my.cursor() as cursor:
+            cursor.execute('SET GLOBAL local_infile = 1')
+    assert result.returncode == 0, result.stdout[-3000:]
+    with my.cursor() as cursor:
+        cursor.execute('SELECT COUNT(*) FROM refused')
+        assert cursor.fetchone()[0] == 20000
+
+
+def test_wide_rows_under_a_small_max_allowed_packet(mysql_settings, my, mysql_database,
+                                                     tmp_path):
+    """A chunk of 2,048 rows of 2 KB is 4 MB: sent as one packet it passed the server's
+    max_allowed_packet (here 1 MB), which closed the connection on every try."""
+    lines = [schema_line('s', {'id': {'type': ['integer']}, 'v': {'type': ['string']}})]
+    lines += [record('s', id=i, v='y' * 2000) for i in range(5000)]
+    with my.cursor() as cursor:
+        cursor.execute('SELECT @@GLOBAL.max_allowed_packet')
+        previous = cursor.fetchone()[0]
+        cursor.execute('SET GLOBAL max_allowed_packet = 1048576')
+    try:
+        result = run_rust(mysql_settings, mysql_database, 'wide', lines, tmp_path)
+    finally:
+        with my.cursor() as cursor:
+            cursor.execute(f'SET GLOBAL max_allowed_packet = {int(previous)}')
+    assert result.returncode == 0, result.stdout[-3000:]
+    assert 'tried again' not in result.stdout
+    with my.cursor() as cursor:
+        cursor.execute('SELECT COUNT(*), MIN(LENGTH(v)) FROM wide')
+        assert cursor.fetchone() == (5000, 2000)

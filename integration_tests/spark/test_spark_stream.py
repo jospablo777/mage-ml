@@ -52,7 +52,11 @@ def wait_until_idle(query, timeout=60):
     deadline = time.time() + timeout
     while time.time() < deadline and query.isActive:
         status = query.status
-        if not status['isDataAvailable'] and not status['isTriggerActive']:
+        # A stateful query runs batches without data that clean its state; they run after
+        # every data batch has committed, so they count as idle (the keyed-state test
+        # waited out its 60 seconds on them).
+        cleaning = status['message'] == 'No new data but cleaning up state'
+        if not status['isDataAvailable'] and (not status['isTriggerActive'] or cleaning):
             return
         time.sleep(0.5)
     raise AssertionError(f'The query is still busy: {query.status}')

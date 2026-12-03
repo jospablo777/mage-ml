@@ -33,6 +33,22 @@ if t.TYPE_CHECKING:
 JSONSchemaValidator = Draft7Validator
 
 
+# The day a date-like value lacking its date takes its parts from.
+DATELIKE_DEFAULT = datetime.datetime(1970, 1, 1)
+
+
+def parse_datelike(value, datelike_type: str):
+    """
+    A date-like value as a datetime: a time stays the text it is, and a value without a
+    date, or without its month or day, takes them from 1970-01-01. dateutil took them from
+    the day the sync ran, so a time became today at that time and '2024-05' became the
+    5th month at today's day: the same record wrote other values on other days.
+    """
+    if datelike_type == 'time':
+        return value
+    return parser.parse(value, default=DATELIKE_DEFAULT)
+
+
 class Sink(metaclass=abc.ABCMeta):
     """Abstract base class for target sinks."""
 
@@ -332,12 +348,16 @@ class Sink(metaclass=abc.ABCMeta):
             treatment: TODO
         """
         for key in record:
-            datelike_type = get_datelike_property_type(schema["properties"][key])
+            # A field the schema does not list was a KeyError that failed the sync.
+            property_schema = schema["properties"].get(key)
+            if property_schema is None:
+                continue
+            datelike_type = get_datelike_property_type(property_schema)
             if datelike_type:
                 date_val = record[key]
                 try:
                     if record[key] is not None:
-                        date_val = parser.parse(date_val)
+                        date_val = parse_datelike(date_val, datelike_type)
                 except parser.ParserError as ex:
                     date_val = handle_invalid_timestamp_in_record(
                         record,

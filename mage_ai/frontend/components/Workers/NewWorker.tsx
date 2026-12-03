@@ -119,9 +119,16 @@ function NewWorker({ onCancel, onCreated, workers }: {
     setPackages(chosen.dependencies);
     setError(null);
   };
+  // The templates arrive after the form shows: the default one fills in only what people
+  // have not chosen or typed yet. It replaced both, so a name typed and a pyproject.toml
+  // chosen before the list came became the empty template's worker, named tools.
   useEffect(() => {
     if (!template && templates.length) {
-      choose(templates.find(t => t.id === 'empty') || templates[0]);
+      const chosen = templates.find(t => t.id === 'empty') || templates[0];
+      setTemplate(chosen);
+      setPackages(chosen.dependencies);
+      setName(typed => typed || SUGGESTED_NAMES[chosen.id] || chosen.id);
+      setLabel(typed => typed || chosen.label || '');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [templates]);
@@ -177,11 +184,11 @@ function NewWorker({ onCancel, onCreated, workers }: {
           <TemplatesStyle aria-label="Start from" role="radiogroup">
             {templates.map(item => (
               <TemplateStyle
-                aria-checked={template?.id === item.id}
+                aria-checked={!fromFile && template?.id === item.id}
                 key={item.id}
                 onClick={() => choose(item)}
                 role="radio"
-                selected={template?.id === item.id}
+                selected={!fromFile && template?.id === item.id}
                 type="button"
               >
                 <TitleStyle>{item.id === 'empty' ? 'Empty' : item.label}</TitleStyle>

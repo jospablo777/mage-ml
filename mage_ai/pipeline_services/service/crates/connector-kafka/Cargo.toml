@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 mage-stream-core = { path = "../stream-core" }
 mage-stream-ports = { path = "../stream-ports" }
+mage-singer = { path = "../singer" }
 serde_json.workspace = true
 # ADR-0021: librdkafka, the reference client. TLS is vendored so SASL_SSL works everywhere.
 # zstd: topics compressed with Zstandard (Amplitude's choice for its own Kafka) are read, and

@@ -95,3 +95,25 @@ def test_appends_to_the_table(clickhouse_settings, clickhouse_database, ch, tmp_
     run_destination(clickhouse_settings, clickhouse_database, tmp_path, messages)
 
     assert ch.query('SELECT count() FROM orders').result_rows == [(4,)]
+
+
+def test_times_fields_outside_the_schema_and_partial_dates(clickhouse_settings,
+                                                          clickhouse_database, ch, tmp_path):
+    """A field the schema does not list failed the sync with a KeyError; a time became
+    today's date at that time, and a month without its day took today's day."""
+    schema = {
+        'type': 'SCHEMA', 'stream': 'orders', 'key_properties': ['id'],
+        'schema': {'properties': {
+            'id': {'type': ['integer']},
+            'opens': {'type': ['null', 'string'], 'format': 'time'},
+            'month': {'type': ['null', 'string'], 'format': 'date'},
+        }},
+    }
+    record = {'type': 'RECORD', 'stream': 'orders',
+              'record': {'id': 1, 'opens': '10:30:00', 'month': '2024-05', 'extra': 'x'}}
+
+    run_destination(clickhouse_settings, clickhouse_database, tmp_path, [schema, record])
+
+    assert ch.query('SELECT id, opens, month FROM orders').result_rows == [
+        (1, '10:30:00', dt.date(2024, 5, 1)),
+    ]

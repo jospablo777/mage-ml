@@ -45,11 +45,38 @@ pub struct SingerMySql {
     backslash_escapes: bool,
     /// The longest statement the server takes, less room for its header.
     max_statement: usize,
-    /// Whether batches go by LOAD DATA LOCAL INFILE first: the server allows it and
-    /// MAGE_SINGER_MYSQL_LOAD_DATA is not off.
+    /// Whether batches go by LOAD DATA LOCAL INFILE first.
     load_data: bool,
-    load_data_allowed: bool,
+    /// MAGE_SINGER_MYSQL_LOAD_DATA: auto (when the server's local_infile is on), on (try it
+    /// whatever the server says, as a session may be allowed what the global setting is
+    /// not), off.
+    load_data_mode: LoadDataMode,
     columns: Option<(String, u64, Vec<Column>)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoadDataMode {
+    Auto,
+    On,
+    Off,
+}
+
+impl LoadDataMode {
+    fn from_env() -> Result<LoadDataMode, SingerError> {
+        match std::env::var("MAGE_SINGER_MYSQL_LOAD_DATA")
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase()
+            .as_str()
+        {
+            "" | "auto" => Ok(LoadDataMode::Auto),
+            "on" | "1" | "true" => Ok(LoadDataMode::On),
+            "off" | "0" | "false" => Ok(LoadDataMode::Off),
+            other => Err(SingerError::Invalid(format!(
+                "MAGE_SINGER_MYSQL_LOAD_DATA is {other:?}; use auto, on or off."
+            ))),
+        }
+    }
 }
 
 fn text_setting(config: &PyValue, key: &str) -> Option<String> {
@@ -89,10 +116,7 @@ impl SingerMySql {
             backslash_escapes: true,
             max_statement: STATEMENT_BYTES,
             load_data: false,
-            load_data_allowed: !matches!(
-                std::env::var("MAGE_SINGER_MYSQL_LOAD_DATA").as_deref(),
-                Ok("off" | "0" | "false")
-            ),
+            load_data_mode: LoadDataMode::from_env()?,
             columns: None,
         };
         writer.reconnect()?;
@@ -201,27 +225,7 @@ async fn prepare_table(
                 .map_err(|e| error("creating the database", e))?;
         }
         if table_exists(conn, database, table).await? {
-            let current: Vec<String> = conn
-                .exec(
-                    "SELECT column_name FROM information_schema.columns \
-                     WHERE table_name = ? AND table_schema = ?",
-                    (table, database),
-                )
-                .await
-                .map_err(|e| error("reading the table's columns", e))?;
-            let current: Vec<String> = current
-                .into_iter()
-                .map(|c| if lower_case { c.to_lowercase() } else { c })
-                .collect();
-            let new_columns: Vec<&Column> = columns
-                .iter()
-                .filter(|c| !current.contains(&clean_column_name(&c.name, lower_case)))
-                .collect();
-            if let Some(alter) = alter_table(database, table, &new_columns, lower_case) {
-                conn.query_drop(alter)
-                    .await
-                    .map_err(|e| error("adding columns", e))?;
-            }
+            add_missing_columns(conn, database, table, lower_case, columns).await?;
         } else {
             let ddl = mage_singer::mysql::create_table(
                 database,
@@ -231,9 +235,15 @@ async fn prepare_table(
                 &stream.key_properties,
                 lower_case,
             );
-            conn.query_drop(ddl)
-                .await
-                .map_err(|e| error("creating the table", e))?;
+            match conn.query_drop(ddl).await {
+                Ok(()) => {}
+                // Created meanwhile by a writer that does not take this lock (the Python
+                // program, a person): its columns are checked as an existing table's.
+                Err(mysql_async::Error::Server(e)) if e.code == 1050 => {
+                    add_missing_columns(conn, database, table, lower_case, columns).await?;
+                }
+                Err(e) => return Err(error("creating the table", e)),
+            }
         }
         Ok::<_, SingerError>(())
     }
@@ -243,6 +253,38 @@ async fn prepare_table(
         .await
         .map_err(|e| error("releasing the table's lock", e));
     result.and(released)
+}
+
+/// Adds the stream's columns the table lacks (`build_alter_table_commands`).
+async fn add_missing_columns(
+    conn: &mut Conn,
+    database: &str,
+    table: &str,
+    lower_case: bool,
+    columns: &[Column],
+) -> Result<(), SingerError> {
+    let current: Vec<String> = conn
+        .exec(
+            "SELECT column_name FROM information_schema.columns \
+             WHERE table_name = ? AND table_schema = ?",
+            (table, database),
+        )
+        .await
+        .map_err(|e| error("reading the table's columns", e))?;
+    let current: Vec<String> = current
+        .into_iter()
+        .map(|c| if lower_case { c.to_lowercase() } else { c })
+        .collect();
+    let new_columns: Vec<&Column> = columns
+        .iter()
+        .filter(|c| !current.contains(&clean_column_name(&c.name, lower_case)))
+        .collect();
+    if let Some(alter) = alter_table(database, table, &new_columns, lower_case) {
+        conn.query_drop(alter)
+            .await
+            .map_err(|e| error("adding columns", e))?;
+    }
+    Ok(())
 }
 
 /// A chunk of a batch, encoded.
@@ -430,7 +472,11 @@ impl Writer for SingerMySql {
             let (mode, packet, local_infile) = row.unwrap_or_default();
             Ok::<_, SingerError>((conn, mode, packet, local_infile == 1))
         })?;
-        self.load_data = local_infile && self.load_data_allowed;
+        self.load_data = match self.load_data_mode {
+            LoadDataMode::Auto => local_infile,
+            LoadDataMode::On => true,
+            LoadDataMode::Off => false,
+        };
         self.backslash_escapes = !sql_mode.contains("NO_BACKSLASH_ESCAPES");
         let packet = usize::try_from(packet).unwrap_or(usize::MAX);
         self.max_statement = STATEMENT_BYTES.min(packet.saturating_sub(64 * 1024).max(64 * 1024));
@@ -513,7 +559,8 @@ impl Writer for SingerMySql {
                 .conn
                 .as_mut()
                 .ok_or_else(|| SingerError::Retryable("No connection.".into()))?;
-            match load_batch(&handle, conn, &encoder, records, &statement)? {
+            let slice = self.max_statement.min(1 << 20);
+            match load_batch(&handle, conn, &encoder, records, &statement, slice)? {
                 Loaded::Written(rows) => return Ok(rows),
                 Loaded::Refused => {
                     // The server or client turned it down: INSERT from now on.
@@ -587,6 +634,7 @@ fn load_batch(
     encoder: &Encoder<'_>,
     records: &dyn Records,
     statement: &str,
+    slice: usize,
 ) -> Result<Loaded, SingerError> {
     let stop = AtomicBool::new(false);
     let needs_insert = AtomicBool::new(false);
@@ -602,8 +650,13 @@ fn load_batch(
                 let abort = match receivers[chunk % receivers.len()].recv() {
                     Ok(Ok(Built::Rows(data, n))) => {
                         rows.fetch_add(n, Ordering::Relaxed);
-                        if sender.blocking_send(Ok(Bytes::from(data))).is_err() {
-                            return;
+                        // Each piece is one packet, which must fit max_allowed_packet.
+                        let mut data = Bytes::from(data);
+                        while !data.is_empty() {
+                            let piece = data.split_to(slice.min(data.len()));
+                            if sender.blocking_send(Ok(piece)).is_err() {
+                                return;
+                            }
                         }
                         continue;
                     }
@@ -630,6 +683,12 @@ fn load_batch(
             });
             conn.set_infile_handler(async move { Ok(Box::pin(stream) as mysql_async::InfileData) });
             let loaded = conn.query_drop(statement).await;
+            // A server that refuses the statement before asking for the rows leaves the
+            // handler, and with it the rows' channel, on the connection: replaced, ours is
+            // dropped and the threads sending into it stop.
+            conn.set_infile_handler(async {
+                Ok(Box::pin(futures_util::stream::empty()) as mysql_async::InfileData)
+            });
             let clean = loaded.is_ok() && conn.get_warnings() == 0 && skipped(&conn.info()) == 0;
             if !clean {
                 let _ = conn.query_drop("ROLLBACK").await;

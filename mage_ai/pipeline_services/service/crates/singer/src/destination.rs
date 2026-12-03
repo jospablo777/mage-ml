@@ -93,6 +93,12 @@ pub trait Writer {
     fn reconnect(&mut self) -> Result<(), SingerError> {
         Ok(())
     }
+
+    /// Whether a stream needs FULL_TABLE, INCREMENTAL or LOG_BASED, as the SQL destinations
+    /// (`sql/base.py`) refuse any other; the others take any.
+    fn needs_replication_method(&self) -> bool {
+        true
+    }
 }
 
 /// Where logs and the state go.
@@ -626,6 +632,7 @@ impl<'a> Destination<'a> {
         }
         let stream = self.schema_of(&slot.stream).expect("a schema");
         match stream.replication_method.as_deref() {
+            _ if !self.writer.needs_replication_method() => {}
             Some("FULL_TABLE" | "INCREMENTAL" | "LOG_BASED") => {}
             other => {
                 return Err(SingerError::Invalid(format!(

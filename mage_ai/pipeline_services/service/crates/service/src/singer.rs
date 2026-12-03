@@ -19,10 +19,13 @@ pub(crate) enum Role {
 }
 
 /// The connectors the engine has, by role: the names MageML's integrations use.
-#[cfg(feature = "mysql")]
-pub(crate) const DESTINATIONS: &[&str] = &["mysql", "postgresql"];
-#[cfg(not(feature = "mysql"))]
-pub(crate) const DESTINATIONS: &[&str] = &["postgresql"];
+pub(crate) const DESTINATIONS: &[&str] = &[
+    #[cfg(feature = "kafka")]
+    "kafka",
+    #[cfg(feature = "mysql")]
+    "mysql",
+    "postgresql",
+];
 #[cfg(feature = "mysql")]
 pub(crate) const SOURCES: &[&str] = &["mysql", "postgresql"];
 #[cfg(not(feature = "mysql"))]
@@ -312,6 +315,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         (Role::Destination, "postgresql") | (Role::Source, "postgresql") => "PostgreSQL",
         (Role::Source, "mysql") if SOURCES.contains(&"mysql") => "MySQL",
         (Role::Destination, "mysql") if DESTINATIONS.contains(&"mysql") => "MySQL",
+        (Role::Destination, "kafka") if DESTINATIONS.contains(&"kafka") => "Kafka",
         (role, name) => {
             eprintln!(
                 "The engine has no Singer {} named {name}; it has: {}.",
@@ -503,6 +507,17 @@ fn destination(
     }
     let config = args.config()?;
     match args.name.as_str() {
+        #[cfg(feature = "kafka")]
+        "kafka" => {
+            use mage_connector_kafka::singer_destination::SingerKafka;
+            let mut writer = SingerKafka::connect(handle, &config)?;
+            if args.test_connection {
+                writer.check()?;
+            }
+            write_destination(args, lines, &config, &mut writer, |_| {
+                Ok("A Kafka topic has nothing to truncate.".into())
+            })
+        }
         #[cfg(feature = "mysql")]
         "mysql" => {
             use mage_connector_mysql::singer_destination::SingerMySql;

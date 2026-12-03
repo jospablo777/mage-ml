@@ -233,3 +233,27 @@ test('a worker starts from a pyproject.toml people paste', async ({ page }) => {
   expect(text).toContain('six');
   expect(text).toContain('mageml-worker-');
 });
+
+test('a name and a pyproject.toml chosen before the templates arrive are kept', async ({ page }) => {
+  // The templates come late: the default one replaced the choice and the name typed, so
+  // the empty template's worker, named tools, was created.
+  let release: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/python_worker_templates**', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/workers');
+  await page.getByRole('button', { name: /^(New worker|Add the first worker)$/ }).click();
+  await page.getByRole('radio', { name: /^pyproject\.toml/ }).click();
+  await page.getByLabel('Name', { exact: true }).fill(`${NAME}-kept`);
+  const arrived = page.waitForResponse(r => r.url().includes('python_worker_templates'));
+  release();
+  await arrived;
+  await expect(page.getByRole('radio', { name: /^pyproject\.toml/ }))
+    .toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(`${NAME}-kept`);
+  await expect(page.getByLabel('pyproject.toml')).toBeVisible();
+  // One choice in the group: the empty template is not checked with it.
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(1);
+});
