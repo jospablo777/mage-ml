@@ -7,13 +7,17 @@ use polars::prelude::*;
 use serde_json::{json, Value};
 
 use crate::cleaner::{
-    engine, float_json, max_min, median, numpy_sum, numpy_sum_ints, text_statistics_of,
+    cached_flavored_pattern, engine, float_json, max_min, median, numpy_sum, numpy_sum_ints,
+    python_space, text_statistics_of,
 };
 use crate::error::AtlasError;
 
 const VALUE_COUNT_LIMIT: usize = 20;
 const OUTLIER_SAMPLE_COUNT: usize = 100;
 const OUTLIER_ZSCORE_THRESHOLD: f64 = 3.0;
+const INVALID_VALUE_SAMPLE_COUNT: usize = 100;
+/// mage_ai.shared.constants.SAMPLE_SIZE: invalid rows past it are not listed.
+const SAMPLE_SIZE: usize = 1000;
 
 /// Python's `repr` of a float: the shortest text that reads back the same, fixed between
 /// 1e-4 and 1e16, else with an exponent of at least two digits.
@@ -470,12 +474,16 @@ fn number_statistics(column: &Column, size: usize, out: &mut Vec<(String, Value)
 /// `[[key, value], ...]`. None when Python has to compute them.
 ///
 /// `null_key` is `str()` of the column's null as value counts show it ('nan', 'None',
-/// 'NaT'); `mode_skips_null` whether `null in [None, np.nan]` holds for it.
+/// 'NaT'); `mode_skips_null` whether `null in [None, np.nan]` holds for it. Email, phone
+/// number and zip code text columns take their type's `pattern`, matched as pandas
+/// matches it (Python's `re` when `python_flavor`, else pyarrow's RE2).
 pub fn column_statistics(
     series: &Series,
     column_type: &str,
     null_key: &str,
     mode_skips_null: bool,
+    pattern: Option<&str>,
+    python_flavor: bool,
 ) -> Result<Option<String>, AtlasError> {
     let column = Column::from_series(series)?;
     let size = column.len();
@@ -500,7 +508,9 @@ pub fn column_statistics(
             "category" | "category_high_cardinality" | "true_or_false",
         ) | (Column::Text(_), "text")
             | (Column::Time(_), "datetime")
-    );
+    ) || (matches!(column, Column::Text(_))
+        && matches!(column_type, "email" | "phone_number" | "zip_code")
+        && pattern.is_some());
     if !supported {
         return Ok(None);
     }
@@ -545,6 +555,20 @@ pub fn column_statistics(
     };
     out.push(("max_null_seq".into(), Value::from(max_null_seq)));
 
+    // find_syntax_errors: a value that does not match its type's pattern and does not
+    // start with the placeholders 'invalid' or 'missing'.
+    let mut invalid = vec![false; size];
+    if let (Some(pattern), Column::Text(values)) = (pattern, &column) {
+        let regex = cached_flavored_pattern(pattern, python_flavor)?;
+        for (row, value) in values.iter().enumerate() {
+            if let Some(text) = value {
+                invalid[row] = !regex.is_match(text)
+                    && !text.starts_with("invalid")
+                    && !text.starts_with("missing");
+            }
+        }
+    }
+
     let mut date_counts: Option<Vec<(Item, u64)>> = None;
     if count > 0 {
         if number {
@@ -568,6 +592,30 @@ pub fn column_statistics(
             date_counts = Some(value_counts(
                 items.iter().copied().filter(|i| !matches!(i, Item::Null)),
             ));
+        } else if column_type == "email" {
+            // str.extract(r'\@([^\s]*)') of the valid values: after the first '@', up to
+            // whitespace; none without an '@'.
+            let space = |c: char| {
+                if python_flavor {
+                    python_space(c)
+                } else {
+                    matches!(c, '\t' | '\n' | '\x0c' | '\r' | ' ')
+                }
+            };
+            let domains = items
+                .iter()
+                .enumerate()
+                .filter_map(|(row, item)| match item {
+                    Item::Text(text) if !invalid[row] => text.find('@').map(|at| {
+                        let rest = &text[at + 1..];
+                        Item::Text(&rest[..rest.find(space).unwrap_or(rest.len())])
+                    }),
+                    _ => None,
+                });
+            let Some(json) = keyed_counts(&value_counts(domains), null_key) else {
+                return Ok(None);
+            };
+            out.push(("domain_distribution".into(), json));
         } else if column_type == "text" {
             let Column::Text(values) = &column else {
                 return Ok(None);
@@ -629,15 +677,40 @@ pub fn column_statistics(
         }
     }
 
-    // No pattern checks for these types and dtypes: no invalid values.
-    out.push(("invalid_value_count".into(), Value::from(0)));
-    out.push(("invalid_values".into(), json!([])));
-    out.push(("invalid_indices".into(), json!([])));
-    out.push(("invalid_value_distribution".into(), json!([])));
-    out.push(("invalid_value_rate".into(), float_json(0.0)));
+    // Invalid values (none for the types and dtypes without a pattern check).
+    let invalid_rows: Vec<usize> = (0..size).filter(|&row| invalid[row]).collect();
+    let invalid_items = || invalid_rows.iter().map(|&row| items[row]);
+    out.push((
+        "invalid_value_count".into(),
+        Value::from(invalid_rows.len()),
+    ));
+    let Some(samples) = invalid_items()
+        .take(INVALID_VALUE_SAMPLE_COUNT)
+        .map(|item| item.json())
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Ok(None);
+    };
+    out.push(("invalid_values".into(), Value::from(samples)));
+    out.push((
+        "invalid_indices".into(),
+        Value::from(
+            invalid_rows
+                .iter()
+                .copied()
+                .filter(|&row| row <= SAMPLE_SIZE)
+                .collect::<Vec<_>>(),
+        ),
+    ));
+    let Some(distribution) = keyed_counts(&value_counts(invalid_items()), null_key) else {
+        return Ok(None);
+    };
+    out.push(("invalid_value_distribution".into(), distribution));
+    let invalid_rate = invalid_rows.len() as f64 / size as f64;
+    out.push(("invalid_value_rate".into(), float_json(invalid_rate)));
     let completeness = 1.0 - null_count as f64 / size as f64;
     out.push(("completeness".into(), float_json(completeness)));
-    let validity = completeness - 0.0;
+    let validity = completeness - invalid_rate;
     out.push(("validity".into(), float_json(validity)));
     out.push((
         "quality".into(),

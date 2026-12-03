@@ -18,7 +18,7 @@ column or fails.
 | `analysis_time_series` | `charts.build_time_series_data` | 0.99 s to 0.11 s |
 | `analysis_text_statistics` | the TEXT statistics of `StatisticsCalculator` | statistics stage 1.24 s to 0.70 s (5 of the 50 columns TEXT) |
 | `analysis_infer_text_type` | `column_type_detector.infer_object_type` | type inference 0.54 s to 0.07 s (25 of the 50 columns text) |
-| `analysis_column_statistics` | `StatisticsCalculator.statistics_overview`, per column | statistics 1.22 s to 0.51 s (with the text kernel inside) |
+| `analysis_column_statistics` | `StatisticsCalculator.statistics_overview`, per column | statistics 1.22 s to 0.35 s (with the text kernel inside) |
 | pyarrow `utf8_trim` (no kernel) | `clean_series`' first step for text columns | cleaning 0.35 s to 0.04 s |
 | `analysis_capitalization` | `StandardizeCapitalizationSubRule.evaluate` (suggestions) | suggestions 0.58 s to 0.14 s (20 of the 50 columns category, text or email) |
 
@@ -50,8 +50,13 @@ pyarrow's `utf8_trim` on the Arrow buffers; the result is the `str` column Pytho
 `apply` and `map` make, for `str` and object columns alike.
 
 Column statistics: number columns (int64, float64), categories and true-or-false
-(int64, float64, bool, text), text and datetime columns; email, phone, zip code and list
-columns run Python (pattern checks of invalid values). Value-count keys are Python's
+(int64, float64, bool, text), text, datetime, and email, phone number and zip code text
+columns; list columns and phone numbers or zip codes held as numbers run Python. Invalid
+values are those `find_syntax_errors` finds: no match of the type's pattern and no
+leading 'invalid' or 'missing'. Emails match as they are, so an object column uses
+Python's `re` (where `$` also matches before a final newline) and a `str` column RE2;
+phone numbers and zip codes match after `astype(str)`, so RE2. `python_match_pattern`
+translates the Python flavor, checked against the same fixture. Value-count keys are Python's
 `str` of each value: floats by `repr`, timestamps as pandas prints them (UTC, the
 fraction to 6 or 9 digits). The mode follows Python's `in [None, np.nan]`, which holds
 for None and the `np.nan` object only: a float column whose most frequent value is NaN

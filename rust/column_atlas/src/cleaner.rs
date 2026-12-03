@@ -531,7 +531,7 @@ pub fn time_series(
 }
 
 /// Python's `str.isspace` (what `re`'s `\\s` matches in a str pattern).
-fn python_space(c: char) -> bool {
+pub(crate) fn python_space(c: char) -> bool {
     matches!(
         c,
         '\t'..='\r'
@@ -701,6 +701,20 @@ pub(crate) fn text_statistics_of(values: &[&str]) -> Option<TextStatistics> {
 /// (`Series.str.match`, pyarrow's RE2): the leading `^` dropped and the pattern wrapped in
 /// `^(...)`; `\d` ASCII digits; `\s` RE2's `[\t\n\f\r ]`; `$` the end of the text.
 pub fn re2_match_pattern(python: &str) -> Result<regex::Regex, AtlasError> {
+    translate_pattern(python, false)
+}
+
+/// A pattern as Python's `re.match` reads it (pandas on an object column): anchored at the
+/// start; `\d` Unicode digits; `\s` Python's whitespace (`str.isspace`); `$` the end of
+/// the text or before a newline that ends it.
+pub fn python_match_pattern(python: &str) -> Result<regex::Regex, AtlasError> {
+    translate_pattern(python, true)
+}
+
+const PYTHON_SPACE_CLASS: &str =
+    r"\t-\r\x1c-\x1f \x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}";
+
+fn translate_pattern(python: &str, python_flavor: bool) -> Result<regex::Regex, AtlasError> {
     const META: &str = r"\.+*?()|[]{}^$#&-~";
     let body = python.strip_prefix('^').unwrap_or(python);
     let mut out = String::from("^(?:");
@@ -716,6 +730,13 @@ pub fn re2_match_pattern(python: &str) -> Result<regex::Regex, AtlasError> {
                     .next()
                     .ok_or_else(|| AtlasError::Invalid("pattern ends with \\".into()))?;
                 match (escaped, in_class) {
+                    ('d', _) if python_flavor => out.push_str(r"\d"),
+                    ('s', false) if python_flavor => {
+                        out.push('[');
+                        out.push_str(PYTHON_SPACE_CLASS);
+                        out.push(']');
+                    }
+                    ('s', true) if python_flavor => out.push_str(PYTHON_SPACE_CLASS),
                     ('d', false) => out.push_str("[0-9]"),
                     ('d', true) => out.push_str("0-9"),
                     ('s', false) => out.push_str(r"[\t\n\f\r ]"),
@@ -749,6 +770,7 @@ pub fn re2_match_pattern(python: &str) -> Result<regex::Regex, AtlasError> {
                 out.push('\\');
                 out.push(c);
             }
+            '$' if python_flavor => out.push_str(r"(?:\n?\z)"),
             c => out.push(c),
         }
     }
@@ -756,18 +778,33 @@ pub fn re2_match_pattern(python: &str) -> Result<regex::Regex, AtlasError> {
     regex::Regex::new(&out).map_err(|e| AtlasError::Invalid(format!("{python}: {e}")))
 }
 
-/// The patterns of `column_type_detector`, compiled once per pattern text.
+/// The patterns of `column_type_detector`, compiled once per pattern text and flavor.
+pub(crate) fn cached_flavored_pattern(
+    python: &str,
+    python_flavor: bool,
+) -> Result<std::sync::Arc<regex::Regex>, AtlasError> {
+    let key = format!("{}{python}", if python_flavor { "py:" } else { "re2:" });
+    cached_by_key(&key, || translate_pattern(python, python_flavor))
+}
+
 fn cached_pattern(python: &str) -> Result<std::sync::Arc<regex::Regex>, AtlasError> {
+    cached_flavored_pattern(python, false)
+}
+
+fn cached_by_key(
+    key: &str,
+    compile: impl FnOnce() -> Result<regex::Regex, AtlasError>,
+) -> Result<std::sync::Arc<regex::Regex>, AtlasError> {
     static CACHE: std::sync::OnceLock<
         std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<regex::Regex>>>,
     > = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some(regex) = cache.get(python) {
+    if let Some(regex) = cache.get(key) {
         return Ok(regex.clone());
     }
-    let regex = std::sync::Arc::new(re2_match_pattern(python)?);
-    cache.insert(python.to_string(), regex.clone());
+    let regex = std::sync::Arc::new(compile()?);
+    cache.insert(key.to_string(), regex.clone());
     Ok(regex)
 }
 
@@ -1005,14 +1042,24 @@ mod tests {
             .map(|s| s.as_str().unwrap())
             .collect();
         for (name, pattern) in golden["patterns"].as_object().unwrap() {
-            let regex = re2_match_pattern(pattern.as_str().unwrap()).unwrap();
-            let expected = golden["matches"][name].as_array().unwrap();
-            for (text, matched) in strings.iter().zip(expected) {
-                assert_eq!(
-                    regex.is_match(text),
-                    matched.as_bool().unwrap(),
-                    "{name} on {text:?}"
-                );
+            for (flavor, regex) in [
+                (
+                    "matches",
+                    re2_match_pattern(pattern.as_str().unwrap()).unwrap(),
+                ),
+                (
+                    "python_matches",
+                    python_match_pattern(pattern.as_str().unwrap()).unwrap(),
+                ),
+            ] {
+                let expected = golden[flavor][name].as_array().unwrap();
+                for (text, matched) in strings.iter().zip(expected) {
+                    assert_eq!(
+                        regex.is_match(text),
+                        matched.as_bool().unwrap(),
+                        "{flavor} {name} on {text:?}"
+                    );
+                }
             }
         }
     }

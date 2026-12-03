@@ -208,7 +208,14 @@ def capitalization(series: pd.Series, unfiltered_length):
 # Statistics Python keeps as dicts; the kernel gives them as [[key, value], ...].
 DICT_STATISTICS = frozenset([
     'value_counts', 'box_plot_data', 'word_distribution', 'invalid_value_distribution',
+    'domain_distribution',
 ])
+# The types whose values find_syntax_errors checks on text, and their patterns.
+PATTERN_CHECKED = {
+    ColumnType.EMAIL: lambda detector: detector.REGEX_EMAIL_PATTERN,
+    ColumnType.PHONE_NUMBER: lambda detector: detector.REGEX_PHONE_NUMBER_PATTERN,
+    ColumnType.ZIP_CODE: lambda detector: detector.REGEX_ZIP_CODE_PATTERN,
+}
 
 
 def _null_semantics(series: pd.Series):
@@ -247,15 +254,27 @@ def column_statistics(series: pd.Series, column_type):
     if kernels is None or not hasattr(kernels, 'analysis_column_statistics'):
         return UNAVAILABLE
     try:
+        column_type = ColumnType(column_type)
         nulls = _null_semantics(series)
         array = arrow_column(series)
         if nulls is None or array is None:
             return UNAVAILABLE
+        pattern, python_flavor = None, False
+        if column_type in PATTERN_CHECKED:
+            from mage_ai.data_cleaner.column_types import column_type_detector as detector
+
+            pattern = PATTERN_CHECKED[column_type](detector)
+            # find_syntax_errors matches emails as they are (Python's re on an object
+            # column), phone numbers and zip codes after astype(str) (a str column).
+            python_flavor = column_type == ColumnType.EMAIL and isinstance(
+                series.dtype, np.dtype)
         result = kernels.analysis_column_statistics(
             _single_column_ipc(array),
-            ColumnType(column_type).value,
+            column_type.value,
             nulls[0],
             nulls[1],
+            pattern,
+            python_flavor,
         )
     except Exception:
         return UNAVAILABLE

@@ -355,7 +355,7 @@ def statistics_cases():
     text = pd.Series(rng.choice(['red', 'green', 'blue', None], n), dtype=object)
     nan_text = pd.Series(rng.choice(['red', 'green', 'blue'], n), dtype=object)
     nan_text[rng.random(n) < 0.3] = np.nan
-    return {
+    cases = {
         'ints': (pd.Series(rng.integers(-1000, 1000, n)), T.NUMBER),
         'int_outliers': (pd.Series(normal.round().astype(np.int64)), T.NUMBER),
         'big_ints': (pd.Series(rng.integers(2**60, 2**62, n)), T.NUMBER),
@@ -384,6 +384,24 @@ def statistics_cases():
         'with_nat': (stamps.where(rng.random(n) > 0.2).dt.tz_localize('UTC'), T.DATETIME),
         'all_nat': (pd.Series([pd.NaT, pd.NaT], dtype='datetime64[ns, UTC]'), T.DATETIME),
     }
+    emails = [str(v) for v in rng.choice([
+        'a@b.co', 'x.y+z@mail-1.example.org', 'a@b.co\n', 'bad', 'missing', 'invalid@',
+        'no at sign', 'a@b c.d', 'me@x', 'two@at@x.io', '', 'MISSING'], 3000)]
+    phones = [str(v) for v in rng.choice([
+        '555-123-4567', '(555) 123-4567', '+1 555 123 4567', 'call me', 'missing', '12',
+        '555\u00a0123\u00a04567'], 3000)]
+    zips = [str(v) for v in rng.choice(['12345', '12345-6789', 'none', '1234', 'invalid'], 3000)]
+    for dtype in ('str', object):
+        tag = 'str' if dtype == 'str' else 'object'
+        for name, values, column_type in [
+            ('emails', emails, T.EMAIL),
+            ('phones', phones, T.PHONE_NUMBER),
+            ('zips', zips, T.ZIP_CODE),
+        ]:
+            series = pd.Series(values, dtype=dtype)
+            series[rng.random(len(values)) < 0.1] = None
+            cases[f'{name}_{tag}'] = (series, column_type)
+    return cases
 
 
 class ColumnStatisticsKernelTest(TestCase):

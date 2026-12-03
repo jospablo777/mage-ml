@@ -5,7 +5,8 @@ written from what Python and pandas do:
 - python_lower.txt: str.lower of each code point it changes, except where pyarrow (pandas
   str columns) lowercases differently.
 - regex_matches.json: for each pattern of column_type_detector and a corpus of strings,
-  whether pandas' str.match on a str column (pyarrow's RE2) matches.
+  whether pandas' str.match matches on a str column (pyarrow's RE2) and on an object
+  column (Python's re).
 
 Run from the repository root: python scripts/analysis/golden.py
 """
@@ -43,6 +44,8 @@ def corpus():
         '5551234567', '55512345678', '+44 20 7946 0958', '123-4567', '12345-6789',
         '12345 6789', '1234-567', '[1, 2]', '(a, b)', '[]', '()', '[1,\n2]', '[x', 'x]',
         'hello', 'Zürich', '東京', '🚀', 'a\x1cb', '12 ', ' 12', "'12'",
+        '12\n\n', 'a@b.co\n', 'a@b.co\n\n', '\u00a0\u00a012', '12\x1c', '\u0663\u0664',
+        '555\u00a0123\u00a04567', '[1,\x1c2]',
     ]
     return pieces
 
@@ -71,12 +74,18 @@ def main():
         name: [bool(v) for v in series.str.match(getattr(detector, name))]
         for name in PATTERNS
     }
+    objects = pd.Series(strings, dtype=object)
+    python_matches = {
+        name: [bool(v) for v in objects.str.match(getattr(detector, name))]
+        for name in PATTERNS
+    }
     with open(OUT / 'regex_matches.json', 'w') as file:
         json.dump(
             dict(
                 patterns={name: getattr(detector, name).pattern for name in PATTERNS},
                 strings=strings,
                 matches=matches,
+                python_matches=python_matches,
             ),
             file,
             ensure_ascii=False,

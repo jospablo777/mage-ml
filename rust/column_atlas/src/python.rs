@@ -401,7 +401,9 @@ fn analysis_capitalization(
 }
 
 /// `StatisticsCalculator`'s statistics of the first column of an Arrow IPC stream, as JSON
-/// `[[name, value], ...]`; None when Python has to compute them.
+/// `[[name, value], ...]`; None when Python has to compute them. `pattern`: the type's
+/// pattern for email, phone number and zip code columns, matched by Python's `re` when
+/// `python_flavor`, else as pyarrow's RE2.
 #[pyfunction]
 fn analysis_column_statistics(
     py: Python<'_>,
@@ -409,6 +411,8 @@ fn analysis_column_statistics(
     column_type: String,
     null_key: String,
     mode_skips_null: bool,
+    pattern: Option<String>,
+    python_flavor: bool,
 ) -> PyResult<Option<String>> {
     use polars::prelude::SerReader;
     let frame = polars::prelude::IpcStreamReader::new(std::io::Cursor::new(data))
@@ -424,6 +428,8 @@ fn analysis_column_statistics(
             &column_type,
             &null_key,
             mode_skips_null,
+            pattern.as_deref(),
+            python_flavor,
         )
     })
     .map_err(to_python)
