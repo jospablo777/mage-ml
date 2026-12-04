@@ -1217,6 +1217,7 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
     let _ = lane.await;
     for (sink, _) in &parts.sinks {
         sink.flush().await;
+        sink.close().await;
     }
     parts.source.close().await;
 }

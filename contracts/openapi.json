@@ -694,6 +694,23 @@
     },
     "type": "object"
    },
+   "BlockRunApproval": {
+    "properties": {
+     "block_uuid": {},
+     "comment": {},
+     "decided_at": {},
+     "decided_by": {},
+     "id": {},
+     "message": {},
+     "on_timeout": {},
+     "pipeline_run_id": {},
+     "pipeline_uuid": {},
+     "requested_at": {},
+     "status": {},
+     "timeout_seconds": {}
+    },
+    "type": "object"
+   },
    "BlockTemplate": {
     "properties": {
      "block_type": {
@@ -3210,9 +3227,6 @@
          "api_version": {
           "type": "string"
          },
-         "authentication": {
-          "type": "null"
-         },
          "aws_access_key_id": {
           "type": "null"
          },
@@ -3268,6 +3282,9 @@
          },
          "domain": {
           "type": "string"
+         },
+         "encrypt": {
+          "type": "boolean"
          },
          "file_type": {
           "type": "string"
@@ -3450,9 +3467,6 @@
          "attribution_window": {
           "type": "string"
          },
-         "authentication": {
-          "type": "null"
-         },
          "aws_access_key_id": {
           "type": "null"
          },
@@ -3548,6 +3562,9 @@
          },
          "email": {
           "type": "null"
+         },
+         "encrypt": {
+          "type": "boolean"
          },
          "end_date": {
           "type": "string"
@@ -4470,6 +4487,7 @@
      "uuid": {
       "type": "string"
      },
+     "variable_types": {},
      "variables": {},
      "variables_dir": {
       "type": "string"
@@ -4548,6 +4566,7 @@
      "type": {},
      "updated_at": {},
      "uuid": {},
+     "variable_types": {},
      "variables": {},
      "variables_dir": {},
      "widgets": {}
@@ -4559,6 +4578,14 @@
      "blocks": {},
      "layout": {},
      "permissions": {}
+    },
+    "type": "object"
+   },
+   "PipelineOpenapi": {
+    "properties": {
+     "document": {},
+     "id": {},
+     "pipeline_uuid": {}
     },
     "type": "object"
    },
@@ -4610,6 +4637,9 @@
         },
         "pipeline_schedule_name": {
          "type": "string"
+        },
+        "queued_at": {
+         "type": "null"
         },
         "started_at": {
          "type": "null"
@@ -4692,6 +4722,25 @@
       "properties": {},
       "type": "object"
      }
+    },
+    "type": "object"
+   },
+   "PipelineRunTimeline": {
+    "properties": {
+     "blocks": {},
+     "completed_at": {},
+     "created_at": {},
+     "duration_seconds": {},
+     "id": {},
+     "idle_seconds": {},
+     "longest_wait_block": {},
+     "pipeline_run_id": {},
+     "pipeline_uuid": {},
+     "slowest_block": {},
+     "start_wait_seconds": {},
+     "started_at": {},
+     "status": {},
+     "totals": {}
     },
     "type": "object"
    },
@@ -6469,6 +6518,112 @@
      }
     }
    ]
+  },
+  "/api/block_run_approvals": {
+   "get": {
+    "operationId": "list_block_run_approvals",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "block_run_approvals": {
+           "items": {
+            "$ref": "#/components/schemas/BlockRunApproval"
+           },
+           "type": "array"
+          },
+          "metadata": {
+           "type": "object"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "list block_run_approvals",
+    "tags": [
+     "block_run_approvals"
+    ]
+   }
+  },
+  "/api/block_run_approvals/{id}": {
+   "get": {
+    "operationId": "detail_block_run_approvals",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "block_run_approval": {
+           "$ref": "#/components/schemas/BlockRunApproval"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "detail block_run_approvals",
+    "tags": [
+     "block_run_approvals"
+    ]
+   },
+   "parameters": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "operationId": "update_block_run_approvals",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "block_run_approval": {
+          "type": "object"
+         }
+        },
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "block_run_approval": {
+           "$ref": "#/components/schemas/BlockRunApproval"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "update block_run_approvals",
+    "tags": [
+     "block_run_approvals"
+    ]
+   }
   },
   "/api/block_runs": {
    "get": {
@@ -13054,6 +13209,42 @@
     ]
    }
   },
+  "/api/pipeline_openapis/{id}": {
+   "get": {
+    "operationId": "detail_pipeline_openapis",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "pipeline_openapi": {
+           "$ref": "#/components/schemas/PipelineOpenapi"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "detail pipeline_openapis",
+    "tags": [
+     "pipeline_openapis"
+    ]
+   },
+   "parameters": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ]
+  },
   "/api/pipeline_partitions": {
    "post": {
     "operationId": "create_pipeline_partitions",
@@ -13117,6 +13308,42 @@
     "summary": "detail pipeline_partitions",
     "tags": [
      "pipeline_partitions"
+    ]
+   },
+   "parameters": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ]
+  },
+  "/api/pipeline_run_timelines/{id}": {
+   "get": {
+    "operationId": "detail_pipeline_run_timelines",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "pipeline_run_timeline": {
+           "$ref": "#/components/schemas/PipelineRunTimeline"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "detail pipeline_run_timelines",
+    "tags": [
+     "pipeline_run_timelines"
     ]
    },
    "parameters": [
@@ -21916,6 +22143,14 @@
    ],
    "schema": "BlockOutput"
   },
+  "block_run_approvals": {
+   "operations": [
+    "list",
+    "detail",
+    "update"
+   ],
+   "schema": "BlockRunApproval"
+  },
   "block_runs": {
    "operations": [
     "list",
@@ -22377,12 +22612,24 @@
    ],
    "schema": "PipelineInteraction"
   },
+  "pipeline_openapis": {
+   "operations": [
+    "detail"
+   ],
+   "schema": "PipelineOpenapi"
+  },
   "pipeline_partitions": {
    "operations": [
     "create",
     "detail"
    ],
    "schema": "PipelinePartition"
+  },
+  "pipeline_run_timelines": {
+   "operations": [
+    "detail"
+   ],
+   "schema": "PipelineRunTimeline"
   },
   "pipeline_runs": {
    "operations": [
@@ -22816,6 +23063,7 @@
  "x-mage-unrecorded": {
   "block_layout_items": "no list or detail reached",
   "block_outputs": "no list or detail reached",
+  "block_run_approvals": "no list or detail reached",
   "cache_items": "no list or detail reached",
   "change_previews": "get /api/change_previews: error 404: The pipeline does not exist.",
   "clusters": "not called: lists EMR, Kubernetes or ECS clusters",
@@ -22861,7 +23109,9 @@
   "pipeline_documentations": "no list or detail reached",
   "pipeline_execution_frameworks": "get /api/pipeline_execution_frameworks: error 404: Pipeline execution framework was not found.",
   "pipeline_interactions": "no list or detail reached",
+  "pipeline_openapis": "no list or detail reached",
   "pipeline_partitions": "no list or detail reached",
+  "pipeline_run_timelines": "no list or detail reached",
   "pipeline_service_exports": "no list or detail reached",
   "pipeline_service_models": "no list or detail reached",
   "pipeline_services": "no list or detail reached",

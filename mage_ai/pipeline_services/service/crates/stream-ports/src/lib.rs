@@ -196,6 +196,11 @@ pub trait Sink: Send + Sync {
         })
     }
     fn flush(&self) -> BoxFuture<'_, ()>;
+    /// The stream ends: after its last flush, release what the sink holds (a worker
+    /// process, a file lock) before the service exits.
+    fn close(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
     fn capabilities(&self) -> SinkCapabilities {
         SinkCapabilities::default()
     }

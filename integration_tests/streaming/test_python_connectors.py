@@ -111,7 +111,9 @@ def test_warehouse_and_custom_python_sinks_run_on_the_engine(mage_project, tmp_p
         pipeline.delete()
 
     assert (first, second) == (200, 200), log[-6000:]
-    with duckdb.connect(str(database), read_only=True) as connection:
+    # Writable at once: the sink's worker ended with the service, its lock released (it
+    # outlived the engine and held the file, I-777).
+    with duckdb.connect(str(database)) as connection:
         rows = connection.execute('SELECT id, city FROM main.events ORDER BY id').fetchall()
     assert rows == [(1, 'Zürich'), (2, 'Lima'), (3, None)]
     written = [json.loads(line) for line in lines.read_text().splitlines()]

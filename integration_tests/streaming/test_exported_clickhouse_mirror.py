@@ -106,7 +106,8 @@ def test_a_mysql_database_is_mirrored_into_clickhouse(
 
         assert wait_for(lambda: mirrored(ch, 'orders', columns)
                         == source_rows(my, 'orders', columns), timeout=120)
-        assert wait_for(lambda: mirrored(ch, 'customers', 'id, _name')
+        # Reserved words keep their names; ClickHouse quotes them (I-764).
+        assert wait_for(lambda: mirrored(ch, 'customers', 'id, name')
                         == source_rows(my, 'customers', 'id, name'), timeout=60)
         engine = ch.query(
             "SELECT engine_full FROM system.tables WHERE database = currentDatabase() "
@@ -126,7 +127,8 @@ def test_a_mysql_database_is_mirrored_into_clickhouse(
         )
         assert wait_for(lambda: mirrored(ch, 'orders', columns)
                         == source_rows(my, 'orders', columns), timeout=60)
-        assert wait_for(lambda: mirrored(ch, 'customers', 'id, _name')
+        # Reserved words keep their names; ClickHouse quotes them (I-764).
+        assert wait_for(lambda: mirrored(ch, 'customers', 'id, name')
                         == source_rows(my, 'customers', 'id, name'), timeout=60)
 
         service.process.send_signal(signal.SIGTERM)

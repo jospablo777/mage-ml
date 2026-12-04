@@ -25,6 +25,7 @@ a field. A pipeline's own permissions (roles on one pipeline) narrow these furth
 | `backfills` | Viewer | Viewer | Editor | Editor | Editor |
 | `block_layout_items` | No one | Viewer | No one | No one | No one |
 | `block_outputs` | No one | Viewer | No one | No one | No one |
+| `block_run_approvals` | Viewer | Viewer | No one | Editor | No one |
 | `block_runs` | Viewer | No one | No one | No one | No one |
 | `block_templates` | Viewer | Viewer | No one | No one | No one |
 | `blocks` | Viewer | Viewer | Editor * | Editor * | Editor * |
@@ -85,7 +86,9 @@ a field. A pipeline's own permissions (roles on one pipeline) narrow these furth
 | `pipeline_documentations` | No one | Viewer | No one | Editor | No one |
 | `pipeline_execution_frameworks` | Viewer | Viewer | Editor * | Editor * | Editor * |
 | `pipeline_interactions` | No one | Viewer | No one | Editor | No one |
+| `pipeline_openapis` | No one | Viewer | No one | No one | No one |
 | `pipeline_partitions` | No one | Viewer | Editor | No one | No one |
+| `pipeline_run_timelines` | No one | Viewer | No one | No one | No one |
 | `pipeline_runs` | Viewer | Viewer | Editor | Editor | Editor |
 | `pipeline_schedules` | Viewer | Viewer | Editor | Editor | Editor |
 | `pipeline_service_builds` | Editor | Editor | Editor | No one | No one |

@@ -185,6 +185,12 @@ impl Sink for PythonSink {
         Box::pin(async {})
     }
 
+    /// The sink's own worker ends with the stream: it held the sink's connections (a DuckDB
+    /// file's lock), which outlived the service when the worker was left running.
+    fn close(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async move { self.pool.shutdown().await })
+    }
+
     fn capabilities(&self) -> SinkCapabilities {
         SinkCapabilities {
             idempotent: false,
