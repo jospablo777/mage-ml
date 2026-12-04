@@ -305,6 +305,7 @@ def make_app(
         (r'/incidents', MainPageHandler),
         (r'/ingestion', MainPageHandler),
         (r'/datasets', MainPageHandler),
+        (r'/feature-stores', MainPageHandler),
         (r'/block-layout', MainPageHandler),
         (r'/services', MainPageHandler),
         (r'/workers', MainPageHandler),

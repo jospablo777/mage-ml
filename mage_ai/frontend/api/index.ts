@@ -65,6 +65,7 @@ export const CHANGE_PREVIEWS: 'change_previews' = 'change_previews';
 export const INGESTION_SETUPS: 'ingestion_setups' = 'ingestion_setups';
 export const DATASETS: 'datasets' = 'datasets';
 export const PIPELINE_DOCUMENTATIONS: 'pipeline_documentations' = 'pipeline_documentations';
+export const FEATURE_STORES: 'feature_stores' = 'feature_stores';
 export const PIPELINE_OPENAPIS: 'pipeline_openapis' = 'pipeline_openapis';
 export const PIPELINE_RUN_TIMELINES: 'pipeline_run_timelines' = 'pipeline_run_timelines';
 export const PIPELINE_DEPENDENCIES: 'pipeline_dependencies' = 'pipeline_dependencies';
@@ -200,6 +201,7 @@ const RESOURCES_PAIRS_ARRAY: any[][] = [
   [INGESTION_SETUPS],
   [DATASETS],
   [PIPELINE_DOCUMENTATIONS],
+  [FEATURE_STORES],
   [PIPELINE_OPENAPIS],
   [PIPELINE_RUN_TIMELINES],
   [PIPELINE_DEPENDENCIES],

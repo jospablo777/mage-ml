@@ -249,3 +249,42 @@ def test_a_training_set_leaves_out_rows_written_after_its_time(feast_project, tm
     assert result['rows_leaked'] == 1
     assert result['leaked'] == {'driver_trips__trips': 1}
     assert result['no_written_time'] == []
+
+
+def test_the_feature_stores_page_reads_saves_compares_and_checks_skew(feast_project, tmp_path):
+    """The page's API (FEATURE_STORES_PAGE.md) on a real registry and worker."""
+    import asyncio
+    from unittest.mock import patch
+
+    from mage_ai.api.resources.FeatureStoreResource import FeatureStoreResource
+
+    project, worker = feast_project
+    repo, act = file_repo(tmp_path, worker)
+    settings = dict(repo=str(repo), worker=worker.alias)
+    with patch('mage_ai.feature_stores.parity._settings', return_value=settings), \
+            patch('mage_ai.api.resources.FeatureStoreResource.get_repo_path',
+                  return_value=project):
+        def page():
+            return asyncio.run(FeatureStoreResource.member('default', None))
+
+        [service] = page().model['services']
+        assert (service['name'], service['compared']) == ('driver_model', None)
+
+        resource = page()
+        asyncio.run(resource.update(dict(action='save_signature', service='driver_model')))
+        saved = resource.model['result']['path']
+        assert saved.startswith('feature_signatures/driver_model/')
+        assert resource.model['services'][0]['compared']['same']
+
+        resource = page()
+        asyncio.run(resource.update(dict(action='skew', service='driver_model',
+                                         entity_rows=[dict(driver_id=1), dict(driver_id=2)])))
+        assert resource.model['result']['same']
+
+        (repo / 'definitions.py').write_text(
+            DEFINITIONS.format(data=repo / 'stats.parquet', trips_type='Float64'))
+        act('apply')
+        [service] = page().model['services']
+        assert service['compared']['differences'] == [
+            'feature driver_stats:trips is Float64, was Int64']
+    shutil.rmtree(Path(project, 'feature_signatures'), ignore_errors=True)

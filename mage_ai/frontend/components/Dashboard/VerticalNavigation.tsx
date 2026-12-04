@@ -28,6 +28,7 @@ import {
   PipelineV3,
   Schedule,
   Settings,
+  Stack,
   HexagonAll,
   TemplateShapes,
   Terminal,
@@ -138,6 +139,14 @@ const DEFAULT_NAV_ITEMS = ({
           label: () => 'Datasets',
           linkProps: {
             href: '/datasets',
+          },
+        },
+        {
+          Icon: Stack,
+          id: 'feature-stores',
+          label: () => 'Feature stores',
+          linkProps: {
+            href: '/feature-stores',
           },
         },
         {

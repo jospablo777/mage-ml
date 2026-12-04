@@ -84,6 +84,14 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
+### A Feature stores page
+
+- **Feature stores** shows the project's Feast registry: feature services, each compared
+  with the newest training signature kept in the project (`feature_signatures/`), feature
+  views, and forms to compare online values with the offline store and build a point in
+  time training set. `mage feature-store signature --keep` keeps a signature where the page
+  looks. See [Feast features](/guides/blocks/feast-features#on-the-feature-stores-page).
+
 ### Heavy blocks on Kubernetes and Ray
 
 - A block's Kubernetes executor takes `resources: {cpu, memory, gpu}`; the project's

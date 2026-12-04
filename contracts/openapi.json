@@ -2974,6 +2974,19 @@
     },
     "type": "object"
    },
+   "FeatureStore": {
+    "properties": {
+     "configured": {},
+     "error": {},
+     "id": {},
+     "registry": {},
+     "repo": {},
+     "result": {},
+     "services": {},
+     "worker": {}
+    },
+    "type": "object"
+   },
    "File": {
     "properties": {
      "children": {
@@ -9428,6 +9441,80 @@
     "summary": "create downloads of a feature_set",
     "tags": [
      "downloads"
+    ]
+   }
+  },
+  "/api/feature_stores/{id}": {
+   "get": {
+    "operationId": "detail_feature_stores",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "feature_store": {
+           "$ref": "#/components/schemas/FeatureStore"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "detail feature_stores",
+    "tags": [
+     "feature_stores"
+    ]
+   },
+   "parameters": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "operationId": "update_feature_stores",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "feature_store": {
+          "type": "object"
+         }
+        },
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "feature_store": {
+           "$ref": "#/components/schemas/FeatureStore"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "update feature_stores",
+    "tags": [
+     "feature_stores"
     ]
    }
   },
@@ -22339,6 +22426,13 @@
    ],
    "schema": "ExtensionOption"
   },
+  "feature_stores": {
+   "operations": [
+    "detail",
+    "update"
+   ],
+   "schema": "FeatureStore"
+  },
   "file_contents": {
    "operations": [
     "detail",
@@ -23081,6 +23175,7 @@
   "downloads": "no list or detail reached",
   "event_rules": "no list or detail reached",
   "execution_states": "no list or detail reached",
+  "feature_stores": "no list or detail reached",
   "file_versions": "get /api/file_versions: error 400: Record is invalid.",
   "folders": "no list or detail reached",
   "fusion_verifications": "no list or detail reached",

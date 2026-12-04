@@ -179,6 +179,20 @@ driver_model: online differs from offline (offline is before, online now):
   0 added, 0 removed, 1 changed (driver_stats__trips 1), 1 unchanged, by driver_id
 ```
 
+### On the Feature stores page
+
+**Feature stores** in the left navigation shows the same for the project's repository: its
+feature services with their features and entity keys, each compared with the newest
+signature kept in the project, the feature views with their TTLs, and forms for **Online
+against offline** (entity rows as CSV) and **Training set** (an entities Parquet file and
+an output path in the project). Its title says whether anything changed.
+
+**Save signature** keeps a service's signature in `feature_signatures/<service>/`, once per
+distinct signature; `mage feature-store signature driver_model --keep` does the same from a
+terminal. Commit the file with the model trained on it: the page then names every change to
+what the model reads, as `compare` does. Reading needs viewer access; the actions, editor
+access.
+
 ### Training sets without values from the future
 
 Feast joins a feature row to a training row by event time: the latest row that happened by

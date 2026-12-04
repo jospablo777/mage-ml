@@ -59,9 +59,12 @@ def signature_command(service: str = typer.Argument(..., help='the feature servi
                       project: str = PROJECT, repo: Optional[str] = REPO,
                       worker: Optional[str] = WORKER,
                       save: Optional[str] = typer.Option(
-                          None, '--save', help='write it to this file, to keep with a model.')):
+                          None, '--save', help='write it to this file, to keep with a model.'),
+                      keep: bool = typer.Option(
+                          False, '--keep', help='keep it in the project\'s feature_signatures/, '
+                          'where the Feature stores page compares with it.')):
     """What a model trained on the feature service depends on, now."""
-    from mage_ai.feature_stores import parity
+    from mage_ai.feature_stores import parity, signatures
 
     try:
         found = parity.signature(parity.registry(os.path.abspath(project), repo, worker),
@@ -69,11 +72,15 @@ def signature_command(service: str = typer.Argument(..., help='the feature servi
     except parity.FeatureStoreError as error:
         _fail(error)
     text = json.dumps(found, indent=2)
+    if keep:
+        kept = signatures.save(os.path.abspath(project), found)
+        typer.echo(f"Kept the signature of {service} ({found['digest'][:12]}) in "
+                   f"{kept['path']}.")
     if save:
         with open(save, 'w') as file:
             file.write(text + '\n')
         typer.echo(f"Saved the signature of {service} ({found['digest'][:12]}) to {save}.")
-    else:
+    elif not keep:
         typer.echo(text)
 
 
