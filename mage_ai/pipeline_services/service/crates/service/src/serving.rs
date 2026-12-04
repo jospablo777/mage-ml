@@ -358,8 +358,20 @@ pub(crate) async fn serve(common: Common, args: ServeArgs) -> Result<ExitCode, S
     let deadline = Duration::from_secs(args.shutdown_seconds);
     let stopping = Arc::new(tokio::sync::Notify::new());
     let signalled = stopping.clone();
+    let failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let failing = failed.clone();
+    let watched = service.clone();
     let server = axum::serve(listener, api::router(state)).with_graceful_shutdown(async move {
-        shutdown_signal(terminate).await;
+        tokio::select! {
+            _ = shutdown_signal(terminate) => {}
+            (pipeline, error) = stream_stopped(watched) => {
+                log::error(&format!(
+                    "Stopping: stream {pipeline} stopped ({error}), and \
+                     MAGE_SERVICE_EXIT_ON_STREAM_FAILURE asks the service to stop with it."
+                ));
+                failing.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
         signalled.notify_one();
         log::info("Stopping: no new runs are accepted.");
         // Streams stop reading and finish the batches in flight.
@@ -396,7 +408,47 @@ pub(crate) async fn serve(common: Common, args: ServeArgs) -> Result<ExitCode, S
     log::info("Stopped.");
     // A connector call stuck in a blocking thread would keep the runtime, and so the process,
     // alive after its shutdown: everything that must finish has finished or timed out.
-    std::process::exit(0)
+    std::process::exit(i32::from(failed.load(std::sync::atomic::Ordering::SeqCst)))
+}
+
+/// The streams that stopped on an error, with it.
+pub(crate) fn stopped_streams(service: &Service) -> Vec<(String, String)> {
+    service
+        .streams
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .filter_map(|(name, status)| {
+            let status = status.lock().ok()?;
+            (status.state == crate::stream::StreamState::Failed).then(|| {
+                (
+                    name.clone(),
+                    status
+                        .last_error
+                        .clone()
+                        .unwrap_or_else(|| "see its log".into()),
+                )
+            })
+        })
+        .collect()
+}
+
+/// Resolves when a stream has stopped on an error, when MAGE_SERVICE_EXIT_ON_STREAM_FAILURE
+/// is on: a service MageML started for a triggered run stops with it, so the run fails with
+/// the stream's error (and its retries apply) instead of showing as running while nothing
+/// moves (I-789).
+async fn stream_stopped(service: Arc<Service>) -> (String, String) {
+    let on = std::env::var("MAGE_SERVICE_EXIT_ON_STREAM_FAILURE")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "on" | "1" | "true"));
+    if !on {
+        return std::future::pending().await;
+    }
+    loop {
+        if let Some(stopped) = stopped_streams(&service).into_iter().next() {
+            return stopped;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }
 
 /// Without a configured token, a service that only listens on loopback makes one and keeps

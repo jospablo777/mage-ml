@@ -41,6 +41,9 @@
   and a PostgreSQL change stream whose connection passes nothing is reconnected (I-782).
 - A sink write that does not finish (waiting on a lock, say) is reported in the stream's
   status and log every 5 minutes (I-785).
+- A stream that stops on an error makes `/healthz` answer 503 with the reason, so an
+  orchestrator restarts the service, and a triggered streaming run fails with the stream's
+  error instead of showing as running (I-789).
 - Python block workers end, with what their blocks started, when the service that started
   them is killed (I-786). A panic no longer makes every later use of a lock panic (I-787),
   and a monitor's records are written whole, so a crash cannot change its baseline (I-788).

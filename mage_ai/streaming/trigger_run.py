@@ -150,6 +150,10 @@ def prepare(
             ),
             MAGE_SERVICE_STRICT_ENV='on',
             MAGE_SERVICE_PARENT_PID=str(os.getpid()),
+            # A stream that stops on an error stops the engine, and so fails the run with
+            # the stream's error; the engine kept running and the run showed as running
+            # while nothing moved (I-789). Development runs show the stopped stream instead.
+            **({} if development else dict(MAGE_SERVICE_EXIT_ON_STREAM_FAILURE='on')),
         )
         binary = _first_engine(binaries, env)
     except BaseException:
@@ -176,9 +180,13 @@ def run(
             text=True, errors='replace',
             pass_fds=(prepared.lock.fileno(),) if prepared.lock is not None else (),
         )
+        reason = None
         try:
             for line in process.stdout:
-                log(line.rstrip('\n'))
+                line = line.rstrip('\n')
+                log(line)
+                if 'Stopping: stream ' in line:
+                    reason = line.split('Stopping: ', 1)[1]
             code = process.wait()
         finally:
             if process.poll() is None:
@@ -192,4 +200,4 @@ def run(
         if prepared.lock is not None:
             prepared.lock.close()
     if code != 0:
-        raise RuntimeError(f'The engine stopped with exit code {code}.')
+        raise RuntimeError(reason or f'The engine stopped with exit code {code}.')

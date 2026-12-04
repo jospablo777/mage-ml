@@ -193,7 +193,7 @@ service answers [inference requests](/guides/pipelines/model-inference).
 | `GET /v1/streams` | Each stream's state, message counts, acknowledged positions, lag per partition and last error |
 | `GET /v1/streams/{pipeline}` | One stream's status, with the last minute of rates and lag, each block's messages in and out, batches, errors and p50 and p95 time per batch, and a change capture source's initial copy table by table (`copy`) |
 | `GET /metrics` | Prometheus metrics, including `mage_service_stream_lag_messages` per stream and partition (scale on it); no token needed |
-| `GET /healthz` | Health; no token needed |
+| `GET /healthz` | Health; no token needed. 503 while the service stops, and when a stream stopped on an error (`stopped_streams` names each with its error), so an orchestrator restarts the service and the stream reads on from its last commit; `MAGE_SERVICE_HEALTH_STREAMS=off` keeps it 200. With `MAGE_SERVICE_EXIT_ON_STREAM_FAILURE=on` the service stops itself, exit code 1, when a stream stops (MageML sets it for triggered runs) |
 
 `MAGE_SERVICE_READ_TOKEN` sets a second token that can read runs, logs and the snapshot but
 cannot start, cancel or change anything; give it to dashboards and monitoring.

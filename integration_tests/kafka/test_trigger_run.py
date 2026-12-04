@@ -171,3 +171,70 @@ def test_a_run_with_secrets_written_in_its_settings_runs_on_the_engine(
         with pg.cursor() as cursor:
             cursor.execute(f'DROP TABLE IF EXISTS public.{table}')
         pg.commit()
+
+
+def test_a_run_whose_stream_stops_fails_with_its_reason(
+    mage_project, kafka_bootstrap, topics, postgres_settings, tmp_path,  # noqa: F811
+):
+    """
+    A stream that stops on an error that needs a person (here the database refuses the
+    password) stops the engine, and so fails the run with the stream's reason; the engine
+    kept serving a stopped stream, and the run showed as running for good (I-789).
+    """
+    import textwrap
+
+    from mage_ai.data_preparation.models.block import Block
+    from mage_ai.data_preparation.models.constants import PipelineType
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+
+    suffix = uuid.uuid4().hex[:8]
+    pipeline = Pipeline.create(f'refused_{suffix}', pipeline_type=PipelineType.STREAMING,
+                               repo_path=mage_project)
+
+    def add(name, kind, code, upstream=()):
+        block = Block.create(f'refused_{suffix}_{name}', kind, mage_project, language='yaml')
+        Path(block.file_path).write_text(textwrap.dedent(code))
+        pipeline.add_block(block, upstream_block_uuids=[b.uuid for b in upstream])
+        return block
+
+    source = add('source', 'data_loader', f'''
+        connector_type: kafka
+        bootstrap_server: "{{{{ env_var('KAFKA_BOOTSTRAP') }}}}"
+        topic: {topics[0]}
+        consumer_group: g_{suffix}
+        auto_offset_reset: earliest
+        batch_size: 100
+        timeout_ms: 200
+    ''')
+    add('sink', 'data_exporter', f'''
+        connector_type: postgres
+        host: {postgres_settings['host']}
+        port: {postgres_settings['port']}
+        database: {postgres_settings['dbname']}
+        username: {postgres_settings['user']}
+        password: "{{{{ env_var('WRONG_PASSWORD') }}}}"
+        schema: public
+        table: refused_{suffix}
+    ''', [source])
+    log_path = tmp_path / 'run.log'
+    run = None
+    try:
+        produce(kafka_bootstrap, topics[0], range(5))
+        with open(log_path, 'w') as log:
+            run = subprocess.Popen(
+                [sys.executable, '-c', RUN, pipeline.uuid, mage_project],
+                cwd=mage_project, stdout=log, stderr=subprocess.STDOUT,
+                env=dict(os.environ, KAFKA_BOOTSTRAP=kafka_bootstrap,
+                         WRONG_PASSWORD='not-the-password',
+                         MAGE_ENGINE_PATH=str(stream_service_binary()),
+                         MAGE_STREAM_RUNTIME='engine'),
+            )
+        code = run.wait(timeout=240)
+        text = log_path.read_text()
+        assert code != 0, text[-3000:]
+        assert 'Stopping: stream' in text and 'password' in text.lower(), text[-3000:]
+    finally:
+        if run and run.poll() is None:
+            run.kill()
+            run.wait()
+        pipeline.delete()

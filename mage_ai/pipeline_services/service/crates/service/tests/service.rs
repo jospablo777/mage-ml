@@ -1023,6 +1023,90 @@ fn wait_for_stream(service: &Service, pipeline: &str) {
     panic!("stream {pipeline} did not start");
 }
 
+/// A stream whose sink cannot be made (a PostgreSQL sink without settings).
+fn broken_stream_manifest() -> Value {
+    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    manifest["pipelines"][0]["stream"]["sinks"][0] =
+        json!({"name": "out", "kind": "postgres", "after": "tag", "config": {}});
+    manifest
+}
+
+/// The service's child and log for a service that may not become healthy.
+fn spawn_service(service: &Service, extra: &[(&str, &str)]) -> (std::process::Child, PathBuf) {
+    let log_path = service.dir.path().join("service.log");
+    let log = std::fs::File::create(&log_path).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mage-service"));
+    command
+        .arg("serve")
+        .env("MAGE_SERVICE_DIR", service.dir.path())
+        .env("MAGE_SERVICE_WORKER", worker())
+        .env("MAGE_SERVICE_PYTHON", python())
+        .env("MAGE_SERVICE_PORT", "0")
+        .env("MAGE_SERVICE_TOKEN", TOKEN)
+        .env("MAGE_SERVICE_SHUTDOWN_SECONDS", "2")
+        .stdout(log.try_clone().unwrap())
+        .stderr(log);
+    for (key, value) in extra {
+        command.env(key, value);
+    }
+    (command.spawn().unwrap(), log_path)
+}
+
+#[test]
+fn a_stopped_stream_makes_the_service_unhealthy() {
+    let mut service = Service::with_manifest(
+        &broken_stream_manifest(),
+        &[("transformers/tag.py", TAG_BLOCK)],
+    );
+    let (mut child, log_path) = spawn_service(&service, &[]);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut answer = None;
+    while Instant::now() < deadline && answer.is_none() {
+        let text = std::fs::read_to_string(&log_path).unwrap_or_default();
+        if let Some(port) = listening_port(&text) {
+            service.port = port;
+            if let Ok((503, body)) = service.request("GET", "/healthz", None, None) {
+                answer = Some(body);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let body = answer.unwrap_or_else(|| {
+        panic!(
+            "never unhealthy:\n{}",
+            std::fs::read_to_string(&log_path).unwrap_or_default()
+        )
+    });
+    assert_eq!(body["status"], "stream stopped", "{body}");
+    assert!(body["stopped_streams"]["hooks"].is_string(), "{body}");
+}
+
+#[test]
+fn a_service_asked_to_stop_with_its_stopped_stream_exits_1_and_says_why() {
+    let service = Service::with_manifest(
+        &broken_stream_manifest(),
+        &[("transformers/tag.py", TAG_BLOCK)],
+    );
+    let (mut child, log_path) =
+        spawn_service(&service, &[("MAGE_SERVICE_EXIT_ON_STREAM_FAILURE", "on")]);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("the service kept running");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let log = std::fs::read_to_string(&log_path).unwrap();
+    assert_eq!(status.code(), Some(1), "{log}");
+    assert!(log.contains("Stopping: stream hooks stopped"), "{log}");
+}
+
 #[test]
 fn a_webhook_is_answered_once_its_messages_are_delivered_and_a_retry_writes_nothing() {
     let mut service = Service::with_manifest(

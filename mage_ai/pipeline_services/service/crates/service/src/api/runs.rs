@@ -3,26 +3,39 @@
 
 use super::*;
 
+/// The service's health. A stream that stopped on an error makes it unhealthy, so an
+/// orchestrator restarts the service and the stream reads on from its last commit; a
+/// service that answered "ok" kept a stopped stream for good (I-789).
+/// MAGE_SERVICE_HEALTH_STREAMS=off keeps such a service healthy.
 pub(crate) async fn health(State(state): State<AppState>) -> impl IntoResponse {
-    let status = if state.service.shutting_down() {
-        "stopping"
+    let stopped = if std::env::var("MAGE_SERVICE_HEALTH_STREAMS")
+        .is_ok_and(|v| v.trim().eq_ignore_ascii_case("off"))
+    {
+        Vec::new()
     } else {
-        "ok"
+        crate::serving::stopped_streams(&state.service)
     };
-    let code = if state.service.shutting_down() {
-        StatusCode::SERVICE_UNAVAILABLE
+    let (status, code) = if state.service.shutting_down() {
+        ("stopping", StatusCode::SERVICE_UNAVAILABLE)
+    } else if !stopped.is_empty() {
+        ("stream stopped", StatusCode::SERVICE_UNAVAILABLE)
     } else {
-        StatusCode::OK
+        ("ok", StatusCode::OK)
     };
-    (
-        code,
-        Json(json!({
-            "status": status,
-            "service": state.service.manifest.service.name,
-            "pipelines": state.service.manifest.pipelines.len(),
-            "running_runs": state.service.running_runs(),
-        })),
-    )
+    let mut body = json!({
+        "status": status,
+        "service": state.service.manifest.service.name,
+        "pipelines": state.service.manifest.pipelines.len(),
+        "running_runs": state.service.running_runs(),
+    });
+    if !stopped.is_empty() {
+        body["stopped_streams"] = stopped
+            .into_iter()
+            .map(|(name, error)| (name, Value::String(error)))
+            .collect::<serde_json::Map<_, _>>()
+            .into();
+    }
+    (code, Json(body))
 }
 
 pub(crate) async fn pipelines(
