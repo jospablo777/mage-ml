@@ -789,13 +789,23 @@ def db2_settings():
                 password=os.environ['MAGE_TEST_DB2_PASSWORD'])
 
 
+# Babelfish in compose unless set: the test project's io_config.yaml reads them too.
+os.environ.setdefault('MAGE_TEST_MSSQL_USER', 'babelfish_user')
+os.environ.setdefault('MAGE_TEST_MSSQL_DATABASE', 'master')
+os.environ.setdefault('MAGE_TEST_MSSQL_HOST', '127.0.0.1')
+
+
 @pytest.fixture(scope='session')
 def mssql_settings():
     port = os.getenv('MAGE_TEST_MSSQL_PORT')
     if not port:
         pytest.skip('SQL Server is not configured: MAGE_TEST_MSSQL_PORT unset')
     pytest.importorskip('pymssql')
-    return dict(database='master', host='127.0.0.1', port=int(port), user='babelfish_user',
+    # Babelfish in compose by default; MAGE_TEST_MSSQL_USER=sa and a port of SQL Server or
+    # Azure SQL Edge run the same tests on Microsoft's engine (on a developer's machine).
+    return dict(database=os.getenv('MAGE_TEST_MSSQL_DATABASE', 'master'),
+                host=os.getenv('MAGE_TEST_MSSQL_HOST', '127.0.0.1'), port=int(port),
+                user=os.getenv('MAGE_TEST_MSSQL_USER', 'babelfish_user'),
                 password=os.environ['MAGE_TEST_MSSQL_PASSWORD'], driver='pymssql')
 
 

@@ -59,6 +59,12 @@ lto = false
 # A third smaller binaries; panics still name the file and line. Remove for function
 # names in RUST_BACKTRACE traces.
 strip = "symbols"
+
+''' + '''
+# The SQL Server driver as MageML patched it (.mage/sdk/vendor/tiberius/PATCHES.md):
+# bulk loads into datetimeoffset and time columns of a scale under 7 failed on SQL Server.
+[patch.crates-io]
+tiberius = { path = ".mage/sdk/vendor/tiberius" }
 '''
 
 TOOLCHAIN_TOML = f'''[toolchain]
@@ -67,6 +73,36 @@ profile = "minimal"
 '''
 
 GITIGNORE = '.mage/\n'
+
+# The patch every Rust environment carries (CARGO_TOML), added to one made before it.
+TIBERIUS_PATCH = 'tiberius = { path = ".mage/sdk/vendor/tiberius" }'
+
+
+def ensure_patches(cargo_toml: Path) -> bool:
+    """
+    Adds MageML's [patch.crates-io] entry for tiberius to a project's Cargo.toml made before
+    it, changing nothing else in the file; one that patches tiberius itself is left as it is.
+    Returns whether the file changed.
+    """
+    text = cargo_toml.read_text(encoding='utf-8')
+    try:
+        manifest = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        # dependencies() says what is wrong with it.
+        return False
+    patches = (manifest.get('patch') or {}).get('crates-io') or {}
+    if 'tiberius' in patches:
+        return False
+    header = re.search(r'^\[patch\.crates-io\][ \t]*(#.*)?$', text, re.M)
+    if header:
+        at = header.end()
+        text = f'{text[:at]}\n{TIBERIUS_PATCH}{text[at:]}'
+    else:
+        text = (text.rstrip('\n') + '\n\n# The SQL Server driver as MageML patched it '
+                '(.mage/sdk/vendor/tiberius/PATCHES.md).\n[patch.crates-io]\n'
+                f'{TIBERIUS_PATCH}\n')
+    cargo_toml.write_text(text, encoding='utf-8')
+    return True
 
 
 class RustWorkspaceError(Exception):
@@ -161,6 +197,7 @@ def init(repo_path: str, environment: Optional[str] = None) -> Workspace:
     ):
         if not path.exists():
             path.write_text(text, encoding='utf-8')
+    ensure_patches(workspace.cargo_toml)
     if not workspace.cargo_lock.exists() and (SDK_SOURCE / 'Cargo.lock').exists():
         # The versions the SDK is tested with, which the Docker image compiles in
         # advance: a new project then reuses those compiled crates.

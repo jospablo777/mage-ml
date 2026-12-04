@@ -68,6 +68,45 @@ class SourceTest(TestCase):
 
 
 class WorkspaceTest(TestCase):
+    def test_every_environment_builds_with_the_patched_sql_server_driver(self):
+        """The project's Cargo.toml patches tiberius to the SDK's copy (bulk loads into
+        datetimeoffset(6) failed on SQL Server): a new one has it, one made before gets it
+        added once, with nothing else changed."""
+        import tomllib
+
+        workspace = ws.init(tempfile.mkdtemp())
+        manifest = tomllib.loads(workspace.cargo_toml.read_text())
+        self.assertEqual(manifest['patch']['crates-io']['tiberius'],
+                         {'path': '.mage/sdk/vendor/tiberius'})
+        self.assertTrue((workspace.sdk / 'vendor' / 'tiberius' / 'PATCHES.md').is_file())
+        self.assertFalse(ws.ensure_patches(workspace.cargo_toml))
+
+        older = Path(tempfile.mkdtemp()) / 'Cargo.toml'
+        before = '[workspace]\nmembers = [".mage/blocks/*"]\n\n[workspace.dependencies]\n' \
+                 'mage-block = { path = ".mage/sdk" }\nregex = "1"  # mine\n'
+        older.write_text(before)
+        self.assertTrue(ws.ensure_patches(older))
+        text = older.read_text()
+        self.assertTrue(text.startswith(before))
+        self.assertEqual(tomllib.loads(text)['patch']['crates-io']['tiberius']['path'],
+                         '.mage/sdk/vendor/tiberius')
+        self.assertFalse(ws.ensure_patches(older))
+
+        # A [patch.crates-io] of the user's own: the entry goes under it.
+        own = Path(tempfile.mkdtemp()) / 'Cargo.toml'
+        own.write_text(before + '\n[patch.crates-io]\nregex = { path = "../regex" }\n')
+        self.assertTrue(ws.ensure_patches(own))
+        patches = tomllib.loads(own.read_text())['patch']['crates-io']
+        self.assertEqual(set(patches), {'regex', 'tiberius'})
+        # One that patches tiberius itself, and a file that is not TOML, are left alone.
+        theirs = Path(tempfile.mkdtemp()) / 'Cargo.toml'
+        theirs.write_text(before + '[patch.crates-io]\ntiberius = { git = "x" }\n')
+        self.assertFalse(ws.ensure_patches(theirs))
+        broken = Path(tempfile.mkdtemp()) / 'Cargo.toml'
+        broken.write_text('[workspace')
+        self.assertFalse(ws.ensure_patches(broken))
+        self.assertEqual(broken.read_text(), '[workspace')
+
     def test_init_creates_the_environment_and_keeps_edits(self):
         repo = tempfile.mkdtemp()
         workspace = ws.init(repo)

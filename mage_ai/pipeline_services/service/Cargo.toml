@@ -1,6 +1,8 @@
 [workspace]
 members = ["crates/core", "crates/stream-core", "crates/stream-ports", "crates/singer", "crates/pg", "crates/log", "crates/log-window", "crates/ledger", "crates/connector-local", "crates/connector-kafka", "crates/connector-http", "crates/connector-rabbitmq", "crates/connector-nats", "crates/connector-mongodb", "crates/connector-ibmmq", "crates/connector-objectstore", "crates/connector-postgres", "crates/connector-mysql", "crates/ssh-tunnel", "crates/aws", "crates/connector-sftp", "crates/connector-trino", "crates/connector-dynamodb", "crates/connector-mssql", "crates/connector-clickhouse", "crates/connector-sqs", "crates/connector-kinesis", "crates/connector-pubsub", "crates/connector-activemq", "crates/connector-search", "crates/connector-influxdb", "crates/connector-iceberg", "crates/connector-delta", "crates/checks", "crates/service", "crates/console"]
 resolver = "3"
+# A dependency patched in place ([patch.crates-io] below), not a member.
+exclude = ["vendor/tiberius"]
 
 [workspace.package]
 edition = "2024"
@@ -19,3 +21,8 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 panic = "unwind"
+
+# tiberius 0.13.0 with the scale of time and datetimeoffset in INSERT BULK fixed (SQL
+# Server refused every bulk load into a datetimeoffset(6) column): vendor/tiberius/PATCHES.md.
+[patch.crates-io]
+tiberius = { path = "vendor/tiberius" }

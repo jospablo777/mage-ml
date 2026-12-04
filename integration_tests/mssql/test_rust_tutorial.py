@@ -42,8 +42,12 @@ def test_the_tutorial_runs_as_written(mage_project, mssql_settings, mssql_schema
     blocks = {name: code.replace('dbo.', f'{schema}.') for name, code in
               code_blocks(text).items()}
     assert set(blocks) == {'load_orders', 'customer_totals', 'export_totals', 'check_totals'}
+    # The page's server is the compose Babelfish; MAGE_TEST_MSSQL_* may name another.
     fill = (fill_script(text).replace('dbo.', f'{schema}.')
-            .replace("port='1433'", f"port='{mssql_settings['port']}'"))
+            .replace("port='1433'", f"port='{mssql_settings['port']}'")
+            .replace("user='babelfish_user'", f"user='{mssql_settings['user']}'")
+            .replace("password='12345678'", f"password='{mssql_settings['password']}'")
+            .replace("database='master'", f"database='{mssql_settings['database']}'"))
     exec(compile(fill, 'fill', 'exec'), {})
 
     with rust_features.enabled(mage_project, 'mssql'):

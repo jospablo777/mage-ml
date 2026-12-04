@@ -8,6 +8,8 @@ import datetime as dt
 import json
 import subprocess
 
+import pytest
+
 from integration_tests.postgres.test_integrations import singer_binary
 
 
@@ -300,5 +302,41 @@ def test_identity_and_computed_columns_are_the_servers(mssql_settings, mssql_sch
     result = run('destination', config, [],
                  input_text=lines([dict(id=1, row_id=7)], with_identity))
     assert result.returncode != 0
-    assert 'row_id' in result.stdout + result.stderr
+    output = result.stdout + result.stderr
+    assert 'column row_id' in output and 'keep_identity' in output, output[-2000:]
     assert rows(connection, f'SELECT COUNT(*) FROM {schema}.items') == [(2500,)]
+    # A computed column is refused by name too.
+    with_computed = {'properties': {'id': {'type': ['integer']},
+                                    'twice': {'type': ['null', 'number']}}}
+    result = run('destination', config, [],
+                 input_text=lines([dict(id=1, twice=2.0)], with_computed))
+    assert result.returncode != 0
+    assert 'column twice' in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize('key', [True, False], ids=['upsert', 'append'])
+def test_keep_identity_writes_the_streams_ids(mssql_settings, mssql_schema, key):
+    """keep_identity: the stream's values go into the identity column, by upsert (the
+    stage keeps the identity property) and by append, by bulk load and by INSERT."""
+    schema, connection = mssql_schema
+    execute(connection, f'CREATE TABLE {schema}.items (row_id INT IDENTITY(1, 1) PRIMARY KEY, '
+                        'id BIGINT, n FLOAT, twice AS (n * 2))')
+    properties = {'row_id': {'type': ['integer']}, 'id': {'type': ['integer']},
+                  'n': {'type': ['null', 'number']}}
+    records = [dict(row_id=100 + i, id=i, n=i / 2) for i in range(1500)]
+    upsert = dict(unique_constraints=['id'], unique_conflict_method='UPDATE') if key else {}
+    write(mssql_settings, schema, lines(records, {'properties': properties}, **upsert),
+          keep_identity=True)
+    assert rows(connection, f'SELECT COUNT(*), MIN(row_id), MAX(row_id), SUM(twice) '
+                            f'FROM {schema}.items') == [(1500, 100, 1599, sum(range(1500)))]
+    if key:
+        # Again with new values: rows matched by id are updated, the identity kept.
+        changed = [dict(r, n=r['n'] + 1) for r in records]
+        write(mssql_settings, schema, lines(changed, {'properties': properties}, **upsert),
+              keep_identity=True)
+        assert rows(connection, f'SELECT COUNT(*), MIN(row_id), MAX(row_id), SUM(n) '
+                                f'FROM {schema}.items') == [
+            (1500, 100, 1599, sum(r['n'] for r in changed))]
+    # The server numbers its own rows after the stream's.
+    execute(connection, f'INSERT INTO {schema}.items (id, n) VALUES (-1, 0)')
+    assert rows(connection, f'SELECT row_id FROM {schema}.items WHERE id = -1') == [(1600,)]

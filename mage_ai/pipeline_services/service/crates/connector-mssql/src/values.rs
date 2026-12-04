@@ -7,7 +7,14 @@
 //!
 //! Different on purpose: the Python source wrote date-times two ways (`2024-01-02
 //! 03:04:05.123` with a fraction, `2024-01-02T03:04:05.000` without) and dropped a
-//! `datetimeoffset`'s offset; here every one is `isoformat()`.
+//! `datetimeoffset`'s offset; here every one is `isoformat()`. Bytes were raw characters
+//! when they decoded as UTF-8 and hex otherwise; here always hex.
+//!
+//! `money` is exact, as pyodbc's Decimal was: the source selects it as DECIMAL(19, 4), since
+//! tiberius reads money as a float (922337203685477.5807 was 922337203685477.6, I-801).
+//!
+//! As SQL Server shows it: a `datetime` (1/300 s ticks) to the millisecond, `.003`,
+//! `.007`, `.997` (the ODBC driver's values), not its ticks' `.003333`.
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use mage_singer::PyValue;
@@ -50,6 +57,20 @@ fn datetime_text(at: &NaiveDateTime) -> String {
     format!("{}T{}", at.date().format("%Y-%m-%d"), time_text(&at.time()))
 }
 
+/// A `datetime` as SQL Server shows it: its 1/300 s ticks rounded to the millisecond
+/// (tick 1 is .003, tick 2 .007, tick 299 .997).
+pub(crate) fn datetime_milliseconds(at: NaiveDateTime) -> NaiveDateTime {
+    let nanos = at.nanosecond();
+    let millis = (nanos + 500_000) / 1_000_000;
+    let base = at - chrono::Duration::nanoseconds(i64::from(nanos));
+    base + chrono::Duration::milliseconds(i64::from(millis))
+}
+
+/// Whether a TDS time (`increments` of 10^-scale seconds) is a whole day or more.
+pub(crate) fn end_of_day(increments: u64, scale: u8) -> bool {
+    increments >= 86_400 * 10u64.pow(u32::from(scale.min(7)))
+}
+
 fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(2 + bytes.len() * 2);
     out.push_str("\\x");
@@ -82,7 +103,9 @@ pub fn value(kind: ColumnType, data: &ColumnData<'_>) -> Result<PyValue, String>
         ColumnData::F32(v) => v.map_or(PyValue::Null, |f| PyValue::Float(f64::from(f))),
         ColumnData::F64(v) => match v {
             None => PyValue::Null,
-            // money and smallmoney: four decimals, exact (TDS sends them in ten-thousandths).
+            // money and smallmoney read as a float (a query that does not select them as
+            // DECIMAL(19, 4), as the source does): four decimals, exact up to 2**53
+            // ten-thousandths.
             Some(f) if matches!(kind, ColumnType::Money | ColumnType::Money4) => {
                 PyValue::Decimal(scaled((f * 10_000.0).round() as i128, 4))
             }
@@ -106,10 +129,20 @@ pub fn value(kind: ColumnType, data: &ColumnData<'_>) -> Result<PyValue, String>
             .map_or(PyValue::Null, |d| {
                 PyValue::Str(d.format("%Y-%m-%d").to_string())
             }),
+        // A day's end, as Babelfish stores TIME(7) '23:59:59.9999999' (PostgreSQL rounds
+        // it to 24:00:00): written as such, where chrono's time wrapped it to 00:00:00.
+        ColumnData::Time(Some(t)) if end_of_day(t.increments(), t.scale()) => {
+            PyValue::Str("24:00:00".into())
+        }
         ColumnData::Time(_) => NaiveTime::from_sql(data_timed)
             .map_err(fail)?
             .map_or(PyValue::Null, |t| PyValue::Str(time_text(&t))),
-        ColumnData::DateTime(_) | ColumnData::SmallDateTime(_) | ColumnData::DateTime2(_) => {
+        ColumnData::DateTime(_) => NaiveDateTime::from_sql(data_timed)
+            .map_err(fail)?
+            .map_or(PyValue::Null, |at| {
+                PyValue::Str(datetime_text(&datetime_milliseconds(at)))
+            }),
+        ColumnData::SmallDateTime(_) | ColumnData::DateTime2(_) => {
             NaiveDateTime::from_sql(data_timed)
                 .map_err(fail)?
                 .map_or(PyValue::Null, |at| PyValue::Str(datetime_text(&at)))

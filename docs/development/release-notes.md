@@ -7,6 +7,20 @@
 - A stream's state (keyed state of Python, Rust and R blocks, windows, patterns) whose save
   failed, on a full disk for instance, was lost at the next restart although its messages
   were acknowledged. The state is now written before the commit goes ahead (I-792).
+- The SQL Server destination failed every bulk load on Microsoft's SQL Server (Babelfish,
+  the only server tested, accepted them): its driver declared `datetimeoffset` and `time`
+  columns without their scale, and every table it makes has `DATETIMEOFFSET(6)` columns.
+  Rust blocks writing UTC date-times with `mage::mssql` failed the same way. MageML now
+  carries a patched copy of the driver, and CI runs the SQL Server tests on SQL Server
+  too (I-800).
+- The SQL Server source read `money` past 2**53 ten-thousandths with digits lost (I-801),
+  and `datetime` to its 1/300 s ticks (`.003333`); now exactly, and as SQL Server shows it
+  (`.003`).
+- A time of 24:00:00 was written as 00:00:00 by the PostgreSQL and SQL Server sources; it
+  stays 24:00:00 (I-802).
+- A SQL Server stream with values for an identity or computed column is refused before
+  anything is written, naming the column; `keep_identity: true` writes identity values
+  (I-803).
 
 ### Data integration connectors on the engine
 

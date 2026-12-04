@@ -35,8 +35,11 @@ def run(program, config_path, catalog_path, tmp_path, state=None, query=None):
     return result.returncode, lines, result.stdout[-3000:] + result.stderr[-3000:]
 
 
-def check(key, config_path, catalog_path, tmp_path, rows=None, **options):
-    """The engine's lines, as the Python source wrote them; the engine's lines."""
+def check(key, config_path, catalog_path, tmp_path, rows=None, engine_differs=None,
+          **options):
+    """The engine's lines, as the Python source wrote them (but for `engine_differs`, which
+    turns the Python lines into the engine's where it differs on purpose); the engine's
+    lines."""
     def lines(program):
         code, found, output = run(program, config_path, catalog_path, tmp_path, **options)
         assert code == 0, output
@@ -44,6 +47,8 @@ def check(key, config_path, catalog_path, tmp_path, rows=None, **options):
                     records=sum(1 for line in found if '"RECORD"' in line[:20]))
 
     want = expected('postgresql_source', key, lambda: lines('python'))
+    if engine_differs:
+        want = dict(want, lines=engine_differs(want['lines']))
     got = lines('rust')
     assert got == want
     if rows is not None:
@@ -92,7 +97,20 @@ def test_a_table_of_odd_values(postgres_settings, pg, schema, tmp_path):
     pg.commit()
     config, catalog = discover(postgres_settings, schema, tmp_path)
     catalog_path = select(catalog, tmp_path, stream='odd')
-    check('odd', config, catalog_path, tmp_path, rows=3)
+    def end_of_day(lines):
+        """psycopg2 read 24:00:00 as 00:00:00, the day's start; the engine keeps it
+        (I-802)."""
+        out = []
+        for line in lines:
+            if '"id": "#number:1"' in line:
+                line = line.replace('"tm": "00:00:00"', '"tm": "24:00:00"')
+            if '"id": "#number:2"' in line:
+                line = line.replace('"tmtz": "00:00:00+00:00"', '"tmtz": "24:00:00+00:00"')
+            out.append(line)
+        assert out != lines, 'the recording has no 24:00:00 to turn'
+        return out
+
+    check('odd', config, catalog_path, tmp_path, rows=3, engine_differs=end_of_day)
 
 
 @pytest.fixture

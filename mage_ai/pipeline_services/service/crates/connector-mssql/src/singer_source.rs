@@ -80,6 +80,7 @@ pub fn sync(
         handle,
         settings,
         conn: None,
+        money: Default::default(),
     };
     mage_singer::source::sync(
         &plans,
@@ -95,6 +96,40 @@ struct Session<'a> {
     handle: &'a Handle,
     settings: Settings,
     conn: Option<Connection>,
+    /// Each table's money and smallmoney columns, read once.
+    money: std::collections::HashMap<String, Vec<String>>,
+}
+
+/// A SQL Server name in brackets, its closing brackets doubled (as the query writes it).
+fn bracketed(name: &str) -> String {
+    format!("[{}]", name.replace(']', "]]"))
+}
+
+/// The query's table (`[schema].[table]`), from its FROM line.
+fn from_table(query: &str) -> Option<&str> {
+    let at = query.find("\nFROM ")? + "\nFROM ".len();
+    Some(query[at..].split('\n').next().unwrap_or_default().trim())
+}
+
+/// The query with each `money` column of its select list read as DECIMAL(19, 4): tiberius
+/// reads money as a float, which lost digits past fifteen (922337203685477.5807 was
+/// 922337203685477.6). The ORDER BY and WHERE keep the column.
+pub(crate) fn exact_money(query: &str, money: &[String]) -> String {
+    let (Some(head), Some(from)) = (query.strip_prefix("SELECT\n"), query.find("\nFROM ")) else {
+        return query.to_string();
+    };
+    let list = &head[..from - "SELECT\n".len()];
+    let rewritten: Vec<String> = list
+        .split("\n, ")
+        .map(|item| {
+            if money.iter().any(|m| bracketed(m) == item) {
+                format!("CAST({item} AS DECIMAL(19, 4)) AS {item}")
+            } else {
+                item.to_string()
+            }
+        })
+        .collect();
+    format!("SELECT\n{}{}", rewritten.join("\n, "), &query[from..])
 }
 
 impl SourceSession for Session<'_> {
@@ -109,9 +144,15 @@ impl SourceSession for Session<'_> {
             return Err(SingerError::Retryable("No connection.".into()));
         };
         let handle = self.handle;
+        let table = from_table(&stream.query).unwrap_or_default().to_string();
+        if !self.money.contains_key(&table) {
+            let found = handle.block_on(money_columns(conn, &table))?;
+            self.money.insert(table.clone(), found);
+        }
+        let money = &self.money[&table];
         // tiberius panics on types it cannot read: the stream fails, saying so.
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            handle.block_on(read_rows(conn, stream, rows))
+            handle.block_on(read_rows(conn, stream, rows, money))
         }));
         match result {
             Ok(result) => result,
@@ -128,13 +169,43 @@ impl SourceSession for Session<'_> {
     }
 }
 
+/// The table's money and smallmoney columns.
+async fn money_columns(conn: &mut Connection, table: &str) -> Result<Vec<String>, SingerError> {
+    if table.is_empty() {
+        return Ok(Vec::new());
+    }
+    let query = format!(
+        "SELECT c.name FROM sys.columns AS c JOIN sys.types AS t \
+         ON c.user_type_id = t.user_type_id \
+         WHERE c.object_id = OBJECT_ID(N'{}') AND t.name IN ('money', 'smallmoney')",
+        table.replace('\'', "''")
+    );
+    let rows = conn
+        .simple_query(query)
+        .await
+        .map_err(|e| error("reading the table's money columns", e))?
+        .into_first_result()
+        .await
+        .map_err(|e| error("reading the table's money columns", e))?;
+    Ok(rows
+        .iter()
+        .filter_map(|row| {
+            row.try_get::<&str, usize>(0)
+                .ok()
+                .flatten()
+                .map(str::to_string)
+        })
+        .collect())
+}
+
 /// Reads the batch's rows past those `rows` has written.
 async fn read_rows(
     conn: &mut Connection,
     stream: &StreamPlan,
     rows: &mut RowLines<'_>,
+    money: &[String],
 ) -> Result<(), SingerError> {
-    let query = stream.batch_query_after(rows.read());
+    let query = exact_money(&stream.batch_query_after(rows.read()), money);
     let mut results = conn
         .simple_query(query)
         .await
@@ -320,6 +391,7 @@ pub fn sample(
         handle,
         settings,
         conn: None,
+        money: Default::default(),
     };
     mage_singer::source::sample(
         &plans,

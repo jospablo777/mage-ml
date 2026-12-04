@@ -40,6 +40,8 @@ pub struct TableColumn {
     pub kind: Option<Kind>,
     /// Identity and computed columns: the server fills them, bulk load leaves them out.
     pub filled_by_server: bool,
+    /// The table's identity column, which `keep_identity` lets a stream write.
+    pub identity: bool,
 }
 
 /// A SQL Server type's kind (`sys.types` name, precision, scale).

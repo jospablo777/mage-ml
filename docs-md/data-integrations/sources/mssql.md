@@ -44,7 +44,13 @@ driver; its behavior was ported from that program's code.
 - Values: integers and booleans as themselves, `decimal`, `numeric` and `money` exact with
   their scale's digits, `float` and `real` as numbers, text as it is (`char` padded), `text`
   and `ntext` whole, `uniqueidentifier` in capitals, dates and times in ISO 8601
-  (`datetimeoffset` with its offset), bytes as `\x` and hex.
+  (`datetimeoffset` with its offset), bytes as `\x` and hex. A `datetime` (1/300 s ticks)
+  is written to the millisecond as SQL Server shows it (`.003`, `.007`, `.997`). A `time` of
+  24:00:00, which Babelfish stores for `TIME(7) '23:59:59.9999999'`, stays `24:00:00`.
+- Compared with the Python program on SQL Server, on a table of every type: the same
+  catalog and records, but for bytes (Python wrote raw characters when they decoded as
+  UTF-8), and `bit` and `money` typed boolean and number (Python typed them string). Tested
+  on Microsoft's SQL Server and on Babelfish for PostgreSQL.
 - 1M rows of six columns read in 1.6 s with 21 MB (Babelfish for PostgreSQL, release build).
 - `sql_variant` and CLR types (`geography`, `hierarchyid`) cannot be read: leave those
   columns out of the stream, or read a view that casts them.

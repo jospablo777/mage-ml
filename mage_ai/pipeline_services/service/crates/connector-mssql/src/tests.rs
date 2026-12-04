@@ -2,8 +2,8 @@ use mage_singer::PyValue;
 use mage_singer::schema::columns;
 
 use crate::singer_destination::tests_support::{dialect, value};
-use crate::singer_source::{discovered_type, discovery_query};
-use crate::values::scaled_text;
+use crate::singer_source::{discovered_type, discovery_query, exact_money};
+use crate::values::{datetime_milliseconds, end_of_day, scaled_text, value as read_value};
 
 #[test]
 fn numbers_keep_their_scale() {
@@ -136,4 +136,48 @@ fn date_times_are_sent_in_their_columns_digits() {
         panic!("a time")
     };
     assert_eq!((time.increments(), time.scale()), (1250, 3));
+}
+
+#[test]
+fn money_columns_are_selected_as_exact_decimals() {
+    let query =
+        "SELECT\n[id]\n, [m]\n, [m]]x]\n, [mm]\nFROM [dbo].[t]\nWHERE [m] > 1\nORDER BY [m]";
+    assert_eq!(
+        exact_money(query, &["m".into(), "m]x".into()]),
+        "SELECT\n[id]\n, CAST([m] AS DECIMAL(19, 4)) AS [m]\n, CAST([m]]x] AS DECIMAL(19, 4)) \
+         AS [m]]x]\n, [mm]\nFROM [dbo].[t]\nWHERE [m] > 1\nORDER BY [m]"
+    );
+    assert_eq!(exact_money(query, &[]), query);
+}
+
+#[test]
+fn datetimes_are_rounded_to_the_millisecond_as_sql_server_shows_them() {
+    let at = |ms: u32, nanos: u32| {
+        chrono::NaiveDate::from_ymd_opt(1753, 1, 1)
+            .unwrap()
+            .and_hms_nano_opt(0, 0, 0, ms * 1_000_000 + nanos)
+            .unwrap()
+    };
+    // Ticks of 1/300 s: 1 is 3.333 ms, 2 is 6.667 ms, 299 is 996.667 ms.
+    assert_eq!(datetime_milliseconds(at(3, 333_333)), at(3, 0));
+    assert_eq!(datetime_milliseconds(at(6, 666_667)), at(7, 0));
+    assert_eq!(datetime_milliseconds(at(996, 666_667)), at(997, 0));
+    assert_eq!(datetime_milliseconds(at(0, 0)), at(0, 0));
+}
+
+#[test]
+fn a_time_at_the_days_end_is_not_its_start() {
+    // TIME(7) and TIME(0) of 24:00:00, as Babelfish returns '23:59:59.9999999'.
+    assert!(end_of_day(864_000_000_000, 7) && end_of_day(86_400, 0));
+    assert!(!end_of_day(863_999_999_999, 7));
+    let data = tiberius::ColumnData::Time(Some(tiberius::time::Time::new(864_000_000_000, 7)));
+    assert_eq!(
+        read_value(tiberius::ColumnType::Timen, &data).unwrap(),
+        PyValue::Str("24:00:00".into())
+    );
+    let noon = tiberius::ColumnData::Time(Some(tiberius::time::Time::new(432_000_000_000, 7)));
+    assert_eq!(
+        read_value(tiberius::ColumnType::Timen, &noon).unwrap(),
+        PyValue::Str("12:00:00".into())
+    );
 }

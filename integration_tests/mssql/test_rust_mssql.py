@@ -34,6 +34,11 @@ def load(*args, **kwargs):
         'at': pd.to_datetime(
             ['2024-01-02 03:04:05.123456', '2024-06-01 00:00:00', None], format='ISO8601',
         ),
+        # Microseconds in UTC: a DATETIMEOFFSET(6) column, whose bulk load SQL Server
+        # refused until MageML patched its driver (vendor/tiberius/PATCHES.md).
+        'at_utc': pd.to_datetime(
+            ['2024-01-02 03:04:05.123456', None, '2024-06-01 23:59:59'], format='ISO8601',
+        ).as_unit('us').tz_localize('UTC'),
     })
 '''
 
@@ -96,6 +101,15 @@ def test_a_frame_round_trips_through_rust_blocks(mage_project, mssql_workspace, 
         (2, None, None, None, None, dt.datetime(2024, 6, 1)),
         (3, 2**62, 2.25, decimal.Decimal('-10000000.01'), 'é', None),
     ]
+    # As UTC date-times: servers write datetimeoffset text differently.
+    assert rows(connection, f'SELECT CAST(SWITCHOFFSET(at_utc, 0) AS DATETIME2(6)) '
+                            f'FROM {schema}.{table} ORDER BY id') == [
+        (dt.datetime(2024, 1, 2, 3, 4, 5, 123456),), (None,),
+        (dt.datetime(2024, 6, 1, 23, 59, 59),)]
+    assert rows(connection, 'SELECT t.name, c.scale FROM sys.columns c JOIN sys.types t '
+                            'ON t.user_type_id = c.user_type_id WHERE c.object_id = '
+                            f"OBJECT_ID('{schema}.{table}') AND c.name = 'at_utc'") == [
+        ('datetimeoffset', 6)]
 
     reader = build(mage_project, [
         dict(uuid='read', type='data_loader', language='rust', code=LOAD, config=PROFILE),
