@@ -438,6 +438,9 @@ jobs:
             r: false
             warm: ""
     env:
+      # Each parity test also runs the connector's Python program, the opt-in fallback, and
+      # checks it still writes what was recorded from it.
+      MAGE_CHECK_PYTHON_FALLBACK: "1"
       # Every Rust block builds with the same features of MageML's crate (all but onnx), so
       # Polars and the crate's dependencies build once with one feature set, and the one
       # cached build directory serves every group: with each group's own features, the
@@ -479,7 +482,7 @@ jobs:
       # mage-ml[integrations] needs the engine, which uv would build from the workspace
       # source; the steps that need it build it with cargo and set MAGE_ENGINE_PATH.
       - name: Install dependencies
-        run: uv sync --locked --group dev --extra postgres --extra mlflow --extra duckdb --extra s3 --extra mysql --extra mongodb --extra pinot --extra clickhouse --extra trino --extra pointblank --extra streaming --extra ibm-mq --extra db2 --extra mssql --extra geo --extra azure --extra k8s --extra integrations-all --no-install-package mageml-engine
+        run: uv sync --locked --group dev --extra postgres --extra mlflow --extra duckdb --extra s3 --extra mysql --extra mongodb --extra pinot --extra clickhouse --extra trino --extra pointblank --extra streaming --extra ibm-mq --extra db2 --extra mssql --extra geo --extra azure --extra k8s --extra integrations-all --extra singer-python --no-install-package mageml-engine
       # R 4.6 and rv for the groups with R blocks, which run with the rv environment in
       # integration_tests/r_env. make installs its packages from rv.lock.
       - name: Set up R
