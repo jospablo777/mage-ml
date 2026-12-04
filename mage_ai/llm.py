@@ -65,7 +65,9 @@ def _headers(context: Optional[Dict[str, Any]]) -> Dict[str, str]:
     if token:
         headers['Authorization'] = f'Bearer {token}'
     context = context or {}
-    for name, keys in (('x-mage-run', ('pipeline_run_id', 'run_id')),
+    # A run is its execution partition, as Rust and R blocks name it, so one run's blocks in
+    # every language share its budget.
+    for name, keys in (('x-mage-run', ('execution_partition', 'pipeline_run_id', 'run_id')),
                        ('x-mage-pipeline', ('pipeline_uuid',)),
                        ('x-mage-block', ('block_uuid',))):
         value = next((context[k] for k in keys if context.get(k) not in (None, '')), None)

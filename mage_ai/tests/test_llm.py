@@ -95,7 +95,8 @@ class LLMGatewayTest(TestCase):
         self.url = url
 
     def test_a_call_falls_back_and_is_counted_for_its_run(self):
-        context = dict(pipeline_uuid='orders', block_uuid='summarize', pipeline_run_id=7)
+        context = dict(pipeline_uuid='orders', block_uuid='summarize', pipeline_run_id=7,
+                       execution_partition='3/20261204T070000')
         with mock.patch.dict(os.environ, {'MAGE_LLM_URL': self.url, 'MAGE_LLM_TOKEN': 'secret'}):
             text = llm.chat([{'role': 'user', 'content': 'Write to ana@shop.io'}],
                             model='fast', context=context)
@@ -104,13 +105,13 @@ class LLMGatewayTest(TestCase):
             self.assertEqual(self.ready.seen[0][1]['messages'][-1]['content'],
                              'Write to <EMAIL_1>')
             self.assertEqual(self.busy.seen[0][1]['model'], 'small-a')
-            spent = llm.usage(run='7')
+            spent = llm.usage(run='3/20261204T070000')
             self.assertEqual(spent['calls'], 1)
             # 1000 in at $2 and 500 out at $8 a million.
             self.assertAlmostEqual(spent['cost_usd'], 0.006)
             self.assertEqual(list(spent['by_route']), ['openai:small-b'])
             self.assertEqual(llm.usage(pipeline='orders')['calls'], 1)
-            self.assertEqual(llm.usage(run='8')['calls'], 0)
+            self.assertEqual(llm.usage(run='7')['calls'], 0)
 
     def test_a_long_context_past_two_megabytes_is_taken(self):
         with mock.patch.dict(os.environ, {'MAGE_LLM_URL': self.url, 'MAGE_LLM_TOKEN': 'secret'}):

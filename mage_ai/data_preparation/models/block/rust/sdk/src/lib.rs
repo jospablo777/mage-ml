@@ -30,6 +30,8 @@ pub mod duckdb;
 pub mod extract;
 #[cfg(feature = "feast")]
 pub mod feast;
+#[cfg(feature = "llm")]
+pub mod llm;
 #[cfg(feature = "models")]
 pub mod models;
 #[cfg(feature = "mongodb")]

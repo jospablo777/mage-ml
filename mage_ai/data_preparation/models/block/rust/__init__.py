@@ -54,6 +54,14 @@ def _settings_int(name: str) -> Optional[int]:
 
 
 def _process_env() -> Dict[str, str]:
+    # The project's LLM gateway for mage::llm, when it has llm.yaml and none runs yet (a run
+    # outside the server); a gateway that cannot start leaves the block to say why.
+    from mage_ai import llm_gateway
+
+    try:
+        llm_gateway.ensure_started()
+    except Exception as error:  # noqa: BLE001 - the block runs without it
+        print(f'The LLM gateway did not start: {error}')
     env = dict(os.environ)
     threads = _settings_int('MAGE_RUST_THREADS')
     if threads:

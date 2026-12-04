@@ -263,8 +263,8 @@ def crate_name(block_uuid: str, environment: Optional[str] = None) -> str:
 
 # The modules of MageML's crate that need one of its features, by the feature's name.
 SDK_FEATURE_MODULES = (
-    'clickhouse', 'duckdb', 'feast', 'models', 'mongodb', 'mssql', 'mysql', 'onnx', 'postgres',
-    'redis', 'storage',
+    'clickhouse', 'duckdb', 'feast', 'llm', 'models', 'mongodb', 'mssql', 'mysql', 'onnx',
+    'postgres', 'redis', 'storage',
 )
 
 
