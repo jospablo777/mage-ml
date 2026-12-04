@@ -2,6 +2,19 @@
 
 ## Next release (unreleased)
 
+### An LLM gateway for blocks
+
+- A project with `llm.yaml` gets an LLM gateway (`mage-service llm`, in Rust), which MageML
+  starts beside the server. Blocks call it from Python (`mage_ai.llm`), Rust (`mage::llm`)
+  or any OpenAI client. It tries a model's routes in order (the next on a refused key, a
+  missing model, 429, 5xx or a timeout), replaces emails, card numbers and your patterns
+  with placeholders before a request leaves, caches deterministic requests, refuses calls
+  past a run's or a pipeline's budget, and records each call's tokens and cost with its
+  run, pipeline and block. It is restarted when it stops, and an `llm.yaml` it rejects
+  leaves it on the previous settings. Reference: [LLM gateway](/guides/pipelines/llm-gateway),
+  tutorial: [Summarize reviews with an LLM](/guides/pipelines/summarize-reviews-with-an-llm).
+  A project without `llm.yaml` calls no LLM service.
+
 ### Streams on the engine without a Python fallback for local settings
 
 - A triggered or editor stream whose settings write a secret (a password, a token, an API

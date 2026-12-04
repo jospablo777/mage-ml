@@ -40,13 +40,14 @@ class LLMError(Exception):
 CONNECT_WAITS = (0.2, 0.5, 1.0, 2.0, 4.0)
 
 
-def _url() -> str:
+def _url(context: Optional[Dict[str, Any]] = None) -> str:
     url = os.getenv(URL_ENV)
     if not url:
         from mage_ai.llm_gateway import GatewayNotStarted, ensure_started
 
         try:
-            url = ensure_started()
+            # A block's kwargs name its project.
+            url = ensure_started((context or {}).get('repo_path'))
         except GatewayNotStarted as error:
             raise LLMError(0, str(error)) from None
     if not url:
@@ -81,7 +82,7 @@ def _request(method: str, path: str, body: Optional[Dict] = None,
     data = json.dumps(body).encode() if body is not None else None
     for attempt in range(len(CONNECT_WAITS) + 1):
         # Read again each time: a gateway restarted on another port updates it.
-        request = urllib.request.Request(f'{_url()}{path}', method=method,
+        request = urllib.request.Request(f'{_url(context)}{path}', method=method,
                                          headers=_headers(context), data=data)
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
