@@ -307,6 +307,9 @@ impl Settings {
             .pass(self.password.clone())
             .db_name(Some(self.database.clone()))
             .prefer_socket(false)
+            // A server that is gone is noticed in minutes, not after the OS's two hours
+            // (I-782); mysql_async sets the time, the OS the probes.
+            .tcp_keepalive(Some(std::time::Duration::from_secs(30)))
             // Times as UTC text in the copy (or the session zone asked for); names and text
             // as UTF-8.
             .init(vec![

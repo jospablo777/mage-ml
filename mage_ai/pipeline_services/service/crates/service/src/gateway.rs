@@ -119,6 +119,9 @@ pub async fn serve(
     .await
 }
 
+/// How long the gateway waits after a failed accept before the next.
+const ACCEPT_ERROR_PAUSE: Duration = Duration::from_millis(100);
+
 async fn serve_traced(
     listener: TcpListener,
     upstream: String,
@@ -158,7 +161,10 @@ async fn serve_traced(
         let (stream, peer) = match listener.accept().await {
             Ok(accepted) => accepted,
             Err(error) => {
+                // Out of file descriptors (EMFILE) fails every accept at once: without a
+                // pause the loop spun a core and filled the log while the load lasted.
                 crate::log::warn(&format!("Gateway accept: {error}"));
+                tokio::time::sleep(ACCEPT_ERROR_PAUSE).await;
                 continue;
             }
         };
@@ -167,7 +173,21 @@ async fn serve_traced(
         tokio::spawn(async move {
             let service = hyper::service::service_fn(move |request| {
                 let upstream = upstream.clone();
-                async move { Ok::<_, Infallible>(traced_forward(&upstream, peer, request).await) }
+                async move {
+                    // A bug in forwarding answers 500 instead of dropping the connection.
+                    Ok::<_, Infallible>(
+                        mage_stream_ports::unwind::unwinding(traced_forward(
+                            &upstream, peer, request,
+                        ))
+                        .await
+                        .unwrap_or_else(|panic| {
+                            answer(
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                &format!("The gateway stopped this request on a bug: {panic}"),
+                            )
+                        }),
+                    )
+                }
             });
             // Errors here are clients that went away; nothing to answer.
             let _ = hyper::server::conn::http1::Builder::new()

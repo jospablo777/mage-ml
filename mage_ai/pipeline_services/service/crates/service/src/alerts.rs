@@ -303,24 +303,27 @@ pub fn watch(service: std::sync::Arc<crate::service::Service>) {
     if service.alerts.is_none() {
         return;
     }
-    tokio::spawn(async move {
-        let every = std::env::var("MAGE_SERVICE_ALERT_CHECK_SECONDS")
-            .ok()
-            .and_then(|v| v.parse::<f64>().ok())
-            .filter(|s| *s > 0.0)
-            .unwrap_or(15.0);
-        loop {
-            tokio::time::sleep(Duration::from_secs_f64(every)).await;
-            if service.shutting_down() {
-                break;
-            }
-            let checked = service.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                if let Some(alerts) = &checked.alerts {
-                    alerts.check(&checked);
+    crate::supervise::keep_running("alert watcher", move || {
+        let service = service.clone();
+        async move {
+            let every = std::env::var("MAGE_SERVICE_ALERT_CHECK_SECONDS")
+                .ok()
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|s| *s > 0.0)
+                .unwrap_or(15.0);
+            loop {
+                tokio::time::sleep(Duration::from_secs_f64(every)).await;
+                if service.shutting_down() {
+                    break;
                 }
-            })
-            .await;
+                let checked = service.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Some(alerts) = &checked.alerts {
+                        alerts.check(&checked);
+                    }
+                })
+                .await;
+            }
         }
     });
 }

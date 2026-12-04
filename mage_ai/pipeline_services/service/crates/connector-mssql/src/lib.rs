@@ -148,7 +148,26 @@ pub async fn open(settings: &Settings) -> Result<Connection, SingerError> {
             })?
             .map_err(|e| SingerError::Retryable(format!("SQL Server at {address}: {e}")))?;
         let _ = tcp.set_nodelay(true);
-        match Client::connect(config.clone(), tcp.compat_write()).await {
+        // A server that is gone is noticed in about a minute (I-782).
+        let keepalive = socket2::TcpKeepalive::new()
+            .with_time(std::time::Duration::from_secs(30))
+            .with_interval(std::time::Duration::from_secs(10));
+        #[cfg(not(windows))]
+        let keepalive = keepalive.with_retries(3);
+        let _ = socket2::SockRef::from(&tcp).set_tcp_keepalive(&keepalive);
+        // The sign-in too has a deadline: a server that took the connection and answered
+        // nothing held it without end.
+        let signing_in = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            Client::connect(config.clone(), tcp.compat_write()),
+        )
+        .await
+        .map_err(|_| {
+            SingerError::Retryable(format!(
+                "SQL Server at {address}: no answer to the sign-in in 30 s"
+            ))
+        })?;
+        match signing_in {
             Ok(client) => return Ok(client),
             Err(tiberius::error::Error::Routing { host, port }) => {
                 config.host(&host);

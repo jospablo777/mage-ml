@@ -28,6 +28,24 @@
 - Fixed: a `serde_config` or `consume_config` that was not a mapping crashed the export
   instead of saying what to write (I-779).
 
+### A sturdier engine
+
+- A bug that panics in a stream's sink, source or block no longer leaves the stream waiting
+  forever: a sink or source stops the stream with the panic as its error, a block's batch
+  is retried and then goes to dead letters. The service's background work (runs, schedules,
+  alerts, audit shipping, rollouts) starts again after a panic, every panic is in the
+  service log with where it happened, and the API answers 500 instead of dropping the
+  connection (I-781).
+- PostgreSQL, MySQL and SQL Server connections notice a server or network that is gone in
+  minutes (they waited up to two hours), a connect or sign-in that gets no answer gives up,
+  and a PostgreSQL change stream whose connection passes nothing is reconnected (I-782).
+- A sink write that does not finish (waiting on a lock, say) is reported in the stream's
+  status and log every 5 minutes (I-785).
+- A stream whose source keeps failing with an error that cannot pass (wrong credentials)
+  stops and says so instead of retrying forever, and retries of passing errors wait longer
+  each time, up to 30 s (I-784). The gateway no longer spins when it runs out of file
+  descriptors (I-783).
+
 ## MageML 0.6.0 (2026-12-03)
 
 ### Data integration connectors on the engine

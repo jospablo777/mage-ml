@@ -15,6 +15,7 @@ use mage_stream_core::{
     BatchId, BatchMeta, Effect, Event, FailureKind, Operation, RunnerConfig, RunnerMachine, SinkId,
     StopReason,
 };
+use mage_stream_ports::unwind::{connector_call, unwinding};
 use mage_stream_ports::{
     AckKind, CommitOutcome, ConnectorError, EnvelopeBuilder, Header, PartitionId, RecordBatch,
     RowError, Sink, Source, SourceEvent, TransformError, TransformOutput, TransformSession,
@@ -238,6 +239,33 @@ enum Internal {
     /// A transform finished: each block's output, or the error.
     Transformed(BatchId, Result<TransformOutput, TransformError>),
     RetryNow(Operation),
+    /// A sink's write of a batch has not finished after this long ([`SLOW_WRITE_EVERY`]).
+    SlowWrite(SinkId, BatchId, Duration),
+}
+
+/// How often a write that has not finished is reported: a sink waiting on a lock, or on a
+/// server that takes requests and answers none, held the stream without a word.
+const SLOW_WRITE_EVERY: Duration = Duration::from_secs(300);
+
+/// Waits for a sink's work, reporting it every [`SLOW_WRITE_EVERY`] until it finishes. The
+/// work is not cancelled: a write cut off part way leaves its connection in a state nobody
+/// knows.
+async fn watched<F: std::future::Future>(
+    future: F,
+    sink: SinkId,
+    id: BatchId,
+    events: &mpsc::UnboundedSender<Internal>,
+) -> F::Output {
+    let started = tokio::time::Instant::now();
+    let mut future = std::pin::pin!(future);
+    loop {
+        tokio::select! {
+            output = &mut future => return output,
+            _ = tokio::time::sleep(SLOW_WRITE_EVERY) => {
+                let _ = events.send(Internal::SlowWrite(sink, id, started.elapsed()));
+            }
+        }
+    }
 }
 
 struct WriteJob {
@@ -354,7 +382,10 @@ fn spawn_writer(
                 if cancelled.remove(&job.id) {
                     continue;
                 }
-                match sink.queue(&job.batch, &job.meta).await {
+                let queued = connector_call("the sink", async {
+                    sink.queue(&job.batch, &job.meta).await
+                });
+                match watched(queued, sink_id, job.id, &events).await {
                     Ok(confirmation) => {
                         let handle = tokio::spawn(confirmation);
                         in_flight.push_back((job, handle));
@@ -369,11 +400,19 @@ fn spawn_writer(
                 continue;
             }
             if let Some((job, handle)) = in_flight.pop_front() {
-                let result = handle.await.unwrap_or_else(|e| {
-                    Err(ConnectorError::retryable(format!(
-                        "the sink's write stopped: {e}"
-                    )))
-                });
+                let result = watched(handle, sink_id, job.id, &events)
+                    .await
+                    .unwrap_or_else(|e| {
+                        Err(if e.is_panic() {
+                            // A bug: trying again would only stop the same way.
+                            ConnectorError::fatal(format!(
+                                "the sink stopped on a bug (a panic): {}",
+                                mage_stream_ports::unwind::panic_message(e.into_panic().as_ref())
+                            ))
+                        } else {
+                            ConnectorError::retryable(format!("the sink's write stopped: {e}"))
+                        })
+                    });
                 if !report(&job, &result) {
                     return;
                 }
@@ -400,7 +439,10 @@ fn spawn_writer(
                             None => return,
                         }
                     }
-                    let result = sink.write(&job.batch, &job.meta).await;
+                    let written = connector_call("the sink", async {
+                        sink.write(&job.batch, &job.meta).await
+                    });
+                    let result = watched(written, sink_id, job.id, &events).await;
                     if !report(&job, &result) {
                         return;
                     }
@@ -412,6 +454,18 @@ fn spawn_writer(
         }
     });
     (jobs_tx, control_tx)
+}
+
+/// Fatal source errors in a row after which a stream stops (one alone may be a connector
+/// calling a passing problem fatal).
+const FATAL_SOURCE_FAILURES: u32 = 3;
+
+/// The wait before reading again after `failures` source errors in a row: 0.5 s, doubling,
+/// at most 30 s. A fixed 0.5 s asked an unreachable broker twice a second for as long as it
+/// was down.
+fn source_retry_wait(failures: u32) -> Duration {
+    let millis = 500u64.saturating_mul(1u64 << failures.saturating_sub(1).min(16));
+    Duration::from_millis(millis.min(30_000))
 }
 
 /// The dead-letter copy of a batch's rejected messages, each with its own error.
@@ -525,7 +579,11 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
                 LaneJob::Transform(id, batch) => (id, batch),
                 LaneJob::Committed(commits, reply) => {
                     let saved = match transform.as_mut() {
-                        Some(session) => session.committed(&commits).await,
+                        Some(session) => unwinding(async { session.committed(&commits).await })
+                            .await
+                            .unwrap_or_else(|panic| {
+                                Err(format!("the blocks stopped on a bug (a panic): {panic}"))
+                            }),
                         None => Ok(()),
                     };
                     let _ = reply.send(saved);
@@ -545,7 +603,13 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
                 }
             };
             let result = match transform.as_mut() {
-                Some(session) => session.transform(batch).await,
+                Some(session) => unwinding(async { session.transform(batch).await })
+                    .await
+                    .unwrap_or_else(|panic| {
+                        Err(TransformError::Crash(format!(
+                            "the blocks stopped on a bug (a panic): {panic}"
+                        )))
+                    }),
                 None => Ok(TransformOutput {
                     outputs: Default::default(),
                     row_errors: Vec::new(),
@@ -572,6 +636,9 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
     // Messages of a batch that failed on their own, by their row in the batch.
     let mut rejected: HashMap<BatchId, Vec<RowError>> = HashMap::new();
     let mut reading = true;
+    // Source errors in a row: retried with a growing wait; fatal ones stop the stream.
+    let mut source_failures: u32 = 0;
+    let mut fatal_source_failures: u32 = 0;
     let mut assigned: std::collections::BTreeSet<PartitionId> = Default::default();
     let mut idle_warned = false;
     // The source's caught-up time last handed to the sinks, and whether a hand-over runs.
@@ -616,6 +683,14 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
                 });
             }
             Some(message) = rx.recv() => match message {
+                Internal::SlowWrite(sink, id, waited) => {
+                    record_error(&status, &parts.name, &format!(
+                        "sink {} has been writing {id} for {} min: it may wait on a lock, or \
+                         on a server that takes requests and answers none",
+                        sink.0,
+                        waited.as_secs() / 60
+                    ));
+                }
                 Internal::Event(event) => {
                     match &event {
                         Event::SinkReceipt { id, sink } => {
@@ -827,7 +902,8 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
                         (telling.clone(), told_errors.clone(), parts.name.clone());
                     tokio::spawn(async move {
                         for (index, sink) in sinks.iter().enumerate() {
-                            let result = sink.caught_up(through).await;
+                            let result =
+                                connector_call("the sink", async { sink.caught_up(through).await }).await;
                             let mut errors = told_errors.lock().unwrap_or_else(|p| p.into_inner());
                             match result {
                                 Ok(()) => {
@@ -866,7 +942,10 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
                     ));
                 }
             }
-            event = parts.source.next_event(), if reading => match event {
+            event = connector_call("the source", async { parts.source.next_event().await }), if reading => match event.inspect(|_| {
+                source_failures = 0;
+                fatal_source_failures = 0;
+            }) {
                 Ok(SourceEvent::Batch { batch, meta }) => {
                     count(&status, |s| {
                         s.batches += 1;
@@ -928,8 +1007,27 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
                     events.push(Event::Shutdown);
                 }
                 Err(error) => {
-                    record_error(&status, &parts.name, &format!("the source failed: {error}"));
-                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    let message = format!("the source failed: {error}");
+                    source_failures += 1;
+                    fatal_source_failures = if error.retryable { 0 } else { fatal_source_failures + 1 };
+                    if fatal_source_failures >= FATAL_SOURCE_FAILURES {
+                        // Settings, permissions or a bug: reading again cannot succeed. The
+                        // stream stops and says why; nothing past the last commit is lost.
+                        let message = format!(
+                            "stopped: {message} ({fatal_source_failures} times in a row, and \
+                             trying again cannot succeed)"
+                        );
+                        if let Some(transaction) = &parts.transaction {
+                            transaction.abort().await;
+                        }
+                        crate::log::error(&format!("Stream {}: {message}", parts.name));
+                        keep_error(&status, &message);
+                        set_state(&status, StreamState::Failed);
+                        parts.source.failed(&message);
+                    } else {
+                        record_error(&status, &parts.name, &message);
+                        tokio::time::sleep(source_retry_wait(source_failures)).await;
+                    }
                 }
             },
         }
@@ -1057,7 +1155,11 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
                         }
                         // Exactly-once: the positions commit with the open transaction.
                         let outcome = match &parts.transaction {
-                            Some(transaction) => match transaction.commit(&commits).await {
+                            Some(transaction) => match connector_call("the transaction", async {
+                                transaction.commit(&commits).await
+                            })
+                            .await
+                            {
                                 Ok(()) => {
                                     if keeps_state {
                                         let _ = lane_tx
@@ -1081,7 +1183,13 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
                                     continue;
                                 }
                             },
-                            None => parts.source.commit(&commits).await,
+                            None => unwinding(async { parts.source.commit(&commits).await })
+                                .await
+                                .unwrap_or_else(|panic| {
+                                    CommitOutcome::Failed(ConnectorError::fatal(format!(
+                                        "the source's commit stopped on a bug (a panic): {panic}"
+                                    )))
+                                }),
                         };
                         match outcome {
                             CommitOutcome::Committed => {
@@ -1215,11 +1323,12 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
     }
     drop(lane_tx);
     let _ = lane.await;
+    // A panic while closing is logged by the hook; the other parts still close.
     for (sink, _) in &parts.sinks {
-        sink.flush().await;
-        sink.close().await;
+        let _ = unwinding(async { sink.flush().await }).await;
+        let _ = unwinding(async { sink.close().await }).await;
     }
-    parts.source.close().await;
+    let _ = unwinding(async { parts.source.close().await }).await;
 }
 
 /// Tests only (MAGE_SERVICE_FAULT_STATE_SAVES=n): the process ends at once after the n-th
@@ -2256,6 +2365,100 @@ mod tests {
         assert_eq!(queued.len(), 28, "{queued:?}");
     }
 
+    /// A connector bug: write panics.
+    struct PanickingSink;
+
+    impl Sink for PanickingSink {
+        fn write<'a>(
+            &'a self,
+            _batch: &'a RecordBatch,
+            _meta: &'a BatchMeta,
+        ) -> BoxFuture<'a, Result<(), ConnectorError>> {
+            Box::pin(async move { panic!("index out of bounds in the sink") })
+        }
+
+        fn flush(&self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sink_that_panics_stops_the_stream_with_the_panic_as_its_error() {
+        let source = MemorySource::new(vec![messages(3)], 4, true);
+        let status = drive(StreamParts {
+            name: "orders".into(),
+            source: Box::new(source),
+            sinks: vec![(Arc::new(PanickingSink), None)],
+            dead_letter: None,
+            transform: None,
+            config: config(1, false, PoisonPolicy::DeadLetter),
+            shutdown_deadline: Duration::from_millis(200),
+            pause: None,
+            tap: false,
+            time: None,
+            transaction: None,
+        })
+        .await;
+        let error = status.last_error.clone().unwrap_or_default();
+        assert!(
+            error.contains("index out of bounds in the sink"),
+            "{status:?}"
+        );
+    }
+
+    /// A write that takes eleven minutes, as one waiting on a lock.
+    struct SlowSink;
+
+    impl Sink for SlowSink {
+        fn write<'a>(
+            &'a self,
+            _batch: &'a RecordBatch,
+            _meta: &'a BatchMeta,
+        ) -> BoxFuture<'a, Result<(), ConnectorError>> {
+            Box::pin(async move {
+                tokio::time::sleep(Duration::from_secs(660)).await;
+                Ok(())
+            })
+        }
+
+        fn flush(&self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_write_that_does_not_finish_is_reported_until_it_does() {
+        let source = MemorySource::new(vec![messages(3)], 4, true);
+        let handle = source.handle();
+        let status = SharedStatus::default();
+        run(
+            StreamParts {
+                name: "orders".into(),
+                source: Box::new(source),
+                sinks: vec![(Arc::new(SlowSink), None)],
+                dead_letter: None,
+                transform: None,
+                config: config(1, false, PoisonPolicy::DeadLetter),
+                shutdown_deadline: Duration::from_secs(3600),
+                pause: None,
+                tap: false,
+                time: None,
+                transaction: None,
+            },
+            status.clone(),
+            CancellationToken::new(),
+        )
+        .await;
+        let status = status.lock().unwrap().clone();
+        let error = status.last_error.clone().unwrap_or_default();
+        assert!(
+            error.contains("has been writing") && error.contains("for 10 min"),
+            "{status:?}"
+        );
+        // Slow is not failed: the batch was written and acknowledged.
+        assert_eq!(handle.committed(), vec![3]);
+    }
+
     #[tokio::test]
     async fn a_sink_that_keeps_failing_says_why_in_the_status() {
         let source = MemorySource::new(vec![messages(3)], 4, true);
@@ -2307,6 +2510,133 @@ mod tests {
         assert_eq!(status.state, StreamState::Failed, "{status:?}");
         assert!(status.last_error.unwrap().contains("not allowed"));
         assert!(handle.committed().iter().sum::<usize>() < 12);
+    }
+
+    /// A block whose code panics on batches that hold message n == self.0.
+    struct PanicsOn(u64);
+
+    impl TransformSession for PanicsOn {
+        fn transform(
+            &mut self,
+            batch: RecordBatch,
+        ) -> BoxFuture<'_, Result<TransformOutput, TransformError>> {
+            let poison = format!("{{\"n\": {}}}", self.0);
+            let has = read_envelope(&batch)
+                .unwrap()
+                .iter()
+                .any(|m| m.value == poison.as_bytes());
+            Box::pin(async move {
+                if has {
+                    panic!("called `Option::unwrap()` on a `None` value");
+                }
+                Ok(TransformOutput {
+                    outputs: [("t".to_string(), batch)].into(),
+                    row_errors: vec![],
+                    blocks: Vec::new(),
+                    broadcast: None,
+                })
+            })
+        }
+
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[tokio::test]
+    async fn a_block_that_panics_on_a_batch_sends_it_to_dead_letters_and_the_rest_flows() {
+        let source = MemorySource::new(vec![messages(12)], 3, true);
+        let handle = source.handle();
+        let (sink, dead) = (MemorySink::new(), MemorySink::new());
+        let status = drive(StreamParts {
+            name: "orders".into(),
+            source: Box::new(source),
+            sinks: vec![(Arc::new(sink.clone()), Some("t".to_string()))],
+            dead_letter: Some(Arc::new(dead.clone())),
+            transform: Some(Box::new(PanicsOn(4))),
+            config: config(1, true, PoisonPolicy::DeadLetter),
+            shutdown_deadline: Duration::from_secs(5),
+            pause: None,
+            tap: false,
+            time: None,
+            transaction: None,
+        })
+        .await;
+        assert_eq!(status.state, StreamState::Finished, "{status:?}");
+        assert_eq!(handle.committed(), vec![12]);
+        assert_eq!(sink.received().len(), 9);
+        assert_eq!(values(&dead), ["{\"n\": 3}", "{\"n\": 4}", "{\"n\": 5}"]);
+        assert!(dead.received()[0].headers.iter().any(
+            |h| h.key == "mage-error" && String::from_utf8_lossy(&h.value).contains("a panic")
+        ));
+    }
+
+    /// A source whose polls panic from the second on.
+    struct PanicsOnSecondPoll(MemorySource, usize);
+
+    impl Source for PanicsOnSecondPoll {
+        fn next_event(&mut self) -> BoxFuture<'_, Result<SourceEvent, ConnectorError>> {
+            self.1 += 1;
+            if self.1 >= 2 {
+                panic!("the broker answered something the client did not expect");
+            }
+            self.0.next_event()
+        }
+        fn commit<'a>(
+            &'a mut self,
+            commits: &'a [mage_stream_ports::Commit],
+        ) -> BoxFuture<'a, CommitOutcome> {
+            self.0.commit(commits)
+        }
+        fn pause(&mut self, partition: PartitionId) {
+            self.0.pause(partition)
+        }
+        fn resume(&mut self, partition: PartitionId) {
+            self.0.resume(partition)
+        }
+        fn capabilities(&self) -> mage_stream_ports::SourceCapabilities {
+            self.0.capabilities()
+        }
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            self.0.close()
+        }
+    }
+
+    #[test]
+    fn a_failing_source_is_asked_again_later_and_later() {
+        let waits: Vec<u64> = (1..=9)
+            .map(|n| source_retry_wait(n).as_millis() as u64)
+            .collect();
+        assert_eq!(
+            waits,
+            [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]
+        );
+        assert_eq!(source_retry_wait(u32::MAX), Duration::from_secs(30));
+    }
+
+    #[tokio::test]
+    async fn a_source_that_panics_stops_the_stream_saying_why() {
+        let source = MemorySource::new(vec![messages(3), messages(3)], 3, true);
+        let status = drive(StreamParts {
+            name: "orders".into(),
+            source: Box::new(PanicsOnSecondPoll(source, 0)),
+            sinks: vec![(Arc::new(MemorySink::new()), None)],
+            dead_letter: None,
+            transform: None,
+            config: config(1, false, PoisonPolicy::DeadLetter),
+            shutdown_deadline: Duration::from_millis(200),
+            pause: None,
+            tap: false,
+            time: None,
+            transaction: None,
+        })
+        .await;
+        let error = status.last_error.clone().unwrap_or_default();
+        assert!(
+            error.contains("the broker answered something"),
+            "{status:?}"
+        );
+        assert_eq!(status.state, StreamState::Failed, "{status:?}");
     }
 
     #[tokio::test]

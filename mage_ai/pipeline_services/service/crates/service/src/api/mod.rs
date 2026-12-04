@@ -106,7 +106,29 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/control", post(control))
         .route_layer(axum::middleware::from_fn(trace_request))
         .layer(DefaultBodyLimit::max(MAX_BODY))
+        .layer(axum::middleware::from_fn(answer_panics))
         .with_state(state)
+}
+
+/// A handler that panics answers 500 with the reason: the connection was dropped without an
+/// answer, and the client could not tell a bug from a network failure (I-781). The panic is
+/// in the log through the panic hook.
+async fn answer_panics(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+
+    match mage_stream_ports::unwind::unwinding(next.run(request)).await {
+        Ok(response) => response,
+        Err(panic) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            axum::Json(serde_json::json!({
+                "error": format!("The service stopped this request on a bug (a panic): {panic}")
+            })),
+        )
+            .into_response(),
+    }
 }
 
 /// The span of the API request in progress: a run it submits continues its trace.
@@ -242,6 +264,45 @@ mod tests {
     use super::{content_type, ipc_rows_json};
     use serde_json::json;
     use std::sync::Arc;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_handler_that_panics_answers_500_and_the_server_keeps_serving() {
+        let app = axum::Router::new()
+            .route(
+                "/boom",
+                axum::routing::get(|| async {
+                    let rows: Vec<u8> = Vec::new();
+                    rows[3].to_string()
+                }),
+            )
+            .route("/fine", axum::routing::get(|| async { "fine" }))
+            .layer(axum::middleware::from_fn(super::answer_panics));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (status, body, after) = tokio::task::spawn_blocking(move || {
+            let agent: ureq::Agent = ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .build()
+                .into();
+            let mut boom = agent.get(&format!("http://{address}/boom")).call().unwrap();
+            let body = boom.body_mut().read_to_string().unwrap();
+            let mut fine = agent.get(&format!("http://{address}/fine")).call().unwrap();
+            (
+                boom.status().as_u16(),
+                body,
+                fine.body_mut().read_to_string().unwrap(),
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(status, 500);
+        assert!(
+            body.contains("a panic") && body.contains("index out of bounds"),
+            "{body}"
+        );
+        assert_eq!(after, "fine");
+    }
 
     #[test]
     fn a_frame_reads_as_json_rows_compressed_or_not() {

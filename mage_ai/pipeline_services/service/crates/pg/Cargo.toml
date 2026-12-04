@@ -8,8 +8,13 @@ publish.workspace = true
 
 [dependencies]
 mage-stream-ports = { path = "../stream-ports" }
-tokio = { version = "1.47", features = ["rt"] }
+tokio = { version = "1.47", features = ["rt", "net"] }
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
 tokio-postgres-rustls = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
+# TCP keepalives on the replication socket, which tokio-postgres does not open.
+socket2 = "0.6"
+
+[dev-dependencies]
+tokio = { version = "1.47", features = ["rt", "net", "macros"] }

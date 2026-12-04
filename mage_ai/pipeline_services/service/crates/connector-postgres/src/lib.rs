@@ -306,9 +306,17 @@ async fn connect(settings: &Settings) -> Result<Client, ConnectorError> {
     }
     let (mode, connector) = tls_for(settings)?;
     config.ssl_mode(mode);
-    let (client, connection) = config
-        .connect(connector)
+    mage_pg::dead_peer_checks(&mut config);
+    let within = mage_pg::handshake_timeout(&config);
+    let (client, connection) = tokio::time::timeout(within, config.connect(connector))
         .await
+        .map_err(|_| {
+            ConnectorError::retryable(format!(
+                "PostgreSQL: connecting to {} had no answer within {} s",
+                settings.label(),
+                within.as_secs()
+            ))
+        })?
         .map_err(|e| classify(&format!("connecting to {}", settings.label()), e))?;
     tokio::spawn(async move {
         let _ = connection.await;

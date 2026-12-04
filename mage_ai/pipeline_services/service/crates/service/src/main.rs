@@ -57,6 +57,7 @@ mod stream_time;
 mod stream_trace;
 mod stream_window;
 mod streams;
+mod supervise;
 mod traces;
 
 use std::net::SocketAddr;
@@ -93,6 +94,7 @@ fn main() -> ExitCode {
         LogFormat::Text => log::Format::Text,
         LogFormat::Json => log::Format::Json,
     });
+    supervise::log_panics();
     let command = cli
         .command
         .unwrap_or_else(|| Command::Serve(DefaultServe::parse_from(["mage-service"]).args));

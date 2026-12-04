@@ -324,25 +324,34 @@ pub(crate) async fn serve(common: Common, args: ServeArgs) -> Result<ExitCode, S
         ));
     }
 
-    let dispatcher = tokio::spawn(service.clone().dispatch());
+    let dispatching = service.clone();
+    let dispatcher =
+        crate::supervise::keep_running("dispatcher", move || dispatching.clone().dispatch());
     let streams = streams::start(&service);
     alerts::watch(service.clone());
     if schedules_enabled {
         let owner = format!("{}-{}", hostname(), std::process::id());
-        tokio::spawn(scheduler::run(service.clone(), owner));
+        let scheduling = service.clone();
+        crate::supervise::keep_running("scheduler", move || {
+            scheduler::run(scheduling.clone(), owner.clone())
+        });
     }
     let pruner = service.clone();
-    tokio::spawn(async move {
-        loop {
-            pruner.prune();
-            tokio::time::sleep(Duration::from_secs(3600)).await;
+    crate::supervise::keep_running("pruner", move || {
+        let pruner = pruner.clone();
+        async move {
+            loop {
+                pruner.prune();
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+            }
         }
     });
     if let Some(shipper) = service.audit_shipper.clone() {
-        tokio::spawn(audit_ship_loop(shipper));
+        crate::supervise::keep_running("audit shipper", move || audit_ship_loop(shipper.clone()));
     }
     if service.manifest.models.iter().any(|m| m.rollout.is_some()) {
-        tokio::spawn(rollout_loop(service.clone()));
+        let rolling = service.clone();
+        crate::supervise::keep_running("rollout controller", move || rollout_loop(rolling.clone()));
     }
 
     let shutdown_service = service.clone();

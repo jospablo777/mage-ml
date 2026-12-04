@@ -51,6 +51,21 @@ const STATUS_EVERY: Duration = Duration::from_secs(10);
 const LOST_LOG_EVERY: Duration = Duration::from_secs(30);
 /// How often an idle source asks whether it is caught up ([`Source::caught_up`]).
 const PROBE_EVERY: Duration = Duration::from_secs(1);
+/// How long the probe's query may take: on a connection that is gone it waited without end,
+/// and the source with it (I-782).
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the replication connection may send nothing before it is taken as lost; half of
+/// it in, the server is asked for a keepalive. TCP keepalives notice a server or network that
+/// is gone; this catches what keeps the connection open while nothing passes (a proxy or a
+/// middlebox that stopped forwarding). Generous, as a server decoding a large transaction
+/// can be quiet for minutes. MAGE_PG_REPLICATION_SILENCE_SECONDS sets it.
+fn replication_silence() -> Duration {
+    std::env::var("MAGE_PG_REPLICATION_SILENCE_SECONDS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|s| *s > 0)
+        .map_or(Duration::from_secs(300), Duration::from_secs)
+}
 /// A commit takes its time before its record is flushed: a caught-up time is moved back by
 /// this much, so a transaction committing at the probe is never counted as read.
 const CAUGHT_UP_MARGIN_MICROS: i64 = 1_000_000;

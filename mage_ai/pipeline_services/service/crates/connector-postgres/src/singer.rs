@@ -169,9 +169,16 @@ pub async fn connect(config: &PyValue) -> Result<Client, SingerError> {
         .map_err(|e| SingerError::Invalid(e.message))?;
     let connector = mage_pg::tls::connector(check, root.as_deref()).map_err(|e| error("TLS", e))?;
     pg.ssl_mode(mode);
-    let (client, connection) = pg
-        .connect(connector)
+    mage_pg::dead_peer_checks(&mut pg);
+    let within = mage_pg::handshake_timeout(&pg);
+    let (client, connection) = tokio::time::timeout(within, pg.connect(connector))
         .await
+        .map_err(|_| {
+            SingerError::Retryable(format!(
+                "connecting to PostgreSQL at {host}:{port}: no answer within {} s",
+                within.as_secs()
+            ))
+        })?
         .map_err(|e| db_error(&format!("connecting to PostgreSQL at {host}:{port}"), e))?;
     tokio::spawn(async move {
         let _ = connection.await;

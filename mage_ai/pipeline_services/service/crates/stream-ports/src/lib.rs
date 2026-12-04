@@ -12,6 +12,7 @@ mod envelope;
 pub mod message;
 pub mod rescue;
 pub mod settings;
+pub mod unwind;
 
 use std::future::Future;
 use std::pin::Pin;

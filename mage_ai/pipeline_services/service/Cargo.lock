@@ -5545,6 +5545,7 @@ dependencies = [
  "mage-singer",
  "mage-stream-ports",
  "serde_json",
+ "socket2",
  "tiberius",
  "tokio",
  "tokio-util",
@@ -5770,6 +5771,7 @@ version = "0.1.0"
 dependencies = [
  "mage-stream-ports",
  "rustls",
+ "socket2",
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",

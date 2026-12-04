@@ -19,9 +19,16 @@ pub(crate) async fn plain_client(s: &Settings, label: &str) -> Result<Client, Co
     let connector = tls::connector(check, root.as_deref())
         .map_err(|e| ConnectorError::fatal(format!("PostgreSQL TLS: {e}")))?;
     config.ssl_mode(mode);
-    let (client, connection) = config
-        .connect(connector)
+    mage_pg::dead_peer_checks(&mut config);
+    let within = mage_pg::handshake_timeout(&config);
+    let (client, connection) = tokio::time::timeout(within, config.connect(connector))
         .await
+        .map_err(|_| {
+            ConnectorError::retryable(format!(
+                "PostgreSQL: connecting to {label} had no answer within {} s",
+                within.as_secs()
+            ))
+        })?
         .map_err(|e| classify(&format!("connecting to {label}"), e))?;
     tokio::spawn(async move {
         let _ = connection.await;

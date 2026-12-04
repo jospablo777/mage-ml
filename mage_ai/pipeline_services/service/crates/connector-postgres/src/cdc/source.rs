@@ -48,6 +48,10 @@ pub struct PgCdcSource {
     pub(crate) probe: Option<(u64, i64)>,
     pub(crate) probed_at: Instant,
     pub(crate) caught_up: Option<i64>,
+    /// When the replication connection last sent anything, and whether a keepalive was
+    /// asked for since ([`replication_silence`]).
+    pub(crate) heard_at: Instant,
+    pub(crate) asked_at: Option<Instant>,
 }
 
 impl PgCdcSource {
@@ -82,6 +86,8 @@ impl PgCdcSource {
             probe: None,
             probed_at: Instant::now(),
             caught_up: None,
+            heard_at: Instant::now(),
+            asked_at: None,
         })
     }
 
@@ -417,6 +423,8 @@ impl PgCdcSource {
         self.in_transaction = false;
         self.committed = self.delivered;
         self.last_status = Instant::now();
+        self.heard_at = Instant::now();
+        self.asked_at = None;
         self.broken = false;
         self.epoch += 1;
         self.batch.restart();
@@ -582,13 +590,15 @@ impl PgCdcSource {
         let Some(client) = &self.client else {
             return;
         };
-        let Ok(row) = client
-            .query_one(
+        let Ok(Ok(row)) = tokio::time::timeout(
+            PROBE_TIMEOUT,
+            client.query_one(
                 "SELECT pg_current_wal_flush_lsn()::text, \
                  (extract(epoch FROM clock_timestamp()) * 1000000)::bigint",
                 &[],
-            )
-            .await
+            ),
+        )
+        .await
         else {
             return;
         };
@@ -969,7 +979,12 @@ impl Source for PgCdcSource {
                 self.probe().await;
                 let wait = self.batch.wait();
                 let connection = self.connection.as_mut().expect("connected");
-                match tokio::time::timeout(wait, connection.next()).await {
+                let next = tokio::time::timeout(wait, connection.next()).await;
+                if matches!(next, Ok(Ok(_))) {
+                    self.heard_at = Instant::now();
+                    self.asked_at = None;
+                }
+                match next {
                     Ok(Ok(Replicated::Data { start, payload })) => {
                         if let Err(error) = self.handle(start, payload).await {
                             if error.retryable {
@@ -1008,6 +1023,26 @@ impl Source for PgCdcSource {
                     }
                     Ok(Err(error)) => return Err(error),
                     Err(_) => {
+                        let silence = replication_silence();
+                        let quiet = self.heard_at.elapsed();
+                        if quiet >= silence {
+                            return Ok(self.lose(&format!(
+                                "the server sent nothing for {} s, not even the keepalive it \
+                                 was asked for, so the connection is taken as lost",
+                                quiet.as_secs()
+                            )));
+                        }
+                        if quiet >= silence / 2 && self.asked_at.is_none() {
+                            self.asked_at = Some(Instant::now());
+                            if let Some(connection) = self.connection.as_mut()
+                                && let Err(error) = connection.status_reply(self.confirmed).await
+                            {
+                                return Ok(self.lose(&format!(
+                                    "asking the server for a keepalive failed: {}",
+                                    error.message
+                                )));
+                            }
+                        }
                         return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                     }
                 }

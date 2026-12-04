@@ -62,6 +62,50 @@ pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
 /// pipeline service's run history does. `sslmode` takes libpq's six modes and `sslrootcert`
 /// a file, PEM or base64 PEM, as the sinks do; tokio-postgres alone knows three modes. The
 /// connection runs on the caller's runtime.
+/// How long a connection may be silent before TCP asks whether the server is there, how
+/// often it asks again, and how many unanswered asks end the connection: a server or network
+/// that is gone is noticed in about a minute. tokio-postgres' default asked after two
+/// hours, so a query or a sink's write on a half-open connection waited that long (I-782).
+pub const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
+pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
+pub const KEEPALIVE_RETRIES: u32 = 3;
+/// The connect timeout when the settings give none.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Dead-server checks on a connection's settings: TCP keepalives, and a connect timeout
+/// unless one is set.
+pub fn dead_peer_checks(config: &mut Config) {
+    config
+        .keepalives(true)
+        .keepalives_idle(KEEPALIVE_IDLE)
+        .keepalives_interval(KEEPALIVE_INTERVAL)
+        .keepalives_retries(KEEPALIVE_RETRIES);
+    if config.get_connect_timeout().is_none() {
+        config.connect_timeout(CONNECT_TIMEOUT);
+    }
+}
+
+/// How long a whole connect may take: connect_timeout bounds only the TCP connect, so a
+/// server, pooler or proxy that took the connection and then answered nothing held the
+/// startup, TLS and sign-in without end (I-782).
+pub fn handshake_timeout(config: &Config) -> Duration {
+    config
+        .get_connect_timeout()
+        .copied()
+        .unwrap_or(CONNECT_TIMEOUT)
+        + Duration::from_secs(20)
+}
+
+/// The same keepalives on a socket opened directly (the replication connection).
+pub fn keepalive(tcp: &tokio::net::TcpStream) -> std::io::Result<()> {
+    let keepalive = socket2::TcpKeepalive::new()
+        .with_time(KEEPALIVE_IDLE)
+        .with_interval(KEEPALIVE_INTERVAL);
+    #[cfg(not(windows))]
+    let keepalive = keepalive.with_retries(KEEPALIVE_RETRIES);
+    socket2::SockRef::from(tcp).set_tcp_keepalive(&keepalive)
+}
+
 pub async fn connect_url(url: &str, application: &str) -> Result<Client, String> {
     let (rest, sslmode, sslrootcert) = split_tls(url);
     let mut config: Config = rest
@@ -70,14 +114,20 @@ pub async fn connect_url(url: &str, application: &str) -> Result<Client, String>
     if config.get_application_name().is_none() {
         config.application_name(application);
     }
-    if config.get_connect_timeout().is_none() {
-        config.connect_timeout(Duration::from_secs(10));
-    }
+    dead_peer_checks(&mut config);
     let (mode, check, root) =
         tls_mode(sslmode.as_deref(), sslrootcert.as_deref()).map_err(|e| e.to_string())?;
     let connector = tls::connector(check, root.as_deref()).map_err(|e| format!("TLS: {e}"))?;
     config.ssl_mode(mode);
-    let (client, connection) = config.connect(connector).await.map_err(|e| {
+    let connecting = tokio::time::timeout(handshake_timeout(&config), config.connect(connector))
+        .await
+        .map_err(|_| {
+            format!(
+                "connecting to PostgreSQL: no answer within {} s",
+                handshake_timeout(&config).as_secs()
+            )
+        })?;
+    let (client, connection) = connecting.map_err(|e| {
         let hosts: Vec<String> = config
             .get_hosts()
             .iter()
@@ -248,6 +298,22 @@ pub fn tls_mode(
 
 #[cfg(test)]
 mod tests {
+
+    #[tokio::test]
+    async fn sockets_ask_whether_the_server_is_there_within_a_minute() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tcp = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        super::keepalive(&tcp).unwrap();
+        let socket = socket2::SockRef::from(&tcp);
+        assert!(socket.keepalive().unwrap());
+        assert_eq!(socket.tcp_keepalive_time().unwrap(), super::KEEPALIVE_IDLE);
+        let mut config = tokio_postgres::Config::new();
+        super::dead_peer_checks(&mut config);
+        assert_eq!(config.get_keepalives_idle(), super::KEEPALIVE_IDLE);
+        assert_eq!(config.get_connect_timeout(), Some(&super::CONNECT_TIMEOUT));
+    }
     use super::*;
 
     #[test]

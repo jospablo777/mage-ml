@@ -94,6 +94,8 @@ impl Replication {
         .map_err(|_| lost(&format!("connecting to {label}"), "timed out"))?
         .map_err(|e| lost(&format!("connecting to {label}"), e))?;
         let _ = tcp.set_nodelay(true);
+        // A server that is gone is noticed in about a minute, even while waiting for the log.
+        let _ = mage_pg::keepalive(&tcp);
         let mut end_point = None;
         let io: Pin<Box<dyn Io>> = if mode == "disable" {
             Box::pin(tcp)
