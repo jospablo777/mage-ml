@@ -28,6 +28,11 @@
 - Fixed: a `serde_config` or `consume_config` that was not a mapping crashed the export
   instead of saying what to write (I-779).
 
+### Spark
+
+- Keyed state on Spark runs its timers on the stream's event time when it has one, as on the
+  engine: a timer fires when the watermark passes it. Such pipelines were refused.
+
 ### Tutorials
 
 - [Train a model on a Ray cluster](../guides/pipelines/train-on-ray.md): a heavy block sent to Ray

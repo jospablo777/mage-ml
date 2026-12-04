@@ -107,7 +107,7 @@ mage service deploy orders-spark --env prod
 with anything else is refused with the list: other sources and sinks, exactly-once
 delivery with Kafka sinks or dead letters, keyed state next to a window or keyed by
 different fields, SQL, lookup, Rust and R stream blocks, and event time without a
-window. Those run on the engine. Broadcast values are set through the stream service's
+window or keyed state. Those run on the engine. Broadcast values are set through the stream service's
 API, which Spark does not have: blocks read an empty `kwargs['broadcast']`.
 
 ## Windows
@@ -148,8 +148,13 @@ source's messages by the key (`transformWithState`):
   same results.
 - Each block's value and timer of a key are in Spark's state store (RocksDB, which the
   command sets for the query) and saved with the checkpoint, so a restart continues them.
-- Timers follow processing time: when one expires, the blocks run with its key in
-  `fired` and no messages, and it is removed unless the block sets it again.
+- Timers follow the stream's event time when it has one (`event_time`), as on the engine:
+  a timer fires when the watermark (the latest event time less `lateness_seconds`) passes
+  it, and `kwargs['watermark']` is that watermark. Spark keeps one watermark for the query
+  where the engine keeps one per partition, and moves it at the end of each batch; late
+  messages are dropped (`on_late: pass`). Without event time, timers follow the time
+  batches arrive. When one fires, the blocks run with its key in `fired` and no messages,
+  and it is removed unless the block sets it again.
 - Every block with keyed state names the same field; keyed state next to a window block,
   and `checkpoint`, run on the engine only.
 

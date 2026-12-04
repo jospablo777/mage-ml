@@ -33,7 +33,30 @@ def count(messages, *args, **kwargs):
 '''
 
 
-def pipeline_with_state(project, topics, variables=None):  # noqa: F811
+EVENT_COUNT = '''
+@transformer
+def count(messages, *args, **kwargs):
+    state, timers = kwargs['state'], kwargs['timers']
+    out = [dict(card=key, quiet=True, watermark=kwargs['watermark']) for key in kwargs['fired']]
+    for m in messages:
+        key = str(m['card'])
+        state[key] = state.get(key, 0) + 1
+        # Quiet: no payment of the card for a minute of event time.
+        timers[key] = int(m['at']) + 60000
+        out.append(dict(m, payments=state[key]))
+    return out
+'''
+EVENT_TIME = '''
+event_time:
+  field: at
+  format: epoch_ms
+  lateness_seconds: 0
+  on_late: pass
+'''
+
+
+def pipeline_with_state(project, topics, variables=None, code=None,  # noqa: F811
+                        source_extra=''):
     from mage_ai.data_preparation.models.block import Block
     from mage_ai.data_preparation.models.constants import PipelineType
     from mage_ai.data_preparation.models.pipeline import Pipeline
@@ -49,8 +72,8 @@ def pipeline_with_state(project, topics, variables=None):  # noqa: F811
         return block
 
     source = add('source', 'data_loader',
-                 SOURCE % dict(topic=topics[0], group=f'{name}_group'), 'yaml')
-    counted = add('count', 'transformer', COUNT, 'python', [source],
+                 SOURCE % dict(topic=topics[0], group=f'{name}_group') + source_extra, 'yaml')
+    counted = add('count', 'transformer', code or COUNT, 'python', [source],
                   configuration=dict(state_key='card'))
     add('sink', 'data_exporter', SINK % dict(topic=topics[1]), 'yaml', [counted])
     pipeline = Pipeline.get(pipeline.uuid, repo_path=project)
@@ -130,4 +153,45 @@ def test_a_timer_fires_when_a_key_goes_quiet(
         assert quiet == ['0', '1', '2'], found
         assert len([m for m in found if 'payments' in m]) == 3
     finally:
+        out.close()
+
+
+def test_event_time_timers_fire_when_the_watermark_passes_them(
+    kafka_bootstrap, spark_remote, mage_project, topics,  # noqa: F811
+):
+    """With the stream's event time, a timer fires when the watermark (the latest event
+    time less lateness) passes it, as on the engine, not by the clock: three cards go quiet
+    only when a later event moves the watermark past their timers."""
+    import time
+
+    pipeline = pipeline_with_state(mage_project, topics, code=EVENT_COUNT,
+                                   source_extra=EVENT_TIME)
+    out = KafkaConsumer(topics[1], bootstrap_servers=kafka_bootstrap,
+                        auto_offset_reset='earliest', enable_auto_commit=False, group_id=None)
+    producer = KafkaProducer(bootstrap_servers=kafka_bootstrap,
+                             value_serializer=lambda v: json.dumps(v).encode())
+
+    def send(*events):
+        for card, at in events:
+            producer.send(topics[0], value=dict(card=card, at=at))
+        producer.flush()
+
+    try:
+        send((0, 1_000_000), (1, 1_000_000), (2, 1_000_000))
+        query = start(mage_project, pipeline, spark_remote, f'/checkpoints/{uuid.uuid4().hex}')
+        try:
+            first = consume(out, 3, timeout=90)
+            # By the clock their timers (1970) are long past; by event time not yet.
+            time.sleep(8)
+            first += consume(out, 10, timeout=2)
+            assert not [m for m in first if m.get('quiet')], first
+            send((5, 1_100_000))
+            later = consume(out, 4, timeout=90)
+        finally:
+            query.stop()
+        quiet = sorted(m['card'] for m in later if m.get('quiet'))
+        assert quiet == ['0', '1', '2'], later
+        assert all(m['watermark'] >= 1_060_000 for m in later if m.get('quiet')), later
+    finally:
+        producer.close()
         out.close()

@@ -362,20 +362,28 @@ def blocks_function(plan: Dict[str, Any], worker_source: str) -> Callable:
     return run
 
 
-def keyed_processor(plan: Dict[str, Any], worker_source: str):
+def keyed_processor(plan: Dict[str, Any], worker_source: str, event_time: bool = False):
     """
     A transformWithState processor for a stream with keyed state (`state_key`): Spark
     groups the source's messages by the key, and per key the processor runs the blocks on
     the key's messages, in their partition and offset order, with the key's state and timers
     as the engine gives them (kwargs state, timers, fired, watermark). Each stateful block's
     value and timer of the key are in Spark's state store, saved with the checkpoint; a
-    timer that expires (processing time) runs the blocks with the key among the fired ones.
+    timer that expires runs the blocks with the key among the fired ones. With the stream's
+    event time (`time`), timers and the blocks' watermark are the query's watermark, as the
+    engine judges them by its watermark; otherwise the time batches arrive.
     """
     from pyspark.sql import Row
     from pyspark.sql.streaming.stateful_processor import StatefulProcessor
 
     run_batch = chain_runner(plan, worker_source)
     stateful = list(plan['state']['blocks'])
+
+    def clock(timer_values) -> int:
+        if event_time:
+            # Before the first batch has moved it, Spark's watermark is 0: nothing is due.
+            return timer_values.getCurrentWatermarkInMs()
+        return timer_values.getCurrentProcessingTimeInMs()
 
     class KeyedChain(StatefulProcessor):
         def init(self, handle):
@@ -434,7 +442,7 @@ def keyed_processor(plan: Dict[str, Any], worker_source: str):
             yield from self._run(
                 key[0], [r['value'] for r in ordered], [r['key'] for r in ordered],
                 [r['headers'] for r in ordered], {},
-                timerValues.getCurrentProcessingTimeInMs(), self._read(self.timers),
+                clock(timerValues), self._read(self.timers),
             )
 
         def handleExpiredTimer(self, key, timerValues, expiredTimerInfo):
@@ -443,8 +451,7 @@ def keyed_processor(plan: Dict[str, Any], worker_source: str):
             fired = {b: {key[0]: t} for b, t in timers.items() if t <= at}
             # A timer that fired is removed unless the block sets it again, as on the engine.
             remaining = {b: t for b, t in timers.items() if b not in fired}
-            yield from self._run(key[0], [], None, None, fired,
-                                 timerValues.getCurrentProcessingTimeInMs(), remaining)
+            yield from self._run(key[0], [], None, None, fired, clock(timerValues), remaining)
 
         def close(self):
             pass
@@ -454,6 +461,22 @@ def keyed_processor(plan: Dict[str, Any], worker_source: str):
 
 # A window's start and end as the engine writes them: UTC, milliseconds, Z.
 ISO_MILLIS = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
+
+
+def event_time_column(time: Dict[str, Any]):
+    """The event time the stream reads (its `time` settings), as the engine reads it: a field
+    in milliseconds, seconds or RFC 3339 text, or the Kafka timestamp without a field."""
+    from pyspark.sql import functions as F
+
+    if not time.get('field'):
+        return F.col('timestamp')
+    raw = F.get_json_object(F.col('value').cast('string'), f"$.{time['field']}")
+    if time.get('format') == 'rfc3339':
+        return raw.try_cast('timestamp')
+    number = raw.try_cast('double')
+    if time.get('format') == 'epoch_s':
+        number = number * 1000
+    return F.timestamp_millis(number.cast('bigint'))
 
 
 def window_frame(frame, plan: Dict[str, Any]):
@@ -474,17 +497,7 @@ def window_frame(frame, plan: Dict[str, Any]):
     def field(column, path):
         return F.get_json_object(column, f'$.{path}')
 
-    if time.get('field'):
-        raw = field(value, time['field'])
-        if time.get('format') == 'rfc3339':
-            event = raw.try_cast('timestamp')
-        else:
-            number = raw.try_cast('double')
-            if time.get('format') == 'epoch_s':
-                number = number * 1000
-            event = F.timestamp_millis(number.cast('bigint'))
-    else:
-        event = F.col('timestamp')
+    event = event_time_column(time)
     key = F.coalesce(field(value, spec['key']), F.lit('null')) if spec.get('key') \
         else F.lit('')
     events = (
@@ -602,12 +615,21 @@ def start(plan: Dict[str, Any], remote: str, checkpoint: str,
         value = F.col('value').cast('string')
         # The key as the engine reads it: a string as it is, other values as JSON text.
         key = F.coalesce(F.get_json_object(value, f"$.{plan['state']['key']}"), F.lit('null'))
-        frame = (
-            reader.load()
-            .select('key', 'value', 'headers', 'partition', 'offset', key.alias('_mageml_key'))
-            .groupBy('_mageml_key')
-            .transformWithState(keyed_processor(plan, worker_source), OUTPUT_SCHEMA,
-                                'Append', 'ProcessingTime')
+        time = plan.get('time')
+        columns = ['key', 'value', 'headers', 'partition', 'offset', key.alias('_mageml_key')]
+        frame = reader.load()
+        if time:
+            # Event-time timers: Spark's watermark, its lateness behind the latest event.
+            frame = (
+                frame.select(*columns, event_time_column(time).alias('_mageml_event'))
+                .where(F.col('_mageml_event').isNotNull())
+                .withWatermark('_mageml_event', f"{int(time.get('lateness_ms') or 0)} milliseconds")
+            )
+        else:
+            frame = frame.select(*columns)
+        frame = frame.groupBy('_mageml_key').transformWithState(
+            keyed_processor(plan, worker_source, event_time=bool(time)), OUTPUT_SCHEMA,
+            'Append', 'EventTime' if time else 'ProcessingTime',
         )
     else:
         frame = reader.load().select('key', 'value', 'headers').mapInArrow(

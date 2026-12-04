@@ -205,6 +205,21 @@ class DifferencesTest(TestCase):
                 blocks=[],
             ))))
 
+    def test_keyed_state_runs_its_timers_on_event_time(self):
+        def differences(**time):
+            return spark_stream.differences(dict(
+                stream=dict(source=dict(kind='kafka', config=dict(topic='a')),
+                            sinks=[dict(name='out', kind='kafka', config=dict(topic='b'))],
+                            time=time),
+                blocks=[dict(uuid='score', language='python', type='transformer',
+                             configuration=dict(state_key='card'))],
+            ))
+
+        self.assertEqual(differences(field='at', format='epoch_ms', on_late='pass'), [])
+        found = '\n'.join(differences(field='at', idle_ms=1000))
+        self.assertIn('on_late: dead_letter', found)
+        self.assertIn('event_time idle_seconds runs on the engine only', found)
+
     def test_a_window_runs_last_after_python_blocks_with_a_field_time(self):
         def window(uuid='totals', upstream=(), key='card_id', field='amount'):
             return dict(uuid=uuid, language='window', type='transformer',

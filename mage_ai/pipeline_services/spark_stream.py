@@ -94,9 +94,11 @@ def differences(pipeline: Dict[str, Any]) -> List[str]:
     found.extend(_state_differences(blocks, windows))
     if windows:
         found.extend(_window_differences(stream, blocks, windows))
-    elif stream.get('time'):
+    elif stream.get('time') and not _state_keys(blocks):
         found.append('Event time and late messages without a window run on the engine only '
                      'for now.')
+    elif stream.get('time'):
+        found.extend(_event_time_differences(stream.get('time') or {}))
     for block in blocks:
         name = block.get('uuid')
         if block.get('language') == 'window':
@@ -111,6 +113,22 @@ def differences(pipeline: Dict[str, Any]) -> List[str]:
         if configured:
             found.append(f"Block {name} uses {', '.join(configured)}, which runs on the engine "
                          'only for now.')
+    return found
+
+
+def _event_time_differences(time: Dict[str, Any]) -> List[str]:
+    """Event time for keyed state's timers: what Spark's watermark cannot do as the
+    engine's does."""
+    found = []
+    if (time.get('on_late') or 'dead_letter') != 'pass':
+        found.append('Late messages go to the dead-letter sink (on_late: dead_letter), which '
+                     'runs on the engine only; with on_late: pass Spark drops and counts them.')
+    if time.get('idle_ms') is not None:
+        found.append('event_time idle_seconds runs on the engine only: Spark moves its '
+                     'watermark with events alone.')
+    if time.get('field') and not FIELD_PATH.match(str(time['field'])):
+        found.append(f"Field {time['field']}: Spark reads fields by plain dotted names "
+                     '(letters, digits and _) for now.')
     return found
 
 
@@ -264,7 +282,9 @@ def plan(repo_path: str, pipeline_uuid: str) -> Dict[str, Any]:
         # Keyed state (transformWithState): the field that keys it, and its blocks.
         state=dict(key=next(iter(_state_keys(blocks).values())),
                    blocks=list(_state_keys(blocks))) if _state_keys(blocks) else None,
-        time=dict(stream.get('time') or {}) if window is not None else None,
+        # Event time: the window's, or keyed state's timers'.
+        time=dict(stream.get('time') or {}) if window is not None or _state_keys(blocks)
+        else None,
         variables=dict(pipeline.get('variables') or {}),
     )
 
