@@ -42,6 +42,8 @@
   and a PostgreSQL change stream whose connection passes nothing is reconnected (I-782).
 - A sink write that does not finish (waiting on a lock, say) is reported in the stream's
   status and log every 5 minutes (I-785).
+- A RabbitMQ name longer than AMQP's 255 bytes is refused with the limit named; it stopped
+  the engine with a panic (I-793).
 - Fixed: a stream's state (keyed state, windows, patterns) whose save failed, on a full disk
   for instance, was lost at the next restart although its messages were acknowledged. The
   state is now written before the commit goes ahead (I-792).

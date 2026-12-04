@@ -67,6 +67,7 @@ fn connection_url(config: &Value) -> Result<(String, String), ConnectorError> {
     let user = text(config, "username").unwrap_or_else(|| "guest".into());
     let password = text(config, "password").unwrap_or_else(|| "guest".into());
     let vhost = text(config, "amqp_url_virtual_host").unwrap_or_else(|| "%2f".into());
+    short_setting("amqp_url_virtual_host", &decode_percent(&vhost))?;
     Ok((
         format!(
             "{protocol}://{}:{}@{host}:{port}/{vhost}",
@@ -78,8 +79,64 @@ fn connection_url(config: &Value) -> Result<(String, String), ConnectorError> {
 }
 
 fn queue_name(config: &Value) -> Result<String, ConnectorError> {
-    text(config, "queue_name")
-        .ok_or_else(|| ConnectorError::fatal("RabbitMQ settings need queue_name."))
+    let queue = text(config, "queue_name")
+        .ok_or_else(|| ConnectorError::fatal("RabbitMQ settings need queue_name."))?;
+    short_setting("queue_name", &queue)?;
+    Ok(queue)
+}
+
+/// AMQP's short strings (names of queues, exchanges, routing keys, virtual hosts and
+/// headers) hold at most 255 bytes; lapin panicked on a longer one (I-793).
+const SHORT_MAX: usize = 255;
+
+/// A setting that becomes an AMQP short string, refused when it is too long.
+fn short_setting(name: &str, value: &str) -> Result<(), ConnectorError> {
+    if value.len() > SHORT_MAX {
+        return Err(ConnectorError::fatal(format!(
+            "RabbitMQ's {name} is {} bytes; AMQP names hold at most {SHORT_MAX}.",
+            value.len()
+        )));
+    }
+    Ok(())
+}
+
+/// A short string cut at a character boundary within AMQP's limit (a message id).
+fn short_cut(text: &str) -> ShortString {
+    let mut end = text.len().min(SHORT_MAX);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    ShortString::from(&text[..end])
+}
+
+/// A header name, or None when AMQP cannot carry it (longer than 255 bytes).
+fn header_name(name: &str) -> Option<ShortString> {
+    (name.len() <= SHORT_MAX).then(|| ShortString::from(name))
+}
+
+/// The text of a URL-encoded path segment (%2f is /).
+fn decode_percent(text: &str) -> String {
+    let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match (
+            bytes[i],
+            bytes.get(i + 1).copied().and_then(hex),
+            bytes.get(i + 2).copied().and_then(hex),
+        ) {
+            (b'%', Some(high), Some(low)) => {
+                out.push(high * 16 + low);
+                i += 3;
+            }
+            (byte, _, _) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn amqp_error(label: &str, error: lapin::Error) -> ConnectorError {
@@ -134,6 +191,16 @@ pub async fn check(config: &Value, source: bool) -> mage_stream_ports::check::Co
         text(config, "exchange").unwrap_or_default()
     };
     let queue = text(config, "queue_name");
+    for (name, value) in [
+        ("exchange", Some(&exchange)),
+        ("queue_name", queue.as_ref()),
+    ] {
+        if let Some(value) = value
+            && let Err(error) = short_setting(name, value)
+        {
+            return ConnectionReport::failed(error.message);
+        }
+    }
     if !exchange.is_empty() {
         let channel = match connection.create_channel().await {
             Ok(channel) => channel,
@@ -402,13 +469,19 @@ impl RabbitSink {
     pub fn new(config: &Value, stream: &str) -> Result<RabbitSink, ConnectorError> {
         let (url, label) = connection_url(config)?;
         let queue = text(config, "queue_name");
+        if let Some(queue) = &queue {
+            short_setting("queue_name", queue)?;
+        }
         let routing_key = text(config, "routing_key").or(queue).ok_or_else(|| {
             ConnectorError::fatal("RabbitMQ sink settings need queue_name or routing_key.")
         })?;
+        short_setting("routing_key", &routing_key)?;
+        let exchange = text(config, "exchange").unwrap_or_default();
+        short_setting("exchange", &exchange)?;
         Ok(RabbitSink {
             url,
             label,
-            exchange: text(config, "exchange").unwrap_or_default(),
+            exchange,
             routing_key,
             stream: stream.to_string(),
             channel: tokio::sync::Mutex::new(None),
@@ -442,10 +515,12 @@ impl RabbitSink {
         for (index, message) in messages.iter().enumerate() {
             let mut headers = FieldTable::default();
             for header in &message.headers {
-                headers.insert(
-                    ShortString::from(header.key.clone()),
-                    AMQPValue::LongString(LongString::from(header.value.clone())),
-                );
+                if let Some(name) = header_name(&header.key) {
+                    headers.insert(
+                        name,
+                        AMQPValue::LongString(LongString::from(header.value.clone())),
+                    );
+                }
             }
             // MageML's sink: a `{"data", "metadata"}` message publishes its data with the
             // metadata as the message's headers.
@@ -455,13 +530,15 @@ impl RabbitSink {
                 .map_or(message.value.as_slice(), MageMessage::data_or_whole);
             if let Some(metadata) = parsed.as_ref().and_then(MageMessage::metadata_object) {
                 for (name, value) in metadata {
-                    headers.insert(ShortString::from(name), amqp_value(value));
+                    if let Some(name) = header_name(&name) {
+                        headers.insert(name, amqp_value(value));
+                    }
                 }
             }
             let properties = BasicProperties::default()
                 .with_delivery_mode(2)
                 .with_content_type(ShortString::from("application/json"))
-                .with_message_id(ShortString::from(format!(
+                .with_message_id(short_cut(&format!(
                     "{}:{}:{}",
                     self.stream,
                     meta.id.partition.0,
@@ -517,7 +594,9 @@ fn amqp_value(value: Value) -> AMQPValue {
         Value::Object(fields) => {
             let mut table = FieldTable::default();
             for (name, item) in fields {
-                table.insert(ShortString::from(name), amqp_value(item));
+                if let Some(name) = header_name(&name) {
+                    table.insert(name, amqp_value(item));
+                }
             }
             AMQPValue::FieldTable(table)
         }
@@ -596,6 +675,36 @@ impl Sink for RabbitSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_amqp_cannot_carry_are_refused_not_a_panic() {
+        let long = "x".repeat(300);
+        let base = serde_json::json!({"connection_host": "localhost", "queue_name": "q"});
+        for (key, value) in [
+            ("amqp_url_virtual_host", long.clone()),
+            ("queue_name", long.clone()),
+            ("routing_key", long.clone()),
+            ("exchange", long.clone()),
+        ] {
+            let mut config = base.clone();
+            config[key] = value.clone().into();
+            let error = RabbitSink::new(&config, "s").err().unwrap();
+            assert!(
+                error.message.contains(key) && error.message.contains("255"),
+                "{key}"
+            );
+            assert!(!error.retryable);
+        }
+        // %2f, the default virtual host, is one byte.
+        assert_eq!(decode_percent("%2f"), "/");
+        assert_eq!(decode_percent("a%zz%2"), "a%zz%2");
+        assert_eq!(decode_percent("é%41"), "éA");
+        // A message id is cut within the limit, at a character boundary.
+        let id = short_cut(&"é".repeat(200));
+        assert!(id.as_str().len() <= 255 && id.as_str().chars().all(|c| c == 'é'));
+        assert!(header_name(&long).is_none());
+        assert_eq!(header_name("k").unwrap().as_str(), "k");
+    }
 
     #[test]
     fn metadata_headers_have_pikas_types() {
