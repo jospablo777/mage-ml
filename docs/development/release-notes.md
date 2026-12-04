@@ -1,5 +1,18 @@
 # Release notes
 
+## Next release (unreleased)
+
+### Streams on the engine without a Python fallback for local settings
+
+- A triggered or editor stream whose settings write a secret (a password, a token, an API
+  key, a connection string) in its YAML or io_config.yaml profile, name a credentials or
+  certificate file, or set RabbitMQ's `auto_ack`, ran on the old Python executor: the
+  engine's export refuses those for an image. A run on this machine now passes them to the
+  engine through its environment (never into the build), and leaves `auto_ack` out with a
+  note, since the engine acknowledges after its sinks. A service image still refuses them.
+- Fixed: a `serde_config` or `consume_config` that was not a mapping crashed the export
+  instead of saying what to write (I-779).
+
 ## MageML 0.6.0 (2026-12-03)
 
 ### Data integration connectors on the engine

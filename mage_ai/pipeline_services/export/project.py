@@ -40,10 +40,11 @@ def capture(
     audits: Optional[Dict[str, Dict]] = None,
     alerts: Optional[Dict] = None,
     variables: Optional[Dict] = None,
+    local: bool = False,
 ) -> Capture:
     """Reads the pipelines and everything they need; raises ExportError with every problem.
     `variables`, a run's, are read over each pipeline's own by the blocks' settings
-    ({{ variables('name') }})."""
+    ({{ variables('name') }}). `local`: the build runs on this machine (Capture.local)."""
     from mage_ai.settings.repo import set_repo_path
 
     project_path = Path(project).resolve()
@@ -62,7 +63,8 @@ def capture(
     notes: List[str] = []
     service = service_name(name, pipeline_uuids)
     repo_config = get_repo_config(str(project_path))
-    capture_ = Capture(name=service, project=project_path, manifest={}, notes=notes)
+    capture_ = Capture(name=service, project=project_path, manifest={}, notes=notes,
+                       local=local)
     pipelines = []
     environments = {}
     for uuid in dict.fromkeys(pipeline_uuids):

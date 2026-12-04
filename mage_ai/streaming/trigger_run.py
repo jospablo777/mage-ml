@@ -125,7 +125,7 @@ def prepare(
         raise EngineUnavailable([str(error)]) from None
     try:
         captured = export.capture(repo_path, [pipeline_uuid], name=f'trigger-{pipeline_uuid}',
-                                  variables=variables)
+                                  variables=variables, local=True)
     except export.ExportError as error:
         raise EngineUnavailable(list(error.problems)) from None
     # The run's build, positions and logs stay out of Git (I-204).

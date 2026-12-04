@@ -2,6 +2,7 @@
 Stream connectors: each source's and sink's settings as the engine takes them, checked and
 with secrets as environment references.
 """
+import os
 import re
 from pathlib import Path
 from typing import Dict, List, Optional, Set
@@ -1430,15 +1431,20 @@ def _python_sink_connector(block, connector_type: str, config: Dict, capture_: C
         if profile_settings is None:
             problems.append(f'{where}: io_config.yaml has no profile {profile}.')
             profile_settings = {}
-        for key, value in profile_settings.items():
-            if secret(key) and _literal(value):
+        for key, value in list(profile_settings.items()):
+            if secret(key) and _literal(value) and capture_.local:
+                # A run on this machine: the engine's environment holds it (Capture.local).
+                variable = _local_variable(block.uuid, ['io_config', str(key)])
+                capture_.local_env[variable] = str(value)
+                profile_settings[key] = {'$parts': [{'env': variable}]}
+            elif secret(key) and _literal(value):
                 problems.append(
                     f"{where}: profile {profile} writes {key} in io_config.yaml; use "
                     f"\"{{{{ env_var('NAME') }}}}\" and set NAME in the service's environment."
                 )
         settings['io_config'] = profile_settings
     for key, value in config.items():
-        if secret(key) and _literal(value):
+        if secret(key) and _literal(value) and not capture_.local:
             problems.append(
                 f"{where}: {key} is written in the file; use \"{{{{ env_var('NAME') }}}}\" "
                 "and set NAME in the service's environment."
@@ -1461,6 +1467,78 @@ def _marked_dead_letter(block, pipeline) -> bool:
     except (OSError, ValueError):
         return False
     return bool(config.get('dead_letter'))
+
+
+MAPPING_SETTINGS = {
+    'serde_config': '{serialization_method: JSON}',
+    'consume_config': '{exclusive: false}',
+    'sasl_config': '{mechanism: PLAIN, username: ..., password: ...}',
+    'ssl_config': '{cafile: ...}',
+}
+
+
+# Settings that hold secrets, by name (a password, a token, a key or a connection string).
+SECRET_SETTING = re.compile(
+    r'(^|_)(password|passwd|secret|token|api_key|access_key|secret_key|private_key|'
+    r'connection_str|connection_string)$',
+    re.IGNORECASE,
+)
+# Settings that name a file on this machine, and how a local run passes it to the engine.
+LOCAL_FILE_SETTINGS = {
+    'path_to_credentials_json_file': 'GOOGLE_APPLICATION_CREDENTIALS',
+}
+# Settings read as a file's contents: the engine reads the PEM from the environment.
+LOCAL_FILE_CONTENTS = {'ca_cert'}
+
+
+def _local_variable(block_uuid: str, path: List[str]) -> str:
+    name = '_'.join([block_uuid, *path])
+    return 'MAGE_LOCAL_' + re.sub(r'[^A-Za-z0-9]+', '_', name).strip('_').upper()
+
+
+def _localized(config, block_uuid: str, capture_: Capture, where: str,
+               problems: List[str], path: Optional[List[str]] = None):
+    """
+    A local run's settings (Capture.local): each secret written in the file becomes a
+    reference to a variable the engine is started with, a credentials file the variable its
+    client reads, a certificate file its contents through a variable; acknowledging on
+    receipt (RabbitMQ auto_ack) is left out, since the engine acknowledges after its sinks.
+    A service image refuses all of these instead.
+    """
+    path = path or []
+    if not isinstance(config, dict):
+        return config
+    found = {}
+    for key, value in config.items():
+        here = [*path, str(key)]
+        if isinstance(value, dict) and '$parts' not in value:
+            if key == 'consume_config' and value.get('auto_ack'):
+                value = {k: v for k, v in value.items() if k != 'auto_ack'}
+                capture_.notes.append(
+                    f'{where}: consume_config.auto_ack is left out: the engine acknowledges '
+                    'each message after the sinks took it.')
+            found[key] = _localized(value, block_uuid, capture_, where, problems, here)
+        elif key in LOCAL_FILE_SETTINGS and isinstance(value, str) and value:
+            variable = LOCAL_FILE_SETTINGS[key]
+            known = capture_.local_env.get(variable)
+            if known not in (None, value):
+                problems.append(f'{where}: {key} names {value}, and another block names '
+                                f'{known}; a run on this machine reads one {variable}.')
+            capture_.local_env[variable] = os.path.abspath(value)
+        elif key in LOCAL_FILE_CONTENTS and isinstance(value, str) and value \
+                and os.path.isfile(value):
+            variable = _local_variable(block_uuid, here)
+            with open(value) as file:
+                capture_.local_env[variable] = file.read()
+            found[key] = {'$parts': [{'env': variable}]}
+        elif SECRET_SETTING.search(str(key)) and isinstance(value, (str, int)) \
+                and value not in ('', None) and not isinstance(value, bool):
+            variable = _local_variable(block_uuid, here)
+            capture_.local_env[variable] = str(value)
+            found[key] = {'$parts': [{'env': variable}]}
+        else:
+            found[key] = value
+    return found
 
 
 def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline,
@@ -1489,6 +1567,15 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
     except ValueError as error:
         problems.append(f'{where}: {error}')
         return None
+    # Settings that are mappings: anything else crashed further on with an AttributeError
+    # instead of saying so (I-779).
+    for key in MAPPING_SETTINGS:
+        if key in config and config[key] is not None and not isinstance(config[key], dict):
+            problems.append(f'{where}: {key} is a mapping of settings, such as '
+                            f'{MAPPING_SETTINGS[key]}.')
+            config.pop(key)
+    if capture_.local:
+        config = _localized(config, block.uuid, capture_, where, problems)
     connector_type = config.pop('connector_type', None)
     # Read by _marked_dead_letter; not a connector setting.
     config.pop('dead_letter', None)

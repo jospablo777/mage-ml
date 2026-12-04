@@ -53,6 +53,9 @@ def project_secrets(captured) -> Dict[str, str]:
             value = get_secret_value(name, suppress_warning=True)
             if value is not None:
                 values[variable] = value
+    # A local run's secrets and files written in the settings (Capture.local).
+    for variable, value in (getattr(captured, 'local_env', None) or {}).items():
+        values.setdefault(variable, value)
     return values
 
 
@@ -133,7 +136,8 @@ def start(repo_path: str, pipeline_uuid: str, confirmed_sinks: List[str],
     definitions.ensure_gitignore(repo_path)
     folder = Path(repo_path) / DEV_DIR / pipeline_uuid
     try:
-        captured = export.capture(repo_path, [pipeline_uuid], name=f'dev-{pipeline_uuid}')
+        captured = export.capture(repo_path, [pipeline_uuid], name=f'dev-{pipeline_uuid}',
+                                  local=True)
     except export.ExportError as error:
         raise DevRunError('The pipeline cannot run on the engine:\n'
                           + '\n'.join(f'- {p}' for p in error.problems)) from None
@@ -194,7 +198,8 @@ def check_connections(repo_path: str, pipeline_uuid: str, user: Optional[str] = 
     binary = engine.engine_path()
     folder = Path(repo_path) / DEV_DIR / pipeline_uuid
     try:
-        captured = export.capture(repo_path, [pipeline_uuid], name=f'dev-{pipeline_uuid}')
+        captured = export.capture(repo_path, [pipeline_uuid], name=f'dev-{pipeline_uuid}',
+                                  local=True)
     except export.ExportError as error:
         raise DevRunError('The pipeline cannot run on the engine:\n'
                           + '\n'.join(f'- {p}' for p in error.problems)) from None

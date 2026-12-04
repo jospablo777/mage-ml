@@ -83,3 +83,91 @@ def test_a_triggered_run_runs_on_the_engine_and_stops_with_its_process(
         if run and run.poll() is None:
             run.kill()
         pipeline.delete()
+
+
+def test_a_run_with_secrets_written_in_its_settings_runs_on_the_engine(
+    mage_project, kafka_bootstrap, topics, postgres_settings, pg, tmp_path,  # noqa: F811
+):
+    """
+    A password written in a sink's YAML ran on Python: the export refuses it for an image.
+    A run on this machine passes it to the engine through its environment instead, and the
+    build keeps no copy of it (R3 step 4).
+    """
+    import textwrap
+
+    from mage_ai.data_preparation.models.block import Block
+    from mage_ai.data_preparation.models.constants import PipelineType
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+
+    suffix = uuid.uuid4().hex[:8]
+    table = f'literal_{suffix}'
+    with pg.cursor() as cursor:
+        cursor.execute(f'CREATE TABLE public.{table} (id integer, name text)')
+    pg.commit()
+    pipeline = Pipeline.create(f'literal_{suffix}', pipeline_type=PipelineType.STREAMING,
+                               repo_path=mage_project)
+
+    def add(name, kind, code, upstream=()):
+        block = Block.create(f'literal_{suffix}_{name}', kind, mage_project, language='yaml')
+        Path(block.file_path).write_text(textwrap.dedent(code))
+        pipeline.add_block(block, upstream_block_uuids=[b.uuid for b in upstream])
+        return block
+
+    source = add('source', 'data_loader', f'''
+        connector_type: kafka
+        bootstrap_server: "{{{{ env_var('KAFKA_BOOTSTRAP') }}}}"
+        topic: {topics[0]}
+        consumer_group: g_{suffix}
+        auto_offset_reset: earliest
+        batch_size: 100
+        timeout_ms: 200
+    ''')
+    password = postgres_settings['password']
+    add('sink', 'data_exporter', f'''
+        connector_type: postgres
+        host: {postgres_settings['host']}
+        port: {postgres_settings['port']}
+        database: {postgres_settings['dbname']}
+        username: {postgres_settings['user']}
+        password: '{password}'
+        schema: public
+        table: {table}
+    ''', [source])
+    log_path = tmp_path / 'run.log'
+    run = None
+    try:
+        produce(kafka_bootstrap, topics[0], range(50))
+        with open(log_path, 'w') as log:
+            run = subprocess.Popen(
+                [sys.executable, '-c', RUN, pipeline.uuid, mage_project],
+                cwd=mage_project, stdout=log, stderr=subprocess.STDOUT,
+                env=dict(os.environ, KAFKA_BOOTSTRAP=kafka_bootstrap,
+                         MAGE_ENGINE_PATH=str(stream_service_binary()),
+                         MAGE_STREAM_RUNTIME='engine'),
+            )
+
+        def rows():
+            with pg.cursor() as cursor:
+                cursor.execute(f'SELECT count(*) FROM public.{table}')
+                found = cursor.fetchone()[0]
+            pg.commit()
+            return found
+
+        wait_for(lambda: rows() == 50, timeout=180)
+        assert 'runs on the engine' in log_path.read_text()
+        box = Path(mage_project) / '.mage' / 'triggers' / pipeline.uuid / '0' / 'box'
+        import json
+
+        manifest = json.loads((box / 'service.json').read_text())
+        [sink] = [s for p in manifest['pipelines'] for s in p['stream']['sinks']]
+        # A reference to the engine's environment, not the password.
+        assert sink['config']['password'] == {
+            '$parts': [{'env': f'MAGE_LOCAL_LITERAL_{suffix.upper()}_SINK_PASSWORD'}]}
+    finally:
+        if run and run.poll() is None:
+            run.kill()
+            run.wait()
+        pipeline.delete()
+        with pg.cursor() as cursor:
+            cursor.execute(f'DROP TABLE IF EXISTS public.{table}')
+        pg.commit()
