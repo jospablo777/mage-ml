@@ -46,6 +46,35 @@ stripe = ["stripe==5.5.0"]
 teradata = ["teradatasql"]
 twitter-ads = ["twitter-ads==11.0.0"]
 zendesk = ["zenpy>=2.0.57"]
+# The Python programs of the connectors the engine runs, the opt-in fallback
+# (singer_runtime: python). The SQL Server program also needs Microsoft's ODBC driver 18,
+# which this extra does not install.
+singer-python = [
+  "azure-storage-blob>=12.31",
+  "boto3>=1.35",
+  "charset-normalizer",
+  "clickhouse-sqlalchemy>=0.3.2,<0.4",
+  "deltalake>=1.1,<2",
+  "elasticsearch>=8.19.3,<9",
+  "gnupg==2.3.1",
+  "google-cloud-storage>=2.10,<4",
+  "kafka-python>=2.3.2,<3",
+  "mysql-connector-python>=9.1,<10",
+  "openpyxl>=3.1",
+  "opensearch-py>=2.8,<4",
+  "paramiko>=5.0",
+  "pendulum>=3.2",
+  "protobuf<7,>=6.0",
+  "psycopg2-binary>=2.9.10",
+  "pymongo>=4.6.3,<5",
+  "pyodbc>=5.2,<6",
+  "python-magic==0.4.27",
+  "singer-sdk>=0.50,<1",
+  "sshtunnel==0.4.0",
+  "terminaltables==3.1.10",
+  "trino~=0.326",
+  "tzlocal>=5.4",
+]
 all = [
   "mage-integrations[airtable]",
   "mage-integrations[bigquery]",

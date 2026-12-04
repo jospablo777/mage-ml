@@ -40,11 +40,28 @@ before it starts and gives the command, such as `uv pip install
 | `postmark` | postmark source |
 | `redshift` | redshift destination, redshift source |
 | `salesforce` | salesforce destination, salesforce source |
+| `singer-python` | the Python programs of the connectors the engine runs (the fallback below) |
 | `snowflake` | snowflake destination, snowflake source |
 | `stripe` | stripe source |
 | `teradata` | teradata destination, teradata source |
 | `twitter-ads` | twitter_ads source |
 | `zendesk` | zendesk source |
+
+### The Python fallback
+
+Each connector the engine runs keeps its earlier Python program as a fallback, off by
+default. A run never switches to it by itself: the two differ on purpose in places, which
+each connector's page lists. To run a connector on its Python program:
+
+1. Install its libraries: `uv pip install "mage-ml[singer-python]"` (not part of
+   `integrations-all`, so images stay small).
+2. Set `singer_runtime: python` in the source's or destination's config, or
+   `MAGE_SINGER_RUNTIME=python` on the server for every connector. `singer_runtime:
+   engine` in a config keeps that connector on the engine.
+
+When a sync, a connection test, a discovery or a sample fails on the engine, the error ends
+with these two steps. Please report the engine's error as well. The SQL Server Python
+program also needs Microsoft's ODBC driver 18, which MageML does not install.
 
 ## Use cases
 

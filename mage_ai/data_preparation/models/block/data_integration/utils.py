@@ -510,6 +510,7 @@ def execute_data_integration(
             data_integration_uuid,
             module_file_path,
             source_module_file_path(data_integration_uuid),
+            config=config,
         ) + [
             '--config_json',
             config_json,
@@ -628,10 +629,15 @@ def execute_data_integration(
     if proc:
         proc.communicate()
         if proc.returncode != 0 and proc.returncode is not None:
+            from mage_ai.data_integrations import singer_runtime
+
             cmd = proc.args if isinstance(proc.args, str) else str(proc.args)
-            raise subprocess.CalledProcessError(
+            raise singer_runtime.run_failed(
                 proc.returncode,
                 filter_out_config_values(cmd, config),
+                proc.args if isinstance(proc.args, list) else [],
+                'source' if is_source else 'destination',
+                data_integration_uuid,
             )
 
     if is_source:
@@ -958,6 +964,7 @@ def __execute_destination(
         data_integration_uuid,
         module_file_path,
         destination_module_file_path(data_integration_uuid),
+        config=config,
     ) + [
         '--log_to_stdout',
         '1',
@@ -1287,6 +1294,7 @@ def discover(source_uuid: str, config: Dict, streams: List[str] = None) -> Dict:
         __run_in_subprocess(
             singer_runtime.command(
                 'source', source_uuid, source_module_file_path(source_uuid), run_args,
+                config=config,
             ),
             config=config,
         )
@@ -1307,7 +1315,7 @@ def discover_streams(source_uuid: str, config: Dict) -> List[str]:
                 ),
                 '--discover',
                 '--discover_streams',
-            ]),
+            ], config=config),
             config=config,
         )
     )
@@ -1429,7 +1437,7 @@ def count_records(
             ]
 
         command = singer_runtime.command(
-            'source', source_uuid, source_module_file_path(source_uuid), args,
+            'source', source_uuid, source_module_file_path(source_uuid), args, config=config,
         )
         arr += json.loads(__run_in_subprocess(command, config=config))
 
@@ -1470,6 +1478,7 @@ def test_connection(block) -> None:
                     ),
                     '--test_connection',
                 ],
+                config=config,
             )
 
             proc = subprocess.run(
@@ -1480,6 +1489,8 @@ def test_connection(block) -> None:
             )
             proc.check_returncode()
     except subprocess.CalledProcessError as err:
+        from mage_ai.data_integrations import singer_runtime
+
         stderr = err.stderr.decode('utf-8')
 
         json_object = {}
@@ -1493,6 +1504,9 @@ def test_connection(block) -> None:
                     error = line
             elif not error and line.startswith('CRITICAL'):
                 error = line
+        error = singer_runtime.explain_failure(
+            error, err.cmd, 'source' if is_source else 'destination', data_integration_uuid,
+        )
         raise Exception(filter_out_config_values(error, config))
     except Exception as err:
         raise Exception(filter_out_config_values(str(err), config))
@@ -1598,7 +1612,7 @@ def __fetch_data_from_source_block(
         ]
         run_args = singer_runtime.command(
             'source' if is_source else 'destination', data_integration_uuid, module_file_path,
-            run_args,
+            run_args, config=config,
         )
 
         proc = subprocess.run(
@@ -1642,7 +1656,11 @@ def __fetch_data_from_source_block(
                             'streams" button and confirm the valid streams. If it does, ' +
                             'loading sample data for this source may not currently ' +
                             'be supported.')
-        raise Exception(error)
+        from mage_ai.data_integrations import singer_runtime
+
+        raise Exception(singer_runtime.explain_failure(
+            error, e.cmd, 'source' if is_source else 'destination', data_integration_uuid,
+        ))
 
     return outputs
 
@@ -1700,7 +1718,11 @@ def __run_in_subprocess(run_args: List[str], config: Dict = None) -> str:
             config=config,
         )
     except subprocess.CalledProcessError as e:
-        message = e.stderr.decode('utf-8')
+        from mage_ai.data_integrations import singer_runtime
+
+        # Only sources run here (discovery, counts).
+        uuid = e.cmd[3] if singer_runtime.is_engine(e.cmd) and len(e.cmd) > 3 else ''
+        message = singer_runtime.explain_failure(e.stderr.decode('utf-8'), e.cmd, 'source', uuid)
         raise Exception(filter_out_config_values(message, config))
 
 

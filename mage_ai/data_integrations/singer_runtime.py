@@ -1,8 +1,10 @@
 """
 Which program runs a Singer source or destination (ADR-0050). A connector the engine has runs
-on the engine only: its Python program was removed once the engine's matched it (Rust only, no
-overlap). Every other connector runs on its Python program. Both take the same flags and read
-and write the same files, so the caller only swaps the command's head.
+on the engine. Its Python program is the opt-in fallback: installed with
+`mage-ml[singer-python]` and chosen with `singer_runtime: python` in the connector's config,
+or `MAGE_SINGER_RUNTIME=python` for every connector; a run never switches by itself. Every
+other connector runs on its Python program. Both take the same flags and read and write the
+same files, so the caller only swaps the command's head.
 """
 import functools
 import importlib.util
@@ -15,6 +17,15 @@ from mage_ai.data_preparation.models.constants import PYTHON_COMMAND
 
 class SingerRuntimeError(RuntimeError):
     pass
+
+
+# The server-wide choice; a connector's config key `singer_runtime` wins over it.
+RUNTIME_ENV = 'MAGE_SINGER_RUNTIME'
+RUNTIME_KEY = 'singer_runtime'
+ENGINE = 'engine'
+PYTHON = 'python'
+# The extra that installs the Python programs' libraries.
+FALLBACK_EXTRA = 'singer-python'
 
 
 @functools.lru_cache(maxsize=None)
@@ -84,6 +95,104 @@ CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
 }
 
 
+# The Python fallback of each engine connector: a module of its libraries to look for.
+FALLBACK_MODULES: Dict[Tuple[str, str], str] = {
+    ('source', 'amazon_s3'): 'boto3',
+    ('source', 'api'): 'magic',
+    ('source', 'azure_blob_storage'): 'azure.storage.blob',
+    ('source', 'dynamodb'): 'boto3',
+    ('source', 'google_cloud_storage'): 'google.cloud.storage',
+    ('source', 'mongodb'): 'pymongo',
+    ('source', 'mssql'): 'pyodbc',
+    ('source', 'mysql'): 'mysql.connector',
+    ('source', 'postgresql'): 'psycopg2',
+    ('source', 'sftp'): 'paramiko',
+    ('destination', 'amazon_s3'): 'boto3',
+    ('destination', 'amplitude'): 'requests',
+    ('destination', 'clickhouse'): 'clickhouse_sqlalchemy',
+    ('destination', 'delta_lake_azure'): 'deltalake',
+    ('destination', 'delta_lake_s3'): 'deltalake',
+    ('destination', 'elasticsearch'): 'elasticsearch',
+    ('destination', 'google_cloud_storage'): 'google.cloud.storage',
+    ('destination', 'kafka'): 'kafka',
+    ('destination', 'mongodb'): 'pymongo',
+    ('destination', 'mssql'): 'pyodbc',
+    ('destination', 'mysql'): 'mysql.connector',
+    ('destination', 'opensearch'): 'opensearchpy',
+    ('destination', 'postgresql'): 'psycopg2',
+    ('destination', 'trino'): 'trino',
+}
+
+
+def requested_runtime(config: Optional[Dict] = None) -> str:
+    """`engine` or `python`: the connector config's `singer_runtime`, else
+    MAGE_SINGER_RUNTIME, else the engine."""
+    value = (config or {}).get(RUNTIME_KEY) or os.getenv(RUNTIME_ENV) or ENGINE
+    value = str(value).strip().lower()
+    if value not in (ENGINE, PYTHON):
+        raise SingerRuntimeError(
+            f'singer_runtime (or {RUNTIME_ENV}) is {value!r}: it takes engine or python.'
+        )
+    return value
+
+
+def fallback_hint(role: str, uuid: str) -> str:
+    """What to do when the engine fails a connector that has a Python fallback."""
+    if not engine_only(role, uuid):
+        return ''
+    note = ''
+    if uuid == 'mssql':
+        note = (' The SQL Server Python program also needs Microsoft\'s ODBC driver 18, '
+                'which MageML does not install.')
+    return (
+        f'If the engine is at fault, the {uuid} {role}\'s Python program can run instead: '
+        f'uv pip install "mage-ml[{FALLBACK_EXTRA}]", then set {RUNTIME_KEY}: python in the '
+        f'{role}\'s config (or {RUNTIME_ENV}=python for every connector).{note} Please '
+        'report the engine\'s error too.'
+    )
+
+
+def explain_failure(message: str, command: List[str], role: str, uuid: str) -> str:
+    """An engine run's error with the fallback's hint; other runs' as they are."""
+    if not is_engine(command):
+        return message
+    hint = fallback_hint(role, uuid)
+    return f'{message}\n\n{hint}' if hint and hint not in message else message
+
+
+class EngineRunFailed(subprocess.CalledProcessError):
+    """An engine run that exited with an error: the process error, with the fallback's hint
+    in its text. A CalledProcessError still, for callers that look for one."""
+
+    def __init__(self, returncode: int, cmd, hint: str):
+        super().__init__(returncode, cmd)
+        self.hint = hint
+
+    def __str__(self) -> str:
+        return f'{super().__str__()}\n\n{self.hint}'
+
+
+def run_failed(returncode: int, cmd_text, args: List[str], role: str,
+               uuid: str) -> subprocess.CalledProcessError:
+    """The error to raise for a Singer run that exited with `returncode`: with the
+    fallback's hint when the engine ran it."""
+    hint = fallback_hint(role, uuid) if is_engine(args) else ''
+    if hint:
+        return EngineRunFailed(returncode, cmd_text, hint)
+    return subprocess.CalledProcessError(returncode, cmd_text)
+
+
+def _python_fallback(role: str, uuid: str, module_file_path: str) -> List[str]:
+    """The Python program of an engine connector, or why it cannot run."""
+    module = FALLBACK_MODULES.get((role, uuid))
+    if not os.path.exists(module_file_path) or (module and not _installed(module)):
+        raise SingerRuntimeError(
+            f'The {uuid} {role} is set to run on its Python program ({RUNTIME_KEY}: python), '
+            f'whose libraries are not installed: uv pip install "mage-ml[{FALLBACK_EXTRA}]".'
+        )
+    return [PYTHON_COMMAND, module_file_path]
+
+
 def _installed(module: str) -> bool:
     try:
         return importlib.util.find_spec(module) is not None
@@ -108,15 +217,19 @@ def is_engine(command: List[str]) -> bool:
 
 
 def program(role: str, uuid: str, module_file_path: str,
-            standard_module_file_path: Optional[str] = None) -> List[str]:
+            standard_module_file_path: Optional[str] = None,
+            config: Optional[Dict] = None) -> List[str]:
     """
     The command's head for a Singer program: [engine, 'singer', role, uuid] for a connector
-    the engine runs, [python, module_file_path] for the others. A module other than MageML's
-    own (a project's custom connector) always runs as it is.
+    the engine runs, unless its config or MAGE_SINGER_RUNTIME asks for the Python fallback;
+    [python, module_file_path] for the others. A module other than MageML's own (a project's
+    custom connector) always runs as it is.
     """
     custom = (standard_module_file_path is not None and module_file_path
               and os.path.abspath(module_file_path) != os.path.abspath(standard_module_file_path))
     if engine_only(role, uuid) and not custom:
+        if requested_runtime(config) == PYTHON:
+            return _python_fallback(role, uuid, module_file_path)
         return _engine_program(role, uuid)
     extra = None if custom else missing_extra(role, uuid)
     if extra:
@@ -135,7 +248,9 @@ def _engine_program(role: str, uuid: str) -> List[str]:
         raise SingerRuntimeError(
             f'The {uuid} {role} runs on the engine, which is not installed: '
             'uv pip install "mage-ml[integrations]" (Linux x86_64 and aarch64, macOS on Apple '
-            'silicon), or set MAGE_ENGINE_PATH to a mage-service binary.'
+            'silicon), or set MAGE_ENGINE_PATH to a mage-service binary. Elsewhere its Python '
+            f'program runs it: uv pip install "mage-ml[{FALLBACK_EXTRA}]" and set '
+            f'{RUNTIME_KEY}: python in its config (or {RUNTIME_ENV}=python).'
         )
     if uuid not in engine_connectors(binary, role):
         available = ', '.join(engine_connectors(binary, role)) or 'none'
@@ -146,7 +261,8 @@ def _engine_program(role: str, uuid: str) -> List[str]:
     return [binary, 'singer', role, uuid]
 
 
-def command(role: str, uuid: str, module_file_path: str, arguments: List[str]) -> List[str]:
+def command(role: str, uuid: str, module_file_path: str, arguments: List[str],
+            config: Optional[Dict] = None) -> List[str]:
     """The whole command for a Singer program run with `arguments` (a sync, discovery, a
     connection test, a count, a sample, a truncation)."""
-    return [*program(role, uuid, module_file_path), *arguments]
+    return [*program(role, uuid, module_file_path, config=config), *arguments]

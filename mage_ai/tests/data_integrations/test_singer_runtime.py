@@ -1,5 +1,5 @@
-"""Which program runs a Singer connector: the engine's, for the connectors it has, else
-MageML's Python one."""
+"""Which program runs a Singer connector: the engine's, for the connectors it has, unless the
+Python fallback is asked for; else MageML's Python one."""
 import os
 import stat
 import tempfile
@@ -158,9 +158,11 @@ class ConnectorExtrasTest(TestCase):
         extras = self.extras()
         named = {extra for extra, _ in singer_runtime.CONNECTOR_EXTRAS.values()}
         self.assertEqual(named - set(extras), set())
+        # singer-python, the engine connectors' Python fallback, is installed on its own:
+        # the images that install `all` stay without it.
         self.assertEqual(
             {e.split('[')[1].rstrip(']') for e in extras['all']},
-            set(extras) - {'all'},
+            set(extras) - {'all', 'singer-python'},
         )
 
     def test_every_connector_that_imports_more_than_the_shared_code_has_an_extra(self):
@@ -219,6 +221,165 @@ class ConnectorExtrasTest(TestCase):
                 # Folders of the Python programs that vendor their test helpers.
                 needs -= {'base', 'ipdb', 'pytest', 'tap_tester', 'tap_zendesk', 'dremio',
                           'pyodbc'}
+                # The engine runs these; their Python programs are the singer-python
+                # fallback (checked below).
+                if singer_runtime.engine_only(role, uuid) or uuid == 'delta_lake':
+                    continue
                 if needs and (role, uuid) not in singer_runtime.CONNECTOR_EXTRAS:
                     unnamed.append(f'{role} {uuid}: {sorted(needs)}')
         self.assertEqual(unnamed, [])
+
+    def test_the_python_fallback_extra_installs_what_its_programs_import(self):
+        """Each engine connector's Python program imports only what mage-integrations, mage-ml
+        and the singer-python extra install."""
+        import ast
+        import importlib.metadata
+        import re
+        import sys
+        import tomllib
+        import warnings
+
+        with open(os.path.join(self.ROOT, 'pyproject.toml'), 'rb') as f:
+            project = tomllib.load(f)['project']
+        with open(os.path.join(self.ROOT, '..', 'pyproject.toml'), 'rb') as f:
+            mage = tomllib.load(f)['project']
+
+        def names(requirements):
+            return {re.split(r'[<>=~!\[; ]', r, maxsplit=1)[0].lower().replace('_', '-')
+                    for r in requirements}
+
+        listed = (names(project['dependencies'])
+                  | names(project['optional-dependencies']['singer-python'])
+                  | names(mage['dependencies']))
+        # With what they install in turn (boto3 installs botocore).
+        installed, todo = set(), list(listed)
+        while todo:
+            name = todo.pop()
+            if name in installed:
+                continue
+            installed.add(name)
+            try:
+                requires = importlib.metadata.requires(name) or []
+            except importlib.metadata.PackageNotFoundError:
+                continue
+            todo += [n for n in names(r for r in requires if 'extra ==' not in r)
+                     if n not in installed]
+        distributions = importlib.metadata.packages_distributions()
+        package = os.path.join(self.ROOT, 'mage_integrations')
+        missing = []
+        for role, uuids in singer_runtime.ENGINE_ONLY.items():
+            for uuid in uuids:
+                folders = [os.path.join(package, f'{role}s', uuid)]
+                if role == 'source' and uuid == 'dynamodb':
+                    folders.append(os.path.join(package, 'sources', 'mongodb'))
+                connection = os.path.join(package, 'connections', uuid)
+                if os.path.isdir(connection):
+                    folders.append(connection)
+                modules = set()
+                for folder in folders:
+                    for root, _, files in os.walk(folder):
+                        if 'tests' in root.split(os.sep) or '__pycache__' in root:
+                            continue
+                        for name in files:
+                            if not name.endswith('.py'):
+                                continue
+                            with open(os.path.join(root, name)) as f, \
+                                    warnings.catch_warnings():
+                                warnings.simplefilter('ignore', SyntaxWarning)
+                                tree = ast.parse(f.read())
+                            for node in ast.walk(tree):
+                                if isinstance(node, ast.Import):
+                                    modules |= {a.name.split('.')[0] for a in node.names}
+                                elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                                    modules.add((node.module or '').split('.')[0])
+                modules -= set(sys.stdlib_module_names) | {'', '__future__', 'mage_integrations',
+                                                           'mage_ai', 'singer'}
+                for module in sorted(modules):
+                    dists = {d.lower().replace('_', '-')
+                             for d in distributions.get(module, [])}
+                    if not dists:
+                        missing.append(f'{role} {uuid}: {module} (not installed here)')
+                    elif not dists & installed:
+                        missing.append(f'{role} {uuid}: {module} ({sorted(dists)})')
+        self.assertEqual(missing, [])
+
+
+class PythonFallbackTest(TestCase):
+    """The engine's connectors run on their Python programs only when asked, and an engine
+    run's failure says how."""
+
+    SOURCE = os.path.join(
+        os.path.dirname(singer_runtime.__file__), '..', '..', 'mage_integrations',
+        'mage_integrations', 'sources', 'postgresql', '__init__.py')
+
+    def setUp(self):
+        singer_runtime._engine.cache_clear()
+        singer_runtime.engine_connectors.cache_clear()
+        env = {k: v for k, v in os.environ.items() if k != singer_runtime.RUNTIME_ENV}
+        environment = patch.dict(os.environ, env, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def test_the_config_or_the_server_asks_for_the_python_program(self):
+        source = os.path.abspath(self.SOURCE)
+        with patch.object(singer_runtime, '_installed', return_value=True):
+            self.assertEqual(
+                singer_runtime.program('source', 'postgresql', source, source,
+                                       config=dict(singer_runtime='python')),
+                [PYTHON_COMMAND, source])
+            with patch.dict(os.environ, {'MAGE_SINGER_RUNTIME': 'Python'}):
+                self.assertEqual(singer_runtime.program('source', 'postgresql', source, source),
+                                 [PYTHON_COMMAND, source])
+                # The connector's config wins.
+                with patch.object(singer_runtime, '_engine_program',
+                                  return_value=['engine']) as engine:
+                    self.assertEqual(
+                        singer_runtime.program('source', 'postgresql', source, source,
+                                               config=dict(singer_runtime='engine')),
+                        ['engine'])
+                    engine.assert_called_once()
+
+    def test_asking_without_the_extra_or_with_another_value_says_what_to_do(self):
+        source = os.path.abspath(self.SOURCE)
+        with patch.object(singer_runtime, '_installed', return_value=False):
+            with self.assertRaisesRegex(singer_runtime.SingerRuntimeError,
+                                        r'uv pip install "mage-ml\[singer-python\]"'):
+                singer_runtime.program('source', 'postgresql', source, source,
+                                       config=dict(singer_runtime='python'))
+        with self.assertRaisesRegex(singer_runtime.SingerRuntimeError, 'engine or python'):
+            singer_runtime.program('source', 'postgresql', source, source,
+                                   config=dict(singer_runtime='rust'))
+
+    def test_an_engine_failure_says_how_to_run_the_python_program(self):
+        engine_args = ['/bin/mage-service', 'singer', 'destination', 'mysql', '--state', 's']
+        failed = singer_runtime.run_failed(3, 'cmd', engine_args, 'destination', 'mysql')
+        self.assertIsInstance(failed, singer_runtime.subprocess.CalledProcessError)
+        self.assertIn('mage-ml[singer-python]', str(failed))
+        self.assertIn('singer_runtime: python', str(failed))
+        python_args = [PYTHON_COMMAND, '/x/destinations/mysql/__init__.py']
+        self.assertNotIn('singer-python',
+                         str(singer_runtime.run_failed(3, 'cmd', python_args, 'destination',
+                                                       'mysql')))
+        message = singer_runtime.explain_failure('broken', engine_args, 'destination', 'mysql')
+        self.assertTrue(message.startswith('broken\n\n'))
+        self.assertIn('Please report', message)
+        # A connector without a Python program, and a Python run, are left as they are.
+        self.assertEqual(singer_runtime.explain_failure('broken', python_args, 'destination',
+                                                        'mysql'), 'broken')
+        self.assertEqual(singer_runtime.explain_failure('broken', engine_args, 'destination',
+                                                        'snowflake'), 'broken')
+        mssql = singer_runtime.explain_failure('broken', engine_args, 'source', 'mssql')
+        self.assertIn('ODBC driver 18', mssql)
+
+    def test_every_engine_connector_has_its_python_program_and_libraries_named(self):
+        root = os.path.join(os.path.dirname(singer_runtime.__file__), '..', '..',
+                            'mage_integrations', 'mage_integrations')
+        for role, uuids in singer_runtime.ENGINE_ONLY.items():
+            for uuid in uuids:
+                self.assertTrue(
+                    os.path.isfile(os.path.join(root, f'{role}s', uuid, '__init__.py')),
+                    f'{role} {uuid}')
+                self.assertIn((role, uuid), singer_runtime.FALLBACK_MODULES)
+        self.assertEqual(
+            set(singer_runtime.FALLBACK_MODULES),
+            {(r, u) for r, uuids in singer_runtime.ENGINE_ONLY.items() for u in uuids})

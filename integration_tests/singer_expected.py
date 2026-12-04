@@ -4,7 +4,10 @@ that now run only on the engine (ADR-0050): the engine's output is compared with
 parity those tests proved stays checked after the Python programs were removed.
 
 A test asks `expected(fixture, key, compute)`: the recorded value for `key`, or, with
-MAGE_RECORD_PYTHON=1 and the Python program still present, `compute()` run and recorded.
+MAGE_RECORD_PYTHON=1, `compute()` run and recorded. The Python programs came back as the
+opt-in fallback (mage-ml[singer-python]); with MAGE_CHECK_PYTHON_FALLBACK=1 each test also
+runs `compute()` and checks the Python program still writes what was recorded: equal as JSON,
+or as the test's `same(recorded, got)` compares.
 """
 import hashlib
 import json
@@ -14,7 +17,30 @@ from pathlib import Path
 FIXTURES = Path(__file__).parent / 'singer_expected'
 
 
-def expected(fixture: str, key: str, compute):
+def same_json(want, got) -> bool:
+    """Equal as JSON: text holding JSON compared as what it holds, keys in any order, NaN
+    equal to NaN."""
+    import math
+
+    def parsed(value):
+        if isinstance(value, str) and value[:1] in '{[':
+            try:
+                return json.loads(value)
+            except ValueError:
+                return value
+        return value
+
+    want, got = parsed(want), parsed(got)
+    if isinstance(want, dict) and isinstance(got, dict):
+        return set(want) == set(got) and all(same_json(want[k], got[k]) for k in want)
+    if isinstance(want, list) and isinstance(got, list):
+        return len(want) == len(got) and all(same_json(a, b) for a, b in zip(want, got))
+    if isinstance(want, float) and isinstance(got, float) and math.isnan(want):
+        return math.isnan(got)
+    return want == got
+
+
+def expected(fixture: str, key: str, compute, same=None):
     path = FIXTURES / f'{fixture}.json'
     data = json.loads(path.read_text()) if path.exists() else {}
     if key not in data:
@@ -27,7 +53,42 @@ def expected(fixture: str, key: str, compute):
         data[key] = json.loads(json.dumps(compute(), default=str))
         FIXTURES.mkdir(exist_ok=True)
         path.write_text(json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False) + '\n')
+    elif os.getenv('MAGE_CHECK_PYTHON_FALLBACK') == '1' and compute is not None:
+        got = json.loads(json.dumps(compute(), default=str))
+        assert (same or same_json)(data[key], got), (
+            f'The Python fallback wrote other output than recorded for {fixture} {key}: '
+            f'{first_difference(data[key], got)}'
+        )
     return data[key]
+
+
+def first_difference(want, got, path='$') -> str:
+    """Where two JSON values first differ, as a path and both values (text that holds JSON
+    is compared as JSON)."""
+    def parsed(value):
+        if isinstance(value, str) and value[:1] in '{[':
+            try:
+                return json.loads(value)
+            except ValueError:
+                return value
+        return value
+
+    want, got = parsed(want), parsed(got)
+    if isinstance(want, dict) and isinstance(got, dict):
+        for key in sorted(set(want) | set(got), key=str):
+            if key not in want or key not in got:
+                return (f'{path}.{key}: recorded {want.get(key, "<none>")!r:.300}, '
+                        f'Python {got.get(key, "<none>")!r:.300}')
+            if want[key] != got[key]:
+                return first_difference(want[key], got[key], f'{path}.{key}')
+    if isinstance(want, list) and isinstance(got, list):
+        for index, (a, b) in enumerate(zip(want, got)):
+            if a != b:
+                return first_difference(a, b, f'{path}[{index}]')
+        if len(want) != len(got):
+            return f'{path}: recorded {len(want)} items, Python {len(got)}'
+    return (f'{path}: recorded ({type(want).__name__}) {want!r:.300}, '
+            f'Python ({type(got).__name__}) {got!r:.300}')
 
 
 def compact(rows: list, limit: int = 200):

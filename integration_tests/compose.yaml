@@ -524,7 +524,7 @@ services:
     environment:
       JAVA_TOOL_OPTIONS: "-Xmx256m"
     ports:
-      - "${MAGE_TEST_DYNAMODB_PORT:-18000}:8000"
+      - "${MAGE_TEST_DYNAMODB_PORT:-18100}:8000"
 
   # MongoDB 8 refuses to start on Linux 6.19 or newer (its allocator breaks the rseq ABI,
   # SERVER-121912), which some CI runners have; 7.0 is not affected and has change streams.

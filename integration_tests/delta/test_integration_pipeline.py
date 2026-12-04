@@ -88,6 +88,7 @@ def test_the_engine_writes_the_table_the_python_destination_writes(
         return found
 
     want = by_name(expected('delta_lake_s3', 'pipeline_from_postgres',
-                            lambda: synced('python')))
+                            lambda: synced('python'),
+                            same=lambda a, b: by_name(a) == by_name(b)))
     assert want['count'] == 5000
     assert by_name(synced('rust')) == want

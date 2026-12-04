@@ -89,7 +89,8 @@ def test_the_engine_writes_the_files_the_python_destination_writes(
                                             key=lambda c: c['name'])
         return found
 
-    want = by_name(expected('amazon_s3', 'pipeline_from_postgres', lambda: synced('python')))
+    want = by_name(expected('amazon_s3', 'pipeline_from_postgres', lambda: synced('python'),
+                            same=lambda a, b: by_name(a) == by_name(b)))
     assert want['count'] == 5000
     assert 'pyarrow.Field<ordered_at: timestamp[us, tz=UTC]>' in want['columns']
     assert by_name(synced('rust')) == want

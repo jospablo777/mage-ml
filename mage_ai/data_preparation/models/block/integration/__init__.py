@@ -160,6 +160,7 @@ class IntegrationBlock(Block):
                     self.pipeline.source_uuid,
                     self.pipeline.source_file_path,
                     self.pipeline.source_file_path,
+                    config=config,
                 )
                 args = head + [
                     '--config_json',
@@ -203,9 +204,12 @@ class IntegrationBlock(Block):
             proc.communicate()
             if proc.returncode != 0 and proc.returncode is not None:
                 cmd = proc.args if isinstance(proc.args, str) else str(proc.args)
-                raise subprocess.CalledProcessError(
+                raise singer_runtime.run_failed(
                     proc.returncode,
                     filter_out_config_values(cmd, config),
+                    args,
+                    'source',
+                    self.pipeline.source_uuid,
                 )
 
             if engine:
@@ -434,6 +438,7 @@ class IntegrationBlock(Block):
                 self.pipeline.destination_uuid,
                 self.pipeline.destination_file_path,
                 self.pipeline.destination_file_path,
+                config=config,
             ) + [
                 '--config_json',
                 config_json,
@@ -477,9 +482,12 @@ class IntegrationBlock(Block):
             proc.communicate()
             if proc.returncode != 0 and proc.returncode is not None:
                 cmd = proc.args if isinstance(proc.args, str) else str(proc.args)
-                raise subprocess.CalledProcessError(
+                raise singer_runtime.run_failed(
                     proc.returncode,
                     filter_out_config_values(cmd, config),
+                    destination_args,
+                    'destination',
+                    self.pipeline.destination_uuid,
                 )
 
             # Automatically clean up the input file to save space

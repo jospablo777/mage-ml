@@ -181,14 +181,16 @@ class IntegrationPipeline(Pipeline):
             file_path = self.destination_file_path
 
         config_interpolated = interpolate_variables(config, self.__global_variables())
+        from mage_ai.data_integrations import singer_runtime
+
+        is_source = BlockType.DATA_LOADER == block_type
+        role = 'source' if is_source else 'destination'
+        uuid = self.source_uuid if is_source else self.destination_uuid
         try:
             if file_path:
-                from mage_ai.data_integrations import singer_runtime
-
-                is_source = BlockType.DATA_LOADER == block_type
                 run_args = singer_runtime.command(
-                    'source' if is_source else 'destination',
-                    self.source_uuid if is_source else self.destination_uuid,
+                    role,
+                    uuid,
                     file_path,
                     [
                         '--config_json',
@@ -199,6 +201,7 @@ class IntegrationPipeline(Pipeline):
                         ),
                         '--test_connection',
                     ],
+                    config=config_interpolated if isinstance(config_interpolated, dict) else None,
                 )
 
                 proc = subprocess.run(
@@ -222,6 +225,7 @@ class IntegrationPipeline(Pipeline):
                         error = line
                 elif not error and line.startswith('CRITICAL'):
                     error = line
+            error = singer_runtime.explain_failure(error, err.cmd, role, uuid)
             raise Exception(filter_out_config_values(error, config_interpolated))
         except Exception as err:
             raise Exception(filter_out_config_values(str(err), config_interpolated))
@@ -240,16 +244,18 @@ class IntegrationPipeline(Pipeline):
             self.data_loader.file_path,
             self.__global_variables(),
         )
+        from mage_ai.data_integrations import singer_runtime
+
+        is_source = BlockType.DATA_LOADER == block_type
+        role = 'source' if is_source else 'destination'
+        uuid = self.source_uuid if is_source else self.destination_uuid
         try:
             streams = streams if streams else \
                 list(map(lambda s: s['tap_stream_id'], self.streams()))
             if file_path and len(streams) > 0:
-                from mage_ai.data_integrations import singer_runtime
-
-                is_source = BlockType.DATA_LOADER == block_type
                 run_args = singer_runtime.command(
-                    'source' if is_source else 'destination',
-                    self.source_uuid if is_source else self.destination_uuid,
+                    role,
+                    uuid,
                     file_path,
                     [
                         '--config_json',
@@ -262,6 +268,7 @@ class IntegrationPipeline(Pipeline):
                         '--selected_streams_json',
                         json.dumps(streams),
                     ],
+                    config=config,
                 )
 
                 proc = subprocess.run(
@@ -312,7 +319,7 @@ class IntegrationPipeline(Pipeline):
                                 'streams" button and confirm the valid streams. If it does, ' +
                                 'loading sample data for this source may not currently ' +
                                 'be supported.')
-            raise Exception(error)
+            raise Exception(singer_runtime.explain_failure(error, e.cmd, role, uuid))
 
     def count_records(self) -> List[Dict]:
         arr = []
@@ -343,7 +350,7 @@ class IntegrationPipeline(Pipeline):
                             '--selected_streams_json',
                             json.dumps([tap_stream_id]),
                             '--count_records',
-                        ]),
+                        ], config=config),
                         config=config,
                     )
                 )
@@ -368,6 +375,7 @@ class IntegrationPipeline(Pipeline):
                 self.__run_in_subprocess(
                     singer_runtime.command(
                         'source', self.source_uuid, self.source_file_path, run_args,
+                        config=config,
                     ),
                     config=config,
                 )
@@ -388,7 +396,7 @@ class IntegrationPipeline(Pipeline):
                         config_json,
                         '--discover',
                         '--discover_streams',
-                    ]),
+                    ], config=config),
                     config=config,
                 )
             )
@@ -403,7 +411,12 @@ class IntegrationPipeline(Pipeline):
                 config=config,
             )
         except subprocess.CalledProcessError as e:
-            message = e.stderr.decode('utf-8')
+            from mage_ai.data_integrations import singer_runtime
+
+            # Only sources run here (counts, discovery).
+            message = singer_runtime.explain_failure(
+                e.stderr.decode('utf-8'), e.cmd, 'source', self.source_uuid,
+            )
             raise Exception(filter_out_config_values(message, config))
 
     def streams(self, variables: Dict = None) -> List[Dict]:

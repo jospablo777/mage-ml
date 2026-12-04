@@ -2,6 +2,23 @@
 
 ## Next release (unreleased)
 
+### The Python programs come back as an opt-in fallback
+
+- The connectors the engine runs keep their earlier Python programs, restored unchanged
+  (one fix below), as a fallback that is off by default. `uv pip install
+  "mage-ml[singer-python]"` installs their libraries; `singer_runtime: python` in a source's
+  or destination's config, or `MAGE_SINGER_RUNTIME=python` on the server, runs them. A run
+  never switches by itself. When a sync, connection test, discovery or sample fails on the
+  engine, the error ends with these two steps.
+- Every restored program is checked against the output recorded from it before it was
+  removed (`MAGE_CHECK_PYTHON_FALLBACK=1` runs each parity test's Python side too).
+- Fixed in the OpenSearch Python program: a stream with index or metadata fields failed on
+  a logger call (I-799).
+- ClickHouse: `clickhouse+native://` URLs are written over the same server's HTTP
+  interface, their options mapped; options the HTTP driver ignored are logged, not
+  refused. Kafka takes `api_version`; Amplitude its README's `event_types` and
+  `user_property_streams`; SFTP `decryption_config`.
+
 ### An LLM gateway for blocks
 
 - A project with `llm.yaml` gets an LLM gateway (`mage-service llm`, in Rust), which MageML

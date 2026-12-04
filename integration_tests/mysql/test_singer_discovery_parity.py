@@ -54,7 +54,8 @@ def test_discovery_is_the_same(mysql_settings, my, mysql_database):
             assert code == 0, error
             return output.replace(mysql_database, '{database}')
 
-        want = expected('mysql_discovery', key, python)
+        want = expected('mysql_discovery', key, python,
+                        same=lambda a, b: unordered(a) == unordered(b))
         rust = run('rust', config, *flags)
         assert rust[0] == 0, rust[2]
         # The Python source's query had no order: its text depended on the server (I-741).

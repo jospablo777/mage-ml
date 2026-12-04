@@ -49,7 +49,7 @@ The services stay up between runs. PostgreSQL, MySQL, MongoDB, ClickHouse and Mi
 leaves nothing behind. Kafka's heap is 512 MB, Trino's 768 MB within a 2 GB limit,
 ActiveMQ's 256 MB; ClickHouse uses at most 2 GB, RabbitMQ 512 MB, NATS 256 MB, ElasticMQ 128 MB, the Pub/Sub emulator 384 MB, OpenSearch 768 MB (heap 256 MB), InfluxDB 512 MB and
 PostgreSQL's WAL 128 MB; MLflow runs without its job runner and MySQL without its
-performance schema. The suite needs a Docker VM with 16 GB of memory. Ports default to 15432, 16379, 18000, 16566, 15000, 19000, 13306, 17017, 18123,
+performance schema. The suite needs a Docker VM with 16 GB of memory. Ports default to 15432, 16379, 18000, 18100, 16566, 15000, 19000, 13306, 17017, 18123,
 19092, 18080, 15673, 14222, 19324, 18681, 16613, 19200 and 18086;
 set
 `MAGE_TEST_POSTGRES_PORT`, `MAGE_TEST_REDIS_PORT`, `MAGE_TEST_API_PORT`,

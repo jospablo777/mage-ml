@@ -93,8 +93,9 @@ def contents(url, table, result, keep_ids):
 
 
 # Cases the Python OpenSearch program failed on every run (it called the logger with
-# arguments Mage's logger does not take whenever a stream had index or metadata fields):
-# the engine writes what the Elasticsearch program wrote for them.
+# arguments Mage's logger does not take whenever a stream had index or metadata fields;
+# fixed when it came back as the fallback): both write what the Elasticsearch program
+# wrote for them.
 AS_ELASTICSEARCH = {('opensearch', 'index_fields'), ('opensearch', 'metadata_ids')}
 
 
