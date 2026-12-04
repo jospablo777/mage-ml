@@ -33,6 +33,9 @@
 
 - [Train a model on a Ray cluster](/guides/pipelines/train-on-ray): a heavy block sent to Ray
   as a job, its lines back in the block's log; its test runs the page on a Ray head.
+- [Run a heavy block as a Kubernetes Job](/guides/pipelines/heavy-block-on-kubernetes):
+  a block sized with `resources` (and GPUs), run as its own Job; its test runs the page's
+  settings on a kind cluster.
 
 ### Disk use
 

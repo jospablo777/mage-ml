@@ -533,6 +533,7 @@
               "guides/pipelines/run-timeline",
               "guides/pipelines/model-rollout",
               "guides/pipelines/train-on-ray",
+              "guides/pipelines/heavy-block-on-kubernetes",
               "guides/community-examples",
               "guides/pipelines/documentation",
               "guides/pipelines/dependencies",
