@@ -167,6 +167,11 @@ class ExecutorFactory:
                 K8sBlockExecutor,
             )
             return K8sBlockExecutor(**executor_kwargs)
+        elif executor_type == ExecutorType.RAY:
+            from mage_ai.data_preparation.executors.ray_block_executor import (
+                RayBlockExecutor,
+            )
+            return RayBlockExecutor(**executor_kwargs)
         else:
             # Used for local_python or local_python_force
             return BlockExecutor(**executor_kwargs)

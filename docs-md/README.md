@@ -426,6 +426,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Compute resources](production/configuring-production-settings/compute-resource.md)
 - [Local python executor](production/executors/python.md)
 - [Kubernetes executor](production/executors/k8.md)
+- [Ray executor](production/executors/ray.md)
 - [PySpark executor](production/executors/spark.md)
 - [AWS ECS executor](production/executors/aws.md)
 - [Azure Container Instance executor](production/executors/azure.md)

@@ -84,7 +84,7 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
-### Heavy blocks on Kubernetes
+### Heavy blocks on Kubernetes and Ray
 
 - A block's Kubernetes executor takes `resources: {cpu, memory, gpu}`; the project's
   `k8s_executor_config.gpu` says once where the GPU nodes are (node selector,
@@ -92,6 +92,11 @@
   pod prints it. A block whose output the next block could not read (a variables directory
   neither on object storage nor on a volume the Job shares) fails before its Job starts,
   saying why.
+- `executor_type: ray` runs a block on a Ray cluster through its Jobs API: the project
+  uploaded once per content, the block's lines back in its log, `resources` as the job's
+  CPUs, GPUs and memory, the job stopped with the block run. A server on SQLite, or a
+  block with blocks after it and no object storage for outputs, is refused before anything
+  is sent. See [Ray executor](../production/executors/ray.md).
 - Fixed: a server container without environment variables or volume mounts kept every
   block Job from starting (I-776).
 

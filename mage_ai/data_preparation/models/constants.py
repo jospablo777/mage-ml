@@ -93,6 +93,8 @@ class ExecutorType(StrEnum):
     # Force using local python when default executor is set
     LOCAL_PYTHON_FORCE = 'local_python_force'
     PYSPARK = 'pyspark'
+    # A Ray cluster, through its Jobs API (ray_block_executor.py).
+    RAY = 'ray'
 
     @classmethod
     def is_valid_type(cls, executor_type: str) -> bool:

@@ -658,6 +658,7 @@
               "production/configuring-production-settings/compute-resource",
               "production/executors/python",
               "production/executors/k8",
+              "production/executors/ray",
               "production/executors/spark",
               "production/executors/aws",
               "production/executors/azure",

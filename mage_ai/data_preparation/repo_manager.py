@@ -69,6 +69,7 @@ class RepoConfig:
         self.features = None
         self.gcp_cloud_run_config = None
         self.k8s_executor_config = None
+        self.ray_executor_config = None
         self.spark_config = None
         self.notification_config = None
         self.queue_config = None
@@ -132,6 +133,7 @@ class RepoConfig:
             self.features = repo_config.get('features', {})
             self.gcp_cloud_run_config = repo_config.get('gcp_cloud_run_config')
             self.k8s_executor_config = repo_config.get('k8s_executor_config')
+            self.ray_executor_config = repo_config.get('ray_executor_config')
             self.spark_config = repo_config.get('spark_config')
             self.notification_config = repo_config.get('notification_config', dict())
             self.queue_config = repo_config.get('queue_config', dict())
