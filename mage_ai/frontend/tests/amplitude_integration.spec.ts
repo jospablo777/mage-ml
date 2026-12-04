@@ -91,9 +91,11 @@ test('an Amplitude source is set up, tested and previewed in the editor', async 
 
   // Empty keys: the connection test says what is missing and where to find it.
   await page.getByRole('button', { name: 'Test connection' }).click();
-  await expect(page.getByText('Settings > Projects > your project > General')).toBeVisible({
-    timeout: 30_000,
-  });
+  // The closed documentation has the same words in its settings table: the visible one is
+  // the test's answer.
+  await expect(
+    page.getByText('Settings > Projects > your project > General').filter({ visible: true }),
+  ).toBeVisible({ timeout: 30_000 });
 
   // The settings, typed as a user does.
   const editor = page.locator('.monaco-editor').first();
