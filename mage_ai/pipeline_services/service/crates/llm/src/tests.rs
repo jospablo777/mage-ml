@@ -280,3 +280,106 @@ fn metrics_count_calls_tokens_cost_and_refusals_per_pipeline_and_route() {
         assert!(text.contains(line), "{line} not in\n{text}");
     }
 }
+
+/// Odd values for every place a value goes.
+fn odd_values() -> Vec<Value> {
+    vec![
+        Value::Null,
+        json!(0),
+        json!(-1),
+        json!(u64::MAX),
+        json!(-1e308),
+        json!(f64::MAX),
+        json!(""),
+        json!("x".repeat(5000)),
+        json!("\u{0}<EMAIL_1>{{"),
+        json!([]),
+        json!([null, 1, "a"]),
+        json!({}),
+        json!({"a": {"b": [1]}}),
+        json!(true),
+    ]
+}
+
+#[test]
+fn odd_settings_are_refused_or_taken_never_a_panic() {
+    let route_keys = [
+        "provider",
+        "model",
+        "base_url",
+        "api_key_env",
+        "price",
+        "requests_per_minute",
+        "timeout_seconds",
+    ];
+    let mut runs = 0;
+    for key in route_keys {
+        for value in odd_values() {
+            let mut route = json!({"provider": "openai", "model": "x",
+                                   "base_url": "http://127.0.0.1:9"});
+            route[key] = value.clone();
+            for config in [
+                json!({"routes": {"m": [route.clone()]}}),
+                json!({"routes": {"m": [route.clone()]}, "limits": value.clone()}),
+                json!({"routes": {"m": [route.clone()]}, "cache": {"ttl_seconds": value}}),
+                json!({"routes": {"m": [route.clone()]}, "redact": [value]}),
+                json!({"routes": value}),
+            ] {
+                runs += 1;
+                let parsed = std::panic::catch_unwind(|| Settings::parse(&config));
+                assert!(parsed.is_ok(), "panicked on {config}");
+            }
+        }
+    }
+    assert!(runs > 400);
+}
+
+#[test]
+fn odd_requests_get_an_answer_never_a_panic() {
+    // A provider that answers anything with odd bodies: not JSON, no choices, wrong types.
+    let mut answers = Vec::new();
+    for _ in 0..40 {
+        answers.push((
+            200,
+            json!({"choices": "none", "usage": {"prompt_tokens": -5}}),
+        ));
+        answers.push((200, json!([1, 2])));
+        answers.push((200, json!({"choices": [{"message": {"content": 7}}]})));
+    }
+    let provider = fake(answers);
+    let (gateway, _dir) = gateway(json!({
+        "routes": {"m": [{"provider": "openai", "base_url": provider.url, "model": "x"}]},
+        "redact": ["email", "phone", "credit_card", "iban"],
+        "cache": {"ttl_seconds": 60},
+        "limits": {"run_usd": 1.0, "pipeline_day_usd": 1.0}
+    }));
+    let gateway = std::sync::Arc::new(gateway);
+    let mut runs = 0;
+    for field in [
+        "model",
+        "messages",
+        "temperature",
+        "stream",
+        "cache",
+        "max_tokens",
+    ] {
+        for value in odd_values() {
+            let mut request = json!({"model": "m", "messages": [
+                {"role": "user", "content": "Mail ana@shop.io, card 4111 1111 1111 1111"}]});
+            request[field] = value.clone();
+            let mut with_parts = request.clone();
+            with_parts["messages"] = json!([{"role": value.clone(), "content": [value.clone(),
+                {"type": "text", "text": value.clone()}]}]);
+            for asked in [request, with_parts, value.clone()] {
+                runs += 1;
+                let gateway = gateway.clone();
+                let answered = std::panic::catch_unwind(move || {
+                    let _ = gateway.chat(asked, &context("r"));
+                });
+                assert!(answered.is_ok(), "panicked on {field} = {value}");
+            }
+        }
+    }
+    assert!(runs > 200);
+    assert!(gateway.metrics().contains("mage_llm_calls_total"));
+}

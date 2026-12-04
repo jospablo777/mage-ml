@@ -70,11 +70,25 @@ fn send(
             next: next_route_may_answer(status),
         });
     }
-    serde_json::from_str(&text).map_err(|e| Failure {
+    let answer: Value = serde_json::from_str(&text).map_err(|e| Failure {
         status: 502,
         message: format!("{} answered what is not JSON: {e}", route.label()),
         next: true,
-    })
+    })?;
+    // An answer is an object with choices; anything else (an array, a string) is the
+    // route's failure, not a block's crash.
+    if !answer.get("choices").is_some_and(Value::is_array) {
+        return Err(Failure {
+            status: 502,
+            message: format!(
+                "{} answered JSON without choices: {}",
+                route.label(),
+                text.chars().take(200).collect::<String>()
+            ),
+            next: true,
+        });
+    }
+    Ok(answer)
 }
 
 /// Whether another route may answer what this one refused: a refused key (401, 403), a

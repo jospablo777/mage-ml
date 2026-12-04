@@ -141,6 +141,16 @@ class LLMGatewayTest(TestCase):
         self.assertEqual(self.ready.seen, [])
 
 
+class LLMAnswerTest(TestCase):
+    def test_an_answer_without_text_says_so(self):
+        for answer in ({'choices': []}, {'choices': [{'message': {}}]}, {}):
+            with mock.patch.object(llm, 'complete', return_value=answer):
+                with self.assertRaises(llm.LLMError) as missing:
+                    llm.chat([{'role': 'user', 'content': 'hi'}])
+            self.assertEqual(missing.exception.status, 502)
+            self.assertIn('no text', str(missing.exception))
+
+
 class LLMWithoutGatewayTest(TestCase):
     def test_without_a_gateway_the_error_says_what_to_add(self):
         with mock.patch.dict(os.environ, {}, clear=False):

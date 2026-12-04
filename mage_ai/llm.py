@@ -112,7 +112,10 @@ def chat(messages: List[Dict[str, Any]], model: str = 'default',
          context: Optional[Dict[str, Any]] = None, **params) -> str:
     """The answer's text."""
     answer = complete(messages, model=model, context=context, **params)
-    return answer['choices'][0]['message']['content']
+    try:
+        return answer['choices'][0]['message']['content']
+    except (KeyError, IndexError, TypeError):
+        raise LLMError(502, f'The answer has no text: {json.dumps(answer)[:500]}') from None
 
 
 def usage(run: Optional[str] = None, pipeline: Optional[str] = None) -> Dict:

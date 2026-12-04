@@ -179,11 +179,9 @@ impl Gateway {
             .unwrap_or(false);
         self.check_limits(context)?;
         let mut redacted = redact::Redacted::default();
-        redact::Redacted::messages(
-            &mut redacted,
-            &self.settings.redact,
-            &mut request["messages"],
-        );
+        if let Some(messages) = request.get_mut("messages") {
+            redacted.messages(&self.settings.redact, messages);
+        }
 
         let deterministic =
             asked_cache || request.get("temperature").and_then(Value::as_f64) == Some(0.0);
@@ -312,7 +310,9 @@ fn restore(answer: &mut Value, redacted: &redact::Redacted) {
     if redacted.originals.is_empty() {
         return;
     }
-    for choice in answer["choices"].as_array_mut().into_iter().flatten() {
+    // get_mut, not indexing: indexing a value that is not an object panics.
+    let choices = answer.get_mut("choices").and_then(Value::as_array_mut);
+    for choice in choices.into_iter().flatten() {
         if let Some(Value::String(text)) =
             choice.get_mut("message").and_then(|m| m.get_mut("content"))
         {
