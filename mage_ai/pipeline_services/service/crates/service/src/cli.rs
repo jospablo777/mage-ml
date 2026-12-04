@@ -56,6 +56,23 @@ pub(crate) enum Command {
         #[arg(long, value_delimiter = ',')]
         serve: Vec<String>,
     },
+    /// Serve the LLM gateway for blocks: an OpenAI-compatible chat endpoint over the
+    /// project's llm.yaml (as JSON), with routing, redaction, a cache, limits and usage per
+    /// run (LLM_GATEWAY.md).
+    Llm {
+        /// The settings: the project's llm.yaml as JSON.
+        #[arg(long)]
+        config: std::path::PathBuf,
+        /// Where usage and the cache are kept (llm.db).
+        #[arg(long)]
+        store: std::path::PathBuf,
+        /// The address to listen on; port 0 picks a free one, printed when it listens.
+        #[arg(long, default_value = "127.0.0.1:0")]
+        listen: std::net::SocketAddr,
+        /// Exit when the process that started the gateway is gone.
+        #[arg(long)]
+        exit_with_parent: bool,
+    },
     /// Check that each stream's source and sinks answer, read-only, then exit: 0 when none
     /// failed.
     CheckConnections {

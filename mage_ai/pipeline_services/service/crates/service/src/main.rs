@@ -31,6 +31,7 @@ mod ibm;
 mod jobs;
 mod keyed_state;
 mod lineage;
+mod llm;
 mod monitor;
 mod python;
 mod resident;
@@ -147,6 +148,19 @@ fn main() -> ExitCode {
             Command::Jobs(args) => {
                 log::to_stderr();
                 jobs::run(args).await
+            }
+            Command::Llm {
+                config,
+                store,
+                listen,
+                exit_with_parent,
+            } => {
+                if exit_with_parent {
+                    gateway::exit_with_parent();
+                }
+                llm::serve(&config, &store, listen)
+                    .await
+                    .map(|_| ExitCode::SUCCESS)
             }
             Command::Gateway {
                 listen,

@@ -717,6 +717,16 @@ async def main(
 
     health.start()
 
+    # The project's LLM gateway when it has llm.yaml: block runs started from here on get
+    # its address and token. A gateway that cannot start leaves the server up; blocks that
+    # call it get the reason.
+    from mage_ai import llm_gateway
+
+    try:
+        llm_gateway.ensure_started()
+    except Exception as error:  # noqa: BLE001 - the server runs without it
+        logger.error(f'The LLM gateway did not start: {error}')
+
     db_connection.start_session(force=True)
     latest_user_activity.update_latest_activity()
 

@@ -90,6 +90,7 @@ const LAYERS: &[Layer] = &[
             "mage-connector-kinesis",
             "mage-connector-mssql",
             "mage-ledger",
+            "mage-llm",
         ],
         may_depend_on: &["domain", "support"],
         isolated: true,
