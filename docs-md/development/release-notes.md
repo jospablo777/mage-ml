@@ -10,6 +10,11 @@
   engine's export refuses those for an image. A run on this machine now passes them to the
   engine through its environment (never into the build), and leaves `auto_ack` out with a
   note, since the engine acknowledges after its sinks. A service image still refuses them.
+- A NATS nkey seed (`nkeys_seed_str`) or the password of `user_credentials: [user,
+  password]` written in the file is passed the same way.
+- Kafka sources with Protobuf messages (`serialization_method: PROTOBUF` and a
+  `schema_classpath`) run on the engine, which decodes them in Rust with the descriptors the
+  needs neither the class nor `protobuf`.
 - Fixed: a `serde_config` or `consume_config` that was not a mapping crashed the export
   instead of saying what to write (I-779).
 

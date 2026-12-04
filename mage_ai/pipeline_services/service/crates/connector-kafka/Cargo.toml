@@ -22,6 +22,8 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 num-bigint = "0.4"
 ureq = { version = "3", features = ["json"] }
+# Protobuf messages decoded with their descriptor set, written as proto3 JSON.
+prost-reflect = { version = "0.16", features = ["serde"] }
 
 [dev-dependencies]
 tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "time", "sync"] }

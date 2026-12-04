@@ -212,6 +212,10 @@ serde_config:
   from path.to.schema import SchemaClass
   ```
 
+Blocks get each message as `MessageToDict` writes it. Pipelines that run on the engine
+decode the messages in Rust with the class's descriptors, which the export takes from the
+class: see [stream services](/production/stream-services).
+
 ## Pass raw message to transformer
 
 ```yaml

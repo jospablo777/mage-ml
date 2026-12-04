@@ -17,7 +17,8 @@ pipeline can also run on [Spark Structured Streaming](spark-streams.md).
 | Sinks | Kafka, NATS JetStream, RabbitMQ, IBM MQ, ActiveMQ, Google Cloud Pub/Sub, Amazon Kinesis, MongoDB, PostgreSQL, MySQL, SQL Server, ClickHouse, Elasticsearch, OpenSearch, InfluxDB, Apache Iceberg, Delta Lake (Azure Data Lake included), object storage (S3, GCS, Azure, disk), HTTP, Feast, Amplitude; BigQuery, Snowflake, Redshift, DuckDB, Trino, Oracle and sinks written in Python as [Python sinks](#python-sources-and-sinks); `dummy` prints each message |
 
 The export stops, with the reason, on what a service can't run the same way as MageML yet:
-Pulsar, Protobuf messages, and passwords written in the file.
+Pulsar, and, for an image, passwords written in the file (a run on this machine passes
+them to the engine through its environment).
 
 ## Connectors at a glance
 
@@ -100,6 +101,7 @@ What blocks receive, as MageML's sources hand it over:
 | JSON messages (the default) | Each message's JSON value |
 | `serialization_method: RAW_VALUE` | The bytes (a Rust block takes `Vec<Vec<u8>>`); text for SQS |
 | `serialization_method: AVRO` (Kafka) | JSON decoded with the registry's schemas |
+| `serialization_method: PROTOBUF` (Kafka) | JSON as `MessageToDict` writes it |
 | Kafka with `include_metadata: true` | `{"data": <value>, "metadata": {"key", "partition", "offset", "time", "topic"}}` |
 | `azure_event_hub` | `{"data": <the body as text>}` |
 | `rabbitmq` | `Payload(method, properties, body)`, `body` in bytes |
@@ -231,6 +233,20 @@ sasl_config:
     schema_registry_url: https://registry.example.com
     schema_registry_username: "{{ env_var('REGISTRY_USER') }}"
     schema_registry_password: "{{ env_var('REGISTRY_PASSWORD') }}"
+  ```
+- Protobuf messages (Mage's `serialization_method: PROTOBUF`) are decoded by the service
+  too. The export imports the class `schema_classpath` names, as MageML's source does, and
+  puts its descriptors (its `.proto` file and the files that file imports) in the build, so
+  the service needs neither the class nor the `protobuf` package. Blocks get the JSON
+  `MessageToDict` gives: field names in lowerCamelCase, 64-bit integers as strings, enums by
+  name, bytes as base64, fields at their default value left out, timestamps as RFC 3339 text.
+  A message that does not parse fails on its own, with the reason in its dead letter's
+  `mage-error` header. Without `schema_classpath`, messages are read as JSON, as in MageML.
+
+```yaml
+  serde_config:
+    serialization_method: PROTOBUF
+    schema_classpath: my_project.schemas.orders_pb2.Order
   ```
 - IBM Event Streams credentials: see [IBM Cloud](../integrations/ibm-cloud.md).
 

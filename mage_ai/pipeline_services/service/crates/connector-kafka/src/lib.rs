@@ -20,6 +20,7 @@
 
 pub mod avro;
 pub mod check;
+pub mod protobuf;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};

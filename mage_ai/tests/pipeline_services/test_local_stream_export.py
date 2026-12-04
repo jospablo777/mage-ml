@@ -131,3 +131,31 @@ class LocalStreamExportTest(TestCase):
                 ''', role='source')
                 self.assertTrue(any(f'{key} is a mapping of settings' in p for p in problems),
                                 problems)
+
+    def test_a_nats_seed_and_credentials_password(self):
+        found, capture, problems = self.settings('''
+            connector_type: nats
+            server_url: nats://localhost:4222
+            subject: orders
+            nkeys_seed_str: SUAEXAMPLESEED
+            user_credentials: [app, hidden]
+        ''')
+        self.assertEqual(problems, [])
+        self.assertEqual(found['config']['nkeys_seed_str'],
+                         {'$parts': [{'env': 'MAGE_LOCAL_ORDERS_OUT_NKEYS_SEED_STR'}]})
+        self.assertEqual(found['config']['user_credentials'], [
+            'app', {'$parts': [{'env': 'MAGE_LOCAL_ORDERS_OUT_USER_CREDENTIALS'}]}])
+        self.assertEqual(capture.local_env, {
+            'MAGE_LOCAL_ORDERS_OUT_NKEYS_SEED_STR': 'SUAEXAMPLESEED',
+            'MAGE_LOCAL_ORDERS_OUT_USER_CREDENTIALS': 'hidden',
+        })
+        # A credentials file is a path, not a secret: it stays.
+        found, capture, problems = self.settings('''
+            connector_type: nats
+            server_url: nats://localhost:4222
+            subject: orders
+            user_credentials: /etc/nats/app.creds
+        ''')
+        self.assertEqual(problems, [])
+        self.assertEqual(found['config']['user_credentials'], '/etc/nats/app.creds')
+        self.assertEqual(capture.local_env, {})

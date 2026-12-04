@@ -137,7 +137,7 @@ pub(crate) enum Polled {
     PartitionEnd(i32),
 }
 
-/// A polled message and its value decoded for the blocks (Avro as JSON), or why it could
+/// A polled message and its value decoded for the blocks (Avro and Protobuf as JSON), or why it could
 /// not be: then the message keeps its bytes and says why in a mage-decode-error header.
 pub(crate) struct Fetched {
     message: rdkafka::message::OwnedMessage,
@@ -147,7 +147,7 @@ pub(crate) struct Fetched {
 
 /// How the poll thread turns a message into the value blocks get.
 pub(crate) struct Reading {
-    decoder: Option<avro::AvroDecoder>,
+    decoder: Option<MessageDecoder>,
     /// Mage's include_metadata: `{"data": <value>, "metadata": {key, partition, offset,
     /// time, topic}}`.
     include_metadata: bool,
@@ -158,7 +158,7 @@ impl Fetched {
         let (mut value, error) = match (reading.decoder.as_mut(), message.payload()) {
             (Some(decoder), Some(payload)) => match decoder.decode(payload) {
                 Ok(json) => (Some(json), None),
-                Err(error) => (None, Some(format!("Avro: {error}"))),
+                Err(error) => (None, Some(error)),
             },
             _ => (None, None),
         };

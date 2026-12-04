@@ -85,9 +85,29 @@ pub(crate) fn event_streams(
     Ok(())
 }
 
-/// Mage's serde_config: JSON (and text) as they are, or Avro decoded with the schemas of a
-/// schema registry.
-pub(crate) fn message_decoder(config: &Value) -> Result<Option<avro::AvroDecoder>, ConnectorError> {
+/// How a source turns a message's bytes into the JSON blocks get.
+pub(crate) enum MessageDecoder {
+    Avro(avro::AvroDecoder),
+    Protobuf(protobuf::ProtobufDecoder),
+}
+
+impl MessageDecoder {
+    pub(crate) fn decode(&mut self, payload: &[u8]) -> Result<Vec<u8>, String> {
+        match self {
+            MessageDecoder::Avro(decoder) => {
+                decoder.decode(payload).map_err(|e| format!("Avro: {e}"))
+            }
+            MessageDecoder::Protobuf(decoder) => decoder
+                .decode(payload)
+                .map_err(|e| format!("Protobuf: {e}")),
+        }
+    }
+}
+
+/// Mage's serde_config: JSON (and text) as they are, Avro decoded with the schemas of a
+/// schema registry, or Protobuf with the descriptor set the export took from the message's
+/// class.
+pub(crate) fn message_decoder(config: &Value) -> Result<Option<MessageDecoder>, ConnectorError> {
     let Some(serde) = config.get("serde_config") else {
         return Ok(None);
     };
@@ -97,16 +117,32 @@ pub(crate) fn message_decoder(config: &Value) -> Result<Option<avro::AvroDecoder
     match method.as_str() {
         // RAW_VALUE: the bytes as they are; the stream hands them to blocks as bytes.
         "JSON" | "RAW_VALUE" => Ok(None),
-        "AVRO" => Ok(Some(avro::AvroDecoder::new(avro::RegistryConfig {
-            url: text(serde, "schema_registry_url").ok_or_else(|| {
-                ConnectorError::fatal("Kafka source: AVRO messages need schema_registry_url.")
-            })?,
-            username: text(serde, "schema_registry_username"),
-            password: text(serde, "schema_registry_password"),
-        }))),
+        "AVRO" => Ok(Some(MessageDecoder::Avro(avro::AvroDecoder::new(
+            avro::RegistryConfig {
+                url: text(serde, "schema_registry_url").ok_or_else(|| {
+                    ConnectorError::fatal("Kafka source: AVRO messages need schema_registry_url.")
+                })?,
+                username: text(serde, "schema_registry_username"),
+                password: text(serde, "schema_registry_password"),
+            },
+        )))),
+        "PROTOBUF" => {
+            let (Some(set), Some(message)) =
+                (text(serde, "descriptor_set"), text(serde, "message"))
+            else {
+                return Err(ConnectorError::fatal(
+                    "Kafka source: PROTOBUF messages need descriptor_set (a base64 \
+                     FileDescriptorSet) and message (its full name); the export writes both \
+                     from schema_classpath.",
+                ));
+            };
+            protobuf::ProtobufDecoder::new(&set, &message)
+                .map(|decoder| Some(MessageDecoder::Protobuf(decoder)))
+                .map_err(|e| ConnectorError::fatal(format!("Kafka source: PROTOBUF: {e}")))
+        }
         other => Err(ConnectorError::fatal(format!(
             "Kafka source: {other} messages are not read by services; they read JSON, text, \
-             raw bytes and Avro (with a schema registry)."
+             raw bytes, Avro (with a schema registry) and Protobuf."
         ))),
     }
 }

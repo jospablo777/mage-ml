@@ -2,8 +2,11 @@
 Stream connectors: each source's and sink's settings as the engine takes them, checked and
 with secrets as environment references.
 """
+import base64
+import importlib
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
@@ -1477,12 +1480,15 @@ MAPPING_SETTINGS = {
 }
 
 
-# Settings that hold secrets, by name (a password, a token, a key or a connection string).
+# Settings that hold secrets, by name (a password, a token, a key, a connection string or a
+# NATS nkey seed).
 SECRET_SETTING = re.compile(
     r'(^|_)(password|passwd|secret|token|api_key|access_key|secret_key|private_key|'
-    r'connection_str|connection_string)$',
+    r'connection_str|connection_string|seed|seed_str)$',
     re.IGNORECASE,
 )
+# Settings that are a list with a secret at a position: NATS user_credentials [user, password].
+LIST_SECRETS = {'user_credentials': 1}
 # Settings that name a file on this machine, and how a local run passes it to the engine.
 LOCAL_FILE_SETTINGS = {
     'path_to_credentials_json_file': 'GOOGLE_APPLICATION_CREDENTIALS',
@@ -1536,9 +1542,55 @@ def _localized(config, block_uuid: str, capture_: Capture, where: str,
             variable = _local_variable(block_uuid, here)
             capture_.local_env[variable] = str(value)
             found[key] = {'$parts': [{'env': variable}]}
+        elif key in LIST_SECRETS and isinstance(value, (list, tuple)) \
+                and len(value) > LIST_SECRETS[key] and _literal(value[LIST_SECRETS[key]]):
+            variable = _local_variable(block_uuid, here)
+            capture_.local_env[variable] = str(value[LIST_SECRETS[key]])
+            found[key] = [*value]
+            found[key][LIST_SECRETS[key]] = {'$parts': [{'env': variable}]}
         else:
             found[key] = value
     return found
+
+
+def _protobuf_serde(classpath: str, project: Path, where: str,
+                    problems: List[str]) -> Optional[Dict]:
+    """
+    Mage's PROTOBUF serde for the engine: the message class named by schema_classpath
+    (`package.module.Class`, imported as Mage's Kafka source imports it), as its full name and
+    the FileDescriptorSet of its file and every file that file imports, base64. The manifest
+    carries the descriptors, so neither the class nor protobuf is needed where the engine runs.
+    """
+    module_name, _, class_name = classpath.rpartition('.')
+    added = [str(folder) for folder in (project, project.parent) if str(folder) not in sys.path]
+    sys.path.extend(added)
+    try:
+        if not module_name:
+            raise ImportError('it names no module')
+        descriptor = getattr(importlib.import_module(module_name), class_name).DESCRIPTOR
+        from google.protobuf import descriptor_pb2
+    except Exception as error:  # noqa: BLE001 - any failure of the user's module is reported
+        problems.append(
+            f'{where}: schema_classpath {classpath} could not be imported here: {error}.')
+        return None
+    finally:
+        for folder in added:
+            sys.path.remove(folder)
+    files: Dict[str, object] = {}
+
+    def add(file) -> None:
+        if file.name in files:
+            return
+        for dependency in file.dependencies:
+            add(dependency)
+        proto = descriptor_pb2.FileDescriptorProto()
+        file.CopyToProto(proto)
+        files[file.name] = proto
+
+    add(descriptor.file)
+    descriptor_set = descriptor_pb2.FileDescriptorSet(file=list(files.values()))
+    return dict(serialization_method='PROTOBUF', message=descriptor.full_name,
+                descriptor_set=base64.b64encode(descriptor_set.SerializeToString()).decode())
 
 
 def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline,
@@ -1684,12 +1736,21 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
         elif method == 'RAW_VALUE':
             # The blocks get each message's bytes, as in Mage.
             config['serde_config'] = dict(serialization_method='RAW_VALUE')
+        elif method == 'PROTOBUF' and serde.get('schema_classpath'):
+            # Decoded by the engine with the class's descriptors, to MessageToDict's JSON.
+            protobuf = _protobuf_serde(str(serde['schema_classpath']), capture_.project,
+                                       where, problems)
+            if protobuf:
+                config['serde_config'] = protobuf
+            else:
+                config.pop('serde_config', None)
         else:
-            if method != 'JSON':
+            # PROTOBUF without schema_classpath: Mage reads the messages as JSON.
+            if method not in ('JSON', 'PROTOBUF'):
                 problems.append(
                     f'{where}: {method} messages are not supported by services yet; services '
-                    'read JSON messages, text, raw bytes (RAW_VALUE), and Avro with a schema '
-                    'registry.'
+                    'read JSON messages, text, raw bytes (RAW_VALUE), Avro with a schema '
+                    'registry, and Protobuf.'
                 )
             config.pop('serde_config', None)
         offset = config.get('offset')
