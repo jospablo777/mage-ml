@@ -12,6 +12,9 @@ Instead, the block is executed in the same process that the code editor is runni
 
 If your MageML app is deployed in a **Kubernetes cluster**, you can configure the **Kubernetes Executor** (`executor_type: k8s`) to run each block in its own Kubernetes pod.
 
+The server needs the Kubernetes client: `uv pip install "mage-ml[k8s]"` (`mage-ml[all]` has
+it too).
+
 **Defaults:**
 - Namespace: `default`
 - **Job name format:** `mage-data-prep-block-{block_run_id}` (the leading `mage` is `MAGE_CLUSTER_UUID`)

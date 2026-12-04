@@ -210,6 +210,10 @@ ibm = [
   "mage-ml[db2]",
   "mage-ml[ibm-mq]",
 ]
+# Blocks as Kubernetes Jobs (executor_type: k8s) and deploys to Kubernetes.
+k8s = [
+  "kubernetes>=33,<38",
+]
 mlflow = [
   "mlflow-skinny>=3.17,<4",
   # MLflow 3 saves scikit-learn models with skops by default.
@@ -318,7 +322,7 @@ all = [
   "google-cloud-iam>=2.20.0",
   "google-cloud-pubsub>=2.30.0",
   "google-cloud-run>=0.16",
-  "kubernetes>=33,<38",
+  "mage-ml[k8s]",
   "opentelemetry-api>=1.40.0",
   "opentelemetry-exporter-otlp>=1.40.0",
   "opentelemetry-exporter-prometheus>=0.61b0",

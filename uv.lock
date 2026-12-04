@@ -4701,6 +4701,9 @@ integrations-all = [
     { name = "mage-integrations", extra = ["all"] },
     { name = "mageml-engine" },
 ]
+k8s = [
+    { name = "kubernetes" },
+]
 mlflow = [
     { name = "mlflow-skinny" },
     { name = "skops" },
@@ -4867,7 +4870,7 @@ requires-dist = [
     { name = "jupyter-client", specifier = ">=8.6,<9" },
     { name = "jupyter-server", specifier = ">=2.20.0" },
     { name = "kafka-python", marker = "extra == 'streaming'", specifier = ">=2.3.2,<3" },
-    { name = "kubernetes", marker = "extra == 'all'", specifier = ">=33,<38" },
+    { name = "kubernetes", marker = "extra == 'k8s'", specifier = ">=33,<38" },
     { name = "ldap3", specifier = "==2.9.1" },
     { name = "lxml", marker = "extra == 'redshift'", specifier = ">=6.1,<7" },
     { name = "lz4", marker = "extra == 'streaming'", specifier = ">=4.3" },
@@ -4884,6 +4887,7 @@ requires-dist = [
     { name = "mage-ml", extras = ["google-cloud-storage"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["ibm-mq"], marker = "extra == 'ibm'" },
     { name = "mage-ml", extras = ["integrations"], marker = "extra == 'integrations-all'" },
+    { name = "mage-ml", extras = ["k8s"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["mlflow"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["mongodb"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["mssql"], marker = "extra == 'all'" },
@@ -4977,7 +4981,7 @@ requires-dist = [
     { name = "werkzeug", marker = "extra == 'dbt'", specifier = ">=3.1.6" },
     { name = "zstandard", marker = "extra == 'streaming'", specifier = ">=0.23" },
 ]
-provides-extras = ["airtable", "azure", "bigquery", "chroma", "clickhouse", "dbt", "duckdb", "geo", "great-expectations", "google-cloud-storage", "hdf5", "mongodb", "pinot", "mysql", "oracle", "pointblank", "postgres", "db2", "druid", "mssql", "mssql-odbc", "ibm-mq", "ibm", "mlflow", "qdrant", "redshift", "s3", "snowflake", "spark", "spark-connect", "streaming", "r", "rust", "trino", "integrations", "integrations-all", "services", "all"]
+provides-extras = ["airtable", "azure", "bigquery", "chroma", "clickhouse", "dbt", "duckdb", "geo", "great-expectations", "google-cloud-storage", "hdf5", "mongodb", "pinot", "mysql", "oracle", "pointblank", "postgres", "db2", "druid", "mssql", "mssql-odbc", "ibm-mq", "ibm", "k8s", "mlflow", "qdrant", "redshift", "s3", "snowflake", "spark", "spark-connect", "streaming", "r", "rust", "trino", "integrations", "integrations-all", "services", "all"]
 
 [package.metadata.requires-dev]
 dev = [
