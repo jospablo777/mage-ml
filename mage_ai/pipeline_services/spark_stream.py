@@ -149,8 +149,9 @@ def _state_differences(blocks: List[Dict[str, Any]],
         found.append('Blocks key their state by different fields ('
                      + ', '.join(f'{b}: {k}' for b, k in keys.items())
                      + '); on Spark the stream groups its messages by one key for now.')
-    if windows:
-        found.append('Keyed state next to a window block runs on the engine only for now.')
+    if windows and not all(w.get('upstream') for w in windows):
+        found.append('Keyed state next to a window that reads the source runs on the engine '
+                     'only for now: on Spark the window follows the blocks with state.')
     for key in set(keys.values()):
         if not FIELD_PATH.match(key):
             found.append(f'state_key {key}: Spark reads fields by plain dotted names (letters, '

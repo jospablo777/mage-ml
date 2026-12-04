@@ -102,8 +102,8 @@ mage service deploy orders-spark --env prod
 
 `mage spark-stream --check` says whether a pipeline can run, without starting it. A pipeline
 with anything else is refused with the list: other sources and sinks, exactly-once
-delivery with Kafka sinks or dead letters, keyed state next to a window or keyed by
-different fields, SQL, lookup, Rust and R stream blocks, and event time without a
+delivery with Kafka sinks or dead letters, keyed state next to a window that reads the
+source or keyed by different fields, SQL, lookup, Rust and R stream blocks, and event time without a
 window or keyed state. Those run on the engine. Broadcast values are set through the stream service's
 API, which Spark does not have: blocks read an empty `kwargs['broadcast']`.
 
@@ -152,8 +152,12 @@ source's messages by the key (`transformWithState`):
   messages are dropped (`on_late: pass`). Without event time, timers follow the time
   batches arrive. When one fires, the blocks run with its key in `fired` and no messages,
   and it is removed unless the block sets it again.
-- Every block with keyed state names the same field; keyed state next to a window block,
-  and `checkpoint`, run on the engine only.
+- A window after the blocks with keyed state reads their output: each output message's
+  event time (the `event_time` field) goes with it, and Spark passes the watermark on to
+  the window (`transformWithState` with an event-time column), so the window closes as it
+  does after other blocks.
+- Every block with keyed state names the same field; keyed state next to a window that
+  reads the source, and `checkpoint`, run on the engine only.
 
 ## Tables
 

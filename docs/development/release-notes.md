@@ -33,6 +33,8 @@
 
 - Keyed state on Spark runs its timers on the stream's event time when it has one, as on the
   engine: a timer fires when the watermark passes it. Such pipelines were refused.
+- A window block after blocks with keyed state runs on Spark: the state's output carries
+  its event time and Spark's watermark on to the window.
 
 ### Tutorials
 

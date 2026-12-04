@@ -195,3 +195,98 @@ def test_event_time_timers_fire_when_the_watermark_passes_them(
     finally:
         producer.close()
         out.close()
+
+
+NUMBER = '''
+@transformer
+def number(messages, *args, **kwargs):
+    state = kwargs['state']
+    out = []
+    for m in messages:
+        key = str(m['card'])
+        state[key] = state.get(key, 0) + 1
+        out.append(dict(m, nth=state[key]))
+    return out
+'''
+NUMBERED_WINDOW = '''
+window:
+  key: card
+  type: tumbling
+  size_seconds: 10
+  aggregate:
+    payments: count
+    highest: {max: nth}
+'''
+
+
+def test_keyed_state_feeds_a_window(
+    kafka_bootstrap, spark_remote, mage_project, topics,  # noqa: F811
+):
+    """Keyed state before a window, on Spark as on the engine: the state numbers each card's
+    payments, and the window counts them and keeps the highest number, closing when the
+    watermark passes its end."""
+    import time
+
+    from mage_ai.data_preparation.models.block import Block
+    from mage_ai.data_preparation.models.constants import PipelineType
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+    from mage_ai.pipeline_services import spark_stream
+    from mage_ai.pipeline_services.runtime import spark_runner
+
+    name = f'keyed_window_{uuid.uuid4().hex[:8]}'
+    pipeline = Pipeline.create(name, pipeline_type=PipelineType.STREAMING,
+                               repo_path=mage_project)
+
+    def add(suffix, kind, code, language, upstream=(), configuration=None):
+        block = Block.create(f'{name}_{suffix}', kind, mage_project, language=language,
+                             pipeline=pipeline, configuration=configuration)
+        Path(block.file_path).write_text(textwrap.dedent(code))
+        pipeline.add_block(block, upstream_block_uuids=[b.uuid for b in upstream])
+        return block
+
+    source = add('source', 'data_loader',
+                 SOURCE % dict(topic=topics[0], group=f'{name}_group') + EVENT_TIME, 'yaml')
+    numbered = add('number', 'transformer', NUMBER, 'python', [source],
+                   configuration=dict(state_key='card'))
+    window = add('totals', 'transformer', NUMBERED_WINDOW, 'yaml', [numbered])
+    add('sink', 'data_exporter', SINK % dict(topic=topics[1]), 'yaml', [window])
+    producer = KafkaProducer(bootstrap_servers=kafka_bootstrap,
+                             value_serializer=lambda v: json.dumps(v).encode())
+
+    def send(*events):
+        for card, at in events:
+            producer.send(topics[0], value=dict(card=card, at=at))
+        producer.flush()
+
+    out = KafkaConsumer(topics[1], bootstrap_servers=kafka_bootstrap,
+                        auto_offset_reset='earliest', enable_auto_commit=False, group_id=None)
+    try:
+        send(('a', 1000), ('a', 2000), ('b', 4000), ('a', 3000))
+        plan = spark_stream.plan(mage_project, pipeline.uuid)
+        query = spark_runner.start(plan, spark_remote, f'/checkpoints/{uuid.uuid4().hex}',
+                                   environ=SPARK_ENVIRON)[1]
+        try:
+            wait_until_idle(query, timeout=120)
+            send(('c', 25000))
+            records = []
+            deadline = time.time() + 120
+            while len(records) < 2 and time.time() < deadline:
+                for found in out.poll(timeout_ms=500).values():
+                    records.extend(found)
+            failure = query.exception()
+            progress = query.lastProgress
+        finally:
+            query.stop()
+        assert failure is None, failure
+        assert len(records) == 2, progress
+
+        def closed(card, payments, highest):
+            return dict(key=card, window_start='1970-01-01T00:00:00.000Z',
+                        window_end='1970-01-01T00:00:10.000Z', payments=payments,
+                        highest=highest)
+
+        assert sorted((json.loads(r.value) for r in records), key=lambda w: w['key']) == [
+            closed('a', 3, 3.0), closed('b', 1, 1.0)]
+    finally:
+        producer.close()
+        out.close()

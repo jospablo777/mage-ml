@@ -362,7 +362,8 @@ def blocks_function(plan: Dict[str, Any], worker_source: str) -> Callable:
     return run
 
 
-def keyed_processor(plan: Dict[str, Any], worker_source: str, event_time: bool = False):
+def keyed_processor(plan: Dict[str, Any], worker_source: str, event_time: bool = False,
+                    emit_event: Optional[Dict[str, Any]] = None):
     """
     A transformWithState processor for a stream with keyed state (`state_key`): Spark
     groups the source's messages by the key, and per key the processor runs the blocks on
@@ -378,6 +379,24 @@ def keyed_processor(plan: Dict[str, Any], worker_source: str, event_time: bool =
 
     run_batch = chain_runner(plan, worker_source)
     stateful = list(plan['state']['blocks'])
+
+    def output_event_time(value: bytes, time: Dict[str, Any]):
+        """An output message's event time, as a window after the blocks reads it: the time
+        settings' field, in milliseconds, seconds or RFC 3339 text; None without one."""
+        import datetime as dt
+        import json as json_module
+
+        try:
+            found = json_module.loads(value)
+            for part in str(time['field']).split('.'):
+                found = found[part]
+            if time.get('format') == 'rfc3339':
+                moment = dt.datetime.fromisoformat(str(found))
+                return moment if moment.tzinfo else moment.replace(tzinfo=dt.timezone.utc)
+            seconds = float(found) / (1 if time.get('format') == 'epoch_s' else 1000)
+            return dt.datetime.fromtimestamp(seconds, tz=dt.timezone.utc)
+        except (ValueError, TypeError, KeyError, IndexError, OverflowError):
+            return None
 
     def clock(timer_values) -> int:
         if event_time:
@@ -434,8 +453,14 @@ def keyed_processor(plan: Dict[str, Any], worker_source: str, event_time: bool =
             self._write(self.values, values)
             self._write(self.timers, timers)
             for i in range(len(rows['target'])):
-                yield Row(target=rows['target'][i], key=rows['key'][i],
-                          value=rows['value'][i], headers=rows['headers'][i])
+                if emit_event is None:
+                    yield Row(target=rows['target'][i], key=rows['key'][i],
+                              value=rows['value'][i], headers=rows['headers'][i])
+                else:
+                    # A window follows: each output's event time, for its watermark.
+                    yield Row(target=rows['target'][i], key=rows['key'][i],
+                              value=rows['value'][i], headers=rows['headers'][i],
+                              _mageml_event=output_event_time(rows['value'][i], emit_event))
 
         def handleInputRows(self, key, rows, timerValues):
             ordered = sorted(rows, key=lambda r: (r['partition'], r['offset']))
@@ -479,7 +504,7 @@ def event_time_column(time: Dict[str, Any]):
     return F.timestamp_millis(number.cast('bigint'))
 
 
-def window_frame(frame, plan: Dict[str, Any]):
+def window_frame(frame, plan: Dict[str, Any], event_column: Optional[str] = None):
     """
     The window block as Spark's aggregation (the session's time zone is UTC): the event time
     the stream reads, a watermark its lateness behind, and per key and window the engine's
@@ -497,14 +522,15 @@ def window_frame(frame, plan: Dict[str, Any]):
     def field(column, path):
         return F.get_json_object(column, f'$.{path}')
 
-    event = event_time_column(time)
+    event = F.col(event_column) if event_column else event_time_column(time)
     key = F.coalesce(field(value, spec['key']), F.lit('null')) if spec.get('key') \
         else F.lit('')
-    events = (
-        frame.select(event.alias('_event'), key.alias('_key'), value.alias('_value'))
+    events = frame.select(event.alias('_event'), key.alias('_key'), value.alias('_value')) \
         .where(F.col('_event').isNotNull())
-        .withWatermark('_event', f"{int(time.get('lateness_ms') or 0)} milliseconds")
-    )
+    if not event_column:
+        # After keyed state, the watermark comes with its output's event time column.
+        events = events.withWatermark('_event',
+                                      f"{int(time.get('lateness_ms') or 0)} milliseconds")
     kind = spec['kind']
     if kind['type'] == 'tumbling':
         window = F.window('_event', f"{kind['size_ms']} milliseconds")
@@ -594,11 +620,17 @@ def start(plan: Dict[str, Any], remote: str, checkpoint: str,
         # Window boundaries and their text are in UTC, as on the engine.
         spark.conf.set('spark.sql.session.timeZone', 'UTC')
         frame = reader.load()
-        if plan['window']['upstream']:
-            frame = frame.select('key', 'value', 'headers').mapInArrow(
-                blocks_function(plan, worker_source), OUTPUT_SCHEMA,
-            )
-        frame = window_frame(frame, plan)
+        if plan.get('state'):
+            # Keyed state before the window: its output carries its event time, with the
+            # watermark Spark passes on to the window.
+            frame = keyed_frame(spark, frame, plan, worker_source, before_window=True)
+            frame = window_frame(frame, plan, event_column='_mageml_event')
+        else:
+            if plan['window']['upstream']:
+                frame = frame.select('key', 'value', 'headers').mapInArrow(
+                    blocks_function(plan, worker_source), OUTPUT_SCHEMA,
+                )
+            frame = window_frame(frame, plan)
         if native:
             writer = frame.writeStream.format('kafka').outputMode('append')
             for key, value in targets[0][1]['options'].items():
@@ -608,29 +640,7 @@ def start(plan: Dict[str, Any], remote: str, checkpoint: str,
                 write_batch(targets, checkpoint, every_target_gets_all=True))
         return spark, _started(writer, plan, checkpoint)
     if plan.get('state'):
-        from pyspark.sql import functions as F
-
-        # transformWithState keeps its state in RocksDB.
-        spark.conf.set('spark.sql.streaming.stateStore.providerClass', ROCKSDB_STATE_STORE)
-        value = F.col('value').cast('string')
-        # The key as the engine reads it: a string as it is, other values as JSON text.
-        key = F.coalesce(F.get_json_object(value, f"$.{plan['state']['key']}"), F.lit('null'))
-        time = plan.get('time')
-        columns = ['key', 'value', 'headers', 'partition', 'offset', key.alias('_mageml_key')]
-        frame = reader.load()
-        if time:
-            # Event-time timers: Spark's watermark, its lateness behind the latest event.
-            frame = (
-                frame.select(*columns, event_time_column(time).alias('_mageml_event'))
-                .where(F.col('_mageml_event').isNotNull())
-                .withWatermark('_mageml_event', f"{int(time.get('lateness_ms') or 0)} milliseconds")
-            )
-        else:
-            frame = frame.select(*columns)
-        frame = frame.groupBy('_mageml_key').transformWithState(
-            keyed_processor(plan, worker_source, event_time=bool(time)), OUTPUT_SCHEMA,
-            'Append', 'EventTime' if time else 'ProcessingTime',
-        )
+        frame = keyed_frame(spark, reader.load(), plan, worker_source)
     else:
         frame = reader.load().select('key', 'value', 'headers').mapInArrow(
             blocks_function(plan, worker_source), OUTPUT_SCHEMA,
@@ -642,6 +652,44 @@ def start(plan: Dict[str, Any], remote: str, checkpoint: str,
     else:
         writer = frame.writeStream.foreachBatch(write_batch(targets, checkpoint))
     return spark, _started(writer, plan, checkpoint)
+
+
+def keyed_frame(spark, frame, plan: Dict[str, Any], worker_source: str,
+                before_window: bool = False):
+    """
+    The source's messages grouped by the state key through the keyed processor
+    (transformWithState). With event time, the input's watermark is its lateness behind the
+    latest event and timers follow it; before a window, each output carries its event time
+    (`_mageml_event`), which Spark makes the window's event time and watermark.
+    """
+    from pyspark.sql import functions as F
+
+    # transformWithState keeps its state in RocksDB.
+    spark.conf.set('spark.sql.streaming.stateStore.providerClass', ROCKSDB_STATE_STORE)
+    value = F.col('value').cast('string')
+    # The key as the engine reads it: a string as it is, other values as JSON text.
+    key = F.coalesce(F.get_json_object(value, f"$.{plan['state']['key']}"), F.lit('null'))
+    time = plan.get('time')
+    columns = ['key', 'value', 'headers', 'partition', 'offset', key.alias('_mageml_key')]
+    if time:
+        # Event-time timers: Spark's watermark, its lateness behind the latest event.
+        frame = (
+            frame.select(*columns, event_time_column(time).alias('_mageml_event'))
+            .where(F.col('_mageml_event').isNotNull())
+            .withWatermark('_mageml_event', f"{int(time.get('lateness_ms') or 0)} milliseconds")
+        )
+    else:
+        frame = frame.select(*columns)
+    processor = keyed_processor(plan, worker_source, event_time=bool(time),
+                                emit_event=time if before_window else None)
+    if before_window:
+        return frame.groupBy('_mageml_key').transformWithState(
+            processor, OUTPUT_SCHEMA + ', _mageml_event timestamp', 'Append', 'EventTime',
+            eventTimeColumnName='_mageml_event',
+        )
+    return frame.groupBy('_mageml_key').transformWithState(
+        processor, OUTPUT_SCHEMA, 'Append', 'EventTime' if time else 'ProcessingTime',
+    )
 
 
 def _started(writer, plan: Dict[str, Any], checkpoint: str):
