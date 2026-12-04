@@ -513,7 +513,16 @@ has to watch it, and no new image is needed between steps.
 - With `promote: manual`, each call's record lists the keys the challenger answered, so
   outcomes can be joined to the arm later.
 
-See and steer it on the running service:
+See and steer it from the project, for `mage service run` or a deployed environment
+(`--env`):
+
+```bash
+mage service rollout scoring                    # each rollout's state and current step
+mage service rollout scoring pause churn
+mage service rollout scoring rollback churn
+```
+
+or inside the service's container:
 
 ```bash
 mage-service rollout status
@@ -527,6 +536,7 @@ mage-service rollout rollback churn   # the champion answers every row
 step's statistics; `POST /v1/rollouts/<model>/<pause|resume|promote|rollback>` acts on one
 (the `X-Mage-Actor` header names who, in the history). A promoted challenger becomes the
 champion with `mage service promote` (below) and a new build.
+[Roll out a new model version](../guides/pipelines/model-rollout.md) walks through one.
 
 Each replica decides from its own records: shares can differ between replicas for a while.
 

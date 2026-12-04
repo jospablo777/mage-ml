@@ -721,6 +721,43 @@ def service_call(
         api.close()
 
 
+@service_app.command('rollout')
+def service_rollout(
+    name: str = typer.Argument(...),
+    action: str = typer.Argument(
+        'status', help='status, or pause, resume, promote or rollback.'),
+    model: Union[str, None] = typer.Argument(None, help='the model; every one for status.'),
+    env: Union[str, None] = SERVICE_ENV,
+    project: str = SERVICE_PROJECT,
+):
+    """A model rollout's state, or pause, resume, promote or roll it back."""
+    import getpass
+
+    from mage_ai.pipeline_services import client
+
+    api = _service_endpoint(project, name, env)
+    try:
+        if action == 'status':
+            items = [r for r in client.rollouts(api) if model is None or r['model'] == model]
+            if not items:
+                typer.echo('No rollout.' if model is None else f'Model {model} has no rollout.')
+                return
+        else:
+            if model is None:
+                typer.echo(f'{action} needs the model: mage service rollout {name} {action} '
+                           '<model>.', err=True)
+                raise typer.Exit(code=2)
+            state = client.rollout_action(api, model, action, getpass.getuser())
+            items = [dict(model=model, state=state)]
+        for line in client.rollout_lines(items):
+            typer.echo(line)
+    except client.ClientError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1)
+    finally:
+        api.close()
+
+
 @service_app.command('logs')
 def service_logs(
     name: str = typer.Argument(...),

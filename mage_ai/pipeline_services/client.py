@@ -33,10 +33,10 @@ class Endpoint:
             self.process = None
 
     def get(self, path: str, params: Optional[Dict] = None, timeout: float = 30,
-            body: Optional[Dict] = None) -> bytes:
+            body: Optional[Dict] = None, headers: Optional[Dict] = None) -> bytes:
         query = urllib.parse.urlencode({k: v for k, v in (params or {}).items()
                                         if v is not None})
-        headers = {'Authorization': f'Bearer {self.token}'}
+        headers = {**(headers or {}), 'Authorization': f'Bearer {self.token}'}
         if body is not None:
             headers['Content-Type'] = 'application/json'
         request = urllib.request.Request(
@@ -134,6 +134,47 @@ def result(api: Endpoint, run: Dict, block: Optional[str] = None):
         block = with_outputs[-1]
     path = f'/v1/runs/{urllib.parse.quote(run["id"], safe="")}/output'
     return block, json.loads(api.get(path, dict(block=block, format='json')))
+
+
+ROLLOUT_ACTIONS = ('pause', 'resume', 'promote', 'rollback')
+
+
+def rollouts(api: Endpoint) -> List[Dict]:
+    """Each model rollout: settings, state with its history, the current step's figures."""
+    return api.json('/v1/rollouts')['rollouts']
+
+
+def rollout_action(api: Endpoint, model: str, action: str, actor: str) -> Dict:
+    """Pauses, resumes, promotes or rolls back a model's rollout; its state after."""
+    if action not in ROLLOUT_ACTIONS:
+        raise ClientError(f'{action} is not a rollout action: {", ".join(ROLLOUT_ACTIONS)}.')
+    path = f'/v1/rollouts/{urllib.parse.quote(model, safe="")}/{action}'
+    return json.loads(api.get(path, body={}, headers={'X-Mage-Actor': actor}))['state']
+
+
+def rollout_lines(items: List[Dict]) -> List[str]:
+    """A line per rollout, and one with its current step's figures."""
+    lines = []
+    for item in items:
+        state = item.get('state') or {}
+        line = (f'{item["model"]} -> {state.get("challenger", "?")}: '
+                f'{state.get("status", "not started")}, '
+                f'{round(float(state.get("share") or 0) * 100)} % of keyed rows, '
+                f'step {int(state.get("step") or 0) + 1}')
+        if state.get('reason'):
+            line += f' ({state["reason"]})'
+        lines.append(line)
+        step = item.get('step') or {}
+        if step:
+            rate = step.get('error_rate')
+            lines.append(
+                f'  this step: {step.get("served_rows", 0)} rows served, '
+                f'{step.get("fallback_rows", 0)} fell back, error rate '
+                + (f'{rate * 100:.2f} %' if rate is not None else 'none yet')
+                + (f', agreement {step["agreement"] * 100:.1f} %'
+                   if step.get('agreement') is not None else '')
+            )
+    return lines
 
 
 def runs_table(items: List[Dict]) -> str:

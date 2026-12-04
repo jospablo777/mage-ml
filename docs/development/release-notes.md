@@ -91,7 +91,9 @@
   (error rate, p95 time per row against the champion's, agreement, mean score difference)
   and drops to 0 when one fails, with the reason and a `model_rollout` alert. Rows it fails
   on are answered by the champion. `promote: manual` holds the last step for an A/B test
-  and records each served key. `mage-service rollout` and `/v1/rollouts` show and steer it.
+  and records each served key. `mage service rollout`, `mage-service rollout`,
+  `/v1/rollouts` and `/metrics` show and steer it. Tutorial:
+  [Roll out a new model version](/guides/pipelines/model-rollout).
 
 ### Run timelines and queue metrics
 

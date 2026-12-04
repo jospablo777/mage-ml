@@ -189,3 +189,35 @@ class RolloutDefinitionTest(unittest.TestCase):
                 model = self.model()
                 model['rollout'].update(rollout)
                 self.assertIn(problem, definitions._rollout_problem(model))
+
+
+class RolloutClientTest(unittest.TestCase):
+    def test_lines_and_actions(self):
+        from mage_ai.pipeline_services import client
+
+        sent = []
+
+        class FakeEndpoint:
+            def json(self, path, params=None):
+                return dict(rollouts=[dict(
+                    model='churn', state=dict(challenger='v4', status='canary', share=0.25,
+                                              step=1, reason='gates passed'),
+                    step=dict(served_rows=40, fallback_rows=1, error_rate=0.0244,
+                              agreement=0.95),
+                )])
+
+            def get(self, path, params=None, timeout=30, body=None, headers=None):
+                sent.append((path, body, headers))
+                return json.dumps(dict(state=dict(challenger='v4', status='paused',
+                                                  share=0.25, step=1))).encode()
+
+        api = FakeEndpoint()
+        self.assertEqual(client.rollout_lines(client.rollouts(api)), [
+            'churn -> v4: canary, 25 % of keyed rows, step 2 (gates passed)',
+            '  this step: 40 rows served, 1 fell back, error rate 2.44 %, agreement 95.0 %',
+        ])
+        state = client.rollout_action(api, 'churn', 'pause', 'ana')
+        self.assertEqual(state['status'], 'paused')
+        self.assertEqual(sent, [('/v1/rollouts/churn/pause', {}, {'X-Mage-Actor': 'ana'})])
+        with self.assertRaisesRegex(client.ClientError, 'not a rollout action'):
+            client.rollout_action(api, 'churn', 'skip', 'ana')

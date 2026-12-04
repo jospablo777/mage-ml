@@ -351,6 +351,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Approve a price load](guides/pipelines/approve-price-load.md)
 - [Check a report's run variables](guides/pipelines/typed-run-variables.md)
 - [Find where a run's time goes](guides/pipelines/run-timeline.md)
+- [Roll out a new model version](guides/pipelines/model-rollout.md)
 - [Community Examples](guides/community-examples.md)
 - [Pipeline documentation](guides/pipelines/documentation.md)
 - [Pipeline dependencies](guides/pipelines/dependencies.md)
