@@ -2323,6 +2323,72 @@ fn a_pattern_block_emits_each_match_once_and_keeps_its_matches_over_a_restart() 
 
 const COUNT_BLOCK: &str = "@transformer\ndef count(messages, *args, **kwargs):\n    state = kwargs['state']\n    out = []\n    for m in messages:\n        state[m['card']] = state.get(m['card'], 0) + 1\n        out.append(dict(m, seen=state[m['card']]))\n    return out\n";
 
+/// Keyed state saved on a full disk (MAGE_TEST_SMALL_DISK): the commit waits for the state,
+/// so once there is room again, and after a restart, each message is counted once.
+#[test]
+fn keyed_state_on_a_full_disk_counts_each_message_once() {
+    let Ok(disk) = std::env::var("MAGE_TEST_SMALL_DISK") else {
+        eprintln!("MAGE_TEST_SMALL_DISK is not set: skipped");
+        return;
+    };
+    let data = PathBuf::from(&disk).join(format!("state_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    manifest["pipelines"][0]["blocks"][0]["configuration"] = json!({"state_key": "card"});
+    let mut service = Service::with_manifest(&manifest, &[("transformers/tag.py", COUNT_BLOCK)]);
+    let env = [
+        ("MAGE_SERVICE_INGEST_TOKEN", "ingest-secret"),
+        ("MAGE_SERVICE_DATA", data.to_str().unwrap()),
+    ];
+    service.start(&env);
+    wait_for_stream(&service, "hooks");
+    let send = |service: &Service, key: &str| {
+        service
+            .request_with(
+                "POST",
+                "/v1/streams/hooks/messages",
+                Some("ingest-secret"),
+                r#"[{"card": "a"}]"#,
+                &[("Idempotency-Key", key)],
+            )
+            .map(|(status, _)| status)
+            .unwrap_or(0)
+    };
+    assert_eq!(send(&service, "1"), 200);
+    let filler = PathBuf::from(&disk).join("filler_state");
+    {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&filler).unwrap();
+        let chunk = vec![0u8; 64 * 1024];
+        while file.write_all(&chunk).is_ok() {}
+        let _ = file.sync_all();
+    }
+    let on_full = send(&service, "2");
+    std::fs::remove_file(&filler).unwrap();
+    // The sender tries again with the same key until the message is taken.
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while send(&service, "2") != 200 {
+        assert!(
+            Instant::now() < deadline,
+            "the stream did not take the message again"
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    service.signal("-TERM");
+    service.start(&env);
+    wait_for_stream(&service, "hooks");
+    assert_eq!(send(&service, "3"), 200);
+    let (status, found) = service.get("/v1/streams/hooks/state/tag?key=a");
+    let log = std::fs::read_to_string(service.dir.path().join("service.log")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&data);
+    assert_eq!(status, 200, "{found}");
+    assert_eq!(
+        found["value"],
+        json!(3),
+        "on the full disk: {on_full}; {found}\n{log}"
+    );
+}
+
 #[test]
 fn a_python_block_keeps_keyed_state_over_a_restart() {
     let mut manifest = webhook_manifest(json!({}), 1 << 20);

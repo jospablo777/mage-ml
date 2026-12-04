@@ -511,27 +511,28 @@ impl<L: Logic> EventSession<L> {
             };
             let Some(index) = chosen else { continue };
             let (_, mut snapshot) = pending[index].clone();
-            pending.drain(..=index);
+            let mut saved_since = None;
             if self.exactly_once {
                 snapshot = snapshot.alone();
-                self.saved_since
-                    .entry(partition)
-                    .or_default()
-                    .push((committed, snapshot.clone()));
+                saved_since = Some((committed, snapshot.clone()));
                 // Written with the new state, the committed one and those between: the
                 // transactions of the last ones may not commit.
                 snapshot.committed = self.committed.get(&partition).cloned().map(Box::new);
                 snapshot.unconfirmed = self
                     .saved_since
                     .get(&partition)
-                    .map(|saves| {
-                        let earlier = saves.len().saturating_sub(1);
-                        saves[..earlier].iter().map(|(_, s)| s.clone()).collect()
-                    })
+                    .map(|saves| saves.iter().map(|(_, s)| s.clone()).collect())
                     .unwrap_or_default();
             }
             let bytes = serde_json::to_vec(&snapshot.saved(L::WHAT)?).map_err(|e| e.to_string())?;
+            // The snapshots leave the pending ones only once written: a write that failed (a
+            // full disk) dropped them, the next save found nothing to write, and the commit
+            // went ahead; a restart lost the windows (I-792).
             self.files.write(&Self::file(partition), &bytes)?;
+            pending.drain(..=index);
+            if let Some(entry) = saved_since {
+                self.saved_since.entry(partition).or_default().push(entry);
+            }
         }
         Ok(())
     }
@@ -710,6 +711,38 @@ mod tests {
             ]
         );
         assert_eq!(restarted.open_windows(), 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn windows_whose_save_failed_are_written_by_the_next_one() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut windows = session(dir.path());
+        windows
+            .transform(batch(&[(0, 0, "a", 1.0), (1, 30, "a", 2.0)]))
+            .await
+            .unwrap();
+        // The disk refuses the write (full): the save fails and the commit waits.
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let refused = windows.committed(&[commit(1)]).await;
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(refused.is_err());
+        // Tried again: the windows are written, and a restart has them.
+        windows.committed(&[commit(1)]).await.unwrap();
+        let mut restarted = session(dir.path());
+        let closed = restarted
+            .transform(batch(&[(2, 61, "a", 4.0)]))
+            .await
+            .unwrap();
+        assert_eq!(
+            results(&closed),
+            [
+                json!({"key": "a", "window_start": "1970-01-01T00:00:00.000Z",
+                    "window_end": "1970-01-01T00:01:00.000Z", "n": 2, "total": 3.0})
+            ]
+        );
     }
 
     fn tick() -> RecordBatch {

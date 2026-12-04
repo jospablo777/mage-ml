@@ -89,6 +89,10 @@ pub struct Partition {
     saved_since: Vec<(Option<i64>, Saved)>,
     /// Exactly-once: the partition's first message since the load was looked at.
     reconciled: bool,
+    /// Committed changes merged into `saved` but not yet in its file: a write that failed
+    /// (a full disk) left them merged, the next save found nothing pending and wrote
+    /// nothing, and the commit went ahead; a restart lost them (I-792).
+    unwritten: bool,
 }
 
 pub struct KeyedState {
@@ -207,6 +211,7 @@ impl KeyedState {
                     committed: None,
                     saved_since: Vec::new(),
                     reconciled: false,
+                    unwritten: false,
                 })
             }
         };
@@ -358,9 +363,10 @@ impl KeyedState {
                         _ => true,
                     })
                     .count();
-                if through == 0 {
+                if through == 0 && !state.unwritten {
                     continue;
                 }
+                state.unwritten = true;
                 for (at, update) in state.pending.drain(..through) {
                     merge(&mut state.saved.values, update.values);
                     merge(&mut state.saved.timers, update.timers);
@@ -374,11 +380,22 @@ impl KeyedState {
                     state.saved.committed = state.committed.clone().map(Box::new);
                     state.saved.unconfirmed =
                         state.saved_since.iter().map(|(_, s)| s.clone()).collect();
-                    state.saved_since.push((committed, state.saved.alone()));
+                    // A save tried again after a failed write is not counted twice.
+                    if state.saved_since.last().map(|(at, _)| *at) != Some(committed) {
+                        state.saved_since.push((committed, state.saved.alone()));
+                    }
                 }
                 serde_json::to_vec(&state.saved).map_err(|e| e.to_string())?
             };
             self.files.write(&Self::file(partition), &saved)?;
+            if let Some(state) = self
+                .partitions
+                .write()
+                .unwrap_or_else(|p| p.into_inner())
+                .get_mut(&partition)
+            {
+                state.unwritten = false;
+            }
         }
         Ok(())
     }
@@ -770,6 +787,34 @@ mod tests {
         let mut again = KeyedState::new(dir.path().to_path_buf());
         assert_eq!(again.applied(0).unwrap(), Some(9));
         assert_eq!(again.slice(0, &["b".into()]).unwrap(), Map::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_that_failed_is_written_by_the_next_one() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = KeyedState::new(dir.path().to_path_buf());
+        state
+            .apply(0, Some(1), values(&[("a", Some(json!(1)))]))
+            .unwrap();
+        state.save(&[commit(1)]).unwrap();
+        state
+            .apply(0, Some(2), values(&[("a", Some(json!(2)))]))
+            .unwrap();
+        // The disk refuses the write (full): the save fails and the commit waits.
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let refused = state.save(&[commit(2)]);
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(refused.is_err());
+        // Tried again with nothing new: the change is written all the same.
+        state.save(&[commit(2)]).unwrap();
+        let mut restarted = KeyedState::new(dir.path().to_path_buf());
+        assert_eq!(
+            restarted.slice(0, &["a".into()]).unwrap(),
+            json!({"a": 2}).as_object().unwrap().clone()
+        );
     }
 
     #[test]
