@@ -10,13 +10,16 @@ block's log while it runs. Cancelling the block run stops the Ray job.
       runtime_env: {pip: [xgboost]}       # merged into the job's runtime_env
       env: [AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY]   # variables passed from the server
       headers_env: RAY_DASHBOARD_TOKEN    # optional: sent as Authorization: Bearer <value>
+      database_url_env: RAY_DATABASE_URL  # optional: MageML's database as Ray reaches it
       poll_seconds: 2
 
 The Ray workers need mage-ml installed (the cluster's image, or runtime_env.pip), a database
 they can reach (PostgreSQL or MySQL, not SQLite) and, for blocks with blocks after them,
 the variables directory on object storage.
 """
+import json
 import os
+import re
 import shlex
 import time
 import uuid
@@ -28,7 +31,26 @@ from mage_ai.services.ray.jobs import TERMINAL, RayError, RayJobs, package
 from mage_ai.shared.hash import merge_dict
 from mage_ai.shared.processes import sigterm_raises
 
-CONFIG_KEYS = {'address', 'resources', 'runtime_env', 'env', 'headers_env', 'poll_seconds'}
+# A line of `mage run`'s logger on the Ray side: LEVEL:logger:{json with its message}.
+_MAGE_LOG_LINE = re.compile(r'^(DEBUG|INFO|WARNING|ERROR|CRITICAL):[^{]*:(\{.*\})\s*$')
+
+
+def remote_line(line: str):
+    """(level, message) of a line the Ray job printed: a MageML log line unwrapped to its
+    message, any other line as it is."""
+    match = _MAGE_LOG_LINE.match(line)
+    if match:
+        try:
+            record = json.loads(match.group(2))
+        except ValueError:
+            record = None
+        if isinstance(record, dict) and 'message' in record:
+            return str(record.get('level') or match.group(1)).lower(), str(record['message'])
+    return 'info', line
+
+
+CONFIG_KEYS = {'address', 'resources', 'runtime_env', 'env', 'headers_env', 'poll_seconds',
+               'database_url_env'}
 
 
 class RayBlockExecutor(BlockExecutor):
@@ -59,6 +81,14 @@ class RayBlockExecutor(BlockExecutor):
                 'database: this server uses SQLite, which Ray workers cannot reach. Use '
                 'PostgreSQL or MySQL (MAGE_DATABASE_CONNECTION_URL).'
             )
+        # The same database under the address Ray's network has for it (a host name inside
+        # a cluster, not the server's 127.0.0.1).
+        named = self.config.get('database_url_env')
+        if named:
+            if not os.getenv(named):
+                raise RayError(f'ray_executor_config.database_url_env names {named}, which is '
+                               'not set.')
+            url = os.environ[named]
         if self.block.downstream_blocks:
             variables_dir = str(self.pipeline.remote_variables_dir or '')
             if '://' not in variables_dir:
@@ -116,7 +146,10 @@ class RayBlockExecutor(BlockExecutor):
                 return
             new, printed = text[printed:], len(text)
             for line in new.splitlines():
-                self.logger.info(line, **self.build_tags(**kwargs))
+                level, message = remote_line(line)
+                log = self.logger.error if level in ('error', 'critical') else \
+                    self.logger.warning if level == 'warning' else self.logger.info
+                log(message, **self.build_tags(**kwargs))
 
         try:
             with sigterm_raises():

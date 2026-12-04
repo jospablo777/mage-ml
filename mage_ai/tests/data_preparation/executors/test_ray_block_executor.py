@@ -202,3 +202,16 @@ class RayBlockExecutorTest(DBTestCase):
         with self.assertRaisesRegex(RayError, 'not every'):
             self.executor(ray, every='1m')._execute(block_run_id=1)
         self.assertEqual((ray.jobs, ray.puts), ({}, 0))
+
+
+class RemoteLineTest(TestCase):
+    def test_mage_log_lines_are_unwrapped_to_their_message(self):
+        from mage_ai.data_preparation.executors.ray_block_executor import remote_line
+
+        line = ('INFO:ray_train/train:{"block_uuid": "train", "level": "INFO", '
+                '"message": "hello ray", "timestamp": 1.0}')
+        self.assertEqual(remote_line(line), ('info', 'hello ray'))
+        self.assertEqual(remote_line('ERROR:p/b:{"level": "ERROR", "message": "boom"}'),
+                         ('error', 'boom'))
+        for raw in ('Running entrypoint for job mage-1', 'INFO:x:{not json}', 'plain {"a": 1}'):
+            self.assertEqual(remote_line(raw), ('info', raw))

@@ -398,10 +398,11 @@ jobs:
           - id: ml
             name: "Integration: ML and HTTP services"
             # minio: exported services copy audit records to S3 (models/test_audit_store.py);
-            # with iceberg-rest, the Spark streams' Iceberg tables.
-            services: feast mlflow api minio kafka spark iceberg-rest
+            # with iceberg-rest, the Spark streams' Iceberg tables; ray: blocks on a Ray head
+            # with MageML from this commit (integration_tests/ray).
+            services: feast mlflow api minio kafka spark iceberg-rest ray
             # The deploy test builds a service image and deploys it to the runner's Docker.
-            tests: integration_tests/feast integration_tests/mlflow integration_tests/api integration_tests/deploy integration_tests/models integration_tests/lineage
+            tests: integration_tests/feast integration_tests/mlflow integration_tests/api integration_tests/deploy integration_tests/models integration_tests/lineage integration_tests/ray
             r: false
             # Its Rust block test is warmed first, with the shared Rust blocks cache: built
             # inside the test with every feature (MAGE_RUST_FEATURES), it passed 900 s.

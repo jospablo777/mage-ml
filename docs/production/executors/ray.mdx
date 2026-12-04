@@ -19,6 +19,7 @@ ray_executor_config:
     pip: [xgboost]
   env: [AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY]   # passed from the server to the job
   headers_env: RAY_DASHBOARD_TOKEN     # optional: sent as Authorization: Bearer <value>
+  database_url_env: RAY_DATABASE_URL   # optional: MageML's database as Ray's network reaches it
 ```
 
 and on the block, in the pipeline's `metadata.yaml`:
@@ -50,7 +51,10 @@ The Block settings' executor list has **ray** too.
 - **mage-ml** on its workers: in the cluster's image, or `runtime_env.pip`.
 - **A database it can reach**: MageML's database is PostgreSQL or MySQL
   (`MAGE_DATABASE_CONNECTION_URL`, passed to the job). A server on SQLite refuses to send a
-  block to Ray, since no worker could report to it.
+  block to Ray, since no worker could report to it. When Ray reaches the same database
+  under another address (a host name inside the cluster), name the variable that holds it
+  in `database_url_env`.
+- **The `postgres` extra** for a PostgreSQL database: `mage-ml[postgres]` on the workers.
 - **Object storage for outputs**: Ray workers share no folder with the server, so a block
   with blocks after it needs `remote_variables_dir: s3://...` (or `gs://...`); without it
   the block fails before anything is sent, saying so.

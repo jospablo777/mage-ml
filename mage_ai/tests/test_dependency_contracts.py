@@ -219,3 +219,21 @@ class TornadoContractTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SqlAlchemyPinTest(unittest.TestCase):
+    def test_sqlalchemy_stays_on_the_tested_minor(self):
+        """I-778: a fresh install resolved SQLAlchemy 2.1, whose postgresql:// driver is
+        psycopg 3; MageML is tested on 2.0 and installs psycopg2."""
+        import tomllib
+        from pathlib import Path
+
+        from packaging.requirements import Requirement
+        from packaging.version import Version
+
+        pyproject = tomllib.loads(
+            (Path(__file__).resolve().parents[2] / 'pyproject.toml').read_text())
+        [requirement] = [Requirement(r) for r in pyproject['project']['dependencies']
+                         if r.lower().startswith('sqlalchemy')]
+        self.assertFalse(requirement.specifier.contains(Version('2.1.0')))
+        self.assertTrue(requirement.specifier.contains(Version('2.0.58')))

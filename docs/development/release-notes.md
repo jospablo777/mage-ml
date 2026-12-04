@@ -104,7 +104,11 @@
   uploaded once per content, the block's lines back in its log, `resources` as the job's
   CPUs, GPUs and memory, the job stopped with the block run. A server on SQLite, or a
   block with blocks after it and no object storage for outputs, is refused before anything
-  is sent. See [Ray executor](/production/executors/ray).
+  is sent. `database_url_env` gives the database as Ray's network reaches it. See
+  [Ray executor](/production/executors/ray).
+- Fixed: a fresh install resolved SQLAlchemy 2.1, whose `postgresql://` driver is psycopg 3,
+  and a PostgreSQL `MAGE_DATABASE_CONNECTION_URL` failed with "No module named 'psycopg'"
+  (I-778). SQLAlchemy stays below 2.1.
 - Fixed: a server container without environment variables or volume mounts kept every
   block Job from starting (I-776).
 

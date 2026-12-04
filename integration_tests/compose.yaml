@@ -77,6 +77,24 @@ services:
     ports:
       - "${MAGE_TEST_MLFLOW_PORT:-15000}:5000"
 
+  # A Ray head with MageML from this repository (the Ray executor's tests). Jobs run on the
+  # head; their blocks reach PostgreSQL as postgres:5432.
+  ray:
+    build:
+      context: ..
+      dockerfile: integration_tests/services/ray/Dockerfile
+    command: >-
+      ray start --head --dashboard-host 0.0.0.0 --num-cpus 2
+      --object-store-memory 200000000 --block
+    shm_size: 512mb
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8265/api/version')"]
+      interval: 3s
+      timeout: 5s
+      retries: 100
+    ports:
+      - "${MAGE_TEST_RAY_PORT:-18265}:8265"
+
   # S3 storage. Data lives in memory, like PostgreSQL's.
   minio:
     build: services/minio

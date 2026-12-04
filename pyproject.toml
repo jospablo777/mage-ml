@@ -69,7 +69,8 @@ dependencies = [
   "setuptools>=83.0.0",
   "simplejson",
   "six>=1.15.0",
-  "sqlalchemy>2.0.0,<3",
+  # 2.1 makes psycopg 3 the driver of postgresql:// URLs; MageML is tested on 2.0 (I-778).
+  "sqlalchemy>2.0.0,<2.1",
   "sqlglot[c]",
   "terminado>=0.18.1",
   "thefuzz>=0.22.1",
