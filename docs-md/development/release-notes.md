@@ -1,6 +1,6 @@
 # Release notes
 
-## Next release (unreleased)
+## MageML 0.6.0 (2026-12-03)
 
 ### Data integration connectors on the engine
 
