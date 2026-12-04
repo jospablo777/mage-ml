@@ -365,7 +365,9 @@
               "guides/developer-ux/code-editor",
               "guides/developer-ux/block-dependency-tree",
               "guides/developer-ux/file-browser",
-              "guides/developer-ux/sidekick"
+              "guides/developer-ux/sidekick",
+              "guides/developer-ux/disk-use",
+              "guides/developer-ux/free-disk-space"
             ]
           },
           {

@@ -129,6 +129,7 @@ a field. A pipeline's own permissions (roles on one pipeline) narrow these furth
 | `spark_stages` | Viewer | Viewer | No one | No one | No one |
 | `spark_threads` | Viewer | No one | No one | No one | No one |
 | `statuses` | Anyone | No one | No one | No one | No one |
+| `storages` | No one | Admin | No one | Admin | No one |
 | `stream_dead_letters` | No one | Editor | Editor | No one | No one |
 | `stream_runs` | No one | Editor | Editor | Editor | Editor |
 | `stream_sample_runs` | No one | No one | Editor | No one | No one |

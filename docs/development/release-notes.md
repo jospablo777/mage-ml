@@ -29,6 +29,17 @@
 - Fixed: a `serde_config` or `consume_config` that was not a mapping crashed the export
   instead of saying what to write (I-779).
 
+### Disk use
+
+- `mage storage show` and `mage storage clean`, and **Server health > Disk use** in
+  Settings: how much room Rust block builds, block environments, the project's run folders
+  and block outputs take, and removing what can go (builds unused for 14 days, environments
+  whose worker is gone, old run folders), never what a build, run or worker holds. The Rust
+  build folder keeps within `MAGE_RUST_TARGET_MAX_GB` (30) by itself. On a developer's
+  machine it found 8.2 GB of environments of deleted projects and a 70 GB build folder.
+  [Disk use](/guides/developer-ux/disk-use), tutorial
+  [Free the room old builds take](/guides/developer-ux/free-disk-space).
+
 ### A sturdier engine
 
 - A bug that panics in a stream's sink, source or block no longer leaves the stream waiting

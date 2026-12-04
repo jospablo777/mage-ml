@@ -1,6 +1,7 @@
 import styled from 'styled-components';
 import { useMemo } from 'react';
 
+import DiskUse from '@components/DiskUse';
 import FlexContainer from '@oracle/components/FlexContainer';
 import LineSeries from '@components/charts/LineSeries';
 import PrivateRoute from '@components/shared/PrivateRoute';
@@ -253,6 +254,10 @@ function ServerHealthPage() {
               {' '}({numberWithCommas(health.history.length)} samples kept).
             </Text>
           )}
+        </Spacing>
+
+        <Spacing mt={3}>
+          <DiskUse />
         </Spacing>
       </Spacing>
     </SettingsDashboard>

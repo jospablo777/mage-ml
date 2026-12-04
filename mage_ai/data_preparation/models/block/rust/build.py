@@ -593,6 +593,10 @@ def build(prepared: Prepared, stream: bool = True) -> Built:
         os.replace(staging, cached)
         _mark_used(cached)
         prune_binary_cache(prepared.crate)
+        # The build folder too stays within its cap (MAGE_RUST_TARGET_MAX_GB).
+        from mage_ai.system.storage.usage import trim_after_build
+
+        trim_after_build(ws.target_dir())
     warnings = [
         item for item in parse_messages(result.stdout, prepared)
         if item.level == 'warning'

@@ -218,6 +218,8 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Block dependency tree](guides/developer-ux/block-dependency-tree.md)
 - [Browse all files](guides/developer-ux/file-browser.md)
 - [Pipeline sidekick](guides/developer-ux/sidekick.md)
+- [Disk use](guides/developer-ux/disk-use.md)
+- [Free the room old builds take](guides/developer-ux/free-disk-space.md)
 
 ### Version control
 

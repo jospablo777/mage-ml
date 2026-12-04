@@ -5721,6 +5721,16 @@
     },
     "type": "object"
    },
+   "Storage": {
+    "properties": {
+     "all": {},
+     "areas": {},
+     "id": {},
+     "older_than": {},
+     "result": {}
+    },
+    "type": "object"
+   },
    "StreamDeadLetter": {
     "properties": {
      "letters": {},
@@ -19386,6 +19396,80 @@
     ]
    }
   },
+  "/api/storages/{id}": {
+   "get": {
+    "operationId": "detail_storages",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "storage": {
+           "$ref": "#/components/schemas/Storage"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "detail storages",
+    "tags": [
+     "storages"
+    ]
+   },
+   "parameters": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "operationId": "update_storages",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "storage": {
+          "type": "object"
+         }
+        },
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "storage": {
+           "$ref": "#/components/schemas/Storage"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "update storages",
+    "tags": [
+     "storages"
+    ]
+   }
+  },
   "/api/stream_dead_letters": {
    "post": {
     "operationId": "create_stream_dead_letters",
@@ -23012,6 +23096,13 @@
    ],
    "schema": "Status"
   },
+  "storages": {
+   "operations": [
+    "detail",
+    "update"
+   ],
+   "schema": "Storage"
+  },
   "stream_dead_letters": {
    "operations": [
     "create",
@@ -23235,6 +23326,7 @@
   "spark_stage_attempts": "not called: calls a Spark UI",
   "spark_stages": "not called: calls a Spark UI",
   "spark_threads": "not called: calls a Spark UI",
+  "storages": "no list or detail reached",
   "stream_dead_letters": "no list or detail reached",
   "stream_runs": "no list or detail reached",
   "stream_sample_runs": "no list or detail reached",

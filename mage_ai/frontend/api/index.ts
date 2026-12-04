@@ -71,6 +71,7 @@ export const PIPELINE_RUN_TIMELINES: 'pipeline_run_timelines' = 'pipeline_run_ti
 export const PIPELINE_DEPENDENCIES: 'pipeline_dependencies' = 'pipeline_dependencies';
 export const AUDIT_EVENTS: 'audit_events' = 'audit_events';
 export const SERVER_HEALTH: 'server_health' = 'server_health';
+export const STORAGES: 'storages' = 'storages';
 export const PROJECT_ARCHIVES: 'project_archives' = 'project_archives';
 export const PIPELINE_SERVICE_EXPORTS: 'pipeline_service_exports' = 'pipeline_service_exports';
 export const LANGUAGE_SETUPS: 'language_setups' = 'language_setups';
@@ -207,6 +208,7 @@ const RESOURCES_PAIRS_ARRAY: any[][] = [
   [PIPELINE_DEPENDENCIES],
   [AUDIT_EVENTS],
   [SERVER_HEALTH],
+  [STORAGES],
   [PROJECT_ARCHIVES],
   [PIPELINE_SERVICE_EXPORTS],
   [LANGUAGE_SETUPS],
