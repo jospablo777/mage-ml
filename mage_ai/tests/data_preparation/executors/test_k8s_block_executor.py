@@ -31,6 +31,7 @@ class K8sBlockExecutorTestCase(unittest.TestCase):
         # Mock the necessary objects and methods
         self.executor._run_commands = MagicMock(return_value='mocked_cmd')
         job_manager_instance_mock = MagicMock()
+        job_manager_instance_mock.shares_path.return_value = (True, '')
         job_manager_mock.return_value = job_manager_instance_mock
 
         # Call the method to test
@@ -57,6 +58,7 @@ class K8sBlockExecutorTestCase(unittest.TestCase):
         # Mock the necessary objects and methods
         self.executor._run_commands = MagicMock(return_value='mocked_cmd')
         job_manager_instance_mock = MagicMock()
+        job_manager_instance_mock.shares_path.return_value = (True, '')
         job_manager_mock.return_value = job_manager_instance_mock
 
         # Set a custom job name prefix
@@ -80,3 +82,27 @@ class K8sBlockExecutorTestCase(unittest.TestCase):
             'mocked_cmd',
             k8s_config=K8sExecutorConfig.load(config={'job_name_prefix': 'custom-prefix'}),
         )
+
+    @patch('mage_ai.data_preparation.executors.k8s_block_executor.K8sJobManager')
+    def test_a_block_whose_output_cannot_reach_the_next_one_fails_before_its_job(
+            self, job_manager_mock):
+        """The output went to the Job's own disk; the next block failed on a missing output."""
+        self.executor._run_commands = MagicMock(return_value='mocked_cmd')
+        manager = job_manager_mock.return_value
+        manager.shares_path.return_value = (False, "is on the server pod's own disk")
+        self.pipeline.remote_variables_dir = None
+        self.pipeline.variables_dir = '/home/src/mage_data/demo'
+        self.executor.block.downstream_blocks = [MagicMock()]
+
+        with self.assertRaisesRegex(Exception, "variables directory /home/src/mage_data/demo "
+                                               "is on the server pod's own disk"):
+            self.executor._execute(block_run_id=1, global_vars={})
+        manager.run_job.assert_not_called()
+
+        # Object storage, or no block after it: the Job runs.
+        for remote, downstream in (('s3://bucket/mage', [MagicMock()]), (None, [])):
+            manager.run_job.reset_mock()
+            self.pipeline.remote_variables_dir = remote
+            self.executor.block.downstream_blocks = downstream
+            self.executor._execute(block_run_id=1, global_vars={})
+            manager.run_job.assert_called_once()

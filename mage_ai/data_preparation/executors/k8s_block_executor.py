@@ -49,6 +49,7 @@ class K8sBlockExecutor(BlockExecutor):
             logging_tags=kwargs.get('tags', dict()),
             namespace=namespace,
         )
+        self._check_outputs_reach_the_next_block(job_manager)
         cmd = self._run_commands(
             block_run_id=block_run_id,
             global_vars=global_vars,
@@ -57,6 +58,28 @@ class K8sBlockExecutor(BlockExecutor):
         job_manager.run_job(
             cmd,
             k8s_config=self.executor_config,
+        )
+
+    def _check_outputs_reach_the_next_block(self, job_manager) -> None:
+        """
+        The Job writes the block's outputs to the variables directory; the next block reads
+        them there. Without object storage or a volume both pods mount, it failed later, at
+        the next block, as a missing output (HEAVY_BLOCKS.md).
+        """
+        if not self.block.downstream_blocks:
+            return
+        variables_dir = str(self.pipeline.remote_variables_dir or self.pipeline.variables_dir)
+        if '://' in variables_dir:
+            return
+        shared, why = job_manager.shares_path(variables_dir)
+        if shared:
+            return
+        raise Exception(
+            f'Block {self.block.uuid} runs in a Kubernetes Job, but the blocks after it could '
+            f'not read its output: the variables directory {variables_dir} {why}. Set '
+            'remote_variables_dir to object storage (s3://, gs://) in the project\'s '
+            'metadata.yaml, or keep the variables directory on a PersistentVolumeClaim the '
+            'server pod mounts (the Job mounts it too).'
         )
 
     @safe_db_query

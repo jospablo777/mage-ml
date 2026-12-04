@@ -600,3 +600,125 @@ class JobOutcomeTest(TestCase):
 
         manager.delete_job.assert_called_once()
         self.assertIs(signal.getsignal(signal.SIGTERM), previous)
+
+
+class HeavyBlocksTest(TestCase):
+    """HEAVY_BLOCKS.md: the pod's log in the block's log, the shared variables directory
+    check, and resources with GPUs."""
+
+    def manager(self):
+        with patch.dict(os.environ, POD_ENV), \
+                patch('mage_ai.services.k8s.job_manager.config'), \
+                patch('mage_ai.services.k8s.job_manager.client'):
+            manager = JobManager(job_name='mage-job-x', logger=MagicMock())
+        return manager
+
+    def test_the_pods_log_reaches_the_block_log_line_by_line(self):
+        import threading
+
+        from kubernetes.client import V1ObjectMeta, V1PodStatus
+
+        manager = self.manager()
+        pods = [V1Pod(metadata=V1ObjectMeta(name='p1'), status=V1PodStatus(phase='Pending')),
+                V1Pod(metadata=V1ObjectMeta(name='p2'), status=V1PodStatus(phase='Running'))]
+        manager.core_api_client.list_namespaced_pod.return_value = MagicMock(items=pods)
+        stream = MagicMock()
+        stream.stream.return_value = [b'loading 1M ro', b'ws\ntraining\nepoch 1 done']
+        manager.core_api_client.read_namespaced_pod_log.return_value = stream
+        stop, finished = threading.Event(), threading.Event()
+        finished.set()
+
+        manager.stream_logs(stop, finished, poll_seconds=0)
+
+        lines = [c.args[0] for c in manager.logger.info.call_args_list]
+        self.assertEqual(lines, ['loading 1M rows', 'training', 'epoch 1 done'])
+        manager.core_api_client.read_namespaced_pod_log.assert_called_once_with(
+            name='p2', namespace='default', follow=True, _preload_content=False)
+
+    def test_a_log_that_cannot_be_read_is_said_once_and_never_raises(self):
+        import threading
+
+        manager = self.manager()
+        manager.core_api_client.list_namespaced_pod.side_effect = RuntimeError('forbidden')
+        stop, finished = threading.Event(), threading.Event()
+        finished.set()
+        manager.stream_logs(stop, finished, poll_seconds=0)
+        [call] = manager.logger.info.call_args_list
+        self.assertIn('could not be read: forbidden', call.args[0])
+
+    def test_shared_volumes_are_told_from_the_pods_own(self):
+        from kubernetes.client import (
+            V1EmptyDirVolumeSource,
+            V1PersistentVolumeClaimVolumeSource,
+            V1Volume,
+            V1VolumeMount,
+        )
+
+        manager = self.manager()
+        manager.container_name = 'mage'
+        manager.pod_config = V1Pod(spec=V1PodSpec(
+            containers=[V1Container(name='mage', volume_mounts=[
+                V1VolumeMount(name='src', mount_path='/home/src'),
+                V1VolumeMount(name='scratch', mount_path='/home/src/tmp'),
+            ])],
+            volumes=[
+                V1Volume(name='src', persistent_volume_claim=V1PersistentVolumeClaimVolumeSource(
+                    claim_name='mage')),
+                V1Volume(name='scratch', empty_dir=V1EmptyDirVolumeSource()),
+            ],
+        ))
+        self.assertEqual(manager.shares_path('/home/src/mage_data/demo'), (True, ''))
+        self.assertEqual(manager.shares_path('/home/src/tmp/data'), (
+            False, 'is on volume scratch (empty_dir), which is not shared between pods'))
+        self.assertEqual(manager.shares_path('/root/.mage_data/demo'), (
+            False, "is on the server pod's own disk, which the Job does not see"))
+
+
+class ResourcesTest(TestCase):
+    def test_resources_with_a_gpu_become_requests_limits_and_the_gpu_nodes(self):
+        loaded = K8sExecutorConfig.load(config=dict(
+            resources=dict(cpu=4, memory='16Gi', gpu=1),
+            gpu=dict(node_selector={'gpu': 'a100'}, tolerations=[dict(
+                key='nvidia.com/gpu', operator='Exists', effect='NoSchedule')]),
+        ))
+        resources = loaded.pod_config.containers[0].resources
+        self.assertEqual(resources.requests, {'cpu': '4', 'memory': '16Gi'})
+        self.assertEqual(resources.limits,
+                         {'cpu': '4', 'memory': '16Gi', 'nvidia.com/gpu': '1'})
+        self.assertEqual(loaded.pod_config.node_selector, {'gpu': 'a100'})
+        self.assertEqual([t.key for t in loaded.pod_config.tolerations], ['nvidia.com/gpu'])
+
+    def test_explicit_container_resources_win_and_no_gpu_means_no_gpu_nodes(self):
+        loaded = K8sExecutorConfig.load(config=dict(
+            resources=dict(cpu=2, memory='4Gi'),
+            gpu=dict(node_selector={'gpu': 'a100'}, resource='amd.com/gpu'),
+            container=dict(resources=dict(limits={'memory': '8Gi'})),
+        ))
+        resources = loaded.pod_config.containers[0].resources
+        self.assertEqual(resources.limits, {'memory': '8Gi', 'cpu': '2'})
+        self.assertIsNone(loaded.pod_config.node_selector)
+
+    def test_wrong_resources_are_named(self):
+        from mage_ai.services.k8s.config import ResourcesError
+
+        for resources, message in ((dict(gpus=1), 'not gpus'),
+                                   (dict(gpu='one'), 'whole number')):
+            with self.subTest(resources=resources):
+                with self.assertRaisesRegex(ResourcesError, message):
+                    K8sExecutorConfig.load(config=dict(resources=resources))
+
+
+class MergeContainerTest(TestCase):
+    def test_a_server_container_without_env_or_mounts_merges(self):
+        """I-776: env and volume_mounts are None, not [], on a container without them."""
+        with patch.dict(os.environ, POD_ENV), \
+                patch('mage_ai.services.k8s.job_manager.config'), \
+                patch('mage_ai.services.k8s.job_manager.client'):
+            manager = JobManager(job_name='mage-job-x')
+        manager.pod_config = V1Pod(spec=V1PodSpec(containers=[V1Container(
+            name='server', image='mage:1')]))
+        merged = manager.merge_container_spec(
+            V1Container(name='job', env=[V1EnvVar(name='A', value='1')]), ['mage', 'run'])
+        self.assertEqual([e.name for e in merged.env], ['A'])
+        self.assertEqual((merged.volume_mounts, merged.env_from, merged.image, merged.command),
+                         ([], [], 'mage:1', ['mage', 'run']))

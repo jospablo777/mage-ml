@@ -26,6 +26,46 @@ DEFAULT_SERVICE_ACCOUNT_NAME = 'default'
 ECS_CONTAINER_METADATA_URI_VAR = 'ECS_CONTAINER_METADATA_URI_V4'
 
 
+DEFAULT_GPU_RESOURCE = 'nvidia.com/gpu'
+
+
+class ResourcesError(ValueError):
+    pass
+
+
+def gpu_count(resources: Dict = None) -> int:
+    value = (resources or {}).get('gpu') or 0
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ResourcesError('resources.gpu is a whole number of GPUs, such as 1.')
+    return value
+
+
+def apply_resources(current: V1ResourceRequirements, resources: Dict = None,
+                    gpu: Dict = None) -> V1ResourceRequirements:
+    """
+    `resources: {cpu, memory, gpu}` as the container's requests and limits: CPU and memory
+    requested and limited alike (no surprise evictions), GPUs as the cluster's GPU resource
+    (limits only, as Kubernetes wants for extended resources). Explicit container
+    resources keep their own values.
+    """
+    if not resources:
+        return current
+    unknown = set(resources) - {'cpu', 'memory', 'gpu'}
+    if unknown:
+        raise ResourcesError(
+            f'resources takes cpu, memory and gpu, not {", ".join(sorted(unknown))}.')
+    requests = dict(current.requests or {})
+    limits = dict(current.limits or {})
+    for key in ('cpu', 'memory'):
+        if resources.get(key) is not None:
+            requests.setdefault(key, str(resources[key]))
+            limits.setdefault(key, str(resources[key]))
+    count = gpu_count(resources)
+    if count:
+        limits.setdefault((gpu or {}).get('resource') or DEFAULT_GPU_RESOURCE, str(count))
+    return V1ResourceRequirements(requests=requests or None, limits=limits or None)
+
+
 @dataclass
 class K8sResourceConfig(BaseConfig):
     cpu: str
@@ -40,6 +80,11 @@ class K8sExecutorConfig(BaseConfig):
     resource_limits: Dict = None
     resource_requests: Dict = None
     service_account_name: str = None
+    # {cpu, memory, gpu}: requests and limits in one place (HEAVY_BLOCKS.md).
+    resources: Dict = None
+    # The cluster's GPU nodes: {resource (nvidia.com/gpu), node_selector, tolerations},
+    # applied to blocks whose resources ask for a gpu.
+    gpu: Dict = None
     config_file: str = CONFIG_FILE
     # those configs are loaded from the config file
     metadata: Dict = None
@@ -111,6 +156,14 @@ class K8sExecutorConfig(BaseConfig):
             if executor_config.container.get('volume_mounts'):
                 volume_mounts += [V1VolumeMount(**e)
                                   for e in executor_config.container['volume_mounts']]
+
+        resources = apply_resources(resources, executor_config.resources,
+                                    executor_config.gpu)
+        if gpu_count(executor_config.resources):
+            gpu = executor_config.gpu or {}
+            if gpu.get('node_selector'):
+                node_selector = {**(node_selector or {}), **gpu['node_selector']}
+            tolerations += [V1Toleration(**e) for e in gpu.get('tolerations') or []]
 
         container = V1Container(
             name=get_safe_value(executor_config.container, 'name', 'mage-job-container'),

@@ -84,6 +84,17 @@
   connectors use; `mage-ml[integrations-all]` installs them all. A run whose connector's
   libraries are missing stops before it starts and names the command.
 
+### Heavy blocks on Kubernetes
+
+- A block's Kubernetes executor takes `resources: {cpu, memory, gpu}`; the project's
+  `k8s_executor_config.gpu` says once where the GPU nodes are (node selector,
+  tolerations, the GPU resource). What the block prints reaches its log in MageML as the
+  pod prints it. A block whose output the next block could not read (a variables directory
+  neither on object storage nor on a volume the Job shares) fails before its Job starts,
+  saying why.
+- Fixed: a server container without environment variables or volume mounts kept every
+  block Job from starting (I-776).
+
 ### Model rollouts
 
 - A service's model can roll a challenger out (`rollout` in `service.yaml`): it answers a

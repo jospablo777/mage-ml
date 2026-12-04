@@ -1,6 +1,7 @@
 import os
+import threading
 import time
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 from kubernetes import client, config
 from kubernetes.client import V1Container, V1PodSpec
@@ -84,6 +85,11 @@ class JobManager():
 
             self.create_job(job)
 
+        # What the block prints, in the block run's log as it runs (HEAVY_BLOCKS.md).
+        stop_logs, finished = threading.Event(), threading.Event()
+        streamer = threading.Thread(target=self.stream_logs, args=(stop_logs, finished),
+                                    daemon=True, name=f'logs-{self.job_name}')
+        streamer.start()
         api_response = None
         succeeded = None
         try:
@@ -99,9 +105,14 @@ class JobManager():
         except BaseException:
             # A block run stopped by the scheduler (timeout, cancel) or a failed read left
             # the Job running, unseen; a retry ran the block twice.
+            stop_logs.set()
             self.delete_job()
             raise
 
+        # The rest of the log, before the pods go with the Job.
+        finished.set()
+        streamer.join(timeout=30)
+        stop_logs.set()
         # Read before the Job and its pods are deleted: a failure gave no reason (#6086).
         reasons = [] if succeeded else self.failure_reasons()
         self.delete_job()
@@ -111,6 +122,60 @@ class JobManager():
                 f'Failed to execute k8s job {self.job_name}'
                 + (f': {"; ".join(reasons)}' if reasons else ''),
             )
+
+    def stream_logs(self, stop: threading.Event, finished: threading.Event,
+                    poll_seconds: float = 2) -> None:
+        """
+        Follows the log of each pod the Job starts into this manager's log, from its first
+        line, until the pod ends; a pod the Job starts again is followed from its start.
+        Returns after one pass once the Job has finished. Never
+        raises: a log that cannot be read is said once, and the Job goes on.
+        """
+        followed = set()
+        warned = False
+        while not stop.is_set():
+            done = finished.is_set()
+            try:
+                pods = self.core_api_client.list_namespaced_pod(
+                    namespace=self.namespace, label_selector=f'job-name={self.job_name}',
+                ).items
+            except Exception as error:
+                if not warned:
+                    self._print(f'The log of job {self.job_name} could not be read: {error}')
+                    warned = True
+                if done:
+                    return
+                stop.wait(poll_seconds)
+                continue
+            for pod in pods:
+                name = pod.metadata.name
+                phase = getattr(pod.status, 'phase', None)
+                if name in followed:
+                    continue
+                if phase in (None, 'Pending'):
+                    continue
+                followed.add(name)
+                if stop.is_set():
+                    return
+                try:
+                    stream = self.core_api_client.read_namespaced_pod_log(
+                        name=name, namespace=self.namespace, follow=True,
+                        _preload_content=False,
+                    )
+                    pending = b''
+                    for chunk in stream.stream():
+                        pending += chunk
+                        *lines, pending = pending.split(b'\n')
+                        for line in lines:
+                            self._print(line.decode(errors='replace'))
+                    if pending:
+                        self._print(pending.decode(errors='replace'))
+                except Exception as error:
+                    self._print(f'The log of pod {name} stopped: {error}')
+            # A pod still pending when the Job ended never ran: it has no log.
+            if done:
+                return
+            stop.wait(poll_seconds)
 
     def failure_reasons(self) -> List[str]:
         """Why the Job's pods stopped: OOMKilled, Evicted, exit codes and messages."""
@@ -234,18 +299,49 @@ class JobManager():
         - V1Container: The merged container specification.
         """
         mage_server_container_spec = self.get_mage_server_container()
-        container_spec.env = container_spec.env + \
-            [item for item in mage_server_container_spec.env if item not in container_spec.env]
-        container_spec.env_from = (container_spec.env_from or []) + \
-            [item for item in (mage_server_container_spec.env_from or [])
-             if item not in (container_spec.env_from or [])]
-        container_spec.volume_mounts = container_spec.volume_mounts + \
-            [item for item in mage_server_container_spec.volume_mounts
-                if item not in container_spec.volume_mounts]
+
+        # A server container without env or volume mounts has None, not []: the merge
+        # failed with "'NoneType' object is not iterable" (I-776).
+        def merged(ours, theirs):
+            ours = list(ours or [])
+            return ours + [item for item in theirs or [] if item not in ours]
+
+        container_spec.env = merged(container_spec.env, mage_server_container_spec.env)
+        container_spec.env_from = merged(container_spec.env_from,
+                                         mage_server_container_spec.env_from)
+        container_spec.volume_mounts = merged(container_spec.volume_mounts,
+                                              mage_server_container_spec.volume_mounts)
         container_spec.image = container_spec.image if container_spec.image else \
             mage_server_container_spec.image
         container_spec.command = command
         return container_spec
+
+    def shares_path(self, path: str) -> Tuple[bool, str]:
+        """
+        Whether a Job pod sees what the server writes under path: the Job mounts the
+        server pod's volumes, so a path on a PersistentVolumeClaim, NFS or CSI volume is
+        shared; the server's own disk, emptyDir, configMap and hostPath volumes are not.
+        Returns the answer and, when not, why.
+        """
+        path = os.path.abspath(path)
+        container = self.get_mage_server_container()
+        best = None
+        for mount in container.volume_mounts or []:
+            mounted = mount.mount_path.rstrip('/') or '/'
+            if (path == mounted or path.startswith(mounted.rstrip('/') + '/')) and (
+                    best is None or len(mounted) > len(best.mount_path.rstrip('/'))):
+                best = mount
+        if best is None:
+            return False, "is on the server pod's own disk, which the Job does not see"
+        volumes = {v.name: v for v in (self.pod_config.spec.volumes or [])}
+        volume = volumes.get(best.name)
+        for kind in SHARED_VOLUME_KINDS:
+            if volume is not None and getattr(volume, kind, None) is not None:
+                return True, ''
+        kind = next((k for k in getattr(volume, 'attribute_map', {})
+                     if k != 'name' and getattr(volume, k, None) is not None), None)
+        return False, (f'is on volume {best.name}' + (f' ({kind})' if kind else '')
+                       + ', which is not shared between pods')
 
     def get_mage_server_container(self) -> V1Container:
         # If self.container_name is provided, search for the container
@@ -300,6 +396,12 @@ class JobManager():
             print(message, **kwargs)
         else:
             self.logger.info(message, **merge_dict(self.logging_tags, kwargs))
+
+
+# Volume kinds a Job pod shares with the server pod that mounts them too.
+SHARED_VOLUME_KINDS = (
+    'persistent_volume_claim', 'nfs', 'csi', 'cephfs', 'glusterfs', 'azure_file',
+)
 
 
 def job_outcome(status) -> Optional[bool]:
