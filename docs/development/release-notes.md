@@ -2,6 +2,12 @@
 
 ## MageML 0.6.0 (2026-12-03)
 
+### Fixed in the release candidate
+
+- A stream's state (keyed state of Python, Rust and R blocks, windows, patterns) whose save
+  failed, on a full disk for instance, was lost at the next restart although its messages
+  were acknowledged. The state is now written before the commit goes ahead (I-792).
+
 ### Data integration connectors on the engine
 
 - The PostgreSQL, MySQL, MongoDB, SQL Server, API, Amazon S3, Google Cloud Storage, Azure
