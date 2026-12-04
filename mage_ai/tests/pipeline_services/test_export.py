@@ -1731,3 +1731,96 @@ class RustIoConfigTest(unittest.TestCase):
             self.assertIsNone(export.settings._rust_io_config(block, reads, project, problems, 'b'))
             self.assertEqual(len(problems), 1)
             self.assertIn('json_value', problems[0])
+
+
+ASK_LLM = '''
+    import pandas as pd
+
+    from mage_ai.llm import chat
+
+    if 'data_loader' not in globals():
+        from mage_ai.data_preparation.decorators import data_loader
+
+
+    @data_loader
+    def ask(*args, **kwargs):
+        text = chat([{'role': 'user', 'content': 'Write to ana@shop.io'}],
+                    model='fast', context=kwargs)
+        return pd.DataFrame({'answer': [text]})
+'''
+
+
+class LLMExportTest(ExportTestCase):
+    """An exported service serves the project's LLM gateway (llm.yaml) to its blocks."""
+
+    def setUp(self):
+        super().setUp()
+        from mage_ai.tests.test_llm import _provider
+
+        self.provider = _provider(False)
+        self.addCleanup(self.provider.shutdown)
+        settings = self.project / 'llm.yaml'
+        settings.write_text(
+            'routes:\n  fast:\n    - provider: openai\n      model: small\n'
+            f'      base_url: http://127.0.0.1:{self.provider.server_port}\n'
+            '      price: {input_per_million: 2.0, output_per_million: 8.0}\n'
+            'redact: [email]\n'
+        )
+        self.addCleanup(settings.unlink)
+
+    def test_the_settings_go_in_the_image_without_templates(self):
+        self.add('ask', 'data_loader', ASK_LLM)
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out, True)
+        export.write(export.capture(self.repo_path, [self.pipeline.uuid]), str(out), force=True)
+        written = json.loads((out / 'llm.json').read_text())
+        self.assertEqual(written['routes']['fast'][0]['model'], 'small')
+        self.assertIn('COPY --chown=mage:mage llm.json ./llm.json',
+                      (out / 'Dockerfile').read_text())
+
+        (self.project / 'llm.yaml').write_text(
+            "routes:\n  fast:\n    - provider: openai\n      model: small\n"
+            "      base_url: \"{{ env_var('LLM_URL') }}\"\n"
+        )
+        with self.assertRaises(export.ExportError) as refused:
+            export.write(export.capture(self.repo_path, [self.pipeline.uuid]), str(out),
+                         force=True)
+        self.assertIn('api_key_env', str(refused.exception))
+
+    @unittest.skipUnless(SERVICE_BINARY.is_file(), 'the mage-service binary is not built')
+    def test_a_block_of_the_service_calls_the_gateway_it_serves(self):
+        ask = self.add('ask', 'data_loader', ASK_LLM)
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out, True)
+        data = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, data, True)
+        export.write(export.capture(self.repo_path, [self.pipeline.uuid]), str(out), force=True)
+        env = {k: v for k, v in os.environ.items() if not k.startswith('MAGE_LLM_')}
+        env.update(
+            MAGE_SERVICE_DIR=str(out),
+            MAGE_SERVICE_DATA=str(data),
+            MAGE_SERVICE_WORKER=str(WORKER),
+            MAGE_SERVICE_PYTHON=str(Path(os.sys.executable)),
+            PYTHONPATH=str(REPO),
+        )
+        result = subprocess.run(
+            [str(SERVICE_BINARY), 'run', self.pipeline.uuid, '--json'],
+            capture_output=True, text=True, env=env, timeout=300,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout[-3000:] + result.stderr[-3000:])
+        run = json.loads(result.stdout[result.stdout.index('{'):])
+        self.assertEqual(run['status'], 'completed', run)
+        answer = pl.read_ipc(run['blocks'][0]['outputs'][0]['path'])['answer'][0]
+        # The provider saw the placeholder; the block got the address back.
+        self.assertEqual(answer, 'Wrote to ana@shop.io')
+        _, sent = self.provider.seen[0]
+        self.assertEqual(sent['messages'][-1]['content'], 'Write to <EMAIL_1>')
+        # The call is recorded with the service's run, pipeline and block.
+        import sqlite3
+
+        db = sqlite3.connect(data / 'llm' / 'llm.db')
+        rows = db.execute('SELECT run, pipeline, block, cost_usd FROM llm_calls').fetchall()
+        db.close()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][1:3], (self.pipeline.uuid, ask.uuid))
+        self.assertAlmostEqual(rows[0][3], 0.006)

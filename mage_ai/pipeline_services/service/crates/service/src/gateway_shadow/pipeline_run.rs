@@ -54,6 +54,10 @@ pub(crate) async fn pipeline_run(metadata: &Metadata, id: i64) -> Result<Value, 
         at(a).cmp(&at(b))
     });
     run.insert("block_runs".into(), Value::Array(block_runs));
+    // Null as the server's are when no trace link is made and the project has no LLM
+    // records; otherwise the route is the server's (routes::run_detail_unsupported).
+    run.insert("llm_usage".into(), Value::Null);
+    run.insert("trace_url".into(), Value::Null);
     // The detail's envelope carries metadata, null.
     Ok(json!({ "pipeline_run": run, "metadata": null }))
 }

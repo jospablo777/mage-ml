@@ -37,6 +37,29 @@ from .image import (
 from .requirements import _kept_on_export
 
 
+def _write_llm_settings(capture_: Capture, out_dir: Path) -> None:
+    """
+    The project's llm.yaml as the engine reads it (llm.json): the service serves the LLM
+    gateway to its blocks. Keys stay out of it: routes name them with api_key_env, read
+    from the service's environment at each call.
+    """
+    import yaml
+
+    path = capture_.project / 'llm.yaml'
+    if not path.is_file():
+        return
+    text = path.read_text()
+    if '{{' in text or '{%' in text:
+        raise ExportError([
+            f'{path} uses templates, which a service cannot render: name keys with '
+            'api_key_env and write the other values as they are.'
+        ])
+    settings = yaml.safe_load(text)
+    if not isinstance(settings, dict):
+        raise ExportError([f'{path} is not a mapping of routes, limits, cache and redact.'])
+    (out_dir / 'llm.json').write_text(json.dumps(settings, indent=2) + '\n')
+
+
 def write(capture_: Capture, out: str, force: bool = False) -> Path:
     out_dir = Path(out).resolve()
     if out_dir.exists() and any(out_dir.iterdir()):
@@ -61,6 +84,7 @@ def write(capture_: Capture, out: str, force: bool = False) -> Path:
         shutil.copy2(path, target)
     model_requirements = _embed_models(capture_, out_dir)
     (out_dir / 'service.json').write_text(json.dumps(capture_.manifest, indent=2) + '\n')
+    _write_llm_settings(capture_, out_dir)
 
     if capture_.needs_python:
         _copy_mage_python(out_dir / 'python' / 'mage_ai')

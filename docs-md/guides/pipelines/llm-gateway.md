@@ -118,7 +118,18 @@ JSON request and returns the whole answer; a refusal is an `LlmError` with its `
 - Usage and the cache live in `llm.db` in the project's data folder
   (`<variables_dir>/llm/`), with the rendered settings (readable by their owner only).
   Expired cache entries are removed as new ones are written.
+- A run's page shows its calls, tokens and cost above its block runs; hovering shows them
+  per block. The page reads `llm.db`, so it shows them with no gateway running.
 - Requests up to 64 MB are taken. Streamed answers (`stream: true`) are refused for now.
+
+## Metrics
+
+`GET /metrics` on the gateway serves Prometheus counters since it started, per pipeline,
+route and status (`ok`, or the provider's error): `mage_llm_calls_total`,
+`mage_llm_prompt_tokens_total`, `mage_llm_completion_tokens_total`,
+`mage_llm_cost_usd_total`, `mage_llm_call_seconds_total`, and `mage_llm_refused_total` per
+pipeline and limit. They hold counts only, and need no token. The gateway listens on a
+free loopback port; set `MAGE_LLM_PORT` to fix it for a scraper on the same machine.
 
 ## The gateway process
 
@@ -131,3 +142,11 @@ JSON request and returns the whole answer; a refusal is an `LlmError` with its `
   running with the previous ones, and the server log says why.
 - It needs the service engine (`mage-ml[services]`) at a version that has the `llm`
   command.
+
+## Exported services
+
+`mage service build` writes the project's `llm.yaml` into the service as `llm.json`, and
+the service serves the gateway to its blocks itself, on a loopback port with a token of its
+own; usage and the cache go to `<MAGE_SERVICE_DATA>/llm/llm.db`. Set the keys the routes
+name (`api_key_env`) in the service's environment. An `llm.yaml` with templates
+(`{{ ... }}`) is refused at export: a service cannot render them.

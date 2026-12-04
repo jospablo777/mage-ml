@@ -14,6 +14,10 @@
   leaves it on the previous settings. Reference: [LLM gateway](../guides/pipelines/llm-gateway.md),
   tutorial: [Summarize reviews with an LLM](../guides/pipelines/summarize-reviews-with-an-llm.md).
   A project without `llm.yaml` calls no LLM service.
+- A run's page shows its LLM calls, tokens and cost, per block on hover; the gateway serves
+  Prometheus counters at `/metrics`.
+- Fixed: the run page's "Trace of this run" link never showed, since the API left
+  `trace_url` out of a run's detail (I-795).
 
 ### Streams on the engine without a Python fallback for local settings
 

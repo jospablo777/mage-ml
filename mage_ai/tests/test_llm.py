@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import TestCase, mock
 
@@ -112,6 +113,13 @@ class LLMGatewayTest(TestCase):
             self.assertEqual(list(spent['by_route']), ['openai:small-b'])
             self.assertEqual(llm.usage(pipeline='orders')['calls'], 1)
             self.assertEqual(llm.usage(run='7')['calls'], 0)
+        # Counts per pipeline and route for Prometheus, without the token.
+        with urllib.request.urlopen(f'{self.url}/metrics', timeout=10) as response:
+            metrics = response.read().decode()
+        self.assertIn('mage_llm_calls_total{pipeline="orders",route="openai:small-b",'
+                      'status="ok"} 1', metrics)
+        self.assertIn('mage_llm_calls_total{pipeline="orders",route="openai:small-a",'
+                      'status="error 503"} 1', metrics)
 
     def test_a_long_context_past_two_megabytes_is_taken(self):
         with mock.patch.dict(os.environ, {'MAGE_LLM_URL': self.url, 'MAGE_LLM_TOKEN': 'secret'}):

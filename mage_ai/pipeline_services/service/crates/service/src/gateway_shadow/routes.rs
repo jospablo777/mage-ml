@@ -150,11 +150,33 @@ pub(crate) fn unsupported(
             Some("no repository path (or the project platform)")
         }
         "pipeline_run" => match parsed.get("_format") {
-            None | Some("with_basic_details") => None,
+            None => run_detail_unsupported(
+                std::env::var("MAGE_TRACE_URL").ok().as_deref(),
+                std::env::var_os("MAGE_GATEWAY_LLM_DB")
+                    .as_deref()
+                    .map(std::path::Path::new),
+            ),
+            Some("with_basic_details") => None,
             Some(_) => Some("a _format the gateway does not answer"),
         },
         _ => None,
     }
+}
+
+/// Why the gateway leaves a run's detail to the server: the server's trace link
+/// (MAGE_TRACE_URL) and the run's LLM calls (the project's llm.db, MAGE_GATEWAY_LLM_DB) are
+/// not made here. Without either, both are null in the server's answer too.
+pub(crate) fn run_detail_unsupported(
+    trace_template: Option<&str>,
+    llm_db: Option<&std::path::Path>,
+) -> Option<&'static str> {
+    if trace_template.is_some_and(|t| t.contains("{trace_id}")) {
+        return Some("a trace link (MAGE_TRACE_URL) the gateway does not make");
+    }
+    if llm_db.is_some_and(std::path::Path::exists) {
+        return Some("LLM calls (llm.db) the gateway does not read");
+    }
+    None
 }
 
 pub(crate) fn percent_decode(text: &str) -> String {

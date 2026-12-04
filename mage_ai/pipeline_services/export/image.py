@@ -615,6 +615,9 @@ RUN if [ "$TARGETARCH" != "amd64" ]; then \\
             ' \\\n    LD_LIBRARY_PATH=/opt/mqm/lib64'
             ' \\\n    MQ_OVERRIDE_DATA_PATH=/tmp/mage-mq'
         )
+    # The project's LLM gateway settings (llm_settings.py), which the engine serves.
+    copy_llm = ('COPY --chown=mage:mage llm.json ./llm.json\n'
+                if (capture_.project / 'llm.yaml').is_file() else '')
     if capture_.models:
         copy_models = 'COPY --chown=mage:mage models ./models\n'
         models_env = ' \\\n    MAGE_SERVICE_MODELS_DIR=/srv/mage-service/models'
@@ -646,7 +649,7 @@ WORKDIR /srv/mage-service
 COPY --from=build /out/mage-service /out/mage-console /usr/local/bin/
 {copy_ibm_mq}{copy_python}{copy_blocks}{copy_models}COPY --chown=mage:mage {project} ./{project}
 COPY --chown=mage:mage service.json ./service.json
-{r_prepare}
+{copy_llm}{r_prepare}
 ENV MAGE_SERVICE_DIR=/srv/mage-service \\
     MAGE_SERVICE_DATA=/var/lib/mage-service \\
     MAGE_SERVICE_HOST=0.0.0.0 \\

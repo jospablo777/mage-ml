@@ -4,6 +4,7 @@
 //! deterministic, and tries the model's providers in order, the next on 429, 5xx or a
 //! timeout. Each call's tokens and cost are recorded with its run, pipeline and block.
 
+pub mod metrics;
 pub mod providers;
 pub mod redact;
 pub mod settings;
@@ -54,6 +55,7 @@ pub struct Gateway {
     store: Store,
     /// Per route, the requests left in its minute (a token bucket).
     buckets: Mutex<HashMap<String, (f64, Instant)>>,
+    metrics: metrics::Metrics,
 }
 
 fn now_ms() -> i64 {
@@ -70,11 +72,17 @@ impl Gateway {
             settings,
             store: Store::open(&data.join("llm.db"))?,
             buckets: Mutex::new(HashMap::new()),
+            metrics: metrics::Metrics::default(),
         })
     }
 
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// The gateway's Prometheus metrics.
+    pub fn metrics(&self) -> String {
+        self.metrics.text()
     }
 
     /// Whether the route may take one more request this minute.
@@ -104,6 +112,7 @@ impl Gateway {
         if let (Some(limit), Some(run)) = (self.settings.run_usd, &context.run) {
             let spent = self.store.spent("run", run, 0).map_err(|e| error(500, e))?;
             if spent >= limit {
+                self.metrics.refused(context.pipeline.as_deref(), "run_usd");
                 return Err(error(
                     429,
                     format!(
@@ -119,6 +128,7 @@ impl Gateway {
                 .spent("pipeline", pipeline, day)
                 .map_err(|e| error(500, e))?;
             if spent >= limit {
+                self.metrics.refused(Some(pipeline), "pipeline_day_usd");
                 return Err(error(
                     429,
                     format!(
@@ -183,6 +193,15 @@ impl Gateway {
         };
         let record =
             |route: &str, prompt: u64, completion: u64, cost: f64, cached: bool, status: &str| {
+                self.metrics.call(
+                    context.pipeline.as_deref(),
+                    route,
+                    status,
+                    prompt,
+                    completion,
+                    cost,
+                    started.elapsed().as_secs_f64(),
+                );
                 let recorded = self.store.record(&Call {
                     at_ms: now_ms(),
                     run: context.run.clone(),

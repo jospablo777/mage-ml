@@ -249,3 +249,34 @@ fn the_cache_drops_expired_answers_when_it_keeps_one() {
     assert_eq!(store.cached("older", 0).unwrap(), None);
     assert!(store.cached("old", 0).unwrap().is_some());
 }
+
+#[test]
+fn metrics_count_calls_tokens_cost_and_refusals_per_pipeline_and_route() {
+    let provider = fake(vec![(200, openai_answer("a")), (503, json!({}))]);
+    let (gateway, _dir) = gateway(json!({
+        "routes": {"m": [{"provider": "openai", "base_url": provider.url, "model": "x",
+                          "price": {"input_per_million": 1000.0, "output_per_million": 0}}]},
+        "limits": {"run_usd": 1.0}
+    }));
+    let ask = json!({"model": "m", "messages": [{"role": "user", "content": "hi"}]});
+    gateway.chat(ask.clone(), &context("r1")).unwrap();
+    assert_eq!(
+        gateway
+            .chat(ask.clone(), &context("r1"))
+            .unwrap_err()
+            .status,
+        429
+    );
+    assert_eq!(gateway.chat(ask, &context("r2")).unwrap_err().status, 502);
+    let text = gateway.metrics();
+    for line in [
+        "mage_llm_calls_total{pipeline=\"orders\",route=\"openai:x\",status=\"ok\"} 1",
+        "mage_llm_calls_total{pipeline=\"orders\",route=\"openai:x\",status=\"error 503\"} 1",
+        "mage_llm_prompt_tokens_total{pipeline=\"orders\",route=\"openai:x\",status=\"ok\"} 1000",
+        "mage_llm_cost_usd_total{pipeline=\"orders\",route=\"openai:x\",status=\"ok\"} 1",
+        "mage_llm_refused_total{pipeline=\"orders\",limit=\"run_usd\"} 1",
+        "# TYPE mage_llm_calls_total counter",
+    ] {
+        assert!(text.contains(line), "{line} not in\n{text}");
+    }
+}

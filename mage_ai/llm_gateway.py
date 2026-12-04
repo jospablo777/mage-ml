@@ -95,7 +95,8 @@ class Gateway:
     def __init__(self, repo_path: str):
         self.repo_path = repo_path
         self.token = secrets.token_urlsafe(32)
-        self.port = _free_port()
+        # MAGE_LLM_PORT fixes the port, for a Prometheus scraper on this machine.
+        self.port = int(os.getenv('MAGE_LLM_PORT') or 0) or _free_port()
         self.store = store_dir(repo_path)
         self.process: Optional[subprocess.Popen] = None
         self.engine: Optional[Path] = None
@@ -248,3 +249,36 @@ def ensure_started(repo_path: Optional[str] = None) -> Optional[str]:
         os.environ['MAGE_LLM_URL'] = gateway.url
         os.environ['MAGE_LLM_TOKEN'] = gateway.token
         return gateway.url
+
+
+def recorded_usage(repo_path: str, run: str) -> Optional[Dict]:
+    """
+    A run's LLM calls from the gateway's records (llm.db), read directly so the run page has
+    them with no gateway running: calls, cached calls, tokens and cost, in all and per
+    block. None when the project has no records or the run made no call.
+    """
+    import sqlite3
+
+    path = store_dir(repo_path) / 'llm.db'
+    if not run or not path.is_file():
+        return None
+    try:
+        db = sqlite3.connect(f'{path.as_uri()}?mode=ro', uri=True, timeout=5)
+        try:
+            rows = db.execute(
+                "SELECT COALESCE(block, ''), COUNT(*), SUM(cached), SUM(prompt_tokens), "
+                "SUM(completion_tokens), SUM(cost_usd) FROM llm_calls "
+                "WHERE run = ? AND status = 'ok' GROUP BY block ORDER BY block",
+                (run,),
+            ).fetchall()
+        finally:
+            db.close()
+    except sqlite3.Error as error:
+        logger.warning(f'The LLM records in {path} could not be read: {error}')
+        return None
+    if not rows:
+        return None
+    keys = ('calls', 'cached', 'prompt_tokens', 'completion_tokens', 'cost_usd')
+    by_block = {block: dict(zip(keys, values)) for block, *values in rows}
+    total = {key: sum(b[key] for b in by_block.values()) for key in keys}
+    return dict(total, by_block=by_block)

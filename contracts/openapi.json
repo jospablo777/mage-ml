@@ -4692,6 +4692,9 @@
      "id": {
       "type": "integer"
      },
+     "llm_usage": {
+      "type": "null"
+     },
      "metrics": {
       "type": "null"
      },
@@ -4727,6 +4730,9 @@
      },
      "status": {
       "type": "string"
+     },
+     "trace_url": {
+      "type": "null"
      },
      "updated_at": {
       "type": "string"

@@ -70,14 +70,12 @@ class PipelineRunPresenter(BasePresenter):
                 arr.append(block_run)
             arr.sort(key=lambda b: b.get('created_at'))
             data['block_runs'] = arr
-            # Where its trace is, when runs are traced and MAGE_TRACE_URL says (traces.py).
-            from mage_ai.orchestration import traces
-
-            trace_url = traces.trace_url(data_to_display)
-            if trace_url:
-                data['trace_url'] = trace_url
+            data.update(_trace_and_llm_usage(data_to_display))
 
             return data
+        elif WITH_TRACE_AND_LLM_USAGE == display_format:
+            # The run page's extras, without the detail's block runs.
+            return dict(id=data_to_display.id, **_trace_and_llm_usage(data_to_display))
         elif 'with_basic_details' == display_format:
             data = data_to_display.to_dict()
 
@@ -89,6 +87,33 @@ class PipelineRunPresenter(BasePresenter):
 
         return data_to_display.to_dict()
 
+
+WITH_TRACE_AND_LLM_USAGE = 'with_trace_and_llm_usage'
+
+
+def _trace_and_llm_usage(pipeline_run) -> dict:
+    """
+    Where the run's trace is, when runs are traced and MAGE_TRACE_URL says (traces.py), and
+    its LLM calls through the project's gateway (llm_gateway.recorded_usage); None when not.
+    """
+    from mage_ai import llm_gateway
+    from mage_ai.orchestration import traces
+
+    try:
+        repo_path = pipeline_run.pipeline.repo_path
+    except Exception:  # noqa: BLE001 - a run of a removed pipeline shows without it
+        repo_path = None
+    return dict(
+        llm_usage=llm_gateway.recorded_usage(repo_path, pipeline_run.execution_partition)
+        if repo_path else None,
+        trace_url=traces.trace_url(pipeline_run),
+    )
+
+
+PipelineRunPresenter.register_format(
+    WITH_TRACE_AND_LLM_USAGE,
+    ['id', 'llm_usage', 'trace_url'],
+)
 
 PipelineRunPresenter.register_format(
     constants.LIST,
@@ -109,6 +134,9 @@ PipelineRunPresenter.register_format(
     constants.DETAIL,
     PipelineRunPresenter.default_attributes + [
         'block_runs',
+        # Only a format's keys are served: without these two, the run page never got them.
+        'llm_usage',
+        'trace_url',
     ],
 )
 

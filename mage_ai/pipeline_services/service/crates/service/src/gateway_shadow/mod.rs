@@ -179,6 +179,14 @@ mod tests {
         assert!(ok("pipeline_run", "_format=with_basic_details"));
         assert!(!ok("pipeline_run", "_format=integration_source"));
         assert!(!ok("pipeline_runs", "_format=x"));
+        // A run's trace link and LLM calls are the server's.
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("llm.db");
+        assert!(run_detail_unsupported(None, Some(&db)).is_none());
+        assert!(run_detail_unsupported(Some("https://x/no-id"), None).is_none());
+        assert!(run_detail_unsupported(Some("https://x/trace/{trace_id}"), None).is_some());
+        std::fs::write(&db, b"").unwrap();
+        assert!(run_detail_unsupported(None, Some(&db)).is_some());
         // false reads as False.
         assert_eq!(
             Query::parse("include_pipeline_tags=false").get("include_pipeline_tags"),

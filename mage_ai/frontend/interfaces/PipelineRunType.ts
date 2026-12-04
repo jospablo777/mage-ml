@@ -138,6 +138,19 @@ export type PipelineRunDateType = {
   hr: string;
 };
 
+export interface LLMUsageCountsType {
+  cached: number;
+  calls: number;
+  completion_tokens: number;
+  cost_usd: number;
+  prompt_tokens: number;
+}
+
+/** A run's calls through the project's LLM gateway, in all and per block. */
+export interface LLMUsageType extends LLMUsageCountsType {
+  by_block: { [blockUUID: string]: LLMUsageCountsType };
+}
+
 export default interface PipelineRunType {
   backfill_id?: number;
   block_runs?: BlockRunType[];
@@ -148,6 +161,7 @@ export default interface PipelineRunType {
   event_variables?: Obj;
   execution_date?: string;
   id?: number;
+  llm_usage?: LLMUsageType;
   /** The run's trace in the tracing UI, when runs are traced and MAGE_TRACE_URL is set. */
   trace_url?: string;
   metrics?: PipelineRunMetricsType;

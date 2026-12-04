@@ -39,6 +39,8 @@ PipelineRunPolicy.allow_actions([
 
 PipelineRunPolicy.allow_read(PipelineRunPresenter.default_attributes + [
     'block_runs',
+    'llm_usage',
+    'trace_url',
 ], scopes=[
     OauthScope.CLIENT_PRIVATE,
 ], on_action=[

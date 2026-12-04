@@ -90,8 +90,16 @@ def shadow_settings() -> tuple:
         **({} if project_platform_activated() else dict(
             MAGE_GATEWAY_REPO_PATH=get_repo_path(),
             MAGE_GATEWAY_LOGS_DIR=local_logs_dir() or '',
+            # The project's LLM records: a run's detail with LLM calls is the server's.
+            MAGE_GATEWAY_LLM_DB=str(llm_db_path()),
         )),
     )
+
+
+def llm_db_path():
+    from mage_ai.llm_gateway import store_dir
+
+    return store_dir() / 'llm.db'
 
 
 def local_logs_dir() -> Optional[str]:

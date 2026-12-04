@@ -140,6 +140,10 @@ class LLMTutorialTest(DBTestCase):
         self.assertAlmostEqual(spent['cost_usd'], expected['cost_usd'])
         self.assertEqual(list(spent['by_route']), list(expected['by_route']))
         self.assertEqual(llm.usage(run='tutorial/1')['calls'], 3)
+        # The run page reads the same records without the gateway.
+        recorded = llm_gateway.recorded_usage(self.repo_path, 'tutorial/1')
+        self.assertEqual((recorded['calls'], recorded['prompt_tokens']), (3, 162))
+        self.assertEqual(list(recorded['by_block']), ['summarize_reviews'])
 
         # Temperature 0: the second run is answered from the cache, at no cost.
         self.run_pipeline('tutorial/2')

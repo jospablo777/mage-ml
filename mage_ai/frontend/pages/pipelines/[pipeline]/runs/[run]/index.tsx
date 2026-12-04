@@ -22,6 +22,7 @@ import Incident from '@components/PipelineDetail/Incident';
 import RunRecord from '@components/PipelineDetail/RunRecord';
 import PipelineRunType, {
   COMPLETED_STATUSES,
+  LLMUsageCountsType,
   RUNNING_STATUSES,
   RunStatus,
 } from '@interfaces/PipelineRunType';
@@ -52,6 +53,17 @@ type PipelineBlockRunsProps = {
   pipeline: PipelineType;
   pipelineRun: PipelineRunType;
 };
+
+/** "3 calls, 1 cached · 189 tokens · $0.00011": a run's or a block's LLM calls. */
+function llmUsageText(used: LLMUsageCountsType): string {
+  const tokens = (used.prompt_tokens || 0) + (used.completion_tokens || 0);
+  const cost = used.cost_usd || 0;
+  const dollars = cost === 0 ? '0' : cost < 0.01 ? cost.toPrecision(2) : cost.toFixed(2);
+  const cached = used.cached ? `, ${used.cached} cached` : '';
+
+  return `${used.calls} call${used.calls === 1 ? '' : 's'}${cached} · `
+    + `${tokens.toLocaleString()} tokens · $${dollars}`;
+}
 
 function PipelineBlockRuns({
   pipeline: pipelineProp,
@@ -105,6 +117,27 @@ function PipelineBlockRuns({
   const pipelineRun: PipelineRunType = useMemo(
     () => dataPipelineRun?.pipeline_run || {},
     [dataPipelineRun],
+  );
+  // The trace link and the LLM calls, without the detail's block runs; the calls grow while
+  // the run runs.
+  const { data: dataRunExtras } = api.pipeline_runs.detail(
+    pipelineRunProp.id,
+    {
+      _format: 'with_trace_and_llm_usage',
+    },
+    {
+      refreshInterval: !isPipelineRunIdle ? 10000 : null,
+      revalidateOnFocus: true,
+    },
+    // The cache key is the URL without its query: without a key of its own, this request
+    // shares the poll's answer above, which has neither value.
+    {
+      key: `pipeline_runs/${pipelineRunProp.id}/with_trace_and_llm_usage`,
+    },
+  );
+  const runExtras: PipelineRunType = useMemo(
+    () => dataRunExtras?.pipeline_run || {},
+    [dataRunExtras],
   );
   const {
     execution_date: pipelineRunExecutionDate,
@@ -358,11 +391,26 @@ function PipelineBlockRuns({
       <Spacing mt={PADDING_UNITS} px={PADDING_UNITS}>
         <FlexContainer alignItems="center" justifyContent="space-between">
           <Headline level={5}>Block runs</Headline>
-          {pipelineRun?.trace_url && (
-            <Link href={pipelineRun.trace_url} openNewWindow>
-              Trace of this run
-            </Link>
-          )}
+          <FlexContainer alignItems="center">
+            {runExtras?.llm_usage && (
+              <Text
+                default
+                monospace
+                small
+                title={Object.entries(runExtras.llm_usage.by_block)
+                  .map(([block, used]) => `${block}: ${llmUsageText(used)}`)
+                  .join('\n')}
+              >
+                LLM {llmUsageText(runExtras.llm_usage)}
+              </Text>
+            )}
+            {runExtras?.llm_usage && runExtras?.trace_url && <Spacing mr={2} />}
+            {runExtras?.trace_url && (
+              <Link href={runExtras.trace_url} openNewWindow>
+                Trace of this run
+              </Link>
+            )}
+          </FlexContainer>
         </FlexContainer>
       </Spacing>
 

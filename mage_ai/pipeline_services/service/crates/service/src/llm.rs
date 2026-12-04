@@ -2,8 +2,8 @@
 //! HTTP. `POST /v1/chat/completions` takes OpenAI's chat request (any OpenAI client works,
 //! with base_url the gateway's), counted for the run, pipeline and block of the
 //! `x-mage-run`, `x-mage-pipeline` and `x-mage-block` headers; `GET /v1/llm/usage?run=`
-//! (or `pipeline=`) says what was spent. With MAGE_LLM_TOKEN set, requests carry it as a
-//! bearer token.
+//! (or `pipeline=`) says what was spent; `GET /metrics` serves Prometheus counters. With
+//! MAGE_LLM_TOKEN set, requests other than /healthz and /metrics carry it as a bearer token.
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -127,16 +127,41 @@ fn router(state: LlmState) -> Router {
             post(chat).layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES)),
         )
         .route("/v1/llm/usage", get(usage))
+        // Counts only, as the service's /metrics: open to the scraper without the token.
+        .route(
+            "/metrics",
+            get(|State(state): State<LlmState>| async move {
+                (
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/plain; version=0.0.4",
+                    )],
+                    state.gateway.metrics(),
+                )
+            }),
+        )
         .with_state(state)
 }
 
-/// Serves the gateway until the process is stopped; prints the address it listens on.
-pub async fn serve(config: &Path, data: &Path, listen: SocketAddr) -> Result<(), String> {
+/// The gateway bound on `listen`: its address, and the future that serves it.
+async fn bind(
+    config: &Path,
+    data: &Path,
+    listen: SocketAddr,
+    token: Option<String>,
+) -> Result<
+    (
+        SocketAddr,
+        impl std::future::Future<Output = Result<(), String>> + use<>,
+    ),
+    String,
+> {
     let text = std::fs::read_to_string(config)
         .map_err(|e| format!("Reading the LLM settings {}: {e}", config.display()))?;
     let value: Value = serde_json::from_str(&text)
         .map_err(|e| format!("The LLM settings {} are not JSON: {e}", config.display()))?;
-    let settings = mage_llm::Settings::parse(&value)?;
+    let settings = mage_llm::Settings::parse(&value)
+        .map_err(|e| format!("The LLM settings {}: {e}", config.display()))?;
     let gateway = mage_llm::Gateway::open(settings, data)?;
     let listener = tokio::net::TcpListener::bind(listen)
         .await
@@ -145,11 +170,49 @@ pub async fn serve(config: &Path, data: &Path, listen: SocketAddr) -> Result<(),
     log::info(&format!("LLM gateway listening on http://{address}"));
     let state = LlmState {
         gateway: Arc::new(gateway),
-        token: std::env::var("MAGE_LLM_TOKEN")
-            .ok()
-            .filter(|t| !t.is_empty()),
+        token,
     };
-    axum::serve(listener, router(state))
-        .await
-        .map_err(|e| format!("The LLM gateway stopped: {e}"))
+    Ok((address, async move {
+        axum::serve(listener, router(state))
+            .await
+            .map_err(|e| format!("The LLM gateway stopped: {e}"))
+    }))
+}
+
+/// Serves the gateway until the process is stopped; prints the address it listens on.
+pub async fn serve(config: &Path, data: &Path, listen: SocketAddr) -> Result<(), String> {
+    let token = std::env::var("MAGE_LLM_TOKEN")
+        .ok()
+        .filter(|t| !t.is_empty());
+    let (_, serving) = bind(config, data, listen, token).await?;
+    serving.await
+}
+
+/// The settings file an export writes when the project has llm.yaml.
+pub const BUNDLED_SETTINGS: &str = "llm.json";
+
+/// An exported service's gateway: with `<dir>/llm.json`, served in this process on a
+/// loopback port with a token of its own, its usage and cache in `<data>/llm`. Returns the
+/// variables block processes get (MAGE_LLM_URL, MAGE_LLM_TOKEN); none without the file.
+pub async fn start_bundled(dir: &Path, data: &Path) -> Result<Vec<(String, String)>, String> {
+    let config = dir.join(BUNDLED_SETTINGS);
+    if !config.is_file() {
+        return Ok(Vec::new());
+    }
+    let token = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let listen = SocketAddr::from(([127, 0, 0, 1], 0));
+    let (address, serving) = bind(&config, &data.join("llm"), listen, Some(token.clone())).await?;
+    tokio::spawn(async move {
+        if let Err(error) = serving.await {
+            log::error(&error);
+        }
+    });
+    Ok(vec![
+        ("MAGE_LLM_URL".to_string(), format!("http://{address}")),
+        ("MAGE_LLM_TOKEN".to_string(), token),
+    ])
 }

@@ -71,6 +71,8 @@ pub(crate) async fn start_service(
     )
     .collect();
     let data = data_dir(common);
+    // The LLM gateway of a project with llm.yaml, served here: blocks call it with these.
+    let llm_env = crate::llm::start_bundled(&common.dir, &data).await?;
     // What blocks need to score with the embedded models and record their decisions
     // (models.predict in Python, mage::models in Rust). Blocks inherit no MAGE_SERVICE_
     // variable, so the audit key goes on here: without it, hashed audit columns were plain
@@ -98,6 +100,7 @@ pub(crate) async fn start_service(
             .filter(|key| !key.is_empty())
             .map(|key| ("MAGE_SERVICE_AUDIT_KEY".to_string(), key)),
     )
+    .chain(llm_env)
     .collect();
     service::ensure_dir(&data.join("runs"))
         .map_err(|e| format!("Could not create {}: {e}", data.display()))?;
