@@ -83,6 +83,17 @@ pub(crate) struct Settings {
     /// The session's time zone: times are read and written in it (UTC by default).
     pub time_zone: String,
     pub connect_timeout: Duration,
+    /// Statements run on each new connection after MageML's own (`sql_mode`,
+    /// `init_command`, a collation).
+    pub init_commands: Vec<String>,
+    /// A Unix socket to connect through instead of TCP.
+    pub unix_socket: Option<String>,
+    /// mysql_clear_password allowed (`auth_plugin`).
+    pub cleartext: bool,
+    /// A statement that leaves warnings fails (`raise_on_warnings`).
+    pub raise_on_warnings: bool,
+    /// Other servers, tried in order when one does not answer (`failover`).
+    pub failover: Vec<(String, u16)>,
     /// `connection_method: ssh_tunnel`: connections go through the bastion, one tunnel for
     /// every clone of these settings.
     pub tunnel: Option<Arc<TunnelSlot>>,
@@ -262,6 +273,42 @@ impl Settings {
                 }
             },
             connect_timeout,
+            init_commands: config
+                .get("init_commands")
+                .and_then(Value::as_array)
+                .map(|commands| {
+                    commands
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            unix_socket: text(config, "unix_socket").filter(|s| !s.is_empty()),
+            cleartext: config.get("enable_cleartext_plugin") == Some(&Value::Bool(true)),
+            raise_on_warnings: config.get("raise_on_warnings") == Some(&Value::Bool(true)),
+            failover: match config.get("failover").and_then(Value::as_array) {
+                None => Vec::new(),
+                Some(servers) => servers
+                    .iter()
+                    .map(|server| {
+                        let host = server.get("host").and_then(Value::as_str).unwrap_or("");
+                        let port = server
+                            .get("port")
+                            .and_then(|p| {
+                                p.as_u64()
+                                    .or_else(|| p.as_str().and_then(|t| t.trim().parse().ok()))
+                            })
+                            .and_then(|p| u16::try_from(p).ok())
+                            .ok_or_else(|| {
+                                ConnectorError::fatal(format!(
+                                    "MySQL failover server {host}: its port is not a port."
+                                ))
+                            })?;
+                        Ok((host.to_string(), port))
+                    })
+                    .collect::<Result<Vec<_>, ConnectorError>>()?,
+            },
             tunnel: tunnel_settings(config, connect_timeout)?.map(|settings| {
                 Arc::new(TunnelSlot {
                     settings,
@@ -300,22 +347,26 @@ impl Settings {
     }
 
     fn options(&self, address: &(String, u16), ssl: Option<SslOpts>) -> OptsBuilder {
+        let mut init = vec![
+            format!("SET time_zone = '{}'", self.time_zone),
+            "SET NAMES utf8mb4".to_string(),
+        ];
+        init.extend(self.init_commands.iter().cloned());
         OptsBuilder::default()
             .ip_or_hostname(address.0.clone())
             .tcp_port(address.1)
             .user(Some(self.user.clone()))
             .pass(self.password.clone())
             .db_name(Some(self.database.clone()))
+            .socket(self.unix_socket.clone())
             .prefer_socket(false)
+            .enable_cleartext_plugin(self.cleartext)
             // A server that is gone is noticed in minutes, not after the OS's two hours
             // (I-782); mysql_async sets the time, the OS the probes.
             .tcp_keepalive(Some(std::time::Duration::from_secs(30)))
             // Times as UTC text in the copy (or the session zone asked for); names and text
             // as UTF-8.
-            .init(vec![
-                format!("SET time_zone = '{}'", self.time_zone),
-                "SET NAMES utf8mb4".to_string(),
-            ])
+            .init(init)
             .ssl_opts(ssl)
     }
 
@@ -374,12 +425,41 @@ pub(crate) async fn connect(s: &Settings) -> Result<Conn, ConnectorError> {
                 .map_err(|e| classify(&format!("connecting to {}", s.label()), e))
         }
     };
-    let result = match attempt(s.ssl()).await {
+    let mut result = match attempt(s.ssl()).await {
         Err(error) if s.sslmode == SslMode::Prefer && error.message.contains("SSL") => {
             attempt(None).await
         }
         found => found,
     };
+    // `failover`: the next server, while the last one did not answer.
+    if s.tunnel.is_none() {
+        for server in &s.failover {
+            match &result {
+                Err(error) if error.retryable => {}
+                _ => break,
+            }
+            let other = Settings {
+                host: server.0.clone(),
+                port: server.1,
+                failover: Vec::new(),
+                ..s.clone()
+            };
+            let ssl = other.ssl();
+            result = tokio::time::timeout(
+                other.connect_timeout,
+                Conn::new(other.options(&(server.0.clone(), server.1), ssl)),
+            )
+            .await
+            .map_err(|_| {
+                ConnectorError::retryable(format!(
+                    "MySQL {}: no answer within {} seconds",
+                    other.label(),
+                    other.connect_timeout.as_secs()
+                ))
+            })
+            .and_then(|r| r.map_err(|e| classify(&format!("connecting to {}", other.label()), e)));
+        }
+    }
     // Through a tunnel, a closed connection may stand for a channel the bastion refused.
     result.map_err(|error| {
         match s

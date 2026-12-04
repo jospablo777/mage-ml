@@ -272,4 +272,4 @@ def test_connection_arguments_are_taken_as_python_takes_them(mysql_settings, my,
     config['conn_kwargs'] = dict(raw=True)
     config_path.write_text(json.dumps(config))
     code, _, output = run('rust', config_path, catalog_path)
-    assert code != 0 and 'raw is not one the engine takes' in output, output
+    assert code != 0 and 'raw is not taken: it returns undecoded bytes' in output, output

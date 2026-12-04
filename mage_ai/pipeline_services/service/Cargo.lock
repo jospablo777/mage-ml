@@ -5566,6 +5566,7 @@ dependencies = [
  "mysql_common",
  "rustls",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 

@@ -519,3 +519,57 @@ def test_wide_rows_under_a_small_max_allowed_packet(mysql_settings, my, mysql_da
     with my.cursor() as cursor:
         cursor.execute('SELECT COUNT(*), MIN(LENGTH(v)) FROM wide')
         assert cursor.fetchone() == (5000, 2000)
+
+
+def test_mysql_connector_arguments_take_effect(my, mysql_settings, mysql_database, tmp_path):
+    """conn_kwargs as mysql-connector took them: sql_mode set for the session (a value too
+    long is cut, not refused, under a non-strict mode), raise_on_warnings failing the batch
+    such a cut warns of, and failover reaching the next server when one does not answer."""
+    with my.cursor() as cursor:
+        cursor.execute('CREATE TABLE rs_cut (id BIGINT PRIMARY KEY, label VARCHAR(3))')
+    lines = [json.dumps(dict(type='SCHEMA', stream='s', key_properties=['id'],
+                             replication_method='FULL_TABLE',
+                             schema={'properties': {'id': {'type': ['integer']},
+                                                    'label': {'type': ['null', 'string']}}})),
+             json.dumps(dict(type='RECORD', stream='s', record={'id': 1, 'label': 'abcdef'}))]
+
+    def run(table, **kwargs):
+        return write('rust', mysql_settings, mysql_database, table, lines, tmp_path / table,
+                     conn_kwargs=kwargs)
+
+    # The server's strict mode refuses the value.
+    code, _, output = run('rs_cut')
+    assert code != 0 and 'too long' in output.lower(), output[-2000:]
+    # A session without it cuts the value, as MySQL does.
+    code, _, output = run('rs_cut', sql_mode='')
+    assert code == 0, output[-2000:]
+    with my.cursor() as cursor:
+        cursor.execute('SELECT label FROM rs_cut')
+        assert cursor.fetchall() == [('abc',)]
+        cursor.execute('DELETE FROM rs_cut')
+    # raise_on_warnings: the cut warns, and the batch fails with MySQL's warning.
+    code, _, output = run('rs_cut', sql_mode='', raise_on_warnings=True)
+    assert code != 0 and 'raise_on_warnings' in output and '1265' in output, output[-2000:]
+    with my.cursor() as cursor:
+        cursor.execute('SELECT COUNT(*) FROM rs_cut')
+        assert cursor.fetchall() == [(0,)]
+    # failover: the first server does not answer, the next one does.
+    import socket
+
+    with socket.socket() as unused:
+        unused.bind(('127.0.0.1', 0))
+        dead = unused.getsockname()[1]
+    config = dict(port=dead, conn_kwargs=dict(failover=[
+        dict(host=mysql_settings['host'], port=int(mysql_settings['port']))]))
+    good = [lines[0], json.dumps(dict(type='RECORD', stream='s', record={'id': 2, 'label': 'ok'}))]
+    folder = tmp_path / 'failover'
+    folder.mkdir()
+    (folder / 'input.jsonl').write_text('\n'.join(good) + '\n')
+    base = connection_config(mysql_settings, mysql_database, table='rs_cut')
+    base.update(config)
+    result = subprocess.run(command('rust', base, folder / 'input.jsonl'),
+                            capture_output=True, text=True, timeout=600)
+    assert result.returncode == 0, (result.stdout + result.stderr)[-2000:]
+    with my.cursor() as cursor:
+        cursor.execute('SELECT id, label FROM rs_cut')
+        assert cursor.fetchall() == [(2, 'ok')]

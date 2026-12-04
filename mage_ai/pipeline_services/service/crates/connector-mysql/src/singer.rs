@@ -6,11 +6,138 @@ use mysql_async::Conn;
 
 use crate::{Settings, connect};
 
+/// mysql-connector's arguments the engine takes as they are written and that change
+/// nothing in what it reads and writes: it pools, buffers and commits itself, decodes text
+/// itself, and notices a dead server by TCP keepalive within a minute (the purpose of the
+/// client timeouts).
+const NO_EFFECT: &[&str] = &[
+    "use_pure",
+    "buffered",
+    "compress",
+    "autocommit",
+    "use_unicode",
+    "consume_results",
+    "get_warnings",
+    "pool_name",
+    "pool_size",
+    "pool_reset_session",
+    "client_flags",
+    "allow_local_infile",
+    "allow_local_infile_in_path",
+    "converter_str_fallback",
+    "read_timeout",
+    "write_timeout",
+    "tls_versions",
+    "tls_ciphersuites",
+    "force_ipv6",
+    "connection_attributes",
+];
+
+/// mysql-connector's arguments the engine cannot honour, and why.
+fn not_taken(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "raw" => "it returns undecoded bytes, which MageML's records never held",
+        "converter_class" => "it names a Python class",
+        "dsn" => "mysql-connector does not take it either",
+        "kerberos_auth_mode" | "krb_service_principal" => {
+            "Kerberos sign-in is not available in the engine; use a MySQL password"
+        }
+        "oci_config_file" | "oci_config_profile" => {
+            "OCI IAM sign-in is not available in the engine; use a MySQL password"
+        }
+        "webauthn_callback" | "fido_callback" => "it asks a person for a security key",
+        "openid_token_file" => "OpenID Connect sign-in is not available in the engine",
+        "password1" | "password2" | "password3" => {
+            "multi-factor passwords are not available in the engine"
+        }
+        _ => return None,
+    })
+}
+
+/// mysql-connector's auth plugins: the ones the engine signs in with.
+fn auth_plugin(plugin: &str) -> Result<bool, String> {
+    match plugin {
+        "" | "mysql_native_password" | "caching_sha2_password" | "sha256_password" => Ok(false),
+        // Sent as it is: TLS (sslmode) keeps it from the network.
+        "mysql_clear_password" => Ok(true),
+        other => Err(format!(
+            "auth_plugin {other}: the engine signs in with mysql_native_password, \
+             caching_sha2_password, sha256_password or mysql_clear_password"
+        )),
+    }
+}
+
+/// A MySQL string literal of `text`.
+fn sql_text(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "''"))
+}
+
+/// The groups of option files (`option_files`, `option_groups`), as mysql-connector reads
+/// them: `[client]` and `[connector_python]` unless groups are named, `!include` followed,
+/// later values winning. Keys with `-` and `_` alike.
+fn option_file_values(
+    files: &[String],
+    groups: &[String],
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let groups: Vec<String> = if groups.is_empty() {
+        vec!["client".into(), "connector_python".into()]
+    } else {
+        groups.to_vec()
+    };
+    let mut values = std::collections::BTreeMap::new();
+    let mut pending: Vec<std::path::PathBuf> = files.iter().map(Into::into).collect();
+    let mut seen = std::collections::HashSet::new();
+    pending.reverse();
+    while let Some(path) = pending.pop() {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("option file {}: {e}", path.display()))?;
+        let mut group: Option<String> = None;
+        let mut includes = Vec::new();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+                continue;
+            }
+            if let Some(included) = line.strip_prefix("!include ") {
+                includes.push(std::path::PathBuf::from(included.trim()));
+                continue;
+            }
+            if line.starts_with('!') {
+                continue;
+            }
+            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                group = Some(name.trim().to_string());
+                continue;
+            }
+            if !group.as_ref().is_some_and(|g| groups.contains(g)) {
+                continue;
+            }
+            let (key, value) = line.split_once('=').unwrap_or((line, ""));
+            let value = value.trim();
+            let value = value
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+                .unwrap_or(value);
+            values.insert(key.trim().replace('-', "_"), value.to_string());
+        }
+        for included in includes.into_iter().rev() {
+            pending.push(included);
+        }
+    }
+    Ok(values)
+}
+
 /// `conn_kwargs`, mysql-connector's arguments, as the engine's settings: TLS (`ssl_ca`,
 /// `ssl_cert`, `ssl_key`, `ssl_disabled`, `ssl_verify_cert`, `ssl_verify_identity`),
-/// `connection_timeout`, `time_zone`, and the ones that change nothing here (`charset` for
-/// UTF-8, `use_pure`, `buffered`, `compress`, `autocommit`). Any other is refused by name,
-/// rather than ignored.
+/// `connection_timeout`, `time_zone`, `sql_mode`, `init_command`, a utf8mb4 `collation`,
+/// `charset`, `unix_socket`, `auth_plugin`, `raise_on_warnings`, `failover` (other servers'
+/// `host` and `port`, tried in order when one does not answer), `option_files` and
+/// `option_groups` (values the config does not set); the arguments in [`NO_EFFECT`] change
+/// nothing here. The others are refused by name, with the reason.
 fn connection_arguments(
     arguments: &PyValue,
     json: &mut serde_json::Map<String, serde_json::Value>,
@@ -27,6 +154,7 @@ fn connection_arguments(
             .and_then(|(_, v)| v.py_str())
             .filter(|v| v != "None")
     };
+    let mut init: Vec<serde_json::Value> = Vec::new();
     for (key, value) in fields {
         match key.as_str() {
             "ssl_ca"
@@ -38,24 +166,72 @@ fn connection_arguments(
             | "connection_timeout"
             | "connect_timeout"
             | "time_zone"
-            | "use_pure"
-            | "buffered"
-            | "compress"
-            | "autocommit" => {}
-            "charset" => {
-                let charset = value.py_str().unwrap_or_default().to_lowercase();
-                if !["utf8mb4", "utf8", "utf8mb3"].contains(&charset.as_str()) {
-                    return Err(refuse(format!(
-                        "charset {charset}: the engine reads and writes UTF-8 (utf8mb4)"
-                    )));
+            | "unix_socket"
+            | "raise_on_warnings"
+            | "option_files"
+            | "option_groups"
+            | "init_command"
+            | "sql_mode"
+            | "failover" => {}
+            "charset" => {}
+            "collation" => {
+                let collation = value.py_str().unwrap_or_default();
+                if !collation
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                {
+                    return Err(refuse(format!("collation {collation:?} is not a name")));
+                }
+                // The connection is utf8mb4; a collation of another character set leaves it
+                // as it is (the server converts the text either way).
+                if collation.starts_with("utf8mb4_") {
+                    init.push(format!("SET NAMES utf8mb4 COLLATE {collation}").into());
                 }
             }
+            "auth_plugin" => {
+                let plugin = value.py_str().unwrap_or_default();
+                if auth_plugin(&plugin).map_err(refuse)? {
+                    json.insert("enable_cleartext_plugin".into(), true.into());
+                }
+            }
+            other if NO_EFFECT.contains(&other) => {}
             other => {
-                return Err(refuse(format!(
-                    "{other} is not one the engine takes (ssl_ca, ssl_cert, ssl_key, \
-                     ssl_disabled, ssl_verify_cert, ssl_verify_identity, connection_timeout, \
-                     time_zone, charset)"
-                )));
+                return Err(refuse(match not_taken(other) {
+                    Some(why) => format!("{other} is not taken: {why}"),
+                    None => format!(
+                        "{other} is not one of mysql-connector's arguments the engine knows"
+                    ),
+                }));
+            }
+        }
+    }
+    // Option files first: the config and conn_kwargs win over them.
+    let list = |key: &str| -> Vec<String> {
+        match fields.iter().find(|(k, _)| k == key).map(|(_, v)| v) {
+            Some(PyValue::List(items)) => items.iter().filter_map(PyValue::py_str).collect(),
+            Some(v) => v.py_str().map(|s| vec![s]).unwrap_or_default(),
+            None => Vec::new(),
+        }
+    };
+    let files = list("option_files");
+    if !files.is_empty() {
+        let found = option_file_values(&files, &list("option_groups")).map_err(refuse)?;
+        for (from, to) in [
+            ("host", "host"),
+            ("port", "port"),
+            ("user", "username"),
+            ("password", "password"),
+            ("database", "database"),
+            ("socket", "unix_socket"),
+            ("ssl_ca", "sslrootcert"),
+            ("ssl_cert", "sslcert"),
+            ("ssl_key", "sslkey"),
+            ("connect_timeout", "connect_timeout"),
+        ] {
+            if let Some(value) = found.get(from)
+                && json.get(to).is_none_or(|v| v.is_null() || v == "")
+            {
+                json.insert(to.into(), value.clone().into());
             }
         }
     }
@@ -81,7 +257,7 @@ fn connection_arguments(
             json.insert(to.into(), path.into());
         }
     }
-    if text("ssl_cert").is_some() != text("ssl_key").is_some() {
+    if json.get("sslcert").is_some() != json.get("sslkey").is_some() {
         return Err(refuse("ssl_cert and ssl_key go together".into()));
     }
     if let Some(seconds) = text("connection_timeout").or_else(|| text("connect_timeout")) {
@@ -89,6 +265,49 @@ fn connection_arguments(
     }
     if let Some(zone) = text("time_zone") {
         json.insert("time_zone".into(), zone.into());
+    }
+    if let Some(mode) = text("sql_mode") {
+        init.push(format!("SET SESSION sql_mode = {}", sql_text(&mode)).into());
+    }
+    if let Some(command) = text("init_command") {
+        init.push(command.into());
+    }
+    if !init.is_empty() {
+        json.insert("init_commands".into(), init.into());
+    }
+    if let Some(socket) = text("unix_socket") {
+        json.insert("unix_socket".into(), socket.into());
+    }
+    if flag("raise_on_warnings") {
+        json.insert("raise_on_warnings".into(), true.into());
+    }
+    if let Some(PyValue::List(servers)) =
+        fields.iter().find(|(k, _)| k == "failover").map(|(_, v)| v)
+    {
+        let mut out = Vec::new();
+        for server in servers {
+            let Some(entries) = server.as_dict() else {
+                return Err(refuse("failover is a list of {host, port}".into()));
+            };
+            for (key, _) in entries {
+                if !["host", "port"].contains(&key.as_str()) {
+                    return Err(refuse(format!(
+                        "failover {key}: the engine takes each server's host and port, with the \
+                         config's user and password"
+                    )));
+                }
+            }
+            let host = server
+                .get("host")
+                .and_then(PyValue::py_str)
+                .ok_or_else(|| refuse("each failover server needs host".into()))?;
+            let port = server
+                .get("port")
+                .and_then(PyValue::py_str)
+                .unwrap_or_else(|| "3306".into());
+            out.push(serde_json::json!({"host": host, "port": port}));
+        }
+        json.insert("failover".into(), out.into());
     }
     Ok(())
 }
@@ -276,10 +495,90 @@ mod tests {
         );
         assert_eq!(verify(r#"{"ssl_disabled": true}"#), crate::SslMode::Disable);
         let refused = |a: &str| with(a).err().unwrap().to_string();
-        assert!(refused(r#"{"raw": true}"#).contains("raw is not one the engine takes"));
-        assert!(refused(r#"{"charset": "latin1"}"#).contains("charset latin1"));
+        assert!(refused(r#"{"raw": true}"#).contains("raw is not taken: it returns undecoded"));
+        assert!(refused(r#"{"kerberos_auth_mode": "SSPI"}"#).contains("Kerberos"));
+        assert!(refused(r#"{"password2": "x"}"#).contains("multi-factor"));
+        assert!(refused(r#"{"nonsense": 1}"#).contains("nonsense is not one of"));
+        assert!(
+            refused(r#"{"auth_plugin": "authentication_ldap_sasl_client"}"#)
+                .contains("auth_plugin authentication_ldap_sasl_client")
+        );
+        assert!(refused(r#"{"collation": "x; DROP"}"#).contains("collation"));
         assert!(refused(r#"{"ssl_cert": "/c.pem"}"#).contains("ssl_cert and ssl_key"));
         assert!(refused(r#"{"time_zone": "x'; DROP"}"#).contains("time_zone"));
+        assert!(refused(r#"{"failover": [{"host": "b", "user": "x"}]}"#).contains("failover user"));
+    }
+
+    #[test]
+    fn mysql_connector_session_and_connection_arguments_are_honoured() {
+        let session = with(
+            r#"{"sql_mode": "STRICT_ALL_TABLES,NO_ZERO_DATE", "init_command": "SET @a = 1",
+                "collation": "utf8mb4_bin", "charset": "latin1", "pool_size": 5,
+                "read_timeout": 10, "raise_on_warnings": true, "unix_socket": "/tmp/m.sock",
+                "auth_plugin": "mysql_clear_password",
+                "failover": [{"host": "b", "port": 3307}, {"host": "c"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            session.init_commands,
+            vec![
+                "SET NAMES utf8mb4 COLLATE utf8mb4_bin".to_string(),
+                "SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE'".into(),
+                "SET @a = 1".into(),
+            ]
+        );
+        assert!(session.raise_on_warnings && session.cleartext);
+        assert_eq!(session.unix_socket.as_deref(), Some("/tmp/m.sock"));
+        assert_eq!(
+            session.failover,
+            vec![("b".to_string(), 3307), ("c".to_string(), 3306)]
+        );
+        // A collation of another character set leaves the utf8mb4 connection as it is.
+        assert!(
+            with(r#"{"collation": "latin1_swedish_ci"}"#)
+                .unwrap()
+                .init_commands
+                .is_empty()
+        );
+        assert_eq!(
+            with(r#"{"sql_mode": "it's"}"#).unwrap().init_commands,
+            vec!["SET SESSION sql_mode = 'it''s'".to_string()]
+        );
+    }
+
+    #[test]
+    fn option_files_fill_what_the_config_leaves_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let included = dir.path().join("tls.cnf");
+        std::fs::write(&included, "[client]\nssl-ca = /ca.pem\n").unwrap();
+        let main = dir.path().join("my.cnf");
+        std::fs::write(
+            &main,
+            format!(
+                "# MageML\n[client]\nport = 3310\npassword = \"p w\"\nsocket=/s.sock\n\
+                 [mysqld]\nport = 1\n!include {}\n[mage]\nuser = other\n",
+                included.display()
+            ),
+        )
+        .unwrap();
+        let files = format!(r#"{{"option_files": ["{}"]}}"#, main.display());
+        let read = with(&files).unwrap();
+        assert_eq!(read.port, 3310);
+        assert_eq!(read.password.as_deref(), Some("p w"));
+        assert_eq!(read.unix_socket.as_deref(), Some("/s.sock"));
+        assert_eq!(read.sslrootcert.as_deref(), Some("/ca.pem"));
+        // The config's own values win; another group is read when named.
+        assert_eq!(read.user, "u");
+        let grouped = format!(
+            r#"{{"option_files": "{}", "option_groups": ["mage"]}}"#,
+            main.display()
+        );
+        assert_eq!(with(&grouped).unwrap().port, 3306);
+        let missing = with(r#"{"option_files": ["/no/such.cnf"]}"#).err().unwrap();
+        assert!(
+            missing.to_string().contains("option file /no/such.cnf"),
+            "{missing}"
+        );
     }
 
     #[test]

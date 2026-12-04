@@ -67,10 +67,19 @@ replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 colum
   at the start of each sync, their new columns added and selected. Sample data shows each
   value as the sync writes it (dates and decimals as their text and numbers, JSON columns
   as objects); the Python source's sample failed on `uuid` and `bytea` columns.
-- `conn_kwargs` takes mysql-connector's `ssl_ca`, `ssl_cert`, `ssl_key`, `ssl_disabled`,
-  `ssl_verify_cert`, `ssl_verify_identity`, `connection_timeout`, `time_zone` and a UTF-8
-  `charset` (`use_pure`, `buffered`, `compress` and `autocommit` change nothing); any other
-  argument stops the run, naming it.
+- `conn_kwargs` takes mysql-connector's arguments: TLS (`ssl_ca`, `ssl_cert`, `ssl_key`,
+  `ssl_disabled`, `ssl_verify_cert`, `ssl_verify_identity`), `connection_timeout`,
+  `time_zone`, `sql_mode` and `init_command` (run on each connection), a `utf8mb4_*`
+  `collation`, `unix_socket`, `auth_plugin` (`mysql_clear_password` allowed; the others
+  MySQL negotiates), `raise_on_warnings` (a batch MySQL warns about, such as a cut value,
+  fails and is rolled back), `failover` (other servers' `host` and `port`, tried in order
+  while one does not answer), and `option_files` with `option_groups` (my.cnf values the
+  config leaves out). Arguments that change nothing in what the engine reads and writes are
+  taken as they are: `charset` (the connection is UTF-8 and the server converts), pooling,
+  buffering, `use_unicode`, `client_flags`, `read_timeout` and `write_timeout` (a dead
+  server is noticed by TCP keepalive within a minute and the batch is retried), and the
+  like. `raw`, `converter_class`, `dsn`, Kerberos, OCI, OpenID, WebAuthn and FIDO sign-ins
+  and multi-factor passwords stop the run with the reason.
 - The MySQL source reads `FULL_TABLE` and `INCREMENTAL` streams; a `LOG_BASED` stream
   stops the sync with that reason (the Python source failed on it too). A stream pipeline's
   MySQL source reads the binary log for changes.

@@ -544,6 +544,7 @@ async fn write_batch(
     receivers: &[Receiver<Result<Built, SingerError>>],
     records: usize,
     ignore: bool,
+    raise_on_warnings: bool,
 ) -> Result<u64, SingerError> {
     conn.query_drop("START TRANSACTION")
         .await
@@ -562,6 +563,23 @@ async fn write_batch(
             conn.query_drop(statement)
                 .await
                 .map_err(|e| error("inserting the rows", e))?;
+            // `raise_on_warnings`: a value MySQL changed (cut text, a date out of range)
+            // fails the batch, as mysql-connector raised; the transaction is rolled back.
+            if raise_on_warnings && conn.get_warnings() > 0 {
+                let warnings: Vec<(String, u32, String)> = conn
+                    .query("SHOW WARNINGS LIMIT 5")
+                    .await
+                    .map_err(|e| error("reading the warnings", e))?;
+                let _ = conn.query_drop("ROLLBACK").await;
+                let listed = warnings
+                    .iter()
+                    .map(|(level, code, message)| format!("{level} {code}: {message}"))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                return Err(SingerError::Invalid(format!(
+                    "MySQL warned while inserting the rows (raise_on_warnings): {listed}"
+                )));
+            }
             // IGNORE counts the rows it inserted; the others write each row.
             written += if ignore { conn.affected_rows() } else { rows };
         }
@@ -710,6 +728,7 @@ impl Writer for SingerMySql {
             encoder.load = false;
         }
         let stop = AtomicBool::new(false);
+        let raise_on_warnings = self.settings.raise_on_warnings;
         let conn = self
             .conn
             .as_mut()
@@ -717,7 +736,8 @@ impl Writer for SingerMySql {
         std::thread::scope(|scope| {
             let receivers = spawn_encoders(scope, &encoder, records, &stop);
             let result = handle.block_on(async {
-                let written = write_batch(conn, &receivers, records.len(), ignore).await;
+                let written =
+                    write_batch(conn, &receivers, records.len(), ignore, raise_on_warnings).await;
                 if written.is_err() {
                     // Left open, the batch's first statements would be committed by the
                     // next batch's START TRANSACTION (MySQL commits an open one).
