@@ -111,7 +111,10 @@ impl IcebergTransaction {
         let catalog = self.settings.catalog().await?;
         let Some(table) = self.latest(catalog.as_ref()).await? else {
             // The first commit makes the table and writes the claims.
-            let mut claims = self.claims.lock().expect("claims");
+            let mut claims = self
+                .claims
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             for name in partitions {
                 claims.insert(name.clone(), self.token());
             }
@@ -142,7 +145,10 @@ impl IcebergTransaction {
                 )));
             }
         }
-        self.claims.lock().expect("claims").extend(tokens);
+        self.claims
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend(tokens);
         Ok(partitions
             .iter()
             .map(|p| {
@@ -205,7 +211,11 @@ impl Transaction for IcebergTransaction {
                 .await
                 .map_err(|e| table::classify("loading the table", e))?;
             let kept = table.metadata().properties();
-            let claims = self.claims.lock().expect("claims").clone();
+            let claims = self
+                .claims
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
             let mut properties = HashMap::new();
             for (name, next) in &named {
                 let token = claims.get(name).ok_or_else(|| {

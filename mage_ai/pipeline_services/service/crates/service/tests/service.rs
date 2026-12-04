@@ -600,6 +600,43 @@ fn a_cancelled_run_stops_its_block_process() {
 }
 
 #[test]
+fn a_killed_service_leaves_no_block_process_running() {
+    let mut service = Service::create(false);
+    service.start(&[]);
+    let markers = service.markers();
+    service.post(
+        "/v1/pipelines/slow/runs",
+        json!({"variables": {"marker_dir": markers, "seconds": 120}}),
+    );
+    let pid_file = markers.join("pid");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !pid_file.exists() {
+        assert!(Instant::now() < deadline, "the slow block never started");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let pid = std::fs::read_to_string(&pid_file).unwrap();
+
+    // SIGKILL runs nothing of the service's: the worker has to notice on its own.
+    service.signal("-KILL");
+    let alive = || {
+        Command::new("kill")
+            .args(["-0", pid.trim()])
+            .status()
+            .unwrap()
+            .success()
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while alive() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let orphaned = alive();
+    if orphaned {
+        let _ = Command::new("kill").args(["-9", pid.trim()]).status();
+    }
+    assert!(!orphaned, "the block's worker outlived its service");
+}
+
+#[test]
 fn a_killed_service_marks_its_running_run_failed_when_it_starts_again() {
     let mut service = Service::create(false);
     service.start(&[]);

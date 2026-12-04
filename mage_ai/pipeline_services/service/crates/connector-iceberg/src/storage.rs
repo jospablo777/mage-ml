@@ -63,7 +63,10 @@ impl ObjectStorage {
             "file" => "file://".to_string(),
             scheme => format!("{scheme}://{}", url.host_str().unwrap_or_default()),
         };
-        let mut stores = self.stores.lock().expect("stores");
+        let mut stores = self
+            .stores
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(store) = stores.get(&root) {
             return Ok((store.clone(), path));
         }
@@ -243,7 +246,12 @@ impl ObjectStorage {
     fn share(&self) -> ObjectStorage {
         ObjectStorage {
             props: self.props.clone(),
-            stores: Mutex::new(self.stores.lock().expect("stores").clone()),
+            stores: Mutex::new(
+                self.stores
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone(),
+            ),
         }
     }
 }

@@ -1640,6 +1640,31 @@ def _stream_source(request: Dict) -> Dict:
     return dict(messages=messages)
 
 
+def _end_with_parent(every: float = 1.0) -> None:
+    """
+    Ends the worker and the processes its blocks started when the process that started it
+    is gone. A service killed with SIGKILL runs nothing on its way out: an idle worker saw
+    its request pipe close, but one running a block ran it to the end, for as long as it
+    took, with nobody to report to (I-786). Armed only in a worker that leads its own
+    process group, as the service and MageML start them, so the group holds nothing else.
+    """
+    if not hasattr(os, 'getpgid') or os.getpgid(0) != os.getpid():
+        return
+    parent = os.getppid()
+
+    def watch():
+        import signal
+
+        while True:
+            time.sleep(every)
+            if os.getppid() != parent:
+                os.killpg(os.getpgid(0), signal.SIGKILL)
+
+    import threading
+
+    threading.Thread(target=watch, name='mage-parent-watch', daemon=True).start()
+
+
 def serve(requests=None, channel=None) -> None:
     # Requests come on the descriptor MAGE_WORKER_REQUEST_FD names (the service uses 4 and
     # gives the worker /dev/null as stdin), or on stdin when it is not set.
@@ -1796,6 +1821,7 @@ def main() -> None:
         format='%(levelname)s %(name)s: %(message)s',
         stream=sys.stderr,
     )
+    _end_with_parent()
     serve()
 
 

@@ -42,6 +42,9 @@
   and a PostgreSQL change stream whose connection passes nothing is reconnected (I-782).
 - A sink write that does not finish (waiting on a lock, say) is reported in the stream's
   status and log every 5 minutes (I-785).
+- Python block workers end, with what their blocks started, when the service that started
+  them is killed (I-786). A panic no longer makes every later use of a lock panic (I-787),
+  and a monitor's records are written whole, so a crash cannot change its baseline (I-788).
 - A stream whose source keeps failing with an error that cannot pass (wrong credentials)
   stops and says so instead of retrying forever, and retries of passing errors wait longer
   each time, up to 30 s (I-784). The gateway no longer spins when it runs out of file

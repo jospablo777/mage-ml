@@ -243,7 +243,11 @@ fn regex(pattern: &str) -> Result<regex::Regex, SingerError> {
         std::sync::Mutex<std::collections::HashMap<String, regex::Regex>>,
     > = std::sync::OnceLock::new();
     let cache = COMPILED.get_or_init(Default::default);
-    if let Some(found) = cache.lock().expect("the pattern cache").get(pattern) {
+    if let Some(found) = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(pattern)
+    {
         // A Regex clone shares its compiled program.
         return Ok(found.clone());
     }

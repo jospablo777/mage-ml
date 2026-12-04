@@ -67,13 +67,19 @@ impl OAuth {
 
     /// A token valid for at least the next minute: the one kept, or a new one.
     fn token(&self) -> Result<Arc<Token>, String> {
-        if let Some(token) = TOKENS.lock().unwrap().get(self)
+        if let Some(token) = TOKENS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(self)
             && SystemTime::now() + EXPIRY_BUFFER < token.expires
         {
             return Ok(token.clone());
         }
         let token = Arc::new(self.fetch()?);
-        TOKENS.lock().unwrap().insert(self.clone(), token.clone());
+        TOKENS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(self.clone(), token.clone());
         Ok(token)
     }
 

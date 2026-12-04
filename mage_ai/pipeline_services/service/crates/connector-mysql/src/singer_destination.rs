@@ -901,7 +901,9 @@ fn load_batch(
                     }
                     Ok(Ok(Built::Statements(_))) | Err(_) => "an encoder stopped",
                     Ok(Err(e)) => {
-                        *failure.lock().expect("not poisoned") = Some(e);
+                        *failure
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
                         "a record failed"
                     }
                 };
@@ -937,7 +939,12 @@ fn load_batch(
                         let _ = e;
                         Loaded::Aborted
                     }
-                    Err(e) if failure.lock().expect("not poisoned").is_some() => {
+                    Err(e)
+                        if failure
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .is_some() =>
+                    {
                         let _ = e;
                         Loaded::Aborted
                     }

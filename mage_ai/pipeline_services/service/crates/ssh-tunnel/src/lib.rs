@@ -168,11 +168,17 @@ impl client::Handler for Checker {
             PublicKeyOrCertificate::PublicKey { key, .. } => key.clone(),
             PublicKeyOrCertificate::Certificate(cert) => PublicKey::from(cert.public_key().clone()),
         };
-        *self.seen.lock().expect("host key") = Some(fingerprint(&key));
+        *self
+            .seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(fingerprint(&key));
         match self.check(&key) {
             Ok(()) => Ok(true),
             Err(why) => {
-                *self.refused.lock().expect("host key") = Some(why);
+                *self
+                    .refused
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(why);
                 Ok(false)
             }
         }
@@ -235,7 +241,11 @@ pub async fn session(
             )));
         }
         Ok(Err(e)) => {
-            if let Some(why) = refused.lock().expect("host key").take() {
+            if let Some(why) = refused
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+            {
                 return Err(fatal(why));
             }
             return Err(retryable(format!(
@@ -270,7 +280,11 @@ pub async fn session(
             settings.user
         )));
     }
-    let key = seen.lock().expect("host key").clone().unwrap_or_default();
+    let key = seen
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .unwrap_or_default();
     Ok((handle, key))
 }
 
@@ -280,7 +294,11 @@ static NOTICES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new()
 
 /// The notices since the last call, oldest first.
 pub fn take_notices() -> Vec<String> {
-    std::mem::take(&mut *NOTICES.lock().expect("tunnel notices"))
+    std::mem::take(
+        &mut *NOTICES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
 }
 
 /// A local port forwarded through the bastion to the database.
@@ -302,11 +320,14 @@ impl Tunnel {
     ) -> Result<Tunnel, TunnelError> {
         let (handle, host_key) = session(&settings).await?;
         if settings.host_key == HostKey::Any {
-            NOTICES.lock().expect("tunnel notices").push(format!(
-                "The SSH bastion {}:{} has the host key {host_key}, taken unchecked: set \
+            NOTICES
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(format!(
+                    "The SSH bastion {}:{} has the host key {host_key}, taken unchecked: set \
                  ssh_host_key to it to refuse any other.",
-                settings.host, settings.port
-            ));
+                    settings.host, settings.port
+                ));
         }
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .await
@@ -333,7 +354,9 @@ impl Tunnel {
                             let _ = tokio::io::copy_bidirectional(&mut socket, &mut stream).await;
                         }
                         Err(error) => {
-                            *failures.lock().expect("tunnel failure") = Some(error);
+                            *failures
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
                             drop(socket);
                         }
                     }
@@ -361,7 +384,10 @@ impl Tunnel {
     /// Why the last connection that could not be forwarded was closed: the reason a client's
     /// "connection closed" stands for.
     pub fn take_failure(&self) -> Option<TunnelError> {
-        self.failure.lock().expect("tunnel failure").take()
+        self.failure
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
     }
 }
 

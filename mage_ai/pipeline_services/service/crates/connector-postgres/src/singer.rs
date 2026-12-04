@@ -782,7 +782,9 @@ fn keys_in_parallel(
                                 .collect())
                         })
                         .collect();
-                    *slots[id].lock().expect("a slot") = Some(result);
+                    *slots[id]
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(result);
                 }
             });
         }

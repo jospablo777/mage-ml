@@ -107,12 +107,18 @@ impl Shared {
     }
 
     fn current(&self) -> Arc<Version> {
-        self.version.lock().expect("version").clone()
+        self.version
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// The table after a commit; its schema is read again only when it changed.
     fn advance(&self, table: iceberg::table::Table) -> Result<(), ConnectorError> {
-        let mut version = self.version.lock().expect("version");
+        let mut version = self
+            .version
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let same_schema = version.table.metadata().current_schema_id()
             == table.metadata().current_schema_id()
             && version.table.metadata().default_partition_spec_id()

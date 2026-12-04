@@ -409,7 +409,11 @@ async fn read_receipts(mut reader: stomp::Reader, waiting: Waiting, broken: Arc<
         match reader.next().await {
             Ok(frame) if frame.command == "RECEIPT" => {
                 let id = frame.header("receipt-id").unwrap_or_default().to_string();
-                if let Some(sender) = waiting.lock().expect("lock").remove(&id) {
+                if let Some(sender) = waiting
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&id)
+                {
                     let _ = sender.send(Ok(()));
                 }
             }
@@ -419,7 +423,11 @@ async fn read_receipts(mut reader: stomp::Reader, waiting: Waiting, broken: Arc<
         }
     };
     broken.store(true, Ordering::Relaxed);
-    for (_, sender) in waiting.lock().expect("lock").drain() {
+    for (_, sender) in waiting
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .drain()
+    {
         let _ = sender.send(Err(failure.clone()));
     }
 }

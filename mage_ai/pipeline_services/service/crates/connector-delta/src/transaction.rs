@@ -84,7 +84,10 @@ impl DeltaTransaction {
         for name in partitions {
             found.push(table::transaction_version(&table, &self.app_id(name)).await?);
         }
-        let mut expected = self.expected.lock().expect("expected");
+        let mut expected = self
+            .expected
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (name, position) in partitions.iter().zip(&found) {
             expected.insert(name.clone(), *position);
         }
@@ -134,7 +137,11 @@ impl Transaction for DeltaTransaction {
                 .update_state()
                 .await
                 .map_err(|e| table::classify("reading the table", e))?;
-            let expected = self.expected.lock().expect("expected").clone();
+            let expected = self
+                .expected
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
             let mut transactions = Vec::with_capacity(named.len());
             for (name, next) in &named {
                 let Some(mine) = expected.get(name) else {
@@ -177,7 +184,10 @@ impl Transaction for DeltaTransaction {
                 return Err(table::classify("committing", error));
             }
             {
-                let mut expected = self.expected.lock().expect("expected");
+                let mut expected = self
+                    .expected
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 for (name, next) in &named {
                     expected.insert(name.clone(), Some(*next));
                 }

@@ -192,17 +192,7 @@ impl StateFiles {
             StateFiles::Local(dir) => {
                 std::fs::create_dir_all(dir)
                     .map_err(|e| format!("creating {}: {e}", dir.display()))?;
-                let file = dir.join(name);
-                let temporary = file.with_extension("json.tmp");
-                {
-                    use std::io::Write;
-                    let mut handle = std::fs::File::create(&temporary)
-                        .map_err(|e| format!("writing {}: {e}", temporary.display()))?;
-                    handle.write_all(bytes).map_err(|e| e.to_string())?;
-                    handle.sync_all().map_err(|e| e.to_string())?;
-                }
-                std::fs::rename(&temporary, &file)
-                    .map_err(|e| format!("saving {}: {e}", file.display()))
+                write_whole(&dir.join(name), bytes)
             }
             #[cfg(feature = "object-store")]
             StateFiles::Remote(store, prefix) => {
@@ -212,8 +202,49 @@ impl StateFiles {
     }
 }
 
+/// Writes a file so that a reader finds the old one or the new one, never part of it: into
+/// a temporary file beside it (not ending in .json, so no reader takes it), flushed to disk,
+/// then renamed over it. A crash or a full disk leaves the old file.
+pub(crate) fn write_whole(file: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+
+    let temporary = file.with_extension("json.tmp");
+    let written = std::fs::File::create(&temporary).and_then(|mut handle| {
+        handle.write_all(bytes)?;
+        handle.sync_all()
+    });
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(format!("writing {}: {error}", temporary.display()));
+    }
+    std::fs::rename(&temporary, file).map_err(|e| format!("saving {}: {e}", file.display()))
+}
+
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn a_write_that_cannot_finish_leaves_the_old_file_whole() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("state.json");
+        super::write_whole(&file, b"{\"offset\": 1}").unwrap();
+        super::write_whole(&file, b"{\"offset\": 2}").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"{\"offset\": 2}");
+        // A folder that takes no new files stands in for a full disk.
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let failed = super::write_whole(&file, b"{\"offset\": 3}");
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"{\"offset\": 2}");
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["state.json"]);
+    }
+
     use super::*;
 
     #[test]

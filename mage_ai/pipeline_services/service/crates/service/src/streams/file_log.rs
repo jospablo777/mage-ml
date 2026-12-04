@@ -109,7 +109,11 @@ impl FileLog for StateFileLog {
         for number in &segments {
             files.extend(self.read_entries(&Self::segment_name(*number))?);
         }
-        *self.last.lock().unwrap() = segments.last().copied().or(snapshot).or(Some(0));
+        *self
+            .last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            segments.last().copied().or(snapshot).or(Some(0));
         if segments.len() as u64 >= COMPACT_AFTER {
             let number = *segments.last().expect("segments");
             self.files
@@ -133,7 +137,10 @@ impl FileLog for StateFileLog {
         if files.is_empty() {
             return Ok(());
         }
-        let mut last = self.last.lock().unwrap();
+        let mut last = self
+            .last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let number = match *last {
             Some(number) => number + 1,
             None => {

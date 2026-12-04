@@ -240,9 +240,11 @@ fn run_one(
         now.timestamp_millis().max(0),
         crate::executor::sanitize(run_id)
     );
-    std::fs::write(
-        directory.join(name),
-        serde_json::to_vec(&record).unwrap_or_default(),
+    // Whole or not at all: the first record's bin edges are every later run's, and a cut
+    // one was skipped, so the next record became the baseline without a word.
+    crate::state_files::write_whole(
+        &directory.join(name),
+        &serde_json::to_vec(&record).unwrap_or_default(),
     )
     .map_err(|error| format!("Monitor {}: {error}", check.name))?;
     // The first record stays: its bin edges are every later run's.

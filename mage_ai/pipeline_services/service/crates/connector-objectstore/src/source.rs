@@ -75,17 +75,30 @@ pub struct MemoryFileLog {
 
 impl FileLog for MemoryFileLog {
     fn load(&self) -> Result<Vec<FileEntry>, ConnectorError> {
-        Ok(self.files.lock().unwrap().clone())
+        Ok(self
+            .files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone())
     }
     fn append(&self, files: &[FileEntry]) -> Result<(), ConnectorError> {
-        self.files.lock().unwrap().extend_from_slice(files);
+        self.files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend_from_slice(files);
         Ok(())
     }
     fn committed(&self) -> Result<Option<i64>, ConnectorError> {
-        Ok(*self.committed.lock().unwrap())
+        Ok(*self
+            .committed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner))
     }
     fn commit(&self, next: i64) -> Result<(), ConnectorError> {
-        *self.committed.lock().unwrap() = Some(next);
+        *self
+            .committed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(next);
         Ok(())
     }
 }
