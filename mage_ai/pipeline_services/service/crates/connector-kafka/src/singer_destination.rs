@@ -8,7 +8,8 @@
 //! (kafka-python waited for the leader only), one request in flight keeps each partition's
 //! order through librdkafka's retries, and the connection takes the engine's Kafka settings
 //! (`security_protocol`, `sasl_config`, `ssl_config`, `librdkafka`), which the Python
-//! program ignored.
+//! program ignored. `api_version` as kafka-python takes it: brokers from 0.10 are asked
+//! their version, older ones are told it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -51,11 +52,66 @@ fn producer(config: &serde_json::Value) -> Result<FutureProducer, SingerError> {
         .set("partitioner", "murmur2_random")
         .set("message.timeout.ms", SEND_TIMEOUT.as_millis().to_string())
         .set("linger.ms", "5");
+    for (key, value) in api_version(config.get("api_version"))? {
+        client.set(key, value);
+    }
     // The config's own librdkafka properties win over these.
     apply_librdkafka(&mut client, config);
     client
         .create()
         .map_err(|e| invalid(format!("Kafka producer: {e}")))
+}
+
+/// kafka-python's `api_version`, the broker's protocol version: a tuple `(0, 10, 1)`, its
+/// text, a list or dotted text `0.10.1`; unset, `None` or `auto` asks the broker. librdkafka
+/// asks brokers from 0.10 on by itself; an older broker cannot be asked, so it gets the
+/// version as `broker.version.fallback` with the request off.
+fn api_version(
+    value: Option<&serde_json::Value>,
+) -> Result<Vec<(&'static str, String)>, SingerError> {
+    use serde_json::Value;
+    let bad = |text: String| {
+        invalid(format!(
+            "api_version {text} is not a Kafka version such as (0, 10, 1) or 0.10.1."
+        ))
+    };
+    let parts: Vec<u64> = match value {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|i| i.as_u64().ok_or_else(|| bad(value.unwrap().to_string())))
+            .collect::<Result<_, _>>()?,
+        Some(Value::String(text)) => {
+            let inner = text
+                .trim()
+                .trim_start_matches(['(', '['])
+                .trim_end_matches([')', ']']);
+            if inner.is_empty() || ["auto", "none"].contains(&inner.to_ascii_lowercase().as_str()) {
+                return Ok(Vec::new());
+            }
+            inner
+                .split([',', '.'])
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(|p| p.parse().map_err(|_| bad(text.clone())))
+                .collect::<Result<_, _>>()?
+        }
+        Some(other) => return Err(bad(other.to_string())),
+    };
+    if parts.is_empty() || parts.len() > 4 {
+        return Err(bad(value.map(|v| v.to_string()).unwrap_or_default()));
+    }
+    if parts.as_slice() >= [0, 10].as_slice() {
+        return Ok(Vec::new());
+    }
+    let mut version: Vec<String> = parts.iter().map(u64::to_string).collect();
+    while version.len() < 3 {
+        version.push("0".into());
+    }
+    Ok(vec![
+        ("api.version.request", "false".into()),
+        ("broker.version.fallback", version.join(".")),
+    ])
 }
 
 impl SingerKafka {
@@ -244,6 +300,34 @@ async fn settle(delivery: rdkafka::producer::DeliveryFuture) -> Result<(), Singe
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn api_version_takes_kafka_python_forms_and_tells_old_brokers_their_version() {
+        let versions = |text: &str| api_version(Some(&serde_json::from_str(text).unwrap()));
+        for asked in [
+            r#""(0, 10, 1)""#,
+            r#""0.10.1""#,
+            "[2, 8, 0]",
+            r#""auto""#,
+            "null",
+            r#""""#,
+        ] {
+            assert_eq!(versions(asked).unwrap(), Vec::new(), "{asked}");
+        }
+        assert_eq!(api_version(None).unwrap(), Vec::new());
+        assert_eq!(
+            versions(r#""(0, 9)""#).unwrap(),
+            vec![
+                ("api.version.request", "false".to_string()),
+                ("broker.version.fallback", "0.9.0".to_string())
+            ]
+        );
+        assert_eq!(versions("[0, 8, 2, 1]").unwrap()[1].1, "0.8.2.1");
+        for wrong in [r#""ten""#, "1.5", "[0, -1]", r#""(0,, x)""#] {
+            let error = versions(wrong).unwrap_err().to_string();
+            assert!(error.contains("not a Kafka version"), "{wrong}: {error}");
+        }
+    }
     use super::*;
 
     #[test]

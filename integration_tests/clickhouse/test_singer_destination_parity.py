@@ -47,7 +47,8 @@ def write(program, clickhouse_settings, database, table, lines, tmp_path, env=No
     state_path = folder / 'state.json'
     if state_path.exists():
         state_path.unlink()
-    config = dict(sqlalchemy_url=url(clickhouse_settings, database), table_name=table, **extra)
+    config = dict(dict(sqlalchemy_url=url(clickhouse_settings, database), table_name=table),
+                  **extra)
     result = subprocess.run(command(program, config, input_path, state_path),
                             capture_output=True, text=True, timeout=600,
                             env=dict(os.environ, **(env or {})))
@@ -198,6 +199,39 @@ def test_what_python_failed_on_fails(clickhouse_settings, clickhouse_database, c
                      tmp_path / name)
         assert rust[0] != 0, f'{name}: Rust wrote: {rust[2][-2000:]}'
         assert 'tried again' not in rust[2], name
+
+
+def test_a_native_url_writes_over_the_servers_http_interface(clickhouse_settings,
+                                                            clickhouse_database, ch, tmp_path):
+    """
+    A clickhouse+native:// URL (the Python program wrote over the native protocol): written
+    over the same server's HTTP interface, its native-only options logged, any other option
+    a ClickHouse setting, an option the HTTP driver ignored logged and left out.
+    """
+    s = clickhouse_settings
+    native = (f"clickhouse+native://{s['username']}:{s['password']}@{s['host']}:9000/"
+              f"{clickhouse_database}?compression=lz4&send_receive_timeout=30"
+              f"&max_insert_threads=2&http_port={s['port']}")
+    lines = [schema_line('s', {'id': {'type': ['integer']}, 'name': {'type': ['string']}},
+                         key_properties=['id']),
+             record('s', id=1, name='a'), record('s', id=2, name='b')]
+    code, _, output = write('rust', clickhouse_settings, clickhouse_database, 'rs_native',
+                            lines, tmp_path, sqlalchemy_url=native)
+    assert code == 0, output[-3000:]
+    assert table_rows(ch, 'rs_native', ['id', 'name']) == [('1', 'a'), ('2', 'b')]
+    assert 'HTTP interface, port' in output
+    assert 'compression is clickhouse-driver' in output
+    # A setting ClickHouse does not have is ClickHouse's error, named.
+    code, _, output = write('rust', clickhouse_settings, clickhouse_database, 'rs_native2',
+                            lines, tmp_path / 'bad',
+                            sqlalchemy_url=native.replace('max_insert_threads', 'no_such_x'))
+    assert code != 0 and 'no_such_x' in output, output[-2000:]
+    http = url(clickhouse_settings, clickhouse_database) + '?secure=true&verify=true'
+    code, _, output = write('rust', clickhouse_settings, clickhouse_database, 'rs_http_opts',
+                            lines, tmp_path / 'http', sqlalchemy_url=http)
+    assert code == 0, output[-3000:]
+    assert 'option secure is not one' in output
+    assert table_rows(ch, 'rs_http_opts', ['id']) == [('1',), ('2',)]
 
 
 # Written at the run's time: checked for a value, not compared.
@@ -407,6 +441,9 @@ def test_a_table_prepared_while_the_server_restarts(restartable_clickhouse, tmp_
     again too (it failed the sync, I-706). Stopped first, so the outage always lands on the
     table's preparation (a restart begun beside the start landed on the write under load)."""
     container, settings = restartable_clickhouse
+    # Built (or found up to date) before the outage: cargo's check took seconds, and the
+    # server was back before the destination began.
+    stream_service_binary()
     subprocess.run(['docker', 'stop', '-t', '0', container], capture_output=True, check=True)
 
     def start_again():

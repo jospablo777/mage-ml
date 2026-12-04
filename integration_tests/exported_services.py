@@ -3,6 +3,7 @@ Running an exported pipeline service from the integration tests: export the pipe
 the test project and run one with the mage-service debug binary, using the export's copy
 of Mage's Python code and the repository for integration_tests.data.
 """
+import functools
 import json
 import os
 import shutil
@@ -48,7 +49,13 @@ def stream_service_binary(release: bool = False) -> Path:
     # A given engine build, such as one made with profile-guided optimization, to measure.
     if os.getenv('MAGE_TEST_SERVICE_BINARY'):
         return Path(os.environ['MAGE_TEST_SERVICE_BINARY'])
-    release = release or os.getenv('MAGE_TEST_STREAM_RELEASE') == '1'
+    return _built_stream_service(release or os.getenv('MAGE_TEST_STREAM_RELEASE') == '1')
+
+
+@functools.lru_cache(maxsize=None)
+def _built_stream_service(release: bool) -> Path:
+    """Built (or found up to date) once a session: cargo's check took seconds a call, which
+    tests timing an outage around a run counted on."""
     command = ['cargo', 'build', '-q', '-p', 'mage-service', '--features', STREAM_FEATURES]
     subprocess.run(
         command + (['--release'] if release else []),

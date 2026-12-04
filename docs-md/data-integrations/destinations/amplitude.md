@@ -40,6 +40,11 @@ Per stream:
 A stream not listed sends events if it has an `event_type` column; otherwise the sync stops
 and says what to set.
 
+The earlier README's settings are taken too: `event_types` (`{orders: Order Completed}`)
+names the events of the streams it lists, and `user_property_streams` (`[customer_scores]`)
+lists the streams that set user properties. Where `streams` names a stream as well,
+`streams` wins.
+
 **Test connection** checks the API key and the region without sending an event.
 
 ## Events

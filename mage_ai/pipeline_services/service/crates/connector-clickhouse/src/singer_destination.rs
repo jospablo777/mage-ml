@@ -15,10 +15,13 @@
 //! again after a lost connection or a busy server (Python failed); names quoted, so a table
 //! or column named like a keyword works; a table another writer makes meanwhile is taken
 //! as it is (CREATE TABLE IF NOT EXISTS). `clickhouse+https://` is taken too (port 8443).
-//! Refused with the reason, where Python went on or failed later: a URL option the driver
-//! ignored (a mistyped option would change nothing), the native protocol
-//! (`clickhouse+native://`, port 9000: ClickHouse serves HTTP on 8123 too), `verify=true`
-//! (Python read it as the path of a CA file named "true"), and `stream_maps`.
+//! A native URL (`clickhouse+native://`, clickhouse-driver's TCP protocol) is written over
+//! the same server's HTTP interface: port 9000 is 8123, 9440 is 8443 with TLS, another port
+//! takes `http_port`; its options map to the HTTP client (`secure`, `verify`, `ca_certs`,
+//! `certfile`, `keyfile`, `connect_timeout`, `send_receive_timeout`) and the others are
+//! ClickHouse settings, as clickhouse-driver sends them. An HTTP URL's options the driver
+//! does not read are logged and left out, as the Python program left them out; `verify=true`
+//! checks certificates (Python read it as the path of a CA file named "true").
 
 use std::time::Duration;
 
@@ -93,37 +96,64 @@ struct Url {
     verify: Verify,
     /// `timeout`: seconds to connect, and to wait for each answer.
     timeout: Option<Duration>,
-    /// `cert`: a PEM file with the client certificate and its private key.
-    cert: Option<String>,
+    /// `connect_timeout` of a native URL: seconds to connect (else `timeout`'s).
+    connect_timeout: Option<Duration>,
+    /// `cert`: a PEM file with the client certificate and its private key; a native URL's
+    /// `certfile` and `keyfile`, read together.
+    cert: Vec<String>,
     /// `header__<name>=<value>`: sent with each request.
     headers: Vec<(String, String)>,
-    /// ClickHouse settings sent with each query (`ddl_timeout`).
+    /// ClickHouse settings sent with each query (`ddl_timeout`; a native URL's other
+    /// options, as clickhouse-driver sends them).
     settings: Vec<(String, String)>,
+    /// Options read and left out, logged once: what the Python driver ignored.
+    notes: Vec<String>,
 }
 
-/// The options clickhouse-sqlalchemy's HTTP driver reads.
-const OPTIONS: &str = "protocol, endpoint, verify, timeout, cert, ddl_timeout, \
-                       header__<name>, engine_reflection, unicode_errors";
+/// clickhouse-driver's options of a native URL that mean nothing over HTTP.
+const NATIVE_ONLY: &[&str] = &[
+    "compression",
+    "client_name",
+    "tcp_keepalive",
+    "round_robin",
+    "settings_is_important",
+    "client_revision",
+    "use_numpy",
+    "quota_key",
+    "ssl_version",
+    "ciphers",
+    "server_hostname",
+    "alt_hosts",
+    "opentelemetry_traceparent",
+    "opentelemetry_tracestate",
+];
+
+/// A native URL's yes or no, as clickhouse-driver's `asbool` reads it.
+fn native_bool(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "true" | "yes" | "on" | "y" | "t" | "1" => Some(true),
+        "false" | "no" | "off" | "n" | "f" | "0" => Some(false),
+        _ => None,
+    }
+}
 
 fn parse_url(url: &str) -> Result<Url, SingerError> {
     let bad = |why: String| invalid(format!("The sqlalchemy_url {why}."));
     let (scheme, rest) = url
         .split_once("://")
         .ok_or_else(|| bad("is not a URL".into()))?;
-    let (mut https, default_port) = match scheme {
-        "clickhouse" | "clickhouse+http" => (false, 8123),
-        "clickhouse+https" => (true, 8443),
-        "clickhouse+native" | "clickhouse+asynch" => {
-            return Err(bad(format!(
-                "uses {scheme}, ClickHouse's native protocol: the destination writes over \
-                 HTTP. Use clickhouse+http://user:password@host:8123/database (the server's \
-                 HTTP port, 8123 by default, or 8443 with ?protocol=https)"
-            )));
-        }
+    // A native URL (clickhouse-driver's TCP protocol, port 9000, 9440 secure) is written
+    // over the same server's HTTP interface (8123, 8443): the destination's requests are
+    // HTTP. Its options map to the HTTP client; the others are ClickHouse settings, as
+    // clickhouse-driver sends them.
+    let (mut https, native) = match scheme {
+        "clickhouse" | "clickhouse+http" => (false, false),
+        "clickhouse+https" => (true, false),
+        "clickhouse+native" | "clickhouse+asynch" => (false, true),
         _ => {
             return Err(bad(format!(
-                "uses {scheme}: it takes clickhouse://, clickhouse+http:// or \
-                 clickhouse+https://"
+                "uses {scheme}: it takes clickhouse://, clickhouse+http://, \
+                 clickhouse+https:// or clickhouse+native://"
             )));
         }
     };
@@ -131,14 +161,71 @@ fn parse_url(url: &str) -> Result<Url, SingerError> {
     let mut endpoint = String::new();
     let mut verify = Verify::Roots;
     let mut timeout = None;
-    let mut cert = None;
+    let mut connect_timeout = None;
+    let mut cert = Vec::new();
+    let mut certfile = None;
+    let mut keyfile = None;
+    let mut http_port: Option<u16> = None;
     let mut headers = Vec::new();
     let mut settings = Vec::new();
+    let mut notes = Vec::new();
+    let seconds = |key: &str, value: &str| -> Result<Duration, SingerError> {
+        value
+            .parse()
+            .ok()
+            .filter(|s: &f64| s.is_finite() && *s > 0.0)
+            .map(Duration::from_secs_f64)
+            .ok_or_else(|| bad(format!("has {key}={value}: it takes seconds")))
+    };
     for option in query.split('&').filter(|o| !o.is_empty()) {
         let (key, value) = option.split_once('=').unwrap_or((option, ""));
         // As parse_qsl reads a query: `+` is a space.
         let decode = |text: &str| percent_decode(&text.replace('+', " "));
         let (key, value) = (decode(key), decode(value));
+        if key == "http_port" {
+            http_port = Some(
+                value
+                    .parse()
+                    .map_err(|_| bad(format!("has http_port={value}: it takes a port")))?,
+            );
+            continue;
+        }
+        if native {
+            match key.as_str() {
+                "secure" => {
+                    https = native_bool(&value).ok_or_else(|| {
+                        bad(format!("has secure={value}: it takes true or false"))
+                    })?;
+                }
+                "verify" => {
+                    if !native_bool(&value)
+                        .ok_or_else(|| bad(format!("has verify={value}: it takes true or false")))?
+                    {
+                        verify = Verify::Off;
+                    }
+                }
+                "ca_certs" => {
+                    if verify != Verify::Off {
+                        verify = Verify::File(value);
+                    }
+                }
+                "certfile" => certfile = Some(value),
+                "keyfile" => keyfile = Some(value),
+                "connect_timeout" => connect_timeout = Some(seconds(&key, &value)?),
+                "send_receive_timeout" | "sync_request_timeout" => {
+                    let wait = seconds(&key, &value)?;
+                    timeout = Some(timeout.map_or(wait, |t: Duration| t.max(wait)));
+                }
+                "database" => {}
+                other if NATIVE_ONLY.contains(&other) => notes.push(format!(
+                    "The sqlalchemy_url option {other} is clickhouse-driver's for the native \
+                     protocol; over HTTP it is not used."
+                )),
+                // clickhouse-driver sends any other option as a ClickHouse setting.
+                _ => settings.push((key, value)),
+            }
+            continue;
+        }
         match key.as_str() {
             "protocol" => match value.as_str() {
                 "https" => https = true,
@@ -149,24 +236,14 @@ fn parse_url(url: &str) -> Result<Url, SingerError> {
             "verify" => {
                 verify = match value.as_str() {
                     "false" | "False" => Verify::Off,
-                    "true" | "True" | "" => {
-                        return Err(bad(format!(
-                            "has verify={value}: certificates are checked by default; \
-                             verify takes false, or the path of a CA certificates file"
-                        )));
-                    }
+                    // requests' verify=True: the default, certificates checked. The
+                    // Python program read the text as a CA file named "true" and failed.
+                    "true" | "True" | "" => Verify::Roots,
                     path => Verify::File(path.to_string()),
                 }
             }
-            "timeout" => {
-                let seconds: f64 = value
-                    .parse()
-                    .ok()
-                    .filter(|s: &f64| s.is_finite() && *s > 0.0)
-                    .ok_or_else(|| bad(format!("has timeout={value}: it takes seconds")))?;
-                timeout = Some(Duration::from_secs_f64(seconds));
-            }
-            "cert" => cert = Some(value),
+            "timeout" => timeout = Some(seconds(&key, &value)?),
+            "cert" => cert = vec![value],
             "ddl_timeout" => {
                 let seconds: u64 = value
                     .parse()
@@ -178,12 +255,12 @@ fn parse_url(url: &str) -> Result<Url, SingerError> {
             "engine_reflection" | "unicode_errors" => {}
             _ => match key.strip_prefix("header__") {
                 Some(name) if !name.is_empty() => headers.push((name.to_string(), value)),
-                _ => {
-                    return Err(bad(format!(
-                        "has the option {key}, which the ClickHouse driver does not read \
-                         (it reads {OPTIONS})"
-                    )));
-                }
+                // The HTTP driver passed the rest to its transport, which ignored them.
+                _ => notes.push(format!(
+                    "The sqlalchemy_url option {key} is not one clickhouse-sqlalchemy's HTTP \
+                     driver reads (protocol, endpoint, verify, timeout, cert, ddl_timeout, \
+                     header__<name>); it is not used, as the Python destination did not use it."
+                )),
             },
         }
     }
@@ -202,15 +279,64 @@ fn parse_url(url: &str) -> Result<Url, SingerError> {
     if host.is_empty() {
         return Err(bad("has no host".into()));
     }
-    let has_port = match host.rsplit_once(']') {
-        Some((_, after)) => after.starts_with(':'),
-        None => host.contains(':'),
+    match (certfile, keyfile) {
+        (Some(c), Some(k)) => cert = vec![c, k],
+        (Some(c), None) => cert = vec![c],
+        (None, Some(_)) => return Err(bad("has keyfile without certfile".into())),
+        (None, None) => {}
+    }
+    let (name, port) = match host.rsplit_once(']') {
+        Some((name, after)) => (
+            format!("{name}]"),
+            after.strip_prefix(':').map(str::to_string),
+        ),
+        None => match host.rsplit_once(':') {
+            Some((name, port)) => (name.to_string(), Some(port.to_string())),
+            None => (host.to_string(), None),
+        },
     };
-    let host = if has_port {
-        host.to_string()
-    } else {
-        format!("{host}:{default_port}")
+    let port: Option<u16> = match port {
+        Some(p) => Some(p.parse().map_err(|_| bad(format!("has the port {p:?}")))?),
+        None => None,
     };
+    let port = match (http_port, native, port) {
+        (Some(p), _, _) => p,
+        (None, false, Some(p)) => p,
+        // The HTTP driver's port is 8123 whatever `protocol` says; clickhouse+https://
+        // defaults to 8443.
+        (None, false, None) => {
+            if scheme == "clickhouse+https" {
+                8443
+            } else {
+                8123
+            }
+        }
+        (None, true, None) => {
+            if https {
+                8443
+            } else {
+                8123
+            }
+        }
+        (None, true, Some(9000)) => 8123,
+        (None, true, Some(9440)) => {
+            https = true;
+            8443
+        }
+        (None, true, Some(p)) => {
+            return Err(bad(format!(
+                "uses the native port {p}: the destination writes over the server's HTTP \
+                 interface; name its port with ?http_port= (8123, or 8443 with secure=true)"
+            )));
+        }
+    };
+    if native {
+        notes.push(format!(
+            "The sqlalchemy_url is ClickHouse's native protocol; the destination writes over \
+             the same server's HTTP interface, port {port}."
+        ));
+    }
+    let host = format!("{name}:{port}");
     let database = percent_decode(database.trim_end_matches('/'));
     Ok(Url {
         base: format!(
@@ -230,9 +356,11 @@ fn parse_url(url: &str) -> Result<Url, SingerError> {
         },
         verify,
         timeout,
+        connect_timeout,
         cert,
         headers,
         settings,
+        notes,
     })
 }
 
@@ -271,8 +399,15 @@ fn agent(url: &Url) -> Result<ureq::Agent, SingerError> {
             tls = tls.root_certs(RootCerts::new_with_certs(&certs));
         }
     }
-    if let Some(path) = &url.cert {
-        let pem = read_pem(path, "client certificate")?;
+    if !url.cert.is_empty() {
+        // `cert`: one PEM file with the certificate and its key; a native URL's certfile
+        // and keyfile: two, read as one.
+        let path = url.cert.join(" and ");
+        let mut pem = Vec::new();
+        for file in &url.cert {
+            pem.extend(read_pem(file, "client certificate")?);
+            pem.push(b'\n');
+        }
         let mut chain = Vec::new();
         let mut key = None;
         for item in parse_pem(&pem) {
@@ -285,7 +420,7 @@ fn agent(url: &Url) -> Result<ureq::Agent, SingerError> {
         let key = key.ok_or_else(|| {
             invalid(format!(
                 "The client certificate file {path} holds no private key: cert takes one PEM \
-                 file with the certificate and its key."
+                 file with the certificate and its key (a native URL: certfile and keyfile)."
             ))
         })?;
         if chain.is_empty() {
@@ -301,10 +436,15 @@ fn agent(url: &Url) -> Result<ureq::Agent, SingerError> {
     let config = match url.timeout {
         // As requests' timeout: to connect, and for each answer.
         Some(timeout) => config
-            .timeout_connect(Some(timeout))
+            .timeout_connect(Some(url.connect_timeout.unwrap_or(timeout)))
             .timeout_recv_response(Some(timeout))
             .timeout_recv_body(Some(timeout)),
-        None => config.timeout_global(Some(Duration::from_secs(300))),
+        None => match url.connect_timeout {
+            Some(connect) => config
+                .timeout_connect(Some(connect))
+                .timeout_global(Some(Duration::from_secs(300))),
+            None => config.timeout_global(Some(Duration::from_secs(300))),
+        },
     };
     Ok(config.build().into())
 }
@@ -418,6 +558,11 @@ impl SingerClickHouse {
 }
 
 impl SdkWriter for SingerClickHouse {
+    /// The URL's options left out, once (as the Python driver ignored them).
+    fn notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.url.notes)
+    }
+
     fn setup(&mut self, sink: &SdkSink) -> Result<(), SingerError> {
         let wanted: Vec<(&str, String)> = sink
             .columns
@@ -567,9 +712,11 @@ mod tests {
                 database: "sales".into(),
                 verify: Verify::Roots,
                 timeout: None,
-                cert: None,
+                connect_timeout: None,
+                cert: Vec::new(),
                 headers: Vec::new(),
                 settings: Vec::new(),
+                notes: Vec::new(),
             }
         );
         // The driver's port is 8123 whatever the protocol.
@@ -599,7 +746,7 @@ mod tests {
         assert_eq!(options.base, "http://h:8123/proxy/ch");
         assert_eq!(options.verify, Verify::Off);
         assert_eq!(options.timeout, Some(Duration::from_millis(2500)));
-        assert_eq!(options.cert.as_deref(), Some("/c.pem"));
+        assert_eq!(options.cert, vec!["/c.pem".to_string()]);
         assert_eq!(
             options.headers,
             [("X-Team".to_string(), "data eng".to_string())]
@@ -617,15 +764,68 @@ mod tests {
     #[test]
     fn urls_the_destination_refuses_say_why() {
         let error = |url: &str| parse_url(url).unwrap_err().to_string();
-        assert!(
-            error("clickhouse+native://h/d").contains("clickhouse+http://user:password@host:8123")
-        );
         assert!(error("postgresql://h/d").contains("takes clickhouse://"));
-        assert!(error("clickhouse://h/d?secure=true").contains("the option secure"));
-        assert!(error("clickhouse://h/d?verify=true").contains("checked by default"));
         assert!(error("clickhouse://h/d?timeout=soon").contains("timeout=soon"));
         assert!(error("clickhouse://h/d?protocol=tcp").contains("protocol=tcp"));
         assert!(error("clickhouse://:p@/d").contains("no host"));
+        assert!(error("clickhouse+native://h:9001/d").contains("?http_port="));
+        assert!(error("clickhouse+native://h/d?secure=maybe").contains("secure=maybe"));
+        assert!(error("clickhouse+native://h/d?keyfile=k.pem").contains("keyfile without"));
+        assert!(error("clickhouse://h:port/d").contains("the port"));
+    }
+
+    #[test]
+    fn native_urls_are_written_over_the_servers_http_interface() {
+        let url = parse_url("clickhouse+native://u:p@h:9000/shop").unwrap();
+        assert_eq!(url.base, "http://h:8123/");
+        assert_eq!((url.user.as_str(), url.database.as_str()), ("u", "shop"));
+        assert!(
+            url.notes[0].contains("HTTP interface, port 8123"),
+            "{:?}",
+            url.notes
+        );
+        let url = parse_url("clickhouse+native://h:9440/d").unwrap();
+        assert_eq!(url.base, "https://h:8443/");
+        let url = parse_url(
+            "clickhouse+native://h/d?secure=True&verify=false&compression=lz4\
+             &connect_timeout=3&send_receive_timeout=20&max_threads=2&certfile=c&keyfile=k",
+        )
+        .unwrap();
+        assert_eq!(url.base, "https://h:8443/");
+        assert_eq!(url.verify, Verify::Off);
+        assert_eq!(url.connect_timeout, Some(Duration::from_secs(3)));
+        assert_eq!(url.timeout, Some(Duration::from_secs(20)));
+        assert_eq!(url.cert, vec!["c".to_string(), "k".to_string()]);
+        // clickhouse-driver sends other options as settings.
+        assert_eq!(
+            url.settings,
+            vec![("max_threads".to_string(), "2".to_string())]
+        );
+        assert!(
+            url.notes.iter().any(|n| n.contains("compression")),
+            "{:?}",
+            url.notes
+        );
+        let url =
+            parse_url("clickhouse+native://h:9000/d?ca_certs=/ca.pem&http_port=18123").unwrap();
+        assert_eq!(url.base, "http://h:18123/");
+        assert_eq!(url.verify, Verify::File("/ca.pem".into()));
+        let url = parse_url("clickhouse+native://[::1]:9000/d").unwrap();
+        assert_eq!(url.base, "http://[::1]:8123/");
+    }
+
+    #[test]
+    fn http_options_the_driver_ignored_are_logged_and_left_out() {
+        let url = parse_url("clickhouse://h/d?secure=true&verify=true&header__X-A=1").unwrap();
+        assert_eq!(url.verify, Verify::Roots);
+        assert_eq!(url.base, "http://h:8123/");
+        assert_eq!(url.headers, vec![("X-A".to_string(), "1".to_string())]);
+        assert_eq!(url.notes.len(), 1);
+        assert!(url.notes[0].contains("option secure"), "{:?}", url.notes);
+        let url = parse_url("clickhouse+https://h/d").unwrap();
+        assert_eq!(url.base, "https://h:8443/");
+        let url = parse_url("clickhouse://h:18123/d?protocol=https").unwrap();
+        assert_eq!(url.base, "https://h:18123/");
     }
 
     #[test]
@@ -651,7 +851,8 @@ mod tests {
                 .unwrap()
                 .contains("transformer block")
         );
-        assert!(refused(&config(r#"{"sqlalchemy_url": "clickhouse+native://h/d"}"#)).is_some());
+        assert!(refused(&config(r#"{"sqlalchemy_url": "clickhouse+native://h/d"}"#)).is_none());
+        assert!(refused(&config(r#"{"sqlalchemy_url": "mysql://h/d"}"#)).is_some());
         for fine in [
             r#"{"sqlalchemy_url": "clickhouse://h/d", "add_record_metadata": true}"#,
             r#"{"sqlalchemy_url": "clickhouse+http://h/d", "datetime_error_treatment": "NULL"}"#,

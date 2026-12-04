@@ -126,6 +126,33 @@ impl TableSpec {
     }
 }
 
+/// `decryption_configs` (the README wrote `decryption_config`; either is taken): gpg's key
+/// in AWS SSM, its home folder and passphrase. A value that is set and not a mapping is
+/// refused rather than read as no decryption, which would hand encrypted bytes on as text.
+fn decryption(config: &PyValue) -> Result<Option<Decryption>, SingerError> {
+    let (key, value) = match (
+        config.get("decryption_configs"),
+        config.get("decryption_config"),
+    ) {
+        (Some(v), _) if v.truthy() => ("decryption_configs", v),
+        (_, Some(v)) if v.truthy() => ("decryption_config", v),
+        _ => return Ok(None),
+    };
+    if !matches!(value, PyValue::Dict(_)) {
+        return Err(invalid(format!(
+            "{key} is a mapping of SSM_key_name, gnupghome and passphrase, not {}.",
+            value.dumps()
+        )));
+    }
+    let needs =
+        |field: &str| text(value, field).ok_or_else(|| invalid(format!("{key} needs {field}.")));
+    Ok(Some(Decryption {
+        ssm_key_name: needs("SSM_key_name")?,
+        gnupghome: needs("gnupghome")?,
+        passphrase: needs("passphrase")?,
+    }))
+}
+
 /// `decryption_configs`.
 #[derive(Debug, Clone)]
 pub struct Decryption {
@@ -190,19 +217,7 @@ impl SftpSource {
             .iter()
             .map(TableSpec::new)
             .collect::<Result<Vec<_>, _>>()?;
-        let decryption = match config.get("decryption_configs") {
-            Some(d @ PyValue::Dict(_)) if d.truthy() => {
-                let needs = |key: &str| {
-                    text(d, key).ok_or_else(|| invalid(format!("decryption_configs needs {key}.")))
-                };
-                Some(Decryption {
-                    ssm_key_name: needs("SSM_key_name")?,
-                    gnupghome: needs("gnupghome")?,
-                    passphrase: needs("passphrase")?,
-                })
-            }
-            _ => None,
-        };
+        let decryption = decryption(config)?;
         // A private key when one is given; then, as paramiko retried, the password.
         let mut attempts = Vec::new();
         if let Some(key) = &key_file {
@@ -1233,6 +1248,40 @@ fn gpg_decrypt(
 #[cfg(test)]
 mod conversion_tests {
     use super::*;
+
+    #[test]
+    fn decryption_takes_either_name_and_refuses_what_is_not_a_mapping() {
+        let config = |text: &str| PyValue::parse(text).unwrap();
+        let full = r#"{"SSM_key_name": "k", "gnupghome": "/g", "passphrase": "p"}"#;
+        for key in ["decryption_configs", "decryption_config"] {
+            let found = decryption(&config(&format!(r#"{{"{key}": {full}}}"#)))
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (found.ssm_key_name.as_str(), found.gnupghome.as_str()),
+                ("k", "/g")
+            );
+            let error = decryption(&config(&format!(r#"{{"{key}": {{"gnupghome": "/g"}}}}"#)))
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(
+                error.contains(&format!("{key} needs SSM_key_name")),
+                "{error}"
+            );
+            let error = decryption(&config(&format!(r#"{{"{key}": ["k"]}}"#)))
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.contains("is a mapping"), "{error}");
+        }
+        assert!(decryption(&config("{}")).unwrap().is_none());
+        assert!(
+            decryption(&config(r#"{"decryption_configs": {}}"#))
+                .unwrap()
+                .is_none()
+        );
+    }
 
     fn s(text: &str) -> PyValue {
         PyValue::Str(text.into())

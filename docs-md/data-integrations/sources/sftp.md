@@ -13,7 +13,7 @@ To load files from an SFTP server into your MageML pipelines, provide the follow
 | `private_key_file` | Path to the private key file for key-based authentication (optional).   | `/home/user/.ssh/id_rsa`  |
 | `start_date`       | Files modified after this time are read (until a sync keeps a bookmark). | `2021-01-28`              |
 | `tables`           | An array defining table configurations for loading files (required).   | See table config below    |
-| `decryption_configs`| Configuration for decrypting GPG-encrypted files (optional).           | See decryption config below |
+| `decryption_configs`| Configuration for decrypting GPG-encrypted files (optional). `decryption_config` is read too. A value that is not a mapping stops the sync. | See decryption config below |
 
 <br/>
 

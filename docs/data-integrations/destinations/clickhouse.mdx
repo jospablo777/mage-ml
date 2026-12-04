@@ -45,9 +45,27 @@ Options, as the ClickHouse SQLAlchemy HTTP driver reads them:
 | `ddl_timeout=<seconds>` | ClickHouse's `distributed_ddl_task_timeout` for each query. |
 | `header__<name>=<value>` | Sends this HTTP header with each request. |
 
-A sync with another option, or a native protocol URL (`clickhouse+native://`, port 9000),
-stops before writing and says what to change: ClickHouse serves HTTP on port 8123 as well.
-`verify=true` stops too, since certificates are checked by default.
+`verify=true` checks certificates, as by default. Another option is logged and not used,
+as the Python destination did not use it.
+
+### Native protocol URLs
+
+A `clickhouse+native://` URL (ClickHouse's TCP protocol, which the Python destination
+used through clickhouse-driver) is written over the same server's HTTP interface: port
+9000 becomes 8123, 9440 becomes 8443 with TLS, and no port means 8123 (8443 with
+`secure=true`). A server whose HTTP interface is on another port takes
+`http_port=<port>`. The driver's options map as follows:
+
+| Option | Over HTTP |
+| --- | --- |
+| `secure=true` | HTTPS. |
+| `verify=false` | Does not check the server's certificate. |
+| `ca_certs=<path>` | Checks the server's certificate against these CA certificates. |
+| `certfile=<path>`, `keyfile=<path>` | The client certificate and its key. |
+| `connect_timeout=<seconds>` | Time to connect. |
+| `send_receive_timeout`, `sync_request_timeout` | Time to wait for each answer (the longer). |
+| `compression`, `client_name`, `alt_hosts`, `ciphers`, `ssl_version`, ... | Not used over HTTP; logged. |
+| any other | A ClickHouse setting sent with each query, as clickhouse-driver sends it. |
 
 ---
 

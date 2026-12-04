@@ -64,7 +64,10 @@ Python program gave it. Compared with it on 1M records into a topic of 3 partiti
 - The connection also reads the stream engine's Kafka settings: `security_protocol`,
   `sasl_config` (`mechanism`, `username`, `password`), `ssl_config` (`cafile`,
   `certfile`, `keyfile`, `password`, `check_hostname`) and `librdkafka` (any librdkafka
-  property). `api_version` is not needed: the client and the broker agree on one.
+  property).
+- `api_version` takes kafka-python's forms (`(0, 10, 1)`, `0.10.1`, a list). Brokers from
+  0.10 on are asked their version, so it changes nothing there; an older broker cannot
+  be asked and is told this version. `auto` or none asks the broker.
 
 The [Kafka export tutorial](../../guides/kafka-rust-destination.md) exports a million rows to a
 topic and checks the messages.

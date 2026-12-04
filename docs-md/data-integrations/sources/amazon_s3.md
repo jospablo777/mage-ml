@@ -36,6 +36,9 @@ which it replaced.
 - A stream reads the non-empty objects whose key starts with the prefix and contains a
   match of `search_pattern`, in key order. Without `table_configs` the stream is named after
   the folders of its first object (`lake/orders/2024/a.csv` gives `lake_orders_2024`).
+  Every object under the prefix belongs to that one stream, whatever
+  `single_stream_in_prefix` says: the Python program read the setting and did nothing
+  with it. Use `table_configs` for one stream per folder.
 - Discovery types the columns from the first object; objects with other columns give
   nulls for the missing ones and leave out the extra ones. Every stream has
   `_s3_last_modified`, the time its object was written (`2026-01-02 03:04:05.000000`, UTC).

@@ -5,7 +5,8 @@
 //! Settings: `api_key`, `region` (US or EU), `host` (another endpoint), `min_id_length`, and
 //! `streams`, how each stream is sent: `event_type` (else the stream's `event_type` column),
 //! `user_id`, `device_id`, `time` and `insert_id` naming columns, or `user_properties: true`
-//! to set each row's user properties. A stream with neither is refused before anything is
+//! to set each row's user properties. The README's `event_types` ({stream: event name}) and
+//! `user_property_streams` ([stream]) are taken too. A stream with neither is refused before anything is
 //! sent. Each event's insert_id is a hash of the stream's key properties (or unique
 //! constraints), else of the event: a sync run again adds nothing within Amplitude's 7 days
 //! of deduplication.
@@ -109,13 +110,34 @@ impl SingerAmplitude {
 
     /// `stream_settings`: as user properties, or as events of which type.
     fn stream_settings(&self, stream: &StreamSchema) -> Result<Map<String, Value>, SingerError> {
-        let settings = self
+        let mut settings = self
             .config
             .get("streams")
             .and_then(|s| s.get(&stream.name))
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
+        // The destination's README named two other settings: `event_types` ({stream: event
+        // name}) and `user_property_streams` ([stream, ...]). `streams` wins where both
+        // name the stream.
+        if !settings.contains_key("event_type")
+            && let Some(event_type) = self
+                .config
+                .get("event_types")
+                .and_then(|e| e.get(&stream.name))
+                .and_then(Value::as_str)
+        {
+            settings.insert("event_type".into(), Value::String(event_type.into()));
+        }
+        if !settings.contains_key("user_properties")
+            && self
+                .config
+                .get("user_property_streams")
+                .and_then(Value::as_array)
+                .is_some_and(|names| names.iter().any(|n| n.as_str() == Some(&stream.name)))
+        {
+            settings.insert("user_properties".into(), Value::Bool(true));
+        }
         let text = |field: &str| {
             settings
                 .get(field)
@@ -248,5 +270,45 @@ mod tests {
         let error = connect(r#"{"api_key": ""}"#).err().unwrap().to_string();
         assert!(error.contains("needs api_key"), "{error}");
         assert!(connect(r#"{"api_key": "key"}"#).is_ok());
+    }
+
+    #[test]
+    fn the_readme_settings_name_events_and_user_property_streams() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let amplitude = SingerAmplitude::connect(
+            runtime.handle().clone(),
+            &PyValue::parse(
+                r#"{"api_key": "k", "event_types": {"orders": "Order Completed",
+                    "both": "From event_types"},
+                    "user_property_streams": ["scores"],
+                    "streams": {"both": {"event_type": "From streams"}}}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let stream = |name: &str| {
+            StreamSchema::new(
+                name,
+                PyValue::parse(r#"{"properties": {"user_id": {"type": "string"}}}"#).unwrap(),
+                Vec::new(),
+                None,
+                0,
+            )
+        };
+        let orders = amplitude.stream_settings(&stream("orders")).unwrap();
+        assert_eq!(orders["event_type"], "Order Completed");
+        let scores = amplitude.stream_settings(&stream("scores")).unwrap();
+        assert_eq!(scores["user_properties"], true);
+        // streams wins where both name the stream.
+        let both = amplitude.stream_settings(&stream("both")).unwrap();
+        assert_eq!(both["event_type"], "From streams");
+        // Named nowhere and no event_type column: refused, saying how to name it.
+        let error = amplitude.stream_settings(&stream("other")).unwrap_err();
+        assert!(
+            error.to_string().contains("no event_type column"),
+            "{error}"
+        );
     }
 }
