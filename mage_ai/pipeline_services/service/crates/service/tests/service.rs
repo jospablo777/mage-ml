@@ -693,6 +693,78 @@ fn a_long_stream_leaves_no_files_open_and_memory_steady() {
     );
 }
 
+/// A full disk under the run history and outputs (MAGE_TEST_SMALL_DISK: a folder on a small
+/// volume, as a disk image makes): runs fail and say why instead of hanging, the service keeps
+/// answering, and once there is room again runs complete.
+#[test]
+fn a_full_disk_fails_runs_with_a_reason_and_the_service_recovers() {
+    let Ok(disk) = std::env::var("MAGE_TEST_SMALL_DISK") else {
+        eprintln!("MAGE_TEST_SMALL_DISK is not set: skipped");
+        return;
+    };
+    let data = PathBuf::from(&disk).join(format!("data_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let mut service = Service::create(false);
+    service.start(&[("MAGE_SERVICE_DATA", data.to_str().unwrap())]);
+    let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", json!({}));
+    assert_eq!(run["status"], "completed", "{run}");
+    // Fill the volume, leaving almost nothing.
+    let filler = PathBuf::from(&disk).join("filler");
+    {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&filler).unwrap();
+        let chunk = vec![0u8; 64 * 1024];
+        while file.write_all(&chunk).is_ok() {}
+        let _ = file.sync_all();
+    }
+    // Runs on a full disk: refused with a reason, or run but not recorded as ended.
+    let mut stuck = None;
+    let mut refused = None;
+    for _ in 0..30 {
+        let (status, run) = service.post("/v1/pipelines/sum/runs?wait=5", json!({}));
+        if status >= 400 {
+            refused = Some(run);
+            break;
+        }
+        if run["status"] != "completed" {
+            stuck = run["id"].as_str().map(String::from);
+            break;
+        }
+    }
+    eprintln!("on the full disk: stuck {stuck:?}, refused {refused:?}");
+    let (status, health) = service.get("/healthz");
+    std::fs::remove_file(&filler).unwrap();
+    let log = || {
+        let text =
+            std::fs::read_to_string(service.dir.path().join("service.log")).unwrap_or_default();
+        text.lines().rev().take(30).collect::<Vec<_>>().join("\n")
+    };
+    assert_eq!(status, 200, "{health}\n{}", log());
+    assert!(
+        stuck.is_some() || refused.is_some(),
+        "the disk never filled\n{}",
+        log()
+    );
+    if let Some(answer) = &refused {
+        assert!(answer.to_string().contains("full"), "{answer}");
+    }
+    // Room again: a run that ended on the full disk is recorded as it ended.
+    if let Some(id) = stuck {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let (_, run) = service.get(&format!("/v1/runs/{id}"));
+            if run["status"] == "completed" {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{run}\n{}", log());
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+    let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", json!({}));
+    assert_eq!(run["status"], "completed", "{run}\n{}", log());
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 #[test]
 fn a_killed_service_leaves_no_block_process_running() {
     let mut service = Service::create(false);

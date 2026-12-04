@@ -136,17 +136,16 @@ pub async fn execute_run(service: Arc<Service>, run_id: String, cancel: Cancella
     // The lines are kept before the status says the run ended, so a reader on another
     // instance that sees it finished finds them.
     log.flush();
-    match service.ledger.finish_run(&run_id, status, error.as_deref()) {
-        Ok(true) => {}
+    match record_finish(&service, &run_id, status, error.as_deref()).await {
+        Some(true) | None => {}
         // Another instance failed it after this one's lease expired; its record stands.
-        Ok(false) => log.warn(
+        Some(false) => log.warn(
             None,
             &format!(
                 "Run {run_id} finished, but the run history no longer gives it to this \
                  instance (its lease expired); its recorded status stands."
             ),
         ),
-        Err(e) => crate::log::error(&format!("run {run_id}: {e}")),
     }
     match &error {
         None => log.info(None, &format!("Run {run_id} completed.")),
@@ -353,6 +352,45 @@ pub(crate) fn mark_downstream_failed(
                     &[],
                 );
                 stack.push(child.to_string());
+            }
+        }
+    }
+}
+
+/// Records how a run ended, trying again while the run history cannot take it (a full disk,
+/// a database that is down): the outcome was logged once and dropped, and the run showed
+/// as running until the service restarted (I-791). Waits 1 s, doubling to 30 s, until it
+/// is saved or the service stops; None when it stopped first.
+async fn record_finish(
+    service: &Service,
+    run_id: &str,
+    status: RunStatus,
+    error: Option<&str>,
+) -> Option<bool> {
+    let mut wait = std::time::Duration::from_secs(1);
+    let mut said = false;
+    loop {
+        match service.ledger.finish_run(run_id, status, error) {
+            Ok(recorded) => {
+                if said {
+                    crate::log::info(&format!("Run {run_id}: its end is recorded now."));
+                }
+                return Some(recorded);
+            }
+            Err(e) => {
+                if !said {
+                    crate::log::error(&format!(
+                        "Run {run_id} ended {}, but the run history could not record it \
+                         ({e}); trying again until it can.",
+                        status.as_str()
+                    ));
+                    said = true;
+                }
+                if service.shutting_down() {
+                    return None;
+                }
+                tokio::time::sleep(wait).await;
+                wait = (wait * 2).min(std::time::Duration::from_secs(30));
             }
         }
     }
