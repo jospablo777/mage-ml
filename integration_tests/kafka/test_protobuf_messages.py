@@ -92,9 +92,12 @@ def test_protobuf_messages_reach_blocks_as_message_to_dict_gives_them(
     from mage_ai.data_preparation.models.pipeline import Pipeline
 
     project = Path(mage_project)
-    (project / 'schemas').mkdir(exist_ok=True)
-    (project / 'schemas' / '__init__.py').write_text('')
-    (project / 'schemas' / 'orders_pb2.py').write_text(ORDER_MODULE)
+    # A package of its own name: the project folder is named test on CI, which Python's own
+    # test package shadows, so <project>.schemas did not import there.
+    package = f'shop_schemas_{uuid.uuid4().hex[:8]}'
+    (project / package).mkdir()
+    (project / package / '__init__.py').write_text('')
+    (project / package / 'orders_pb2.py').write_text(ORDER_MODULE)
     namespace = {}
     exec(ORDER_MODULE, namespace)  # noqa: S102 - the module written above
     sent = list(orders(namespace['Order'], 60))
@@ -119,7 +122,7 @@ def test_protobuf_messages_reach_blocks_as_message_to_dict_gives_them(
         timeout_ms: 200
         serde_config:
           serialization_method: PROTOBUF
-          schema_classpath: {project.name}.schemas.orders_pb2.Order
+          schema_classpath: {package}.orders_pb2.Order
     ''')
     add('sink', 'data_exporter', f'''
         connector_type: kafka
