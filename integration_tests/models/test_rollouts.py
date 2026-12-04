@@ -84,7 +84,9 @@ def test_a_challenger_takes_its_share_by_key_moves_on_and_is_promoted(
     from mage_ai.pipeline_services.models import served_by_challenger
 
     registered = register(mlflow_url, monkeypatch)
-    rollout = dict(challenger='v2', steps=[0.5, 1.0], hold_seconds=1.0, min_rows=5,
+    # The hold outlasts the two requests at 50 % on a slow runner: with one second, the step
+    # moved on between them.
+    rollout = dict(challenger='v2', steps=[0.5, 1.0], hold_seconds=8.0, min_rows=5,
                    gates=dict(max_error_rate=0.01, max_latency_ratio=50.0), promote='auto')
     service, pipeline, block = start(mage_project, tmp_path, registered, rollout)
     try:
@@ -100,12 +102,12 @@ def test_a_challenger_takes_its_share_by_key_moves_on_and_is_promoted(
         again = request(service.port, pipeline, block, ids)
         assert again['output'] == run['output']
 
-        state = rollout_state(service, lambda s: s['share'] == 1.0)['state']
+        state = rollout_state(service, lambda s: s['share'] == 1.0, timeout=60)['state']
         assert (state['status'], state['step']) == ('canary', 1)
         run = request(service.port, pipeline, block, ids)
         assert [r['score'] for r in run['output']] == pytest.approx([3.0 * i for i in ids])
 
-        promoted = rollout_state(service, lambda s: s['status'] == 'promoted')
+        promoted = rollout_state(service, lambda s: s['status'] == 'promoted', timeout=60)
         assert [c['status'] for c in promoted['state']['history']] == [
             'canary', 'canary', 'promoted']
 

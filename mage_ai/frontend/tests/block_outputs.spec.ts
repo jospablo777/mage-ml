@@ -68,8 +68,11 @@ test('show the output of a block run started by a trigger', async ({ page }) => 
   expect(run.status).toBe('completed');
 
   await page.goto(`/pipelines/${pipelineUUID}/runs/${run.id}`);
+  // The block runs table's row (it names the trigger); the run's timeline table has a row
+  // for the block too.
   await page.getByRole('row')
     .filter({ hasText: TRANSFORMER })
+    .filter({ hasText: 'ui_outputs_once' })
     .getByRole('cell', { name: 'completed' })
     .click();
 

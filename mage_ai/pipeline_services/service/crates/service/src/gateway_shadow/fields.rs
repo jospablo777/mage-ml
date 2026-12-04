@@ -65,6 +65,8 @@ pub(crate) const BLOCK_RUN_FIELDS: &[(&str, Kind)] = &[
     ("started_at", Kind::Time),
     ("metrics", Kind::Json),
     ("attempt", Kind::Int),
+    // When the scheduler queued it (run_timeline.py); added in 0.6.0.
+    ("queued_at", Kind::Time),
 ];
 
 pub(crate) fn select_list(metadata: &Metadata, fields: &[(&str, Kind)]) -> String {

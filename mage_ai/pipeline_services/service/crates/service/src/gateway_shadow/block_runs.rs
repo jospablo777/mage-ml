@@ -11,6 +11,7 @@ pub(crate) const BLOCK_RUN_COLUMNS: &[&str] = &[
     "id",
     "metrics",
     "pipeline_run_id",
+    "queued_at",
     "started_at",
     "status",
     "updated_at",

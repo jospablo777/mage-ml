@@ -66,7 +66,8 @@ class RunTimelineTutorialTest(DBTestCase):
         run = trigger_pipeline(name)
         step(run)
         waiting = next(b for b in run.block_runs if b.block_uuid == publish.uuid)
-        time.sleep(1.2)
+        # Longer than the blocks run, with room for a slow runner.
+        time.sleep(3)
         approvals.decide(waiting, 'approve', 'ana')
         step(run)
         self.assertEqual(run.status, PipelineRun.PipelineRunStatus.COMPLETED)
@@ -74,7 +75,7 @@ class RunTimelineTutorialTest(DBTestCase):
         record = timeline(run, pipeline)
         blocks = {b['block_uuid']: b for b in record['blocks']}
         self.assertGreaterEqual(blocks[load.uuid]['running_seconds'], 1.0)
-        self.assertGreaterEqual(blocks[publish.uuid]['waiting_seconds'], 1.2)
+        self.assertGreaterEqual(blocks[publish.uuid]['waiting_seconds'], 3)
         self.assertEqual(record['longest_wait_block'], publish.uuid)
 
         replacements = [('nightly_prices', name), ('publish_prices', publish.uuid),

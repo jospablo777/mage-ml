@@ -373,7 +373,7 @@ mod postgres_tests {
         CREATE TABLE block_run (id serial PRIMARY KEY, created_at timestamptz,
             updated_at timestamptz, pipeline_run_id integer, block_uuid varchar(255),
             status blockrunstatus, completed_at timestamptz, started_at timestamptz,
-            metrics json, attempt integer NOT NULL DEFAULT 0);
+            metrics json, attempt integer NOT NULL DEFAULT 0, queued_at timestamptz);
         INSERT INTO pipeline_schedule (name, pipeline_uuid) VALUES ('daily', 'etl');
         INSERT INTO pipeline_run (created_at, updated_at, pipeline_schedule_id, pipeline_uuid,
             execution_date, status, variables, passed_sla, metrics, executor_type)
