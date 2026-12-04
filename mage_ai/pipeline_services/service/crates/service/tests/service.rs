@@ -599,6 +599,100 @@ fn a_cancelled_run_stops_its_block_process() {
     assert_eq!(run["status"], "completed");
 }
 
+/// The service's open files and resident memory (KB), read with lsof and ps.
+fn footprint(pid: u32) -> (usize, u64) {
+    let files = Command::new("lsof")
+        .args(["-n", "-P", "-p", &pid.to_string()])
+        .output()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .count()
+                .saturating_sub(1)
+        })
+        .unwrap_or(0);
+    let rss = Command::new("ps")
+        .args(["-o", "rss=", "-p", &pid.to_string()])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
+        .unwrap_or(0);
+    (files, rss)
+}
+
+#[test]
+fn many_runs_leave_no_files_open_and_memory_steady() {
+    let mut service = Service::create(false);
+    service.start(&[]);
+    let pid = service.child.as_ref().unwrap().id();
+    let run = |count: usize| {
+        for _ in 0..count {
+            let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", json!({}));
+            assert_eq!(run["status"], "completed", "{run}");
+        }
+    };
+    // Warm: the worker pool, caches and the run history's first pages.
+    run(40);
+    let (files, rss) = footprint(pid);
+    run(300);
+    let (files_after, rss_after) = footprint(pid);
+    eprintln!("open files {files} -> {files_after}, rss {rss} KB -> {rss_after} KB");
+    assert!(
+        files_after <= files + 5,
+        "open files grew from {files} to {files_after}"
+    );
+    // Memory may settle a little higher; a leak per run grows with the runs.
+    assert!(
+        rss_after <= rss + rss / 2 + 20_000,
+        "memory grew from {rss} KB to {rss_after} KB"
+    );
+}
+
+#[test]
+fn a_long_stream_leaves_no_files_open_and_memory_steady() {
+    let mut service = Service::with_manifest(
+        &webhook_manifest(json!({}), 1 << 20),
+        &[("transformers/tag.py", TAG_BLOCK)],
+    );
+    service.start(&[("MAGE_SERVICE_INGEST_TOKEN", "ingest-secret")]);
+    wait_for_stream(&service, "hooks");
+    let pid = service.child.as_ref().unwrap().id();
+    let body: String = format!(
+        "[{}]",
+        (0..50)
+            .map(|i| format!(r#"{{"id": {i}, "text": "{}"}}"#, "x".repeat(200)))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let send = |count: usize| {
+        for _ in 0..count {
+            let (status, answer) = service
+                .request_with(
+                    "POST",
+                    "/v1/streams/hooks/messages",
+                    Some("ingest-secret"),
+                    &body,
+                    &[],
+                )
+                .unwrap();
+            assert_eq!(status, 200, "{answer}");
+        }
+    };
+    send(40);
+    let (files, rss) = footprint(pid);
+    send(300);
+    let (files_after, rss_after) = footprint(pid);
+    eprintln!("open files {files} -> {files_after}, rss {rss} KB -> {rss_after} KB");
+    assert!(
+        files_after <= files + 5,
+        "open files grew from {files} to {files_after}"
+    );
+    assert!(
+        rss_after <= rss + rss / 2 + 20_000,
+        "memory grew from {rss} KB to {rss_after} KB"
+    );
+}
+
 #[test]
 fn a_killed_service_leaves_no_block_process_running() {
     let mut service = Service::create(false);
