@@ -229,6 +229,7 @@ pub fn committed_positions(config: &Value) -> Result<Vec<(String, i64)>, Connect
         .set("group.id", group)
         .set("enable.auto.commit", "false");
     let consumer: BaseConsumer = client.create().map_err(connector_error)?;
+    oauth::sign_in(consumer.client(), OAuth::from_config(config)?.as_deref())?;
     let within = Duration::from_secs(30);
     let mut list = TopicPartitionList::new();
     for topic in &topics {
@@ -517,14 +518,17 @@ impl KafkaSource {
         let table = Arc::new(Mutex::new(Table::default()));
         let (tx, polled) = mpsc::channel(CHANNEL);
         let stop = Arc::new(AtomicBool::new(false));
+        let oauth = OAuth::from_config(config)?;
         let consumer: KafkaConsumer = client
             .create_with_context(RebalanceContext {
                 table: table.clone(),
                 polled: tx,
                 stopped: stop.clone(),
                 starts: starts.clone(),
+                oauth: oauth.clone(),
             })
             .map_err(connector_error)?;
+        oauth::sign_in(consumer.client(), oauth.as_deref())?;
         let reading = Reading {
             decoder: message_decoder(config)?,
             include_metadata: config
@@ -1150,11 +1154,15 @@ impl KafkaSource {
                 client.set(*key, *value);
             }
         }
+        let oauth = OAuth::from_config(config)?;
         let producer: Arc<FutureProducer<SinkContext>> = Arc::new(
             client
-                .create_with_context(SinkContext)
+                .create_with_context(SinkContext {
+                    oauth: oauth.clone(),
+                })
                 .map_err(connector_error)?,
         );
+        oauth::sign_in(producer.client(), oauth.as_deref())?;
         // Fences an earlier producer with this id and aborts its open transaction.
         producer
             .init_transactions(TRANSACTION_TIMEOUT)

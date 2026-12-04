@@ -171,6 +171,7 @@ ssl_config:
 > - OAuth tokens are automatically cached and refreshed before expiry (60 seconds before expiration by default).
 > - It's recommended to use `SASL_SSL` (not `SASL_PLAINTEXT`) with OAUTHBEARER for secure token transmission.
 > - Compatible with OAuth 2.0 providers like Keycloak, Okta, and other identity servers that support client credentials flow.
+> - Pipelines on the engine sign in the same way, and an exported service needs `oauth_client_secret` as an `env_var()` reference: see [stream services](../../../production/stream-services.md).
 
 ## Data format
 

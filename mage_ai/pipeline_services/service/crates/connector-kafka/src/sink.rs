@@ -34,11 +34,15 @@ impl KafkaSink {
                 client.set(*key, *value);
             }
         }
+        let oauth = OAuth::from_config(config)?;
         let producer: Arc<FutureProducer<SinkContext>> = Arc::new(
             client
-                .create_with_context(SinkContext)
+                .create_with_context(SinkContext {
+                    oauth: oauth.clone(),
+                })
                 .map_err(connector_error)?,
         );
+        oauth::sign_in(producer.client(), oauth.as_deref())?;
         let stop = Arc::new(AtomicBool::new(false));
         watch_brokers(
             "sink",
@@ -78,11 +82,22 @@ impl KafkaSink {
                     value: Some(&h.value),
                 });
             }
-            let mut record = FutureRecord::to(&self.topic)
-                .payload(&message.value)
-                .headers(headers);
-            if let Some(key) = &message.key {
-                record = record.key(key);
+            let routed = Routed::of(&message.value);
+            let routed = routed.as_ref();
+            let mut record = FutureRecord::to(
+                routed
+                    .and_then(|r| r.topic.as_deref())
+                    .unwrap_or(&self.topic),
+            )
+            .payload(routed.map_or(message.value.as_slice(), |r| r.value))
+            .headers(headers);
+            match (routed.and_then(|r| r.key.as_deref()), &message.key) {
+                (Some(key), _) => record = record.key(key.as_bytes()),
+                (None, Some(key)) => record = record.key(key),
+                (None, None) => {}
+            }
+            if let Some(time) = routed.and_then(|r| r.time) {
+                record = record.timestamp(time);
             }
             loop {
                 match self.producer.send_result(record) {
@@ -102,6 +117,40 @@ impl KafkaSink {
             }
         }
         Ok(deliveries)
+    }
+}
+
+/// A message as MageML's Kafka sink takes it apart: `{"data": <value>, "metadata":
+/// {"dest_topic", "key", "time"}}` writes `data` (the whole message when it has no `data`)
+/// to `dest_topic` (the sink's topic otherwise), with `key` as its key and `time` (epoch
+/// milliseconds) as its timestamp. Messages without either field are written as they are,
+/// and only those that mention one are parsed, their top level alone.
+pub(crate) struct Routed<'a> {
+    value: &'a [u8],
+    topic: Option<String>,
+    key: Option<String>,
+    time: Option<i64>,
+}
+
+impl<'a> Routed<'a> {
+    pub(crate) fn of(message: &'a [u8]) -> Option<Routed<'a>> {
+        let parsed = mage_stream_ports::message::MageMessage::parse(message)?;
+        let metadata = parsed.metadata_object().unwrap_or_default();
+        let text = |key: &str| {
+            metadata
+                .get(key)
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty())
+                .map(String::from)
+        };
+        Some(Routed {
+            value: parsed.data_or_whole(),
+            topic: text("dest_topic"),
+            key: text("key"),
+            time: metadata
+                .get("time")
+                .and_then(|t| t.as_i64().or_else(|| t.as_f64().map(|ms| ms as i64))),
+        })
     }
 }
 
@@ -159,6 +208,52 @@ impl Sink for KafkaSink {
         SinkCapabilities {
             idempotent: true,
             transactional: false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Routed;
+
+    #[test]
+    fn messages_are_taken_apart_as_mageml_does() {
+        let routed = Routed::of(
+            br#"{"data": {"bees": 23}, "metadata": {"dest_topic": "census", "key": "k",
+                 "time": 1693396630163, "partition": 1}}"#,
+        )
+        .unwrap();
+        assert_eq!(routed.value, br#"{"bees": 23}"#);
+        assert_eq!(routed.topic.as_deref(), Some("census"));
+        assert_eq!(routed.key.as_deref(), Some("k"));
+        assert_eq!(routed.time, Some(1_693_396_630_163));
+
+        // data alone: its value, to the sink's topic.
+        let routed = Routed::of(br#"{"data": "text"}"#).unwrap();
+        assert_eq!(routed.value, br#""text""#);
+        assert_eq!((routed.topic, routed.key, routed.time), (None, None, None));
+
+        // metadata without data: the whole message, as MageML's message.get('data', message).
+        let message = br#"{"n": 1, "metadata": {"key": "k"}}"#;
+        let routed = Routed::of(message).unwrap();
+        assert_eq!(routed.value, message);
+        assert_eq!(routed.key.as_deref(), Some("k"));
+    }
+
+    #[test]
+    fn other_messages_are_written_as_they_are() {
+        for message in [
+            &br#"{"n": 1}"#[..],
+            br#"[{"data": 1}]"#,
+            br#""data""#,
+            b"plain text with \"data\" in it",
+            br#"{"nested": {"data": 1}}"#,
+        ] {
+            assert!(
+                Routed::of(message).is_none(),
+                "{}",
+                String::from_utf8_lossy(message)
+            );
         }
     }
 }

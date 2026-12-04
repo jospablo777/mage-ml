@@ -16,6 +16,16 @@
   `schema_classpath`) run on the engine, which decodes them in Rust with the descriptors the
   export takes from the class. Blocks get the same JSON as from `MessageToDict`. An image
   needs neither the class nor `protobuf`.
+- Kafka sources and sinks that sign in with SASL OAUTHBEARER (`oauth_token_url`,
+  `oauth_client_id`, `oauth_client_secret`, `oauth_scope`) run on the engine. It makes the
+  same client credentials grant as MageML, keeps the token for every client of the stream,
+  and refreshes it before it expires.
+- Sinks on the engine take a `{"data": ..., "metadata": {...}}` message apart as MageML's
+  do. Kafka writes `data` to `metadata.dest_topic` with that key and timestamp; RabbitMQ
+  writes `data` with the metadata as headers; IBM MQ and object storage write `data`; the
+  PostgreSQL, MySQL, SQL Server and ClickHouse sinks write `data`'s columns and a `metadata`
+  column, and Delta Lake and Iceberg `data`'s columns. They wrote the whole message, so a stream that read with `include_metadata` or
+  routed messages wrote other messages than on Python (I-780).
 - Fixed: a `serde_config` or `consume_config` that was not a mapping crashed the export
   instead of saying what to write (I-779).
 

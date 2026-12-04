@@ -25,8 +25,9 @@ use lapin::options::{
     BasicAckOptions, BasicConsumeOptions, BasicPublishOptions, BasicQosOptions,
     ConfirmSelectOptions,
 };
-use lapin::types::{AMQPValue, FieldTable, LongString, ShortString};
+use lapin::types::{AMQPValue, FieldArray, FieldTable, LongString, ShortString};
 use lapin::{BasicProperties, Channel, Confirmation, Connection, ConnectionProperties, Consumer};
+use mage_stream_ports::message::MageMessage;
 use mage_stream_ports::{
     AckKind, AssignmentEpoch, BatchMeta, Batcher, BoxFuture, Commit, CommitOutcome,
     Confirmation as BatchConfirmation, ConnectorError, Envelope, Header, PartitionId, Position,
@@ -446,6 +447,17 @@ impl RabbitSink {
                     AMQPValue::LongString(LongString::from(header.value.clone())),
                 );
             }
+            // MageML's sink: a `{"data", "metadata"}` message publishes its data with the
+            // metadata as the message's headers.
+            let parsed = MageMessage::parse(&message.value);
+            let body = parsed
+                .as_ref()
+                .map_or(message.value.as_slice(), MageMessage::data_or_whole);
+            if let Some(metadata) = parsed.as_ref().and_then(MageMessage::metadata_object) {
+                for (name, value) in metadata {
+                    headers.insert(ShortString::from(name), amqp_value(value));
+                }
+            }
             let properties = BasicProperties::default()
                 .with_delivery_mode(2)
                 .with_content_type(ShortString::from("application/json"))
@@ -464,7 +476,7 @@ impl RabbitSink {
                         mandatory: true,
                         ..BasicPublishOptions::default()
                     },
-                    &message.value,
+                    body,
                     properties,
                 )
                 .await;
@@ -477,6 +489,38 @@ impl RabbitSink {
             }
         }
         Ok(confirms)
+    }
+}
+
+/// A header value as pika writes MageML's metadata: text, booleans, integers (32-bit when
+/// they fit), floats, nested tables and arrays, and null as void.
+fn amqp_value(value: Value) -> AMQPValue {
+    match value {
+        Value::Null => AMQPValue::Void,
+        Value::Bool(flag) => AMQPValue::Boolean(flag),
+        Value::Number(number) => match (number.as_i64(), number.as_f64()) {
+            (Some(n), _) => match i32::try_from(n) {
+                Ok(small) => AMQPValue::LongInt(small),
+                Err(_) => AMQPValue::LongLongInt(n),
+            },
+            (None, Some(f)) => AMQPValue::Double(f),
+            (None, None) => AMQPValue::LongString(LongString::from(number.to_string())),
+        },
+        Value::String(text) => AMQPValue::LongString(LongString::from(text)),
+        Value::Array(items) => {
+            let mut array = FieldArray::default();
+            for item in items {
+                array.push(amqp_value(item));
+            }
+            AMQPValue::FieldArray(array)
+        }
+        Value::Object(fields) => {
+            let mut table = FieldTable::default();
+            for (name, item) in fields {
+                table.insert(ShortString::from(name), amqp_value(item));
+            }
+            AMQPValue::FieldTable(table)
+        }
     }
 }
 
@@ -552,6 +596,34 @@ impl Sink for RabbitSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn metadata_headers_have_pikas_types() {
+        let value = amqp_value(
+            serde_json::json!({"key": "k", "n": 7, "big": 5_000_000_000_i64,
+            "ratio": 0.5, "ok": true, "none": null, "tags": ["a", 1]}),
+        );
+        let AMQPValue::FieldTable(table) = value else {
+            panic!("a table")
+        };
+        let get = |name: &str| table.inner().get(name).cloned().unwrap();
+        assert_eq!(get("key"), AMQPValue::LongString(LongString::from("k")));
+        assert_eq!(get("n"), AMQPValue::LongInt(7));
+        assert_eq!(get("big"), AMQPValue::LongLongInt(5_000_000_000));
+        assert_eq!(get("ratio"), AMQPValue::Double(0.5));
+        assert_eq!(get("ok"), AMQPValue::Boolean(true));
+        assert_eq!(get("none"), AMQPValue::Void);
+        let AMQPValue::FieldArray(tags) = get("tags") else {
+            panic!("an array")
+        };
+        assert_eq!(
+            tags.as_slice(),
+            [
+                AMQPValue::LongString(LongString::from("a")),
+                AMQPValue::LongInt(1)
+            ]
+        );
+    }
 
     #[test]
     fn credentials_are_encoded_and_left_out_of_the_label() {

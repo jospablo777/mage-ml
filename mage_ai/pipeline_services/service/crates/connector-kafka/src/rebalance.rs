@@ -41,9 +41,20 @@ pub(crate) struct RebalanceContext {
     pub(crate) stopped: Arc<AtomicBool>,
     /// Exactly-once into a database: where assigned partitions start.
     pub(crate) starts: Option<Arc<dyn StartPositions>>,
+    /// OAUTHBEARER settings: the context answers librdkafka's token refreshes.
+    pub(crate) oauth: Option<Arc<crate::oauth::OAuth>>,
 }
 
-impl ClientContext for RebalanceContext {}
+impl ClientContext for RebalanceContext {
+    const ENABLE_REFRESH_OAUTH_TOKEN: bool = true;
+
+    fn generate_oauth_token(
+        &self,
+        _config: Option<&str>,
+    ) -> Result<rdkafka::client::OAuthToken, Box<dyn std::error::Error>> {
+        crate::oauth::refresh(self.oauth.as_deref())
+    }
+}
 
 impl RebalanceContext {
     /// Whether a callback may wait: only on the poll thread while the source runs. librdkafka

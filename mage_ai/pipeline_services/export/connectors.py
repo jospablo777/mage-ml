@@ -162,7 +162,9 @@ KAFKA_SOURCE_SETTINGS = KAFKA_SETTINGS | {
     'stop_at',
 }
 KAFKA_SINK_SETTINGS = KAFKA_SETTINGS | {'topic', 'batch_size', 'timeout_ms'}
-SASL_SETTINGS = {'mechanism', 'username', 'password'}
+# OAUTHBEARER: the engine signs in with an OAuth client credentials grant, as MageML does.
+SASL_SETTINGS = {'mechanism', 'username', 'password', 'oauth_token_url', 'oauth_client_id',
+                 'oauth_client_secret', 'oauth_scope'}
 SSL_SETTINGS = {'cafile', 'certfile', 'keyfile', 'password', 'check_hostname'}
 
 
@@ -219,7 +221,7 @@ def _kafka_settings(config: Dict, allowed: Set[str], where: str,
         if extra:
             problems.append(
                 f'{where}: {section} settings {", ".join(extra)} are not supported by services '
-                'yet (OAuth sign-in comes later).'
+                'yet.'
             )
     if _literal(config.get('event_streams_credentials')):
         problems.append(

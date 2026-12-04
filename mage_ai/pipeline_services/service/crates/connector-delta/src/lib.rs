@@ -56,12 +56,13 @@ fn batch_name(meta: &BatchMeta) -> String {
     )
 }
 
-/// The batch's messages, the JSON objects to write.
+/// The batch's messages, the JSON objects to write: a `{"data", "metadata"}` message's data,
+/// as MageML's table sinks take it.
 fn values(batch: &RecordBatch) -> Result<Vec<Vec<u8>>, ConnectorError> {
     Ok(read_envelope(batch)
         .map_err(|e| ConnectorError::fatal(e.to_string()))?
         .into_iter()
-        .map(|m| m.value)
+        .map(|m| mage_stream_ports::message::into_lake_row(m.value))
         .collect())
 }
 

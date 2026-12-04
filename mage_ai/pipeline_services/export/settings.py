@@ -21,7 +21,8 @@ from .base import Capture
 
 # Settings that hold secrets: written as env_var() references, never as values.
 SECRET_SETTINGS = {
-    ('sasl_config', 'password'), ('ssl_config', 'password'), ('signature', 'secret'),
+    ('sasl_config', 'password'), ('sasl_config', 'oauth_client_secret'),
+    ('ssl_config', 'password'), ('signature', 'secret'),
     ('serde_config', 'schema_registry_password'),
 }
 # Top-level settings that hold secrets (RabbitMQ's password).

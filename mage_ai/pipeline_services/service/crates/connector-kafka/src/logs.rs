@@ -22,12 +22,24 @@ pub(crate) fn write_log(level: &str, side: &str, message: &str) {
 }
 
 /// The sink's producer context: rdkafka serves the producer's log through it, and without
-/// it librdkafka's warnings and errors went nowhere.
-pub struct SinkContext;
+/// it librdkafka's warnings and errors went nowhere. With OAUTHBEARER settings it answers
+/// librdkafka's token refreshes.
+pub struct SinkContext {
+    pub(crate) oauth: Option<Arc<crate::oauth::OAuth>>,
+}
 
 impl ClientContext for SinkContext {
+    const ENABLE_REFRESH_OAUTH_TOKEN: bool = true;
+
     fn log(&self, level: rdkafka::config::RDKafkaLogLevel, facility: &str, message: &str) {
         write_librdkafka_log("sink", level as i32, facility, message);
+    }
+
+    fn generate_oauth_token(
+        &self,
+        _config: Option<&str>,
+    ) -> Result<rdkafka::client::OAuthToken, Box<dyn std::error::Error>> {
+        crate::oauth::refresh(self.oauth.as_deref())
     }
 }
 

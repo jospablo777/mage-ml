@@ -113,6 +113,19 @@ What blocks receive, as MageML's sources hand it over:
 | `mongodb` | The change as JSON: ObjectIds as hex, dates ISO 8601, decimals exact |
 | `postgres` | The changed row, with `_mage_operation`, `_mage_schema`, `_mage_table`, `_mage_lsn`, `_mage_commit_time` |
 
+A message with metadata, `{"data": ..., "metadata": {...}}` (what `include_metadata` gives
+blocks), reaches each sink as MageML's sink takes it:
+
+| Sink | Writes |
+| --- | --- |
+| Kafka | `data` to `metadata.dest_topic` (or the sink's topic), with `metadata.key` and `metadata.time` |
+| RabbitMQ, ActiveMQ, NATS | `data`, with the metadata as the message's headers |
+| IBM MQ | `data` (text as it is) when the message has both fields |
+| Google Cloud Pub/Sub, object storage | `data` |
+| PostgreSQL, MySQL, SQL Server, ClickHouse | `data`'s columns and a `metadata` column, for a message of exactly those two fields |
+| Delta Lake, Iceberg | `data`'s columns |
+| Other sinks | The message as it is |
+
 - A Python transformer whose first parameter is annotated `pl.DataFrame` (or `pd.DataFrame`)
   gets each batch as a table, one row per message, and can return one. The service sends
   such a batch as JSON lines that Polars reads in one pass, with no Python object per
@@ -193,6 +206,19 @@ sasl_config:
   password: "{{ env_var('KAFKA_PASSWORD') }}"
 ```
 
+- `mechanism: OAUTHBEARER` with `oauth_token_url`, `oauth_client_id`,
+  `oauth_client_secret` (an `env_var()` reference) and an optional `oauth_scope` signs in
+  with an OAuth client credentials grant, as MageML does: the credentials and scope go in
+  the form to the token URL. A token serves every client of the service with the same
+  settings until a minute before it expires (`expires_in`, or an hour), and librdkafka asks
+  for the next one before then. A refused grant fails the connection check and the start
+  with the token server's answer.
+- The Kafka sink takes a message `{"data": ..., "metadata": {"dest_topic", "key", "time"}}`
+  apart as MageML's does: it writes `data` (the whole message when it has no `data`) to
+  `dest_topic` when the message names one, with `key` as the message's key and `time`
+  (epoch milliseconds) as its timestamp. A stream that reads with `include_metadata` keeps
+  each message's key and time this way, and a transformer can route messages to topics.
+  Other messages are written as they are, with the key they were read with.
 - `offset` (with `partitions`, as in MageML) reads the listed partitions without the consumer
   group's rebalancing, each starting at the offset (`beginning`, `end`, an `int`, or a
   `timestamp` in milliseconds) when the group has nothing committed for it, and at the

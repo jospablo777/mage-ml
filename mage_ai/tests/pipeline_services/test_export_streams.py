@@ -2162,12 +2162,14 @@ class StreamRefusalTest(StreamExportTestCase):
             include_metadata: true
             serde_config:
               serialization_method: PROTOBUF
+              schema_classpath: missing_schemas.orders_pb2.Order
             offset:
               type: beginning
             fetch_size: 10
         '''))
         problems = self.problems()
-        self.assertIn('PROTOBUF messages are not supported', problems)
+        self.assertIn('schema_classpath missing_schemas.orders_pb2.Order could not be imported',
+                      problems)
         self.assertIn('offset needs partitions', problems)
         self.assertIn('unknown Kafka settings fetch_size', problems)
 

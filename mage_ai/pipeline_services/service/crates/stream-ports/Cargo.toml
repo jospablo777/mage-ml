@@ -12,3 +12,6 @@ mage-stream-core = { path = "../stream-core" }
 arrow-array = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }
 serde_json.workspace = true
+serde = "1"
+# Finds MageML's messages with metadata without parsing the others.
+memchr = "2"

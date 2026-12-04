@@ -967,7 +967,12 @@ impl Sink for PgSink {
             if rows.is_empty() {
                 return Ok(());
             }
-            let values: Vec<Vec<u8>> = rows.into_iter().map(|r| r.value).collect();
+            // MageML's table sinks: a {"data", "metadata"} message is data's columns and a
+            // metadata column.
+            let values: Vec<Vec<u8>> = rows
+                .into_iter()
+                .map(|r| mage_stream_ports::message::into_table_row(r.value))
+                .collect();
             if let Some(shared) = &self.shared {
                 return shared.write(self, &values).await;
             }

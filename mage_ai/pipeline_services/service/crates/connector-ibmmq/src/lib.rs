@@ -1039,7 +1039,7 @@ impl Sink for MqSink {
                 .map(|(index, row)| {
                     let key = meta.row_key(row.position, index);
                     let id = message_id(&self.stream, meta.id.partition.0, &key);
-                    (row.value, id)
+                    (mage_body(row.value), id)
                 })
                 .collect();
             let (reply, answer) = oneshot::channel();
@@ -1070,9 +1070,43 @@ impl Sink for MqSink {
     }
 }
 
+/// MageML's sink: a message with `data` and `metadata` puts its data, text as it is
+/// (not as a JSON string) and anything else as JSON.
+fn mage_body(value: Vec<u8>) -> Vec<u8> {
+    use mage_stream_ports::message::MageMessage;
+
+    let data = match MageMessage::parse(&value) {
+        Some(parsed) if parsed.metadata().is_some() => match parsed.data() {
+            Some(data) => data.get().to_owned(),
+            None => return value,
+        },
+        _ => return value,
+    };
+    match serde_json::from_str::<String>(&data) {
+        Ok(text) => text.into_bytes(),
+        Err(_) => data.into_bytes(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_with_metadata_puts_its_data() {
+        assert_eq!(
+            mage_body(br#"{"data": {"n": 1}, "metadata": {"k": "v"}}"#.to_vec()),
+            br#"{"n": 1}"#
+        );
+        assert_eq!(
+            mage_body(br#"{"data": "plain", "metadata": {}}"#.to_vec()),
+            b"plain"
+        );
+        // Without both fields, as it is.
+        for message in [&br#"{"data": "x"}"#[..], br#"{"n": 1}"#, b"text"] {
+            assert_eq!(mage_body(message.to_vec()), message);
+        }
+    }
     use serde_json::json;
 
     #[test]

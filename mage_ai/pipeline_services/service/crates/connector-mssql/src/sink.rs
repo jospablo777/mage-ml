@@ -239,7 +239,10 @@ fn records(batch: &RecordBatch) -> Result<Vec<PyValue>, ConnectorError> {
         .iter()
         .enumerate()
         .map(|(index, envelope)| {
-            let text = std::str::from_utf8(&envelope.value).map_err(|_| {
+            // MageML's table sinks: a {"data", "metadata"} message is data's columns and a
+            // metadata column.
+            let value = mage_stream_ports::message::table_row(&envelope.value);
+            let text = std::str::from_utf8(&value).map_err(|_| {
                 ConnectorError::fatal(format!("SQL Server: row {index} is not UTF-8"))
             })?;
             match PyValue::parse(text) {

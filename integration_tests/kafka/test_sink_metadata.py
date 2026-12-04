@@ -1,0 +1,207 @@
+"""
+The Kafka sink on the engine takes messages apart as MageML's does: from `{"data": ...,
+"metadata": {"dest_topic", "key", "time"}}` it writes `data`, to `dest_topic` when the
+message names one, with its key and timestamp. A stream that reads with include_metadata
+and writes to Kafka keeps each message's key and time, and a transformer routes messages by
+setting dest_topic.
+"""
+import json
+import os
+import subprocess
+import sys
+import textwrap
+import uuid
+from pathlib import Path
+
+from kafka import KafkaAdminClient, KafkaConsumer, KafkaProducer
+from kafka.admin import NewTopic
+
+from integration_tests.exported_services import stream_service_binary
+from integration_tests.kafka.test_stream_conformance import (  # noqa: F401 (fixture)
+    topics,
+    wait_for,
+)
+from integration_tests.kafka.test_trigger_run import RUN
+
+
+def read_all(bootstrap, topic, count, timeout=180):
+    consumer = KafkaConsumer(topic, bootstrap_servers=bootstrap, auto_offset_reset='earliest',
+                             enable_auto_commit=False, group_id=None)
+    found = []
+    try:
+        wait_for(lambda: found.extend(
+            r for records in consumer.poll(timeout_ms=500).values() for r in records
+        ) or len(found) >= count, timeout=timeout)
+    finally:
+        consumer.close()
+    return found
+
+
+def test_metadata_routes_messages_with_their_keys_and_times(
+    mage_project, kafka_bootstrap, topics, tmp_path,  # noqa: F811
+):
+    from mage_ai.data_preparation.models.block import Block
+    from mage_ai.data_preparation.models.constants import PipelineType
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+
+    odd_topic = f'it_odd_{uuid.uuid4().hex[:10]}'
+    admin = KafkaAdminClient(bootstrap_servers=kafka_bootstrap)
+    admin.create_topics([NewTopic(odd_topic, num_partitions=1, replication_factor=1)])
+    suffix = uuid.uuid4().hex[:8]
+    pipeline = Pipeline.create(f'route_{suffix}', pipeline_type=PipelineType.STREAMING,
+                               repo_path=mage_project)
+
+    def add(name, kind, code, upstream=(), language='yaml'):
+        block = Block.create(f'route_{suffix}_{name}', kind, mage_project, language=language)
+        Path(block.file_path).write_text(textwrap.dedent(code))
+        pipeline.add_block(block, upstream_block_uuids=[b.uuid for b in upstream])
+        return block
+
+    source = add('source', 'data_loader', f'''
+        connector_type: kafka
+        bootstrap_server: "{{{{ env_var('KAFKA_BOOTSTRAP') }}}}"
+        topic: {topics[0]}
+        consumer_group: g_{suffix}
+        auto_offset_reset: earliest
+        include_metadata: true
+        batch_size: 100
+        timeout_ms: 200
+    ''')
+    route = add('route', 'transformer', f'''
+        @transformer
+        def route(messages, *args, **kwargs):
+            for message in messages:
+                if message['data']['id'] % 2:
+                    message['metadata']['dest_topic'] = '{odd_topic}'
+            return messages
+    ''', [source], language='python')
+    add('sink', 'data_exporter', f'''
+        connector_type: kafka
+        bootstrap_server: "{{{{ env_var('KAFKA_BOOTSTRAP') }}}}"
+        topic: {topics[1]}
+    ''', [route])
+    log_path = tmp_path / 'run.log'
+    run = None
+    try:
+        producer = KafkaProducer(bootstrap_servers=kafka_bootstrap)
+        for i in range(40):
+            producer.send(topics[0], key=f'k-{i}'.encode(),
+                          value=json.dumps(dict(id=i)).encode(),
+                          timestamp_ms=1_764_000_000_000 + i)
+        producer.flush()
+        producer.close()
+        with open(log_path, 'w') as log:
+            run = subprocess.Popen(
+                [sys.executable, '-c', RUN, pipeline.uuid, mage_project],
+                cwd=mage_project, stdout=log, stderr=subprocess.STDOUT,
+                env=dict(os.environ, KAFKA_BOOTSTRAP=kafka_bootstrap,
+                         MAGE_ENGINE_PATH=str(stream_service_binary()),
+                         MAGE_STREAM_RUNTIME='engine'),
+            )
+        even = read_all(kafka_bootstrap, topics[1], 20)
+        odd = read_all(kafka_bootstrap, odd_topic, 20)
+        log_text = log_path.read_text()
+        assert 'runs on the engine' in log_text, log_text[-3000:]
+        for records, parity in ((even, 0), (odd, 1)):
+            assert len(records) == 20, log_text[-3000:]
+            for record in records:
+                # data alone, with the source message's key and time.
+                value = json.loads(record.value)
+                assert value == dict(id=value['id']), record.value
+                assert value['id'] % 2 == parity
+                assert record.key == f'k-{value["id"]}'.encode()
+                assert record.timestamp == 1_764_000_000_000 + value['id']
+    finally:
+        if run and run.poll() is None:
+            run.kill()
+            run.wait()
+        pipeline.delete()
+        admin.delete_topics([odd_topic])
+        admin.close()
+
+
+def test_a_table_sink_writes_data_columns_and_a_metadata_column(
+    mage_project, kafka_bootstrap, topics, postgres_settings, pg, tmp_path,  # noqa: F811
+):
+    """MageML's table sinks: a {"data", "metadata"} message is a row of data's columns, with
+    the metadata in a metadata column."""
+    from mage_ai.data_preparation.models.block import Block
+    from mage_ai.data_preparation.models.constants import PipelineType
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+
+    suffix = uuid.uuid4().hex[:8]
+    table = f'meta_{suffix}'
+    with pg.cursor() as cursor:
+        cursor.execute(f'CREATE TABLE public.{table} (id integer, label text, metadata jsonb)')
+    pg.commit()
+    pipeline = Pipeline.create(f'meta_{suffix}', pipeline_type=PipelineType.STREAMING,
+                               repo_path=mage_project)
+
+    def add(name, kind, code, upstream=()):
+        block = Block.create(f'meta_{suffix}_{name}', kind, mage_project, language='yaml')
+        Path(block.file_path).write_text(textwrap.dedent(code))
+        pipeline.add_block(block, upstream_block_uuids=[b.uuid for b in upstream])
+        return block
+
+    source = add('source', 'data_loader', f'''
+        connector_type: kafka
+        bootstrap_server: "{{{{ env_var('KAFKA_BOOTSTRAP') }}}}"
+        topic: {topics[0]}
+        consumer_group: g_{suffix}
+        auto_offset_reset: earliest
+        include_metadata: true
+        batch_size: 100
+        timeout_ms: 200
+    ''')
+    add('sink', 'data_exporter', f'''
+        connector_type: postgres
+        host: {postgres_settings['host']}
+        port: {postgres_settings['port']}
+        database: {postgres_settings['dbname']}
+        username: {postgres_settings['user']}
+        password: "{{{{ env_var('PG_PASSWORD') }}}}"
+        schema: public
+        table: {table}
+    ''', [source])
+    log_path = tmp_path / 'run.log'
+    run = None
+    try:
+        producer = KafkaProducer(bootstrap_servers=kafka_bootstrap)
+        for i in range(30):
+            producer.send(topics[0], key=f'k-{i}'.encode(),
+                          value=json.dumps(dict(id=i, label=f'n{i}')).encode(),
+                          timestamp_ms=1_764_000_000_000 + i)
+        producer.flush()
+        producer.close()
+        with open(log_path, 'w') as log:
+            run = subprocess.Popen(
+                [sys.executable, '-c', RUN, pipeline.uuid, mage_project],
+                cwd=mage_project, stdout=log, stderr=subprocess.STDOUT,
+                env=dict(os.environ, KAFKA_BOOTSTRAP=kafka_bootstrap,
+                         PG_PASSWORD=postgres_settings['password'],
+                         MAGE_ENGINE_PATH=str(stream_service_binary()),
+                         MAGE_STREAM_RUNTIME='engine'),
+            )
+
+        def rows():
+            with pg.cursor() as cursor:
+                cursor.execute(f'SELECT id, label, metadata FROM public.{table} ORDER BY id')
+                found = cursor.fetchall()
+            pg.commit()
+            return found
+
+        wait_for(lambda: len(rows()) == 30, timeout=180)
+        assert 'runs on the engine' in log_path.read_text()
+        for i, (id_, label, metadata) in enumerate(rows()):
+            assert (id_, label) == (i, f'n{i}')
+            assert metadata['key'] == f'k-{i}'
+            assert metadata['time'] == 1_764_000_000_000 + i
+            assert metadata['topic'] == topics[0]
+    finally:
+        if run and run.poll() is None:
+            run.kill()
+            run.wait()
+        pipeline.delete()
+        with pg.cursor() as cursor:
+            cursor.execute(f'DROP TABLE IF EXISTS public.{table}')
+        pg.commit()

@@ -108,17 +108,27 @@ class LocalStreamExportTest(TestCase):
             capture.local_env['MAGE_LOCAL_ORDERS_OUT_IO_CONFIG_SNOWFLAKE_PASSWORD'], 'hidden')
 
     def test_only_secret_names_move(self):
-        found, capture, _ = self.settings('''
+        yaml_text = '''
             connector_type: kafka
             bootstrap_server: localhost:9092
             topic: orders
+            security_protocol: SASL_SSL
             sasl_config:
               mechanism: OAUTHBEARER
               oauth_token_url: https://auth/token
+              oauth_client_id: mage
               oauth_client_secret: hidden
-        ''')
+              oauth_scope: kafka
+        '''
+        found, capture, problems = self.settings(yaml_text)
+        self.assertEqual(problems, [])
         self.assertEqual(set(capture.local_env),
                          {'MAGE_LOCAL_ORDERS_OUT_SASL_CONFIG_OAUTH_CLIENT_SECRET'})
+        self.assertEqual(found['config']['sasl_config']['oauth_client_id'], 'mage')
+        # An image refuses the written client secret, as a written SASL password.
+        _, _, problems = self.settings(yaml_text, local=False)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('sasl_config.oauth_client_secret is written in the file', problems[0])
 
     def test_mapping_settings_that_are_not_mappings_are_refused(self):
         for key in ('serde_config', 'consume_config'):

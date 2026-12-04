@@ -5893,6 +5893,8 @@ dependencies = [
  "arrow-array 60.2.0",
  "arrow-schema 60.2.0",
  "mage-stream-core",
+ "memchr",
+ "serde",
  "serde_json",
 ]
 

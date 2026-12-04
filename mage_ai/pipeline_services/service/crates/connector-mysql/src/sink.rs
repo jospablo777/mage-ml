@@ -407,7 +407,10 @@ impl Sink for MySqlSink {
             }
             let mut rows = Vec::with_capacity(envelopes.len());
             for (index, envelope) in envelopes.iter().enumerate() {
-                let text = std::str::from_utf8(&envelope.value).map_err(|_| {
+                // MageML's table sinks: a {"data", "metadata"} message is data's columns and
+                // a metadata column.
+                let value = mage_stream_ports::message::table_row(&envelope.value);
+                let text = std::str::from_utf8(&value).map_err(|_| {
                     ConnectorError::fatal(format!("MySQL: row {index} is not UTF-8"))
                 })?;
                 let fields: BTreeMap<String, Box<RawValue>> =

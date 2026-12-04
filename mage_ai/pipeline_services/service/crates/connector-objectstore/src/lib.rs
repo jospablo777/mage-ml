@@ -305,7 +305,7 @@ impl Sink for ObjectSink {
             if rows.is_empty() {
                 return Ok(());
             }
-            let values: Vec<Vec<u8>> = rows.into_iter().map(|r| r.value).collect();
+            let values: Vec<Vec<u8>> = rows.into_iter().map(|r| row_value(r.value)).collect();
             let body = match self.format {
                 Format::JsonLines => json_lines(&values),
                 Format::Parquet => {
@@ -349,9 +349,31 @@ impl Sink for ObjectSink {
     }
 }
 
+/// MageML's object storage sink: a message with `metadata` writes its `data` (the whole
+/// message when it has no `data`); others as they are.
+fn row_value(value: Vec<u8>) -> Vec<u8> {
+    use mage_stream_ports::message::MageMessage;
+
+    match MageMessage::parse(&value) {
+        Some(parsed) if parsed.metadata().is_some() => parsed.data_or_whole().to_vec(),
+        _ => value,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_with_metadata_is_its_data() {
+        assert_eq!(
+            row_value(br#"{"data": {"n": 1}, "metadata": {"offset": 3}}"#.to_vec()),
+            br#"{"n": 1}"#
+        );
+        // data without metadata is a row of its own, as in MageML.
+        let message = br#"{"data": {"n": 1}, "id": 2}"#.to_vec();
+        assert_eq!(row_value(message.clone()), message);
+    }
     use arrow_array::Array;
     use mage_stream_core::{AssignmentEpoch, BatchId, PartitionId};
     use mage_stream_ports::{Envelope, EnvelopeBuilder};

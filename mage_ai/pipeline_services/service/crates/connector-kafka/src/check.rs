@@ -12,6 +12,7 @@ use rdkafka::error::{KafkaError, RDKafkaErrorCode};
 use rdkafka::{Offset, TopicPartitionList};
 use serde_json::Value;
 
+use crate::oauth::{self, OAuth};
 use crate::{client_config, text};
 
 const WITHIN: Duration = Duration::from_secs(10);
@@ -86,6 +87,13 @@ fn check_blocking(
         Ok(consumer) => consumer,
         Err(error) => return ConnectionReport::failed(format!("Kafka: {error}")),
     };
+    let oauth = match OAuth::from_config(config) {
+        Ok(oauth) => oauth,
+        Err(error) => return ConnectionReport::failed(error.message),
+    };
+    if let Err(error) = oauth::sign_in(consumer.client(), oauth.as_deref()) {
+        return ConnectionReport::failed(error.message);
+    }
     let metadata = match consumer.fetch_metadata(Some(&topics[0]), WITHIN) {
         Ok(metadata) => metadata,
         Err(error) => {
@@ -104,7 +112,13 @@ fn check_blocking(
             "s"
         }
     ));
-    let admin: Option<AdminClient<DefaultClientContext>> = client.create().ok();
+    let admin: Option<AdminClient<DefaultClientContext>> =
+        client
+            .create()
+            .ok()
+            .filter(|admin: &AdminClient<DefaultClientContext>| {
+                oauth::sign_in(admin.inner(), oauth.as_deref()).is_ok()
+            });
     for topic in &topics {
         report = check_topic(
             report,

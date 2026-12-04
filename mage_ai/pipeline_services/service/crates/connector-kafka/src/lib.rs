@@ -44,11 +44,14 @@ use rdkafka::{Offset, TopicPartitionList};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
+use oauth::OAuth;
+
 pub use mage_stream_ports::BatchLimits;
 
 mod brokers;
 mod committer;
 mod logs;
+mod oauth;
 mod rebalance;
 mod settings;
 pub mod singer_destination;
