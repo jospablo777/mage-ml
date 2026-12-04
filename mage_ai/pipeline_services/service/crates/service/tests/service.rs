@@ -765,6 +765,78 @@ fn a_full_disk_fails_runs_with_a_reason_and_the_service_recovers() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// A stream sink writing files to a full disk (MAGE_TEST_SMALL_DISK): its writes fail and are
+/// tried again, the service stays healthy, and once there is room the batch is written whole.
+#[test]
+fn a_stream_sink_on_a_full_disk_writes_its_batch_once_there_is_room() {
+    let Ok(disk) = std::env::var("MAGE_TEST_SMALL_DISK") else {
+        eprintln!("MAGE_TEST_SMALL_DISK is not set: skipped");
+        return;
+    };
+    let out = PathBuf::from(&disk).join(format!("files_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).unwrap();
+    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    manifest["pipelines"][0]["stream"]["sinks"][0] = json!({
+        "name": "out", "kind": "object_storage", "after": "tag",
+        "config": {"url": format!("file://{}", out.display()), "format": "jsonl"}
+    });
+    let mut service = Service::with_manifest(&manifest, &[("transformers/tag.py", TAG_BLOCK)]);
+    service.start(&[("MAGE_SERVICE_INGEST_TOKEN", "ingest-secret")]);
+    wait_for_stream(&service, "hooks");
+    let filler = PathBuf::from(&disk).join("filler_stream");
+    {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&filler).unwrap();
+        let chunk = vec![0u8; 64 * 1024];
+        while file.write_all(&chunk).is_ok() {}
+        let _ = file.sync_all();
+    }
+    let body = format!(
+        "[{}]",
+        (0..200)
+            .map(|i| format!(r#"{{"id": {i}, "text": "{}"}}"#, "y".repeat(500)))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    // Not delivered while the disk is full; the answer says so or times out.
+    let _ = service.request_with(
+        "POST",
+        "/v1/streams/hooks/messages",
+        Some("ingest-secret"),
+        &body,
+        &[],
+    );
+    let (status, health) = service.get("/healthz");
+    std::fs::remove_file(&filler).unwrap();
+    assert_eq!(status, 200, "{health}");
+    let ids = || -> Vec<i64> {
+        let mut ids = Vec::new();
+        for entry in walk(&out) {
+            for line in std::fs::read_to_string(entry).unwrap_or_default().lines() {
+                if let Ok(value) = serde_json::from_str::<Value>(line) {
+                    ids.extend(value["id"].as_i64());
+                }
+            }
+        }
+        ids.sort();
+        ids
+    };
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while ids().len() < 200 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let log = std::fs::read_to_string(service.dir.path().join("service.log")).unwrap_or_default();
+    let found = ids();
+    let _ = std::fs::remove_dir_all(&out);
+    assert_eq!(
+        found,
+        (0..200).collect::<Vec<_>>(),
+        "{}",
+        log.lines().rev().take(20).collect::<Vec<_>>().join("\n")
+    );
+}
+
 #[test]
 fn a_killed_service_leaves_no_block_process_running() {
     let mut service = Service::create(false);
