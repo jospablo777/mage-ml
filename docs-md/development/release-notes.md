@@ -41,6 +41,8 @@
   and a PostgreSQL change stream whose connection passes nothing is reconnected (I-782).
 - A sink write that does not finish (waiting on a lock, say) is reported in the stream's
   status and log every 5 minutes (I-785).
+- A service whose PostgreSQL run history loses its connection (a failover, a pooler's idle
+  timeout) connects again without failing the next request (I-790).
 - A stream that stops on an error makes `/healthz` answer 503 with the reason, so an
   orchestrator restarts the service, and a triggered streaming run fails with the stream's
   error instead of showing as running (I-789).

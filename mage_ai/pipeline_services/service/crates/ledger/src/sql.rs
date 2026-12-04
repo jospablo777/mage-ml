@@ -334,6 +334,9 @@ pub struct PostgresConnection {
     schema: String,
     client: Option<tokio_postgres::Client>,
     statements: HashMap<String, tokio_postgres::Statement>,
+    /// Inside [`PostgresConnection::transaction`]: a lost connection lost the transaction,
+    /// so its statements are not tried again on a new one.
+    in_transaction: bool,
 }
 
 impl Postgres {
@@ -363,6 +366,7 @@ impl Postgres {
                     schema,
                     client: None,
                     statements: HashMap::new(),
+                    in_transaction: false,
                 };
                 let first = connection.connected();
                 let failed = first.is_err();
@@ -432,14 +436,12 @@ impl PostgresConnection {
         &mut self,
         work: impl FnOnce(&mut PostgresTransaction) -> Result<T>,
     ) -> Result<T> {
-        self.connected()?;
-        self.runtime.block_on(
-            self.client
-                .as_ref()
-                .expect("connected")
-                .batch_execute("BEGIN"),
-        )?;
+        // A BEGIN on a connection the server ended is tried once more on a new one: nothing
+        // of the transaction has happened yet.
+        self.run_batch("BEGIN")?;
+        self.in_transaction = true;
         let result = work(&mut PostgresTransaction { connection: self });
+        self.in_transaction = false;
         let end = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
         let ended = match self.client.as_ref() {
             Some(client) => self.runtime.block_on(client.batch_execute(end)),
@@ -450,7 +452,35 @@ impl PostgresConnection {
         Ok(value)
     }
 
+    /// Whether a failed statement failed because the connection is gone, outside a
+    /// transaction: then it is tried once more on a new connection. The connection is only
+    /// driven while the ledger waits on it, so one the server ended while the service was
+    /// idle still looked open, and the next statement (a run started through the API, a
+    /// scheduler tick) failed (I-790).
+    fn lost_outside_transaction(&mut self) -> bool {
+        let lost = !self.in_transaction && self.client.as_ref().is_some_and(|c| c.is_closed());
+        if lost {
+            self.client = None;
+            self.statements.clear();
+        }
+        lost
+    }
+
     fn rows(&mut self, sql: &str, params: &[Cell]) -> Result<Vec<Row>> {
+        match self.rows_once(sql, params) {
+            Err(_) if self.lost_outside_transaction() => self.rows_once(sql, params),
+            result => result,
+        }
+    }
+
+    fn changed(&mut self, sql: &str, params: &[Cell]) -> Result<u64> {
+        match self.changed_once(sql, params) {
+            Err(_) if self.lost_outside_transaction() => self.changed_once(sql, params),
+            result => result,
+        }
+    }
+
+    fn rows_once(&mut self, sql: &str, params: &[Cell]) -> Result<Vec<Row>> {
         let sql = rewrite(sql, Dialect::Postgres);
         let statement = self.statement(&sql)?;
         let values: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
@@ -463,7 +493,7 @@ impl PostgresConnection {
         rows.iter().map(postgres_row).collect()
     }
 
-    fn changed(&mut self, sql: &str, params: &[Cell]) -> Result<u64> {
+    fn changed_once(&mut self, sql: &str, params: &[Cell]) -> Result<u64> {
         let sql = rewrite(sql, Dialect::Postgres);
         let statement = self.statement(&sql)?;
         let values: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
@@ -476,9 +506,15 @@ impl PostgresConnection {
     }
 
     fn run_batch(&mut self, sql: &str) -> Result<()> {
-        self.connected()?;
-        let client = self.client.as_ref().expect("connected");
-        Ok(self.runtime.block_on(client.batch_execute(sql))?)
+        let run = |connection: &mut Self| -> Result<()> {
+            connection.connected()?;
+            let client = connection.client.as_ref().expect("connected");
+            Ok(connection.runtime.block_on(client.batch_execute(sql))?)
+        };
+        match run(self) {
+            Err(_) if self.lost_outside_transaction() => run(self),
+            result => result,
+        }
     }
 
     /// The key is the schema's, so services in other schemas of the database do not wait.

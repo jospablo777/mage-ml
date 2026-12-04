@@ -1961,6 +1961,38 @@ mod postgres_tests {
     }
 
     #[test]
+    fn a_connection_the_server_ended_is_replaced_without_failing_a_call() {
+        let Some(url) = url() else { return };
+        let schema = schema();
+        // Its own name, so only its connections are ended (tests run side by side).
+        let name = format!("ledger_cut_{}", uuid::Uuid::new_v4().simple());
+        let separator = if url.contains('?') { '&' } else { '?' };
+        let me = open(
+            &format!("{url}{separator}application_name={name}"),
+            &schema,
+            "first",
+        );
+        let other = open(&url, &schema, "second");
+        let variables = Map::new();
+        let blocks = vec!["load".to_string()];
+        me.create_run(run(&variables, None, &blocks)).unwrap();
+        // The other instance ends this one's connections, as a failover or an administrator
+        // would.
+        other.sql(
+            &format!(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+                 WHERE application_name = '{name}'"
+            ),
+            &[],
+        );
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        // The next call works on a new connection.
+        let (id, created) = me.create_run(run(&variables, None, &blocks)).unwrap();
+        assert!(created && !id.is_empty());
+        drop_schema(&other, &schema);
+    }
+
+    #[test]
     fn the_run_history_works_on_postgresql() {
         let Some(url) = url() else { return };
         let schema = schema();
