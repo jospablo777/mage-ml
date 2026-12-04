@@ -2,7 +2,10 @@
 //! the engine's Singer driver ([`mage_singer::destination`]).
 //!
 //! Settings: the connection's ([`crate::Settings`]), `schema`, `table`, `lower_case`
-//! (`use_lowercase`), `skip_schema_creation`.
+//! (`use_lowercase`), `skip_schema_creation`, `keep_identity` (write the stream's values
+//! into the table's identity column, with IDENTITY_INSERT or bulk load's KEEP_IDENTITY;
+//! without it such a stream is refused, naming the column, before anything is written).
+//! A stream with a value for a computed column is refused the same way.
 //!
 //! As the Python program: the schema made when missing, the table with the stream's
 //! columns (NOT NULL where the schema allows no null, the key as PRIMARY KEY, unique
@@ -139,6 +142,8 @@ pub struct SingerMssql {
     schema_created: bool,
     /// Babelfish for PostgreSQL, known after the first table's columns are read.
     babelfish: Option<bool>,
+    /// `keep_identity`: the stream's values go into the table's identity column.
+    keep_identity: bool,
 }
 
 impl SingerMssql {
@@ -168,6 +173,16 @@ impl SingerMssql {
             skip_schema_creation: config.get("skip_schema_creation") == Some(&PyValue::Bool(true)),
             schema_created: false,
             babelfish: None,
+            keep_identity: match config.get("keep_identity") {
+                None | Some(PyValue::Null) => false,
+                Some(PyValue::Bool(value)) => *value,
+                Some(other) => {
+                    return Err(invalid(format!(
+                        "keep_identity is true or false, not {}.",
+                        other.dumps()
+                    )));
+                }
+            },
         })
     }
 
@@ -370,7 +385,7 @@ impl SingerMssql {
         };
         let query = format!(
             "SELECT c.name, t.name, c.precision, c.scale, \
-             CAST(c.is_identity AS INT) + CAST(c.is_computed AS INT) \
+             CAST(c.is_identity AS INT), CAST(c.is_computed AS INT) \
              FROM sys.columns AS c JOIN sys.types AS t ON c.user_type_id = t.user_type_id \
              WHERE c.object_id = OBJECT_ID({}) ORDER BY c.column_id",
             literal(table)
@@ -390,16 +405,27 @@ impl SingerMssql {
                 let type_name: &str = row.try_get(1).ok().flatten().unwrap_or_default();
                 let precision: u8 = row.try_get(2).ok().flatten().unwrap_or(0);
                 let scale: u8 = row.try_get(3).ok().flatten().unwrap_or(0);
-                let filled: i32 = row.try_get(4).ok().flatten().unwrap_or(0);
+                let identity: i32 = row.try_get(4).ok().flatten().unwrap_or(0);
+                let computed: i32 = row.try_get(5).ok().flatten().unwrap_or(0);
                 TableColumn {
                     name: name.to_string(),
                     kind: bulk::kind_of(type_name, precision, scale)
                         .filter(|kind| !(babelfish && matches!(kind, bulk::Kind::Numeric(..)))),
-                    filled_by_server: filled > 0,
+                    filled_by_server: identity > 0 || computed > 0,
+                    identity: identity > 0,
                 }
             })
             .collect())
     }
+}
+
+/// The names of the table's identity columns.
+fn table_columns_identity(columns: &[TableColumn]) -> Vec<String> {
+    columns
+        .iter()
+        .filter(|c| c.identity)
+        .map(|c| c.name.clone())
+        .collect()
 }
 
 /// For an upsert, which records to write: the last of each key in the batch.
@@ -443,6 +469,8 @@ struct Load<'a> {
     /// The loaded table's columns, when bulk load takes every one of them.
     bulk: Option<Vec<TableColumn>>,
     keep: Option<Vec<bool>>,
+    /// The stream writes the table's identity column (`keep_identity`).
+    identity: bool,
 }
 
 impl Load<'_> {
@@ -467,8 +495,13 @@ impl Load<'_> {
             // The columns by name: the server fills identity and computed ones.
             let listed: Vec<String> = sources.iter().map(|(_, _, name)| bracketed(name)).collect();
             let listed: Vec<&str> = listed.iter().map(String::as_str).collect();
+            let options = if self.identity {
+                tiberius::SqlBulkCopyOptions::from(tiberius::SqlBulkCopyOption::KeepIdentity)
+            } else {
+                tiberius::SqlBulkCopyOptions::empty()
+            };
             let mut request = conn
-                .bulk_insert_columns(&self.table, &listed)
+                .bulk_insert_with_options(&self.table, &listed, options, &[])
                 .await
                 .map_err(|e| error("starting the bulk load", e))?;
             for index in 0..records.len() {
@@ -507,6 +540,9 @@ impl Load<'_> {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
+        if self.identity {
+            execute(conn, &format!("SET IDENTITY_INSERT {} ON", self.table)).await?;
+        }
         let mut statement = head.clone();
         let mut count = 0;
         for index in 0..records.len() {
@@ -535,6 +571,9 @@ impl Load<'_> {
         }
         if count > 0 {
             execute(conn, &statement).await?;
+        }
+        if self.identity {
+            execute(conn, &format!("SET IDENTITY_INSERT {} OFF", self.table)).await?;
         }
         Ok(written)
     }
@@ -577,7 +616,34 @@ impl Writer for SingerMssql {
             .map(|n| bracketed(n))
             .collect::<Vec<_>>()
             .join(", ");
-        let table_columns = self.table_columns(&target)?;
+        let mut table_columns = self.table_columns(&target)?;
+        // A value for a column the server fills: refused before anything is written,
+        // naming it (SQL Server's own error named no column), unless it is the identity
+        // column and keep_identity asks to write it.
+        let mut identity = false;
+        for column in table_columns.iter_mut().filter(|c| c.filled_by_server) {
+            if !names.iter().any(|n| n.eq_ignore_ascii_case(&column.name)) {
+                continue;
+            }
+            if !column.identity {
+                return Err(invalid(format!(
+                    "Stream {}: column {} of {target} is computed by the server, and the \
+                     stream has values for it. Leave the column out of the stream.",
+                    stream.name, column.name
+                )));
+            }
+            if !self.keep_identity {
+                return Err(invalid(format!(
+                    "Stream {}: column {} of {target} is its identity column, which SQL Server \
+                     fills, and the stream has values for it. Set keep_identity: true to \
+                     write the stream's values, or leave the column out of the stream.",
+                    stream.name, column.name
+                )));
+            }
+            column.filled_by_server = false;
+            identity = true;
+        }
+        let identity_names = table_columns_identity(&table_columns);
         // Bulk load when it takes every column: a table with an identity or computed column
         // gets INSERT statements (servers differ on whether bulk load sends those columns).
         // Bulk load when it takes every column the rows fill. A stream with a value for an
@@ -612,6 +678,8 @@ impl Writer for SingerMssql {
                 names: names.clone(),
                 bulk: bulk_ready(&staged).then_some(staged),
                 keep,
+                // SELECT ... INTO copies the identity property onto the stage.
+                identity,
             }
         } else {
             Load {
@@ -620,6 +688,7 @@ impl Writer for SingerMssql {
                 names: names.clone(),
                 bulk: bulk_ready(&table_columns).then_some(table_columns),
                 keep: None,
+                identity,
             }
         };
         let keys: Vec<String> = stream
@@ -632,8 +701,10 @@ impl Writer for SingerMssql {
             .map(|k| format!("t.{k} = s.{k}"))
             .collect::<Vec<_>>()
             .join(" AND ");
+        // An identity column is never updated (SQL Server refuses it).
         let set = names
             .iter()
+            .filter(|n| !identity_names.iter().any(|i| i.eq_ignore_ascii_case(n)))
             .map(|n| bracketed(n))
             .filter(|n| !keys.contains(n))
             .map(|n| format!("{n} = s.{n}"))
@@ -669,14 +740,22 @@ impl Writer for SingerMssql {
                     )
                     .await?;
                 }
-                execute(
-                    conn,
-                    &format!(
-                        "INSERT INTO {target} ({listed}) SELECT {from_stage} FROM {stage} AS s \
-                         WHERE NOT EXISTS (SELECT 1 FROM {target} AS t WHERE {matched})"
-                    ),
-                )
-                .await?;
+                let insert = format!(
+                    "INSERT INTO {target} ({listed}) SELECT {from_stage} FROM {stage} AS s \
+                     WHERE NOT EXISTS (SELECT 1 FROM {target} AS t WHERE {matched})"
+                );
+                if identity {
+                    execute(
+                        conn,
+                        &format!(
+                            "SET IDENTITY_INSERT {target} ON; {insert}; \
+                             SET IDENTITY_INSERT {target} OFF"
+                        ),
+                    )
+                    .await?;
+                } else {
+                    execute(conn, &insert).await?;
+                }
                 execute(conn, &format!("DROP TABLE {stage}")).await?;
             }
             execute(conn, "COMMIT").await?;

@@ -30,7 +30,8 @@ class MSSQL(Connection):
     def build_connection(self):
         connection_string_params = [
             f'DRIVER={{{self.driver}}};',
-            f'SERVER={self.host};',
+            # The port too: without it the driver reached 1433 whatever the config said.
+            f'SERVER={self.host},{self.port};',
             f'DATABASE={self.database};',
             f'UID={self.username};',
             f'PWD={self.password};',

@@ -373,7 +373,7 @@ jobs:
         include:
           - id: sql
             name: "Integration: SQL databases"
-            services: postgres mysql ssh-bastion clickhouse trino db2 mssql
+            services: postgres mysql ssh-bastion clickhouse trino db2 mssql sqlserver
             tests: integration_tests/postgres integration_tests/mysql integration_tests/sftp integration_tests/api_source integration_tests/clickhouse integration_tests/trino integration_tests/duckdb integration_tests/db2 integration_tests/mssql
             r: false
             warm: "'integration_tests/chains/test_compiled_chains.py::test_a_rust_chain_runs_compiled_with_the_outputs_of_block_by_block' 'integration_tests/postgres/test_rust_pipelines.py::test_the_pipeline_runs_as_an_exported_service' 'integration_tests/clickhouse/test_rust_clickhouse.py::test_a_failing_query_says_why' 'integration_tests/mysql/test_rust_mysql.py::test_exact_decimals_and_a_failure_that_says_why' 'integration_tests/mssql/test_rust_mssql.py::test_exact_decimals_and_a_failure_that_says_why' 'integration_tests/duckdb/test_rust_duckdb.py::test_a_frame_round_trips_through_rust_blocks'"
@@ -716,6 +716,20 @@ jobs:
           make -C integration_tests ci-tests TESTS="${{ matrix.tests }}"
           REPORT=results-${{ matrix.id }}.xml
           PYTEST_ARGS='-n 4 --dist loadgroup -v --timeout=900 --durations=25'
+      # The SQL Server tests once more, on Microsoft's SQL Server: Babelfish accepted bulk
+      # loads SQL Server refuses (I-800). The runner has Microsoft's ODBC driver, so the
+      # Python fallback's comparison runs too.
+      - name: Run the SQL Server tests on SQL Server
+        if: matrix.id == 'sql'
+        env:
+          MAGE_TEST_MSSQL_PORT: "21433"
+          MAGE_TEST_MSSQL_USER: sa
+          MAGE_TEST_MSSQL_PASSWORD: Mage_dev_12345
+          MAGE_TEST_MSSQL_DATABASE: master
+        run: >-
+          make -C integration_tests ci-tests TESTS="integration_tests/mssql"
+          REPORT=results-sqlserver.xml
+          PYTEST_ARGS='-n 4 --dist loadgroup -v --timeout=900 --durations=10'
       # The e2e specs that need databases, Kafka, R or the engine (guided ingestion, a
       # stream's run panel and dead letters, an R block run) skip in test_backend, which has
       # none of them (I-639). The groups with those services list them in matrix.e2e and run

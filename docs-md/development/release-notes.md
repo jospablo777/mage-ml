@@ -14,6 +14,14 @@
   removed (`MAGE_CHECK_PYTHON_FALLBACK=1` runs each parity test's Python side too).
 - Fixed in the OpenSearch Python program: a stream with index or metadata fields failed on
   a logger call (I-799).
+- SQL Server on Microsoft's own engine: the destination's bulk loads failed into every
+  `datetimeoffset` and `time` column of a scale under 7 (I-800), which Babelfish, the only
+  server tested before, accepted. MageML now carries a patched copy of its SQL Server driver
+  (tiberius), and CI runs the SQL Server tests on SQL Server too. The source reads `money`
+  exactly (I-801) and `datetime` as SQL Server shows it; a time of 24:00:00 is no longer
+  written as 00:00:00 there or in the PostgreSQL source (I-802). The destination refuses a
+  stream with values for an identity or computed column before writing, naming it, and
+  `keep_identity: true` writes identity values (I-803).
 - ClickHouse: `clickhouse+native://` URLs are written over the same server's HTTP
   interface, their options mapped; options the HTTP driver ignored are logged, not
   refused. Kafka takes `api_version`; Amplitude its README's `event_types` and

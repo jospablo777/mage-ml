@@ -5,9 +5,10 @@
 //! `bytea_output=hex`.
 //!
 //! Kept from psycopg2: `infinity` dates and timestamps as their extremes (but refused inside
-//! arrays), BC dates and years past 9999 refused, `24:00:00` as midnight, an interval's year
-//! as 365 days and month as 30, NaN and infinite numbers as null in the message, the
-//! elements of an array cast as its element type, arrays of other types as their text.
+//! arrays), BC dates and years past 9999 refused, an interval's year as 365 days and month
+//! as 30, NaN and infinite numbers as null in the message, the elements of an array cast as
+//! its element type, arrays of other types as their text. Not kept: psycopg2 read a time of
+//! `24:00:00` as midnight, the day's start; here it stays `24:00:00` (I-802).
 //! Different on purpose: a range (`int4range`, `daterange`, ...), which psycopg2 reads as an
 //! object the Python source cannot write (its sync fails), is written as its text.
 
@@ -239,7 +240,8 @@ fn offset(text: &str) -> Result<String, SingerError> {
     Ok(out)
 }
 
-/// `HH:MM:SS[.f]` with an optional offset; 24:00:00 is midnight, as psycopg2 reads it.
+/// `HH:MM:SS[.f]` with an optional offset; 24:00:00 stays 24:00:00 (psycopg2 read it as
+/// midnight, I-802).
 fn time_of_day(text: &str) -> Result<String, SingerError> {
     let split = text[1..].find(['+', '-']).map(|i| i + 1);
     let (clock, zone) = match split {
@@ -252,7 +254,8 @@ fn time_of_day(text: &str) -> Result<String, SingerError> {
         return Err(refuse(text, "not a time"));
     };
     let hours: u32 = h.parse().map_err(|_| refuse(text, "not a time"))?;
-    let hours = if hours == 24 { 0 } else { hours };
+    // PostgreSQL's 24:00:00 (the end of a day) stays itself: psycopg2 read it as 00:00:00,
+    // the day's start, a different value written without a word (I-802).
     let mut out = format!("{hours:02}:{m}:{s}{}", fraction(frac)?);
     if let Some(zone) = zone {
         out.push_str(&offset(zone)?);
@@ -481,6 +484,14 @@ mod tests {
                         .and_then(|l| l.strip_suffix("}}"))
                         .unwrap();
                     let value = ours.unwrap_or_else(|e| panic!("{oid} {text:?}: {e}"));
+                    // Different on purpose: a time of 24:00:00 stays itself, where psycopg2
+                    // wrote the day's start (I-802).
+                    let expected =
+                        if [1083, 1266, 1183, 1270].contains(&oid) && text.contains("24:00:00") {
+                            expected.replacen("00:00:00", "24:00:00", 1)
+                        } else {
+                            expected.to_string()
+                        };
                     assert_eq!(value.simplejson(), expected, "{oid} {text:?}");
                 }
                 None => assert!(

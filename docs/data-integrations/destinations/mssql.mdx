@@ -23,6 +23,7 @@ description: Write MageML pipeline data into SQL Server tables, appended or upse
 | `trust_server_certificate` | Accept the server's certificate without checking it. Defaults to `true`. | `false` |
 | `skip_schema_creation` | Skip creating the schema. | `true` |
 | `lower_case` | Column names in lower case. Defaults to `true`. | `true` |
+| `keep_identity` | Write the stream's values into the table's identity column (`IDENTITY_INSERT`, bulk load's `KEEP_IDENTITY`). Defaults to `false`. | `true` |
 
 The destination connects with SQL Server logins; Azure AD modes need Microsoft's ODBC
 driver, which MageML does not use.
@@ -43,7 +44,9 @@ was ported from that program's code.
   `_name`).
 - Rows go by bulk load, each value in its column's type, so a table made before (with other
   types) keeps them. Identity and computed columns are the server's: a stream with a value
-  for one fails and names it. A table with `money`, `datetime`, `text` or `xml` columns
+  for one stops before anything is written and names the column. With `keep_identity:
+  true` the stream's values go into the identity column (an upsert keeps the existing
+  rows' identity values), and the server numbers its own rows after them. A table with `money`, `datetime`, `text` or `xml` columns
   gets `INSERT` statements of up to 1,000 rows instead, as does one with `decimal` columns
   on Babelfish for PostgreSQL.
 - A batch is one transaction: a run stopped in the middle leaves none of its rows.
@@ -52,6 +55,9 @@ was ported from that program's code.
   inserted; a key's last record in the batch wins.
 - 1M rows of six columns written in 20 s with 220 MB (Babelfish for PostgreSQL, release
   build; `INSERT` statements took 140 s and 742 MB).
+- Tested on Microsoft's SQL Server and on Babelfish for PostgreSQL. SQL Server refused every
+  bulk load into a `datetimeoffset` or `time` column of a scale under 7 (which every table
+  the destination makes has) until MageML patched its SQL Server driver (I-800).
 - Different from the Python program: its `DECIMAL` dropped every fraction, its `CHAR(255)`
   padded text, refused longer text and lost characters outside the database's code page,
   booleans and date-times were `CHAR(52)` text, a batch of more than 1,000 rows failed, and
