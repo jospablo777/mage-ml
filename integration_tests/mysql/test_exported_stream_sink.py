@@ -171,3 +171,45 @@ def test_upserts_new_columns_and_wide_integers(
     with my.cursor() as cursor:
         cursor.execute("SHOW INDEX FROM upserted WHERE Non_unique = 0")
         assert [row[4] for row in cursor.fetchall()] == ['event_id']
+
+
+def test_a_sink_whose_connections_are_killed_writes_every_batch(
+    mage_project, tmp_path, my, mysql_settings, mysql_database, monkeypatch,
+):
+    """
+    MySQL ends the sink's connection between batches (KILL, as a failover or wait_timeout
+    would): each batch is still written and answered, and nothing is lost.
+    """
+    env = environment(mysql_settings, mysql_database)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    sink = 'connector_type: mysql\nprofile: mysql\nconfig:\n  table_name: killed\n'
+    pipeline = make_pipeline(mage_project, sink)
+    statuses, killed = [], 0
+    try:
+        directory = export_service(mage_project, pipeline.uuid, tmp_path)
+        service = RunningService(stream_service_binary(), directory, tmp_path / 'data', **env)
+        service.start()
+        try:
+            service.wait_running()
+            for batch in range(12):
+                statuses.append(post(service, pipeline.uuid, [
+                    {'event_id': batch * 10 + i, 'n': i} for i in range(10)]))
+                with my.cursor() as cursor:
+                    cursor.execute(
+                        'SELECT id FROM information_schema.processlist '
+                        'WHERE db = %s AND id <> CONNECTION_ID()', (mysql_database,))
+                    for (connection_id,) in cursor.fetchall():
+                        try:
+                            cursor.execute(f'KILL {int(connection_id)}')
+                            killed += 1
+                        except Exception:  # noqa: BLE001 - it may have ended on its own
+                            pass
+        finally:
+            service.stop()
+    finally:
+        pipeline.delete()
+    assert statuses == [200] * 12, (statuses, service.log.read_text()[-3000:])
+    assert killed >= 5, killed
+    my.commit()
+    assert [r['event_id'] for r in rows(my, 'killed')] == list(range(120))
