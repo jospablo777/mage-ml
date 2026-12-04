@@ -13,6 +13,8 @@ PYTHON ?= uv run --no-sync python
 PYTEST_ARGS ?=
 # One CI job's group: the services to start (empty: all), the tests and the report.
 SERVICES ?=
+# Seconds `up` waits for the services to turn healthy.
+WAIT_TIMEOUT ?= 600
 TESTS ?= integration_tests --ignore=integration_tests/soak
 REPORT ?= results.xml
 
@@ -112,7 +114,7 @@ RV ?= rv
 
 up:
 	cd .. && $(PYTHON) integration_tests/tls_certs.py
-	$(COMPOSE) up -d --build --wait $(SERVICES)
+	$(COMPOSE) up -d --build --wait --wait-timeout $(WAIT_TIMEOUT) $(SERVICES)
 
 down:
 	$(COMPOSE) down --volumes --remove-orphans

@@ -648,6 +648,9 @@ jobs:
       # Registries time out now and then: three tries before failing.
       - name: Start the group's services
         if: matrix.services != ''
+        # Three attempts of at most ten minutes each (WAIT_TIMEOUT); a service that never
+        # turns healthy fails the job here instead of holding it to the job's limit.
+        timeout-minutes: 35
         run: |
           for attempt in 1 2 3; do
             make -C integration_tests up SERVICES="${{ matrix.services }}" && exit 0
