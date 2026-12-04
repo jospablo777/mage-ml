@@ -59,3 +59,5 @@ The Block settings' executor list has **ray** too.
 
 For a Kubernetes cluster without Ray, see the [Kubernetes executor](k8.md)
 and its `resources` with GPUs.
+
+Tutorial: [Train a model on a Ray cluster](../../guides/pipelines/train-on-ray.md).

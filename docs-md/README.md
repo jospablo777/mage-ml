@@ -354,6 +354,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Check a report's run variables](guides/pipelines/typed-run-variables.md)
 - [Find where a run's time goes](guides/pipelines/run-timeline.md)
 - [Roll out a new model version](guides/pipelines/model-rollout.md)
+- [Train a model on a Ray cluster](guides/pipelines/train-on-ray.md)
 - [Community Examples](guides/community-examples.md)
 - [Pipeline documentation](guides/pipelines/documentation.md)
 - [Pipeline dependencies](guides/pipelines/dependencies.md)

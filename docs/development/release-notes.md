@@ -29,6 +29,11 @@
 - Fixed: a `serde_config` or `consume_config` that was not a mapping crashed the export
   instead of saying what to write (I-779).
 
+### Tutorials
+
+- [Train a model on a Ray cluster](/guides/pipelines/train-on-ray): a heavy block sent to Ray
+  as a job, its lines back in the block's log; its test runs the page on a Ray head.
+
 ### Disk use
 
 - `mage storage show` and `mage storage clean`, and **Server health > Disk use** in

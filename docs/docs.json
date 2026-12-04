@@ -532,6 +532,7 @@
               "guides/pipelines/typed-run-variables",
               "guides/pipelines/run-timeline",
               "guides/pipelines/model-rollout",
+              "guides/pipelines/train-on-ray",
               "guides/community-examples",
               "guides/pipelines/documentation",
               "guides/pipelines/dependencies",
