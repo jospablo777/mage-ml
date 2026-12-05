@@ -25,6 +25,7 @@ from .blocks import R_SYSTEM_PACKAGES
 from .build import report
 from .image import (
     _compose,
+    _copy_mage_integrations,
     _copy_mage_python,
     _copy_rust_workspace,
     _copy_service_source,
@@ -88,6 +89,9 @@ def write(capture_: Capture, out: str, force: bool = False) -> Path:
 
     if capture_.needs_python:
         _copy_mage_python(out_dir / 'python' / 'mage_ai')
+        if any(c.get('runtime') == 'python' for _, c in capture_.integration_connectors):
+            # The connectors' Python programs, the same code as this MageML's.
+            _copy_mage_integrations(out_dir / 'python' / 'mage_integrations')
         dependencies = [f'{name}=={version}' for name, version in capture_.requirements.items()]
         dependencies += model_requirements
         dependencies += _project_requirements(capture_, set(capture_.requirements))

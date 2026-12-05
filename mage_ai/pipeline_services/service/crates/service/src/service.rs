@@ -357,7 +357,7 @@ impl Service {
             .manifest
             .pipeline(pipeline_uuid)
             .ok_or_else(|| AdmissionError::UnknownPipeline(pipeline_uuid.to_string()))?;
-        let blocks: Vec<String> = pipeline.blocks.iter().map(|b| b.uuid.clone()).collect();
+        let blocks: Vec<String> = pipeline.run_steps();
         let result = self.ledger.create_run(NewRun {
             pipeline: pipeline_uuid,
             source,
@@ -863,7 +863,7 @@ impl Service {
             window_seconds: window_seconds as u64,
             recent_runs: self.ledger.list_runs(Some(&pipeline.uuid), None, 20)?,
             triggers,
-            blocks: pipeline.blocks.iter().map(|b| b.uuid.clone()).collect(),
+            blocks: pipeline.run_steps(),
             stream,
             monitors: self.monitor_snapshots(pipeline),
         })

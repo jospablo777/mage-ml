@@ -29,6 +29,7 @@ mod block;
 mod chain;
 mod failure;
 mod grouping;
+mod integration;
 mod results;
 mod run;
 mod rust_blocks;

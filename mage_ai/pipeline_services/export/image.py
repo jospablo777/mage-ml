@@ -101,6 +101,26 @@ def _copy_mage_python(target: Path) -> None:
             shutil.copy2(Path(folder) / name, destination)
 
 
+def _copy_mage_integrations(target: Path) -> None:
+    """The mage_integrations package, for data integration connectors that run as their
+    Python programs (singer_runtime: python): its sources, destinations and their data files
+    (stream schemas), without tests."""
+    import importlib.util
+
+    # Through a module inside it: from a source checkout's root, `mage_integrations` is the
+    # outer folder (a namespace package), not the package.
+    root = Path(importlib.util.find_spec('mage_integrations.sources').origin).resolve().parents[1]
+    for folder, directories, files in os.walk(root):
+        directories[:] = [d for d in directories if d not in ('tests', '__pycache__')]
+        relative_folder = Path(folder).relative_to(root)
+        for name in files:
+            if name.endswith(('.pyc', '.pyo')):
+                continue
+            destination = target / relative_folder / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(Path(folder) / name, destination)
+
+
 def _copy_tree(source: Path, target: Path, skip: Iterable[str]) -> None:
     skip = set(skip)
 

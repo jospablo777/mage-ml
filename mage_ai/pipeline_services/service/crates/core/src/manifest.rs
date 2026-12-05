@@ -244,6 +244,54 @@ pub struct Pipeline {
     /// run on each batch of messages. It has no triggers; the service runs it from start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<Stream>,
+    /// A data integration pipeline: its source's selected streams copied into its
+    /// destination, one stream after another, each from the state its last run left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<Integration>,
+}
+
+/// A data integration pipeline's Singer source and destination and the streams it copies.
+/// Settings hold secrets as `$parts` environment references, as io_config profiles do.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Integration {
+    pub source: SingerConnector,
+    pub destination: SingerConnector,
+    /// Each selected stream's catalog entry, as MageML's catalog has it (`tap_stream_id`,
+    /// `schema`, `metadata`, `replication_method`, `destination_table`, ...).
+    pub streams: Vec<Value>,
+}
+
+/// A Singer connector as MageML names it (`postgresql`) with its settings.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SingerConnector {
+    pub name: String,
+    /// Where the connector runs: the engine (the default) or its Python program.
+    #[serde(default)]
+    pub runtime: SingerRuntime,
+    #[serde(default)]
+    pub config: Map<String, Value>,
+}
+
+/// The engine's Rust connector, or MageML's earlier Python program (`singer_runtime:
+/// python`), which the image then carries.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SingerRuntime {
+    #[default]
+    Engine,
+    Python,
+}
+
+impl Integration {
+    /// A stream's id: its `tap_stream_id`, else its `stream`.
+    pub fn stream_id(stream: &Value) -> Option<&str> {
+        stream
+            .get("tap_stream_id")
+            .or_else(|| stream.get("stream"))
+            .and_then(Value::as_str)
+    }
 }
 
 /// The source, the sinks and the policies of a streaming pipeline. Connector settings
@@ -1137,6 +1185,18 @@ fn safe_relative(path: &str) -> bool {
 }
 
 impl Pipeline {
+    /// What a run records one by one: the blocks, or a data integration pipeline's streams.
+    pub fn run_steps(&self) -> Vec<String> {
+        match &self.integration {
+            Some(integration) => integration
+                .streams
+                .iter()
+                .filter_map(|s| Integration::stream_id(s).map(str::to_string))
+                .collect(),
+            None => self.blocks.iter().map(|b| b.uuid.clone()).collect(),
+        }
+    }
+
     /// Whether the service needs a Python worker for this pipeline: Python or R blocks, SQL
     /// blocks outside streams (streams run SQL in the engine), or a stream source or sink
     /// written in Python or run as MageML's own sink class.
@@ -1153,7 +1213,13 @@ impl Pipeline {
                 .chain(std::iter::once(&stream.source))
                 .any(|connector| connector.kind == ConnectorKind::Python)
         });
-        blocks || sinks
+        // A data integration connector run as its Python program.
+        let integration = self.integration.as_ref().is_some_and(|i| {
+            [&i.source, &i.destination]
+                .iter()
+                .any(|c| c.runtime == SingerRuntime::Python)
+        });
+        blocks || sinks || integration
     }
 
     fn validate_stream(&self, stream: &Stream) -> Vec<String> {
@@ -1349,8 +1415,38 @@ impl Pipeline {
         let mut problems = Vec::new();
         let name = &self.uuid;
         // A stream may send its source's messages to its sinks with no block between.
-        if self.blocks.is_empty() && self.stream.is_none() {
+        if self.blocks.is_empty() && self.stream.is_none() && self.integration.is_none() {
             problems.push(format!("Pipeline {name} has no blocks."));
+        }
+        if let Some(integration) = &self.integration {
+            if !self.blocks.is_empty() || self.stream.is_some() {
+                problems.push(format!(
+                    "Pipeline {name} is a data integration pipeline and has blocks or a stream."
+                ));
+            }
+            if integration.streams.is_empty() {
+                problems.push(format!("Pipeline {name} copies no stream."));
+            }
+            let mut ids = BTreeSet::new();
+            for stream in &integration.streams {
+                match Integration::stream_id(stream) {
+                    Some(id) if ids.insert(id.to_string()) => {}
+                    Some(id) => {
+                        problems.push(format!("Pipeline {name}: stream {id} appears twice."))
+                    }
+                    None => {
+                        problems.push(format!("Pipeline {name}: a stream has no tap_stream_id."))
+                    }
+                }
+            }
+            for (role, connector) in [
+                ("source", &integration.source),
+                ("destination", &integration.destination),
+            ] {
+                if connector.name.is_empty() {
+                    problems.push(format!("Pipeline {name}: the {role} has no name."));
+                }
+            }
         }
         if let Some(stream) = &self.stream {
             problems.extend(self.validate_stream(stream));
@@ -1508,6 +1604,47 @@ mod tests {
             "uuid": uuid, "type": "transformer", "language": "python",
             "file": format!("transformers/{uuid}.py"), "sha256": "00", "upstream": upstream
         })
+    }
+
+    fn integration_manifest(integration: Value) -> Manifest {
+        let mut m = manifest(json!([]));
+        m.pipelines[0].integration = Some(serde_json::from_value(integration).unwrap());
+        m
+    }
+
+    #[test]
+    fn an_integration_pipelines_runs_record_its_streams_and_bad_ones_are_named() {
+        let connector = |name: &str| json!({"name": name, "config": {"host": "db"}});
+        let m = integration_manifest(json!({
+            "source": connector("mysql"),
+            "destination": {"name": "postgresql", "runtime": "python"},
+            "streams": [{"tap_stream_id": "shop-orders"}, {"tap_stream_id": "shop-notes"}]
+        }));
+        let pipeline = &m.pipelines[0];
+        assert!(m.validate(None).is_empty(), "{:?}", m.validate(None));
+        assert_eq!(pipeline.run_steps(), ["shop-orders", "shop-notes"]);
+        let integration = pipeline.integration.as_ref().unwrap();
+        assert_eq!(integration.source.runtime, SingerRuntime::Engine);
+        assert_eq!(integration.destination.runtime, SingerRuntime::Python);
+        assert!(pipeline.needs_python());
+
+        let bad = integration_manifest(json!({
+            "source": connector(""), "destination": connector("postgresql"),
+            "streams": [{"tap_stream_id": "a"}, {"tap_stream_id": "a"}, {"schema": {}}]
+        }));
+        let problems = bad.validate(None).join("\n");
+        for expected in [
+            "stream a appears twice",
+            "a stream has no tap_stream_id",
+            "the source has no name",
+        ] {
+            assert!(problems.contains(expected), "{expected}: {problems}");
+        }
+        let empty = integration_manifest(json!({
+            "source": connector("mysql"), "destination": connector("postgresql"),
+            "streams": []
+        }));
+        assert!(empty.validate(None).join("\n").contains("copies no stream"));
     }
 
     #[test]

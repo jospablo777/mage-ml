@@ -141,9 +141,14 @@ def _requirements(capture_: Capture) -> Dict[str, str]:
     )
     # Batch blocks pass tables as Arrow and the worker reads them with pandas; stream blocks
     # pass JSON messages, so a stream-only service gets them only when its blocks import them.
-    batch = any(not p.get('stream') for p in capture_.manifest['pipelines'])
+    batch = any(not p.get('stream') and not p.get('integration')
+                for p in capture_.manifest['pipelines'])
     if batch:
         candidates += ['pyarrow', 'pandas']
+    # Data integration connectors run as their Python programs (runtime python).
+    for role, connector in capture_.integration_connectors:
+        if connector.get('runtime') == 'python':
+            candidates.append(f'mage_integrations.{role}s.{connector["name"]}')
     candidates += sorted(capture_.artifact_modules)
     # MageML modules that import a package inside a function, which the import below misses.
     for module, packages in LAZY_IMPORTS.items():

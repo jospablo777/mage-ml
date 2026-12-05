@@ -2,6 +2,19 @@
 
 ## MageML 0.7.0 (unreleased)
 
+### Data integration pipelines in services
+
+- A data integration pipeline exports as a service, which copies each selected stream on
+  the engine's connectors, keeps each stream's state for the next run, and records every
+  stream as a step of the run. The export refused them, so services never ran the Rust
+  connectors (I-832). `singer_runtime: python` on a source or destination runs MageML's
+  Python program instead, and the image then carries Python and the connector's
+  libraries; a connector the engine does not have runs as its Python program by itself.
+  Secrets stay environment references. Transformer blocks between the source and the
+  destination are refused by name for now.
+  ([guide](/production/export-a-service#data-integration-pipelines),
+  [tutorial](/guides/integration-service))
+
 ### Output of Singer taps into the engine's destinations
 
 - The PostgreSQL, MySQL, SQL Server and Trino destinations take what standard Singer taps

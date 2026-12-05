@@ -432,6 +432,7 @@
               "guides/postgres-to-sqlserver",
               "guides/sqlserver-rust-blocks",
               "guides/singer-tap-to-postgres",
+              "guides/integration-service",
               {
                 "group": "Amplitude",
                 "icon": "chart-line",

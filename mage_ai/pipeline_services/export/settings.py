@@ -295,23 +295,25 @@ def _environment(capture_: Capture) -> List[Dict]:
         if path.suffix == '.py':
             for name, required, secret, label in _client_reads(path, capture_.project):
                 add(name, required, secret, label)
-    # Stream connector settings: only the engine reads them, so they are not in used_by,
-    # which decides what reaches block processes.
-    for stream in capture_.streams:
-        for connector in [stream['source'], *stream['sinks']]:
-            for name, secret, required in _references(connector['config']):
-                if name.startswith('MAGE_SERVICE_'):
-                    continue
-                entry = variables.setdefault(name, dict(
-                    name=name, secret=False, required=False, used_by=[],
-                ))
-                entry['required'] = entry['required'] or required
-                entry['secret'] = entry['secret'] or secret or any(
-                    hint in name.upper() for hint in SECRET_HINTS
-                )
-                entry.setdefault('connectors', [])
-                if connector['name'] not in entry['connectors']:
-                    entry['connectors'].append(connector['name'])
+    # Stream and data integration connector settings: only the engine reads them, so they
+    # are not in used_by, which decides what reaches block processes.
+    connectors = [connector for stream in capture_.streams
+                  for connector in [stream['source'], *stream['sinks']]]
+    connectors += [connector for _, connector in capture_.integration_connectors]
+    for connector in connectors:
+        for name, secret, required in _references(connector['config']):
+            if name.startswith('MAGE_SERVICE_'):
+                continue
+            entry = variables.setdefault(name, dict(
+                name=name, secret=False, required=False, used_by=[],
+            ))
+            entry['required'] = entry['required'] or required
+            entry['secret'] = entry['secret'] or secret or any(
+                hint in name.upper() for hint in SECRET_HINTS
+            )
+            entry.setdefault('connectors', [])
+            if connector['name'] not in entry['connectors']:
+                entry['connectors'].append(connector['name'])
     # Variables of the cloud secret functions: the service fetches them itself.
     for path in sorted(capture_.files | capture_.stream_files):
         if path.suffix not in ('.yaml', '.yml') or not path.is_file():

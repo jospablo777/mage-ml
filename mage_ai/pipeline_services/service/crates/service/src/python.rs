@@ -89,6 +89,11 @@ pub struct PythonPool {
 }
 
 impl PythonPool {
+    /// The Python this pool runs, which also runs Singer connectors' Python programs.
+    pub fn executable(&self) -> &str {
+        &self.config.executable
+    }
+
     pub fn new(config: PythonConfig) -> Arc<PythonPool> {
         let slots = Semaphore::new(config.max_workers.max(1));
         Arc::new(PythonPool {

@@ -24,6 +24,8 @@ def _pipeline_entry(pipeline, project: Path, repo_config, capture_: Capture,
     prefix = f'Pipeline {pipeline.uuid}'
     if str(pipeline.type) in ('streaming', 'PipelineType.STREAMING'):
         return _stream_pipeline_entry(pipeline, project, repo_config, capture_, problems)
+    if str(pipeline.type) in ('integration', 'PipelineType.INTEGRATION'):
+        return _integration_pipeline_entry(pipeline, capture_, problems)
     if str(pipeline.type) not in ('python', 'PipelineType.PYTHON'):
         problems.append(
             f'{prefix} is a {pipeline.type} pipeline; services run batch and streaming pipelines.'
@@ -55,6 +57,126 @@ def _pipeline_entry(pipeline, project: Path, repo_config, capture_: Capture,
     if conditionals:
         pipeline_entry['conditionals'] = list(conditionals.values())
     return pipeline_entry
+
+
+def _integration_connector(block, role: str, pipeline, capture_: Capture,
+                           problems: List[str]) -> Optional[Dict]:
+    """
+    A data integration pipeline's source or destination block (`source: postgresql` and its
+    `config`): env_var() and mage_secret_var() kept as references the service fills in, as
+    for stream connectors. The connector runs on the engine where the engine has it, else as
+    its Python program; `singer_runtime: python` in its config asks for the Python program
+    (mage-integrations' singer-python extra in the image), `engine` refuses to fall back.
+    """
+    from mage_ai.data_integrations import singer_runtime
+
+    from .connectors import SECRET_SETTING, _localized, compile_stream_config
+
+    where = f'Pipeline {pipeline.uuid}, {role} {getattr(block, "uuid", None)}'
+    if block is None or not Path(block.file_path).is_file():
+        problems.append(f'Pipeline {pipeline.uuid} has no {role} block.')
+        return None
+    path = Path(block.file_path).resolve()
+    capture_.stream_files.add(path)
+    try:
+        settings = compile_stream_config(path.read_text(),
+                                         getattr(pipeline, 'variables', None))
+    except ValueError as error:
+        problems.append(f'{where}: {error}')
+        return None
+    name = settings.get(role)
+    config = settings.get('config') or {}
+    if not name or not isinstance(config, dict):
+        problems.append(f'{where}: it names no {role}, or its config is not a mapping.')
+        return None
+    requested = str(config.pop('singer_runtime', '') or '').strip().lower() or None
+    on_engine = name in singer_runtime.ENGINE_ONLY.get(role, ())
+    if requested not in (None, 'engine', 'python'):
+        problems.append(f'{where}: singer_runtime is engine or python, not {requested!r}.')
+        return None
+    if requested == 'engine' and not on_engine:
+        problems.append(f'{where}: the engine has no {name} {role}; leave singer_runtime out '
+                        'to run its Python program.')
+        return None
+    runtime = requested or ('engine' if on_engine else 'python')
+    if capture_.local:
+        config = _localized(config, block.uuid, capture_, where, problems)
+    else:
+        for key, value in _flat_settings(config):
+            if SECRET_SETTING.search(key.split('.')[-1]) and isinstance(value, (str, int)) \
+                    and not isinstance(value, bool) and value not in ('', None):
+                problems.append(
+                    f"{where}: {key} is written in the file; use \"{{{{ env_var('NAME') }}}}\" "
+                    "and set NAME in the service's environment.")
+    if runtime == 'python':
+        capture_.notes.append(
+            f'{where}: {name} runs as its Python program'
+            + ('' if requested else ' (the engine has no such connector)')
+            + '; the image carries mage-integrations.')
+    return dict(name=name, runtime=runtime, config=config)
+
+
+def _flat_settings(config: Dict, prefix: str = ''):
+    """(dotted key, value) for each setting, nested mappings included."""
+    for key, value in config.items():
+        dotted = f'{prefix}{key}'
+        if isinstance(value, dict) and '$parts' not in value:
+            yield from _flat_settings(value, f'{dotted}.')
+        else:
+            yield dotted, value
+
+
+def _integration_pipeline_entry(pipeline, capture_: Capture,
+                                problems: List[str]) -> Optional[Dict]:
+    """
+    A data integration pipeline: its source's streams copied into its destination by the
+    service, one stream after another (executor/integration.rs). Each stream as the
+    pipeline's catalog has it; a stream whose selection is off is left out. Transformer
+    blocks between the source and the destination are not run by services yet.
+    """
+    import json
+
+    prefix = f'Pipeline {pipeline.uuid}'
+    transformers = [b.uuid for b in pipeline.blocks
+                    if str(getattr(b.type, 'value', b.type)) == 'transformer']
+    if transformers:
+        problems.append(
+            f'{prefix} transforms its records in {", ".join(transformers)}; services copy a '
+            'source into a destination as it is, without transformer blocks, for now.')
+        return None
+    source = _integration_connector(pipeline.data_loader, 'source', pipeline, capture_,
+                                    problems)
+    destination = _integration_connector(pipeline.data_exporter, 'destination', pipeline,
+                                         capture_, problems)
+    catalog_path = Path(pipeline.catalog_config_path)
+    try:
+        catalog = json.loads(catalog_path.read_text()).get('catalog') or {}
+    except (OSError, ValueError) as error:
+        problems.append(f'{prefix}: its catalog {catalog_path} can\'t be read ({error}); '
+                        'choose its streams in the pipeline first.')
+        return None
+    streams = []
+    for stream in catalog.get('streams') or []:
+        root = next((m.get('metadata') or {} for m in stream.get('metadata') or []
+                     if m.get('breadcrumb') == []), {})
+        if root.get('selected') is False:
+            continue
+        streams.append(_json_safe(stream))
+    if not streams:
+        problems.append(f'{prefix} has no selected stream.')
+    if source is None or destination is None or not streams:
+        return None
+    return dict(
+        uuid=pipeline.uuid,
+        name=pipeline.name or pipeline.uuid,
+        description=pipeline.description or None,
+        # A stream's state is the run's: two runs at once would read the same bookmark.
+        max_concurrent_runs=1,
+        variables=_json_safe(getattr(pipeline, 'variables', None) or {}),
+        blocks=[],
+        triggers=_triggers(pipeline, capture_.notes, problems),
+        integration=dict(source=source, destination=destination, streams=streams),
+    )
 
 
 def _stream_pipeline_entry(pipeline, project: Path, repo_config, capture_: Capture,

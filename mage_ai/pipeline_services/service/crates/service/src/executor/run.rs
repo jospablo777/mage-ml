@@ -72,16 +72,35 @@ pub async fn execute_run(service: Arc<Service>, run_id: String, cancel: Cancella
     span.set("mage.run.source", detail.run.source.clone());
     crate::lineage::pipeline_run(&pipeline.uuid, &run_id, None);
 
-    let run_future = run_blocks(
-        &service,
-        &pipeline,
-        &run_id,
-        &run_dir,
-        &log,
-        kwargs,
-        &cancel,
-        span.context(),
-    );
+    let run_future = async {
+        match &pipeline.integration {
+            Some(integration) => {
+                super::integration::run_streams(
+                    &service,
+                    &pipeline,
+                    integration,
+                    &run_id,
+                    &run_dir,
+                    &log,
+                    &cancel,
+                )
+                .await
+            }
+            None => {
+                run_blocks(
+                    &service,
+                    &pipeline,
+                    &run_id,
+                    &run_dir,
+                    &log,
+                    kwargs,
+                    &cancel,
+                    span.context(),
+                )
+                .await
+            }
+        }
+    };
     let outcome = match pipeline.run_timeout_seconds {
         Some(seconds) => {
             match tokio::time::timeout(Duration::from_secs(seconds), run_future).await {

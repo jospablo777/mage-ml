@@ -44,6 +44,17 @@ SKIPPED_PROJECT_DIRS = {
 }
 
 
+# The engine's Singer connectors behind a cargo feature (crates/service/src/singer.rs); the
+# others (postgresql, api, amplitude) are always in.
+SINGER_FEATURES = {
+    'amazon_s3': 'object-store', 'azure_blob_storage': 'object-store',
+    'google_cloud_storage': 'object-store', 'clickhouse': 'clickhouse',
+    'delta_lake_azure': 'delta', 'delta_lake_s3': 'delta', 'elasticsearch': 'search',
+    'opensearch': 'search', 'kafka': 'kafka', 'mongodb': 'mongodb', 'mssql': 'mssql',
+    'mysql': 'mysql', 'trino': 'trino', 'dynamodb': 'dynamodb', 'sftp': 'sftp',
+}
+
+
 class ExportError(Exception):
     def __init__(self, problems: List[str]):
         super().__init__('\n'.join(problems))
@@ -107,6 +118,15 @@ class Capture:
         return [p['stream'] for p in self.manifest['pipelines'] if p.get('stream')]
 
     @property
+    def integration_connectors(self) -> List[Tuple[str, Dict]]:
+        """Each data integration pipeline's source and destination: (role, connector)."""
+        return [
+            (role, p['integration'][role])
+            for p in self.manifest['pipelines'] if p.get('integration')
+            for role in ('source', 'destination')
+        ]
+
+    @property
     def connector_kinds(self) -> Set[str]:
         kinds = set()
         for stream in self.streams:
@@ -123,6 +143,10 @@ class Capture:
     def engine_features(self) -> List[str]:
         """The engine's optional connectors the streams use, and its contract checker."""
         features = {ENGINE_FEATURES[k] for k in self.connector_kinds if k in ENGINE_FEATURES}
+        features.update(
+            SINGER_FEATURES[c['name']] for _, c in self.integration_connectors
+            if c.get('runtime', 'engine') == 'engine' and c['name'] in SINGER_FEATURES
+        )
         if self.has_checks:
             features.add('checks')
         if self.has_stream_sql:
@@ -178,6 +202,8 @@ class Capture:
         # stream's SQL blocks run in the engine.
         # Stream sinks the engine has no connector for run MageML's sink classes there too.
         return any(
+            c.get('runtime') == 'python' for _, c in self.integration_connectors
+        ) or any(
             b['language'] in ('python', 'r')
             for p in self.manifest['pipelines'] for b in p['blocks']
         ) or any(b['language'] == 'sql' for b in _batch_blocks(self.manifest)) or any(

@@ -243,6 +243,44 @@ trigger. [Stream services](/production/stream-services) lists the sources and si
 service runs, what each one guarantees, the messages blocks get, throughput, and every
 connector's settings.
 
+## Data integration pipelines
+
+From 0.7.0 a data integration pipeline exports too. The service copies each stream its
+catalog selects into the destination, one stream after another, and records each stream as
+a step of the run:
+
+```text
+COMPLETED pg_copy  run 01a2488d-d321-732e-84d6-faca290195a2  100 ms
+  ok    orders      99 ms
+```
+
+- **The engine runs the connectors.** The service runs the source and the destination as
+  the engine's own Rust connectors (`mage-service singer`), the same that MageML runs, so
+  the image needs no Python for them.
+- **Or their Python programs.** Write `singer_runtime: python` in a source's or
+  destination's config to run MageML's earlier Python program instead. A connector the
+  engine does not have, such as the Snowflake destination, runs as its Python program
+  without the setting. Only then does the image carry Python and the connector's
+  libraries; the export lists which connector runs where:
+
+  ```text
+  pg_copy: data integration, postgresql (engine) to postgresql (engine), 1 stream(s): orders
+  ```
+
+  `singer_runtime: engine` refuses the export when the engine has no such connector.
+- **Secrets stay in the environment.** Settings read with `env_var()` or
+  `mage_secret_var()` are filled in from the service's environment; a password written in
+  the block's file is refused, as for stream connectors.
+- **State.** Each stream keeps the destination's state in the service's data folder
+  (`integration/<pipeline>/<stream>`), so an INCREMENTAL or LOG_BASED stream's next run
+  reads from where the last one ended. Keep the data folder on a volume.
+- **One run at a time**, so two runs never read the same bookmark. A FULL_TABLE stream's
+  table is emptied first when the destination has `truncate_before_full_table_sync`.
+- **Not yet:** transformer blocks between the source and the destination are refused by
+  name.
+
+The tutorial [Copy a table in a service](/guides/integration-service) exports one and runs it.
+
 ## Update the service
 
 After you change the pipelines in MageML, export again over the same folder and rebuild:

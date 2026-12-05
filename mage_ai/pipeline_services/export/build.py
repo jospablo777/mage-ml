@@ -15,8 +15,17 @@ from .pipelines import describe_trigger
 def report(capture_: Capture) -> str:
     lines = [f'Service {capture_.name}, from project {capture_.project.name}', '']
     for pipeline in capture_.manifest['pipelines']:
-        lines.append(f"{pipeline['uuid']}: {len(pipeline['blocks'])} blocks, "
-                     f"at most {pipeline['max_concurrent_runs']} run(s) at once")
+        integration = pipeline.get('integration')
+        if integration:
+            source, destination = integration['source'], integration['destination']
+            streams = [s.get('tap_stream_id') or s.get('stream') for s in integration['streams']]
+            lines.append(f"{pipeline['uuid']}: data integration, {source['name']} "
+                         f"({source['runtime']}) to {destination['name']} "
+                         f"({destination['runtime']}), {len(streams)} stream(s): "
+                         f"{', '.join(streams)}")
+        else:
+            lines.append(f"{pipeline['uuid']}: {len(pipeline['blocks'])} blocks, "
+                         f"at most {pipeline['max_concurrent_runs']} run(s) at once")
         for block in pipeline['blocks']:
             # Window blocks are computed by the engine and have no retries.
             retry = (block.get('retry') or {}).get('retries')
