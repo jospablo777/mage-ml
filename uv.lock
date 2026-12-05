@@ -1358,7 +1358,7 @@ wheels = [
 
 [[package]]
 name = "column-atlas-native"
-version = "0.2.4"
+version = "0.2.5"
 source = { editable = "rust/column_atlas" }
 
 [[package]]
@@ -4356,7 +4356,7 @@ wheels = [
 
 [[package]]
 name = "mage-integrations"
-version = "0.2.2"
+version = "0.2.3"
 source = { editable = "mage_integrations" }
 dependencies = [
     { name = "backoff" },
@@ -5117,7 +5117,7 @@ dev = [
 
 [[package]]
 name = "mageml-engine"
-version = "0.2.3"
+version = "0.2.4"
 source = { editable = "packages/mageml-engine" }
 
 [[package]]

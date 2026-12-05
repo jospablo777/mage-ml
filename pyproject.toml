@@ -22,7 +22,7 @@ dependencies = [
   "cachetools",
   "click>=8.3.3",
   # ColumnAtlas, the block output explorer: a Rust extension built from rust/column_atlas.
-  "column-atlas-native==0.2.4",
+  "column-atlas-native==0.2.5",
   "Faker>=40.41",
   "GitPython>=3.2,<4",
   "Jinja2>=3.1.6",
@@ -284,7 +284,7 @@ trino = [
 ]
 # Data integration: MageML's Singer connectors, and the engine, which runs the 23 whose
 # Python programs it replaced (docs/data-integrations/overview.mdx lists them).
-integrations = ["mage-integrations==0.2.2", "mageml-engine>=0.2.3"]
+integrations = ["mage-integrations==0.2.3", "mageml-engine>=0.2.4"]
 # Every Python connector's libraries too (the Docker image's and CI's); a single one is
 # mage-integrations[<connector>], such as mage-integrations[snowflake].
 integrations-all = ["mage-ml[integrations]", "mage-integrations[all]==0.2.2"]
@@ -294,7 +294,7 @@ singer-python = ["mage-ml[integrations]", "mage-integrations[singer-python]==0.2
 # Dependency profile used by the container image.
 # The Rust engine, mage-service: stream and pipeline services, and the scheduler's jobs in
 # warm workers (on by default when it is installed; MAGE_JOB_ENGINE=off turns it off).
-services = ["mageml-engine>=0.2.3"]
+services = ["mageml-engine>=0.2.4"]
 all = [
   "mage-ml[airtable]",
   "mage-ml[azure]",
