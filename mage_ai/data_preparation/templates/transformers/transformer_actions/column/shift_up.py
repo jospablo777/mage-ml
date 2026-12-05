@@ -5,7 +5,7 @@
 
     Shifts value in the selected column down by specified number periods.
 
-    Docs: https://github.com/jospablo777/mage-ml/blob/master/docs-md/guides/blocks/transformer-blocks.md#shift-up
+    Docs: https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/transformer-blocks.md#shift-up
     """
     action = build_transformer_action(
         df,

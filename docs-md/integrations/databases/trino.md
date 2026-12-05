@@ -37,7 +37,7 @@ default:
 ## How to use
 
 1. Trino must be running on a remote server or on your local workstation.
-Read these [instructions](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/destinations/trino/README.md#run-trino-locally)
+Read these [instructions](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/destinations/trino/README.md#run-trino-locally)
 to run Trino locally.
 
 1. Create a new pipeline or edit an existing pipeline.

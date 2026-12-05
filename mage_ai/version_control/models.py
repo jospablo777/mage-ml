@@ -255,7 +255,7 @@ class Branch(BaseVersionControl):
 
         if len([line for line in base.list() if line and line.strip()]) == 0:
             # Need to fake a local branch until user makes a commit.
-            name = 'master'
+            name = 'main'
 
             output = base.run('reflog')
             if output:

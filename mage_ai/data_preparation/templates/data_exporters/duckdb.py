@@ -14,7 +14,7 @@ def export_data_to_duckdb(df: DataFrame, **kwargs) -> None:
     Template for exporting data to DuckDB database.
     Specify your configuration settings in 'io_config.yaml'.
 
-    Docs: https://github.com/jospablo777/mage-ml/blob/master/docs-md/design/data-loading.md#duckdb
+    Docs: https://github.com/jospablo777/mage-ml/blob/main/docs-md/design/data-loading.md#duckdb
     """
     table_name = 'your_table_name'  # Specify the name of the table to export data to
     config_path = path.join(get_repo_path(), 'io_config.yaml')

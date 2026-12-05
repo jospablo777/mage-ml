@@ -6,7 +6,7 @@ so a missing setup is explained with the commands and the guide that fix it.
 import shutil
 from typing import Dict, List, Optional
 
-DOCS = 'https://github.com/jospablo777/mage-ml/blob/master/docs-md/guides/blocks'
+DOCS = 'https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks'
 # The extras add the Python side: database clients such as postgres. R and Rust themselves
 # are installed outside Python; their extras install nothing and only name the intent.
 INSTALL = 'uv pip install "mage-ml[r,rust,postgres]"'

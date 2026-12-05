@@ -314,7 +314,7 @@ async def build_clone(
             settings=([] if model else [
                 dict(
                     label='Branch to clone',
-                    placeholder='e.g. master',
+                    placeholder='e.g. main',
                     name='request.payload.version_control_branch.name',
                     display_settings=dict(icon_uuid='BranchAlt'),
                     monospace=True,
@@ -432,7 +432,7 @@ async def build_branch_generic_action(model: Branch, items: List[Dict], action_l
                     icon_uuid='BranchAlt',
                 ),
                 name='request.resource_id',
-                placeholder='e.g. master',
+                placeholder='e.g. main',
                 type=InteractionInputType.DROPDOWN_MENU,
                 options=[
                     dict(

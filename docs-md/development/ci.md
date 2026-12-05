@@ -82,7 +82,7 @@ Contract tests guard the repository itself: `test_dependency_contracts.py`,
 
 Tests that compile Rust blocks belong to the xdist group `rust_builds`
 (`integration_tests/conftest.py`): list a new module there. See
-[integration_tests/README.md](https://github.com/jospablo777/mage-ml/blob/master/integration_tests/README.md) for how tables are compared.
+[integration_tests/README.md](https://github.com/jospablo777/mage-ml/blob/main/integration_tests/README.md) for how tables are compared.
 
 ### Browser test helpers (`mage_ai/frontend/tests`)
 
@@ -110,7 +110,7 @@ Tests that run blocks restart the kernel in `beforeEach`.
 
 | Workflow | When | What it checks |
 | --- | --- | --- |
-| `build_and_test.yml` | Push to `master` and pull requests that change `mage_ai/`, `mage_integrations/`, `vendor/`, `runtimes/`, `rust/`, `integration_tests/`, `pyproject.toml`, `uv.lock` or the workflow; manual | Lint, Rust, packaging, integration tests, unit tests and the browser tests |
+| `build_and_test.yml` | Push to `main` and pull requests that change `mage_ai/`, `mage_integrations/`, `vendor/`, `runtimes/`, `rust/`, `integration_tests/`, `pyproject.toml`, `uv.lock` or the workflow; manual | Lint, Rust, packaging, integration tests, unit tests and the browser tests |
 | `dependency_audit.yml` | Dependency changes; daily 06:20 UTC; manual | Known vulnerabilities in the Python, Rust and JavaScript dependencies (`scripts/audit_dependencies.sh`) |
 | `dependency_fixes.yml` | Daily 05:40 UTC; manual | Updates the vulnerable dependencies (`scripts/fix_vulnerabilities.py`) and opens the `security/dependency-fixes` pull request, on which it starts the tests and the audit |
 | `codeql-analysis.yml` | Tuesdays 16:24 UTC; manual | CodeQL code scanning |
@@ -155,7 +155,7 @@ limited to 10 GB), saved by the pipelines group.
 
 | What | Why |
 | --- | --- |
-| Caches are saved from master only; branches restore master's | The repository has 10 GB of caches. Branch copies (the daily dependency fixes saved 1.5 GB of Rust blocks and the R library) pushed master's out, and the next master run built them again: ColumnAtlas from source in every job (11 minutes), the R library (47 minutes) |
+| Caches are saved from main only; branches restore main's | The repository has 10 GB of caches. Branch copies (the daily dependency fixes saved 1.5 GB of Rust blocks and the R library) pushed main's out, and the next main run built them again: ColumnAtlas from source in every job (11 minutes), the R library (47 minutes) |
 | The R environment reads Posit's snapshot of the day `rv.lock` was written (`rproject.toml`) | `cran/latest` has binaries of each package's newest version only, so the locked duckdb 1.5.6 built from source for 47 minutes whenever its cache was gone. Move the date when the lock changes; a package still built from source builds on every CPU (`MAKEFLAGS=-j4`) |
 | Unit tests run on four workers, a file's tests on one (`-n 4 --dist loadfile`) | 42 minutes in one process. Each worker has its own test database (`test<worker>.db`) and each test class its own project folder. A test must not depend on what an earlier file in its process left: a kernel left running, a path added to `sys.path` |
 | Every integration group builds Rust blocks with the same features (`MAGE_RUST_FEATURES`) | With each group's own features, Polars built again in every group but the one that saved the cache (9 to 18 minutes each) |
@@ -210,7 +210,7 @@ Each row is a failure CI has had, what it looked like, and the rule that prevent
 | Symptom | Cause | Rule |
 | --- | --- | --- |
 | The contract job fails | The tag and the `pyproject.toml` version differ | Tag `v<version>` exactly |
-| Publishing is refused | The `github-pages` environment allows only `master` | Run the workflow from `master` |
+| Publishing is refused | The `github-pages` environment allows only `main` and `v*` tags | Run the workflow from the release tag |
 | Publishing waits | The `release` environment needs a reviewer's approval | Approve the run in GitHub |
 
 ## Run the checks locally

@@ -2,7 +2,7 @@
 
 *Development (local) and production (cloud) using GitHub Actions.*
 
-The repository has GitHub Actions templates for deploying to [AWS ECS, GCP Cloud Run, and Azure](https://github.com/jospablo777/mage-ml/tree/master/templates/github_actions).
+The repository has GitHub Actions templates for deploying to [AWS ECS, GCP Cloud Run, and Azure](https://github.com/jospablo777/mage-ml/tree/main/templates/github_actions).
 
 Before you configure your action, follow the [MageML project setup instructions](repository-setup.md).
 
@@ -67,7 +67,7 @@ Before you configure your action, follow the [MageML project setup instructions]
 11. On the left side, click the button labeled **New workflow**.
 12. Find the link labeled **`set up a workflow yourself`** and click it.
 13. Copy the contents from the GitHub Action YAML file for AWS at
-    [templates/github_actions/build_and_deploy_to_aws_ecs.yml](https://github.com/jospablo777/mage-ml/blob/master/templates/github_actions/build_and_deploy_to_aws_ecs.yml),
+    [templates/github_actions/build_and_deploy_to_aws_ecs.yml](https://github.com/jospablo777/mage-ml/blob/main/templates/github_actions/build_and_deploy_to_aws_ecs.yml),
     and paste it into the textarea.
 14. Change the following values under the key labeled `env`:
 
@@ -92,7 +92,7 @@ env:
 
 1. Click the button labeled **Start commit** in the top right corner.
 2. Click the button labeled **Commit new file**.
-3. Every time you merge a pull request into the master branch, this GitHub
+3. Every time you merge a pull request into the main branch, this GitHub
    Action will run, building a Docker image using your GitHub code, then
    updating AWS ECS to use the new image with the updated code.
 
@@ -114,7 +114,7 @@ env:
 6. On the left side, click the button labeled **New workflow**.
 7. Find the link labeled **`set up a workflow yourself`** and click it.
 8. Copy the contents from the GitHub Action YAML file for GCP at
-   [templates/github_actions/build_and_deploy_to_gcp_cloud_run.yml](https://github.com/jospablo777/mage-ml/blob/master/templates/github_actions/build_and_deploy_to_gcp_cloud_run.yml),
+   [templates/github_actions/build_and_deploy_to_gcp_cloud_run.yml](https://github.com/jospablo777/mage-ml/blob/main/templates/github_actions/build_and_deploy_to_gcp_cloud_run.yml),
    and paste it into the textarea.
 9. Change the following values under the key labeled `env`:
 
@@ -137,7 +137,7 @@ env:
 
 10. Click the button labeled **Start commit** in the top right corner.
 11. Click the button labeled **Commit new file**.
-12. Every time you merge a pull request into the master branch, this GitHub
+12. Every time you merge a pull request into the main branch, this GitHub
     Action will run, building a Docker image using your GitHub code, then
     updating Google Cloud Run to use the new image with the updated code.
 
@@ -145,7 +145,7 @@ env:
 
 MageML can be deployed to Azure using GitHub Actions.
 
-The template for deploying to an Azure Container instance is located [here](https://github.com/jospablo777/mage-ml/blob/master/templates/github_actions/build_and_deploy_to_azure_container_instance.yml) and based off the "GitHub Workflow" option in Azure's docs.
+The template for deploying to an Azure Container instance is located [here](https://github.com/jospablo777/mage-ml/blob/main/templates/github_actions/build_and_deploy_to_azure_container_instance.yml) and based off the "GitHub Workflow" option in Azure's docs.
 
 To configure this workflow, you will need to add the following secrets to your GitHub repo:
 

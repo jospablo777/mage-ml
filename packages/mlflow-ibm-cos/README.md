@@ -30,4 +30,4 @@ With an API key, presigned URLs are not possible (COS presigns only with HMAC ke
 MLflow's artifact proxy on (the default with `--artifacts-destination`).
 
 The code is MageML's (`mage_ai/services/ibm`); MageML has the same support built in. See the
-[IBM Cloud guide](https://github.com/jospablo777/mage-ml/blob/master/docs-md/integrations/ibm-cloud.md).
+[IBM Cloud guide](https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/ibm-cloud.md).

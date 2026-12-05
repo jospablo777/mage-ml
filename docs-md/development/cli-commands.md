@@ -266,7 +266,7 @@ mage contract-compat <project_path> <name> [--base <git_revision>]
 ```
 
 **Options:**
-- `--base` (optional): The revision to compare with (default: `HEAD`, the last commit); `origin/master` in a pull request's CI
+- `--base` (optional): The revision to compare with (default: `HEAD`, the last commit); `origin/main` in a pull request's CI
 
 ---
 
@@ -563,7 +563,7 @@ mage clean-old-logs /path/to/project
 
 ## Additional Resources
 
-- [MageML CLI source](https://github.com/jospablo777/mage-ml/tree/master/mage_ai/cli)
+- [MageML CLI source](https://github.com/jospablo777/mage-ml/tree/main/mage_ai/cli)
 - [Project Setup Guide](project/setup.md) - Learn how to set up a MageML project
 
 ---

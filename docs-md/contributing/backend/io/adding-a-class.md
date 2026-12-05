@@ -6,7 +6,7 @@
 
 IO classes are the code that lets MageML read and write data. When you configure your [`io_config`](../../../development/io_config.md) to use a source or destination, you're telling MageML to use a specific IO class.
 
-IO classes are defined [here](https://github.com/jospablo777/mage-ml/tree/master/mage_ai/io) in the MageML repository. There are a few different types of IO classes: some are for reading data, some are for writing data, and some are for both.
+IO classes are defined [here](https://github.com/jospablo777/mage-ml/tree/main/mage_ai/io) in the MageML repository. There are a few different types of IO classes: some are for reading data, some are for writing data, and some are for both.
 
 ## Why should I contribute?
 
@@ -22,7 +22,7 @@ The first step to contributing an IO class is to configure your development envi
 
 Once configured, you'll want to create a new file in the `mage_ai/io` directory. The file should be named after the IO class you're contributing. For example, if you're contributing an IO class called `MyIOClass`, you should create a file called `my_io_class.py`.
 
-Some IO classes are relatively straightforward, like [exporting to local files](https://github.com/jospablo777/mage-ml/blob/master/mage_ai/io/file.py) or [writing to Google Sheets](https://github.com/jospablo777/mage-ml/blob/master/mage_ai/io/google_sheets.py). Others, like full database integrations, can be pretty complex. [Google BigQuery](https://github.com/jospablo777/mage-ml/blob/master/mage_ai/io/bigquery.py) is a good example of a complex IO class.
+Some IO classes are relatively straightforward, like [exporting to local files](https://github.com/jospablo777/mage-ml/blob/main/mage_ai/io/file.py) or [writing to Google Sheets](https://github.com/jospablo777/mage-ml/blob/main/mage_ai/io/google_sheets.py). Others, like full database integrations, can be pretty complex. [Google BigQuery](https://github.com/jospablo777/mage-ml/blob/main/mage_ai/io/bigquery.py) is a good example of a complex IO class.
 
 Most classes are platform specific, but for a database, you might need the following methods:
 
@@ -56,4 +56,4 @@ In order to test your class, you should perform all of the methods you defined i
    ```
 
 5. Commit with a message that says what changed and why, push the branch to your fork, and
-   open a pull request against `master`. Describe how you tested it.
+   open a pull request against `main`. Describe how you tested it.

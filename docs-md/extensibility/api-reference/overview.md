@@ -187,7 +187,7 @@ If you'd like to contribute a new endpoint, you'll need to create one of each. T
 
 **Presenters** determine what attributes of the resource are returned to the client in the response. You can have different sets of attributes be included in the response based on the action (e.g. create, detail, delete, list, update) or a custom format.
 
-For examples of each, see the [`mage_ai/api`](https://github.com/jospablo777/mage-ml/tree/master/mage_ai/api) directory.
+For examples of each, see the [`mage_ai/api`](https://github.com/jospablo777/mage-ml/tree/main/mage_ai/api) directory.
 
 ## Testing
 

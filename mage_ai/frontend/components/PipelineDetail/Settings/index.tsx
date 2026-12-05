@@ -697,7 +697,7 @@ function PipelineSettings({
 
         <Text muted>
           For more information on this setting, please read the <Link
-            href="https://github.com/jospablo777/mage-ml/blob/master/docs-md/production/configuring-production-settings/compute-resource.md#pipeline-executor"
+            href="https://github.com/jospablo777/mage-ml/blob/main/docs-md/production/configuring-production-settings/compute-resource.md#pipeline-executor"
             openNewWindow
           >
             documentation
@@ -772,7 +772,7 @@ function PipelineSettings({
 
         <Text muted>
           For more information on this setting, please read the <Link
-            href="https://github.com/jospablo777/mage-ml/blob/master/docs-md/orchestration/pipeline-runs/retrying-block-runs.md"
+            href="https://github.com/jospablo777/mage-ml/blob/main/docs-md/orchestration/pipeline-runs/retrying-block-runs.md"
             openNewWindow
           >
             documentation

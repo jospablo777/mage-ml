@@ -62,7 +62,7 @@ This is where majority of the destination logic will exist.
 
 #### Examples
 
-[`mage_integrations/destinations/amazon_s3/__init__.py`](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/destinations/amazon_s3/__init__.py)
+[`mage_integrations/destinations/amazon_s3/__init__.py`](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/destinations/amazon_s3/__init__.py)
 
 ### `README.md`
 
@@ -74,10 +74,10 @@ Document how to configure and use your destination in the `README.md` file.
 
 In the `mage_integrations/destinations/sample_dest/__init__.py`,
 create a new class named after your destination and subclass the
-[base destination class](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/destinations/base.py).
+[base destination class](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/destinations/base.py).
 
 If you're adding a destination for a SQL data warehouse or database, you can subclass the
-[base sql destination class](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/destinations/sql/base.py)
+[base sql destination class](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/destinations/sql/base.py)
 
 ```python
 from mage_integrations.destinations.base import Destination
@@ -113,11 +113,11 @@ if __name__ == '__main__':
 
 ## 4. Add your destination to the UI (optional)
 
-Add the new destination to the `DESTINATIONS` list constant in this file: https://github.com/jospablo777/mage-ml/blob/master/mage_ai/data_integrations/destinations/constants.py
+Add the new destination to the `DESTINATIONS` list constant in this file: https://github.com/jospablo777/mage-ml/blob/main/mage_ai/data_integrations/destinations/constants.py
 
 ## 5. Test your destination
 
-Follow this [doc](https://github.com/jospablo777/mage-ml/tree/master/mage_integrations) to test your new destination.
+Follow this [doc](https://github.com/jospablo777/mage-ml/tree/main/mage_integrations) to test your new destination.
 
 To test the destination in the UI, run MageML from your checkout. `mage_integrations` is a
 uv workspace member of the repository, so `uv sync` installs your local copy in editable

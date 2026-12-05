@@ -16,14 +16,14 @@ done
 # Use the stdin_filename variable
 # echo "The value of --stdin-filename is: $stdin_filename"
 
-# git diff --name-only master...HEAD | \
+# git diff --name-only main...HEAD | \
 #   grep -v '^mage_ai/server/frontend_dist/' | \
 #   grep -v '^mage_ai/server/frontend_dist_base_path_template/' | \
 #   grep -E '\.(js|jsx|ts|tsx)$' | \
   # xargs
 # prettier --config mage_ai/frontend/.prettierrc $stdin_filename --write
 
-# git diff --name-only master...HEAD | \
+# git diff --name-only main...HEAD | \
 #   grep -v '^mage_ai/server/frontend_dist/' | \
 #   grep -v '^mage_ai/server/frontend_dist_base_path_template/' | \
 #   grep -E '\.(js|jsx|ts|tsx)$' | \

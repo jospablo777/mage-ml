@@ -247,7 +247,7 @@ class Git:
                             raise TimeoutError(
                                 "Connecting to remote timed out, make sure your SSH key is set up properly"  # noqa: E501
                                 " and your repository host is added as a known host. More information here:"  # noqa: E501
-                                " https://github.com/jospablo777/mage-ml/blob/master/docs-md/guides/git/configure.md")  # noqa: E501
+                                " https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/git/configure.md")  # noqa: E501
                     return func(self, *args, **kwargs)
             elif self.auth_type == AuthType.HTTPS:
                 token = self.get_access_token()

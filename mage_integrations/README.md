@@ -1,7 +1,7 @@
 ## Set up
 
 1. Pull the `mage-ai` repository and `cd` into it.
-2. Run Mage in a development Docker container using `./scripts/dev.sh [PROJECT NAME]`. This starts Mage and allows us to make changes in realtime. See [this page](https://github.com/jospablo777/mage-ml/blob/master/docs-md/contributing/overview.md) for more details.
+2. Run Mage in a development Docker container using `./scripts/dev.sh [PROJECT NAME]`. This starts Mage and allows us to make changes in realtime. See [this page](https://github.com/jospablo777/mage-ml/blob/main/docs-md/contributing/overview.md) for more details.
 3. Open another terminal and run:
     ```bash
     docker exec -it mage-ai-server-1 bash
@@ -108,7 +108,7 @@ python3 mage_integrations/sources/github/__init__.py \
   --selected_streams '["commits"]' > mage_integrations/TEST_CATALOG.json
 ```
 
-Your catalog will now contain the schemas for the streams you selected. We need to enable a schema now— this is usually handled by the Mage UI, but we can do it ourselves.
+Your catalog will now contain the schemas for the streams you selected. We need to enable a schema now. This is usually handled by the Mage UI, but we can do it ourselves.
 
 For each stream in `TEST_CATALOG.json`, find the nested `metadata` key and add a `"selected": true`:
 

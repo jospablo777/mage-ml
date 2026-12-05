@@ -219,7 +219,7 @@ uv run --no-sync mage start my_project
 
 Select more extras with `--extra`. A later `uv sync` removes the extras you leave out,
 so list them all, or use `uv run --no-sync` in an environment already synchronized.
-See [the development guide](https://github.com/jospablo777/mage-ml/blob/master/README_dev.md)
+See [the development guide](https://github.com/jospablo777/mage-ml/blob/main/README_dev.md)
 for tests and frontend development.
 
 </details>
@@ -232,7 +232,7 @@ for tests and frontend development.
 
 **2. Download and update the Kubernetes config file**
 
-Download the Kubernetes config file [here](https://github.com/jospablo777/mage-ml/blob/master/kube/app.yaml).
+Download the Kubernetes config file [here](https://github.com/jospablo777/mage-ml/blob/main/kube/app.yaml).
 Set `image` to an image built from the repository's Dockerfile that your cluster
 can pull, and replace `/path/to/mage_project` with the path where you want to store
 your projects.

@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.urls]
-Source = "https://github.com/jospablo777/mage-ml/tree/master/packages/mlflow-ibm-cos"
+Source = "https://github.com/jospablo777/mage-ml/tree/main/packages/mlflow-ibm-cos"
 
 [project.entry-points."mlflow.artifact_repository"]
 cos = "mlflow_ibm_cos.mlflow_cos:COSArtifactRepository"

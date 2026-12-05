@@ -24,7 +24,7 @@ will need to have a CodeCommit repo already set up that has your MageML project 
 
 Your CodeCommit repository should have a Dockerfile in the top level of your CodeCommit.
 MageML has no published image, so the Dockerfile should start `FROM` a MageML image you
-built from the [MageML repository's Dockerfile](https://github.com/jospablo777/mage-ml/blob/master/Dockerfile)
+built from the [MageML repository's Dockerfile](https://github.com/jospablo777/mage-ml/blob/main/Dockerfile)
 and pushed to your registry, then copy your project code into it.
 
 You will also need to add a `buildspec.yml` file to your repository.

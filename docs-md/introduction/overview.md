@@ -29,7 +29,7 @@ one R session.
 | [Feast features](../guides/blocks/feast-features.md) | Read and write features in a Feast feature server with values kept exact. |
 | [ColumnAtlas](../guides/blocks/column-atlas.md) | Explore a block's output: profiles and charts over the whole dataset. |
 
-The [release notes](https://github.com/jospablo777/mage-ml/blob/master/docs/development/release-notes.md)
+The [release notes](https://github.com/jospablo777/mage-ml/blob/main/docs/development/release-notes.md)
 list every change from Mage 0.9.79, including the fixes to values Mage changed or lost
 without an error.
 

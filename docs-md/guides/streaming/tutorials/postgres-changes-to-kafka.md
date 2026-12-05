@@ -12,7 +12,7 @@ on where the stream stopped. It takes about fifteen minutes.
 - MageML installed, and the stream engine: `uv pip install "mage-ml[services]"` (see
   [Run a service locally](../../../production/services-page.md#run-a-service-locally) for other
   platforms).
-- Docker, for PostgreSQL and Kafka. With the [playground](https://github.com/jospablo777/mage-ml/tree/master/playground),
+- Docker, for PostgreSQL and Kafka. With the [playground](https://github.com/jospablo777/mage-ml/tree/main/playground),
   skip to step 3: `make playground-streams` has both, and the pipeline is `cdc_stream`.
 
 ## 1. Start PostgreSQL with logical replication, and Kafka

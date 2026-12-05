@@ -4,7 +4,7 @@ name: Docs
 # example `<topic>` in text, read as an unclosed tag) does not render at all.
 on:
   push:
-    branches: [master]
+    branches: [main]
     paths:
       - "docs/**"
       - ".github/workflows/docs.yml"

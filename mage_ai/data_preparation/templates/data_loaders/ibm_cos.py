@@ -15,7 +15,7 @@ def load_from_ibm_cos(*args, **kwargs):
     Template for loading data from an IBM Cloud Object Storage bucket.
     Specify your configuration settings in 'io_config.yaml'.
 
-    Docs: https://github.com/jospablo777/mage-ml/blob/master/docs-md/integrations/ibm-cloud.md#cloud-object-storage
+    Docs: https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/ibm-cloud.md#cloud-object-storage
     """
     config_path = path.join(get_repo_path(), 'io_config.yaml')
     config_profile = 'default'

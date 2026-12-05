@@ -2,7 +2,7 @@ name: Build and test
 
 on:
   push:
-    branches: [master]
+    branches: [main]
     paths:
       - "mage_ai/**"
       - "mage_integrations/**"
@@ -35,12 +35,12 @@ on:
   workflow_dispatch:
 
 # On a branch, a push replaces the runs of older commits: they tested code that is gone. On
-# master the running run finishes and the newest push waits behind it (GitHub keeps one
+# main the running run finishes and the newest push waits behind it (GitHub keeps one
 # waiting run per group, the latest), so pushing never throws away a run half done and
-# every master run reports.
+# every main run reports.
 concurrency:
   group: build-and-test-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   ENV: test_mage
@@ -95,7 +95,7 @@ jobs:
               # A tag push has no previous ref. Comparing against the merge base
               # keeps this to the commits that are not on the default branch yet,
               # instead of expanding to every file in the repository.
-              default_branch = os.environ.get('DEFAULT_BRANCH') or 'master'
+              default_branch = os.environ.get('DEFAULT_BRANCH') or 'main'
               try:
                   base = subprocess.check_output(
                       ['git', 'merge-base', f'origin/{default_branch}', 'HEAD'], text=True,
@@ -121,8 +121,8 @@ jobs:
               ], check=True)
           PY
 
-  # What changed since the last master run that passed, for the jobs that need only some
-  # pushes. Waiting master runs replace each other, so a push's own diff could miss a commit
+  # What changed since the last main run that passed, for the jobs that need only some
+  # pushes. Waiting main runs replace each other, so a push's own diff could miss a commit
   # whose run never ran; the last green run's commit cannot. Without one, everything runs.
   changes:
     name: Changes since the last green run
@@ -147,7 +147,7 @@ jobs:
             base=$(git merge-base "origin/$BASE_REF" HEAD)
           else
             base=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "Build and test" \
-              --branch master --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
+              --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
           fi
           if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "No green run to compare with: everything runs."
@@ -201,9 +201,9 @@ jobs:
         run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          # Saved from master only: branch copies pushed master's caches out of the 10 GB
-          # the repository has, and the next master run built them again.
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          # Saved from main only: branch copies pushed main's caches out of the 10 GB
+          # the repository has, and the next main run built them again.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           # The repository's cache limit is 30 GB (it was 10 GB, which evicted the integration
           # groups' caches, I-629); the block SDK's release build (Polars) is cached again.
           workspaces: |
@@ -291,7 +291,7 @@ jobs:
         run: rustup toolchain install "$RUST_VERSION" --profile minimal
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: rust/column_atlas -> target
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -340,7 +340,7 @@ jobs:
           # One ColumnAtlas build for this job and the unit tests (the same build twice took
           # 433 MB of the repository's 10 GB of caches).
           shared-key: column-atlas
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: rust/column_atlas -> target
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -470,7 +470,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: integration
-          save-if: ${{ matrix.id == 'pipelines' && github.ref == 'refs/heads/master' }}
+          save-if: ${{ matrix.id == 'pipelines' && github.ref == 'refs/heads/main' }}
           workspaces: |
             rust/column_atlas -> target
             mage_ai/pipeline_services/service -> target
@@ -548,7 +548,7 @@ jobs:
           MAKEFLAGS: -j4
         run: make -C integration_tests r-env
       - name: Save the R test environment
-        if: matrix.r && steps.r-env.outputs.cache-hit != 'true' && github.ref == 'refs/heads/master'
+        if: matrix.r && steps.r-env.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -626,7 +626,7 @@ jobs:
           mkdir -p ~/.cache/icr-images
           docker save ${{ steps.icr.outputs.images }} | zstd -q -T0 -3 -o "$archive"
       - name: Save the icr.io images
-        if: steps.icr.outputs.images != '' && steps.icr-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/master'
+        if: steps.icr.outputs.images != '' && steps.icr-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/icr-images
@@ -703,7 +703,7 @@ jobs:
       # after a warm-up that failed or ran out of time too: a cold all-features build took
       # longer than the warm-up's 30 min (run 46908974460), and the next run continues it.
       - name: Save the Rust blocks' build directory
-        if: (matrix.id == 'pipelines' || matrix.id == 'ml') && !cancelled() && steps.rust-blocks.outputs.cache-hit != 'true' && github.ref == 'refs/heads/master'
+        if: (matrix.id == 'pipelines' || matrix.id == 'ml') && !cancelled() && steps.rust-blocks.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/mage/rust/target
@@ -871,7 +871,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: column-atlas
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: rust/column_atlas -> target
       # The Rust block tests compile Polars into Mage's shared target directory; keep the
       # compiled dependencies between runs (not the incremental data or block binaries).
@@ -927,7 +927,7 @@ jobs:
           # Smaller cached target directory; CI builds each block once.
           CARGO_INCREMENTAL: "0"
       - name: Save the Rust blocks' build directory
-        if: always() && steps.unit-rust-blocks.outputs.cache-hit != 'true' && github.ref == 'refs/heads/master'
+        if: always() && steps.unit-rust-blocks.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: |

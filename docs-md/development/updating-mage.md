@@ -67,4 +67,4 @@ Then restart your containers so they use the new image.
 
 </details>
 
-Changes between versions are listed in the [release notes](https://github.com/jospablo777/mage-ml/blob/master/docs/development/release-notes.md).
+Changes between versions are listed in the [release notes](https://github.com/jospablo777/mage-ml/blob/main/docs/development/release-notes.md).

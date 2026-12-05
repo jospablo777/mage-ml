@@ -130,11 +130,11 @@ retyped, missing values allowed, a wider range or more allowed values, a unique 
 dropped) is breaking and needs a new major version, and any change needs a new version:
 
 ```bash
-mage contract-compat . customer_scores --base origin/master
+mage contract-compat . customer_scores --base origin/main
 ```
 
 ```text
-Contract customer_scores: 1.2.0 at origin/master, 1.3.0 now.
+Contract customer_scores: 1.2.0 at origin/main, 1.3.0 now.
 - breaking: segment allows new values: churned
 - compatible: column region was added, optional
 A breaking change needs a new major version; 1.2.0 to 1.3.0 keeps major 1.

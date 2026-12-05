@@ -16,7 +16,7 @@ on:
       - scripts/audit_dependencies.sh
       - scripts/yarn_audit.py
   push:
-    branches: [master]
+    branches: [main]
     paths:
       - '**/Cargo.lock'
       - '**/Cargo.toml'

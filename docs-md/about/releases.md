@@ -6,7 +6,7 @@
 
 Install the newest version of MageML
 
-**[MageML release notes](https://github.com/jospablo777/mage-ml/blob/master/docs/development/release-notes.md)**
+**[MageML release notes](https://github.com/jospablo777/mage-ml/blob/main/docs/development/release-notes.md)**
 
 Changes in each MageML release
 

@@ -64,7 +64,7 @@ def spawn_pty(argv, env=None, cwd=None, dimensions=(24, 80)):
 
     from ptyprocess import PtyProcessUnicode
 
-    master, replica = os.openpty()
+    primary, replica = os.openpty()
     try:
         rows, cols = dimensions
         fcntl.ioctl(replica, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
@@ -76,11 +76,11 @@ def spawn_pty(argv, env=None, cwd=None, dimensions=(24, 80)):
             setsid=True,
         )
     except BaseException:
-        os.close(master)
+        os.close(primary)
         raise
     finally:
         os.close(replica)
-    process = PtyProcessUnicode(pid, master)
+    process = PtyProcessUnicode(pid, primary)
     process.argv = argv
     process.env = env
     process.launch_dir = cwd

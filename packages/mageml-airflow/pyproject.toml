@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.urls]
-Source = "https://github.com/jospablo777/mage-ml/tree/master/packages/mageml-airflow"
+Source = "https://github.com/jospablo777/mage-ml/tree/main/packages/mageml-airflow"
 
 [project.entry-points.apache_airflow_provider]
 provider_info = "mageml_airflow:get_provider_info"

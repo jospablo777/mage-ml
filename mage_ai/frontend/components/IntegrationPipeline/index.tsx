@@ -767,7 +767,7 @@ function IntegrationPipeline({
                         </AccordionPanel>
                       </Accordion>
 
-                      {buildVariablesTable('https://github.com/jospablo777/mage-ml/blob/master/docs-md/guides/data-integration-pipeline.md#configure-source')}
+                      {buildVariablesTable('https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/data-integration-pipeline.md#configure-source')}
                     </Spacing>
                   )}
 
@@ -1076,7 +1076,7 @@ function IntegrationPipeline({
                       <Text default>
                         For more information on how to configure this destination,
                         read the <Link
-                          href={`https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/destinations/${dataExporterBlockContent.destination}/README.md`}
+                          href={`https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/destinations/${dataExporterBlockContent.destination}/README.md`}
                           openNewWindow
                           primary
                         >
@@ -1085,7 +1085,7 @@ function IntegrationPipeline({
                       </Text>
                     )}
 
-                    {buildVariablesTable('https://github.com/jospablo777/mage-ml/blob/master/docs-md/guides/data-integration-pipeline.md#configure-destination')}
+                    {buildVariablesTable('https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/data-integration-pipeline.md#configure-destination')}
                   </Spacing>
                 </>
               )}

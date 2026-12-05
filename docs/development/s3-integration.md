@@ -157,7 +157,7 @@ The Delta Lake destinations (S3, Azure and the shared base) failed to import sin
 deltalake was upgraded to 0.20 (upstream #5541, November 2024): the writer copied from an
 older deltalake imported names that no longer exist. Before that, the S3 destination's
 table URI passed a list to `posixpath.join`, which raised TypeError on every export
-since September 2023. Both are broken on upstream master.
+since September 2023. Both are broken upstream.
 
 The destination now writes with deltalake's `write_deltalake`. Measured against MinIO
 with the old type handling replaced:

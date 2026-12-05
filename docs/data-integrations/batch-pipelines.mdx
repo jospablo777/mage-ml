@@ -331,7 +331,7 @@ for sources.
 | --- | --- |
 | Argument | `discover_streams` |
 | Argument values | `False`, `True` |
-| Description | If `True`, there will be a list of stream names available in the function’s body via the keyword argument `selected_streams`; e.g. `kwargs['selected_streams']`. This list of stream names are retrieved by the source’s underlying code in the [Mage Integrations library](https://github.com/jospablo777/mage-ml/tree/master/mage_integrations/mage_integrations/sources). |
+| Description | If `True`, there will be a list of stream names available in the function’s body via the keyword argument `selected_streams`; e.g. `kwargs['selected_streams']`. This list of stream names are retrieved by the source’s underlying code in the [Mage Integrations library](https://github.com/jospablo777/mage-ml/tree/main/mage_integrations/mage_integrations/sources). |
 | Available in | Sources only |
 
 #### Keyword arguments inside the decorated function
@@ -380,7 +380,7 @@ The following keyword arguments are only available in the decorated function’s
 | Sample code | `kwargs['discover_streams_func']` |
 | Return value type | `Callable` |
 | Sample return value | If function is invoked, the return value is the same as `selected_streams` above. |
-| Description | A list of stream names are retrieved by the source’s underlying code in the [Mage Integrations library](https://github.com/jospablo777/mage-ml/tree/master/mage_integrations/mage_integrations/sources). |
+| Description | A list of stream names are retrieved by the source’s underlying code in the [Mage Integrations library](https://github.com/jospablo777/mage-ml/tree/main/mage_integrations/mage_integrations/sources). |
 | Available in | Sources only |
 
 ### `@data_integration_catalog`

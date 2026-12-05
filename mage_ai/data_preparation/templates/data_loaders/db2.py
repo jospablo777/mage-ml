@@ -15,7 +15,7 @@ def load_data_from_db2(*args, **kwargs):
     Template for loading data from an IBM Db2 database.
     Specify your configuration settings in 'io_config.yaml'.
 
-    Docs: https://github.com/jospablo777/mage-ml/blob/master/docs-md/integrations/ibm-cloud.md#db2
+    Docs: https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/ibm-cloud.md#db2
     """
     query = 'your Db2 query'  # Specify your SQL query here
     config_path = path.join(get_repo_path(), 'io_config.yaml')

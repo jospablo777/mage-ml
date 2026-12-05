@@ -14,7 +14,7 @@ def export_data_to_db2(df: DataFrame, **kwargs) -> None:
     Template for exporting data to an IBM Db2 database.
     Specify your configuration settings in 'io_config.yaml'.
 
-    Docs: https://github.com/jospablo777/mage-ml/blob/master/docs-md/integrations/ibm-cloud.md#db2
+    Docs: https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/ibm-cloud.md#db2
     """
     schema_name = None  # The user's schema by default
     table_name = 'your_table_name'  # Specify the name of the table to export data to

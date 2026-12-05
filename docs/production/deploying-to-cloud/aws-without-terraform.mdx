@@ -148,7 +148,7 @@ allowing you to perform tasks like:
 
 Follow the steps below to launch the MageML app on your ECS cluster:
 
-1. Build a Docker image for the MageML app from the [MageML repository's Dockerfile](https://github.com/jospablo777/mage-ml/blob/master/Dockerfile) (`docker build --platform linux/amd64 -t mageml .`). Upload this Docker image to a repository like Amazon ECR so ECS tasks can pull and create Docker containers using this image.
+1. Build a Docker image for the MageML app from the [MageML repository's Dockerfile](https://github.com/jospablo777/mage-ml/blob/main/Dockerfile) (`docker build --platform linux/amd64 -t mageml .`). Upload this Docker image to a repository like Amazon ECR so ECS tasks can pull and create Docker containers using this image.
 
 2. Create a new ECS cluster. Both Fargate and EC2 based clusters work for this
    task.
@@ -238,7 +238,7 @@ Follow the steps below to set up running a MageML pipeline in ECS.
 pipeline you wish to deploy to ECS. Make sure this repository includes any data
 files and configuration setting files needed for the pipeline to run.
 
-1. Create a new Docker image for running your pipeline: start `FROM` a MageML image built from the [MageML repository's Dockerfile](https://github.com/jospablo777/mage-ml/blob/master/Dockerfile) and copy your project into it. Make sure to add any other environment variables defined locally to the image to be able to access those secrets in the cluster. Upload this Docker image to a repository like Amazon ECR so ECS tasks can pull and deploy containers using the image.
+1. Create a new Docker image for running your pipeline: start `FROM` a MageML image built from the [MageML repository's Dockerfile](https://github.com/jospablo777/mage-ml/blob/main/Dockerfile) and copy your project into it. Make sure to add any other environment variables defined locally to the image to be able to access those secrets in the cluster. Upload this Docker image to a repository like Amazon ECR so ECS tasks can pull and deploy containers using the image.
 2. If not already created, create a new ECS cluster. This task can be run on both Fargate and EC2 based instances
 3. Create a new task definition based off the template below. This task calls `mage run` on your pipeline when started.
 

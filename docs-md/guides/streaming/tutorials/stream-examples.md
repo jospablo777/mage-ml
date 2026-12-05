@@ -32,7 +32,7 @@ with a development consumer group.
 `--bootstrap` or `--nats-url` instead of the environment, and for `webhooks` `--project` and
 `--pipeline` to find the running stream.
 
-Three of them run in the [playground](https://github.com/jospablo777/mage-ml/tree/master/playground)
+Three of them run in the [playground](https://github.com/jospablo777/mage-ml/tree/main/playground)
 without any setup: `make playground` and then `make playground-streams` start Kafka, build the
 stream engine and send traffic to `orders_stream`, `clickstream_stream` and `cdc_stream`.
 

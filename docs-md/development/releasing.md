@@ -56,7 +56,7 @@ how to reproduce each check locally.
 4. Commit, push, then tag that commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 5. Run **Release** from the Actions tab with the tag and `publish` off. Choose the tag in
    "Use workflow from" as well (`gh workflow run release.yml --ref vX.Y.Z`): the
-   `github-pages` environment takes deployments from `master` and `v*` tags only, so a run
+   `github-pages` environment takes deployments from `main` and `v*` tags only, so a run
    from another branch publishes everything but the index. It builds every
    wheel from the tag and qualifies the install on Linux x86-64, Linux ARM64 and macOS
    Apple Silicon. Read the qualification reports in the run's artifacts.

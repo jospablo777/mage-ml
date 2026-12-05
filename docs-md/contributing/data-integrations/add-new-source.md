@@ -17,7 +17,7 @@ For our source, we'll need:
 - A template configuration file
 - An `__init__.py` file that contains the logic for fetching data from the source.
   - A `test_connection` method that tests the connection to our source.
-  - A `discover` method that returns a [Catalog](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/sources/catalog.py) of streams.
+  - A `discover` method that returns a [Catalog](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/sources/catalog.py) of streams.
   - A `load_data` method that yields data from the source as a dictionary.
 
 We'll start from a template to make things easy.
@@ -51,7 +51,7 @@ This folder contains all the known schemas from your source. For sources that ha
 
 The JSON format of these schema files follows the [Singer spec](https://github.com/singer-io/getting-started/blob/master/docs/DISCOVERY_MODE.md#schemas).
 
-When naming schemas, use the plural name of the object you're referencing. This plural name will be displayed to the individual who is setting up a synchronization using this source. Take the [sample "passengers" schema](https://github.com/jospablo777/mage-ml/tree/master/mage_integrations/mage_integrations/sources/titanic/schemas/passengers.json) for example:
+When naming schemas, use the plural name of the object you're referencing. This plural name will be displayed to the individual who is setting up a synchronization using this source. Take the [sample "passengers" schema](https://github.com/jospablo777/mage-ml/tree/main/mage_integrations/mage_integrations/sources/titanic/schemas/passengers.json) for example:
 
 ```json
 {
@@ -73,7 +73,7 @@ This folder contains a sample configuration JSON file that's displayed to the us
 
 The `config.json` file contains keys and values that are used to configure the behavior of the source as well as credentials to authenticate requests to the source. You must use the exact filename `config.json`, regardless of your source's name.
 
-The following simple example is present in the [Titanic source](https://github.com/jospablo777/mage-ml/tree/master/mage_integrations/mage_integrations/sources/titanic/templates/config.json).
+The following simple example is present in the [Titanic source](https://github.com/jospablo777/mage-ml/tree/main/mage_integrations/mage_integrations/sources/titanic/templates/config.json).
 
 ```json
 {
@@ -84,7 +84,7 @@ The following simple example is present in the [Titanic source](https://github.c
 
 ## Update `__init__.py`
 
-A majority of source logic lives in the `__init__.py` file. Most of the work in adding your own source will involve creating/overwriting methods from `__init__.py`. [Our sample](https://github.com/jospablo777/mage-ml/tree/master/mage_integrations/mage_integrations/sources/titanic/__init__.py) contains the following:
+A majority of source logic lives in the `__init__.py` file. Most of the work in adding your own source will involve creating/overwriting methods from `__init__.py`. [Our sample](https://github.com/jospablo777/mage-ml/tree/main/mage_integrations/mage_integrations/sources/titanic/__init__.py) contains the following:
 
 ```python
 from mage_integrations.sources.base import Source, main
@@ -165,11 +165,11 @@ Your `load_data` method should _also_ yield a list of dictionaries. There is a k
 
 #### The `discover()` method
 
-The discover method should return a [Catalog](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/sources/catalog.py) of streams that define the data in your source. For example discover methods, see our [Google Sheets](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/sources/google_sheets/__init__.py) source or our [Couchbase source](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/sources/couchbase/__init__.py).
+The discover method should return a [Catalog](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/sources/catalog.py) of streams that define the data in your source. For example discover methods, see our [Google Sheets](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/sources/google_sheets/__init__.py) source or our [Couchbase source](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/sources/couchbase/__init__.py).
 
 #### The `test_connection()` method
 
-We need a `test_connection` method to enable testing the tap in the MageML UI. This is a simple method that instantiates the tap and closes it. Replace `YourSource` with the source class, e.g. `GitHub`, and provide the configuration arguments to the tap. Here's an [example](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/sources/github/__init__.py) from the GitHub tap:
+We need a `test_connection` method to enable testing the tap in the MageML UI. This is a simple method that instantiates the tap and closes it. Replace `YourSource` with the source class, e.g. `GitHub`, and provide the configuration arguments to the tap. Here's an [example](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/sources/github/__init__.py) from the GitHub tap:
 
 ```python
 def test_connection(self) -> None:
@@ -188,12 +188,12 @@ if __name__ == '__main__':
 
 ## Add your source to the UI
 
-The list of sources is available [here](https://github.com/jospablo777/mage-ml/blob/master/mage_ai/data_integrations/sources/constants.py), add yours to make it accessible via the UI.
+The list of sources is available [here](https://github.com/jospablo777/mage-ml/blob/main/mage_ai/data_integrations/sources/constants.py), add yours to make it accessible via the UI.
 
 ## Document your source
 
-Document how to configure and use your source in the `README.md` file at the source's root directory. Documentation helps users and future contributors understand exactly how your source works! Be sure to be thorough and descriptive. [Here's an example](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/sources/salesforce/README.md) of documentation done well.
+Document how to configure and use your source in the `README.md` file at the source's root directory. Documentation helps users and future contributors understand exactly how your source works! Be sure to be thorough and descriptive. [Here's an example](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/sources/salesforce/README.md) of documentation done well.
 
 ## Test your source
 
-You'll first need to configure your [development environment](../development-environment.md). Once complete, follow this [doc](https://github.com/jospablo777/mage-ml/tree/master/mage_integrations) to test your new source.
+You'll first need to configure your [development environment](../development-environment.md). Once complete, follow this [doc](https://github.com/jospablo777/mage-ml/tree/main/mage_integrations) to test your new source.

@@ -20,7 +20,7 @@ ACTIVATE_MODE = dict(
         type=ModeType.VERSION_CONTROL,
     ),
     title='Activate version control mode',
-    description='Transform into a version control master',
+    description='Show the version control commands',
 )
 
 

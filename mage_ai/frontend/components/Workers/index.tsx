@@ -46,7 +46,7 @@ const HeaderStyle = styled.div`
 const POLL_MS = 2000;
 
 export const WORKERS_GUIDE_URL =
-  'https://github.com/jospablo777/mage-ml/blob/master/docs-md/guides/pipelines/python-workers.md';
+  'https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/python-workers.md';
 
 // The declared packages in a line: the first few, then how many more.
 function packagesText(worker: WorkerType): string {

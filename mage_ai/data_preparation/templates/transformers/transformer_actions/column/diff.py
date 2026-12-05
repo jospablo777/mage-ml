@@ -5,7 +5,7 @@
 
     Calculates difference from previous row along column.
 
-    Docs: https://github.com/jospablo777/mage-ml/blob/master/docs-md/guides/blocks/transformer-blocks.md#difference
+    Docs: https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/transformer-blocks.md#difference
     """
     action = build_transformer_action(
         df,

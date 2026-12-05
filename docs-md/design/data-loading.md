@@ -464,7 +464,7 @@ Handles data transfer between a Google Sheets spreadsheet and MageML.
 
 Authentication is the same for our other Google Cloud data loaders. Read more about configuration [here](../integrations/databases/GoogleSheets.md#configuration).
 
-The Google Sheets class is defined [here](https://github.com/jospablo777/mage-ml/blob/master/mage_ai/io/google_sheets.py).
+The Google Sheets class is defined [here](https://github.com/jospablo777/mage-ml/blob/main/mage_ai/io/google_sheets.py).
 
 ## BigQuery
 

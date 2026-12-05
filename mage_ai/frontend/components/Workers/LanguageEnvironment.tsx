@@ -41,14 +41,14 @@ const ColumnsStyle = styled.div`
 const ABOUT = {
   r: {
     check: 'rv',
-    guide: 'https://github.com/jospablo777/mage-ml/blob/master/docs-md/guides/blocks/r-setup.md',
+    guide: 'https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/r-setup.md',
     text: 'R blocks run with this rv environment: the packages rproject.toml lists, '
       + 'installed as rv.lock pins them.',
     tools: { rig: 'rig', rscript: 'Rscript', rv: 'rv' },
   },
   rust: {
     check: 'cargo',
-    guide: 'https://github.com/jospablo777/mage-ml/blob/master/docs-md/guides/blocks/rust-setup.md',
+    guide: 'https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/rust-setup.md',
     text: 'Rust blocks build in this Cargo workspace and can use each crate under '
       + '[workspace.dependencies]; Cargo.lock pins their versions.',
     tools: { cargo: 'cargo', rustc: 'rustc' },

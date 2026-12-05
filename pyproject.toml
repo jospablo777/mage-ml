@@ -84,8 +84,8 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/jospablo777/mage-ml"
 Repository = "https://github.com/jospablo777/mage-ml"
-Documentation = "https://github.com/jospablo777/mage-ml/blob/master/docs-md/README.md"
-Changelog = "https://github.com/jospablo777/mage-ml/blob/master/docs/development/release-notes.md"
+Documentation = "https://github.com/jospablo777/mage-ml/blob/main/docs-md/README.md"
+Changelog = "https://github.com/jospablo777/mage-ml/blob/main/docs/development/release-notes.md"
 Issues = "https://github.com/jospablo777/mage-ml/issues"
 
 [project.scripts]

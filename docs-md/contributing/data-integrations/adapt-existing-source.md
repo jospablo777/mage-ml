@@ -117,11 +117,11 @@ Replace YourSource with the name of your source, e.g. `Github` for Github, and `
 
 Our goal is to overwrite the `discover` and `sync` methods to make them work with MageML. Discover is likely in `tap_your_tap/discover.py` and sync is likely in `tap_your_tap/sync.py`. It requires a bit of nuance, but our job is to look through the existing Singer tap, understand how the `sync` and `discover` methods were implemented, then execute them in the MageML `__init__.py` under the corresponding method. This is necessarily different for every tap, since each project is entirely independent.
 
-Don't forget to use absolute imports for these files. [HubSpot](https://github.com/jospablo777/mage-ml/tree/master/mage_integrations/mage_integrations/sources/hubspot) is another good example of a completed tap.
+Don't forget to use absolute imports for these files. [HubSpot](https://github.com/jospablo777/mage-ml/tree/main/mage_integrations/mage_integrations/sources/hubspot) is another good example of a completed tap.
 
 ### Add test connection method
 
-We need a `test_connection` method to enable testing the tap in the MageML UI. This is a simple method that instantiates the tap and closes it. Replace `YourSource` with the source class, e.g. `GitHub`, and provide the configuration arguments to the tap. Here's an [example](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/mage_integrations/sources/github/__init__.py) from the GitHub tap:
+We need a `test_connection` method to enable testing the tap in the MageML UI. This is a simple method that instantiates the tap and closes it. Replace `YourSource` with the source class, e.g. `GitHub`, and provide the configuration arguments to the tap. Here's an [example](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/mage_integrations/sources/github/__init__.py) from the GitHub tap:
 
 ```python
 def test_connection(self) -> None:
@@ -184,13 +184,13 @@ This lets MageML log the Singer tap's messages.
 
 ## Add source to the MageML UI
 
-Add the new source to the `SOURCES` list constant in [this](https://github.com/jospablo777/mage-ml/blob/master/mage_ai/data_integrations/sources/constants.py) file.
+Add the new source to the `SOURCES` list constant in [this](https://github.com/jospablo777/mage-ml/blob/main/mage_ai/data_integrations/sources/constants.py) file.
 
 This will make your new source visible in the MageML UI.
 
 ## Test your source
 
-Sources should be tested both in the console and via the UI. Follow the directions [here](https://github.com/jospablo777/mage-ml/blob/master/mage_integrations/README.md#testing-sync-locally) to configure a lightweight test of your source's tap via a bash terminal and the MageML UI in the dev Docker instance. This entails:
+Sources should be tested both in the console and via the UI. Follow the directions [here](https://github.com/jospablo777/mage-ml/blob/main/mage_integrations/README.md#testing-sync-locally) to configure a lightweight test of your source's tap via a bash terminal and the MageML UI in the dev Docker instance. This entails:
 
 - Setting up a sample source and connection locally.
 - Running the tap directly, via Python.
@@ -204,4 +204,4 @@ Finally, populate a README file in the source folder, e.g. `/sources/github/READ
 * The name/logo of the tap.
 * A configuration section.
 * The method for accessing/creating an API key to use with the folder.
-* See [HubSpot](https://github.com/jospablo777/mage-ml/tree/master/mage_integrations/mage_integrations/sources/hubspot) or [GitHub](https://github.com/jospablo777/mage-ml/tree/master/mage_integrations/mage_integrations/sources/github) for examples.
+* See [HubSpot](https://github.com/jospablo777/mage-ml/tree/main/mage_integrations/mage_integrations/sources/hubspot) or [GitHub](https://github.com/jospablo777/mage-ml/tree/main/mage_integrations/mage_integrations/sources/github) for examples.

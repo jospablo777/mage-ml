@@ -12,7 +12,7 @@ Next, configure your development environment with the following commands.
 
 **1. Configure your development environment**
 
-Configure your coding environment for local development: uv, Python 3.12, pre-commit hooks, etc. Follow the instructions in [README_dev.md](https://github.com/jospablo777/mage-ml/blob/master/README_dev.md).
+Configure your coding environment for local development: uv, Python 3.12, pre-commit hooks, etc. Follow the instructions in [README_dev.md](https://github.com/jospablo777/mage-ml/blob/main/README_dev.md).
 
 **2. Create a new project**
 
@@ -54,7 +54,7 @@ Otherwise, follow the steps below to push your code changes to the MageML repo.
    ```
 
 5. Commit with a message that says what changed and why, push the branch to your fork, and
-   open a pull request against `master`. Describe how you tested it.
+   open a pull request against `main`. Describe how you tested it.
 
 ## Troubleshoot
 

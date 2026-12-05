@@ -5,7 +5,7 @@
 > [!NOTE]
 >
 > Not all MageML settings can be read through a settings backend. You can find a list of settings
-> that can be read through a settings backend [here](https://github.com/jospablo777/mage-ml/blob/master/mage_ai/settings/keys/__init__.py).
+> that can be read through a settings backend [here](https://github.com/jospablo777/mage-ml/blob/main/mage_ai/settings/keys/__init__.py).
 >
 > When any settings backend is enabled, MageML will first attempt to read the settings value
 > from the settings backend before falling back to environment variables.

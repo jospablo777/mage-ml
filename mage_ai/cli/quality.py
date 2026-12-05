@@ -103,7 +103,7 @@ def contract_compat(
     project_path: str = typer.Argument(..., help='path of the MageML project.'),
     name: str = typer.Argument(..., help='name of the contract (contracts/<name>.yaml).'),
     base: str = typer.Option(
-        'HEAD', help='the git revision to compare with, such as origin/master in CI.',
+        'HEAD', help='the git revision to compare with, such as origin/main in CI.',
     ),
 ):
     """

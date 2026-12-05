@@ -1,4 +1,4 @@
-export const DOCS = 'https://github.com/jospablo777/mage-ml/blob/master/docs-md/production';
+export const DOCS = 'https://github.com/jospablo777/mage-ml/blob/main/docs-md/production';
 export const GUIDE_URL = `${DOCS}/export-a-service.md`;
 export const DEPLOY_URL = `${DOCS}/pipeline-services.md#deploy`;
 export const DEPLOY_TARGETS = ['Kubernetes', 'Cloud Run', 'Code Engine', 'Container Apps', 'ECS'];

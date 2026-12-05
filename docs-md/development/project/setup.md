@@ -25,7 +25,7 @@ echo "" > Dockerfile
 ```
 
 MageML has no published image, so this Dockerfile builds on a MageML image you built from the
-[MageML repository's Dockerfile](https://github.com/jospablo777/mage-ml/blob/master/Dockerfile)
+[MageML repository's Dockerfile](https://github.com/jospablo777/mage-ml/blob/main/Dockerfile)
 (`docker build -t mageml .` in the `mage-ml` folder). Paste the following into the Dockerfile you
 just created:
 

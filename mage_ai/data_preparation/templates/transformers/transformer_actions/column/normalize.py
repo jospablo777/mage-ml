@@ -6,7 +6,7 @@
     """
     Execute Transformer Action: ActionType.NORMALIZE
 
-    Docs: https://github.com/jospablo777/mage-ml/blob/master/docs-md/guides/blocks/transformer-blocks.md#normalize-data
+    Docs: https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/transformer-blocks.md#normalize-data
     """
     action = build_transformer_action(
         df,
