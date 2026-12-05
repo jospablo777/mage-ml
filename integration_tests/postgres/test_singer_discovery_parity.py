@@ -213,3 +213,20 @@ def test_sample_data_is_the_same(postgres_settings, pg, schema, tmp_path):
             **py_line, 'sample_data': json.loads(py_line['sample_data'])}, (
             stream, rs_line['sample_data'][:3000], py_line['sample_data'][:3000])
         assert len(json.loads(rs_line['sample_data'])['id']) == 120
+
+
+def test_a_tap_postgres_config_is_read(postgres_settings, pg, schema):
+    """singer-io tap-postgres's settings (SINGER_GAPS E2): `dbname`, `user`, the schema in
+    `filter_schemas` and its own read tuning, which is not needed."""
+    with pg.cursor() as cursor:
+        cursor.execute(f'CREATE TABLE "{schema}".tapped (id int PRIMARY KEY)')
+    pg.commit()
+    config = dict(host=postgres_settings['host'], port=int(postgres_settings['port']),
+                  dbname=postgres_settings['dbname'], user=postgres_settings['user'],
+                  password=postgres_settings['password'], filter_schemas=schema,
+                  itersize=20000, default_replication_method='FULL_TABLE')
+    code, output, error = run('rust', config, '--discover')
+    assert code == 0, error
+    assert 'tapped' in [s['stream'] for s in json.loads(output)['streams']]
+    code, _, error = run('rust', dict(config, filter_schemas=f'{schema},other'), '--discover')
+    assert code != 0 and 'filter_schemas names 2 schemas' in error

@@ -31,6 +31,22 @@ To set up the PostgreSQL source, provide the following connection parameters:
 
 <br/>
 
+### A tap-postgres config
+
+From 0.7.0 the source and the destination also read singer-io tap-postgres's names for the
+same settings:
+
+| tap-postgres | Read as |
+| --- | --- |
+| `dbname` | `database` |
+| `user` | `username` |
+| `filter_schemas` with one schema | `schema` (the source reads one schema; several are refused by name) |
+| `ssl` on | `sslmode: require` |
+
+A MageML name given as well wins. The tap's tuning of its own reads (`itersize`,
+`logical_poll_total_seconds`, `max_run_seconds`, `break_at_end_lsn`) is not needed and not
+read.
+
 ## How the source reads
 
 The source runs on the engine (`mage-service`), installed with

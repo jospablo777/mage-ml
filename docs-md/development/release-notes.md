@@ -19,6 +19,8 @@
   failing the sync; BATCH messages are refused by name (I-827).
 - The state of a stream with no records in a batch is saved; it was dropped, so the next
   run could read from an older bookmark (I-823).
+- The PostgreSQL source and destination read a tap-postgres config: `dbname`, `user`, one
+  schema in `filter_schemas`, and `ssl` (I-830).
 - The MySQL source reads a tap-mysql config: `user`, one database in `filter_dbs`,
   `session_sqls`, `ssl` with `check_hostname` and `verify_mode`, and `ssl_ca`, `ssl_cert`,
   `ssl_key` (I-828).

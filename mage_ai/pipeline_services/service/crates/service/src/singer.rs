@@ -298,7 +298,7 @@ impl SingerArgs {
             .as_ref()
             .map(|path| read_json_file(path, "config"))
             .transpose()?;
-        if self.role == Role::Source {
+        let config = if self.role == Role::Source {
             let mut merged = PyValue::Dict(Vec::new());
             let parts = [from_settings.filter(|_| file.is_none()), file, json];
             for part in parts.into_iter().flatten() {
@@ -306,11 +306,16 @@ impl SingerArgs {
                     merged.set(key, value.clone());
                 }
             }
-            return Ok(merged);
+            merged
+        } else {
+            json.or(file).or(from_settings).ok_or_else(|| {
+                SingerError::Invalid("Config and config file path is missing.".into())
+            })?
+        };
+        if self.name == "postgresql" {
+            return mage_connector_postgres::singer::tap_postgres_config(config);
         }
-        json.or(file)
-            .or(from_settings)
-            .ok_or_else(|| SingerError::Invalid("Config and config file path is missing.".into()))
+        Ok(config)
     }
 
     /// The catalog: `--catalog_json`, else `--catalog`, else (a source) the settings'

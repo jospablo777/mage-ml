@@ -117,6 +117,56 @@ fn env(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.is_empty())
 }
 
+/// singer-io tap-postgres's names for settings MageML has under its own (SINGER_GAPS E2):
+/// `dbname` as `database`, `user` as `username`, one schema in `filter_schemas` as `schema`
+/// (MageML's source reads one schema, so several are refused by name), `ssl` on as
+/// `sslmode` require, as the tap connects. A MageML name given too wins. The tap's tuning
+/// of its own reads (`itersize`, `logical_poll_total_seconds`, `max_run_seconds`,
+/// `break_at_end_lsn`) is not needed and not read.
+pub fn tap_postgres_config(mut config: PyValue) -> Result<PyValue, SingerError> {
+    let missing = |config: &PyValue, key: &str| match config.get(key) {
+        None | Some(PyValue::Null) => true,
+        Some(PyValue::Str(s)) => s.is_empty(),
+        Some(_) => false,
+    };
+    for (tap, ours) in [("dbname", "database"), ("user", "username")] {
+        if missing(&config, ours)
+            && let Some(value) = config.get(tap).filter(|v| !v.is_null()).cloned()
+        {
+            config.set(ours, value);
+        }
+    }
+    if missing(&config, "schema")
+        && let Some(PyValue::Str(filter)) = config.get("filter_schemas").cloned()
+    {
+        let schemas: Vec<&str> = filter
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        match schemas.as_slice() {
+            [] => {}
+            [one] => config.set("schema", PyValue::Str((*one).to_string())),
+            _ => {
+                return Err(SingerError::Invalid(format!(
+                    "filter_schemas names {} schemas; MageML's PostgreSQL source reads one: \
+                     set schema, and a source for each schema.",
+                    schemas.len()
+                )));
+            }
+        }
+    }
+    let ssl_on = match config.get("ssl") {
+        Some(PyValue::Bool(on)) => *on,
+        Some(PyValue::Str(s)) => matches!(s.to_lowercase().as_str(), "true" | "1" | "yes"),
+        _ => false,
+    };
+    if ssl_on && missing(&config, "sslmode") {
+        config.set("sslmode", PyValue::Str("require".into()));
+    }
+    Ok(config)
+}
+
 /// Connects as the Python destination's psycopg2 connection did.
 pub async fn connect(config: &PyValue) -> Result<Client, SingerError> {
     let mut pg = Config::new();
@@ -1113,5 +1163,49 @@ impl Writer for SingerPostgres {
                 Ok(written)
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tap_config_tests {
+    use super::*;
+
+    fn read(text: &str) -> Result<PyValue, SingerError> {
+        tap_postgres_config(PyValue::parse(text).unwrap())
+    }
+
+    #[test]
+    fn tap_postgres_settings_take_their_place() {
+        let config = read(
+            r#"{"host": "db", "dbname": "shop", "user": "me", "filter_schemas": "sales", "ssl": "true", "itersize": 20000}"#,
+        )
+        .unwrap();
+        for (key, want) in [
+            ("database", "shop"),
+            ("username", "me"),
+            ("schema", "sales"),
+            ("sslmode", "require"),
+        ] {
+            assert_eq!(
+                config.get(key).and_then(PyValue::as_str),
+                Some(want),
+                "{key}"
+            );
+        }
+        // MageML's own names win; ssl off adds nothing.
+        let ours = read(
+            r#"{"database": "d", "dbname": "x", "schema": "s", "filter_schemas": "a,b", "ssl": false}"#,
+        )
+        .unwrap();
+        assert_eq!(ours.get("database").and_then(PyValue::as_str), Some("d"));
+        assert_eq!(ours.get("schema").and_then(PyValue::as_str), Some("s"));
+        assert!(ours.get("sslmode").is_none());
+        let several = read(r#"{"filter_schemas": "a, b, c"}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            several.contains("filter_schemas names 3 schemas"),
+            "{several}"
+        );
     }
 }
