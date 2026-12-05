@@ -74,9 +74,11 @@ def contents(client, database, result, keep_ids, sort_fields=False):
 
 
 def check(key, mongodb_url, mongo, lines, tmp_path, keep_ids=False, runs=1, upserts=False,
-          **config):
+          check_fallback=True, **config):
     """The lines through each program into a database of its own (`runs` times): the same
-    documents, collections and state as the Python program wrote."""
+    documents, collections and state as the Python program wrote. `check_fallback=False`
+    leaves the Python fallback unchecked on the case (it upserts one document at a time, past
+    the test's time limit on large inputs)."""
     client = mongo.client
     names = {program: f'{mongo.name}_{program[:2]}' for program in ('python', 'rust')}
 
@@ -89,8 +91,10 @@ def check(key, mongodb_url, mongo, lines, tmp_path, keep_ids=False, runs=1, upse
         return result
 
     try:
-        want = expected('mongodb', key, lambda: contents(client, names['python'], run('python'),
-                                                         keep_ids, upserts))
+        def compute():
+            return contents(client, names['python'], run('python'), keep_ids, upserts)
+
+        want = expected('mongodb', key, compute if check_fallback else None)
         rust = run('rust')
         got = contents(client, names['rust'], rust, keep_ids, upserts)
         assert got == want, rust[2][-3000:]
@@ -219,7 +223,8 @@ def test_batches_past_the_sink_size(mongodb_url, mongo, tmp_path):
     rows = [record('big', id=i, v=f'v{i % 97}', at=f'2024-01-01T00:00:{i % 60:02d}Z')
             for i in range(120_000)]
     lines = [schema('big', properties, keys=['id'])] + rows + [state(bookmarks={'big': 1})]
-    check('batches', mongodb_url, mongo, lines, tmp_path, upserts=True, table_name='target')
+    check('batches', mongodb_url, mongo, lines, tmp_path, upserts=True, check_fallback=False,
+          table_name='target')
 
 
 def test_what_python_failed_on_fails(mongodb_url, mongo, tmp_path):

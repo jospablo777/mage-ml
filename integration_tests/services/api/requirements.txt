@@ -5,3 +5,6 @@ polars==2.0.0
 pyarrow==26.0.0
 pillow==13.0.0
 openpyxl==3.1.5
+# FastAPI calls opentelemetry._logs.get_logger with positional arguments, which
+# opentelemetry-api 1.46 made keyword-only (every request failed with a TypeError).
+opentelemetry-api<1.46

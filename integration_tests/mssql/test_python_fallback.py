@@ -8,8 +8,10 @@ always (Python wrote raw characters for bytes that decode as UTF-8), `bit` typed
 Babelfish rounds TIME(7) '23:59:59.9999999' to 24:00:00, which Python's time cannot hold
 (the engine writes 24:00:00, I-802): the table's latest time has six digits.
 
-The Python program needs Microsoft's ODBC Driver 18, which MageML never installs: the test
-runs where the machine has it (GitHub's runners, a developer's machine) and skips elsewhere.
+The Python program needs an ODBC driver, which MageML never installs: FreeTDS's (CI installs
+it) or Microsoft's. The test runs where the machine has one and skips elsewhere. Babelfish
+refuses FreeTDS's sign-in, so on Babelfish it needs Microsoft's driver; CI runs it on SQL
+Server only.
 """
 import decimal
 import json
@@ -53,7 +55,7 @@ def odbc_driver():
         import pyodbc
     except ImportError:
         return None
-    return next((d for d in pyodbc.drivers() if 'SQL Server' in d), None)
+    return next((d for d in pyodbc.drivers() if 'SQL Server' in d or d == 'FreeTDS'), None)
 
 
 def run(program, config, *arguments):
@@ -91,8 +93,13 @@ def test_the_python_fallback_reads_what_the_engine_reads(mssql_settings, mssql_s
                                                           tmp_path):
     driver = odbc_driver()
     if not driver:
-        pytest.skip("Microsoft's ODBC driver is not installed here")
+        pytest.skip('No SQL Server ODBC driver is installed here')
     schema, connection = mssql_schema
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT @@VERSION')
+        babelfish = 'babelfish' in str(cursor.fetchone()[0]).lower()
+    if babelfish and driver == 'FreeTDS':
+        pytest.skip("Babelfish refuses FreeTDS's sign-in; Microsoft's ODBC driver is needed")
     with connection.cursor() as cursor:
         cursor.execute(TABLE.format(schema=schema))
         cursor.execute(ROWS.format(schema=schema))

@@ -9,3 +9,6 @@ pandas==3.0.6
 pyarrow==25.0.1
 pillow==13.0.0
 skops==0.16.0
+# FastAPI calls opentelemetry._logs.get_logger with positional arguments, which
+# opentelemetry-api 1.46 made keyword-only (every request failed with a TypeError).
+opentelemetry-api<1.46
