@@ -258,6 +258,28 @@ class SuperviseTest(TestCase):
 
 
 class ReloadTest(TestCase):
+    def test_a_file_written_in_steps_is_one_change(self):
+        # Emptied, then written: the service started twice (I-817). The reload waits for two
+        # snapshots that agree, and no longer than its limit.
+        import threading
+        from unittest import mock
+
+        a, b, c = {'f': (1, 0)}, {'f': (2, 5)}, {'f': (3, 7)}
+        seen = iter([a, b, c, c])
+        with mock.patch.object(local_run, 'snapshot', side_effect=lambda *_: next(seen)):
+            local_run.settle('.', ['.'], 0, threading.Event())
+        self.assertEqual(next(seen, 'used up'), 'used up')
+
+        calls = []
+
+        def busy(*_):
+            calls.append(1)
+            return {'f': (len(calls), 0)}
+
+        with mock.patch.object(local_run, 'snapshot', side_effect=busy):
+            local_run.settle('.', ['.'], 0, threading.Event(), limit=3)
+        self.assertEqual(len(calls), 4)
+
     def test_a_change_starts_the_service_again_and_a_failed_build_waits(self):
         import sys
         import threading

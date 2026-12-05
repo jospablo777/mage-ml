@@ -297,6 +297,23 @@ def changes(before: Dict[str, tuple], after: Dict[str, tuple]) -> List[str]:
     return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
 
 
+def settle(repo_path: str, inputs: List[str], interval: float, stop: threading.Event,
+           limit: int = 20) -> None:
+    """
+    Returns once two snapshots one interval apart agree, or after `limit` intervals: a file
+    written in steps (emptied, then written, as many editors save) is one change, not two
+    starts of the service (I-817).
+    """
+    last = snapshot(repo_path, inputs)
+    for _ in range(limit):
+        if stop.wait(interval):
+            return
+        now = snapshot(repo_path, inputs)
+        if not changes(last, now):
+            return
+        last = now
+
+
 def run_with_reload(repo_path: str, start: Callable[[], 'LocalRun'], echo: Callable[[str], None],
                     interval: float = 1.0, stop: Optional[threading.Event] = None) -> int:
     """
@@ -336,6 +353,7 @@ def run_with_reload(repo_path: str, start: Callable[[], 'LocalRun'], echo: Calla
                 if changed:
                     shown = ', '.join(changed[:5]) + (' and more' if len(changed) > 5 else '')
                     echo(f'Changed: {shown}. Starting the service again.')
+                    settle(repo_path, inputs, interval, stop)
                     break
                 if process is not None and process.poll() is not None:
                     echo(f'The engine stopped with code {process.returncode}; waiting for a '
