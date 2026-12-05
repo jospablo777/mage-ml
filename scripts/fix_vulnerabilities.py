@@ -8,7 +8,8 @@ afterwards, and a summary says what was fixed and what still needs a person:
     held      a fixed release exists, but another dependency's version range excludes it;
               the resolver's or cargo's message names that dependency
     no fix    no release fixes it yet
-    accepted  listed with a reason in scripts/audit_dependencies.sh
+    accepted  listed with a reason in scripts/audit_dependencies.sh (frontend:
+              scripts/yarn_audit.py's ACCEPTED, which also names the paths)
 
 Only locks change, within the version ranges MageML declares, with two exceptions in the
 frontend: a transitive package whose ranges keep the vulnerable release gets a
@@ -46,6 +47,7 @@ from mage_ai.shared.vulnerabilities import (  # noqa: E402
 )
 
 AUDIT_SCRIPT = ROOT / 'scripts' / 'audit_dependencies.sh'
+YARN_AUDIT = ROOT / 'scripts' / 'yarn_audit.py'
 FRONTEND = ROOT / 'mage_ai' / 'frontend'
 NO_FIX_NPM = '<0.0.0'
 DEPENDENCY_SECTIONS = ('dependencies', 'devDependencies', 'optionalDependencies')
@@ -74,9 +76,16 @@ def run(args: List[str], cwd: Path = ROOT, check: bool = False) -> subprocess.Co
 
 
 def accepted_advisories() -> Set[str]:
-    """The advisories audit_dependencies.sh ignores, each with its reason there."""
+    """The advisories audit_dependencies.sh ignores, each with its reason there, and the
+    frontend's in yarn_audit.py (the audit accepts those through the paths listed only)."""
+    import importlib.util
+
     text = AUDIT_SCRIPT.read_text()
-    return set(re.findall(r'--ignore(?:-until-fixed)? ((?:GHSA|PYSEC|RUSTSEC|CVE)-[\w-]+)', text))
+    found = set(re.findall(r'--ignore(?:-until-fixed)? ((?:GHSA|PYSEC|RUSTSEC|CVE)-[\w-]+)', text))
+    spec = importlib.util.spec_from_file_location('yarn_audit', YARN_AUDIT)
+    yarn_audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(yarn_audit)
+    return found | set(yarn_audit.ACCEPTED)
 
 
 def lower_bounds(requirement: str) -> List[str]:

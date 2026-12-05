@@ -17,6 +17,11 @@ SPEC = importlib.util.spec_from_file_location(
 )
 fv = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(fv)
+YARN_SPEC = importlib.util.spec_from_file_location(
+    'yarn_audit', ROOT / 'scripts' / 'yarn_audit.py',
+)
+yarn_audit = importlib.util.module_from_spec(YARN_SPEC)
+YARN_SPEC.loader.exec_module(yarn_audit)
 
 
 def done(stdout: str = '', returncode: int = 0, stderr: str = ''):
@@ -67,6 +72,8 @@ class FixVersionTest(unittest.TestCase):
         self.assertIn('RUSTSEC-2026-0194', accepted)
         self.assertIn('PYSEC-2023-235', accepted)
         self.assertIn('GHSA-f4j7-r4q5-qw2c', accepted)
+        # The frontend's, from yarn_audit.py.
+        self.assertIn('GHSA-c6wh-w8c3-cv3g', accepted)
 
 
 class FixPythonTest(unittest.TestCase):
@@ -196,3 +203,39 @@ class GeneratedMembersTest(unittest.TestCase):
         with fv.generated_members(built):
             pass
         self.assertTrue((built / '.mage/blocks/mine').exists())
+
+
+def yarn_advisory(ghsa, module, path, patched='>=14.0.6'):
+    return json.dumps(dict(type='auditAdvisory', data=dict(
+        resolution=dict(path=path),
+        advisory=dict(github_advisory_id=ghsa, id=1, module_name=module, severity='moderate',
+                      vulnerable_versions='<=14.0.5', patched_versions=patched,
+                      title='A title'),
+    )))
+
+
+class YarnAuditTest(unittest.TestCase):
+    def run_audit(self, *lines):
+        with patch('builtins.print') as printed:
+            status = yarn_audit.main(list(lines))
+        return status, '\n'.join(str(c.args[0]) for c in printed.call_args_list)
+
+    def test_an_accepted_advisory_through_its_listed_path_is_a_notice(self):
+        status, out = self.run_audit(
+            yarn_advisory('GHSA-c6wh-w8c3-cv3g', 'glob', 'reaflow>ellipsize>tape>glob'))
+        self.assertEqual(status, 0)
+        self.assertIn('::notice title=Accepted::', out)
+        self.assertIn('ellipsize never loads tape', out)
+
+    def test_an_accepted_advisory_through_another_path_fails(self):
+        status, out = self.run_audit(
+            yarn_advisory('GHSA-c6wh-w8c3-cv3g', 'glob', 'reaflow>ellipsize>tape>glob'),
+            yarn_advisory('GHSA-c6wh-w8c3-cv3g', 'glob', 'some-tool>glob'))
+        self.assertEqual(status, 1)
+        self.assertIn('::error', out)
+
+    def test_an_advisory_with_a_fix_fails_and_one_without_warns(self):
+        self.assertEqual(self.run_audit(yarn_advisory('GHSA-x', 'pkg', 'a>pkg'))[0], 1)
+        status, out = self.run_audit(yarn_advisory('GHSA-y', 'pkg', 'a>pkg', '<0.0.0'))
+        self.assertEqual(status, 0)
+        self.assertIn('::warning', out)
