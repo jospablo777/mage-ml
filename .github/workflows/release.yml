@@ -113,6 +113,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
       - name: Build both frontend variants from this commit
         working-directory: mage_ai/frontend
         run: |
@@ -122,6 +123,9 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           version: ${{ env.UV_VERSION }}
+          # A release builds from nothing cached, and a cache saved under its tag serves no
+          # later run: it only spent the cache budget (I-820).
+          enable-cache: false
       - name: Build the Python wheels
         run: |
           for package in mage-ml mage-integrations mageml-singer-python; do
@@ -300,6 +304,9 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           version: ${{ env.UV_VERSION }}
+          # A release builds from nothing cached, and a cache saved under its tag serves no
+          # later run: it only spent the cache budget (I-820).
+          enable-cache: false
       - name: Set up Rust and cargo-cyclonedx
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
@@ -371,6 +378,9 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           version: ${{ env.UV_VERSION }}
+          # A release builds from nothing cached, and a cache saved under its tag serves no
+          # later run: it only spent the cache budget (I-820).
+          enable-cache: false
       - name: Install and run the application from the wheels
         env:
           VERSION: ${{ needs.contract.outputs.version }}
