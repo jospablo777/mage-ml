@@ -148,6 +148,8 @@ pub(crate) fn store(
     let fail = |e: object_store::Error| invalid(format!("{}: {e}", program.label()));
     Ok(match program {
         Program::AmazonS3 => {
+            // singer-io tap-s3-csv's names (SINGER_GAPS E4).
+            let config = &mage_singer::aws_names::tap_aws_config(config);
             let mut builder = object_store::aws::AmazonS3Builder::from_env()
                 .with_bucket_name(bucket)
                 .with_region(text(config, "aws_region").unwrap_or_else(|| "us-west-2".into()));
@@ -163,8 +165,9 @@ pub(crate) fn store(
                     let region = text(config, "aws_region").unwrap_or_else(|| "us-west-2".into());
                     let session = text(config, "role_session_name")
                         .unwrap_or_else(|| "mage-data-integration".into());
-                    let role =
-                        assume_role::AssumedRole::new(&role, &session, &region).map_err(invalid)?;
+                    let role = assume_role::AssumedRole::new(&role, &session, &region)
+                        .map_err(invalid)?
+                        .with_external_id(mage_singer::aws_names::external_id(config));
                     builder = builder.with_credentials(Arc::new(role));
                 }
                 (key, secret, _) => {
@@ -180,6 +183,15 @@ pub(crate) fn store(
                 builder = builder
                     .with_allow_http(endpoint.starts_with("http://"))
                     .with_endpoint(endpoint);
+            }
+            if let Some(timeout) = mage_singer::aws_names::request_timeout(config) {
+                builder = builder.with_client_options(
+                    object_store::ClientOptions::new()
+                        .with_timeout(timeout)
+                        .with_allow_http(
+                            text(config, "aws_endpoint").is_some_and(|e| e.starts_with("http://")),
+                        ),
+                );
             }
             Arc::new(builder.build().map_err(fail)?)
         }

@@ -21,6 +21,9 @@
   run could read from an older bookmark (I-823).
 - The PostgreSQL source and destination read a tap-postgres config: `dbname`, `user`, one
   schema in `filter_schemas`, and `ssl` (I-830).
+- The DynamoDB, Amazon S3 and SFTP sources read singer-io's taps' names: `account_id` with
+  `role_name`, `external_id`, `region_name`, `request_timeout`, `use_local_dynamo`, and
+  tap-sftp's `encoding_format`. An assumed role sends its external id (I-831).
 - The MySQL source reads a tap-mysql config: `user`, one database in `filter_dbs`,
   `session_sqls`, `ssl` with `check_hostname` and `verify_mode`, and `ssl_ca`, `ssl_cert`,
   `ssl_key` (I-828).

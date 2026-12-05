@@ -23,6 +23,8 @@ const EARLY: Duration = Duration::from_secs(300);
 pub struct AssumedRole {
     role_arn: String,
     session_name: String,
+    /// The `sts:ExternalId` a role's trust policy may ask for.
+    external_id: Option<String>,
     endpoint: String,
     region: String,
     http: HttpClient,
@@ -87,6 +89,7 @@ impl AssumedRole {
         Ok(AssumedRole {
             role_arn: role_arn.to_string(),
             session_name: session_name.to_string(),
+            external_id: None,
             endpoint: endpoint.trim_end_matches('/').to_string(),
             region: region.to_string(),
             http,
@@ -95,13 +98,22 @@ impl AssumedRole {
         })
     }
 
+    /// The external id the role's trust policy asks for (singer-io taps' `external_id`).
+    pub fn with_external_id(mut self, external_id: Option<String>) -> AssumedRole {
+        self.external_id = external_id.filter(|e| !e.is_empty());
+        self
+    }
+
     async fn assume(&self) -> object_store::Result<(Arc<AwsCredential>, SystemTime)> {
         let credential = self.source.get_credential().await?;
-        let body = format!(
+        let mut body = format!(
             "Action=AssumeRole&Version=2011-06-15&RoleArn={}&RoleSessionName={}",
             form(&self.role_arn),
             form(&self.session_name)
         );
+        if let Some(external_id) = &self.external_id {
+            body.push_str(&format!("&ExternalId={}", form(external_id)));
+        }
         let mut request = http::Request::builder()
             .method("POST")
             .uri(format!("{}/", self.endpoint))
@@ -206,7 +218,11 @@ mod tests {
                 let request = String::from_utf8_lossy(&buffer[..n]).to_string();
                 let call = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let expires = chrono::Utc::now() + chrono::Duration::seconds(lifetime);
-                let body = if request.contains("RoleArn=arn%3Aaws%3Aiam%3A%3A1%3Arole%2Fwriter")
+                // `guarded`'s trust policy asks for the external id x-1.
+                let known = request.contains("RoleArn=arn%3Aaws%3Aiam%3A%3A1%3Arole%2Fwriter")
+                    || (request.contains("RoleArn=arn%3Aaws%3Aiam%3A%3A1%3Arole%2Fguarded")
+                        && request.contains("&ExternalId=x-1"));
+                let body = if known
                     && request
                         .to_lowercase()
                         .contains("authorization: aws4-hmac-sha256")
@@ -261,6 +277,14 @@ mod tests {
         let second = role.get_credential().await.unwrap();
         assert_eq!(second.key_id, "ASIA1");
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+        // A role whose trust policy asks for an external id: with it, and without.
+        let guarded = AssumedRole::new("arn:aws:iam::1:role/guarded", "mage", "us-east-1")
+            .unwrap()
+            .with_external_id(Some("x-1".into()));
+        assert!(guarded.get_credential().await.is_ok());
+        let without = AssumedRole::new("arn:aws:iam::1:role/guarded", "mage", "us-east-1").unwrap();
+        assert!(without.get_credential().await.is_err());
 
         // A refused role says so.
         let refused = AssumedRole::new("arn:aws:iam::1:role/other", "mage", "us-east-1").unwrap();

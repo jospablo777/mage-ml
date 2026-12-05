@@ -28,6 +28,18 @@ them.
 
 <br/>
 
+### A tap-s3-csv config
+
+From 0.7.0 the source also reads singer-io tap-s3-csv's names; a MageML name given as well
+wins:
+
+| tap-s3-csv | Read as |
+| --- | --- |
+| `account_id` with `role_name` | the `role_arn` `arn:aws:iam::<account_id>:role/<role_name>` |
+| `external_id` | the external id sent with the role's AssumeRole, for a trust policy that asks for one |
+| `region_name` | `aws_region` |
+| `request_timeout` | the seconds a request may take |
+
 ## How the source reads
 
 The source runs on the engine (`mage-service`), installed with

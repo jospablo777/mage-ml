@@ -210,13 +210,29 @@ impl SftpSource {
             .unwrap_or(22);
         let password = text(config, "password").filter(|p| !p.is_empty());
         let key_file = text(config, "private_key_file").filter(|p| !p.is_empty());
+        // tap-sftp's `encoding_format`: the files' encoding for every table that names none
+        // (SINGER_GAPS E5). Its `user_dir` is read and not used by the tap, nor here.
+        let encoding_format = text(config, "encoding_format").filter(|e| !e.is_empty());
         let tables = config
             .get("tables")
             .and_then(PyValue::as_list)
             .unwrap_or_default()
             .iter()
-            .map(TableSpec::new)
+            .map(|spec| match &encoding_format {
+                Some(encoding) if text(spec, "encoding").is_none() => {
+                    let mut spec = spec.clone();
+                    spec.set("encoding", PyValue::Str(encoding.clone()));
+                    TableSpec::new(&spec)
+                }
+                _ => TableSpec::new(spec),
+            })
             .collect::<Result<Vec<_>, _>>()?;
+        // tap-sftp's `request_timeout` (seconds): here the time a connection may take.
+        let connect_timeout = text(config, "request_timeout")
+            .and_then(|t| t.trim().parse::<f64>().ok())
+            .filter(|t| *t > 0.0 && t.is_finite())
+            .map(std::time::Duration::from_secs_f64)
+            .unwrap_or(std::time::Duration::from_secs(30));
         let decryption = decryption(config)?;
         // A private key when one is given; then, as paramiko retried, the password.
         let mut attempts = Vec::new();
@@ -244,7 +260,7 @@ impl SftpSource {
                     user: username.clone(),
                     auth,
                     host_key: mage_ssh_tunnel::HostKey::Any,
-                    connect_timeout: std::time::Duration::from_secs(30),
+                    connect_timeout,
                 };
                 match mage_ssh_tunnel::session(&settings).await {
                     Ok((ssh, _)) => {

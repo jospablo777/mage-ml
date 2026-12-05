@@ -181,3 +181,14 @@ def test_errors_say_what_is_wrong(sftp, tmp_path):
         delimiter=',')]), ['--discover'])
     assert missing.returncode != 0
     assert f"Directory '{folder}/none' cannot be read" in missing.stdout + missing.stderr
+
+
+def test_a_tap_sftp_encoding_format_and_request_timeout(sftp, tmp_path):
+    """singer-io tap-sftp's `encoding_format` (the files' encoding for tables that name
+    none) and `request_timeout`; `user_dir` is read and not used, by the tap too
+    (SINGER_GAPS E5)."""
+    sftp['put']('latin/a.csv', 'name\nJosé\nZoë\n'.encode('latin-1'), EPOCH)
+    _, _, result = sync(sftp, tmp_path, [dict(
+        table_name='latin', search_prefix=f"{sftp['folder']}/latin", search_pattern='csv',
+        delimiter=',')], encoding_format='latin-1', request_timeout=60, user_dir='./')
+    assert [r['name'] for r in records(result)] == ['José', 'Zoë']

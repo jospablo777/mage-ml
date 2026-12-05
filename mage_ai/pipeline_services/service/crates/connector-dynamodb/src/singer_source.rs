@@ -60,6 +60,8 @@ const DISCOVER_SAMPLE: u64 = 1000;
 /// Items of `--load_sample_data`, as the Python source's first page.
 const SAMPLE_ROWS: u64 = 100;
 const DEFAULT_REGION: &str = "us-west-2";
+/// tap-dynamodb's `use_local_dynamo`: DynamoDB Local on its default port.
+const LOCAL_DYNAMO: &str = "http://localhost:8000";
 
 fn invalid(message: impl Into<String>) -> SingerError {
     SingerError::Invalid(message.into())
@@ -177,6 +179,14 @@ pub struct DynamoSource {
 
 impl DynamoSource {
     pub fn connect(handle: Handle, config: &PyValue) -> Result<DynamoSource, SingerError> {
+        // singer-io tap-dynamodb's names (SINGER_GAPS E3).
+        let mut config = mage_singer::aws_names::tap_aws_config(config);
+        if text(&config, "aws_endpoint").is_none()
+            && matches!(config.get("use_local_dynamo"), Some(PyValue::Bool(true)))
+        {
+            config.set("aws_endpoint", PyValue::Str(LOCAL_DYNAMO.into()));
+        }
+        let config = &config;
         let region = text(config, "aws_region").unwrap_or_else(|| DEFAULT_REGION.into());
         let endpoint = mage_aws::endpoint(text(config, "aws_endpoint"), "DYNAMODB");
         let credentials = match (
@@ -193,6 +203,7 @@ impl DynamoSource {
                 arn,
                 session_name: text(config, "role_session_name")
                     .unwrap_or_else(|| "mage-data-integration".into()),
+                external_id: mage_singer::aws_names::external_id(config),
             },
             (Some(_), None, _) | (None, Some(_), _) => {
                 return Err(invalid(
@@ -206,7 +217,8 @@ impl DynamoSource {
             let _entered = handle.enter();
             mage_aws::provider(credentials, &region).map_err(invalid)?
         };
-        let api = JsonApi::new(PROTOCOL, endpoint, &region, provider, TIMEOUT).map_err(invalid)?;
+        let timeout = mage_singer::aws_names::request_timeout(config).unwrap_or(TIMEOUT);
+        let api = JsonApi::new(PROTOCOL, endpoint, &region, provider, timeout).map_err(invalid)?;
         let sample_size = text(config, "discover_sample_size")
             .and_then(|s| s.trim().parse::<u64>().ok())
             .unwrap_or(DISCOVER_SAMPLE);

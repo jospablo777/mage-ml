@@ -6,6 +6,7 @@
 //! Python's behavior is the specification: `tests/golden` holds what the Python functions
 //! give (scripts/singer/golden.py), and the tests here compare against it.
 
+pub mod aws_names;
 pub mod clickhouse;
 pub mod coerce;
 pub mod datelike;

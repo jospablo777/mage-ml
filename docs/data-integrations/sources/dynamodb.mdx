@@ -27,6 +27,19 @@ Without keys or `role_arn`, the source uses the environment's credentials: `AWS_
 variables, web identity (IRSA on EKS), the ECS task role and the EC2 instance profile.
 
 
+### A tap-dynamodb config
+
+From 0.7.0 the source also reads singer-io tap-dynamodb's names; a MageML name given as
+well wins:
+
+| tap-dynamodb | Read as |
+| --- | --- |
+| `account_id` with `role_name` | the `role_arn` `arn:aws:iam::<account_id>:role/<role_name>` |
+| `external_id` | the external id sent with the role's AssumeRole, for a trust policy that asks for one |
+| `region_name` | `aws_region` |
+| `request_timeout` | the seconds a request may take |
+| `use_local_dynamo` | `aws_endpoint` `http://localhost:8000`, DynamoDB Local's default |
+
 ## Permissions
 
 The IAM user or role needs:

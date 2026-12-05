@@ -42,7 +42,11 @@ pub enum Credentials {
         token: Option<String>,
     },
     /// A role assumed through STS with the environment's credentials.
-    Role { arn: String, session_name: String },
+    Role {
+        arn: String,
+        session_name: String,
+        external_id: Option<String>,
+    },
     /// The environment's chain: `AWS_*` variables, web identity, the ECS and instance roles.
     Environment,
 }
@@ -59,9 +63,14 @@ pub fn provider(credentials: Credentials, region: &str) -> Result<Provider, Stri
             secret_key,
             token,
         })),
-        Credentials::Role { arn, session_name } => {
-            Arc::new(assume_role::AssumedRole::new(&arn, &session_name, region)?)
-        }
+        Credentials::Role {
+            arn,
+            session_name,
+            external_id,
+        } => Arc::new(
+            assume_role::AssumedRole::new(&arn, &session_name, region)?
+                .with_external_id(external_id),
+        ),
         Credentials::Environment => {
             // The store is never used: it resolves the chain as the S3 connectors do.
             AmazonS3Builder::from_env()

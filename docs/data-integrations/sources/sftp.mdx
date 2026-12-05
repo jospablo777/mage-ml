@@ -44,6 +44,12 @@ Define how files are processed and structured into tables:
 
 <br/>
 
+### A tap-sftp config
+
+From 0.7.0 the source also reads singer-io tap-sftp's `encoding_format`, the files'
+encoding for the tables that name none, and `request_timeout`, the seconds a connection
+may take. The tap's `user_dir` is read and not used, by the tap as well.
+
 ## Decryption Configuration (Optional)
 
 If your files are encrypted with GPG, specify the following:
