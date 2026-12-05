@@ -589,13 +589,13 @@ class JobOutcomeTest(TestCase):
         the process without cleanup: the Kubernetes Job kept running."""
         import signal
 
+        from mage_ai.tests.signal_utils import sigterm_on_sleep
+
         manager = self.manager([self.status(), self.status()])
         previous = signal.getsignal(signal.SIGTERM)
 
-        with patch(
-            'mage_ai.services.k8s.job_manager.time.sleep',
-            side_effect=lambda _seconds: os.kill(os.getpid(), signal.SIGTERM),
-        ), self.assertRaises(SystemExit):
+        with patch('mage_ai.services.k8s.job_manager.time.sleep',
+                   side_effect=sigterm_on_sleep()), self.assertRaises(SystemExit):
             manager.run_job('mage run')
 
         manager.delete_job.assert_called_once()

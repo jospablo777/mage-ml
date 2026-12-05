@@ -1,5 +1,4 @@
 import os
-import signal
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -69,10 +68,10 @@ class RunJobTest(TestCase):
         self.assertEqual(len(self.deleted), 1)
 
     def test_a_job_stopped_with_sigterm_deletes_the_group(self):
+        from mage_ai.tests.signal_utils import sigterm_on_sleep
+
         with self.assertRaises(SystemExit):
-            self.run_job(
-                [group(state='Running'), group(state='Running')],
-                sleep=lambda _seconds: os.kill(os.getpid(), signal.SIGTERM),
-            )
+            self.run_job([group(state='Running'), group(state='Running')],
+                         sleep=sigterm_on_sleep())
 
         self.assertEqual(len(self.deleted), 1)
