@@ -544,8 +544,14 @@ mod tests {
             }
             .to_string()
         };
-        assert_eq!(column(VarLenType::DatetimeOffsetn, 6), "[at] datetimeoffset(6)");
-        assert_eq!(column(VarLenType::DatetimeOffsetn, 0), "[at] datetimeoffset(0)");
+        assert_eq!(
+            column(VarLenType::DatetimeOffsetn, 6),
+            "[at] datetimeoffset(6)"
+        );
+        assert_eq!(
+            column(VarLenType::DatetimeOffsetn, 0),
+            "[at] datetimeoffset(0)"
+        );
         assert_eq!(column(VarLenType::Timen, 3), "[at] time(3)");
         assert_eq!(column(VarLenType::Datetime2, 6), "[at] datetime2(6)");
     }
