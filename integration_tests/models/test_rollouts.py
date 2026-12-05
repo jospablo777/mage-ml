@@ -84,9 +84,9 @@ def test_a_challenger_takes_its_share_by_key_moves_on_and_is_promoted(
     from mage_ai.pipeline_services.models import served_by_challenger
 
     registered = register(mlflow_url, monkeypatch)
-    # The hold outlasts the two requests at 50 % on a slow runner: with one second, the step
-    # moved on between them.
-    rollout = dict(challenger='v2', steps=[0.5, 1.0], hold_seconds=8.0, min_rows=5,
+    # The hold outlasts the two requests at 50 % on a slow runner: with one second, and with
+    # eight on a runner compiling two engines (I-812), the step moved on between them.
+    rollout = dict(challenger='v2', steps=[0.5, 1.0], hold_seconds=20.0, min_rows=5,
                    gates=dict(max_error_rate=0.01, max_latency_ratio=50.0), promote='auto')
     service, pipeline, block = start(mage_project, tmp_path, registered, rollout)
     try:

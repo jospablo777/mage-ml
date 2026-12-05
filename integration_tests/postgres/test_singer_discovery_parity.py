@@ -76,7 +76,8 @@ def test_discovery_is_the_same(postgres_settings, pg, schema):
             assert code == 0, error
             return output.replace(schema, '{schema}')
 
-        want = expected('postgresql_discovery', key, python)
+        want = expected('postgresql_discovery', key, python,
+                        same=lambda a, b: unordered(a) == unordered(b))
         rust = run('rust', config, *flags)
         assert rust[0] == 0, rust[2]
         assert unordered(rust[1].replace(schema, '{schema}')) == unordered(want), flags

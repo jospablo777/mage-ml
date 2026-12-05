@@ -930,11 +930,23 @@ RUST_BUILD_TESTS = (
     'integration_tests/topologies/',
     'integration_tests/tutorials/',
 )
+# Tests that build a service image, compiling the engine in Docker: at once they shared the
+# runner's cores and both passed 900 s (I-811). One after another, the second reuses the
+# first's layers; the first has the limit of a cold Rust build.
+IMAGE_BUILD_TESTS = (
+    'integration_tests/deploy/test_docker_deploy.py',
+    'integration_tests/deploy/test_kubernetes_deploy.py',
+)
 
 
 # Before xdist's own hook, which reads the xdist_group markers to schedule the tests.
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items):
+    from integration_tests.exported_services import RUST_BUILD_TIMEOUT
+
     for item in items:
         if item.nodeid.startswith(RUST_BUILD_TESTS):
             item.add_marker(pytest.mark.xdist_group('rust_builds'))
+        elif item.nodeid.startswith(IMAGE_BUILD_TESTS):
+            item.add_marker(pytest.mark.xdist_group('image_builds'))
+            item.add_marker(pytest.mark.timeout(RUST_BUILD_TIMEOUT))
