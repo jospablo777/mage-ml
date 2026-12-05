@@ -282,9 +282,8 @@ rust = []
 trino = [
   "trino~=0.326",
 ]
-# Data integration: MageML's Singer connectors, and the engine, which runs the ones whose
-# Python programs were replaced by its own (Amazon S3, GCS, Kafka and Delta Lake
-# destinations, and the faster PostgreSQL, MySQL and ClickHouse programs).
+# Data integration: MageML's Singer connectors, and the engine, which runs the 23 whose
+# Python programs it replaced (docs/data-integrations/overview.mdx lists them).
 integrations = ["mage-integrations==0.2.2", "mageml-engine>=0.2.3"]
 # Every Python connector's libraries too (the Docker image's and CI's); a single one is
 # mage-integrations[<connector>], such as mage-integrations[snowflake].

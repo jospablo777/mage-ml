@@ -25,6 +25,8 @@ how to reproduce each check locally.
    `rust/column_atlas/pyproject.toml`, `vendor/singer-python/pyproject.toml` or
    `packages/mageml-engine/pyproject.toml` when their code changed; `mage-ml` pins them
    exactly), run `uv lock`, and move the release notes' "unreleased" section to the date.
+   The install pages' pins (`mage-ml==X.Y.Z`, `install/vX.Y.Z/`) must name the new version:
+   a docs test fails until they do.
    A package whose version did not change keeps its published wheel: the release refuses
    to start when such a package's source changed since the release that published it,
    naming the files, so a forgotten version bump stops it. The Packaging job of Build and

@@ -175,3 +175,28 @@ class TutorialInstallTest(unittest.TestCase):
             and not {d.lower() for d in dists.get(module, [module])} & (base | installed)
         ]
         self.assertEqual(missing, [])
+
+
+class InstallPinsTest(unittest.TestCase):
+    """The install pages pinned mage-ml==0.5.0 after 0.6.0 came out: every pin of MageML and
+    every requirements file link in the docs and the README names the version in
+    pyproject.toml, so the version bump of a release brings them along."""
+
+    def test_every_pin_names_the_current_version(self):
+        import re
+        import tomllib
+
+        version = tomllib.loads((ROOT / 'pyproject.toml').read_text())['project']['version']
+        pins = re.compile(
+            r'mage-ml(?:\[[a-z0-9,-]+\])?==([0-9][0-9a-z.]*)|install/v([0-9][0-9a-z.]*)/')
+        sources = [ROOT / 'README.md', *(ROOT / 'docs').rglob('*.md*')]
+        stale = []
+        for path in sources:
+            relative = path.relative_to(ROOT).as_posix()
+            if relative.startswith('docs/development/releases/'):
+                continue
+            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                for match in pins.finditer(line):
+                    if (match.group(1) or match.group(2)) != version:
+                        stale.append(f'{relative}:{number}: {match.group(0)}')
+        self.assertEqual(stale, [], f'pins other than {version}')

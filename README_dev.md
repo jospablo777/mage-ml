@@ -5,7 +5,7 @@ This guide is for changing MageML itself. To use MageML, install the released pa
 
 Run these commands from the repository root unless a different directory is specified.
 
-MageML requires Python 3.12, as declared in `pyproject.toml`, and the Docker images [use it](./Dockerfile). Support for Python 3.14 is planned.
+MageML runs on Python 3.12 to 3.14 (`requires-python` in `pyproject.toml`); CI tests 3.12 and 3.14, and the Docker image [uses 3.12](./Dockerfile). Rust 1.98 (installed with [rustup](https://rustup.rs)) builds ColumnAtlas and the engine; `uv sync` compiles ColumnAtlas from `rust/column_atlas`.
 
 Python dependencies are managed with [uv](https://docs.astral.sh/uv/). `pyproject.toml` declares them and `uv.lock` pins the resolved versions. Both files are committed.
 
@@ -18,8 +18,8 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 Then clone the repo:
 
 ```bash
-git clone https://github.com/jospablo777/mage-ml mage-ai
-cd mage-ai
+git clone https://github.com/jospablo777/mage-ml
+cd mage-ml
 ```
 
 uv downloads a matching Python interpreter on its own, so there is no need to set one up beforehand.
@@ -78,9 +78,17 @@ Sparkmagic runs in `/opt/mage-livy` with its own lockfile and pandas 2. The main
 
 The language-server and Kubernetes startup images use the `runtimes/lsp` and `runtimes/pre-start` locks. The optional Spark NLP image uses `runtimes/custom-spark`; its pandas 2 and NumPy 1 constraints are separate from Mage.
 
-Build all three workspace distributions with `uv build --all-packages`. Install or distribute the resulting Singer and connector wheels together with Mage when using pip.
+The uv workspace has five packages: `mage-ml` (the root), `mage-integrations`, `mageml-singer-python` (`vendor/singer-python`), `column-atlas-native` (`rust/column_atlas`) and `mageml-engine` (`packages/mageml-engine`). Build their wheels with `uv build --all-packages`; `mage-ml` pins the others exactly, so install them together.
 
-On Linux, SQL Server tests require `unixodbc-dev`. On macOS, install `unixodbc` before running those tests.
+SQL Server tests need no driver: MageML connects with pymssql, and the engine speaks SQL Server's protocol itself. Only the test of the Python fallback's SQL Server program needs an ODBC driver (FreeTDS's on Linux, as CI installs it).
+
+### The Rust engine and ColumnAtlas
+
+The engine (`mage-service`) is the cargo workspace in `mage_ai/pipeline_services/service`; ColumnAtlas is `rust/column_atlas`; the Rust block SDK is `mage_ai/data_preparation/models/block/rust/sdk`. In each, CI runs `cargo fmt --check`, `cargo clippy` with `-D warnings` and `cargo test`,
+with the features its job in `.github/workflows/build_and_test.yml` lists
+([CI and tests](docs/development/ci.md) has the commands).
+
+The Python tests find a locally built engine through `MAGE_ENGINE_PATH` (a `mage-service` binary). Builds take a lot of disk: set `CARGO_TARGET_DIR` outside the repository and `CARGO_INCREMENTAL=0`, and `mage storage clean` removes what Rust blocks leave behind.
 
 ### Adding or changing a dependency
 
@@ -177,7 +185,7 @@ Now it's time to create a new branch, contribute code, and open a pull request!
 
 ## Troubleshoot
 
-Here are some common problems our users have encountered. If other issues arise, please reach out to us in Slack!
+Here are some common problems. If another one comes up, please [open an issue](https://github.com/jospablo777/mage-ml/issues).
 
 ### Illegal instruction
 
@@ -186,11 +194,9 @@ If an `Illegal instruction` error is received, or Docker containers exit instant
 List of builds:
 - `polars` -> [`polars-lts-cpu`](https://pypi.org/project/polars-lts-cpu/)
 
-### Installing packages fails on Windows
+### Windows
 
-Some Python packages assume a few core functionalities that are not available on Windows, so you need to install these prerequisites, see the fantastic (but archived) [pipwin](https://github.com/lepisma/pipwin) and [this issue](https://github.com/lepisma/pipwin/issues/64) for more options.
-
-Please report any other build errors in our Slack.
+MageML has no Windows packages. Use WSL 2 and follow the Linux steps inside it.
 
 ### ModuleNotFoundError: No module named 'x'
 

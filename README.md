@@ -90,14 +90,34 @@ http://localhost:3333.
   moves only after every sink took the batch, and failing messages go to dead letters.
   Kafka to Kafka through a Rust block runs at about a million messages a second on a
   laptop. ([guide](docs-md/production/stream-services.md))
+- **Data integration on a Rust engine**: 23 sources and destinations (PostgreSQL, MySQL, SQL
+  Server, MongoDB, object storage, Kafka, ClickHouse, Elasticsearch, Trino and more) run in
+  Rust with the same settings, tables and state as before. On 1M rows the PostgreSQL source
+  takes 1.2 s instead of 30.1 s, with a fifth of the memory or less.
+  ([guide](docs-md/data-integrations/overview.md))
 - **ML inference**: score with models in their frameworks' formats (scikit-learn, CatBoost,
   XGBoost, LightGBM, PyTorch, ONNX, R models) in Python, R or Rust blocks, and serve the
   predictions from an exported service. One pipeline reads raw data, turns it into features
   and passes them to the model, so you build an ML service quickly; it reads from a feature
   store just as well. ([guide](docs-md/guides/pipelines/model-inference.md),
   [tutorial](docs-md/getting-started/inference-service.md))
-- **ML engineering**: data contracts, run records, MLflow experiments, model release checks,
-  output monitoring, per-pipeline environments, resource limits and a Feast client.
+- **Model rollouts and retraining**: a challenger model answers a growing share of keyed rows
+  while its gates on errors, latency and agreement pass, and rolls back by itself when one
+  fails; a failing monitor starts a retraining pipeline.
+  ([rollouts](docs-md/guides/pipelines/model-rollout.md),
+  [retrain on drift](docs-md/guides/pipelines/retrain-on-drift.md))
+- **Heavy blocks** as Kubernetes Jobs with CPU, memory and GPUs, or on a Ray cluster, with
+  their logs live. ([Kubernetes](docs-md/guides/pipelines/heavy-block-on-kubernetes.md),
+  [Ray](docs-md/guides/pipelines/train-on-ray.md))
+- **ML engineering**: data contracts that quarantine bad rows, run records, MLflow
+  experiments, model release checks, output monitoring, Feast parity checks,
+  per-pipeline environments and resource limits.
+  ([contracts](docs-md/guides/blocks/contracts-quarantine.md))
+- **Runs you can approve, type and time**: approval steps, typed run variables checked
+  before a run starts, and a timeline of each block's wait and run time.
+  ([approvals](docs-md/guides/pipelines/approval-steps.md),
+  [variables](docs-md/guides/pipelines/typed-run-variables.md),
+  [timeline](docs-md/guides/pipelines/run-timeline.md))
 - **Pipeline documentation**: a README per pipeline in Markdown or Quarto, with images.
   ([guide](docs-md/guides/pipelines/documentation.md))
 - **ColumnAtlas**: profiles and charts of every block output, over the whole dataset.
@@ -105,6 +125,9 @@ http://localhost:3333.
 - **Self-contained**: MageML sends no usage statistics, and sign-in uses only the identity
   providers you configure.
 - **No generative AI features pushed to you.**
+
+Every change from Mage 0.9.79 is in the [release notes](docs/development/release-notes.md),
+including the data-type fixes needed for pandas 3, Polars 2 and pyarrow 26.
 
 ## Python workers
 
@@ -142,9 +165,6 @@ python_workers/feast/
 - **Shipped.** An exported service builds each worker into the image, and workers that
   resolve to the same versions become one environment.
 
-Every change from Mage 0.9.79 is in the [release notes](docs/development/release-notes.md),
-including the data-type fixes needed for pandas 3, Polars 2 and pyarrow 26.
-
 ## Install
 
 MageML is on PyPI, with prebuilt packages for Python 3.12 to 3.14 on Linux (x86_64, arm64)
@@ -162,14 +182,16 @@ uv run mage start my_project
 Open http://localhost:6789, sign in with `admin@admin.com` and `admin`, and follow the
 tutorial [a pipeline in Python, Rust and R](docs-md/getting-started/polyglot-pipeline.md).
 Add connectors as extras, such as `uv add "mage-ml[postgres,duckdb]"`, and the packages your
-blocks use with `uv add scikit-learn`.
+blocks use with `uv add scikit-learn`. Data integration pipelines need
+`mage-ml[integrations]`, and exported services `mage-ml[services]`: both add the Rust
+engine, which has wheels for Linux (x86_64, arm64) and macOS on Apple silicon.
 
 Or write MageML in your `pyproject.toml` and run `uv sync`:
 
 ```toml
 [project]
 requires-python = ">=3.12,<3.15"
-dependencies = ["mage-ml[postgres]==0.5.0"]
+dependencies = ["mage-ml[postgres]==0.6.0"]
 ```
 
 Other ways:

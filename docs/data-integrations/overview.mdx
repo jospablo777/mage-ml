@@ -57,8 +57,8 @@ before it starts and gives the command, such as `uv pip install
 
 ### The Python fallback
 
-Each connector the engine runs keeps its earlier Python program as a fallback, off by
-default. A run never switches to it by itself: the two differ on purpose in places, which
+From 0.7.0, each connector the engine runs keeps its earlier Python program as a fallback,
+off by default (0.6.0 has the engine only). A run never switches to it by itself: the two differ on purpose in places, which
 each connector's page lists. To run a connector on its Python program:
 
 1. Install its libraries: `uv pip install "mage-ml[singer-python]"` (not part of
@@ -69,7 +69,7 @@ each connector's page lists. To run a connector on its Python program:
 
 When a sync, a connection test, a discovery or a sample fails on the engine, the error ends
 with these two steps. Please report the engine's error as well. The SQL Server Python
-program also needs Microsoft's ODBC driver 18, which MageML does not install.
+program also needs an ODBC driver, FreeTDS's or Microsoft's, which MageML does not install.
 
 
 ## Use cases

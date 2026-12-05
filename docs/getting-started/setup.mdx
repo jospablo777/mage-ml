@@ -17,6 +17,19 @@ needs no Rust or compiler; Rust and R are needed only to run Rust or R blocks (s
 We recommend [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs
 Python if it is missing and locks every version. pip works too.
 
+What to install:
+
+| You want to | Install |
+| --- | --- |
+| Build and run pipelines (Python, SQL, R, Rust blocks) | `mage-ml` |
+| Data integration pipelines (sources and destinations) | `mage-ml[integrations]`: adds the Rust engine that runs the [engine connectors](/data-integrations/overview#connector-extras) |
+| Export pipelines as services, stream services, faster scheduled runs | `mage-ml[services]`: adds the Rust engine (`mageml-engine`) |
+| A database or cloud connector in your blocks | its extra, such as `mage-ml[postgres]` ([all extras](#install-optional-dependencies)) |
+
+The engine (`mageml-engine`) has wheels for Linux x86_64 and arm64 and macOS on Apple
+silicon. Elsewhere, MageML runs without it: pipelines, blocks and the editor work, and
+data integration pipelines need the engine.
+
 <Note>
 `pip install mage-ai`, `conda install mage-ai` and the `mageai/mageai` image install
 upstream Mage, not MageML.
@@ -52,6 +65,10 @@ upstream Mage, not MageML.
     uv lock --upgrade-package mage-ml
     uv sync
     ```
+
+    Read the release notes before upgrading across a minor version: 0.6.0's
+    [upgrade notes](https://github.com/jospablo777/mage-ml/releases/tag/v0.6.0) list a
+    database migration and the connectors that moved to the engine.
   </Accordion>
 
   <Accordion title="In pyproject.toml" icon="file-code">
@@ -63,7 +80,7 @@ upstream Mage, not MageML.
     version = "0.1.0"
     requires-python = ">=3.12,<3.15"
     dependencies = [
-        "mage-ml[postgres]==0.5.0",
+        "mage-ml[postgres]==0.6.0",
     ]
     ```
 
@@ -125,7 +142,7 @@ upstream Mage, not MageML.
     connector's own extra when it has one (`"mage-integrations[snowflake]"`; see
     [Connector extras](/data-integrations/overview#connector-extras)). To pin MageML's own
     packages to a release's files and their SHA-256 hashes, install from its requirements
-    file: `-r https://jospablo777.github.io/mage-ml/install/v0.5.0/base.txt` (or
+    file: `-r https://jospablo777.github.io/mage-ml/install/v0.6.0/base.txt` (or
     `integrations.txt`), with extras next to it: `-r .../base.txt "mage-ml[postgres]"`.
   </Accordion>
 
@@ -140,7 +157,7 @@ upstream Mage, not MageML.
     ```dockerfile Dockerfile
     FROM python:3.12-slim
     COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
-    RUN uv pip install --system --no-cache "mage-ml==0.5.0"
+    RUN uv pip install --system --no-cache "mage-ml==0.6.0"
     WORKDIR /home/src
     EXPOSE 6789
     CMD ["mage", "start", "my_project"]
@@ -154,7 +171,7 @@ upstream Mage, not MageML.
     ```
 
     Add extras or block packages to the `uv pip install` line, for example
-    `"mage-ml[postgres]==0.5.0" scikit-learn`.
+    `"mage-ml[postgres]==0.6.0" scikit-learn`.
 
     ### The full image from the repository
 
@@ -301,7 +318,7 @@ MageML's connectors and add-ons are extras of the `mage-ml` package. Put them in
   ```
   ```toml pyproject.toml
   dependencies = [
-      "mage-ml[postgres,s3,dbt]==0.5.0",
+      "mage-ml[postgres,s3,dbt]==0.6.0",
   ]
   ```
   ```bash uv tool
@@ -318,36 +335,48 @@ MageML's connectors and add-ons are extras of the `mage-ml` package. Put them in
   ```
 </CodeGroup>
 
-| Extra                  | Description                                          |
-| ---------------------- | ---------------------------------------------------- |
-| `all`                  | the dependency profile of the container image        |
-| `integrations`         | data integration pipelines: the engine, which runs the PostgreSQL, MySQL, ClickHouse, S3, GCS, Kafka and Delta Lake connectors, and `mage-integrations` without any connector's libraries |
-| `integrations-all`     | `integrations` and every Python connector's libraries (`mage-integrations[all]`) |
-| `airtable`             | Airtable                                             |
-| `azure`                | Azure packages                                       |
-| `bigquery`             | BigQuery                                             |
-| `chroma`               | Chroma                                               |
-| `clickhouse`           | ClickHouse                                           |
-| `dbt`                  | dbt Core and adapters                                |
-| `duckdb`               | DuckDB                                               |
-| `geo`                  | GeoPandas                                            |
-| `google-cloud-storage` | Google Cloud Storage and Google Sheets               |
-| `great-expectations`   | Great Expectations for block tests                   |
-| `hdf5`                 | HDF5 files                                           |
-| `mlflow`               | the MLflow tracking client                           |
-| `mongodb`              | MongoDB                                              |
-| `mysql`                | MySQL                                                |
-| `oracle`               | OracleDB                                             |
-| `pinot`                | Apache Pinot                                         |
-| `pointblank`           | Pointblank data validation                           |
-| `postgres`             | PostgreSQL                                           |
-| `qdrant`               | Qdrant and sentence-transformers                     |
-| `redshift`             | Redshift                                             |
-| `s3`                   | S3                                                   |
-| `snowflake`            | Snowflake                                            |
-| `spark`                | Spark (EMR)                                          |
-| `streaming`            | streaming pipelines                                  |
-| `trino`                | Trino                                                |
+| Extra | Description |
+| --- | --- |
+| `all` | the dependency profile of the container image |
+| `integrations` | data integration pipelines: the Rust engine, which runs the PostgreSQL, MySQL, SQL Server, MongoDB, API, S3, GCS, Azure Blob Storage, DynamoDB and SFTP sources and the PostgreSQL, MySQL, SQL Server, Amplitude, ClickHouse, S3, GCS, Kafka, Delta Lake, MongoDB, Elasticsearch, OpenSearch and Trino destinations, and `mage-integrations` for the other connectors |
+| `integrations-all` | `integrations` and every Python connector's libraries (`mage-integrations[all]`) |
+| `singer-python` | from 0.7.0: the Python programs of the engine's connectors, an opt-in fallback ([details](/data-integrations/overview#the-python-fallback)) |
+| `services` | the Rust engine: exported pipeline services, stream services, and scheduled runs in warm workers |
+| `airtable` | Airtable |
+| `azure` | Azure packages |
+| `bigquery` | BigQuery |
+| `chroma` | Chroma |
+| `clickhouse` | ClickHouse |
+| `db2` | IBM Db2 |
+| `dbt` | dbt Core and adapters |
+| `druid` | Apache Druid |
+| `duckdb` | DuckDB |
+| `geo` | GeoPandas |
+| `google-cloud-storage` | Google Cloud Storage and Google Sheets |
+| `great-expectations` | Great Expectations for block tests |
+| `hdf5` | HDF5 files |
+| `ibm` | IBM Cloud's native drivers: `db2` and `ibm-mq` (Object Storage, Event Streams, Cloud Databases and Secrets Manager need no extra) |
+| `ibm-mq` | IBM MQ |
+| `k8s` | the Kubernetes client, for blocks run as Kubernetes Jobs |
+| `mlflow` | the MLflow tracking client |
+| `mongodb` | MongoDB |
+| `mssql` | SQL Server through pymssql, the default; no Microsoft software |
+| `mssql-odbc` | SQL Server through pyodbc, for machines that have an ODBC driver |
+| `mysql` | MySQL |
+| `oracle` | OracleDB |
+| `pinot` | Apache Pinot |
+| `pointblank` | Pointblank data validation |
+| `postgres` | PostgreSQL |
+| `qdrant` | Qdrant and sentence-transformers |
+| `r` | nothing to install from Python: R blocks need R and rv ([R setup](/guides/blocks/r-setup)) |
+| `redshift` | Redshift |
+| `rust` | nothing to install from Python: Rust blocks need cargo ([Rust setup](/guides/blocks/rust-setup)) |
+| `s3` | S3 |
+| `snowflake` | Snowflake |
+| `spark` | Spark (EMR) |
+| `spark-connect` | PySpark with Spark Connect (about 400 MB, not in `all`) |
+| `streaming` | streaming pipelines |
+| `trino` | Trino |
 
 The image built from the repository's Dockerfile includes the `all` and `integrations-all`
 extras. To add other Python packages to a project, see

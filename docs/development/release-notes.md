@@ -1,6 +1,6 @@
 # Release notes
 
-## Next release (unreleased)
+## MageML 0.7.0 (unreleased)
 
 ### The Python programs come back as an opt-in fallback
 
@@ -14,14 +14,6 @@
   removed (`MAGE_CHECK_PYTHON_FALLBACK=1` runs each parity test's Python side too).
 - Fixed in the OpenSearch Python program: a stream with index or metadata fields failed on
   a logger call (I-799).
-- SQL Server on Microsoft's own engine: the destination's bulk loads failed into every
-  `datetimeoffset` and `time` column of a scale under 7 (I-800), which Babelfish, the only
-  server tested before, accepted. MageML now carries a patched copy of its SQL Server driver
-  (tiberius), and CI runs the SQL Server tests on SQL Server too. The source reads `money`
-  exactly (I-801) and `datetime` as SQL Server shows it; a time of 24:00:00 is no longer
-  written as 00:00:00 there or in the PostgreSQL source (I-802). The destination refuses a
-  stream with values for an identity or computed column before writing, naming it, and
-  `keep_identity: true` writes identity values (I-803).
 - ClickHouse: `clickhouse+native://` URLs are written over the same server's HTTP
   interface, their options mapped; options the HTTP driver ignored are logged, not
   refused. Kafka takes `api_version`; Amplitude its README's `event_types` and
@@ -112,9 +104,6 @@
   status and log every 5 minutes (I-785).
 - A RabbitMQ name longer than AMQP's 255 bytes is refused with the limit named; it stopped
   the engine with a panic (I-793).
-- Fixed: a stream's state (keyed state, windows, patterns) whose save failed, on a full disk
-  for instance, was lost at the next restart although its messages were acknowledged. The
-  state is now written before the commit goes ahead (I-792).
 - A run that ends while its run history cannot be written (a full disk, a database that is
   down) is recorded once it can be, instead of showing as running (I-791).
 - A service whose PostgreSQL run history loses its connection (a failover, a pooler's idle
@@ -130,7 +119,27 @@
   each time, up to 30 s (I-784). The gateway no longer spins when it runs out of file
   descriptors (I-783).
 
-## MageML 0.6.0 (2026-12-03)
+## MageML 0.6.0 (2026-12-05)
+
+### Fixed in the release candidate
+
+- A stream's state (keyed state of Python, Rust and R blocks, windows, patterns) whose save
+  failed, on a full disk for instance, was lost at the next restart although its messages
+  were acknowledged. The state is now written before the commit goes ahead (I-792).
+- The SQL Server destination failed every bulk load on Microsoft's SQL Server (Babelfish,
+  the only server tested, accepted them): its driver declared `datetimeoffset` and `time`
+  columns without their scale, and every table it makes has `DATETIMEOFFSET(6)` columns.
+  Rust blocks writing UTC date-times with `mage::mssql` failed the same way. MageML now
+  carries a patched copy of the driver, and CI runs the SQL Server tests on SQL Server
+  too (I-800).
+- The SQL Server source read `money` past 2**53 ten-thousandths with digits lost (I-801),
+  and `datetime` to its 1/300 s ticks (`.003333`); now exactly, and as SQL Server shows it
+  (`.003`).
+- A time of 24:00:00 was written as 00:00:00 by the PostgreSQL and SQL Server sources; it
+  stays 24:00:00 (I-802).
+- A SQL Server stream with values for an identity or computed column is refused before
+  anything is written, naming the column; `keep_identity: true` writes identity values
+  (I-803).
 
 ### Data integration connectors on the engine
 

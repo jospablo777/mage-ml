@@ -15,7 +15,7 @@ description: "The steps to build a data integration pipeline."
 ## Requirements
 
 Data integration sources and destinations need the `integrations` extra: the engine, which
-runs the PostgreSQL, MySQL, ClickHouse, S3, GCS, Kafka and Delta Lake connectors, and the
+runs 23 connectors ([which](/data-integrations/overview#connector-extras)), and the
 `mage-integrations` package. A Python connector with libraries of its own needs its extra
 too, such as `mage-integrations[snowflake]`
 ([Connector extras](/data-integrations/overview#connector-extras)); `integrations-all`
