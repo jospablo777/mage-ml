@@ -19,6 +19,12 @@
   failing the sync; BATCH messages are refused by name (I-827).
 - The state of a stream with no records in a batch is saved; it was dropped, so the next
   run could read from an older bookmark (I-823).
+- The MySQL source reads a tap-mysql config: `user`, one database in `filter_dbs`,
+  `session_sqls`, `ssl` with `check_hostname` and `verify_mode`, and `ssl_ca`, `ssl_cert`,
+  `ssl_key` (I-828).
+- A `singer.decimal` string (Google Ads, Google Sheets, singer-sdk taps) goes into an exact
+  number column, `NUMERIC` in PostgreSQL and `DECIMAL(65,30)` in MySQL, instead of text
+  (I-829).
 - MySQL writes NaN and infinite numbers as NULL instead of failing the sync, and a column
   whose schema takes any value is nullable (I-825).
 

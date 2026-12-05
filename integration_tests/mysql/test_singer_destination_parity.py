@@ -597,3 +597,25 @@ def test_mysql_connector_arguments_take_effect(my, mysql_settings, mysql_databas
     with my.cursor() as cursor:
         cursor.execute('SELECT id, label FROM rs_cut')
         assert cursor.fetchall() == [(2, 'ok')]
+
+
+def test_singer_decimals_keep_their_digits(mysql_settings, my, mysql_database, tmp_path,
+                                           write_path):
+    """`format: singer.decimal` strings go into a DECIMAL(65,30) column with every digit;
+    Python made them text, and DOUBLE would round them (SINGER_GAPS F2)."""
+    head = schema_line('s', {'id': {'type': ['integer']},
+                             'v': {'type': ['null', 'string'], 'format': 'singer.decimal'}})
+    values = ['0.1', '-12345678901234567890.123456789012345678', None]
+    lines = [head] + [record('s', id=i, v=v) for i, v in enumerate(values)]
+    code, _, output = write('rust', mysql_settings, mysql_database, 'decimals', lines,
+                            tmp_path)
+    assert code == 0, output[-2000:]
+    with my.cursor() as cursor:
+        cursor.execute(f'SELECT COLUMN_TYPE FROM information_schema.columns WHERE '
+                       f"table_schema = '{mysql_database}' AND table_name = 'decimals' "
+                       "AND column_name = 'v'")
+        assert cursor.fetchone()[0] == 'decimal(65,30)'
+        cursor.execute(f'SELECT CAST(v AS CHAR) FROM `{mysql_database}`.decimals ORDER BY id')
+        assert [r[0] for r in cursor.fetchall()] == [
+            '0.100000000000000000000000000000',
+            '-12345678901234567890.123456789012345678000000000000', None]

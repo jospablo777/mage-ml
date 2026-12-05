@@ -154,3 +154,24 @@ def test_sample_data_is_the_same(mysql_settings, my, mysql_database, tmp_path):
     assert rs_data.pop('j')['0'] == {'n': 1, 'r': 0.333333333}
     assert rs_data == py_data
     assert len(json.loads(rs_line['sample_data'])['id']) == 120
+
+
+def test_a_tap_mysql_config_is_read(mysql_settings, my, mysql_database):
+    """singer-io tap-mysql's settings (SINGER_GAPS E1): `user`, the database in `filter_dbs`,
+    `ssl` off, and `session_sqls` run after connecting (a failing one fails the run)."""
+    with my.cursor() as cursor:
+        cursor.execute('CREATE TABLE tapped (id int PRIMARY KEY)')
+    config = dict(host=mysql_settings['host'], port=int(mysql_settings['port']),
+                  user=mysql_settings['user'], password=mysql_settings['password'],
+                  filter_dbs=mysql_database, ssl=False,
+                  session_sqls=['SET @@session.wait_timeout=2700'])
+    code, output, error = run('rust', config, '--discover')
+    assert code == 0, error
+    assert 'tapped' in [s['stream'] for s in json.loads(output)['streams']]
+    code, _, error = run('rust', dict(config, session_sqls=['SET @@session.no_such=1']),
+                         '--discover')
+    assert code != 0
+    assert 'no_such' in error
+    code, _, error = run('rust', dict(config, filter_dbs=f'{mysql_database},other'),
+                         '--discover')
+    assert code != 0 and 'filter_dbs names 2 databases' in error

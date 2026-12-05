@@ -32,7 +32,10 @@ PostgreSQL and MySQL.
 | `NaN`, `time_extracted` | writes `NaN` in PostgreSQL and NULL in MySQL, which has no NaN; `time_extracted` is read and not stored |
 
 The destination writes one stream per run into the table its config names, as MageML
-runs it. Number columns are `DOUBLE PRECISION`, so digits past about 15 are rounded.
+runs it. Number columns are `DOUBLE PRECISION`, so digits past about 15 are rounded; a
+string with `"format": "singer.decimal"` (singer-python's and singer-sdk's exact numbers,
+also MageML's Google Ads and Google Sheets sources) keeps every digit in a `NUMERIC` column
+in PostgreSQL and `DECIMAL(65,30)` in MySQL. SQL Server and Trino keep such values as text.
 
 ## Folder structure
 

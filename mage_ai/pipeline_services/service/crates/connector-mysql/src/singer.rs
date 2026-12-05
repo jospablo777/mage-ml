@@ -314,7 +314,7 @@ fn connection_arguments(
 
 /// The connection settings of a Python program's config (`host`, `port`, `database`,
 /// `username`, `password`, `conn_kwargs`, and the SSH tunnel's `connection_method` and
-/// `ssh_*` keys).
+/// `ssh_*` keys), and of singer-io's tap-mysql (SINGER_GAPS E1).
 pub(crate) fn settings(config: &PyValue) -> Result<Settings, SingerError> {
     let mut json: serde_json::Value = serde_json::from_str(&config.dumps())
         .map_err(|e| SingerError::Invalid(format!("The config: {e}")))?;
@@ -322,6 +322,9 @@ pub(crate) fn settings(config: &PyValue) -> Result<Settings, SingerError> {
         && let Some(object) = json.as_object_mut()
     {
         connection_arguments(arguments, object)?;
+    }
+    if let Some(object) = json.as_object_mut() {
+        tap_mysql_settings(object)?;
     }
     // The stream source's wording ("MySQL source settings need host") is the config's here,
     // a destination's as well as a source's.
@@ -331,6 +334,83 @@ pub(crate) fn settings(config: &PyValue) -> Result<Settings, SingerError> {
                 .replace("MySQL source settings need", "The config needs"),
         )
     })
+}
+
+/// singer-io tap-mysql's names for settings MageML has under its own: `session_sqls` run
+/// after connecting (`init_commands`); `ssl` with `check_hostname` and `verify_mode` (both
+/// on by default, as the tap has them) as an `sslmode`; `ssl_ca`, `ssl_cert`, `ssl_key` as
+/// the certificate files; one database in `filter_dbs` as `database` (MageML's source reads
+/// one database, so several are refused by name). A MageML name given too wins.
+fn tap_mysql_settings(
+    json: &mut serde_json::Map<String, serde_json::Value>,
+) -> Result<(), SingerError> {
+    use serde_json::Value;
+    let truthy = |value: Option<&Value>, default: bool| match value {
+        None | Some(Value::Null) => default,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => matches!(s.to_lowercase().as_str(), "true" | "1" | "yes"),
+        Some(Value::Number(n)) => n.as_i64() != Some(0),
+        Some(_) => true,
+    };
+    if let Some(Value::Array(sqls)) = json.get("session_sqls").cloned() {
+        let commands = json
+            .entry("init_commands")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        if let Value::Array(commands) = commands {
+            commands.extend(sqls.into_iter().filter(Value::is_string));
+        }
+    }
+    if json.get("sslmode").is_none() && json.contains_key("ssl") {
+        let mode = if !truthy(json.get("ssl"), false) {
+            "disable"
+        } else if !truthy(json.get("verify_mode"), true) {
+            "require"
+        } else if !truthy(json.get("check_hostname"), true) {
+            "verify-ca"
+        } else {
+            "verify-full"
+        };
+        json.insert("sslmode".into(), mode.into());
+    }
+    for (tap, ours) in [
+        ("ssl_ca", "sslrootcert"),
+        ("ssl_cert", "sslcert"),
+        ("ssl_key", "sslkey"),
+    ] {
+        if json.get(ours).is_none()
+            && let Some(value) = json.get(tap).cloned()
+        {
+            json.insert(ours.into(), value);
+        }
+    }
+    let missing = |key: &str| match json.get(key) {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => s.is_empty(),
+        Some(_) => false,
+    };
+    if missing("database")
+        && let Some(Value::String(filter)) = json.get("filter_dbs").cloned()
+    {
+        let databases: Vec<&str> = filter
+            .split(',')
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .collect();
+        match databases.as_slice() {
+            [one] => {
+                json.insert("database".into(), (*one).into());
+            }
+            [] => {}
+            _ => {
+                return Err(SingerError::Invalid(format!(
+                    "filter_dbs names {} databases; MageML's MySQL source reads one: set \
+                     database, and a source for each database.",
+                    databases.len()
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) async fn open(settings: &Settings) -> Result<Conn, SingerError> {
@@ -378,6 +458,54 @@ pub(crate) fn close(handle: &tokio::runtime::Handle, conn: Option<Conn>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tap_mysql_settings_take_their_place() {
+        let read = |extra: &str| {
+            settings(
+                &PyValue::parse(&format!(r#"{{"host": "db", "user": "u", {extra}}}"#)).unwrap(),
+            )
+        };
+        let tap = read(
+            r#""filter_dbs": "shop", "ssl": "true", "check_hostname": "false",
+               "ssl_ca": "/ca.pem", "session_sqls": ["SET @@session.wait_timeout=2700"]"#,
+        )
+        .unwrap();
+        assert_eq!(tap.database, "shop");
+        assert_eq!(tap.user, "u");
+        assert_eq!(tap.sslmode, crate::SslMode::VerifyCa);
+        assert_eq!(tap.sslrootcert.as_deref(), Some("/ca.pem"));
+        assert_eq!(tap.init_commands, ["SET @@session.wait_timeout=2700"]);
+        let modes = [
+            (r#""ssl": false"#, crate::SslMode::Disable),
+            (r#""ssl": true"#, crate::SslMode::VerifyFull),
+            (
+                r#""ssl": true, "verify_mode": false"#,
+                crate::SslMode::Require,
+            ),
+            // MageML's own name wins.
+            (
+                r#""ssl": true, "sslmode": "require""#,
+                crate::SslMode::Require,
+            ),
+        ];
+        for (extra, mode) in modes {
+            let found = read(&format!(r#""database": "d", {extra}"#)).unwrap();
+            assert_eq!(found.sslmode, mode, "{extra}");
+        }
+        let several = read(r#""filter_dbs": "a, b""#).unwrap_err().to_string();
+        assert!(
+            several.contains("filter_dbs names 2 databases"),
+            "{several}"
+        );
+        // database given: filter_dbs is the tap's discovery filter, not read.
+        assert_eq!(
+            read(r#""database": "d", "filter_dbs": "a,b""#)
+                .unwrap()
+                .database,
+            "d"
+        );
+    }
 
     #[test]
     fn ssh_tunnel_settings_are_read_as_the_python_programs_read_them() {

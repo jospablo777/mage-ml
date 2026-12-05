@@ -23,6 +23,7 @@ impl Dialect for Postgres {
                 "boolean" => "BOOLEAN",
                 "integer" => "BIGINT",
                 "number" => "DOUBLE PRECISION",
+                "decimal" => "NUMERIC",
                 "string" => "TEXT",
                 _ => return None,
             }

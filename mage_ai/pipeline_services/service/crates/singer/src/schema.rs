@@ -14,6 +14,8 @@
 use crate::{PyValue, SingerError};
 
 pub const FORMAT_DATETIME: &str = "date-time";
+/// singer-python's and singer-sdk's exact numbers, written as strings.
+pub const FORMAT_DECIMAL: &str = "singer.decimal";
 
 /// How a dialect turns a Singer type into a column type (`convert_column_type`): None
 /// for a type it does not know, which becomes the string type.
@@ -132,6 +134,14 @@ pub fn columns(schema: &PyValue, dialect: &dyn Dialect) -> Result<Vec<Column>, S
         let mut singer_type = (*first).clone();
         if singer_type == "array" && non_null.len() >= 2 {
             singer_type = non_null[1].clone();
+        }
+        // Unlike Python (text), a `singer.decimal` string is an exact number where the
+        // dialect has one (SINGER_GAPS F2); elsewhere it stays text.
+        if singer_type == "string"
+            && settings.get("format").and_then(PyValue::as_str) == Some(FORMAT_DECIMAL)
+            && dialect.convert("decimal", &settings).is_some()
+        {
+            singer_type = "decimal".to_string();
         }
         let mut item_type = None;
         let mut item_type_converted = None;
@@ -264,6 +274,48 @@ pub(crate) mod tests {
                 .to_string()
                 .contains("Column n has no type")
         );
+    }
+
+    #[test]
+    fn a_singer_decimal_is_an_exact_number_where_the_dialect_has_one() {
+        struct NoDecimal;
+        impl Dialect for NoDecimal {
+            fn string_type(&self) -> &str {
+                "TEXT"
+            }
+            fn convert(&self, singer_type: &str, settings: &PyValue) -> Option<String> {
+                (singer_type != "decimal").then(|| Postgres.convert(singer_type, settings))?
+            }
+            fn array_type(&self, item: &str) -> String {
+                Postgres.array_type(item)
+            }
+        }
+        // Google Ads' schemas, and Google Sheets' (a string or integer).
+        let schema = PyValue::parse(
+            r#"{"properties": {"score": {"type": ["null", "string"], "format": "singer.decimal"}, "cell": {"type": ["null", "string", "integer"], "format": "singer.decimal"}, "name": {"type": ["null", "string"]}}}"#,
+        )
+        .unwrap();
+        let typed = |dialect: &dyn Dialect| -> Vec<(String, String)> {
+            columns(&schema, dialect)
+                .unwrap()
+                .into_iter()
+                .map(|c| (c.singer_type, c.type_converted))
+                .collect()
+        };
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            typed(&Postgres),
+            [
+                pair("decimal", "NUMERIC"),
+                pair("decimal", "NUMERIC"),
+                pair("string", "TEXT")
+            ]
+        );
+        assert_eq!(
+            typed(&crate::mysql::MySql)[0],
+            pair("decimal", "DECIMAL(65,30)")
+        );
+        assert_eq!(typed(&NoDecimal)[0], pair("string", "TEXT"));
     }
 
     #[test]

@@ -352,3 +352,22 @@ def test_a_killed_destination_leaves_no_part_of_its_batch(postgres_settings, pg,
         assert cursor.fetchone() == (400000, 400000)
     pg.rollback()
     assert json.loads(state_path.read_text()) == {'bookmarks': {'s': {'id': 399999}}}
+
+
+def test_singer_decimals_keep_their_digits(postgres_settings, pg, schema, tmp_path):
+    """`format: singer.decimal` strings (singer-python, singer-sdk, MageML's Google Ads and
+    Sheets sources) go into a NUMERIC column with every digit; Python made them text, and a
+    number column would round them (SINGER_GAPS F2)."""
+    head = schema_line('s', {'id': {'type': ['integer']},
+                             'v': {'type': ['null', 'string'], 'format': 'singer.decimal'}})
+    values = ['0.1', '-12345678901234567890.123456789012345678', '1E+3', None]
+    lines = [head] + [record('s', id=i, v=v) for i, v in enumerate(values)] + [
+        record('s', id=9, v=7)]
+    code, _, output = write('rust', postgres_settings, schema, 'decimals', lines, tmp_path)
+    assert code == 0, output[-2000:]
+    assert columns(pg, schema, 'decimals')[1][:2] == ('v', 'numeric')
+    with pg.cursor() as cursor:
+        cursor.execute(f'SELECT v::text FROM "{schema}".decimals ORDER BY id')
+        assert [r[0] for r in cursor.fetchall()] == [
+            '0.1', '-12345678901234567890.123456789012345678', '1000', None, '7']
+    pg.rollback()

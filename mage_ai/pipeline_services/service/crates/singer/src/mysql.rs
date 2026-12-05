@@ -20,6 +20,10 @@ use crate::{PyValue, SingerError};
 
 pub struct MySql;
 
+/// A `singer.decimal` column: MySQL's widest exact number, 35 digits before the point and
+/// 30 after.
+const DECIMAL: &str = "DECIMAL(65,30)";
+
 impl Dialect for MySql {
     fn string_type(&self) -> &str {
         "VARCHAR"
@@ -32,6 +36,7 @@ impl Dialect for MySql {
             match singer_type {
                 "boolean" | "integer" => "SIGNED",
                 "number" => "DOUBLE",
+                "decimal" => DECIMAL,
                 "object" => "JSON",
                 "string" if datetime => "DATETIME(6)",
                 _ => "CHAR",
@@ -90,6 +95,7 @@ pub fn create_type(column: &Column, is_key: bool) -> &'static str {
             }
         }
         "number" => "DOUBLE",
+        "decimal" => DECIMAL,
         "object" => "JSON",
         _ if column.format() == Some(FORMAT_DATETIME) => "DATETIME(6)",
         _ if column.type_converted == "LONGTEXT" => "LONGTEXT",
@@ -537,6 +543,24 @@ mod tests {
                 ("k".to_string(), false),
             ]
         );
+    }
+
+    #[test]
+    fn a_singer_decimal_is_written_exactly() {
+        let schema = PyValue::parse(
+            r#"{"properties": {"v": {"type": ["null", "string"], "format": "singer.decimal"}}}"#,
+        )
+        .unwrap();
+        let column = &columns(&schema, &MySql).unwrap()[0];
+        assert_eq!(create_type(column, false), "DECIMAL(65,30)");
+        let mut insert = String::new();
+        let value = PyValue::Str("12345678901234567890.123456789012345678".into());
+        write_value(column, Some(&value), true, &mut insert).unwrap();
+        assert_eq!(
+            insert,
+            "CAST('12345678901234567890.123456789012345678' AS DECIMAL(65,30))"
+        );
+        assert_eq!(load_assignment(column, "@v"), "CAST(@v AS DECIMAL(65,30))");
     }
 
     #[test]
