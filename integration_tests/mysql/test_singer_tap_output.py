@@ -47,3 +47,17 @@ def test_tap_mongodb_nan_is_null_in_mysql(mysql_settings, my, mysql_database, tm
         ('65f000000000000000000002', None, []),
         ('65f000000000000000000003', -1e300, [None, 1, 'two']),
     ]
+
+
+def test_activate_version_removes_what_the_source_no_longer_has(mysql_settings, my,
+                                                                mysql_database, tmp_path):
+    """tap-postgres' second FULL_TABLE run, under a new version: the row deleted at the source
+    goes at its ACTIVATE_VERSION (SINGER_GAPS F3)."""
+    for recording in ('tap_postgres_first', 'tap_postgres_second'):
+        code, _, output = write('rust', mysql_settings, mysql_database, 'customers',
+                                stream_lines(recording, 'customers'), tmp_path / recording)
+        assert code == 0, output[-3000:]
+    assert '1 rows of other versions removed' in output
+    with my.cursor() as cursor:
+        cursor.execute(f'SELECT id FROM `{mysql_database}`.`customers` ORDER BY id')
+        assert [r[0] for r in cursor.fetchall()] == [1, 3]

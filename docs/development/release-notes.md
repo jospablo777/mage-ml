@@ -4,14 +4,19 @@
 
 ### Output of Singer taps into the engine's destinations
 
-- The destinations on the engine take what standard Singer taps write. singer-io's
-  tap-postgres, tap-mysql and tap-mongodb failed in each of them, as in Python: their
-  bookmarks name streams by `tap_stream_id` (I-821), their SCHEMA has no
+- The PostgreSQL, MySQL, SQL Server and Trino destinations take what standard Singer taps
+  write. singer-io's tap-postgres, tap-mysql and tap-mongodb failed in each of them, as in
+  Python: their bookmarks name streams by `tap_stream_id` (I-821), their SCHEMA has no
   `replication_method` (I-822), and tap-mongodb's schemas use `{}` and leave out `_id` and
   most fields (I-824). A tap's stream is now written as INCREMENTAL and upserted on its
   `key_properties`, its undeclared fields become columns, and its STATE is saved once
   every stream of the batch is written. CI replays their recorded output into PostgreSQL
   and MySQL ([what is taken](/data-integrations/destinations/overview#output-of-singer-taps)).
+- ACTIVATE_VERSION: a tap's rows keep their version, and PostgreSQL and MySQL delete the
+  rows of other versions when a version is activated after its rows, so a FULL_TABLE
+  re-sync drops the rows deleted at the source instead of keeping them (I-826).
+- A message of an unknown type is logged and skipped, as singer-python reads it, instead of
+  failing the sync; BATCH messages are refused by name (I-827).
 - The state of a stream with no records in a batch is saved; it was dropped, so the next
   run could read from an older bookmark (I-823).
 - MySQL writes NaN and infinite numbers as NULL instead of failing the sync, and a column

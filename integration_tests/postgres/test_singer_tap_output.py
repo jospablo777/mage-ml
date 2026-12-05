@@ -99,13 +99,19 @@ def test_tap_postgres_full_table_and_incremental_streams(postgres_settings, pg, 
         assert cursor.fetchone() == (250, 39218.75, 200, '2026-01-11 10:00:00+00')
     pg.rollback()
 
-    # The second run, from the first's state: the FULL_TABLE stream again (row 2 deleted at
-    # the source, row 1 renamed) and the incremental one from its bookmark, which tap-postgres
-    # reads again (order 250). Both are upserted on their keys: nothing is doubled.
-    run(postgres_settings, schema, 'customers', 'tap_postgres_second', 'customers', tmp_path)
+    # The second run, from the first's state: the FULL_TABLE stream again, under a new
+    # version (row 2 deleted at the source, row 1 renamed), and the incremental one from its
+    # bookmark, which tap-postgres reads again (order 250), under the same version. Both are
+    # upserted on their keys; the FULL_TABLE stream's ACTIVATE_VERSION removes the row the
+    # source no longer has (SINGER_GAPS F3), the incremental one's removes nothing.
+    output = run(postgres_settings, schema, 'customers', 'tap_postgres_second', 'customers',
+                 tmp_path)
+    assert '1 rows of other versions removed' in output
     assert [r['name'] for r in rows(pg, schema, 'customers', ['id', 'name'], 'id')] == [
-        'Ana María', 'Zoë "quoted"', '日本語 text']
-    run(postgres_settings, schema, 'orders', 'tap_postgres_second', 'orders', tmp_path)
+        'Ana María', '日本語 text']
+    output = run(postgres_settings, schema, 'orders', 'tap_postgres_second', 'orders',
+                 tmp_path)
+    assert '0 rows of other versions removed' in output
     with pg.cursor() as cursor:
         cursor.execute(f'SELECT count(*), count(DISTINCT order_id) FROM "{schema}".orders')
         assert cursor.fetchone() == (260, 260)

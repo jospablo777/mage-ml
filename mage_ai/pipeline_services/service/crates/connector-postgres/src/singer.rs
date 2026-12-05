@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use futures_util::SinkExt;
 use mage_singer::destination::{
-    INTERNAL_CREATED_AT, INTERNAL_DELETED_AT, Records, StreamSchema, Writer,
+    INTERNAL_CREATED_AT, INTERNAL_DELETED_AT, INTERNAL_TABLE_VERSION, Records, StreamSchema, Writer,
 };
 use mage_singer::postgres::{Naming, Postgres, alter_table, create_table, full_table_name, quote};
 use mage_singer::records::write_cell;
@@ -897,6 +897,37 @@ impl Writer for SingerPostgres {
     fn reconnect(&mut self) -> Result<(), SingerError> {
         self.client = self.handle.block_on(connect(&self.config))?;
         Ok(())
+    }
+
+    /// ACTIVATE_VERSION: deletes the rows of other versions; rows without one stay.
+    fn activate_version(
+        &mut self,
+        _stream: &StreamSchema,
+        version: &PyValue,
+    ) -> Result<Option<u64>, SingerError> {
+        let version: i64 = version.dumps().parse().map_err(|_| {
+            SingerError::Invalid(format!(
+                "ACTIVATE_VERSION {} is not an integer.",
+                version.dumps()
+            ))
+        })?;
+        let full = self.full_table_name();
+        let column = quote(&self.naming.clean(INTERNAL_TABLE_VERSION));
+        let (schema, table) = (self.schema.clone(), self.table.clone());
+        let client = &self.client;
+        self.handle.block_on(async move {
+            if !table_exists(client, &schema, &table).await? {
+                return Ok(Some(0));
+            }
+            let removed = client
+                .execute(
+                    &format!("DELETE FROM {full} WHERE {column} IS NOT NULL AND {column} <> $1"),
+                    &[&version],
+                )
+                .await
+                .map_err(|e| db_error("removing the rows of other versions", e))?;
+            Ok(Some(removed))
+        })
     }
 
     fn write(

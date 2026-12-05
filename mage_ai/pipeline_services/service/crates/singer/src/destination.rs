@@ -21,8 +21,10 @@
 //! error, under the states of the set's streams (Python raised KeyError, or dropped the
 //! state of a set with no records, so the next run read from an older bookmark); a SCHEMA
 //! without `replication_method`, which Mage's sources always send and taps never do, is
-//! written as INCREMENTAL and, without `unique_constraints`, upserted on its
-//! `key_properties`, as Singer targets do.
+//! written by the SQL destinations (which need a method) as INCREMENTAL and, without
+//! `unique_constraints`, upserted on its `key_properties`, with a column for each record
+//! field it does not declare, as Singer targets do; a message of an unknown type is logged and
+//! skipped as singer-python reads it (Python failed), except BATCH, whose rows are in files.
 
 use std::io::BufRead;
 use std::sync::{Arc, OnceLock};
@@ -33,6 +35,8 @@ use crate::{PyValue, RetryPolicy, SingerError, records};
 pub const INTERNAL_CREATED_AT: &str = "_mage_created_at";
 pub const INTERNAL_UPDATED_AT: &str = "_mage_updated_at";
 pub const INTERNAL_DELETED_AT: &str = "_mage_deleted_at";
+/// A Singer tap's record version (its RECORD's `version`), kept for ACTIVATE_VERSION.
+pub const INTERNAL_TABLE_VERSION: &str = "_mage_table_version";
 pub const DEFAULT_MAXIMUM_BATCH_SIZE_MB: f64 = 100.0;
 
 /// A stream as its SCHEMA line (or catalog entry) set it up.
@@ -126,6 +130,16 @@ pub trait Writer {
     /// Opens a new connection after a retryable failure, before the batch is written again.
     fn reconnect(&mut self) -> Result<(), SingerError> {
         Ok(())
+    }
+
+    /// ACTIVATE_VERSION: removes the stream's rows of another version than `version` (rows
+    /// with no version stay); the rows removed. None where the destination keeps them.
+    fn activate_version(
+        &mut self,
+        _stream: &StreamSchema,
+        _version: &PyValue,
+    ) -> Result<Option<u64>, SingerError> {
+        Ok(None)
     }
 
     /// Whether a stream needs FULL_TABLE, INCREMENTAL or LOG_BASED, as the SQL destinations
@@ -255,6 +269,8 @@ struct Pending {
     records: Vec<(Option<Arc<StreamSchema>>, String)>,
     /// The set's STATE lines that name this stream, with their place among the lines.
     states: Vec<(u64, PyValue)>,
+    /// The set's last ACTIVATE_VERSION of this stream.
+    activate: Option<PyValue>,
 }
 
 pub struct Destination<'a> {
@@ -268,6 +284,8 @@ pub struct Destination<'a> {
     pub versions: Vec<(String, PyValue)>,
     /// Singer taps' streams (a SCHEMA without replication_method) with their SCHEMA line.
     tap_schemas: Vec<(String, PyValue)>,
+    /// The versions of each tap stream's rows written in this run.
+    written_versions: Vec<(String, String)>,
 }
 
 impl<'a> Destination<'a> {
@@ -281,6 +299,7 @@ impl<'a> Destination<'a> {
             generations: 0,
             versions: Vec::new(),
             tap_schemas: Vec::new(),
+            written_versions: Vec::new(),
         }
     }
 
@@ -348,12 +367,15 @@ impl<'a> Destination<'a> {
             .and_then(PyValue::as_str)
             .map(str::to_string);
         let tap_stream_seen = self.tap_schemas.iter().any(|(s, _)| s == stream);
-        if replication_method.is_none() {
-            // A Singer tap's SCHEMA: Mage's sources always name the method.
+        // A Singer tap's SCHEMA: Mage's sources always name the method. Taken as a tap's
+        // where a method is needed (the SQL destinations, which refused it, as Python did);
+        // the others took such a SCHEMA as Python did, and still do.
+        let tap = replication_method.is_none() && self.writer.needs_replication_method();
+        if tap {
             self.tap_schemas.retain(|(s, _)| s != stream);
             self.tap_schemas.push((stream.to_string(), row.clone()));
         }
-        if replication_method.is_none() {
+        if tap {
             let upsert = unique_constraints.is_empty() && !key_properties.is_empty();
             if upsert {
                 unique_constraints = key_properties.clone();
@@ -425,6 +447,7 @@ impl<'a> Destination<'a> {
                         stream: name,
                         records: vec![(schema, line)],
                         states: Vec::new(),
+                        activate: None,
                     }),
                 }
                 if bytes >= self.options.maximum_batch_bytes {
@@ -526,6 +549,7 @@ impl<'a> Destination<'a> {
                     stream: name.clone(),
                     records: Vec::new(),
                     states: Vec::new(),
+                    activate: None,
                 });
             }
             let mut record_line = false;
@@ -533,6 +557,9 @@ impl<'a> Destination<'a> {
                 "ACTIVATE_VERSION" => {
                     let name = stream.clone().unwrap_or_default();
                     let version = row.get("version").cloned().unwrap_or(PyValue::Null);
+                    if let Some(slot) = pending.iter_mut().find(|p| p.stream == name) {
+                        slot.activate = Some(version.clone());
+                    }
                     self.versions.retain(|(s, _)| *s != name);
                     self.versions.push((name, version));
                 }
@@ -595,11 +622,23 @@ impl<'a> Destination<'a> {
                         loose.push((state_lines, row.clone()));
                     }
                 }
-                other => {
+                // A BATCH message's rows are in files it names: skipping it would lose them.
+                "BATCH" => {
                     return Err(SingerError::Invalid(format!(
-                        "Unknown message type {other} in message {}.",
+                        "A BATCH message (rows in files, singer-sdk's batch mode) is not read \
+                         yet; turn batch mode off in the tap's config: {}",
                         row.dumps()
                     )));
+                }
+                // singer-python's parse_message reads other types as nothing, and Singer
+                // targets go on (Python failed).
+                other => {
+                    self.output.log(
+                        "INFO",
+                        &format!("Unknown message type {other} skipped: {}", row.dumps()),
+                        dict(vec![]),
+                    );
+                    continue;
                 }
             }
             if record_line {
@@ -637,11 +676,21 @@ impl<'a> Destination<'a> {
             if slot.records.is_empty() {
                 // A stream with no records in the set: its states are saved with the set's.
                 loose.extend(slot.states);
+                if let Some(version) = &slot.activate
+                    && let Err(error) = self.activate_version(&slot.stream, version)
+                {
+                    errors.push(error);
+                }
                 continue;
             }
             match self.write_stream(&slot, batch) {
                 Ok(last) => {
                     final_record = last.or(final_record);
+                    if let Some(version) = &slot.activate
+                        && let Err(error) = self.activate_version(&slot.stream, version)
+                    {
+                        errors.push(error);
+                    }
                     match merge_states(&slot.states) {
                         Ok(Some(merged)) => merged_by_stream.push(merged),
                         Ok(None) => {}
@@ -726,20 +775,23 @@ impl<'a> Destination<'a> {
     /// typed from its values (boolean, integer, number, string, object for lists and dicts;
     /// string when they disagree), so no field is dropped. Mage's own streams are as their
     /// SCHEMA says.
-    fn add_undeclared_columns(&mut self, slot: &Pending) {
+    /// Returns the versions of the slot's records (their RECORD's `version`), which a
+    /// `_mage_table_version` column keeps for ACTIVATE_VERSION (SINGER_GAPS F3).
+    fn add_undeclared_columns(&mut self, slot: &Pending) -> Vec<String> {
+        let mut versions: Vec<String> = Vec::new();
         let Some(row) = self
             .tap_schemas
             .iter()
             .find(|(s, _)| *s == slot.stream)
             .map(|(_, row)| row.clone())
         else {
-            return;
+            return versions;
         };
         if self.options.catalog_stream(&slot.stream).is_some() {
-            return;
+            return versions;
         }
         let Some(stream) = self.schema_of(&slot.stream) else {
-            return;
+            return versions;
         };
         let declared: Vec<String> = stream
             .schema
@@ -754,6 +806,12 @@ impl<'a> Destination<'a> {
             let Ok(parsed) = PyValue::parse(line) else {
                 continue;
             };
+            if let Some(version) = parsed.get("version").filter(|v| !v.is_null()) {
+                let version = version.dumps();
+                if !versions.contains(&version) {
+                    versions.push(version);
+                }
+            }
             let Some(PyValue::Dict(fields)) = parsed.get("record") else {
                 continue;
             };
@@ -784,8 +842,11 @@ impl<'a> Destination<'a> {
                 }
             }
         }
+        if !versions.is_empty() && !declared.iter().any(|d| d == INTERNAL_TABLE_VERSION) {
+            found.push((INTERNAL_TABLE_VERSION.to_string(), Some("integer")));
+        }
         if found.is_empty() {
-            return;
+            return versions;
         }
         let mut schema = stream.schema.clone();
         let mut properties = schema
@@ -799,16 +860,80 @@ impl<'a> Destination<'a> {
         }
         schema.set("properties", PyValue::Dict(properties));
         self.set_schema(&slot.stream, &schema, &row);
-        let names: Vec<&str> = found.iter().map(|(n, _)| n.as_str()).collect();
-        self.output.log(
-            "INFO",
-            &format!(
-                "Stream {}: columns {} added from its records; its SCHEMA does not declare them.",
-                slot.stream,
-                names.join(", ")
+        let names: Vec<&str> = found
+            .iter()
+            .map(|(n, _)| n.as_str())
+            .filter(|n| *n != INTERNAL_TABLE_VERSION)
+            .collect();
+        if !names.is_empty() {
+            self.output.log(
+                "INFO",
+                &format!(
+                    "Stream {}: columns {} added from its records; its SCHEMA does not declare \
+                     them.",
+                    slot.stream,
+                    names.join(", ")
+                ),
+                dict(vec![("stream", text(&slot.stream))]),
+            );
+        }
+        versions
+    }
+
+    /// ACTIVATE_VERSION of a tap's stream once rows of that version were written in this run:
+    /// the rows of other versions go, as Singer targets remove a FULL_TABLE sync's rows that
+    /// the source no longer has. Before any row of the version (a tap's first sync announces
+    /// it), or for a stream whose rows carry no version, nothing is removed.
+    fn activate_version(&mut self, stream: &str, version: &PyValue) -> Result<(), SingerError> {
+        let tags = || dict(vec![("stream", text(stream)), ("version", version.clone())]);
+        let written = self
+            .written_versions
+            .iter()
+            .any(|(s, v)| s == stream && *v == version.dumps());
+        let Some(schema) = self.schema_of(stream) else {
+            return Ok(());
+        };
+        let has_column = schema
+            .schema
+            .get("properties")
+            .is_some_and(|p| p.get(INTERNAL_TABLE_VERSION).is_some());
+        if !has_column || !written {
+            let why = if has_column {
+                "before any of its rows were written in this run"
+            } else {
+                "its rows carry no version"
+            };
+            self.output.log(
+                "INFO",
+                &format!(
+                    "ACTIVATE_VERSION {} of stream {stream}: nothing removed, {why}.",
+                    version.dumps()
+                ),
+                tags(),
+            );
+            return Ok(());
+        }
+        match self.writer.activate_version(&schema, version)? {
+            Some(removed) => self.output.log(
+                "INFO",
+                &format!(
+                    "Stream {stream}: version {} activated; {removed} rows of other versions \
+                     removed.",
+                    version.dumps()
+                ),
+                tags(),
             ),
-            dict(vec![("stream", text(&slot.stream))]),
-        );
+            None => self.output.log(
+                "INFO",
+                &format!(
+                    "ACTIVATE_VERSION {} of stream {stream}: this destination keeps the rows of \
+                     other versions.",
+                    version.dumps()
+                ),
+                tags(),
+            ),
+        }
+        Ok(())
     }
 
     /// One stream's records of a batch set: prepared, validated, written. Returns the last
@@ -826,6 +951,7 @@ impl<'a> Destination<'a> {
         let records = BatchRecords {
             stream: &slot.stream,
             lines: &slot.records,
+            latest: None,
             only_schema,
             overrides: &overrides,
             now: None,
@@ -837,7 +963,7 @@ impl<'a> Destination<'a> {
                 slot.stream
             )));
         }
-        self.add_undeclared_columns(slot);
+        let versions = self.add_undeclared_columns(slot);
         let stream = self.schema_of(&slot.stream).expect("a schema");
         match stream.replication_method.as_deref() {
             _ if !self.writer.needs_replication_method() => {}
@@ -861,6 +987,7 @@ impl<'a> Destination<'a> {
         );
         let records = BatchRecords {
             now: Some((self.options.now)()),
+            latest: Some(&stream),
             ..records
         };
         let prepare = !self
@@ -869,6 +996,15 @@ impl<'a> Destination<'a> {
             .any(|(name, generation)| *name == stream.name && *generation == stream.generation);
         let started = std::time::Instant::now();
         let written = self.write_with_retries(&stream, &records, prepare, batch)?;
+        for version in versions {
+            if !self
+                .written_versions
+                .iter()
+                .any(|(s, v)| *s == stream.name && *v == version)
+            {
+                self.written_versions.push((stream.name.clone(), version));
+            }
+        }
         let write_ms = started.elapsed().as_millis() as u64;
         if prepare {
             self.prepared.retain(|(name, _)| *name != stream.name);
@@ -976,6 +1112,9 @@ impl Destination<'_> {
 struct BatchRecords<'a> {
     stream: &'a str,
     lines: &'a [(Option<Arc<StreamSchema>>, String)],
+    /// The stream's schema as it is written, which may have columns its lines' schemas
+    /// had not (a tap's undeclared fields and record versions).
+    latest: Option<&'a StreamSchema>,
     only_schema: bool,
     overrides: &'a [(String, PyValue)],
     /// The internal columns' time; None leaves them out.
@@ -985,6 +1124,8 @@ struct BatchRecords<'a> {
 impl BatchRecords<'_> {
     fn prepare_line(&self, schema: &StreamSchema, line: &str) -> Result<PyValue, SingerError> {
         let row = PyValue::parse(line)?;
+        // A tap's record version, where its stream keeps versions (ACTIVATE_VERSION).
+        let version = row.get("version").filter(|v| !v.is_null()).cloned();
         let record = row.take("record").filter(|r| !r.is_null()).ok_or_else(|| {
             SingerError::Invalid(format!("A RECORD of stream {} has no record.", self.stream))
         })?;
@@ -996,6 +1137,15 @@ impl BatchRecords<'_> {
         )?;
         for (k, v) in self.overrides {
             record.set(k, v.clone());
+        }
+        if let Some(version) = version
+            && let Some(latest) = self.latest
+            && latest
+                .schema
+                .get("properties")
+                .is_some_and(|p| p.get(INTERNAL_TABLE_VERSION).is_some())
+        {
+            record.set(INTERNAL_TABLE_VERSION, version);
         }
         if !schema.disable_column_type_check {
             schema

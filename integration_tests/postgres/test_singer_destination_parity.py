@@ -258,7 +258,9 @@ def test_what_python_failed_on_fails(postgres_settings, pg, schema, tmp_path):
                                                        schema=dict(properties=properties),
                                                        replication_method='SOMETIMES')),
                                        record('s', id=1)],
-        'unknown_type': [schema_line('s', properties), json.dumps(dict(type='WHAT'))],
+        # An unknown type is skipped as singer-python reads it; a BATCH's rows are in files.
+        'batch_message': [schema_line('s', properties),
+                          json.dumps(dict(type='BATCH', stream='s', manifest=['file:///x']))],
         'record_before_schema': [record('s', id=1)],
         'value_postgresql_refuses': [schema_line('s', {'id': {'type': ['integer']}}),
                                      record('s', id=10 ** 30)],

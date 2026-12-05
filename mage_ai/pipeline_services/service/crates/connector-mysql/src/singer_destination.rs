@@ -14,7 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, sync_channel};
 
 use bytes::Bytes;
-use mage_singer::destination::{INTERNAL_CREATED_AT, Records, StreamSchema, Writer};
+use mage_singer::destination::{
+    INTERNAL_CREATED_AT, INTERNAL_TABLE_VERSION, Records, StreamSchema, Writer,
+};
 use mage_singer::mysql::{
     MySql, alter_table, clean_column_name, full_table_name, load_assignment, load_field, load_text,
     quote, write_value,
@@ -616,6 +618,39 @@ impl Writer for SingerMySql {
         self.max_statement = STATEMENT_BYTES.min(packet.saturating_sub(64 * 1024).max(64 * 1024));
         self.conn = Some(conn);
         Ok(())
+    }
+
+    /// ACTIVATE_VERSION: deletes the rows of other versions; rows without one stay.
+    fn activate_version(
+        &mut self,
+        _stream: &StreamSchema,
+        version: &PyValue,
+    ) -> Result<Option<u64>, SingerError> {
+        let version: i64 = version.dumps().parse().map_err(|_| {
+            SingerError::Invalid(format!(
+                "ACTIVATE_VERSION {} is not an integer.",
+                version.dumps()
+            ))
+        })?;
+        let (database, table) = (self.database.clone(), self.table.clone());
+        let column = quote(&clean_column_name(INTERNAL_TABLE_VERSION, self.lower_case));
+        let handle = self.handle.clone();
+        let conn = self.conn()?;
+        handle.block_on(async move {
+            if !table_exists(conn, &database, &table).await? {
+                return Ok(Some(0));
+            }
+            conn.exec_drop(
+                format!(
+                    "DELETE FROM {} WHERE {column} IS NOT NULL AND {column} <> ?",
+                    full_table_name(&database, &table)
+                ),
+                (version,),
+            )
+            .await
+            .map_err(|e| error("removing the rows of other versions", e))?;
+            Ok(Some(conn.affected_rows()))
+        })
     }
 
     fn write(

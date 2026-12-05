@@ -10,9 +10,21 @@ struct Recorder {
     failing: Vec<String>,
     /// Each write's columns and their Singer types, as `name:type|type`.
     columns: Vec<Vec<String>>,
+    /// Each ACTIVATE_VERSION the destination asked the writer to apply.
+    activations: Vec<(String, String)>,
 }
 
 impl Writer for Recorder {
+    fn activate_version(
+        &mut self,
+        stream: &StreamSchema,
+        version: &PyValue,
+    ) -> Result<Option<u64>, SingerError> {
+        self.activations
+            .push((stream.name.clone(), version.dumps()));
+        Ok(Some(0))
+    }
+
     fn write(
         &mut self,
         stream: &StreamSchema,
@@ -35,7 +47,7 @@ impl Writer for Recorder {
                 .and_then(PyValue::as_dict)
                 .unwrap_or_default()
                 .iter()
-                .filter(|(k, _)| !k.starts_with("_mage_"))
+                .filter(|(k, _)| k != INTERNAL_CREATED_AT && k != INTERNAL_UPDATED_AT)
                 .map(|(k, v)| {
                     let types: Vec<String> = crate::schema::types_of(v.get("type"));
                     format!("{k}:{}", types.join("|"))
@@ -110,6 +122,10 @@ fn on_purpose(name: &str, scenario: &mut serde_json::Value) {
         "state_names_unknown_stream" => {
             scenario["writes"] = json!([{"batch": 0, "stream": "a", "records": [{"id": 1}]}]);
             scenario["states"] = json!([{"bookmarks": {"a": {"id": 1}, "zz": {"x": 1}}}]);
+            scenario["error"] = json!(null);
+        }
+        // A message of an unknown type is skipped, as singer-python reads it. Python failed.
+        "unknown_type" => {
             scenario["error"] = json!(null);
         }
         // The state of a stream with no records in the set is saved. Python dropped it, so
@@ -549,4 +565,127 @@ fn a_taps_fields_its_schema_does_not_declare_become_columns() {
         .filter(|(_, m, _)| m.contains("has no replication_method"))
         .count();
     assert_eq!(tap_logs, 1);
+}
+
+fn run_with_batch(
+    lines: &[&str],
+    maximum_batch_size_mb: f64,
+    writer: &mut Recorder,
+) -> (Collected, Result<(), SingerError>) {
+    let config = PyValue::parse(&format!(
+        r#"{{"maximum_batch_size_mb": {maximum_batch_size_mb}}}"#
+    ))
+    .unwrap();
+    let mut options = Options::from_config(&config, None);
+    options.now = fixed_now;
+    let mut output = Collected::default();
+    let input = format!("{}\n", lines.join("\n"));
+    let result = Destination::new(options, writer, &mut output).run(input.as_bytes());
+    (output, result)
+}
+
+const TAP_CUSTOMERS: &str = r#"{"type": "SCHEMA", "stream": "c", "schema": {"type": "object", "properties": {"id": {"type": ["integer"]}}}, "key_properties": ["id"]}"#;
+
+#[test]
+fn activate_version_removes_other_versions_once_rows_of_it_are_written() {
+    // tap-postgres' FULL_TABLE sync: ACTIVATE_VERSION before its rows (the first sync
+    // announces the version), the rows with their version, ACTIVATE_VERSION after them.
+    let mut writer = Recorder::default();
+    let (output, result) = run_lines(
+        &[
+            TAP_CUSTOMERS,
+            r#"{"type": "ACTIVATE_VERSION", "stream": "c", "version": 7}"#,
+            r#"{"type": "RECORD", "stream": "c", "record": {"id": 1}, "version": 7}"#,
+            r#"{"type": "RECORD", "stream": "c", "record": {"id": 2}, "version": 7}"#,
+            r#"{"type": "ACTIVATE_VERSION", "stream": "c", "version": 7}"#,
+        ],
+        &mut writer,
+    );
+    result.unwrap();
+    assert_eq!(writer.activations, [("c".to_string(), "7".to_string())]);
+    assert_eq!(
+        writer.columns,
+        [vec!["id:integer", "_mage_table_version:null|integer"]]
+    );
+    let versions: Vec<String> = writer.writes[0]
+        .2
+        .iter()
+        .map(|r| r.get(INTERNAL_TABLE_VERSION).unwrap().dumps())
+        .collect();
+    assert_eq!(versions, ["7", "7"]);
+    assert!(
+        !output
+            .logs
+            .iter()
+            .any(|(_, m, _)| m.contains("before any of its rows"))
+    );
+}
+
+#[test]
+fn activate_version_in_a_later_batch_and_before_any_row() {
+    let mut writer = Recorder::default();
+    // A batch of about one record: the ACTIVATE_VERSION comes in a set of its own.
+    let (output, result) = run_with_batch(
+        &[
+            TAP_CUSTOMERS,
+            r#"{"type": "ACTIVATE_VERSION", "stream": "c", "version": 8}"#,
+            r#"{"type": "RECORD", "stream": "c", "record": {"id": 1}, "version": 9}"#,
+            r#"{"type": "ACTIVATE_VERSION", "stream": "c", "version": 9}"#,
+        ],
+        0.00001,
+        &mut writer,
+    );
+    result.unwrap();
+    // 8 was announced before any of its rows: nothing removed for it.
+    assert_eq!(writer.activations, [("c".to_string(), "9".to_string())]);
+    assert!(output.logs.iter().any(|(_, m, _)| m
+        == "ACTIVATE_VERSION 8 of stream c: nothing removed, before any of its rows were \
+            written in this run."));
+}
+
+#[test]
+fn activate_version_of_a_stream_without_versions_removes_nothing() {
+    let mut writer = Recorder::default();
+    let (output, result) = run_lines(
+        &[
+            r#"{"type": "SCHEMA", "stream": "s", "schema": {"properties": {"id": {"type": ["integer"]}}}, "replication_method": "FULL_TABLE"}"#,
+            r#"{"type": "RECORD", "stream": "s", "record": {"id": 1}}"#,
+            r#"{"type": "ACTIVATE_VERSION", "stream": "s", "version": 3}"#,
+        ],
+        &mut writer,
+    );
+    result.unwrap();
+    assert!(writer.activations.is_empty());
+    assert!(output.logs.iter().any(|(_, m, _)| m
+        == "ACTIVATE_VERSION 3 of stream s: nothing removed, its rows carry no version."));
+}
+
+#[test]
+fn a_batch_message_is_refused_and_other_unknown_types_are_skipped() {
+    let mut writer = Recorder::default();
+    let (output, result) = run_lines(
+        &[
+            TAP_CUSTOMERS,
+            r#"{"type": "LOG_EVENT", "stream": "c"}"#,
+            r#"{"type": "RECORD", "stream": "c", "record": {"id": 1}}"#,
+        ],
+        &mut writer,
+    );
+    result.unwrap();
+    assert_eq!(writer.writes.len(), 1);
+    assert!(
+        output
+            .logs
+            .iter()
+            .any(|(_, m, _)| m.starts_with("Unknown message type LOG_EVENT skipped"))
+    );
+    let mut writer = Recorder::default();
+    let (_, result) = run_lines(
+        &[
+            TAP_CUSTOMERS,
+            r#"{"type": "BATCH", "stream": "c", "encoding": {"format": "jsonl", "compression": "gzip"}, "manifest": ["file:///tmp/c-1.jsonl.gz"]}"#,
+        ],
+        &mut writer,
+    );
+    assert!(result.unwrap_err().to_string().contains("A BATCH message"));
 }

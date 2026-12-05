@@ -12,9 +12,12 @@ MageML further standardizes the spec and provides common classes and methods to 
 
 ## Output of Singer taps
 
-From 0.7.0, the destinations on the engine take what standard Singer taps write (singer-io's
-tap-postgres, tap-mysql, tap-mongodb and others), not only MageML's own sources. CI replays
-their recorded output into the PostgreSQL and MySQL destinations.
+From 0.7.0, the PostgreSQL, MySQL, SQL Server and Trino destinations take what standard
+Singer taps write (singer-io's tap-postgres, tap-mysql, tap-mongodb and others), not only
+MageML's own sources; the ClickHouse, MongoDB, Elasticsearch and OpenSearch destinations
+read taps as singer-sdk targets do, and the file, Kafka, Delta Lake and Amplitude
+destinations take a tap's stream as before. CI replays the taps' recorded output into
+PostgreSQL and MySQL.
 
 | A tap writes | The destination |
 | --- | --- |
@@ -22,7 +25,9 @@ their recorded output into the PostgreSQL and MySQL destinations.
 | Bookmarks keyed by `tap_stream_id` that name every stream | saves the STATE once every stream of its batch is written; a batch with a failed stream saves no such state |
 | Record fields its SCHEMA does not declare (tap-mongodb declares only the fields it types, and not `_id`) | adds a column for each, typed from its values (string when they disagree) |
 | `{}`, or `anyOf` with `{}`, as a field's schema | a JSON column (`JSONB` in PostgreSQL, `JSON` in MySQL); a typed option of the `anyOf` wins |
-| `NaN`, versions, ACTIVATE_VERSION, `time_extracted` | writes `NaN` in PostgreSQL and NULL in MySQL, which has no NaN; the rest is read and not stored |
+| A RECORD's `version` and ACTIVATE_VERSION | keeps each row's version in a `_mage_table_version` column; at an ACTIVATE_VERSION that follows rows of its version, PostgreSQL and MySQL delete the stream's rows of other versions, so a FULL_TABLE sync drops what the source deleted. Rows without a version stay, and an incremental stream keeps one version across runs, so nothing of it goes. The other destinations keep every row |
+| A message of a type it does not know | logs and skips it, as singer-python reads it; a BATCH message (rows in files, singer-sdk's batch mode) is refused: turn batch mode off in the tap |
+| `NaN`, `time_extracted` | writes `NaN` in PostgreSQL and NULL in MySQL, which has no NaN; `time_extracted` is read and not stored |
 
 The destination writes one stream per run into the table its config names, as MageML
 runs it. Number columns are `DOUBLE PRECISION`, so digits past about 15 are rounded.
