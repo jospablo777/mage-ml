@@ -912,10 +912,12 @@ jobs:
       # Four workers, a file's tests on one (class fixtures and the per-worker test database,
       # test<worker>.db): 42 minutes in one process. A test that runs past 15 minutes fails
       # with every thread's stack, naming where it hangs, instead of holding the job (I-592).
+      # A worker that dies fails the run at once, naming its test: xdist replaced it and then
+      # waited at 99 % until the step's limit (I-818).
       - name: Run unit tests
         timeout-minutes: 50
         run: |
-          python3 -m pytest mage_ai/tests mage_integrations/mage_integrations/tests vendor/singer-python/tests -n 4 --dist loadfile --junitxml=unit-results.xml --timeout 900 --timeout-method thread
+          python3 -m pytest mage_ai/tests mage_integrations/mage_integrations/tests vendor/singer-python/tests -n 4 --dist loadfile --max-worker-restart 0 --junitxml=unit-results.xml --timeout 900 --timeout-method thread
         env:
           OPENAI_API_KEY: abcdefg
           # A worker that crashes or hangs (I-592: "node down: Not properly terminated") keeps
