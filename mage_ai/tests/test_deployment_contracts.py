@@ -162,7 +162,10 @@ class PublishWorkflowTest(unittest.TestCase):
         self.assertIn('--no-sources', text)
         self.assertIn('--release --locked', text)
         self.assertNotIn('--clobber', text)
-        self.assertEqual(workflow['jobs']['publish']['if'], 'inputs.publish')
+        publish_if = workflow['jobs']['publish']['if']
+        self.assertIn('inputs.publish', publish_if)
+        for job in ('contract', 'qualify', 'sbom'):
+            self.assertIn(f"needs.{job}.result == 'success'", publish_if)
         # PyPI only after the release is published, by trusted publishing: no stored token.
         pypi = workflow['jobs']['pypi']
         self.assertIn('publish', pypi['needs'])
@@ -177,6 +180,35 @@ class PublishWorkflowTest(unittest.TestCase):
         self.assertTrue(uses)
         for action in uses:
             self.assertRegex(action, r'@[0-9a-f]{40}$', 'actions are pinned to commits')
+
+    def test_jobs_after_a_skippable_job_say_when_they_run(self):
+        # GitHub skips a job when any job before it, directly needed or not, was skipped,
+        # unless its condition overrides that (!cancelled() or always()). `reused` is skipped
+        # when nothing is reused, and the release published nothing (I-815).
+        _, workflow = self.workflow('release.yml')
+        jobs = workflow['jobs']
+
+        def needs(name):
+            value = jobs[name].get('needs', [])
+            return [value] if isinstance(value, str) else value
+
+        def before(name):
+            found = set()
+            pending = list(needs(name))
+            while pending:
+                job = pending.pop()
+                if job not in found:
+                    found.add(job)
+                    pending.extend(needs(job))
+            return found
+
+        skippable = {name for name, job in jobs.items() if 'if' in job}
+        for name, job in jobs.items():
+            if before(name) & skippable:
+                condition = str(job.get('if', ''))
+                self.assertTrue('!cancelled()' in condition or 'always()' in condition,
+                                f'{name} runs after a job that can be skipped: {condition!r}')
+        self.assertIn('publish', before('pypi') & before('pages'))
 
     def test_release_assets_are_attested_with_their_sboms(self):
         _, workflow = self.workflow('release.yml')

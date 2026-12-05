@@ -395,7 +395,12 @@ jobs:
 
   publish:
     name: Publish the release
-    if: inputs.publish
+    # A job runs only when every job before it, needed directly or not, succeeded, unless its
+    # condition says otherwise: `reused` is skipped when nothing is reused, which skipped
+    # publishing (I-815). The results this job needs, stated.
+    if: >-
+      ${{ !cancelled() && inputs.publish && needs.contract.result == 'success'
+      && needs.qualify.result == 'success' && needs.sbom.result == 'success' }}
     needs: [contract, qualify, sbom]
     runs-on: ubuntu-24.04
     environment: release
@@ -558,6 +563,7 @@ jobs:
   pages:
     name: Deploy the package index
     needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       pages: write
@@ -578,6 +584,7 @@ jobs:
     # environment. A wheel PyPI has already (a package whose version did not change) is
     # skipped.
     needs: [contract, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
