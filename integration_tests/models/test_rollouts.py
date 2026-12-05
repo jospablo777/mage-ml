@@ -78,19 +78,29 @@ def rollout_state(service, until, timeout=30):
         time.sleep(0.2)
 
 
+def rollout_action(service, action):
+    done = subprocess.run(
+        [str(service.binary), 'rollout', action, 'churn', '--port', str(service.port),
+         '--token', TOKEN], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+
+
 @pytest.mark.timeout(RUST_BUILD_TIMEOUT)
 def test_a_challenger_takes_its_share_by_key_moves_on_and_is_promoted(
         mage_project, mlflow_url, tmp_path, monkeypatch):
     from mage_ai.pipeline_services.models import served_by_challenger
 
     registered = register(mlflow_url, monkeypatch)
-    # The hold outlasts the two requests at 50 % on a slow runner: with one second, and with
-    # eight on a runner compiling two engines (I-812), the step moved on between them.
-    rollout = dict(challenger='v2', steps=[0.5, 1.0], hold_seconds=20.0, min_rows=5,
+    rollout = dict(challenger='v2', steps=[0.5, 1.0], hold_seconds=8.0, min_rows=5,
                    gates=dict(max_error_rate=0.01, max_latency_ratio=50.0), promote='auto')
     service, pipeline, block = start(mage_project, tmp_path, registered, rollout)
     try:
         rollout_state(service, lambda s: s['share'] == 0.5)
+        # Paused at 50 % for the two requests: a hold of any length ran out between them on
+        # a slow runner (I-812). The step needs min_rows before it moves, so nothing moves
+        # before the pause.
+        rollout_action(service, 'pause')
+        rollout_state(service, lambda s: s['status'] == 'paused')
         ids = list(range(1, 41))
         run = request(service.port, pipeline, block, ids)
         assert run['status'] == 'completed', run
@@ -101,6 +111,9 @@ def test_a_challenger_takes_its_share_by_key_moves_on_and_is_promoted(
         # The same keys again: the same split.
         again = request(service.port, pipeline, block, ids)
         assert again['output'] == run['output']
+        # A resumed step counts its rows from then: these let it move on.
+        rollout_action(service, 'resume')
+        assert request(service.port, pipeline, block, ids)['status'] == 'completed'
 
         state = rollout_state(service, lambda s: s['share'] == 1.0, timeout=60)['state']
         assert (state['status'], state['step']) == ('canary', 1)
@@ -109,7 +122,7 @@ def test_a_challenger_takes_its_share_by_key_moves_on_and_is_promoted(
 
         promoted = rollout_state(service, lambda s: s['status'] == 'promoted', timeout=60)
         assert [c['status'] for c in promoted['state']['history']] == [
-            'canary', 'canary', 'promoted']
+            'canary', 'paused', 'canary', 'canary', 'promoted']
 
         import urllib.request
 
