@@ -210,6 +210,21 @@ class PublishWorkflowTest(unittest.TestCase):
                                 f'{name} runs after a job that can be skipped: {condition!r}')
         self.assertIn('publish', before('pypi') & before('pages'))
 
+    def test_the_release_neither_restores_nor_saves_a_cache(self):
+        """A cache saved under a release tag serves no later run, and a release built from a
+        restored cache ships what the cache held (I-820)."""
+        _, workflow = self.workflow('release.yml')
+        for name, job in workflow['jobs'].items():
+            for step in job.get('steps', []):
+                uses = step.get('uses', '')
+                self.assertFalse(uses.startswith(('actions/cache', 'Swatinem/rust-cache')),
+                                 f'{name}: {uses}')
+                if uses.startswith('astral-sh/setup-uv'):
+                    self.assertIs(step.get('with', {}).get('enable-cache'), False, name)
+                if uses.startswith('actions/setup-node'):
+                    self.assertIs(step.get('with', {}).get('package-manager-cache'), False, name)
+                    self.assertNotIn('cache', step.get('with', {}), name)
+
     def test_release_assets_are_attested_with_their_sboms(self):
         _, workflow = self.workflow('release.yml')
         publish = workflow['jobs']['publish']
