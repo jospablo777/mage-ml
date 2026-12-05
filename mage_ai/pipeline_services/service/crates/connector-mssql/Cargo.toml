@@ -10,8 +10,11 @@ publish.workspace = true
 mage-singer = { path = "../singer" }
 mage-stream-ports = { path = "../stream-ports" }
 serde_json = { workspace = true }
-# TDS in Rust: no ODBC driver to install. TLS by rustls.
-tiberius = { version = "0.13", default-features = false, features = ["tds73", "rustls", "chrono"] }
+# TDS in Rust: no ODBC driver to install. TLS by rustls. tiberius 0.13.0 with the scale of
+# time and datetimeoffset in INSERT BULK fixed (SQL Server refused every bulk load into a
+# datetimeoffset(6) column): vendor/tiberius/PATCHES.md. A path dependency, not a
+# [patch.crates-io]: maturin's sdist copies path dependencies and leaves patches out.
+tiberius = { path = "../../vendor/tiberius", version = "0.13", default-features = false, features = ["tds73", "rustls", "chrono"] }
 tokio = { version = "1.47", features = ["rt", "net", "time", "macros", "sync"] }
 tokio-util = { version = "0.7", features = ["compat"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

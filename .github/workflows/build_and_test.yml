@@ -316,8 +316,15 @@ jobs:
       # header for its OAuth support.
       - name: Install the engine's build libraries
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list && sudo apt-get update -q && sudo apt-get install -y -q cmake libcurl4-openssl-dev
+      # The engine as the release builds it: a wheel from the repository (maturin's sdist
+      # leaves out the optional crates the wheel's features do not use, which cargo still
+      # reads). The other packages through their sdists, as PyPI gets them.
       - name: Build sdist and wheel
-        run: uv build --all-packages
+        run: |
+          for package in mage-ml mage-integrations mageml-singer-python column-atlas-native; do
+            uv build --package "$package"
+          done
+          uv build --wheel --package mageml-engine
 
   # An exported streaming service's image: the engine builds with librdkafka in Docker and
   # every library it links is in the runtime image.

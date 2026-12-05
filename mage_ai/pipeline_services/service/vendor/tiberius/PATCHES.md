@@ -1,7 +1,8 @@
 # MageML's copy of tiberius 0.13.0
 
 tiberius 0.13.0 from crates.io (MIT or Apache-2.0, LICENSE-MIT.txt and LICENSE-APACHE.txt),
-its sources only, used through `[patch.crates-io]` until a release has the fix below.
+its sources only, connector-mssql's path dependency until a release has the fix below (a
+path dependency, since maturin's sdist leaves `[patch.crates-io]` locations out).
 
 ## Patch: the scale of time and datetimeoffset in INSERT BULK
 
