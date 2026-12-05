@@ -268,6 +268,8 @@ COMPLETED pg_copy  run 01a2488d-d321-732e-84d6-faca290195a2  100 ms
   ```
 
   `singer_runtime: engine` refuses the export when the engine has no such connector.
+  `MAGE_SINGER_RUNTIME=python` on the server running MageML does not reach the export: a
+  service runs what its blocks' files say, so write the setting in the block.
 - **Secrets stay in the environment.** Settings read with `env_var()` or
   `mage_secret_var()` are filled in from the service's environment; a password written in
   the block's file is refused, as for stream connectors.
