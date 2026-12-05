@@ -4488,7 +4488,7 @@ provides-extras = ["airtable", "bigquery", "couchbase", "doris", "facebook-ads",
 
 [[package]]
 name = "mage-ml"
-version = "0.6.0"
+version = "0.6.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
