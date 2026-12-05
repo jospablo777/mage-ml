@@ -296,9 +296,12 @@ def test_what_python_failed_on_fails(mysql_settings, my, mysql_database, tmp_pat
     cases = {
         'validation': [schema_line('s', properties, disable_column_type_check=False),
                        record('s', id='not an integer')],
-        'no_replication_method': [json.dumps(dict(type='SCHEMA', stream='s',
-                                                  schema=dict(properties=properties))),
-                                  record('s', id=1)],
+        # A SCHEMA without a method is a Singer tap's, written (test_singer_tap_output.py);
+        # a method the destination does not know still fails.
+        'unknown_replication_method': [json.dumps(dict(type='SCHEMA', stream='s',
+                                                       schema=dict(properties=properties),
+                                                       replication_method='SOMETIMES')),
+                                       record('s', id=1)],
         'unknown_type': [schema_line('s', properties), json.dumps(dict(type='WHAT'))],
         'record_before_schema': [record('s', id=1)],
         'value_mysql_refuses': [schema_line('s', properties), record('s', id=10 ** 30)],
@@ -311,6 +314,25 @@ def test_what_python_failed_on_fails(mysql_settings, my, mysql_database, tmp_pat
         assert rust[0] != 0, f'{name}: Rust wrote: {rust[2][-2000:]}'
         # A refused value fails at once: no retries.
         assert 'tried again' not in rust[2], name
+
+
+def test_a_taps_stream_is_upserted_on_its_key(mysql_settings, my, mysql_database, tmp_path):
+    """A Singer tap's SCHEMA has no replication_method and no unique_constraints (Python
+    refused it): written as INCREMENTAL and upserted on key_properties, so a tap's second run
+    from its bookmark (which reads the bookmark's row again) doubles nothing (SINGER_GAPS F1)."""
+    head = json.dumps(dict(type='SCHEMA', stream='s', key_properties=['id'], schema=dict(
+        properties={'id': {'type': ['integer']}, 'label': {'type': ['null', 'string']}})))
+    tap_state = json.dumps(dict(type='STATE', value=dict(bookmarks={'db-s': {'id': 2}})))
+    first = [head, record('s', id=1, label='a'), record('s', id=2, label='b'), tap_state]
+    code, state, output = write('rust', mysql_settings, mysql_database, 'tap_s', first, tmp_path)
+    assert code == 0, output[-2000:]
+    assert json.loads(state) == {'bookmarks': {'db-s': {'id': 2}}}
+    second = [head, record('s', id=2, label='b again'), record('s', id=3, label='c'), tap_state]
+    code, _, output = write('rust', mysql_settings, mysql_database, 'tap_s', second, tmp_path)
+    assert code == 0, output[-2000:]
+    with my.cursor() as cursor:
+        cursor.execute(f'SELECT id, label FROM `{mysql_database}`.`tap_s` ORDER BY id')
+        assert [tuple(r) for r in cursor.fetchall()] == [(1, 'a'), (2, 'b again'), (3, 'c')]
 
 
 def test_a_failed_batch_leaves_nothing_when_the_run_goes_on(mysql_settings, my,

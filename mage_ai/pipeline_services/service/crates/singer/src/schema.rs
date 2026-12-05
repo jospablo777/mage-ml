@@ -4,6 +4,10 @@
 //! type wins, `anyOf` lends its `format` and item types, a string `items.items.type` adds
 //! its letters as item types, and an unknown type becomes the string type.
 //!
+//! Unlike Python, a column whose schema allows any value (`{}`, or an `anyOf` with a `{}`
+//! option and no typed one), as tap-mongodb writes, is an `object` column (JSON); Python
+//! failed with an IndexError (SINGER_GAPS F1).
+//!
 //! Schemas are read as [`PyValue`]s, whose dicts keep their order as Python's do: the
 //! columns of a table come in the schema's order.
 
@@ -76,8 +80,9 @@ pub fn types_of(value: Option<&PyValue>) -> Vec<String> {
     }
 }
 
-/// The columns of a schema's `properties`, in order. A column without a type is refused
-/// by name, where Python fails with an IndexError.
+/// The columns of a schema's `properties`, in order. A column that allows any value is an
+/// `object`; one whose types are all null is refused by name, where Python fails with an
+/// IndexError.
 pub fn columns(schema: &PyValue, dialect: &dyn Dialect) -> Result<Vec<Column>, SingerError> {
     let properties = schema
         .get("properties")
@@ -112,6 +117,11 @@ pub fn columns(schema: &PyValue, dialect: &dyn Dialect) -> Result<Vec<Column>, S
             for item in items {
                 array_item_types.extend(types_of(item.get("type")));
             }
+        }
+        let any_value = settings.get("type").is_none()
+            && (any_of.is_empty() || any_of.iter().any(|o| o.get("type").is_none()));
+        if any_value && types.iter().all(|t| t == "null") {
+            types.push("object".to_string());
         }
         let non_null: Vec<&String> = types.iter().filter(|t| t.as_str() != "null").collect();
         let Some(first) = non_null.first() else {
@@ -196,9 +206,13 @@ pub(crate) mod tests {
             serde_json::from_str(include_str!("../tests/golden/postgres_types.json")).unwrap();
         for (name, expected) in fixtures.as_object().unwrap() {
             let result = columns(&schema(name), &Postgres);
-            if expected.get("error").is_some() {
-                let error = result.unwrap_err().to_string();
-                assert!(error.contains("nothing has no type"), "{name}: {error}");
+            if name == "untyped_column" {
+                // On purpose: `{}` allows any value, a JSON column (Python: IndexError).
+                assert!(expected.get("error").is_some());
+                let found = result.unwrap();
+                assert_eq!(found[1].name, "nothing");
+                assert_eq!(found[1].singer_type, "object");
+                assert_eq!(found[1].type_converted, "JSONB");
                 continue;
             }
             let found = result.unwrap();
@@ -220,6 +234,36 @@ pub(crate) mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_column_that_allows_any_value_is_json_and_one_of_nulls_is_refused() {
+        // tap-mongodb's schemas: `{}` and `anyOf` with `{}`; a typed option still wins.
+        let schema = PyValue::parse(
+            r#"{"properties": {"doc": {"anyOf": [{}]}, "tags": {}, "price": {"anyOf": [{"type": "number", "multipleOf": 1E-34}, {}]}, "at": {"anyOf": [{"type": "string", "format": "date-time"}, {}]}}}"#,
+        )
+        .unwrap();
+        let found: Vec<(String, String)> = columns(&schema, &Postgres)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.name, c.type_converted))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("doc".to_string(), "JSONB".to_string()),
+                ("tags".to_string(), "JSONB".to_string()),
+                ("price".to_string(), "DOUBLE PRECISION".to_string()),
+                ("at".to_string(), "TIMESTAMPTZ".to_string()),
+            ]
+        );
+        let nulls = PyValue::parse(r#"{"properties": {"n": {"type": ["null"]}}}"#).unwrap();
+        assert!(
+            columns(&nulls, &Postgres)
+                .unwrap_err()
+                .to_string()
+                .contains("Column n has no type")
+        );
     }
 
     #[test]

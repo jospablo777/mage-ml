@@ -9,7 +9,8 @@
 //! Different on purpose, where Python's SQL was broken: names are quoted with backticks (a
 //! name MySQL reads as a number or keyword failed); text in a DOUBLE column that is not a
 //! number is cast (Python wrote it into the statement as it was); NaN and infinite numbers
-//! are refused by column (Python's `nan` was an unknown column).
+//! are NULL, which tap-postgres writes for them too: MySQL holds neither (Python's `nan` was
+//! an unknown column, and one such value failed a sync, as tap-mongodb's NaN did).
 
 use crate::names::{MYSQL_RESERVED, clean_column_name as clean_python};
 use crate::pyvalue::float_str;
@@ -97,19 +98,22 @@ pub fn create_type(column: &Column, is_key: bool) -> &'static str {
     }
 }
 
-/// Whether the column's schema takes null: in its `type` or a type of its `anyOf` (`is_nullable`).
+/// Whether the column's schema takes null: in its `type` or a type of its `anyOf`
+/// (`is_nullable`), or, unlike Python, any value: no `type` at all, or an `anyOf` option
+/// without one (tap-mongodb's `{}`), which takes null too.
 fn nullable(column: &Column) -> bool {
     let has_null = |types: Option<&PyValue>| match types {
         Some(PyValue::List(types)) => types.iter().any(|t| t.as_str() == Some("null")),
         Some(PyValue::Str(text)) => text == "null",
+        None => true,
         _ => false,
     };
-    has_null(column.settings.get("type"))
-        || column
-            .settings
-            .get("anyOf")
-            .and_then(PyValue::as_list)
-            .is_some_and(|options| options.iter().any(|o| has_null(o.get("type"))))
+    let any_of = column.settings.get("anyOf").and_then(PyValue::as_list);
+    match column.settings.get("type") {
+        Some(types) if has_null(Some(types)) => true,
+        Some(_) => any_of.is_some_and(|options| options.iter().any(|o| has_null(o.get("type")))),
+        None => any_of.is_none_or(|options| options.iter().any(|o| has_null(o.get("type")))),
+    }
 }
 
 /// `build_create_table_command` for `database`.`table`.
@@ -299,12 +303,7 @@ pub fn write_value(
     let kind = column.type_converted.as_str();
     if kind.contains("DOUBLE") {
         match value {
-            PyValue::Float(f) if !f.is_finite() => {
-                return Err(refuse(
-                    column,
-                    format!("{text} is not a number MySQL holds."),
-                ));
-            }
+            PyValue::Float(f) if !f.is_finite() => out.push_str("NULL"),
             PyValue::Int(_) | PyValue::Float(_) | PyValue::Decimal(_) | PyValue::Bool(_) => {
                 out.push_str(&text);
             }
@@ -383,12 +382,7 @@ pub fn load_text(
         matches!(value, PyValue::Dict(_) | PyValue::List(_)) || column.singer_type == "object";
     if kind.contains("DOUBLE") {
         return Ok(match value {
-            PyValue::Float(f) if !f.is_finite() => {
-                return Err(refuse(
-                    column,
-                    format!("{} is not a number MySQL holds.", float_str(*f)),
-                ));
-            }
+            PyValue::Float(f) if !f.is_finite() => Ok(None),
             PyValue::Float(f) => Ok(Some(float_str(*f))),
             PyValue::Int(digits) | PyValue::Decimal(digits) => Ok(Some(digits.clone())),
             PyValue::Bool(b) => Ok(Some(if *b { "1" } else { "0" }.into())),
@@ -521,6 +515,44 @@ mod tests {
                 || python == "NULL");
         let not_finite = matches!(value, Some(PyValue::Float(f)) if !f.is_finite());
         broken_double || not_finite
+    }
+
+    #[test]
+    fn a_column_that_takes_any_value_takes_null() {
+        let schema = PyValue::parse(
+            r#"{"properties": {"score": {"anyOf": [{"type": "number"}, {}]}, "doc": {}, "n": {"type": ["integer"]}, "k": {"anyOf": [{"type": "integer"}]}}}"#,
+        )
+        .unwrap();
+        let found: Vec<(String, bool)> = columns(&schema, &MySql)
+            .unwrap()
+            .iter()
+            .map(|c| (c.name.clone(), nullable(c)))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("score".to_string(), true),
+                ("doc".to_string(), true),
+                ("n".to_string(), false),
+                ("k".to_string(), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn nan_and_infinities_are_null() {
+        let schema =
+            PyValue::parse(r#"{"properties": {"v": {"type": ["null", "number"]}}}"#).unwrap();
+        let column = &columns(&schema, &MySql).unwrap()[0];
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut insert = String::new();
+            write_value(column, Some(&PyValue::Float(value)), true, &mut insert).unwrap();
+            assert_eq!(insert, "NULL");
+            assert_eq!(
+                load_text(column, Some(&PyValue::Float(value))).unwrap(),
+                Ok(None)
+            );
+        }
     }
 
     #[test]

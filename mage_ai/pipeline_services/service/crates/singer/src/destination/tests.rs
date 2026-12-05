@@ -4,6 +4,12 @@ use super::*;
 struct Recorder {
     writes: Vec<(u64, String, Vec<PyValue>)>,
     prepares: Vec<(String, u64)>,
+    /// Each write's stream, unique constraints and conflict method.
+    keys: Vec<(String, Vec<String>, Option<String>)>,
+    /// Streams whose writes fail.
+    failing: Vec<String>,
+    /// Each write's columns and their Singer types, as `name:type|type`.
+    columns: Vec<Vec<String>>,
 }
 
 impl Writer for Recorder {
@@ -16,6 +22,28 @@ impl Writer for Recorder {
     ) -> Result<u64, SingerError> {
         if prepare {
             self.prepares.push((stream.name.clone(), stream.generation));
+        }
+        self.keys.push((
+            stream.name.clone(),
+            stream.unique_constraints.clone(),
+            stream.unique_conflict_method.clone(),
+        ));
+        self.columns.push(
+            stream
+                .schema
+                .get("properties")
+                .and_then(PyValue::as_dict)
+                .unwrap_or_default()
+                .iter()
+                .filter(|(k, _)| !k.starts_with("_mage_"))
+                .map(|(k, v)| {
+                    let types: Vec<String> = crate::schema::types_of(v.get("type"));
+                    format!("{k}:{}", types.join("|"))
+                })
+                .collect(),
+        );
+        if self.failing.contains(&stream.name) {
+            return Err(SingerError::Invalid(format!("{} failed", stream.name)));
         }
         let records: Vec<PyValue> = records.iter().collect::<Result<_, _>>()?;
         let count = records.len() as u64;
@@ -66,11 +94,40 @@ fn sorted(value: &serde_json::Value) -> String {
     PyValue::parse(&value.to_string()).unwrap().sorted_dumps()
 }
 
+/// Where the engine differs from the Python destination on purpose (the module's docs):
+/// the golden scenario, which keeps what Python did, with what the engine does instead.
+fn on_purpose(name: &str, scenario: &mut serde_json::Value) {
+    use serde_json::json;
+    match name {
+        // A Singer tap's SCHEMA has no replication_method: written as INCREMENTAL. Python:
+        // "Replication method None not supported."
+        "no_replication_method" => {
+            scenario["writes"] = json!([{"batch": 0, "stream": "s", "records": [{"id": 1}]}]);
+            scenario["error"] = json!(null);
+        }
+        // A STATE that also names a stream with no messages is saved after the set. Python:
+        // KeyError 'zz'.
+        "state_names_unknown_stream" => {
+            scenario["writes"] = json!([{"batch": 0, "stream": "a", "records": [{"id": 1}]}]);
+            scenario["states"] = json!([{"bookmarks": {"a": {"id": 1}, "zz": {"x": 1}}}]);
+            scenario["error"] = json!(null);
+        }
+        // The state of a stream with no records in the set is saved. Python dropped it, so
+        // the next run read from the bookmark before.
+        "state_only" => {
+            scenario["states"] = json!([{"bookmarks": {"s1": {"id": 9}}}]);
+        }
+        _ => {}
+    }
+}
+
 #[test]
 fn lines_are_handled_as_the_python_destination_handles_them() {
-    let scenarios: serde_json::Value =
+    let mut scenarios: serde_json::Value =
         serde_json::from_str(include_str!("../../tests/golden/driver.json")).unwrap();
-    for (name, scenario) in scenarios.as_object().unwrap() {
+    for (name, scenario) in scenarios.as_object_mut().unwrap() {
+        on_purpose(name, scenario);
+        let scenario = &*scenario;
         let lines: Vec<&str> = scenario["lines"]
             .as_array()
             .unwrap()
@@ -332,4 +389,164 @@ fn a_fractional_batch_size_is_compared_as_python_compares_it() {
         Options::from_config(&whole, None).maximum_batch_bytes,
         2 * 1_048_576
     );
+}
+
+fn run_lines(lines: &[&str], writer: &mut Recorder) -> (Collected, Result<(), SingerError>) {
+    let mut options = Options::from_config(&PyValue::Dict(vec![]), None);
+    options.now = fixed_now;
+    let mut output = Collected::default();
+    let input = format!("{}\n", lines.join("\n"));
+    let result = Destination::new(options, writer, &mut output).run(input.as_bytes());
+    (output, result)
+}
+
+fn states_of(output: &Collected) -> Vec<String> {
+    output.states.iter().map(PyValue::sorted_dumps).collect()
+}
+
+/// tap-postgres: bookmarks keyed by tap_stream_id, naming every stream, `currently_syncing`
+/// in the value, and a SCHEMA without replication_method (SINGER_GAPS F1).
+const TAP_SCHEMA: &str = r#"{"type": "SCHEMA", "stream": "orders", "schema": {"type": "object", "properties": {"order_id": {"type": ["integer"]}, "note": {"type": ["null", "string"]}}}, "key_properties": ["order_id"], "bookmark_properties": ["order_id"]}"#;
+
+#[test]
+fn a_taps_states_keyed_by_tap_stream_id_are_saved_after_the_set() {
+    let mut writer = Recorder::default();
+    let (output, result) = run_lines(
+        &[
+            r#"{"type": "STATE", "value": {"bookmarks": {"db-s-orders": {"version": 1}, "db-s-other": {}}, "currently_syncing": "db-s-orders"}}"#,
+            TAP_SCHEMA,
+            r#"{"type": "ACTIVATE_VERSION", "stream": "orders", "version": 1}"#,
+            r#"{"type": "RECORD", "stream": "orders", "record": {"order_id": 1, "note": "a"}, "version": 1, "time_extracted": "2026-12-05T22:27:46.069666Z"}"#,
+            r#"{"type": "STATE", "value": {"bookmarks": {"db-s-orders": {"version": 1, "replication_key_value": 1}, "db-s-other": {}}, "currently_syncing": null}}"#,
+        ],
+        &mut writer,
+    );
+    result.unwrap();
+    assert_eq!(writer.writes.len(), 1);
+    assert_eq!(
+        states_of(&output),
+        [
+            r#"{"bookmarks": {"db-s-orders": {"replication_key_value": 1, "version": 1}, "db-s-other": {}}}"#
+        ]
+    );
+    // Upserted on its key, as Singer targets do.
+    assert_eq!(
+        writer.keys,
+        [(
+            "orders".to_string(),
+            vec!["order_id".to_string()],
+            Some("UPDATE".to_string())
+        )]
+    );
+    assert!(output.logs.iter().any(|(_, m, _)| m
+        == "Stream orders has no replication_method, as a Singer tap's SCHEMA: written as \
+            INCREMENTAL, upserted on its key_properties (order_id)."));
+}
+
+#[test]
+fn a_state_naming_no_written_stream_waits_for_every_stream_of_the_set() {
+    // The tap's state covers both streams; one fails: saving it would skip the failed rows.
+    let mut writer = Recorder {
+        failing: vec!["b".into()],
+        ..Recorder::default()
+    };
+    let schema = |name: &str| {
+        format!(
+            r#"{{"type": "SCHEMA", "stream": "{name}", "schema": {{"properties": {{"id": {{"type": ["integer"]}}}}}}, "replication_method": "INCREMENTAL"}}"#
+        )
+    };
+    let (a, b) = (schema("a"), schema("b"));
+    let (output, result) = run_lines(
+        &[
+            &a,
+            &b,
+            r#"{"type": "RECORD", "stream": "a", "record": {"id": 1}}"#,
+            r#"{"type": "RECORD", "stream": "b", "record": {"id": 1}}"#,
+            r#"{"type": "STATE", "value": {"bookmarks": {"tap-a": {"id": 1}, "tap-b": {"id": 1}}}}"#,
+        ],
+        &mut writer,
+    );
+    assert!(result.is_err());
+    assert!(output.states.is_empty(), "{:?}", output.states);
+}
+
+#[test]
+fn a_streams_own_state_wins_over_an_older_one_that_names_no_stream_yet() {
+    let mut writer = Recorder::default();
+    let (output, result) = run_lines(
+        &[
+            // Before the stream has any message: kept with the set, older.
+            r#"{"type": "STATE", "value": {"bookmarks": {"s": {"id": 0}, "t": {"id": 5}}}}"#,
+            r#"{"type": "SCHEMA", "stream": "s", "schema": {"properties": {"id": {"type": ["integer"]}}}, "replication_method": "INCREMENTAL"}"#,
+            r#"{"type": "RECORD", "stream": "s", "record": {"id": 1}}"#,
+            r#"{"type": "STATE", "value": {"bookmarks": {"s": {"id": 1}}}}"#,
+        ],
+        &mut writer,
+    );
+    result.unwrap();
+    assert_eq!(
+        states_of(&output),
+        [r#"{"bookmarks": {"s": {"id": 1}, "t": {"id": 5}}}"#]
+    );
+}
+
+#[test]
+fn a_mage_streams_keys_are_as_it_sends_them() {
+    // Mage's sources name the method; without unique_constraints they append.
+    let mut writer = Recorder::default();
+    let (_, result) = run_lines(
+        &[
+            r#"{"type": "SCHEMA", "stream": "s", "schema": {"properties": {"id": {"type": ["integer"]}}}, "key_properties": ["id"], "replication_method": "INCREMENTAL"}"#,
+            r#"{"type": "RECORD", "stream": "s", "record": {"id": 1}}"#,
+        ],
+        &mut writer,
+    );
+    result.unwrap();
+    assert_eq!(writer.keys, [("s".to_string(), vec![], None)]);
+}
+
+#[test]
+fn a_taps_fields_its_schema_does_not_declare_become_columns() {
+    // tap-mongodb: a bare object schema, then one with the typed fields only, the key
+    // `_id` in neither; values that disagree become a string column.
+    let mut writer = Recorder::default();
+    let (output, result) = run_lines(
+        &[
+            r#"{"type": "SCHEMA", "stream": "events", "schema": {"type": "object"}, "key_properties": ["_id"]}"#,
+            r#"{"type": "SCHEMA", "stream": "events", "schema": {"type": "object", "properties": {"at": {"anyOf": [{"type": "string", "format": "date-time"}, {}]}, "tags": {"anyOf": [{}]}}}, "key_properties": ["_id"]}"#,
+            r#"{"type": "RECORD", "stream": "events", "record": {"_id": "65f0", "name": "Ana", "n": 1, "score": 1.5, "on": true, "at": null, "tags": ["x"], "doc": {"a": 1}, "mixed": 1}}"#,
+            r#"{"type": "RECORD", "stream": "events", "record": {"_id": "65f1", "name": null, "n": 2.5, "score": NaN, "mixed": "text"}}"#,
+        ],
+        &mut writer,
+    );
+    result.unwrap();
+    assert_eq!(
+        writer.columns,
+        [vec![
+            "at:",
+            "tags:",
+            "_id:null|string",
+            "name:null|string",
+            "n:null|number",
+            "score:null|number",
+            "on:null|boolean",
+            "doc:null|object",
+            "mixed:null|string",
+        ]]
+    );
+    assert_eq!(
+        writer.keys,
+        [(
+            "events".to_string(),
+            vec!["_id".to_string()],
+            Some("UPDATE".to_string())
+        )]
+    );
+    assert_eq!(writer.writes[0].2.len(), 2);
+    let tap_logs = output
+        .logs
+        .iter()
+        .filter(|(_, m, _)| m.contains("has no replication_method"))
+        .count();
+    assert_eq!(tap_logs, 1);
 }

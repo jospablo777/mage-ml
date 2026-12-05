@@ -252,9 +252,12 @@ def test_what_python_failed_on_fails(postgres_settings, pg, schema, tmp_path):
     cases = {
         'validation': [schema_line('s', properties, disable_column_type_check=False),
                        record('s', id='not an integer')],
-        'no_replication_method': [json.dumps(dict(type='SCHEMA', stream='s',
-                                                  schema=dict(properties=properties))),
-                                  record('s', id=1)],
+        # A SCHEMA without a method is a Singer tap's, written (test_singer_tap_output.py);
+        # a method the destination does not know still fails.
+        'unknown_replication_method': [json.dumps(dict(type='SCHEMA', stream='s',
+                                                       schema=dict(properties=properties),
+                                                       replication_method='SOMETIMES')),
+                                       record('s', id=1)],
         'unknown_type': [schema_line('s', properties), json.dumps(dict(type='WHAT'))],
         'record_before_schema': [record('s', id=1)],
         'value_postgresql_refuses': [schema_line('s', {'id': {'type': ['integer']}}),

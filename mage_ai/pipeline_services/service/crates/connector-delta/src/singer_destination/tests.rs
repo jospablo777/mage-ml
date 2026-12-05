@@ -28,8 +28,13 @@ fn runtime() -> tokio::runtime::Runtime {
 
 /// A SCHEMA line; `properties` is JSON text, as its order is the columns' order (json!
 /// sorts keys).
-fn schema_line(properties: &str, extra: serde_json::Value) -> String {
+/// A SCHEMA as MageML's sources write it, with a replication method (without one it is a
+/// Singer tap's, whose undeclared fields become columns).
+fn schema_line(properties: &str, mut extra: serde_json::Value) -> String {
     let properties = properties.replace('\n', " ");
+    if extra.get("replication_method").is_none() {
+        extra["replication_method"] = serde_json::json!("FULL_TABLE");
+    }
     let mut extra = extra.to_string();
     extra.remove(0);
     let comma = if extra.len() > 1 { ", " } else { "" };

@@ -2,6 +2,21 @@
 
 ## MageML 0.7.0 (unreleased)
 
+### Output of Singer taps into the engine's destinations
+
+- The destinations on the engine take what standard Singer taps write. singer-io's
+  tap-postgres, tap-mysql and tap-mongodb failed in each of them, as in Python: their
+  bookmarks name streams by `tap_stream_id` (I-821), their SCHEMA has no
+  `replication_method` (I-822), and tap-mongodb's schemas use `{}` and leave out `_id` and
+  most fields (I-824). A tap's stream is now written as INCREMENTAL and upserted on its
+  `key_properties`, its undeclared fields become columns, and its STATE is saved once
+  every stream of the batch is written. CI replays their recorded output into PostgreSQL
+  and MySQL ([what is taken](/data-integrations/destinations/overview#output-of-singer-taps)).
+- The state of a stream with no records in a batch is saved; it was dropped, so the next
+  run could read from an older bookmark (I-823).
+- MySQL writes NaN and infinite numbers as NULL instead of failing the sync, and a column
+  whose schema takes any value is nullable (I-825).
+
 ### The Python programs come back as an opt-in fallback
 
 - The connectors the engine runs keep their earlier Python programs, restored unchanged

@@ -7,13 +7,22 @@
 //!
 //! Kept from Python: unparsable lines skipped with a log, `{"level", "message"}` lines
 //! logged through, falsy rows skipped, a STATE's stream from `current_stream`,
-//! `currently_syncing` or its first bookmark, states saved only for streams with records
-//! in the set, the catalog's schema before the lines'.
+//! `currently_syncing` or its first bookmark, a stream's states saved with its records, the
+//! catalog's schema before the lines'.
 //!
 //! Better than Python, on purpose: a stream's table is prepared on its own first batch and
 //! again after its schema changes (Python did it on the first batch set only, so a stream
 //! first seen later, or a column added mid-file, failed); `records` is tagged on one log
 //! line per batch (Python's several lines made the run metric a multiple of the count).
+//!
+//! Singer taps' messages taken (SINGER_GAPS F1; Python failed on each): a STATE whose
+//! bookmarks name no stream with records in the set (singer-io taps key them by
+//! `tap_stream_id`, and name every stream) is saved once the set is written without an
+//! error, under the states of the set's streams (Python raised KeyError, or dropped the
+//! state of a set with no records, so the next run read from an older bookmark); a SCHEMA
+//! without `replication_method`, which Mage's sources always send and taps never do, is
+//! written as INCREMENTAL and, without `unique_constraints`, upserted on its
+//! `key_properties`, as Singer targets do.
 
 use std::io::BufRead;
 use std::sync::{Arc, OnceLock};
@@ -244,7 +253,8 @@ struct Pending {
     /// Each record with its stream's schema at its line (None before any schema: the
     /// stream fails when its records are written, as in Python).
     records: Vec<(Option<Arc<StreamSchema>>, String)>,
-    states: Vec<PyValue>,
+    /// The set's STATE lines that name this stream, with their place among the lines.
+    states: Vec<(u64, PyValue)>,
 }
 
 pub struct Destination<'a> {
@@ -256,6 +266,8 @@ pub struct Destination<'a> {
     prepared: Vec<(String, u64)>,
     generations: u64,
     pub versions: Vec<(String, PyValue)>,
+    /// Singer taps' streams (a SCHEMA without replication_method) with their SCHEMA line.
+    tap_schemas: Vec<(String, PyValue)>,
 }
 
 impl<'a> Destination<'a> {
@@ -268,6 +280,7 @@ impl<'a> Destination<'a> {
             prepared: Vec::new(),
             generations: 0,
             versions: Vec::new(),
+            tap_schemas: Vec::new(),
         }
     }
 
@@ -324,19 +337,54 @@ impl<'a> Destination<'a> {
             overrides.as_ref().and_then(|o| o.get("partition_keys")),
         ));
         self.generations += 1;
+        let key_properties = strings(row.get("key_properties"));
+        let mut unique_constraints = strings(row.get("unique_constraints"));
+        let mut unique_conflict_method = row
+            .get("unique_conflict_method")
+            .and_then(PyValue::as_str)
+            .map(str::to_string);
+        let replication_method = row
+            .get("replication_method")
+            .and_then(PyValue::as_str)
+            .map(str::to_string);
+        let tap_stream_seen = self.tap_schemas.iter().any(|(s, _)| s == stream);
+        if replication_method.is_none() {
+            // A Singer tap's SCHEMA: Mage's sources always name the method.
+            self.tap_schemas.retain(|(s, _)| s != stream);
+            self.tap_schemas.push((stream.to_string(), row.clone()));
+        }
+        if replication_method.is_none() {
+            let upsert = unique_constraints.is_empty() && !key_properties.is_empty();
+            if upsert {
+                unique_constraints = key_properties.clone();
+                unique_conflict_method.get_or_insert_with(|| "UPDATE".to_string());
+            }
+            let how = if upsert {
+                format!(
+                    ", upserted on its key_properties ({})",
+                    key_properties.join(", ")
+                )
+            } else {
+                String::new()
+            };
+            if !tap_stream_seen {
+                self.output.log(
+                    "INFO",
+                    &format!(
+                        "Stream {stream} has no replication_method, as a Singer tap's SCHEMA: \
+                         written as INCREMENTAL{how}."
+                    ),
+                    dict(vec![("stream", text(stream))]),
+                );
+            }
+        }
         let entry = Arc::new(StreamSchema {
             name: stream.to_string(),
             schema,
-            key_properties: strings(row.get("key_properties")),
-            unique_constraints: strings(row.get("unique_constraints")),
-            unique_conflict_method: row
-                .get("unique_conflict_method")
-                .and_then(PyValue::as_str)
-                .map(str::to_string),
-            replication_method: row
-                .get("replication_method")
-                .and_then(PyValue::as_str)
-                .map(str::to_string),
+            key_properties,
+            unique_constraints,
+            unique_conflict_method,
+            replication_method,
             bookmark_properties: strings(row.get("bookmark_properties")),
             partition_keys,
             disable_column_type_check: match row.get("disable_column_type_check") {
@@ -355,6 +403,9 @@ impl<'a> Destination<'a> {
     pub fn run(&mut self, input: impl BufRead) -> Result<(), SingerError> {
         let mut batch_number: u64 = 0;
         let mut pending: Vec<Pending> = Vec::new();
+        // STATE lines that name a stream with no messages before them in the set.
+        let mut loose: Vec<(u64, PyValue)> = Vec::new();
+        let mut state_lines: u64 = 0;
         let mut bytes: u64 = 0;
         for line in lines(input) {
             let line = line?;
@@ -377,7 +428,12 @@ impl<'a> Destination<'a> {
                     }),
                 }
                 if bytes >= self.options.maximum_batch_bytes {
-                    self.write_set(std::mem::take(&mut pending), batch_number, bytes)?;
+                    self.write_set(
+                        std::mem::take(&mut pending),
+                        std::mem::take(&mut loose),
+                        batch_number,
+                        bytes,
+                    )?;
                     bytes = 0;
                     batch_number += 1;
                 }
@@ -527,14 +583,16 @@ impl<'a> Destination<'a> {
                         }
                         None => stream.iter().cloned().collect(),
                     };
+                    state_lines += 1;
+                    let mut unplaced = false;
                     for name in names {
-                        let Some(slot) = pending.iter_mut().find(|p| p.stream == name) else {
-                            return Err(SingerError::Invalid(format!(
-                                "A STATE names stream {name}, which has no messages before it in \
-                                 this batch."
-                            )));
-                        };
-                        slot.states.push(row.clone());
+                        match pending.iter_mut().find(|p| p.stream == name) {
+                            Some(slot) => slot.states.push((state_lines, row.clone())),
+                            None => unplaced = true,
+                        }
+                    }
+                    if unplaced {
+                        loose.push((state_lines, row.clone()));
                     }
                 }
                 other => {
@@ -547,19 +605,25 @@ impl<'a> Destination<'a> {
             if record_line {
                 bytes += line.len() as u64 + 1;
                 if bytes >= self.options.maximum_batch_bytes {
-                    self.write_set(std::mem::take(&mut pending), batch_number, bytes)?;
+                    self.write_set(
+                        std::mem::take(&mut pending),
+                        std::mem::take(&mut loose),
+                        batch_number,
+                        bytes,
+                    )?;
                     bytes = 0;
                     batch_number += 1;
                 }
             }
         }
-        self.write_set(pending, batch_number, bytes)
+        self.write_set(pending, loose, batch_number, bytes)
     }
 
     /// `__process_batch_set`.
     fn write_set(
         &mut self,
         pending: Vec<Pending>,
+        mut loose: Vec<(u64, PyValue)>,
         batch: u64,
         bytes: u64,
     ) -> Result<(), SingerError> {
@@ -571,6 +635,8 @@ impl<'a> Destination<'a> {
         let mut final_record: Option<PyValue> = None;
         for slot in pending {
             if slot.records.is_empty() {
+                // A stream with no records in the set: its states are saved with the set's.
+                loose.extend(slot.states);
                 continue;
             }
             match self.write_stream(&slot, batch) {
@@ -597,9 +663,33 @@ impl<'a> Destination<'a> {
                 }
             }
         }
+        // The states that name no stream with records, once every stream of the set is
+        // written: such a state may cover a stream that failed. In line order, under the
+        // states of the streams written.
+        let mut loose_bookmarks = None;
+        if errors.is_empty() && !loose.is_empty() {
+            loose.sort_by_key(|(place, _)| *place);
+            let (kept, other): (Vec<_>, Vec<_>) = loose.into_iter().partition(|(_, state)| {
+                matches!(
+                    state.get("value").and_then(|v| v.get("bookmarks")),
+                    Some(PyValue::Dict(_))
+                )
+            });
+            if !other.is_empty() {
+                self.output.log(
+                    "INFO",
+                    &format!(
+                        "{} STATE lines without bookmarks name no stream with records; not saved.",
+                        other.len()
+                    ),
+                    set_tags(),
+                );
+            }
+            loose_bookmarks = merge_states(&kept)?;
+        }
         let mut final_state = None;
-        if !merged_by_stream.is_empty() {
-            let mut bookmarks = PyValue::Dict(Vec::new());
+        if !merged_by_stream.is_empty() || loose_bookmarks.is_some() {
+            let mut bookmarks = loose_bookmarks.unwrap_or(PyValue::Dict(Vec::new()));
             for merged in merged_by_stream {
                 for (k, v) in merged.as_dict().unwrap_or_default() {
                     bookmarks.set(k, v.clone());
@@ -631,6 +721,96 @@ impl<'a> Destination<'a> {
         Ok(())
     }
 
+    /// A Singer tap's stream whose records hold fields its SCHEMA does not declare (tap-mongodb
+    /// declares only the fields it types, and not its key): each becomes a nullable column
+    /// typed from its values (boolean, integer, number, string, object for lists and dicts;
+    /// string when they disagree), so no field is dropped. Mage's own streams are as their
+    /// SCHEMA says.
+    fn add_undeclared_columns(&mut self, slot: &Pending) {
+        let Some(row) = self
+            .tap_schemas
+            .iter()
+            .find(|(s, _)| *s == slot.stream)
+            .map(|(_, row)| row.clone())
+        else {
+            return;
+        };
+        if self.options.catalog_stream(&slot.stream).is_some() {
+            return;
+        }
+        let Some(stream) = self.schema_of(&slot.stream) else {
+            return;
+        };
+        let declared: Vec<String> = stream
+            .schema
+            .get("properties")
+            .and_then(PyValue::as_dict)
+            .unwrap_or_default()
+            .iter()
+            .map(|(k, _)| k.clone())
+            .collect();
+        let mut found: Vec<(String, Option<&'static str>)> = Vec::new();
+        for (_, line) in &slot.records {
+            let Ok(parsed) = PyValue::parse(line) else {
+                continue;
+            };
+            let Some(PyValue::Dict(fields)) = parsed.get("record") else {
+                continue;
+            };
+            for (name, value) in fields {
+                if declared.contains(name) {
+                    continue;
+                }
+                let kind = match value {
+                    PyValue::Null => None,
+                    PyValue::Bool(_) => Some("boolean"),
+                    PyValue::Int(_) => Some("integer"),
+                    PyValue::Float(_) | PyValue::Decimal(_) => Some("number"),
+                    PyValue::Str(_) => Some("string"),
+                    PyValue::List(_) | PyValue::Dict(_) => Some("object"),
+                };
+                match found.iter_mut().find(|(n, _)| n == name) {
+                    None => found.push((name.clone(), kind)),
+                    Some((_, seen)) => {
+                        *seen = match (*seen, kind) {
+                            (None, k) | (k, None) => k,
+                            (Some(a), Some(b)) if a == b => Some(a),
+                            (Some("integer" | "number"), Some("integer" | "number")) => {
+                                Some("number")
+                            }
+                            _ => Some("string"),
+                        };
+                    }
+                }
+            }
+        }
+        if found.is_empty() {
+            return;
+        }
+        let mut schema = stream.schema.clone();
+        let mut properties = schema
+            .get("properties")
+            .and_then(PyValue::as_dict)
+            .unwrap_or_default()
+            .to_vec();
+        for (name, kind) in &found {
+            let types = PyValue::List(vec![text("null"), text(kind.unwrap_or("string"))]);
+            properties.push((name.clone(), dict(vec![("type", types)])));
+        }
+        schema.set("properties", PyValue::Dict(properties));
+        self.set_schema(&slot.stream, &schema, &row);
+        let names: Vec<&str> = found.iter().map(|(n, _)| n.as_str()).collect();
+        self.output.log(
+            "INFO",
+            &format!(
+                "Stream {}: columns {} added from its records; its SCHEMA does not declare them.",
+                slot.stream,
+                names.join(", ")
+            ),
+            dict(vec![("stream", text(&slot.stream))]),
+        );
+    }
+
     /// One stream's records of a batch set: prepared, validated, written. Returns the last
     /// record, prepared, for the log.
     fn write_stream(&mut self, slot: &Pending, batch: u64) -> Result<Option<PyValue>, SingerError> {
@@ -657,14 +837,15 @@ impl<'a> Destination<'a> {
                 slot.stream
             )));
         }
+        self.add_undeclared_columns(slot);
         let stream = self.schema_of(&slot.stream).expect("a schema");
         match stream.replication_method.as_deref() {
             _ if !self.writer.needs_replication_method() => {}
-            Some("FULL_TABLE" | "INCREMENTAL" | "LOG_BASED") => {}
-            other => {
+            // None: a Singer tap's stream, written as INCREMENTAL (logged at its SCHEMA).
+            None | Some("FULL_TABLE" | "INCREMENTAL" | "LOG_BASED") => {}
+            Some(other) => {
                 return Err(SingerError::Invalid(format!(
-                    "Replication method {} not supported.",
-                    other.unwrap_or("None")
+                    "Replication method {other} not supported."
                 )));
             }
         }
@@ -850,12 +1031,12 @@ impl Records for BatchRecords<'_> {
 
 /// The bookmarks of a set's states for one stream, merged as `__process_batch_set` merges
 /// them (a stream's dict merged key by key, other values replaced).
-fn merge_states(states: &[PyValue]) -> Result<Option<PyValue>, SingerError> {
+fn merge_states(states: &[(u64, PyValue)]) -> Result<Option<PyValue>, SingerError> {
     if states.is_empty() {
         return Ok(None);
     }
     let mut merged = PyValue::Dict(Vec::new());
-    for state in states {
+    for (_, state) in states {
         let bookmarks = state
             .get("value")
             .and_then(|v| v.get("bookmarks"))
