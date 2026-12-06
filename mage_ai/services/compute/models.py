@@ -194,14 +194,16 @@ class ComputeService:
         return service_class(project=project, with_clusters=with_clusters)
 
     def to_dict(self, **kwargs) -> Dict:
+        # The standalone service (no EMR) has none of these: its methods return None, and
+        # iterating them failed the compute page's request on every project without EMR.
         result = dict(
-            connection_credentials=[m.to_dict() for m in self.connection_credentials()],
-            setup_steps=[m.to_dict() for m in self.setup_steps()],
+            connection_credentials=[m.to_dict() for m in self.connection_credentials() or []],
+            setup_steps=[m.to_dict() for m in self.setup_steps() or []],
             uuid=self.uuid,
         )
 
         if self.with_clusters:
-            result['clusters'] = self.clusters_and_metadata()
+            result['clusters'] = self.clusters_and_metadata() or {}
 
         return result
 

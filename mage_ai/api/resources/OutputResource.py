@@ -2,6 +2,7 @@ from typing import Dict
 
 import pandas as pd
 
+from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.GenericResource import GenericResource
 from mage_ai.data_preparation.models.block.data_integration.utils import (
     fetch_data,
@@ -158,6 +159,9 @@ class OutputResource(GenericResource):
         model = dict(outputs=[])
 
         pipeline = kwargs.get('parent_model')
+        if pipeline is None:
+            # Asked for without its parent (a pipeline): nothing to find it in.
+            raise ApiError(dict(ApiError.RESOURCE_NOT_FOUND))
         block = pipeline.get_block(pk)
         if block and block.is_data_integration():
             outputs_by_stream = {}

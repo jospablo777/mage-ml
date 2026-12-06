@@ -20,6 +20,8 @@ from mage_ai.api.operations.constants import (
     FILE_KEY_NAME,
     LIST,
     META_KEY_FORMAT,
+    META_KEY_LIMIT,
+    META_KEY_OFFSET,
     READ,
     UPDATE,
     WRITE,
@@ -29,6 +31,7 @@ from mage_ai.api.presenters.BasePresenter import CustomDict, CustomList
 from mage_ai.api.resources.BaseResource import BaseResource
 from mage_ai.api.result_set import ResultSet
 from mage_ai.authentication.permissions.constants import EntityName
+from mage_ai.data_preparation.models.errors import PipelineNotFoundError
 from mage_ai.data_preparation.models.global_hooks.models import (
     GlobalHooks,
     Hook,
@@ -89,6 +92,28 @@ class BaseOperation:
         self.__updated_options_attr = None
         self.__flags = dict()
 
+    def __check_paging(self) -> None:
+        """
+        `_limit` and `_offset` as whole numbers within what the database takes: text such
+        as `_limit=abc` raised in each resource's int() and answered 500, and a number past
+        64 bits failed in SQLite. Text is a 400 that says why; large numbers are capped.
+        """
+        if not isinstance(self.meta, dict):
+            return
+        for key in (META_KEY_LIMIT, META_KEY_OFFSET):
+            value = self.meta.get(key)
+            if isinstance(value, list):
+                value = value[-1] if value else None
+            if value is None or value == '':
+                continue
+            try:
+                number = int(str(value).strip())
+            except ValueError:
+                error = ApiError(dict(ApiError.RESOURCE_INVALID))
+                error.message = f'{key} is a whole number, not {str(value)[:40]!r}.'
+                raise error
+            self.meta[key] = max(min(number, 2**31 - 1), -(2**31))
+
     async def execute(self):
         db_connection.start_cache()
 
@@ -105,7 +130,14 @@ class BaseOperation:
         try:
             already_validated = False
 
-            result = await self.__executed_result()
+            self.__check_paging()
+            try:
+                result = await self.__executed_result()
+            except PipelineNotFoundError as error:
+                # A pipeline that is not there, named in the path: 404 (it answered 500).
+                not_found = ApiError(dict(ApiError.RESOURCE_NOT_FOUND))
+                not_found.message = str(error)
+                raise not_found
             presented_init = await self.__present_results(result)
 
             if isinstance(result, ResultSet):
@@ -627,11 +659,29 @@ class BaseOperation:
     async def __delete_show_or_update(self) -> BaseResource:
         updated_options = await self.__updated_options()
 
-        res = await self.__resource_class().process_member(
-            self.pk,
-            self.user,
-            **updated_options,
-        )
+        try:
+            res = await self.__resource_class().process_member(
+                self.pk,
+                self.user,
+                **updated_options,
+            )
+        except OverflowError:
+            # A numeric id past 64 bits: the database cannot hold it, so no member has it.
+            res = None
+        except ValueError as error:
+            # An id that cannot be one (text for a numeric id, a NUL in a path, a negative
+            # process id): no such member. int(), os.lstat and psutil raised, and the API
+            # answered 500.
+            text = str(error)
+            if not any(sign in text for sign in (
+                'invalid literal for int()', 'null character', 'null byte',
+                'must be a positive integer',
+            )):
+                raise
+            res = None
+        if res is None or getattr(res, 'model', True) is None:
+            # Not there: 404 here, where member() gave nothing, not an AttributeError later.
+            raise ApiError(dict(ApiError.RESOURCE_NOT_FOUND))
 
         payload = None
         if UPDATE == self.action:
@@ -793,29 +843,35 @@ class BaseOperation:
         klass = self.__classified_class()
         return _optional_class(f'mage_ai.api.parsers.{klass}Parser', f'{klass}Parser')
 
+    def __required_class(self, package: str, kind: str):
+        """
+        The resource's policy, presenter or resource class. A name MageML has no resource
+        for answers 404: the import failed and answered 500 (`/api/s/1`, `/api/async_bases`).
+        A module that is there but fails importing something else stays an error.
+        """
+        name = f'{self.__classified_class()}{kind}'
+        module_name = f'mage_ai.api.{package}.{name}'
+        try:
+            module = importlib.import_module(module_name)
+        except ModuleNotFoundError as error:
+            if error.name != module_name:
+                raise
+            module = None
+        klass = getattr(module, name, None) if module else None
+        if not self.__classified_class() or klass is None:
+            error = ApiError(dict(ApiError.RESOURCE_NOT_FOUND))
+            error.message = f'MageML has no API resource named {self.resource}.'
+            raise error
+        return klass
+
     def __policy_class(self):
-        return getattr(
-            importlib.import_module(
-                'mage_ai.api.policies.{}Policy'.format(self.__classified_class())
-            ),
-            '{}Policy'.format(self.__classified_class()),
-        )
+        return self.__required_class('policies', 'Policy')
 
     def __presenter_class(self):
-        return getattr(
-            importlib.import_module(
-                'mage_ai.api.presenters.{}Presenter'.format(self.__classified_class())
-            ),
-            '{}Presenter'.format(self.__classified_class()),
-        )
+        return self.__required_class('presenters', 'Presenter')
 
     def __resource_class(self):
-        return getattr(
-            importlib.import_module(
-                'mage_ai.api.resources.{}Resource'.format(self.__classified_class())
-            ),
-            '{}Resource'.format(self.__classified_class()),
-        )
+        return self.__required_class('resources', 'Resource')
 
     def __resource_parent_entity_name(self) -> str:
         if self.resource_parent:

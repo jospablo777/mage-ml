@@ -45,6 +45,7 @@ from mage_ai.data_preparation.models.constants import (
 from mage_ai.data_preparation.models.errors import (
     FileWriteError,
     InvalidPipelineZipError,
+    PipelineNotFoundError,
     PipelineZipTooLargeError,
     SerializationError,
 )
@@ -673,7 +674,7 @@ class Pipeline:
 
         try:
             if not os.path.exists(config_path):
-                raise Exception(f'Pipeline {uuid} does not exist.')
+                raise PipelineNotFoundError(f'Pipeline {uuid} does not exist.')
 
             config = await read_yaml_file_async(config_path)
         except Exception as e:
@@ -716,7 +717,7 @@ class Pipeline:
             )
 
         if not config_path or not os.path.exists(config_path):
-            raise Exception(f'Pipeline {uuid} does not exist.')
+            raise PipelineNotFoundError(f'Pipeline {uuid} does not exist.')
 
         config = await read_yaml_file_async(config_path, mode='r', encoding='utf-8')
 
@@ -946,7 +947,8 @@ class Pipeline:
 
     def get_config_from_yaml(self):
         if not os.path.exists(self.config_path):
-            raise Exception(f'Pipeline {self.uuid} does not exist in repo_path {self.repo_path}.')
+            raise PipelineNotFoundError(
+                f'Pipeline {self.uuid} does not exist in repo_path {self.repo_path}.')
         return read_yaml_file(self.config_path, encoding='utf-8')
 
     def get_catalog_from_json(self):

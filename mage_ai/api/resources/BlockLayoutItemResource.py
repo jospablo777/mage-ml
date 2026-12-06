@@ -55,6 +55,9 @@ class BlockLayoutItemResource(GenericResource):
             data_source_override = json.loads(urllib.parse.unquote(data_source_override))
 
         page_block_layout = kwargs.get('parent_model')
+        if page_block_layout is None:
+            # Asked for without its parent (a page): nothing to find it in.
+            raise ApiError(dict(ApiError.RESOURCE_NOT_FOUND))
 
         uuid = urllib.parse.unquote(pk)
         block_config = page_block_layout.blocks.get(uuid) or {}

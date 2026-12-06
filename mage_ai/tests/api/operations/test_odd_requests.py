@@ -1,0 +1,57 @@
+"""
+Requests the API should refuse, answered as refusals (400, 404), not as failures (500): a
+probe of every resource with odd ids and paging found 98 such 500s (I-871).
+"""
+from mage_ai.api.operations import constants
+from mage_ai.tests.api.operations.test_base import BaseApiTestCase
+
+
+class OddRequestsTest(BaseApiTestCase):
+    async def answer(self, **kwargs):
+        response = await self.build_operation(**kwargs).execute()
+        return (response.get('error') or {}).get('code'), response
+
+    async def test_paging_that_is_not_a_number_is_a_400(self):
+        for meta in ({'_limit': 'abc'}, {'_offset': 'abc'}, {'_limit': ['1', 'x']}):
+            code, response = await self.answer(
+                action=constants.LIST, resource='pipeline_runs', meta=meta)
+            self.assertEqual(code, 400, response)
+            self.assertIn('is a whole number', response['error']['message'])
+
+    async def test_paging_past_the_database_is_capped(self):
+        code, response = await self.answer(
+            action=constants.LIST, resource='pipeline_runs',
+            meta={'_limit': '99999999999999999999', '_offset': '0'})
+        self.assertIsNone(code, response)
+
+    async def test_an_unknown_resource_is_a_404(self):
+        for resource in ('s', 'async_bases', 'no_such_things'):
+            code, response = await self.answer(action=constants.DETAIL, resource=resource,
+                                               pk='1')
+            self.assertEqual(code, 404, response)
+            self.assertIn(f'no API resource named {resource}', response['error']['message'])
+
+    async def test_a_member_that_is_not_there_is_a_404(self):
+        cases = [
+            ('pipelines', 'nonexistent'),
+            ('client_pages', 'nonexistent'),
+            ('block_run_approvals', 'not-a-number'),
+            ('block_run_approvals', '99999999999999999999'),
+            ('outputs', 'block_without_its_pipeline'),
+            ('block_layout_items', 'item_without_its_page'),
+            ('kernel_processes', '-1'),
+        ]
+        for resource, pk in cases:
+            with self.subTest(resource=resource, pk=pk):
+                code, response = await self.answer(action=constants.DETAIL,
+                                                   resource=resource, pk=pk)
+                self.assertEqual(code, 404, response)
+
+    async def test_the_compute_service_of_a_project_without_emr(self):
+        """The standalone service's credentials and steps are none: to_dict iterated None and
+        the compute page's request failed on every project without EMR."""
+        code, response = await self.answer(action=constants.DETAIL,
+                                           resource='compute_services',
+                                           pk='compute_service')
+        self.assertIsNone(code, response)
+        self.assertEqual(response['compute_service']['connection_credentials'], [])
