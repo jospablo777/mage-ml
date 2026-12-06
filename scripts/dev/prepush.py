@@ -97,7 +97,9 @@ def main(argv=None) -> int:
     ok = True
     python = [p for p in paths if p.endswith('.py') and (ROOT / p).exists()]
     if python:
-        ok &= run('ruff', ['uv', 'run', '--no-sync', 'ruff', 'check', *python])
+        # --force-exclude: files named on the command line still follow pyproject's
+        # exclude list (migrations, templates), as the pre-commit hook does.
+        ok &= run('ruff', ['uv', 'run', '--no-sync', 'ruff', 'check', '--force-exclude', *python])
     if any(p.endswith('.rs') for p in paths):
         ok &= run('cargo fmt', ['cargo', 'fmt', '--all', '--check',
                                 '--manifest-path',
