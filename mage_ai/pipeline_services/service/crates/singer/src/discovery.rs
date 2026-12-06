@@ -194,6 +194,10 @@ fn entry(stream: &str, rows: &[&ColumnRow]) -> PyValue {
             all.extend(item_types);
             let items = property(&all, item_format, false, false, None);
             property(&types, None, false, false, Some(items))
+        } else if column_type == "sql_variant" {
+            // SQL Server's sql_variant holds a value of any base type: any value, a JSON
+            // column in the destinations (SINGER_GAPS D1).
+            PyValue::Dict(Vec::new())
         } else {
             let (more, format, object) = column_schema(&column_type);
             types.extend(more);

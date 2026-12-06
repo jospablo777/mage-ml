@@ -340,3 +340,50 @@ def test_keep_identity_writes_the_streams_ids(mssql_settings, mssql_schema, key)
     # The server numbers its own rows after the stream's.
     execute(connection, f'INSERT INTO {schema}.items (id, n) VALUES (-1, 0)')
     assert rows(connection, f'SELECT row_id FROM {schema}.items WHERE id = -1') == [(1600,)]
+
+
+VARIANTS = [
+    ('i', 'INT', '42'),
+    ('big', 'BIGINT', '9223372036854775807'),
+    ('d', 'DECIMAL(12, 3)', '1.500'),
+    ('m', 'MONEY', '12.3456'),
+    ('s', 'NVARCHAR(20)', "N'héllo'"),
+    ('dt', 'DATETIME2(7)', "'2026-01-02T03:04:05.1234567'"),
+    ('dto', 'DATETIMEOFFSET(7)', "'2026-01-02T03:04:05.5+02:00'"),
+    ('da', 'DATE', "'2026-01-02'"),
+    ('t', 'TIME(7)', "'13:14:15.25'"),
+    ('b', 'BIT', '1'),
+    ('f', 'FLOAT', '2.5'),
+    ('vb', 'VARBINARY(4)', '0x0102'),
+    ('u', 'UNIQUEIDENTIFIER', "'6F9619FF-8B86-D011-B42D-00C04FC964FF'"),
+]
+
+
+def test_sql_variant_columns_are_read_as_their_values(mssql_settings, mssql_schema, tmp_path):
+    """A sql_variant column is any value (`{}`, a JSON column in the destinations), each
+    value read as a column of its base type reads it (SINGER_GAPS D1; tiberius panicked on
+    it, and pyodbc failed)."""
+    schema, connection = mssql_schema
+    execute(connection,
+            f'CREATE TABLE {schema}.variants (id INT PRIMARY KEY, v SQL_VARIANT)',
+            f'CREATE TABLE {schema}.typed (id INT PRIMARY KEY, '
+            + ', '.join(f'{name} {kind}' for name, kind, _ in VARIANTS) + ')',
+            f'INSERT INTO {schema}.typed VALUES (1, '
+            + ', '.join(value for _, _, value in VARIANTS) + ')',
+            f'INSERT INTO {schema}.variants VALUES (0, NULL)')
+    for number, (_, kind, value) in enumerate(VARIANTS, 1):
+        execute(connection,
+                f'INSERT INTO {schema}.variants VALUES ({number}, CAST({value} AS {kind}))')
+    config = settings(mssql_settings, schema)
+    catalog, path = catalog_of(config, ['variants', 'typed'], tmp_path)
+    variants = next(e for e in catalog['streams'] if e['tap_stream_id'] == 'variants')
+    assert variants['schema']['properties']['v'] == {}
+    result = run('source', config, ['--catalog', path])
+    found = records(result)
+    typed = next(r for r in found if 'i' in r)
+    by_id = {r['id']: r['v'] for r in found if 'v' in r}
+    assert by_id[0] is None
+    for number, (name, _, _) in enumerate(VARIANTS, 1):
+        assert by_id[number] == typed[name], name
+    # Decimals keep their digits.
+    assert '"v": 1.500}' in result.stdout and '"v": 12.3456}' in result.stdout

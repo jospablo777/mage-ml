@@ -31,6 +31,9 @@
   instance's changes after it, deletes marked with `_mage_deleted_at`. The Python source
   refused LOG_BASED (I-842). ([guide](/data-integrations/sources/mssql#log-based-replication),
   [tutorial](/guides/sqlserver-log-based))
+- The SQL Server source reads `sql_variant` columns: any value, each read as its base
+  type reads it, a JSON column in the destinations. The engine failed on them, as pyodbc
+  did (I-844).
 - The DynamoDB source reads `LOG_BASED` streams from the table's DynamoDB stream, as
   tap-dynamodb does: the first sync scans the table, the next ones read each shard after
   its bookmark, deletes marked with `_mage_deleted_at`. The Python source read FULL_TABLE

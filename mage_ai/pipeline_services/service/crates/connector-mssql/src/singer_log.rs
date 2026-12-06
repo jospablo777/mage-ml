@@ -278,7 +278,8 @@ pub(crate) async fn changes(
     schema: &str,
     plan: &StreamPlan,
     state: Option<&PyValue>,
-    money: &[String],
+    // The table's money columns and its sql_variant columns.
+    (money, variants): (&[String], &[String]),
     out: &mut dyn Write,
     log: Log<'_>,
 ) -> Result<u64, SingerError> {
@@ -352,6 +353,8 @@ pub(crate) async fn changes(
                     bracketed(c),
                     bracketed(c)
                 )
+            } else if variants.contains(c) {
+                crate::singer_source::variant_select(&bracketed(c))
             } else {
                 bracketed(c)
             }
@@ -399,10 +402,11 @@ pub(crate) async fn changes(
             }
             current = Some(lsn);
         }
+        let cells: Vec<_> = cells.collect();
+        let values = crate::singer_source::decode_row(&cells, &plan.columns, variants)
+            .map_err(|(_, e)| invalid(format!("Stream {id}: {e}")))?;
         let mut record = Vec::with_capacity(plan.columns.len() + 1);
-        for ((column, data), name) in cells.zip(&plan.columns) {
-            let value = crate::values::value(column.column_type(), data)
-                .map_err(|e| invalid(format!("Stream {id}, column {name}: {e}")))?;
+        for (name, value) in plan.columns.iter().zip(values) {
             record.push((name.clone(), value));
         }
         record.push((

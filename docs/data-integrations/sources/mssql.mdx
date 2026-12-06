@@ -58,8 +58,12 @@ driver; its behavior was ported from that program's code.
   UTF-8), and `bit` and `money` typed boolean and number (Python typed them string). Tested
   on Microsoft's SQL Server and on Babelfish for PostgreSQL.
 - 1M rows of six columns read in 1.6 s with 21 MB (Babelfish for PostgreSQL, release build).
-- `sql_variant` and CLR types (`geography`, `hierarchyid`) cannot be read: leave those
-  columns out of the stream, or read a view that casts them.
+- A `sql_variant` column takes any value (`{}` in the catalog, a JSON column in the
+  destinations, `JSONB` in PostgreSQL): each value is read as a column of its base type
+  reads it, a number as a number, a `decimal` with every digit, text as text, a date as
+  ISO 8601. The Python program failed on it.
+- CLR types (`geography`, `hierarchyid`) cannot be read: leave those columns out of the
+  stream, or read a view that casts them.
 - Different from the Python program: comparisons for bookmarks and filters cast to types
   SQL Server has (its `BOOL`, `TEXT`, `DECIMAL` and `VARCHAR` casts failed or cut values),
   date-times are ISO 8601 throughout (it wrote two formats and dropped a `datetimeoffset`'s

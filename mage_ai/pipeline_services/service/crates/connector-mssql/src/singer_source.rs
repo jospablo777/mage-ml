@@ -132,12 +132,13 @@ pub fn sync(
             let written = handle.block_on(async {
                 let mut conn = self::session(&settings).await?;
                 let money = money_columns(&mut conn, &table).await?;
+                let variants = typed_columns(&mut conn, &table, &["sql_variant"]).await?;
                 crate::singer_log::changes(
                     &mut conn,
                     &schema,
                     &plan,
                     request.state,
-                    &money,
+                    (&money, &variants),
                     out,
                     &mut *log,
                 )
@@ -169,8 +170,142 @@ struct Session<'a> {
     handle: &'a Handle,
     settings: Settings,
     conn: Option<Connection>,
-    /// Each table's money and smallmoney columns, read once.
-    money: std::collections::HashMap<String, Vec<String>>,
+    /// Each table's money and smallmoney columns, and its sql_variant columns, read once.
+    money: std::collections::HashMap<String, (Vec<String>, Vec<String>)>,
+}
+
+/// A sql_variant column's families of base types, each read as a type tiberius reads
+/// (tiberius cannot read sql_variant, nor could pyodbc): a decimal as its text, with every
+/// digit; money as DECIMAL(19, 4); dates and times as the widest of their kind.
+const VARIANT_FAMILIES: [(&[&str], &str); 12] = [
+    (
+        &["tinyint", "smallint", "int", "bigint"],
+        "CAST({} AS BIGINT)",
+    ),
+    (&["bit"], "CAST({} AS BIT)"),
+    (&["float", "real"], "CAST({} AS FLOAT)"),
+    (&["decimal", "numeric"], "CONVERT(NVARCHAR(100), {})"),
+    (&["money", "smallmoney"], "CAST({} AS DECIMAL(19, 4))"),
+    (&["date"], "CAST({} AS DATE)"),
+    (
+        &["datetime", "datetime2", "smalldatetime"],
+        "CAST({} AS DATETIME2(7))",
+    ),
+    (&["datetimeoffset"], "CAST({} AS DATETIMEOFFSET(7))"),
+    (&["time"], "CAST({} AS TIME(7))"),
+    (
+        &["char", "varchar", "nchar", "nvarchar"],
+        "CAST({} AS NVARCHAR(4000))",
+    ),
+    (&["binary", "varbinary"], "CAST({} AS VARBINARY(8000))"),
+    (&["uniqueidentifier"], "CAST({} AS UNIQUEIDENTIFIER)"),
+];
+
+/// The cells a sql_variant column takes in a row: its base type, then a family each.
+const VARIANT_CELLS: usize = 1 + VARIANT_FAMILIES.len();
+
+/// The query with each sql_variant column of its select list as its base type and one
+/// cast per family.
+pub(crate) fn variant_columns(query: &str, variants: &[String]) -> String {
+    if variants.is_empty() {
+        return query.to_string();
+    }
+    let (Some(head), Some(from)) = (query.strip_prefix("SELECT\n"), query.find("\nFROM ")) else {
+        return query.to_string();
+    };
+    let list = &head[..from - "SELECT\n".len()];
+    let rewritten: Vec<String> = list
+        .split("\n, ")
+        .map(|item| {
+            if variants.iter().any(|v| bracketed(v) == item) {
+                variant_select(item)
+            } else {
+                item.to_string()
+            }
+        })
+        .collect();
+    format!("SELECT\n{}{}", rewritten.join("\n, "), &query[from..])
+}
+
+/// A sql_variant column (`item`, as a select list names it) as its base type and one cast
+/// per family.
+pub(crate) fn variant_select(item: &str) -> String {
+    let base = format!("CAST(SQL_VARIANT_PROPERTY({item}, 'BaseType') AS NVARCHAR(128))");
+    let mut parts = vec![base.clone()];
+    for (names, cast) in VARIANT_FAMILIES {
+        let listed: Vec<String> = names.iter().map(|n| format!("'{n}'")).collect();
+        parts.push(format!(
+            "CASE WHEN {base} IN ({}) THEN {} END",
+            listed.join(", "),
+            cast.replace("{}", item)
+        ));
+    }
+    parts.join(", ")
+}
+
+/// A row's values for `columns` from its cells, a sql_variant column's taking
+/// [`VARIANT_CELLS`]; or the index of the column a value failed in.
+pub(crate) fn decode_row(
+    cells: &[(&tiberius::Column, &tiberius::ColumnData<'_>)],
+    columns: &[String],
+    variants: &[String],
+) -> Result<Vec<PyValue>, (usize, SingerError)> {
+    let mut at = 0;
+    let mut values = Vec::with_capacity(columns.len());
+    for (index, name) in columns.iter().enumerate() {
+        let width = if variants.contains(name) {
+            VARIANT_CELLS
+        } else {
+            1
+        };
+        let Some(group) = cells.get(at..at + width) else {
+            break;
+        };
+        at += width;
+        let value = if width == 1 {
+            crate::values::value(group[0].0.column_type(), group[0].1)
+        } else {
+            variant_value(group)
+        };
+        values
+            .push(value.map_err(|e| (index, SingerError::Invalid(format!("column {name}: {e}"))))?);
+    }
+    Ok(values)
+}
+
+/// A sql_variant value from its base type and its family's cell.
+fn variant_value(
+    cells: &[(&tiberius::Column, &tiberius::ColumnData<'_>)],
+) -> Result<PyValue, String> {
+    let base = match cells.first().map(|(_, data)| *data) {
+        Some(tiberius::ColumnData::String(Some(text))) => text.to_lowercase(),
+        _ => return Ok(PyValue::Null),
+    };
+    let Some(at) = VARIANT_FAMILIES
+        .iter()
+        .position(|(names, _)| names.contains(&base.as_str()))
+    else {
+        return Err(format!(
+            "a sql_variant of type {base}, which the engine cannot read"
+        ));
+    };
+    let (column, data) = cells[1 + at];
+    if at == 3 {
+        // A decimal's text, every digit kept.
+        return match data {
+            tiberius::ColumnData::String(Some(text))
+                if !text.is_empty()
+                    && text
+                        .trim_start_matches('-')
+                        .chars()
+                        .all(|c| c.is_ascii_digit() || c == '.') =>
+            {
+                Ok(PyValue::Decimal(text.to_string()))
+            }
+            other => Err(format!("a sql_variant decimal {other:?}")),
+        };
+    }
+    crate::values::value(column.column_type(), data)
 }
 
 /// A SQL Server name in brackets, its closing brackets doubled (as the query writes it).
@@ -219,21 +354,26 @@ impl SourceSession for Session<'_> {
         let handle = self.handle;
         let table = from_table(&stream.query).unwrap_or_default().to_string();
         if !self.money.contains_key(&table) {
-            let found = handle.block_on(money_columns(conn, &table))?;
+            let found = handle.block_on(async {
+                Ok::<_, SingerError>((
+                    money_columns(conn, &table).await?,
+                    typed_columns(conn, &table, &["sql_variant"]).await?,
+                ))
+            })?;
             self.money.insert(table.clone(), found);
         }
-        let money = &self.money[&table];
+        let (money, variants) = &self.money[&table];
         // tiberius panics on types it cannot read: the stream fails, saying so.
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            handle.block_on(read_rows(conn, stream, rows, money))
+            handle.block_on(read_rows(conn, stream, rows, money, variants))
         }));
         match result {
             Ok(result) => result,
             Err(_) => {
                 self.conn = None;
                 Err(SingerError::Invalid(format!(
-                    "Stream {}: a column of a type the engine cannot read (sql_variant or a \
-                     CLR type such as geography): leave it out of the stream, or select a CAST \
+                    "Stream {}: a column of a type the engine cannot read (a CLR type such as \
+                     geography or hierarchyid): leave it out of the stream, or select a CAST \
                      of it in a view.",
                     stream.tap_stream_id
                 )))
@@ -244,14 +384,25 @@ impl SourceSession for Session<'_> {
 
 /// The table's money and smallmoney columns.
 async fn money_columns(conn: &mut Connection, table: &str) -> Result<Vec<String>, SingerError> {
+    typed_columns(conn, table, &["money", "smallmoney"]).await
+}
+
+/// The table's columns of these types.
+async fn typed_columns(
+    conn: &mut Connection,
+    table: &str,
+    types: &[&str],
+) -> Result<Vec<String>, SingerError> {
     if table.is_empty() {
         return Ok(Vec::new());
     }
+    let listed: Vec<String> = types.iter().map(|t| format!("'{t}'")).collect();
     let query = format!(
         "SELECT c.name FROM sys.columns AS c JOIN sys.types AS t \
          ON c.user_type_id = t.user_type_id \
-         WHERE c.object_id = OBJECT_ID(N'{}') AND t.name IN ('money', 'smallmoney')",
-        table.replace('\'', "''")
+         WHERE c.object_id = OBJECT_ID(N'{}') AND t.name IN ({})",
+        table.replace('\'', "''"),
+        listed.join(", ")
     );
     let rows = conn
         .simple_query(query)
@@ -277,8 +428,13 @@ async fn read_rows(
     stream: &StreamPlan,
     rows: &mut RowLines<'_>,
     money: &[String],
+    variants: &[String],
 ) -> Result<(), SingerError> {
-    let query = exact_money(&stream.batch_query_after(rows.read()), money);
+    let query = variant_columns(
+        &exact_money(&stream.batch_query_after(rows.read()), money),
+        variants,
+    );
+
     let mut results = conn
         .simple_query(query)
         .await
@@ -289,18 +445,8 @@ async fn read_rows(
         .await
         .map_err(|e| error("reading the rows", e))?
     {
-        let values = row
-            .cells()
-            .enumerate()
-            .map(|(index, (column, data))| {
-                crate::values::value(column.column_type(), data).map_err(|e| {
-                    (
-                        index,
-                        SingerError::Invalid(format!("column {}: {e}", column.name())),
-                    )
-                })
-            })
-            .collect::<Result<Vec<_>, _>>();
+        let cells: Vec<_> = row.cells().collect();
+        let values = decode_row(&cells, &stream.columns, variants);
         if let Ok(values) = &values
             && values.len() != stream.columns.len()
         {
