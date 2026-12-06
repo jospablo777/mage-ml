@@ -344,8 +344,13 @@ impl<'a> Check<'a> {
 
     fn resolve(&self, reference: &str) -> Result<&'a PyValue, SingerError> {
         let Some(pointer) = reference.strip_prefix('#') else {
+            // Kept refused on purpose (SINGER_GAPS D4): Python's resolver fetched the URL, so
+            // a SCHEMA message could make the destination reach any host it can reach
+            // (internal services, cloud metadata), and the schema could change between runs.
             return Err(SingerError::Invalid(format!(
-                "$ref {reference:?}: only references inside the schema are read."
+                "$ref {reference:?}: only references inside the schema (#/...) are read. Put \
+                 the referenced schema in the stream's SCHEMA (under definitions): MageML does \
+                 not fetch the documents a SCHEMA names."
             )));
         };
         let mut at = self.root;
@@ -800,6 +805,38 @@ impl<'a> Check<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reference_to_another_document_is_refused_with_what_to_do() {
+        // SINGER_GAPS D4: the document is not fetched.
+        for reference in ["http://169.254.169.254/latest/meta-data/", "other.json#/a"] {
+            let schema = PyValue::parse(&format!(
+                r#"{{"properties": {{"id": {{"$ref": "{reference}"}}}}}}"#
+            ))
+            .unwrap();
+            let error = RecordValidator::new(&schema).unwrap_err().to_string();
+            assert!(
+                error.contains("does not fetch the documents a SCHEMA names"),
+                "{error}"
+            );
+        }
+        // One inside the schema is read.
+        let schema = PyValue::parse(
+            r##"{"definitions": {"n": {"type": "integer"}}, "properties": {"id": {"$ref": "#/definitions/n"}}}"##,
+        )
+        .unwrap();
+        let validator = RecordValidator::new(&schema).unwrap();
+        assert!(
+            validator
+                .validate(&PyValue::parse(r#"{"id": 1}"#).unwrap())
+                .is_ok()
+        );
+        assert!(
+            validator
+                .validate(&PyValue::parse(r#"{"id": "x"}"#).unwrap())
+                .is_err()
+        );
+    }
 
     #[test]
     fn records_pass_and_fail_as_draft7_judges_them() {
