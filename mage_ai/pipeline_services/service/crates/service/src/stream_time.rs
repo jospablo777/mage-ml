@@ -58,10 +58,15 @@ impl Lateness {
     /// Judges the batch's messages, in order, and moves the watermarks.
     pub fn split(&mut self, batch: &RecordBatch) -> Result<Split, String> {
         let messages = read_envelope(batch).map_err(|e| e.to_string())?;
-        let times: Vec<Option<i64>> = messages
+        let now = now_ms();
+        let read: Vec<Option<i64>> = messages
             .iter()
             .map(|m| self.time_of(&m.value, m.timestamp))
             .collect();
+        // An event time far ahead of the clock (a unit mix-up: microseconds read as
+        // milliseconds are thousands of years ahead) moved the watermark there, and every
+        // message after it was late.
+        let times: Vec<Option<i64>> = read.iter().map(|t| within_reach(*t, now)).collect();
         // Per message, the watermark it was late against.
         let mut late: Vec<Option<i64>> = vec![None; messages.len()];
         // A batch is one partition's; grouped anyway, in order.
@@ -75,7 +80,7 @@ impl Lateness {
             let judged = self.clock.observe_at(
                 PartitionId(partition),
                 &rows.iter().map(|&i| times[i]).collect::<Vec<_>>(),
-                now_ms(),
+                now,
             );
             for (row, judged) in rows.into_iter().zip(judged) {
                 late[row] = judged;
@@ -94,6 +99,12 @@ impl Lateness {
         let mut keep = Vec::with_capacity(messages.len());
         for (row, message) in messages.iter().enumerate() {
             let reason = match (times[row], late[row]) {
+                (None, _) if read[row].is_some() => Some(format!(
+                    "late: event time {} is more than {} hours ahead of the clock (seconds, \
+                     milliseconds or microseconds mixed up?); it does not move the watermark",
+                    iso(read[row].unwrap_or_default()),
+                    max_ahead_ms() / 3_600_000
+                )),
                 (None, _) => Some(match &self.settings.field {
                     Some(field) => format!("late: the message has no event time in {field}"),
                     None => "late: the message has no source timestamp for its event time".into(),
@@ -123,6 +134,21 @@ impl Lateness {
         );
         Ok(split)
     }
+}
+
+/// How far ahead of the clock an event time may be before it is taken as no event time:
+/// MAGE_STREAM_MAX_EVENT_AHEAD_MS, a day by default.
+pub fn max_ahead_ms() -> i64 {
+    std::env::var("MAGE_STREAM_MAX_EVENT_AHEAD_MS")
+        .ok()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(86_400_000)
+}
+
+/// An event time the clock may take: none when it is past [`max_ahead_ms`] ahead of `now`.
+pub fn within_reach(time: Option<i64>, now: i64) -> Option<i64> {
+    time.filter(|t| *t <= now.saturating_add(max_ahead_ms()))
 }
 
 /// The settings' clock: their lateness, and their idle limit.
@@ -207,6 +233,38 @@ mod tests {
             on_late,
             idle_ms: None,
         }
+    }
+
+    #[test]
+    fn an_event_time_far_ahead_of_the_clock_does_not_make_the_rest_late() {
+        // Microseconds read as milliseconds: tens of thousands of years ahead. It moved the
+        // watermark there, and every message after it was late.
+        let now = now_ms();
+        let micros = now * 1000;
+        let mut lateness = Lateness::new(settings(
+            Some("at"),
+            TimeFormat::EpochMs,
+            LatePolicy::DeadLetter,
+        ));
+        let split = lateness
+            .split(&batch(&[
+                &format!(r#"{{"at": {now}}}"#),
+                &format!(r#"{{"at": {micros}}}"#),
+                &format!(r#"{{"at": {}}}"#, now + 1),
+                &format!(r#"{{"at": {}}}"#, now + 2),
+            ]))
+            .unwrap();
+        assert_eq!(split.kept, vec![0, 2, 3]);
+        assert_eq!(split.late, 0);
+        assert_eq!(split.errors.len(), 1);
+        assert!(
+            split.errors[0].error.contains("hours ahead of the clock"),
+            "{:?}",
+            split.errors
+        );
+        assert!(lateness.watermarks()[&0] < now + 1000);
+        assert!(within_reach(Some(now + 3_600_000), now).is_some());
+        assert!(within_reach(Some(now + 2 * 86_400_000), now).is_none());
     }
 
     #[test]

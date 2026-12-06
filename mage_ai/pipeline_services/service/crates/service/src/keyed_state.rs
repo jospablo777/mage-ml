@@ -614,9 +614,12 @@ impl BlockStates {
             batch.keys[index].insert(mage_stream_core::window::key_of(&value, Some(field)));
         }
         if let Some((settings, clock)) = &mut self.time {
-            let time =
-                crate::stream_time::event_time_of(settings, &envelope.value, envelope.timestamp);
-            clock.observe_at(PartitionId(envelope.partition), &[time], now_ms());
+            let now = now_ms();
+            let time = crate::stream_time::within_reach(
+                crate::stream_time::event_time_of(settings, &envelope.value, envelope.timestamp),
+                now,
+            );
+            clock.observe_at(PartitionId(envelope.partition), &[time], now);
         }
     }
 

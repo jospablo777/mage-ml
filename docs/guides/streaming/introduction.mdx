@@ -213,6 +213,12 @@ Each partition has a watermark: the latest event time it has seen, less
   2026-10-21T10:00:10Z". The stream needs a dead-letter sink.
 - With `on_late: pass` they stay in the stream and are counted.
 
+An event time more than a day ahead of the clock counts as no event time: it does not move
+the watermark, and with `on_late: dead_letter` its message goes to the dead-letter sink
+saying so. One such message, typically a time in microseconds read as milliseconds,
+moved the watermark thousands of years ahead, and every message after it was late.
+`MAGE_STREAM_MAX_EVENT_AHEAD_MS` on the service sets the limit (86400000 by default).
+
 The Run tab counts late messages, `/v1/streams/<pipeline>` shows each partition's
 watermark, and `/metrics` has `mage_service_stream_late_total` and
 `mage_service_stream_watermark_seconds`. A watermark lives with its partition on the
