@@ -1582,6 +1582,52 @@ fn two_services_share_a_postgresql_run_history() {
     );
 }
 
+/// A run waited on with its output inline (`?wait=60&output=`) that another instance on the
+/// run history ran: the instance asked answers with the output from the history's copy. It
+/// answered 403, the output being outside its data (I-920).
+#[test]
+fn a_waited_run_answers_its_output_whichever_instance_ran_it() {
+    let Ok(url) = std::env::var("MAGE_TEST_POSTGRES_URL") else {
+        eprintln!("MAGE_TEST_POSTGRES_URL is not set: skipped");
+        return;
+    };
+    let schema = format!(
+        "service_waited_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+    );
+    let env = [
+        ("MAGE_SERVICE_LEDGER_URL", url.as_str()),
+        ("MAGE_SERVICE_LEDGER_SCHEMA", schema.as_str()),
+        ("MAGE_SERVICE_MAX_RUNS", "1"),
+    ];
+    // a alone, its one run slot taken by a slow run; then b.
+    let mut a = Service::create(false);
+    a.start(&env);
+    let markers = a.markers();
+    let (_, slow) = a.post(
+        "/v1/pipelines/slow/runs",
+        json!({"variables": {"marker_dir": markers, "seconds": 60}}),
+    );
+    let slow_id = slow["id"].as_str().unwrap().to_string();
+    wait_status(&a, &slow_id, "running");
+    let mut b = Service::create(false);
+    b.start(&env);
+
+    // Asked of a, run by b.
+    let (status, run) = a.post("/v1/pipelines/sum/runs?wait=60&output=total", json!({}));
+    assert_eq!(status, 201, "{run}");
+    assert_eq!(run["status"], "completed", "{run}");
+    assert_eq!(run["output"], json!({"total": 6}), "{run}");
+
+    let (status, _) = a.post(&format!("/v1/runs/{slow_id}/cancel"), json!({}));
+    assert_eq!(status, 200);
+    wait_status(&a, &slow_id, "cancelled");
+}
+
 /// `mage-service ledger migrate` and `ledger import`: a service moves its SQLite run
 /// history into PostgreSQL (`MAGE_TEST_POSTGRES_URL`).
 #[test]

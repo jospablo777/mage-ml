@@ -14,7 +14,22 @@ pub(crate) async fn inline_output(
 ) -> ApiResult<()> {
     let record = output_record(detail, block, 0)?;
     let url = format!("/v1/runs/{}/output?block={block}", detail.run.id);
-    let path = output_path(state, record)?;
+    let path = match output_path(state, record) {
+        Ok(path) => path,
+        // Another instance on the run history ran it: the history's copy, as the output
+        // endpoint reads it. It answered 403 (I-920); when the history has no copy (larger
+        // than MAGE_SERVICE_SHARED_OUTPUT_MB), the run still completed: the URL says where.
+        Err(error) if matches!(error.0, StatusCode::GONE | StatusCode::FORBIDDEN) => {
+            match shared_output(state, &detail.run.id, block, 0, record, error) {
+                Ok(path) => path,
+                Err(_) => {
+                    body["output_url"] = json!(url);
+                    return Ok(());
+                }
+            }
+        }
+        Err(error) => return Err(error),
+    };
     let small = std::fs::metadata(&path)
         .map(|m| m.len() <= MAX_INLINE_OUTPUT)
         .unwrap_or(false);
