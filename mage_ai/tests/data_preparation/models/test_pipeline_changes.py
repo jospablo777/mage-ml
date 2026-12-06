@@ -186,3 +186,41 @@ class StaleCopiesTest(AsyncDBTestCase):
         self.copy().delete_global_variable('region')
         self.copy().delete_global_variable('region')
         self.assertNotIn('region', self.copy().variables or {})
+
+
+class BusyAnswerTest(AsyncDBTestCase):
+    def test_a_change_that_waits_too_long_answers_409_and_changes_nothing(self):
+        from mage_ai.api.operations.base import BaseOperation
+        from mage_ai.api.operations.constants import OperationType
+
+        pipeline = Pipeline.create(f'busy {uuid.uuid4().hex[:8]}', repo_path=self.repo_path)
+        held, release = threading.Event(), threading.Event()
+
+        def other_process():
+            # Another server or a kernel: its own thread and context.
+            with pipeline_changes.changing(self.repo_path):
+                held.set()
+                release.wait(10)
+
+        holder = threading.Thread(target=other_process)
+        holder.start()
+        self.addCleanup(holder.join)
+        self.addCleanup(release.set)
+        held.wait(5)
+        from mage_ai.orchestration.db.models.oauth import Role
+        from mage_ai.tests.factory import create_user
+
+        Role.create_default_roles()
+        editor = create_user(roles_new=[Role.get_role('Editor')])
+        with patch.object(pipeline_changes, 'WAIT_SECONDS', 0.2), \
+                patch('mage_ai.api.utils.REQUIRE_USER_AUTHENTICATION', True), \
+                patch('mage_ai.api.policies.BasePolicy.REQUIRE_USER_AUTHENTICATION', True):
+            response = asyncio.run(BaseOperation(
+                user=editor, action=OperationType.CREATE, resource='blocks',
+                parent_resource='pipelines', parent_resource_id=pipeline.uuid,
+                payload=dict(block=dict(name='waits', type='transformer', language='python')),
+            ).execute())
+        self.assertEqual(response['error']['code'], 409, response)
+        self.assertIn('try again', response['error']['message'])
+        self.assertNotIn('waits', Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
+                         .blocks_by_uuid)

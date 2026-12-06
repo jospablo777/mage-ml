@@ -48,6 +48,7 @@ from mage_ai.data_preparation.models.global_hooks.models import (
     HookStage,
     HookStrategy,
 )
+from mage_ai.data_preparation.models.pipeline_changes import PipelineBusyError
 from mage_ai.data_preparation.models.project import Project
 from mage_ai.data_preparation.models.project.constants import FeatureUUID
 from mage_ai.errors.constants import ErrorCode
@@ -367,6 +368,11 @@ class BaseOperation:
         elif isinstance(error, InvalidValueError):
             code = 400
             message = str(error)
+        elif isinstance(error, PipelineBusyError):
+            # Another change to the project's pipelines held the lock too long; nothing was
+            # changed (pipeline_changes.py, I-933).
+            code = 409
+            message = str(error)
         elif isinstance(error, ValidationError):
             code = 400
             message = str(getattr(error, 'error', None) or error)
@@ -403,6 +409,8 @@ class BaseOperation:
         refused = ApiError(dict(
             ApiError.RESOURCE_NOT_FOUND if code == 404 else ApiError.RESOURCE_INVALID,
         ))
+        if code == 409:
+            refused.code = 409
         refused.message = message
         return refused
 
