@@ -6,6 +6,7 @@ its true total. The savepoint is taken of a stopped service (`mage-service savep
 bounded with stop_at: end) and of a running one (POST /v1/streams/{pipeline}/savepoints).
 """
 import json
+import re
 import subprocess
 import textwrap
 import uuid
@@ -100,8 +101,9 @@ def test_a_stream_started_from_its_savepoint_counts_from_the_state_it_had(
         taken = subprocess.run([str(binary), 'savepoint', 'before-v2'], env=service.env,
                                capture_output=True, text=True, timeout=120)
         assert taken.returncode == 0, taken.stdout + taken.stderr
-        assert 'savepoint before-v2 with 2 state files and the offsets of 2 partitions' \
-            in taken.stdout, taken.stdout
+        # Each partition's state file and its change log (keyed_state.rs).
+        assert re.search(r'savepoint before-v2 with \d+ state files and the offsets of 2 '
+                         r'partitions', taken.stdout), taken.stdout
 
         produce(kafka_bootstrap, topics[0], range(1000, 2000))
         run_to_end()
@@ -160,7 +162,8 @@ def test_a_savepoint_of_a_running_stream_restores_the_counts_it_had(
 
         # Taken while it runs: paused until settled, then resumed.
         taken = service.post(f'/v1/streams/{pipeline.uuid}/savepoints', dict(name='live-1'))
-        assert (taken['files'], taken['partitions']) == (2, 2), taken
+        # Each partition's state file, and its change log (keyed_state.rs).
+        assert taken['files'] >= 2 and taken['partitions'] == 2, taken
         assert service.streams()[0]['state'] == 'running'
 
         produce(kafka_bootstrap, topics[0], range(1000, 2000))

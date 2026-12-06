@@ -3,11 +3,15 @@
 //! watermark closes, with the key, the window's start and end and the aggregates. Pattern
 //! blocks (stream_pattern.rs) run in the same session over their own matching.
 //!
-//! State is saved with the positions it reflects. After each batch the session keeps a
-//! snapshot of the partition's windows as of the batch's last position; before the source
-//! commits a position, the snapshot for it is written to
-//! `<data>/state/<pipeline>/<block>/partition-<n>.json`, so a restart resumes windows and
-//! positions from the same point. With offsets (Kafka, change capture) a restarted stream
+//! State is saved with the positions it reflects. After each batch the session keeps the
+//! windows the batch changed or closed, as of its last position; before the source commits
+//! a position, the changes through it are applied to the saved windows and written to
+//! `<data>/state/<pipeline>/<block>/partition-<n>.json`, as a change log beside it
+//! (`partition-<n>.changes/`) folded into the whole file as keyed state's is
+//! (keyed_state.rs), so a restart resumes windows and positions from the same point. A
+//! snapshot of every window after each batch, and the whole file at each commit, cost 800 ms
+//! a batch and 2.7 s a commit with a million open windows. Patterns, and exactly-once
+//! delivery, keep a snapshot after each batch and write the whole file. With offsets (Kafka, change capture) a restarted stream
 //! skips the messages its saved windows already hold, which the source may read again when
 //! it stopped between saving and committing; queues redeliver only what they did not
 //! acknowledge. A partition that moves to another reader drops its windows here; the state
@@ -55,6 +59,52 @@ pub trait Logic: Send + 'static {
     /// The parts of the state still open (windows, matches in progress).
     #[cfg(test)]
     fn open(&self, state: &Self::State) -> usize;
+    /// Starts recording what changes in `state`, for saves of the changes only; false when
+    /// this logic cannot, and its state is kept whole after each batch.
+    fn track_changes(&self, _state: &mut Self::State) -> bool {
+        false
+    }
+    /// What changed since the last call.
+    fn take_changes(&self, _state: &mut Self::State) -> Value {
+        Value::Null
+    }
+    /// Applies changes taken from another copy of the state.
+    fn apply_changes(&self, _state: &mut Self::State, _changes: Value) -> Result<(), String> {
+        Err(format!("the saved {} have no change log", Self::WHAT))
+    }
+}
+
+/// Change files at most before the whole file is written again, as for keyed state.
+const MAX_CHANGE_FILES: usize = 256;
+const MIN_CHANGE_LOG_BYTES: usize = 1 << 20;
+
+/// A partition's change log and, when the logic records changes, its state as of the last
+/// save, which commits apply the changes to.
+#[derive(Default)]
+struct Log<S> {
+    saved: Option<PartitionState<S>>,
+    /// The last change file number given out, the files since the whole file, their bytes.
+    seq: u64,
+    files: Vec<u64>,
+    bytes: usize,
+    /// The size of the whole file when last written or read; 0 before it is.
+    whole_bytes: usize,
+    /// A write failed: its changes are applied to `saved` and in no file.
+    failed: bool,
+}
+
+/// One save's changes: each batch's, in order.
+#[derive(Serialize, Deserialize)]
+struct ChangeFile {
+    applied: Option<i64>,
+    latest: Option<i64>,
+    changes: Vec<Value>,
+}
+
+/// What a batch left for the next save: the partition's whole state, or its changes.
+enum Kept<S> {
+    Whole(PartitionState<S>),
+    Changes { latest: Option<i64>, changes: Value },
 }
 
 /// A partition's states saved since its last committed one, each with its position.
@@ -88,6 +138,9 @@ struct PartitionState<S> {
 struct Saved {
     applied: Option<i64>,
     latest: Option<i64>,
+    /// The last change file the state holds; later ones are applied at a load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    through: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     committed: Option<Box<Saved>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -113,6 +166,7 @@ impl<S: Clone + Default + Serialize + DeserializeOwned> PartitionState<S> {
         Ok(Saved {
             applied: self.applied,
             latest: self.latest,
+            through: None,
             committed: match &self.committed {
                 Some(committed) => Some(Box::new(committed.saved(field)?)),
                 None => None,
@@ -187,10 +241,24 @@ impl Logic for WindowLogic {
     fn open(&self, windows: &Windows) -> usize {
         windows.len()
     }
+
+    fn track_changes(&self, windows: &mut Windows) -> bool {
+        windows.track_changes();
+        true
+    }
+
+    fn take_changes(&self, windows: &mut Windows) -> Value {
+        serde_json::to_value(windows.take_changes()).unwrap_or(Value::Null)
+    }
+
+    fn apply_changes(&self, windows: &mut Windows, changes: Value) -> Result<(), String> {
+        windows.apply_changes(serde_json::from_value(changes).map_err(|e| e.to_string())?);
+        Ok(())
+    }
 }
 
-/// A partition's state as of a position.
-type Snapshot<S> = (i64, PartitionState<S>);
+/// What a batch left, as of its last position.
+type Snapshot<S> = (i64, Kept<S>);
 
 pub struct EventSession<L: Logic> {
     block: String,
@@ -200,8 +268,11 @@ pub struct EventSession<L: Logic> {
     /// Whether positions stay the same across restarts (offsets), so seen ones can be skipped.
     stable_positions: bool,
     partitions: BTreeMap<u32, PartitionState<L::State>>,
-    /// Per partition: snapshots as of batch ends, oldest first, until a commit saves one.
+    /// Per partition: what each batch left (a snapshot, or its changes), oldest first,
+    /// until a commit saves it.
     pending: BTreeMap<u32, Vec<Snapshot<L::State>>>,
+    /// Per partition: the change log, and the saved state changes apply to.
+    logs: BTreeMap<u32, Log<L::State>>,
     /// Late events (for windows: of windows already closed), and events without a time.
     pub late: u64,
     pub untimed: u64,
@@ -282,6 +353,7 @@ impl<L: Logic> EventSession<L> {
             stable_positions,
             partitions: BTreeMap::new(),
             pending: BTreeMap::new(),
+            logs: BTreeMap::new(),
             late: 0,
             untimed: 0,
             exactly_once: false,
@@ -367,26 +439,99 @@ impl<L: Logic> EventSession<L> {
         format!("partition-{partition}.json")
     }
 
-    /// The partition's state: in memory, else as saved, else empty.
+    fn change_log(&self, partition: u32) -> crate::state_files::StateFiles {
+        self.files.child(&format!("partition-{partition}.changes"))
+    }
+
+    fn change_file(seq: u64) -> String {
+        format!("{seq:020}.json")
+    }
+
+    /// The partition's state: in memory, else as saved (the whole file, then the change
+    /// files after it), else empty.
     fn state(&mut self, partition: u32) -> Result<&mut PartitionState<L::State>, String> {
         if !self.partitions.contains_key(&partition) {
             let file = Self::file(partition);
-            let state = match self.files.read(&file)? {
-                Some(bytes) => serde_json::from_slice(&bytes)
-                    .map_err(|e| e.to_string())
-                    .and_then(|saved| PartitionState::from_saved(saved, L::WHAT))
-                    .map_err(|e| {
-                        format!(
-                            "the saved {} in {} are unreadable: {e}",
-                            L::WHAT,
-                            self.files.describe(&file)
-                        )
-                    })?,
-                None => PartitionState::default(),
+            let unreadable = |what: String, e: String| {
+                format!("the saved {} in {what} are unreadable: {e}", L::WHAT)
             };
+            let mut log = Log::default();
+            let (mut state, through) = match self.files.read(&file)? {
+                Some(bytes) => {
+                    log.whole_bytes = bytes.len();
+                    let saved: Saved = serde_json::from_slice(&bytes)
+                        .map_err(|e| unreadable(self.files.describe(&file), e.to_string()))?;
+                    let through = saved.through;
+                    let state = PartitionState::from_saved(saved, L::WHAT)
+                        .map_err(|e| unreadable(self.files.describe(&file), e))?;
+                    (state, through)
+                }
+                None => (PartitionState::default(), None),
+            };
+            let changes = self.change_log(partition);
+            log.seq = through.unwrap_or(0);
+            for name in changes.list()? {
+                let Some(seq) = name
+                    .strip_suffix(".json")
+                    .and_then(|n| n.parse::<u64>().ok())
+                else {
+                    continue;
+                };
+                log.files.push(seq);
+                log.seq = log.seq.max(seq);
+                // At or before `through`: in the whole file already (a fold that stopped
+                // before removing it).
+                if through.is_some_and(|through| seq <= through) {
+                    continue;
+                }
+                let Some(bytes) = changes.read(&name)? else {
+                    continue;
+                };
+                log.bytes += bytes.len();
+                let change: ChangeFile = serde_json::from_slice(&bytes)
+                    .map_err(|e| unreadable(changes.describe(&name), e.to_string()))?;
+                for batch in change.changes {
+                    self.logic
+                        .apply_changes(&mut state.state, batch)
+                        .map_err(|e| unreadable(changes.describe(&name), e))?;
+                }
+                state.applied = change.applied.or(state.applied);
+                state.latest = change.latest.or(state.latest);
+            }
+            if !self.exactly_once && self.logic.track_changes(&mut state.state) {
+                log.saved = Some(state.alone());
+            }
+            self.logs.insert(partition, log);
             self.partitions.insert(partition, state);
         }
         Ok(self.partitions.get_mut(&partition).expect("inserted"))
+    }
+
+    /// Keeps what a batch left in the partition for the next save: its changes when the
+    /// logic records them, else a snapshot.
+    fn keep(&mut self, partition: u32) {
+        let Some(state) = self.partitions.get_mut(&partition) else {
+            return;
+        };
+        let by_changes = self
+            .logs
+            .get(&partition)
+            .is_some_and(|log| log.saved.is_some());
+        let kept = if by_changes {
+            Kept::Changes {
+                latest: state.latest,
+                changes: self.logic.take_changes(&mut state.state),
+            }
+        } else {
+            Kept::Whole(state.clone())
+        };
+        // Without a position nothing is saved (as before): a source that has none.
+        if let Some(applied) = state.applied {
+            self.pending
+                .entry(partition)
+                .or_default()
+                .push((applied, kept));
+        }
     }
 
     fn apply(&mut self, batch: &RecordBatch) -> Result<RecordBatch, String> {
@@ -462,13 +607,7 @@ impl<L: Logic> EventSession<L> {
                 partition,
                 self.logic.advance(&mut state.state, latest - lateness),
             );
-            let snapshot = state.clone();
-            if let Some(applied) = snapshot.applied {
-                self.pending
-                    .entry(partition)
-                    .or_default()
-                    .push((applied, snapshot));
-            }
+            self.keep(partition);
         }
         if idle.is_some() {
             for partition in ticked {
@@ -484,13 +623,7 @@ impl<L: Logic> EventSession<L> {
                     continue;
                 }
                 emit(&mut out, partition, emitted);
-                let snapshot = state.clone();
-                if let Some(applied) = snapshot.applied {
-                    self.pending
-                        .entry(partition)
-                        .or_default()
-                        .push((applied, snapshot));
-                }
+                self.keep(partition);
             }
         }
         out.finish().map_err(|e| e.to_string())
@@ -500,41 +633,141 @@ impl<L: Logic> EventSession<L> {
     fn save(&mut self, commits: &[Commit]) -> Result<(), String> {
         for commit in commits {
             let partition = commit.partition.0;
-            let Some(pending) = self.pending.get_mut(&partition) else {
-                continue;
-            };
             let committed = position_number(&commit.position);
-            // The newest snapshot at or before the committed position.
-            let chosen = match committed {
-                Some(position) => pending.iter().rposition(|(at, _)| *at <= position),
-                None => pending.len().checked_sub(1),
-            };
-            let Some(index) = chosen else { continue };
-            let (_, mut snapshot) = pending[index].clone();
-            let mut saved_since = None;
-            if self.exactly_once {
-                snapshot = snapshot.alone();
-                saved_since = Some((committed, snapshot.clone()));
-                // Written with the new state, the committed one and those between: the
-                // transactions of the last ones may not commit.
-                snapshot.committed = self.committed.get(&partition).cloned().map(Box::new);
-                snapshot.unconfirmed = self
-                    .saved_since
-                    .get(&partition)
-                    .map(|saves| saves.iter().map(|(_, s)| s.clone()).collect())
-                    .unwrap_or_default();
-            }
-            let bytes = serde_json::to_vec(&snapshot.saved(L::WHAT)?).map_err(|e| e.to_string())?;
-            // The snapshots leave the pending ones only once written: a write that failed (a
-            // full disk) dropped them, the next save found nothing to write, and the commit
-            // went ahead; a restart lost the windows (I-792).
-            self.files.write(&Self::file(partition), &bytes)?;
-            pending.drain(..=index);
-            if let Some(entry) = saved_since {
-                self.saved_since.entry(partition).or_default().push(entry);
+            let by_changes = self
+                .logs
+                .get(&partition)
+                .is_some_and(|log| log.saved.is_some());
+            if by_changes {
+                self.save_changes(partition, committed)?;
+            } else {
+                self.save_whole(partition, committed)?;
             }
         }
         Ok(())
+    }
+
+    /// The batches through the committed position, applied to the saved state and written
+    /// as a change file, or with the whole state when the log is long.
+    fn save_changes(&mut self, partition: u32, committed: Option<i64>) -> Result<(), String> {
+        let pending = self.pending.entry(partition).or_default();
+        let through = pending
+            .iter()
+            .take_while(|(at, _)| committed.is_none_or(|committed| *at <= committed))
+            .count();
+        let log = self.logs.get_mut(&partition).expect("by changes");
+        if through == 0 && !log.failed {
+            return Ok(());
+        }
+        let failed_before = log.failed;
+        log.failed = true;
+        let saved = log.saved.as_mut().expect("by changes");
+        let mut batches = Vec::with_capacity(through);
+        for (at, kept) in pending.drain(..through) {
+            let Kept::Changes { latest, changes } = kept else {
+                continue;
+            };
+            self.logic
+                .apply_changes(&mut saved.state, changes.clone())?;
+            saved.applied = Some(saved.applied.map_or(at, |a| a.max(at)));
+            saved.latest = latest.or(saved.latest);
+            batches.push(changes);
+        }
+        let change = serde_json::to_vec(&ChangeFile {
+            applied: saved.applied,
+            latest: saved.latest,
+            changes: batches,
+        })
+        .map_err(|e| e.to_string())?;
+        let changes = self.change_log(partition);
+        let log = self.logs.get_mut(&partition).expect("by changes");
+        if !failed_before
+            && log.whole_bytes > 0
+            && log.files.len() < MAX_CHANGE_FILES
+            && log.bytes + change.len() <= MIN_CHANGE_LOG_BYTES.max(log.whole_bytes / 2)
+        {
+            log.seq += 1;
+            changes.write(&Self::change_file(log.seq), &change)?;
+            log.files.push(log.seq);
+            log.bytes += change.len();
+            log.failed = false;
+            return Ok(());
+        }
+        let mut whole = log.saved.as_ref().expect("by changes").saved(L::WHAT)?;
+        whole.through = Some(log.seq);
+        let bytes = serde_json::to_vec(&whole).map_err(|e| e.to_string())?;
+        self.files.write(&Self::file(partition), &bytes)?;
+        let log = self.logs.get_mut(&partition).expect("by changes");
+        log.whole_bytes = bytes.len();
+        log.bytes = 0;
+        // In the whole file now (`through`): one not removed is skipped at a load.
+        log.files
+            .retain(|seq| changes.remove(&Self::change_file(*seq)).is_err());
+        log.failed = false;
+        Ok(())
+    }
+
+    /// The newest snapshot through the committed position, written whole.
+    fn save_whole(&mut self, partition: u32, committed: Option<i64>) -> Result<(), String> {
+        let Some(pending) = self.pending.get_mut(&partition) else {
+            return Ok(());
+        };
+        // The newest snapshot at or before the committed position.
+        let chosen = match committed {
+            Some(position) => pending.iter().rposition(|(at, _)| *at <= position),
+            None => pending.len().checked_sub(1),
+        };
+        let Some(index) = chosen else { return Ok(()) };
+        let Kept::Whole(mut snapshot) = pending[index].1.clone_whole() else {
+            return Ok(());
+        };
+        let mut saved_since = None;
+        if self.exactly_once {
+            snapshot = snapshot.alone();
+            saved_since = Some((committed, snapshot.clone()));
+            // Written with the new state, the committed one and those between: the
+            // transactions of the last ones may not commit.
+            snapshot.committed = self.committed.get(&partition).cloned().map(Box::new);
+            snapshot.unconfirmed = self
+                .saved_since
+                .get(&partition)
+                .map(|saves| saves.iter().map(|(_, s)| s.clone()).collect())
+                .unwrap_or_default();
+        }
+        let mut whole = snapshot.saved(L::WHAT)?;
+        let log = self.logs.entry(partition).or_default();
+        whole.through = (log.seq > 0).then_some(log.seq);
+        let bytes = serde_json::to_vec(&whole).map_err(|e| e.to_string())?;
+        // The snapshots leave the pending ones only once written: a write that failed (a
+        // full disk) dropped them, the next save found nothing to write, and the commit
+        // went ahead; a restart lost the windows (I-792).
+        self.files.write(&Self::file(partition), &bytes)?;
+        if !log.files.is_empty() {
+            let changes = self.change_log(partition);
+            let log = self.logs.get_mut(&partition).expect("entry");
+            log.files
+                .retain(|seq| changes.remove(&Self::change_file(*seq)).is_err());
+            log.bytes = 0;
+        }
+        if let Some(pending) = self.pending.get_mut(&partition) {
+            pending.drain(..=index);
+        }
+        if let Some(entry) = saved_since {
+            self.saved_since.entry(partition).or_default().push(entry);
+        }
+        Ok(())
+    }
+}
+
+impl<S: Clone> Kept<S> {
+    fn clone_whole(&self) -> Kept<S> {
+        match self {
+            Kept::Whole(state) => Kept::Whole(state.clone()),
+            Kept::Changes { latest, changes } => Kept::Changes {
+                latest: *latest,
+                changes: changes.clone(),
+            },
+        }
     }
 }
 
@@ -599,6 +832,7 @@ impl<L: Logic> TransformSession for EventSession<L> {
     fn revoked(&mut self, partition: PartitionId) {
         self.partitions.remove(&partition.0);
         self.pending.remove(&partition.0);
+        self.logs.remove(&partition.0);
         self.committed.remove(&partition.0);
         self.saved_since.remove(&partition.0);
         self.reconciled.remove(&partition.0);
@@ -711,6 +945,174 @@ mod tests {
             ]
         );
         assert_eq!(restarted.open_windows(), 1);
+    }
+
+    fn change_files(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.join("partition-0.changes"))
+            .map(|entries| {
+                entries
+                    .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[tokio::test]
+    async fn a_commit_writes_the_changed_windows_and_a_restart_reads_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut windows = session(dir.path());
+        windows
+            .transform(batch(&[(0, 0, "a", 1.0), (1, 10, "b", 2.0)]))
+            .await
+            .unwrap();
+        windows.committed(&[commit(1)]).await.unwrap();
+        let whole = std::fs::read(dir.path().join("partition-0.json")).unwrap();
+        windows
+            .transform(batch(&[(2, 20, "a", 3.0)]))
+            .await
+            .unwrap();
+        windows.committed(&[commit(2)]).await.unwrap();
+        // Closes a and b, opens c.
+        let closed = windows
+            .transform(batch(&[(3, 70, "c", 1.0)]))
+            .await
+            .unwrap();
+        assert_eq!(results(&closed).len(), 2);
+        windows.committed(&[commit(3)]).await.unwrap();
+        // The whole file is as the first save wrote it; two change files followed.
+        assert_eq!(
+            std::fs::read(dir.path().join("partition-0.json")).unwrap(),
+            whole
+        );
+        assert_eq!(change_files(dir.path()).len(), 2);
+
+        // A restart has c open only, and skips positions it holds.
+        let mut restarted = session(dir.path());
+        let output = restarted
+            .transform(batch(&[
+                (2, 20, "a", 3.0),
+                (3, 70, "c", 1.0),
+                (4, 80, "c", 2.0),
+            ]))
+            .await
+            .unwrap();
+        assert!(results(&output).is_empty());
+        assert_eq!(restarted.open_windows(), 1);
+        let output = restarted
+            .transform(batch(&[(5, 130, "d", 1.0)]))
+            .await
+            .unwrap();
+        assert_eq!(
+            results(&output),
+            [
+                json!({"key": "c", "window_start": "1970-01-01T00:01:00.000Z",
+                    "window_end": "1970-01-01T00:02:00.000Z", "n": 2, "total": 3.0})
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn merged_sessions_come_back_merged_from_the_change_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = |dir: &std::path::Path| {
+            WindowSession::new(
+                "per_card",
+                WindowSpec {
+                    key: Some("card".into()),
+                    key_as: None,
+                    kind: WindowKind::Session { gap_ms: 10_000 },
+                    aggregates: vec![("n".into(), Aggregate::Count)],
+                },
+                Some(EventTime {
+                    field: Some("at".into()),
+                    format: TimeFormat::EpochS,
+                    lateness_ms: 60_000,
+                    on_late: LatePolicy::Pass,
+                    idle_ms: None,
+                }),
+                dir.to_path_buf(),
+                true,
+            )
+            .unwrap()
+        };
+        let mut windows = sessions(dir.path());
+        windows
+            .transform(batch(&[(0, 0, "a", 1.0), (1, 18, "a", 1.0)]))
+            .await
+            .unwrap();
+        windows.committed(&[commit(1)]).await.unwrap();
+        assert_eq!(windows.open_windows(), 2);
+        // 9 is within the gap of both sessions of a: the three become one.
+        windows.transform(batch(&[(2, 9, "a", 1.0)])).await.unwrap();
+        windows.committed(&[commit(2)]).await.unwrap();
+        assert_eq!(change_files(dir.path()).len(), 1);
+        assert_eq!(windows.open_windows(), 1);
+
+        let mut restarted = sessions(dir.path());
+        let output = restarted
+            .transform(batch(&[(3, 200, "b", 1.0)]))
+            .await
+            .unwrap();
+        let closed = results(&output);
+        assert_eq!(closed.len(), 1, "{closed:?}");
+        assert_eq!(closed[0]["n"], json!(3));
+        assert_eq!(closed[0]["window_start"], json!("1970-01-01T00:00:00.000Z"));
+        assert_eq!(closed[0]["window_end"], json!("1970-01-01T00:00:28.000Z"));
+    }
+
+    #[tokio::test]
+    async fn the_window_change_log_is_folded_into_the_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut windows = session(dir.path());
+        let rounds = MAX_CHANGE_FILES as i64 + 5;
+        for position in 0..=rounds {
+            windows
+                .transform(batch(&[(position, 1, "a", 1.0)]))
+                .await
+                .unwrap();
+            windows.committed(&[commit(position)]).await.unwrap();
+        }
+        assert!(change_files(dir.path()).len() < 10);
+        let saved: Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("partition-0.json")).unwrap())
+                .unwrap();
+        assert!(saved["through"].as_u64().unwrap() >= MAX_CHANGE_FILES as u64);
+
+        let mut restarted = session(dir.path());
+        let output = restarted
+            .transform(batch(&[(rounds + 1, 61, "b", 1.0)]))
+            .await
+            .unwrap();
+        let closed = results(&output);
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0]["n"], json!(rounds + 1));
+    }
+
+    #[tokio::test]
+    async fn exactly_once_writes_the_whole_file_and_clears_the_change_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut windows = session(dir.path());
+        for position in 0..3 {
+            windows
+                .transform(batch(&[(position, 1, "a", 1.0)]))
+                .await
+                .unwrap();
+            windows.committed(&[commit(position)]).await.unwrap();
+        }
+        assert_eq!(change_files(dir.path()).len(), 2);
+        // The same stream with exactly-once: the log is read, then folded at its first save.
+        let mut once = session(dir.path()).exactly_once(true);
+        once.transform(batch(&[(3, 2, "a", 1.0)])).await.unwrap();
+        once.committed(&[commit(3)]).await.unwrap();
+        assert!(change_files(dir.path()).is_empty());
+        let mut restarted = session(dir.path());
+        let output = restarted
+            .transform(batch(&[(4, 61, "b", 1.0)]))
+            .await
+            .unwrap();
+        assert_eq!(results(&output)[0]["n"], json!(4));
     }
 
     #[cfg(unix)]
@@ -1005,5 +1407,86 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(windows.late, 1);
+    }
+}
+
+/// The cost of a batch and its commit by the number of open windows (`cargo test --release
+/// -- --ignored window_save_cost --nocapture`). Measured 2026-12-06 on a laptop SSD, a
+/// 100-event batch at 10k / 100k / 1M open windows: before, 2 / 20 / 800 ms a batch and
+/// 17 / 140 / 2,700 ms its commit; with the end index and the change log, under 1 ms a batch
+/// and 5 ms a commit at each.
+#[cfg(test)]
+mod window_save_cost {
+    use mage_service_core::manifest::{LatePolicy, TimeFormat};
+    use mage_stream_core::window::{Aggregate, WindowKind};
+    use mage_stream_ports::AssignmentEpoch;
+    use serde_json::json;
+
+    use super::*;
+
+    fn batch(start: i64, cards: impl Iterator<Item = usize>) -> RecordBatch {
+        let mut builder = EnvelopeBuilder::new();
+        for (i, card) in cards.enumerate() {
+            builder.push(&Envelope {
+                key: None,
+                value: serde_json::to_vec(
+                    &json!({"at": 10, "card": format!("c{card:08}"), "amount": 1.0}),
+                )
+                .unwrap(),
+                headers: vec![],
+                partition: 0,
+                position: Some(start + i as i64),
+                timestamp: None,
+            });
+        }
+        builder.finish().unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn a_batch_costs_the_same_with_more_open_windows() {
+        for open in [10_000usize, 100_000, 1_000_000] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut windows = WindowSession::new(
+                "per_card",
+                WindowSpec {
+                    key: Some("card".into()),
+                    key_as: None,
+                    kind: WindowKind::Tumbling { size_ms: 3_600_000 },
+                    aggregates: vec![("n".into(), Aggregate::Count)],
+                },
+                Some(EventTime {
+                    field: Some("at".into()),
+                    format: TimeFormat::EpochS,
+                    lateness_ms: 0,
+                    on_late: LatePolicy::Pass,
+                    idle_ms: None,
+                }),
+                dir.path().to_path_buf(),
+                true,
+            )
+            .unwrap();
+            let c = |p| Commit {
+                partition: PartitionId(0),
+                epoch: AssignmentEpoch(1),
+                position: Position::Offset(p),
+            };
+            windows.transform(batch(0, 0..open)).await.unwrap();
+            windows.committed(&[c(open as i64 - 1)]).await.unwrap();
+            let mut at = open as i64;
+            let (mut transforms, mut saves) = (Vec::new(), Vec::new());
+            for _ in 0..5 {
+                let t = std::time::Instant::now();
+                windows.transform(batch(at, 0..100)).await.unwrap();
+                transforms.push((t.elapsed().as_secs_f64() * 1000.0).round());
+                at += 100;
+                let t = std::time::Instant::now();
+                windows.committed(&[c(at - 1)]).await.unwrap();
+                saves.push((t.elapsed().as_secs_f64() * 1000.0).round());
+            }
+            println!(
+                "open windows {open}: 100-event batch {transforms:?} ms, its commit {saves:?} ms"
+            );
+        }
     }
 }

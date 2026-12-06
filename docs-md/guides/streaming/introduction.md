@@ -275,7 +275,11 @@ closes once; a message for a window that already closed is counted late.
 
 The windows are saved with the positions they hold: before the source commits a position,
 each partition's open windows as of it are written to
-`<data>/state/<pipeline>/<block>/`. A restarted service resumes them from the same point,
+`<data>/state/<pipeline>/<block>/`; after the first save, only the windows that changed or
+closed, to a change log folded into the whole file as keyed state's is (below). A batch and
+its commit cost the same with many open windows: under 1 ms and about 5 ms with a million
+(800 ms and 2.7 s when each batch kept a copy of every window and each commit wrote them
+all). With exactly-once delivery, and for patterns, each save writes the whole state. A restarted service resumes them from the same point,
 and with Kafka or PostgreSQL changes it skips the messages its saved windows already hold.
 The files are on the instance's data volume, so a partition that moves to another instance
 starts its windows empty there, unless the service keeps state in an object store:

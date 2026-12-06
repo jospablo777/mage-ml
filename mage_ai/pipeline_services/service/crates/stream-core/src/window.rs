@@ -216,11 +216,32 @@ pub struct Closed {
     pub fields: Map<String, Value>,
 }
 
+/// One window as a change: its key and start, and its end and aggregates, or None when it
+/// closed.
+pub type WindowChange = (String, i64, Option<(i64, Accumulator)>);
+
 /// The open windows of one partition.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Windows {
     /// key -> start -> (end, aggregates).
     open: BTreeMap<String, BTreeMap<i64, (i64, Accumulator)>>,
+    /// (end, key, start) of each open window: closing takes the windows a watermark passed
+    /// without looking at every open one (it did, on every batch: 800 ms a batch with a
+    /// million open windows). Built at the first change after a load.
+    #[serde(skip)]
+    ends: BTreeSet<(i64, String, i64)>,
+    #[serde(skip)]
+    indexed: bool,
+    /// With `track_changes`: (key, start) of the windows changed or closed since the last
+    /// `take_changes`.
+    #[serde(skip)]
+    changed: Option<BTreeSet<(String, i64)>>,
+}
+
+impl PartialEq for Windows {
+    fn eq(&self, other: &Windows) -> bool {
+        self.open == other.open
+    }
 }
 
 impl Windows {
@@ -232,15 +253,87 @@ impl Windows {
         self.open.is_empty()
     }
 
-    fn add_to(&mut self, spec: &WindowSpec, key: &str, start: i64, end: i64, event: &Value) {
-        let slots = spec.aggregates.len();
-        let (_, accumulator) = self
+    /// Records which windows change from now on, for `take_changes`.
+    pub fn track_changes(&mut self) {
+        self.changed.get_or_insert_with(BTreeSet::new);
+    }
+
+    /// The windows changed or closed since the last call, as they are now.
+    pub fn take_changes(&mut self) -> Vec<WindowChange> {
+        let Some(changed) = self.changed.as_mut() else {
+            return Vec::new();
+        };
+        std::mem::take(changed)
+            .into_iter()
+            .map(|(key, start)| {
+                let now = self
+                    .open
+                    .get(&key)
+                    .and_then(|windows| windows.get(&start))
+                    .cloned();
+                (key, start, now)
+            })
+            .collect()
+    }
+
+    /// Applies changes taken from another copy of these windows; not recorded as changes.
+    pub fn apply_changes(&mut self, changes: Vec<WindowChange>) {
+        self.index();
+        for (key, start, window) in changes {
+            self.remove_window(&key, start);
+            if let Some((end, accumulator)) = window {
+                self.ends.insert((end, key.clone(), start));
+                self.open
+                    .entry(key)
+                    .or_default()
+                    .insert(start, (end, accumulator));
+            }
+        }
+    }
+
+    fn index(&mut self) {
+        if self.indexed {
+            return;
+        }
+        self.ends = self
             .open
-            .entry(key.to_string())
-            .or_default()
-            .entry(start)
-            .or_insert_with(|| (end, Accumulator::new(slots)));
+            .iter()
+            .flat_map(|(key, windows)| {
+                windows
+                    .iter()
+                    .map(move |(start, (end, _))| (*end, key.clone(), *start))
+            })
+            .collect();
+        self.indexed = true;
+    }
+
+    fn changed(&mut self, key: &str, start: i64) {
+        if let Some(changed) = self.changed.as_mut() {
+            changed.insert((key.to_string(), start));
+        }
+    }
+
+    /// Removes a window from the windows and the index.
+    fn remove_window(&mut self, key: &str, start: i64) -> Option<(i64, Accumulator)> {
+        let windows = self.open.get_mut(key)?;
+        let removed = windows.remove(&start)?;
+        if windows.is_empty() {
+            self.open.remove(key);
+        }
+        self.ends.remove(&(removed.0, key.to_string(), start));
+        Some(removed)
+    }
+
+    fn add_to(&mut self, spec: &WindowSpec, key: &str, start: i64, end: i64, event: &Value) {
+        self.index();
+        let slots = spec.aggregates.len();
+        let windows = self.open.entry(key.to_string()).or_default();
+        let (_, accumulator) = windows.entry(start).or_insert_with(|| {
+            self.ends.insert((end, key.to_string(), start));
+            (end, Accumulator::new(slots))
+        });
         accumulator.add(spec, event);
+        self.changed(key, start);
     }
 
     /// Adds an event at `time` to the windows that cover it. A window that already closed
@@ -279,24 +372,36 @@ impl Windows {
                 if closed(time + gap_ms) {
                     return false;
                 }
+                self.index();
                 let mut accumulator = Accumulator::new(spec.aggregates.len());
                 accumulator.add(spec, event);
                 let (mut start, mut end) = (time, time + gap_ms);
-                let sessions = self.open.entry(key.to_string()).or_default();
                 // Sessions the event's [time, time + gap) overlaps: within the gap of their
                 // events. They merge into one.
-                let touching: Vec<i64> = sessions
-                    .iter()
-                    .filter(|(s, (e, _))| time < *e && **s < time + gap_ms)
-                    .map(|(s, _)| *s)
-                    .collect();
+                let touching: Vec<i64> = self
+                    .open
+                    .get(key)
+                    .map(|sessions| {
+                        sessions
+                            .iter()
+                            .filter(|(s, (e, _))| time < *e && **s < time + gap_ms)
+                            .map(|(s, _)| *s)
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 for found in touching {
-                    let (other_end, other) = sessions.remove(&found).expect("present");
+                    let (other_end, other) = self.remove_window(key, found).expect("present");
+                    self.changed(key, found);
                     start = start.min(found);
                     end = end.max(other_end);
                     accumulator.merge(&other);
                 }
-                sessions.insert(start, (end, accumulator));
+                self.ends.insert((end, key.to_string(), start));
+                self.open
+                    .entry(key.to_string())
+                    .or_default()
+                    .insert(start, (end, accumulator));
+                self.changed(key, start);
                 true
             }
         }
@@ -304,25 +409,25 @@ impl Windows {
 
     /// Closes the windows that end at or before the watermark, in end order.
     pub fn close(&mut self, spec: &WindowSpec, watermark: i64) -> Vec<Closed> {
+        self.index();
         let mut closed = Vec::new();
-        for (key, windows) in self.open.iter_mut() {
-            let done: Vec<i64> = windows
-                .iter()
-                .filter(|(_, (end, _))| *end <= watermark)
-                .map(|(start, _)| *start)
-                .collect();
-            for start in done {
-                let (end, accumulator) = windows.remove(&start).expect("present");
-                closed.push(Closed {
-                    key: key.clone(),
-                    start,
-                    end,
-                    fields: accumulator.result(spec),
-                });
+        while let Some((end, _, _)) = self.ends.first()
+            && *end <= watermark
+        {
+            let (end, key, start) = self.ends.pop_first().expect("first");
+            let windows = self.open.get_mut(&key).expect("indexed window");
+            let (_, accumulator) = windows.remove(&start).expect("indexed window");
+            if windows.is_empty() {
+                self.open.remove(&key);
             }
+            self.changed(&key, start);
+            closed.push(Closed {
+                fields: accumulator.result(spec),
+                key,
+                start,
+                end,
+            });
         }
-        self.open.retain(|_, windows| !windows.is_empty());
-        closed.sort_by(|a, b| (a.end, &a.key, a.start).cmp(&(b.end, &b.key, b.start)));
         closed
     }
 }
@@ -444,6 +549,55 @@ mod tests {
     }
 
     proptest! {
+        /// A copy kept in step only by the changes the windows record (as a saved state is)
+        /// equals them after every batch, whatever opens, merges and closes; and closing by
+        /// the end index gives what looking at every window gave.
+        #[test]
+        fn changes_keep_a_copy_equal(
+            kind in 0usize..3,
+            batches in proptest::collection::vec(
+                proptest::collection::vec((0usize..4, 0i64..20_000), 0..20),
+                1..12,
+            ),
+        ) {
+            let spec = WindowSpec {
+                key: Some("k".into()),
+                key_as: None,
+                kind: match kind {
+                    0 => WindowKind::Tumbling { size_ms: 1_000 },
+                    1 => WindowKind::Hopping { size_ms: 2_000, slide_ms: 500 },
+                    _ => WindowKind::Session { gap_ms: 700 },
+                },
+                aggregates: vec![("n".into(), Aggregate::Count)],
+            };
+            let mut windows = Windows::default();
+            windows.track_changes();
+            let mut copy = Windows::default();
+            let mut latest = 0i64;
+            for batch in batches {
+                for (key, time) in batch {
+                    windows.add(&spec, &format!("k{key}"), time, &json!({}), Some(latest - 3_000));
+                    latest = latest.max(time);
+                }
+                let before = windows.clone();
+                let closed = windows.close(&spec, latest - 3_000);
+                // What a scan of every window would close, in (end, key, start) order.
+                let mut expected: Vec<(i64, String, i64)> = before
+                    .open
+                    .iter()
+                    .flat_map(|(key, ws)| ws.iter().map(move |(start, (end, _))| (*end, key.clone(), *start)))
+                    .filter(|(end, _, _)| *end <= latest - 3_000)
+                    .collect();
+                expected.sort();
+                let got: Vec<(i64, String, i64)> =
+                    closed.iter().map(|c| (c.end, c.key.clone(), c.start)).collect();
+                prop_assert_eq!(got, expected);
+                copy.apply_changes(windows.take_changes());
+                prop_assert_eq!(&copy, &windows);
+                prop_assert_eq!(copy.len(), windows.len());
+            }
+        }
+
         /// Tumbling windows count every event once, in the window of its time.
         #[test]
         fn tumbling_counts_add_up(times in proptest::collection::vec(0i64..100_000, 0..300)) {
