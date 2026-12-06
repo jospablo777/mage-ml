@@ -58,7 +58,8 @@
 - The Elasticsearch and OpenSearch destinations read the bulk helpers' arguments in
   `bulk_kwargs` that the Python program passed on: `max_chunk_bytes`, `max_retries` with
   `initial_backoff` and `max_backoff` (documents a busy cluster refuses are sent again),
-  and `use_parallel` with `thread_count`. Other keys are named in the log (I-838).
+  and `use_parallel` with `thread_count`. Other keys are named in the log (I-838). Their
+  JSONPaths take `..` and slices, as the Python program's parser did (I-843).
 - Array values that come as Python's text of a list (`"['a', 'b']"`) take `\N{NAME}`
   escapes and dict keys that are numbers, `True` or `None`, as Python read them; the
   engine refused both (I-839).

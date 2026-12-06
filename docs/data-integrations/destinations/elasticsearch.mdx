@@ -49,8 +49,11 @@ index_schema_fields:
 writes the stream `orders` into `orders-2026.12`, `orders-2027.01`, ... by each record's
 `created_at`. In a block's YAML, put the template between `{% raw %}` and `{% endraw %}`:
 MageML renders a block's settings with Jinja first, and would read it as its own. A JSONPath
-is a field name (`region`), a path (`$.meta.kind`, `meta.kind`), or
-an item (`tags[0]`); it must find one value in every record, or the run stops.
+is a field name (`region`), a path (`$.meta.kind`, `meta.kind`, `['a b']`), an item
+(`tags[0]`), a slice (`tags[-1:]`), `*` for an object's values, or `..` for any depth
+(`$..order_id`), read as the Python program's `jsonpath_ng.parse` read them; filters
+(`[?(...)]`) are refused, as they were. It must find one value in every record, or the run
+stops.
 
 ---
 

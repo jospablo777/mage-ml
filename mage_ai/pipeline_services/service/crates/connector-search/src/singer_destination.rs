@@ -832,9 +832,14 @@ impl SdkWriter for SingerSearch {
     }
 }
 
-/// The JSONPath forms `jsonpath_ng` reads that settings use: an optional `$`, names after
-/// dots (`a.b`, `$.a.b`, `'a b'`), `[n]` and `[*]` and `*`. Recursive descent, filters and
-/// slices are refused by name.
+/// The JSONPath forms `jsonpath_ng.parse` reads (the Python programs' parser): an optional
+/// `$`, names after dots (`a.b`, `$.a.b`, `'a b'`, `['a']`), `[n]`, slices (`[1:]`,
+/// `[::2]`, `[*]`), `*` (a dict's values) and recursive descent (`$..id`, `a..b`). As
+/// jsonpath_ng: a slice of a value that is not a list slices a list of the value (so `[*]`
+/// of a dict is the dict, and of null nothing), and `..` applies the
+/// next step at the value and at every value under it, in order. Filters (`[?(...)]`, which
+/// jsonpath_ng.parse refused too) and `..` before a bracket (which it failed on) are
+/// refused by name.
 #[derive(Debug, Clone)]
 pub struct Path {
     text: String,
@@ -845,19 +850,21 @@ pub struct Path {
 enum Step {
     Name(String),
     Index(i64),
-    All,
+    /// `[start:end:step]`; `[*]` is the whole slice.
+    Slice(Option<i64>, Option<i64>, Option<i64>),
+    /// `*`: a dict's values.
+    Values,
+    /// `..` and a step.
+    Descend(Box<Step>),
 }
 
 impl Path {
     pub fn parse(text: &str) -> Result<Path, String> {
         let refuse = |what: &str| {
             Err(format!(
-                "{text:?}: {what} is not read; use names, [n] and [*]"
+                "{text:?}: {what} is not read; use names, [n], slices, * and .."
             ))
         };
-        if text.contains("..") {
-            return refuse("recursive descent (..)");
-        }
         if text.contains("[?") || text.contains('(') {
             return refuse("a filter");
         }
@@ -867,10 +874,29 @@ impl Path {
             at = 1;
         }
         let mut steps = Vec::new();
+        let mut descend = false;
+        let push = |steps: &mut Vec<Step>, descend: &mut bool, step: Step| {
+            steps.push(if *descend {
+                Step::Descend(Box::new(step))
+            } else {
+                step
+            });
+            *descend = false;
+        };
         while at < chars.len() {
             match chars[at] {
+                '.' if chars.get(at + 1) == Some(&'.') => {
+                    if descend {
+                        return refuse("...");
+                    }
+                    descend = true;
+                    at += 2;
+                }
                 '.' => at += 1,
                 '[' => {
+                    if descend {
+                        return refuse("a bracket after ..");
+                    }
                     let end = chars[at..]
                         .iter()
                         .position(|&c| c == ']')
@@ -879,11 +905,33 @@ impl Path {
                     let inside: String = chars[at + 1..end].iter().collect();
                     let inside = inside.trim();
                     if inside == "*" {
-                        steps.push(Step::All);
+                        steps.push(Step::Slice(None, None, None));
                     } else if let Ok(n) = inside.parse::<i64>() {
                         steps.push(Step::Index(n));
-                    } else if (inside.starts_with('\'') && inside.ends_with('\''))
-                        || (inside.starts_with('"') && inside.ends_with('"')) && inside.len() >= 2
+                    } else if inside.contains(':') {
+                        let parts: Vec<&str> = inside.split(':').map(str::trim).collect();
+                        if parts.len() > 3 {
+                            return refuse(&format!("[{inside}]"));
+                        }
+                        let mut numbers = Vec::with_capacity(3);
+                        for part in &parts {
+                            numbers.push(if part.is_empty() {
+                                None
+                            } else {
+                                match part.parse::<i64>() {
+                                    Ok(n) => Some(n),
+                                    Err(_) => return refuse(&format!("[{inside}]")),
+                                }
+                            });
+                        }
+                        numbers.resize(3, None);
+                        if numbers[2] == Some(0) {
+                            return refuse("a slice step of 0");
+                        }
+                        steps.push(Step::Slice(numbers[0], numbers[1], numbers[2]));
+                    } else if inside.len() >= 2
+                        && ((inside.starts_with('\'') && inside.ends_with('\''))
+                            || (inside.starts_with('"') && inside.ends_with('"')))
                     {
                         steps.push(Step::Name(inside[1..inside.len() - 1].to_string()));
                     } else {
@@ -898,11 +946,12 @@ impl Path {
                         .position(|&c| c == quote)
                         .map(|p| at + 1 + p)
                         .ok_or_else(|| format!("{text:?}: an unclosed quote"))?;
-                    steps.push(Step::Name(chars[at + 1..end].iter().collect()));
+                    let name: String = chars[at + 1..end].iter().collect();
+                    push(&mut steps, &mut descend, Step::Name(name));
                     at = end + 1;
                 }
                 '*' => {
-                    steps.push(Step::All);
+                    push(&mut steps, &mut descend, Step::Values);
                     at += 1;
                 }
                 _ => {
@@ -919,9 +968,12 @@ impl Path {
                     {
                         return refuse(&format!("the name {name:?}"));
                     }
-                    steps.push(Step::Name(name.to_string()));
+                    push(&mut steps, &mut descend, Step::Name(name.to_string()));
                 }
             }
+        }
+        if descend {
+            return refuse(".. at the end");
         }
         if steps.is_empty() {
             return Err(format!("{text:?} names nothing"));
@@ -932,28 +984,98 @@ impl Path {
         })
     }
 
-    /// The values the path reaches in `value`.
+    /// The values the path reaches in `value`, in jsonpath_ng's order.
     pub fn find<'a>(&self, value: &'a PyValue) -> Vec<&'a PyValue> {
         let mut current = vec![value];
         for step in &self.steps {
             let mut next = Vec::new();
             for value in current {
-                match (step, value) {
-                    (Step::Name(name), PyValue::Dict(_)) => next.extend(value.get(name)),
-                    (Step::Index(i), PyValue::List(items)) => {
-                        let at = if *i < 0 { items.len() as i64 + i } else { *i };
-                        if let Some(item) = usize::try_from(at).ok().and_then(|at| items.get(at)) {
-                            next.push(item);
-                        }
-                    }
-                    (Step::All, PyValue::List(items)) => next.extend(items.iter()),
-                    (Step::All, PyValue::Dict(pairs)) => next.extend(pairs.iter().map(|(_, v)| v)),
-                    _ => {}
-                }
+                apply(step, value, &mut next);
             }
             current = next;
         }
         current
+    }
+}
+
+/// Python's `items[start:end:step]`.
+fn sliced<'a>(
+    items: &[&'a PyValue],
+    start: Option<i64>,
+    end: Option<i64>,
+    step: Option<i64>,
+) -> Vec<&'a PyValue> {
+    let n = items.len() as i64;
+    let step = step.unwrap_or(1);
+    let bound = |x: i64, low: i64, high: i64| {
+        let x = if x < 0 { x + n } else { x };
+        x.clamp(low, high)
+    };
+    let mut out = Vec::new();
+    if step > 0 {
+        let mut i = start.map_or(0, |s| bound(s, 0, n));
+        let stop = end.map_or(n, |e| bound(e, 0, n));
+        while i < stop {
+            out.push(items[i as usize]);
+            i += step;
+        }
+    } else {
+        let mut i = start.map_or(n - 1, |s| bound(s, -1, n - 1));
+        let stop = end.map_or(-1, |e| bound(e, -1, n - 1));
+        while i > stop {
+            out.push(items[i as usize]);
+            i += step;
+        }
+    }
+    out
+}
+
+fn apply<'a>(step: &Step, value: &'a PyValue, out: &mut Vec<&'a PyValue>) {
+    match step {
+        Step::Name(name) => {
+            if let PyValue::Dict(_) = value {
+                out.extend(value.get(name));
+            }
+        }
+        Step::Index(i) => {
+            if let PyValue::List(items) = value {
+                let at = if *i < 0 { items.len() as i64 + i } else { *i };
+                if let Some(item) = usize::try_from(at).ok().and_then(|at| items.get(at)) {
+                    out.push(item);
+                }
+            }
+        }
+        Step::Slice(start, end, every) => {
+            let items: Vec<&PyValue> = match value {
+                // jsonpath_ng: None slices to nothing, any other value that is not a list
+                // as a list of itself.
+                PyValue::Null => return,
+                PyValue::List(items) => items.iter().collect(),
+                other => vec![other],
+            };
+            out.extend(sliced(&items, *start, *end, *every));
+        }
+        Step::Values => {
+            if let PyValue::Dict(pairs) = value {
+                out.extend(pairs.iter().map(|(_, v)| v));
+            }
+        }
+        Step::Descend(inner) => {
+            apply(inner, value, out);
+            match value {
+                PyValue::List(items) => {
+                    for item in items {
+                        apply(step, item, out);
+                    }
+                }
+                PyValue::Dict(pairs) => {
+                    for (_, item) in pairs {
+                        apply(step, item, out);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -983,8 +1105,58 @@ mod tests {
         assert_eq!(one("tags[-1]"), ["\"x\""]);
         assert_eq!(one("tags[*]"), ["\"t0\"", "\"x\""]);
         assert!(one("missing").is_empty());
-        for refused in ["$..kind", "tags[?(@ == 'x')]", "tags[0:1]", ""] {
+        for refused in ["tags[?(@ == 'x')]", "$..[0]", "a..", "tags[::0]", ""] {
             assert!(Path::parse(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn descent_and_slices_find_what_jsonpath_ng_finds() {
+        // Each case's values as jsonpath_ng 1.9.1's parse(path).find(record) gave them
+        // (SINGER_GAPS A7).
+        let record = PyValue::parse(
+            r#"{"region": "eu", "meta": {"kind": "k1", "a b": 2, "inner": {"kind": "k2"}},
+                "tags": ["t0", "x", {"kind": "k3"}], "n": 5, "zero": 0, "empty": {}}"#,
+        )
+        .unwrap();
+        let meta = r#"{"kind": "k1", "a b": 2, "inner": {"kind": "k2"}}"#;
+        let tags = r#"["t0", "x", {"kind": "k3"}]"#;
+        for (path, want) in [
+            ("$..kind", r#"["k1", "k2", "k3"]"#.to_string()),
+            ("meta..kind", r#"["k1", "k2"]"#.into()),
+            ("$..inner.kind", r#"["k2"]"#.into()),
+            ("tags[0:2]", r#"["t0", "x"]"#.into()),
+            ("tags[1:]", r#"["x", {"kind": "k3"}]"#.into()),
+            ("tags[:1]", r#"["t0"]"#.into()),
+            ("tags[::2]", r#"["t0", {"kind": "k3"}]"#.into()),
+            ("tags[-1:]", r#"[{"kind": "k3"}]"#.into()),
+            ("tags[::-1]", r#"[{"kind": "k3"}, "x", "t0"]"#.into()),
+            ("n[0:1]", "[5]".into()),
+            ("region[*]", r#"["eu"]"#.into()),
+            ("meta[*]", format!("[{meta}]")),
+            ("meta.*", r#"["k1", 2, {"kind": "k2"}]"#.into()),
+            ("$.*", format!(r#"["eu", {meta}, {tags}, 5, 0, {{}}]"#)),
+            ("$..n", "[5]".into()),
+            ("meta..'a b'", "[2]".into()),
+            ("tags[5:]", "[]".into()),
+            ("n[*]", "[5]".into()),
+            ("zero[*]", "[0]".into()),
+            ("empty[*]", "[{}]".into()),
+            (
+                "$..*",
+                format!(
+                    r#"["eu", {meta}, {tags}, 5, 0, {{}}, "k1", 2, {{"kind": "k2"}}, "k2", "k3"]"#
+                ),
+            ),
+            ("tags[0:2].kind", "[]".into()),
+        ] {
+            let found: Vec<PyValue> = Path::parse(path)
+                .unwrap()
+                .find(&record)
+                .into_iter()
+                .cloned()
+                .collect();
+            assert_eq!(PyValue::List(found).dumps(), want, "{path}");
         }
     }
 
