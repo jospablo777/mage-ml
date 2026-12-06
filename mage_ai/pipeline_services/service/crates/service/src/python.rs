@@ -159,6 +159,9 @@ impl PythonPool {
             .current_dir(&self.config.project_dir)
             .env("MAGE_REPO_PATH", &self.config.project_dir)
             .env("PYTHONUNBUFFERED", "1")
+            // UTF-8 for every file the block's code opens, whatever the locale (I-863); the
+            // worker's own `env` can still set it otherwise.
+            .env("PYTHONUTF8", "1")
             .env("MAGE_WORKER_REQUEST_FD", "4")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -618,6 +621,38 @@ mod tests {
             .await
             .unwrap();
         replaced
+    }
+
+    #[tokio::test]
+    async fn workers_open_files_as_utf8_whatever_the_locale() {
+        let (pool, folder) = pool(10, u64::MAX);
+        let block = folder.path().join("b.py");
+        std::fs::write(
+            &block,
+            "import sys\n\n@transformer\ndef t(*args, **kwargs):\n    \
+             return {'utf8': sys.flags.utf8_mode}\n",
+        )
+        .unwrap();
+        let log = RunLog::create(&folder.path().join("log"), "r").unwrap();
+        let request = json!({
+            "block": {"uuid": "b", "type": "transformer", "file": block, "configuration": {}},
+            "inputs": [],
+            "kwargs": {},
+            "output_dir": folder.path().join("out"),
+        });
+        let reply = pool
+            .run(
+                request,
+                log,
+                "b",
+                None,
+                &tokio_util::sync::CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        let path = reply["outputs"][0]["path"].as_str().unwrap().to_string();
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(value, json!({"utf8": 1}), "{reply}");
     }
 
     #[tokio::test]

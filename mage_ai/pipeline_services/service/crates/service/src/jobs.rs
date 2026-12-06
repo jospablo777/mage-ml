@@ -430,6 +430,11 @@ async fn start_worker(python: &str, module: &str) -> Result<JobWorker, String> {
         .arg("-m")
         .arg(module)
         .env("PYTHONUNBUFFERED", "1")
+        // UTF-8 for every file a job opens, whatever the server's locale (I-863).
+        .env(
+            "PYTHONUTF8",
+            std::env::var("PYTHONUTF8").unwrap_or_else(|_| "1".into()),
+        )
         .env("MAGE_WORKER_REQUEST_FD", "4")
         .stdin(Stdio::null())
         .stdout(output()?)

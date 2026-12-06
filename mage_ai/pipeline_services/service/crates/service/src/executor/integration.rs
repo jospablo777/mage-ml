@@ -117,6 +117,11 @@ fn program(service: &Service, role: &str, connector: &SingerConnector) -> Result
             // The connector's package file run as a script, as MageML runs it (`python
             // <module file>`): `-m` cannot run a package without a __main__ module.
             let mut command = Command::new(python);
+            // The Python programs open files without an encoding: UTF-8 whatever the
+            // service's locale (I-863), unless the environment says otherwise.
+            if std::env::var_os("PYTHONUTF8").is_none() {
+                command.env("PYTHONUTF8", "1");
+            }
             command.args([
                 "-c",
                 "import importlib.util, runpy, sys; \
