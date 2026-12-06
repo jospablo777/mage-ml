@@ -65,6 +65,20 @@ class KernelWatchTest(unittest.TestCase):
             # Reported once.
             self.assertIsNone(watch.check())
 
+    def test_a_kernel_that_exited_and_was_restarted_first_says_why_it_exited(self):
+        # Jupyter's restarter could start the new kernel before the watch saw the old one
+        # dead: the cause read "it was restarted", the exit code lost (I-915; CI's
+        # kernel_recovery.spec.ts on a slower machine).
+        running = []
+        watch = self.watch(running)
+        with patch('mage_ai.server.kernel_watch.get_active_kernel',
+                   return_value=kernel(100, exit_code=1)):
+            watch.check()
+        running.append('a')
+        with patch('mage_ai.server.kernel_watch.get_active_kernel', return_value=kernel(200)):
+            lost = watch.check()
+        self.assertEqual((lost['cause'], lost['restart']), ('it exited with code 1', False))
+
 
 class EndLostRunsTest(unittest.TestCase):
     def setUp(self):

@@ -35,6 +35,9 @@ class KernelWatch:
         # running(): the msg_ids of the block runs in progress.
         self.running = running
         self.pid = None
+        # The kernel process the runs started on: once Jupyter restarted it (its own
+        # restarter can be first), its exit code still tells why it stopped.
+        self.process = None
 
     def check(self) -> Optional[dict]:
         """On the kernel output reader's thread: what happened to the kernel of the runs in
@@ -45,6 +48,7 @@ class KernelWatch:
         msg_ids = list(self.running())
         if not msg_ids:
             self.pid = pid
+            self.process = getattr(provisioner, 'process', None)
             return None
         try:
             alive = kernel.is_alive()
@@ -58,10 +62,19 @@ class KernelWatch:
                 code = None
             return dict(cause=cause_of(code), msg_ids=msg_ids, restart=True)
         if self.pid is not None and pid is not None and pid != self.pid:
+            # Restarted under the runs: the old process's exit code says why, when it has
+            # one; "it was restarted" hid an exit or a crash that came first (I-915).
+            try:
+                code = self.process.poll() if self.process is not None else None
+            except Exception:
+                code = None
             self.pid = pid
-            return dict(cause='it was restarted', msg_ids=msg_ids, restart=False)
+            self.process = getattr(provisioner, 'process', None)
+            cause = cause_of(code) if code is not None else 'it was restarted'
+            return dict(cause=cause, msg_ids=msg_ids, restart=False)
         if self.pid is None:
             self.pid = pid
+            self.process = getattr(provisioner, 'process', None)
         return None
 
     def restart(self) -> None:
@@ -70,5 +83,6 @@ class KernelWatch:
             restart_kernel()
             provisioner = getattr(get_active_kernel(), 'provisioner', None)
             self.pid = getattr(provisioner, 'pid', None)
+            self.process = getattr(provisioner, 'process', None)
         except Exception:
             logger.exception('Starting a new kernel after the last one stopped failed')
