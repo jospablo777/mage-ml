@@ -124,6 +124,32 @@ class ApprovalStepTest(DBTestCase):
         with self.assertRaisesRegex(approvals.ApprovalError, 'approved by ana@example.com'):
             approvals.decide(runs['write'], 'reject', 'bo')
 
+    def test_a_decision_made_elsewhere_meanwhile_is_not_overwritten(self):
+        """Another person, or the scheduler's timeout, decided after this copy was read:
+        the decision reads the row again under its lock and refuses (I-905)."""
+        import json
+
+        from sqlalchemy import text
+
+        from mage_ai.orchestration.db import db_connection
+
+        self.build(dict(timeout='1h'))
+        run = self.trigger()
+        stale = self.step(run)['write']
+        self.assertEqual(approvals.state(stale)['status'], 'pending')
+        decided = dict(approvals.state(stale), status='approved', decided_by='ana')
+        metrics = dict(stale.metrics or {}, approval=decided)
+        # Written past this session, as another process writes it.
+        db_connection.session.commit()
+        with db_connection.session.get_bind().begin() as connection:
+            connection.execute(text('UPDATE block_run SET metrics = :m WHERE id = :id'),
+                               dict(m=json.dumps(metrics), id=stale.id))
+        self.assertEqual(approvals.state(stale)['status'], 'pending', 'the copy is stale')
+        with self.assertRaisesRegex(approvals.ApprovalError, 'approved by ana'):
+            approvals.decide(stale, 'reject', 'bo')
+        self.assertEqual(approvals.state(stale)['status'], 'approved')
+        self.assertNotEqual(stale.status, BlockRun.BlockRunStatus.FAILED)
+
     def test_a_rejected_block_fails_and_the_blocks_after_it_do_not_run(self):
         self.build(dict(timeout='1h'))
         run = self.trigger()

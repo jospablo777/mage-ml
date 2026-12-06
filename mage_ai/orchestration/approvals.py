@@ -146,12 +146,43 @@ def gate(pipeline, pipeline_run, block_run, block) -> bool:
     return approval.on_timeout == 'approve'
 
 
+def _lock_and_reload(block_run) -> None:
+    """
+    Takes the block run's row for this transaction and reads it again: two decisions at
+    once (two people, or a person and the scheduler's timeout) each read it pending and the
+    last one written won, leaving the decision and the block run's status disagreeing
+    (I-905). A no-op UPDATE takes the row's write lock on SQLite, PostgreSQL and SQL Server
+    alike; the second decision waits for the first to commit and then finds it decided.
+    """
+    from sqlalchemy import update
+
+    from mage_ai.orchestration.db import db_connection
+    from mage_ai.orchestration.db.models.schedules import BlockRun
+
+    session = db_connection.session
+    session.execute(
+        update(BlockRun).where(BlockRun.id == block_run.id).values(status=BlockRun.status),
+    )
+    session.refresh(block_run)
+
+
 def decide(block_run, decision: str, actor: str, comment: str = '') -> Dict:
     """Approves or rejects a pending block run; returns its approval state."""
-    from mage_ai.orchestration.db.models.schedules import BlockRun
+    from mage_ai.orchestration.db import db_connection
 
     if decision not in ('approve', 'reject'):
         raise ApprovalError('The decision is approve or reject.')
+    try:
+        _lock_and_reload(block_run)
+        return _decide(block_run, decision, actor, comment)
+    except Exception:
+        db_connection.session.rollback()
+        raise
+
+
+def _decide(block_run, decision: str, actor: str, comment: str) -> Dict:
+    from mage_ai.orchestration.db.models.schedules import BlockRun
+
     current = state(block_run)
     if current.get('status') != PENDING:
         raise ApprovalError(
