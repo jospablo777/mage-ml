@@ -43,6 +43,7 @@ from mage_ai.data_preparation.models.constants import (
     PipelineType,
 )
 from mage_ai.data_preparation.models.errors import (
+    BlockContentConflictError,
     FileWriteError,
     InvalidPipelineZipError,
     PipelineNotFoundError,
@@ -1381,10 +1382,51 @@ class Pipeline:
             self.to_dict_base(include_execution_framework=include_execution_framework), data
         )
 
+    async def check_content_bases(self, data: Dict) -> None:
+        """
+        Refuses a save whose block code was changed by someone else since the editor
+        opened it. The editor sends `content_base` (the code its edit started from) with
+        the code of each block it edited: a file that is neither the base nor the new code
+        changed in between, and writing would undo that change. Checked before anything is
+        written, so a refused save changes nothing.
+        """
+        groups = [
+            (data.get('blocks'), self.blocks_by_uuid),
+            (data.get('callbacks'), self.callbacks_by_uuid),
+            (data.get('conditionals'), self.conditionals_by_uuid),
+            (data.get('widgets'), self.widgets_by_uuid),
+        ]
+        for extension_uuid, extension in (data.get('extensions') or {}).items():
+            if isinstance(extension, dict) and extension.get('blocks'):
+                groups.append((
+                    extension['blocks'],
+                    self.extensions.get(extension_uuid, {}).get('blocks_by_uuid', {}),
+                ))
+        conflicts = []
+        for blocks_data, mapping in groups:
+            for block_data in blocks_data or []:
+                if not isinstance(block_data, dict):
+                    continue
+                base = block_data.get('content_base')
+                content = block_data.get('content')
+                if not isinstance(base, str) or not isinstance(content, str):
+                    continue
+                block = mapping.get(block_data.get('uuid'))
+                if block is None:
+                    continue
+                current = await block.content_async()
+                if current is not None and current not in (base, content):
+                    conflicts.append(block.uuid)
+        if conflicts:
+            raise BlockContentConflictError(conflicts)
+
     async def update(self, data, update_content=False):
         from mage_ai.orchestration.db.models.utils import (
             transfer_related_models_for_pipeline,
         )
+
+        if update_content:
+            await self.check_content_bases(data)
 
         old_uuid = None
         blocks_to_remove_from_cache = []

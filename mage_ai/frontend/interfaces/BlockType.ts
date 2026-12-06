@@ -399,6 +399,8 @@ export default interface BlockType {
   all_upstream_blocks_executed?: boolean;
   callback_blocks?: string[];
   callback_content?: string;
+  // The code an edit started from (a save sends it; the server refuses a save over newer code).
+  content_base?: string;
   catalog?: CatalogType;
   conditional_blocks?: string[];
   color?: BlockColorEnum;

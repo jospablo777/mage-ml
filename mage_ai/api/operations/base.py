@@ -31,7 +31,10 @@ from mage_ai.api.presenters.BasePresenter import CustomDict, CustomList
 from mage_ai.api.resources.BaseResource import BaseResource
 from mage_ai.api.result_set import ResultSet
 from mage_ai.authentication.permissions.constants import EntityName
-from mage_ai.data_preparation.models.errors import PipelineNotFoundError
+from mage_ai.data_preparation.models.errors import (
+    BlockContentConflictError,
+    PipelineNotFoundError,
+)
 from mage_ai.data_preparation.models.global_hooks.models import (
     GlobalHooks,
     Hook,
@@ -42,6 +45,7 @@ from mage_ai.data_preparation.models.global_hooks.models import (
 )
 from mage_ai.data_preparation.models.project import Project
 from mage_ai.data_preparation.models.project.constants import FeatureUUID
+from mage_ai.errors.constants import ErrorCode
 from mage_ai.orchestration.db import db_connection
 from mage_ai.orchestration.db.errors import DoesNotExistError
 from mage_ai.settings import REQUIRE_USER_PERMISSIONS
@@ -138,6 +142,13 @@ class BaseOperation:
                 not_found = ApiError(dict(ApiError.RESOURCE_NOT_FOUND))
                 not_found.message = str(error)
                 raise not_found
+            except BlockContentConflictError as error:
+                raise ApiError(dict(
+                    code=ErrorCode.CODE_409.value,
+                    errors=error.block_uuids,
+                    message=str(error),
+                    type='content_conflict',
+                ))
             presented_init = await self.__present_results(result)
 
             if isinstance(result, ResultSet):

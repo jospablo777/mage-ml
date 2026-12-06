@@ -27,3 +27,20 @@ class InvalidPipelineZipError(MageBaseException):
 
 class PipelineNotFoundError(MageBaseException):
     """A pipeline that is not in the project: the API answers 404 for it (it answered 500)."""
+
+
+class BlockContentConflictError(MageBaseException):
+    """
+    A save of block code written over a change made since the code was opened (another
+    browser, another user): the API answers 409 and writes nothing.
+    """
+
+    def __init__(self, block_uuids):
+        self.block_uuids = list(block_uuids)
+        names = ', '.join(self.block_uuids)
+        them = 'it' if len(self.block_uuids) == 1 else 'them'
+        super().__init__(
+            f'{names} changed since this editor opened {them} (another browser or another '
+            'user saved it). Nothing was saved, so that change is kept: copy your edit, '
+            'reload the page to see the other one, then apply yours.'
+        )

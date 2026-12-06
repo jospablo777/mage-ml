@@ -19,4 +19,5 @@ class ErrorCode(IntEnum):
     CODE_402 = 402
     CODE_403 = 403
     CODE_404 = 404
+    CODE_409 = 409
     CODE_500 = 500

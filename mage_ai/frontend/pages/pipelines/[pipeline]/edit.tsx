@@ -171,6 +171,12 @@ function PipelineDetailPage({
 }: PipelineDetailPageProps) {
   const mainContainerFooterRef = useRef(null);
   const timeoutRef = useRef(null);
+  // The code each save sent, by block, until a fetched pipeline holds it: the code the
+  // next edit starts from while that fetch is on its way. A block keeps it when another
+  // editor's code arrives instead, so that change is not saved over (I-875).
+  const sentContentByBlockKey = useRef<{ [key: string]: string }>({});
+  // Undoes the last save's record when the server wrote nothing (refused, unreachable).
+  const forgetSentContent = useRef<() => void>(null);
 
   const {
     lastMessage: lastTerminalMessage,
@@ -1072,6 +1078,8 @@ function PipelineDetailPage({
         uuid: blockUUID,
       } = block;
       onChangeCodeBlock(blockType, blockUUID, content);
+      // The file as saved is what the block's editor holds now: the next edit's base.
+      delete sentContentByBlockKey.current[`${blockType}:${blockUUID}`];
 
       setBlocks((prev) => {
         const blockIndex =
@@ -1199,6 +1207,7 @@ function PipelineDetailPage({
   const [updatePipeline, { isLoading: isPipelineUpdating }] = useMutation(
     api.pipelines.useUpdate(pipelineUUID, { update_content: true }),
     {
+      onError: () => forgetSentContent.current?.(),
       onSuccess: (response: any) => onSuccess(
         response, {
           callback: () => {
@@ -1222,10 +1231,13 @@ function PipelineDetailPage({
               }
             });
           },
-          onErrorCallback: (response, errors) => setErrors({
-            errors,
-            response,
-          }),
+          onErrorCallback: (response, errors) => {
+            forgetSentContent.current?.();
+            setErrors({
+              errors,
+              response,
+            });
+          },
         },
       ),
     },
@@ -1234,6 +1246,21 @@ function PipelineDetailPage({
   const [outputsToSaveByBlockUUID, setOutputsToSaveByBlockUUID] = useState<{
     [blockUUID: string]: any;
   }>({});
+
+  const contentToSend = useCallback((
+    block: BlockType,
+    content: string,
+  ): { content?: string; content_base?: string } => {
+    const key = `${block?.type}:${block?.uuid}`;
+    const sent = sentContentByBlockKey.current[key];
+    const base = typeof sent === 'string' ? sent : block?.content;
+    // A block not edited here is not sent: its code on the server may be newer.
+    if (typeof content !== 'string' || content === base) {
+      return {};
+    }
+
+    return typeof base === 'string' ? { content, content_base: base } : { content };
+  }, []);
 
   const savePipelineContent = useCallback((payload?: {
     block?: BlockType;
@@ -1359,10 +1386,19 @@ function PipelineDetailPage({
         });
       }
 
+      const contentFields = contentToSend(block, blockPayload.content);
+      delete blockPayload.content;
+      // @ts-ignore
+      delete blockPayload.content_base;
+      Object.assign(blockPayload, contentFields);
+      if (blockPayload.callback_content === block.callback_content) {
+        delete blockPayload.callback_content;
+      }
+
       if (contentOnly) {
         blocksByUUID[blockPayload.uuid] = {
           callback_content: blockPayload.callback_content,
-          content: blockPayload.content,
+          ...contentFields,
           outputs: blockPayload.outputs,
           uuid: blockPayload.uuid,
         };
@@ -1466,19 +1502,53 @@ function PipelineDetailPage({
           }));
         }
 
-        return {
+        const widgetPayload = {
           ...block,
           ...tempData,
           configuration: {
             ...block.configuration,
             ...tempData.configuration,
           },
-          content: contentToSave,
           outputs,
+        };
+        delete widgetPayload.content;
+
+        return {
+          ...widgetPayload,
+          ...contentToSend(block, contentToSave),
         };
       }),
     };
     delete updatedPipeline.updated_at;
+
+    // Recorded as sent now, so a save made before this one's answer starts from it;
+    // dropped again if the server wrote nothing.
+    const sentNow = {};
+    [
+      ...updatedPipeline.blocks,
+      ...updatedPipeline.callbacks,
+      ...updatedPipeline.conditionals,
+      ...(updatedPipeline.widgets || []),
+      ...Object.values(updatedPipeline.extensions || {}).flatMap(
+        // @ts-ignore
+        extension => extension?.blocks || [],
+      ),
+    ].forEach((block: BlockType) => {
+      if (typeof block?.content === 'string') {
+        const key = `${block.type}:${block.uuid}`;
+        sentNow[key] = sentContentByBlockKey.current[key];
+        sentContentByBlockKey.current[key] = block.content;
+      }
+    });
+    const forget = () => Object.entries(sentNow).forEach(([key, previous]) => {
+      if (typeof previous === 'string') {
+        sentContentByBlockKey.current[key] = previous as string;
+      } else {
+        delete sentContentByBlockKey.current[key];
+      }
+    });
+
+    forgetSentContent.current = forget;
 
     // @ts-ignore
     return updatePipeline({
@@ -1486,6 +1556,7 @@ function PipelineDetailPage({
     });
   }, [
     blocks,
+    contentToSend,
     maxPrintOutputLines,
     messages,
     outputsToSaveByBlockUUID,
@@ -2336,6 +2407,13 @@ function PipelineDetailPage({
           }
         });
       }
+      // Code the server now holds is the next edit's base again.
+      arr.forEach((block: BlockType) => {
+        const key = `${block?.type}:${block?.uuid}`;
+        if (sentContentByBlockKey.current[key] === block?.content) {
+          delete sentContentByBlockKey.current[key];
+        }
+      });
       setBlocks(arr);
     }
   }, [
