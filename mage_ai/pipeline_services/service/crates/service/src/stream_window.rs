@@ -11,8 +11,9 @@
 //! (keyed_state.rs), so a restart resumes windows and positions from the same point. A
 //! snapshot of every window after each batch, and the whole file at each commit, cost 800 ms
 //! a batch and 2.7 s a commit with a million open windows; patterns (stream_pattern.rs)
-//! are kept the same way. Exactly-once delivery keeps a snapshot after each batch and
-//! writes the whole file. With offsets (Kafka, change capture) a restarted stream
+//! are kept the same way. With exactly-once delivery batches keep their changes too, and
+//! each commit writes the whole file, with the committed state next to it (its recovery
+//! picks between whole states): 290 ms a commit at 100,000 open windows, 6.5 s at a million. With offsets (Kafka, change capture) a restarted stream
 //! skips the messages its saved windows already hold, which the source may read again when
 //! it stopped between saving and committing; queues redeliver only what they did not
 //! acknowledge. A partition that moves to another reader drops its windows here; the state
@@ -411,6 +412,15 @@ impl<L: Logic> EventSession<L> {
         self.pending.remove(&partition);
         self.saved_since.remove(&partition);
         self.committed.insert(partition, base);
+        // The state the partition goes on from is the saved copy changes apply to.
+        if let Some(log) = self.logs.get_mut(&partition)
+            && log.saved.is_some()
+        {
+            let state = self.partitions.get_mut(&partition).expect("loaded");
+            self.logic.track_changes(&mut state.state);
+            self.logic.take_changes(&mut state.state);
+            log.saved = Some(state.alone());
+        }
         Ok(())
     }
 
@@ -499,7 +509,7 @@ impl<L: Logic> EventSession<L> {
                 state.applied = change.applied.or(state.applied);
                 state.latest = change.latest.or(state.latest);
             }
-            if !self.exactly_once && self.logic.track_changes(&mut state.state) {
+            if self.logic.track_changes(&mut state.state) {
                 log.saved = Some(state.alone());
             }
             self.logs.insert(partition, log);
@@ -674,6 +684,14 @@ impl<L: Logic> EventSession<L> {
             saved.latest = latest.or(saved.latest);
             batches.push(changes);
         }
+        if self.exactly_once {
+            // The whole state, with the committed one and those between (save_whole): built
+            // from the saved copy at the commit, not cloned after every batch.
+            let snapshot = saved.alone();
+            self.write_whole(partition, committed, snapshot)?;
+            self.logs.get_mut(&partition).expect("by changes").failed = false;
+            return Ok(());
+        }
         let change = serde_json::to_vec(&ChangeFile {
             applied: saved.applied,
             latest: saved.latest,
@@ -719,9 +737,27 @@ impl<L: Logic> EventSession<L> {
             None => pending.len().checked_sub(1),
         };
         let Some(index) = chosen else { return Ok(()) };
-        let Kept::Whole(mut snapshot) = pending[index].1.clone_whole() else {
+        let Kept::Whole(snapshot) = pending[index].1.clone_whole() else {
             return Ok(());
         };
+        // The snapshots leave the pending ones only once written: a write that failed (a
+        // full disk) dropped them, the next save found nothing to write, and the commit
+        // went ahead; a restart lost the windows (I-792).
+        self.write_whole(partition, committed, snapshot)?;
+        if let Some(pending) = self.pending.get_mut(&partition) {
+            pending.drain(..=index);
+        }
+        Ok(())
+    }
+
+    /// Writes a partition's whole state as of the committed position (with exactly-once,
+    /// the committed state and those since next to it) and empties its change log.
+    fn write_whole(
+        &mut self,
+        partition: u32,
+        committed: Option<i64>,
+        mut snapshot: PartitionState<L::State>,
+    ) -> Result<(), String> {
         let mut saved_since = None;
         if self.exactly_once {
             snapshot = snapshot.alone();
@@ -739,20 +775,13 @@ impl<L: Logic> EventSession<L> {
         let log = self.logs.entry(partition).or_default();
         whole.through = (log.seq > 0).then_some(log.seq);
         let bytes = serde_json::to_vec(&whole).map_err(|e| e.to_string())?;
-        // The snapshots leave the pending ones only once written: a write that failed (a
-        // full disk) dropped them, the next save found nothing to write, and the commit
-        // went ahead; a restart lost the windows (I-792).
         self.files.write(&Self::file(partition), &bytes)?;
-        if !log.files.is_empty() {
-            let changes = self.change_log(partition);
-            let log = self.logs.get_mut(&partition).expect("entry");
-            log.files
-                .retain(|seq| changes.remove(&Self::change_file(*seq)).is_err());
-            log.bytes = 0;
-        }
-        if let Some(pending) = self.pending.get_mut(&partition) {
-            pending.drain(..=index);
-        }
+        let changes = self.change_log(partition);
+        let log = self.logs.get_mut(&partition).expect("entry");
+        log.whole_bytes = bytes.len();
+        log.bytes = 0;
+        log.files
+            .retain(|seq| changes.remove(&Self::change_file(*seq)).is_err());
         if let Some(entry) = saved_since {
             self.saved_since.entry(partition).or_default().push(entry);
         }
@@ -1415,7 +1444,8 @@ mod tests {
 /// -- --ignored window_save_cost --nocapture`). Measured 2026-12-06 on a laptop SSD, a
 /// 100-event batch at 10k / 100k / 1M open windows: before, 2 / 20 / 800 ms a batch and
 /// 17 / 140 / 2,700 ms its commit; with the end index and the change log, under 1 ms a batch
-/// and 5 ms a commit at each.
+/// and 5 ms a commit at each. With exactly-once, 800 ms a batch at a million before; now
+/// under 3 ms a batch, and 290 ms / 6.5 s a commit at 100k / 1M (whole states).
 #[cfg(test)]
 mod window_save_cost {
     use mage_service_core::manifest::{LatePolicy, TimeFormat};
@@ -1446,7 +1476,13 @@ mod window_save_cost {
     #[tokio::test]
     #[ignore]
     async fn a_batch_costs_the_same_with_more_open_windows() {
-        for open in [10_000usize, 100_000, 1_000_000] {
+        for (open, exactly_once) in [
+            (10_000usize, false),
+            (100_000, false),
+            (1_000_000, false),
+            (100_000, true),
+            (1_000_000, true),
+        ] {
             let dir = tempfile::tempdir().unwrap();
             let mut windows = WindowSession::new(
                 "per_card",
@@ -1466,7 +1502,8 @@ mod window_save_cost {
                 dir.path().to_path_buf(),
                 true,
             )
-            .unwrap();
+            .unwrap()
+            .exactly_once(exactly_once);
             let c = |p| Commit {
                 partition: PartitionId(0),
                 epoch: AssignmentEpoch(1),
@@ -1474,6 +1511,7 @@ mod window_save_cost {
             };
             windows.transform(batch(0, 0..open)).await.unwrap();
             windows.committed(&[c(open as i64 - 1)]).await.unwrap();
+            TransformSession::transaction_committed(&mut windows, &[c(open as i64 - 1)]);
             let mut at = open as i64;
             let (mut transforms, mut saves) = (Vec::new(), Vec::new());
             for _ in 0..5 {
@@ -1484,6 +1522,8 @@ mod window_save_cost {
                 let t = std::time::Instant::now();
                 windows.committed(&[c(at - 1)]).await.unwrap();
                 saves.push((t.elapsed().as_secs_f64() * 1000.0).round());
+                // The transaction committed, as the engine reports it.
+                TransformSession::transaction_committed(&mut windows, &[c(at - 1)]);
             }
             println!(
                 "open windows {open}: 100-event batch {transforms:?} ms, its commit {saves:?} ms"
