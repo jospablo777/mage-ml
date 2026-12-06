@@ -7,6 +7,7 @@ reports skips. The Makefile sets the variables, so a run through it fails when a
 is unreachable.
 """
 
+import functools
 import json
 import os
 import sys
@@ -44,6 +45,44 @@ FAKER_ROW_COUNT = int(os.getenv('MAGE_TEST_FAKER_ROWS', '2500'))
 LOCK_TIMEOUT = '-c lock_timeout=15s'
 
 
+
+# A configured service that does not answer: a test waited on it with no end (a NATS source
+# benchmark sat 11 minutes on a port nobody listened on), and in CI a service that failed to
+# start cost each test its 900 s timeout. A connect, at most 3 s, once per address.
+DEFAULT_PORTS = {'http': 80, 'https': 443, 'nats': 4222, 'redis': 6379, 'mongodb': 27017,
+                 'postgresql': 5432, 'postgres': 5432, 'sc': 15002, 'tcp': 0}
+
+
+@functools.lru_cache(maxsize=None)
+def _answers(host: str, port: int) -> bool:
+    import socket
+
+    try:
+        with socket.create_connection((host, port), timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+def require_service(name: str, host: str, port) -> None:
+    """Skips a test whose configured service does not answer, saying so. CI fails on any
+    skip (check_no_skips.py), so there it stops the job at once instead of after timeouts."""
+    if _answers(host, int(port)):
+        return
+    pytest.skip(f'{name} is configured but nothing answers on {host}:{port}: start it '
+                '(make -C integration_tests up SERVICES=...) or unset its variables')
+
+
+def require_url(name: str, url: str) -> None:
+    from urllib.parse import urlsplit
+
+    # host:port lists (Kafka) and bare host:port values.
+    first = url.split(',')[0].strip()
+    parts = urlsplit(first if '://' in first else f'tcp://{first}')
+    port = parts.port or DEFAULT_PORTS.get(parts.scheme)
+    if parts.hostname and port:
+        require_service(name, parts.hostname, port)
+
 @pytest.fixture(autouse=True)
 def repo_path_of_the_session_project(request):
     """
@@ -63,6 +102,7 @@ def postgres_settings():
     missing = [POSTGRES_ENV[key] for key, value in settings.items() if not value]
     if missing:
         pytest.skip(f'PostgreSQL is not configured: {", ".join(missing)} unset')
+    require_service('PostgreSQL', settings['host'], settings['port'])
     return settings
 
 
@@ -131,6 +171,7 @@ def redis_url():
     url = os.getenv('MAGE_TEST_REDIS_URL')
     if not url:
         pytest.skip('Redis is not configured: MAGE_TEST_REDIS_URL unset')
+    require_url('Redis', url)
     return url
 
 
@@ -139,6 +180,7 @@ def api_url():
     url = os.getenv('MAGE_TEST_API_URL')
     if not url:
         pytest.skip('The test API is not configured: MAGE_TEST_API_URL unset')
+    require_url('The test API', url)
     return url.rstrip('/')
 
 
@@ -153,6 +195,7 @@ def feast_url():
     url = os.getenv('MAGE_TEST_FEAST_URL')
     if not url:
         pytest.skip('Feast is not configured: MAGE_TEST_FEAST_URL unset')
+    require_url('Feast', url)
     return url.rstrip('/')
 
 
@@ -183,6 +226,7 @@ def mlflow_url():
     url = os.getenv('MAGE_TEST_MLFLOW_URL')
     if not url:
         pytest.skip('MLflow is not configured: MAGE_TEST_MLFLOW_URL unset')
+    require_url('MLflow', url)
     os.environ.setdefault('MLFLOW_DISABLE_AGENT_HINT', '1')
     return url.rstrip('/')
 
@@ -217,6 +261,7 @@ def s3_settings():
     missing = [S3_ENV[key] for key, value in settings.items() if not value]
     if missing:
         pytest.skip(f'S3 is not configured: {", ".join(missing)} unset')
+    require_url('S3', settings['endpoint_url'])
     return dict(settings, region_name='us-east-1')
 
 
@@ -247,6 +292,7 @@ def gcs_url():
     url = os.getenv('MAGE_TEST_GCS_URL')
     if not url:
         pytest.skip('Google Cloud Storage is not configured: MAGE_TEST_GCS_URL unset')
+    require_url('Google Cloud Storage', url)
     return url
 
 
@@ -370,6 +416,7 @@ def ssh_bastion():
     if not host or not port:
         pytest.skip('The SSH bastion is not configured: MAGE_TEST_SSH_HOST or '
                     'MAGE_TEST_SSH_PORT unset')
+    require_service('The SSH bastion', host, port)
     import subprocess
 
     container = subprocess.run(
@@ -394,6 +441,7 @@ def mysql_settings():
     missing = [MYSQL_ENV[key] for key, value in settings.items() if not value]
     if missing:
         pytest.skip(f'MySQL is not configured: {", ".join(missing)} unset')
+    require_service('MySQL', settings['host'], settings['port'])
     return dict(settings, port=int(settings['port']))
 
 
@@ -451,6 +499,7 @@ def sqs_url():
     url = os.getenv('MAGE_TEST_SQS_URL')
     if not url:
         pytest.skip('SQS is not configured: MAGE_TEST_SQS_URL unset')
+    require_url('SQS', url)
     return url
 
 
@@ -472,6 +521,7 @@ def kinesis_url():
     url = os.getenv('MAGE_TEST_KINESIS_URL')
     if not url:
         pytest.skip('Kinesis is not configured: MAGE_TEST_KINESIS_URL unset')
+    require_url('Kinesis', url)
     return url
 
 
@@ -501,6 +551,7 @@ def pubsub_host():
     host = os.getenv('MAGE_TEST_PUBSUB_HOST')
     if not host:
         pytest.skip('Pub/Sub is not configured: MAGE_TEST_PUBSUB_HOST unset')
+    require_url('Pub/Sub', host)
     return host
 
 
@@ -509,6 +560,7 @@ def opensearch_url():
     url = os.getenv('MAGE_TEST_OPENSEARCH_URL')
     if not url:
         pytest.skip('OpenSearch is not configured: MAGE_TEST_OPENSEARCH_URL unset')
+    require_url('OpenSearch', url)
     return url
 
 
@@ -517,6 +569,7 @@ def elasticsearch_url():
     url = os.getenv('MAGE_TEST_ELASTICSEARCH_URL')
     if not url:
         pytest.skip('Elasticsearch is not configured: MAGE_TEST_ELASTICSEARCH_URL unset')
+    require_url('Elasticsearch', url)
     return url
 
 
@@ -526,6 +579,7 @@ def influxdb():
     url = os.getenv('MAGE_TEST_INFLUXDB_URL')
     if not url:
         pytest.skip('InfluxDB is not configured: MAGE_TEST_INFLUXDB_URL unset')
+    require_url('InfluxDB', url)
     return dict(url=url, org='mage', bucket='data', token='mage-test-token')
 
 
@@ -534,6 +588,7 @@ def dynamodb_url():
     url = os.getenv('MAGE_TEST_DYNAMODB_URL')
     if not url:
         pytest.skip('DynamoDB is not configured: MAGE_TEST_DYNAMODB_URL unset')
+    require_url('DynamoDB', url)
     return url
 
 
@@ -568,6 +623,7 @@ def mongodb_url():
     url = os.getenv('MAGE_TEST_MONGODB_URL')
     if not url:
         pytest.skip('MongoDB is not configured: MAGE_TEST_MONGODB_URL unset')
+    require_url('MongoDB', url)
     return url
 
 
@@ -607,6 +663,7 @@ def clickhouse_settings():
     missing = [CLICKHOUSE_ENV[key] for key, value in settings.items() if not value]
     if missing:
         pytest.skip(f'ClickHouse is not configured: {", ".join(missing)} unset')
+    require_service('ClickHouse', settings['host'], settings['port'])
     return dict(settings, port=int(settings['port']))
 
 
@@ -647,6 +704,7 @@ def kafka_bootstrap():
     server = os.getenv('MAGE_TEST_KAFKA_BOOTSTRAP')
     if not server:
         pytest.skip('Kafka is not configured: MAGE_TEST_KAFKA_BOOTSTRAP unset')
+    require_url('Kafka', server)
     return server
 
 
@@ -656,6 +714,7 @@ def spark_remote():
     remote = os.getenv('MAGE_TEST_SPARK_REMOTE')
     if not remote:
         pytest.skip('Spark Connect is not configured: MAGE_TEST_SPARK_REMOTE unset')
+    require_url('Spark Connect', remote)
     return remote
 
 
@@ -680,6 +739,7 @@ def trino_settings():
     host, port = os.getenv('MAGE_TEST_TRINO_HOST'), os.getenv('MAGE_TEST_TRINO_PORT')
     if not (host and port):
         pytest.skip('Trino is not configured: MAGE_TEST_TRINO_HOST or MAGE_TEST_TRINO_PORT unset')
+    require_service('Trino', host, port)
     return dict(host=host, port=int(port), user='mage')
 
 
@@ -743,6 +803,7 @@ def rabbitmq_settings():
     port = os.getenv('MAGE_TEST_RABBITMQ_PORT')
     if not port:
         pytest.skip('RabbitMQ is not configured: MAGE_TEST_RABBITMQ_PORT unset')
+    require_service('RabbitMQ', '127.0.0.1', port)
     return dict(
         connection_host='127.0.0.1',
         connection_port=int(port),
@@ -784,6 +845,7 @@ def db2_settings():
     port = os.getenv('MAGE_TEST_DB2_PORT')
     if not port:
         pytest.skip('Db2 is not configured: MAGE_TEST_DB2_PORT unset')
+    require_service('Db2', '127.0.0.1', port)
     pytest.importorskip('ibm_db')
     return dict(database='testdb', host='127.0.0.1', port=int(port), user='db2inst1',
                 password=os.environ['MAGE_TEST_DB2_PASSWORD'])
@@ -800,6 +862,7 @@ def mssql_settings():
     port = os.getenv('MAGE_TEST_MSSQL_PORT')
     if not port:
         pytest.skip('SQL Server is not configured: MAGE_TEST_MSSQL_PORT unset')
+    require_service('SQL Server', os.getenv('MAGE_TEST_MSSQL_HOST', '127.0.0.1'), port)
     pytest.importorskip('pymssql')
     # Babelfish in compose by default; MAGE_TEST_MSSQL_USER=sa and a port of SQL Server or
     # Azure SQL Edge run the same tests on Microsoft's engine (on a developer's machine).
@@ -881,6 +944,7 @@ def ibm_mq():
     port = os.getenv('MAGE_TEST_IBM_MQ_PORT')
     if not port:
         pytest.skip('IBM MQ is not configured: MAGE_TEST_IBM_MQ_PORT unset')
+    require_service('IBM MQ', '127.0.0.1', port)
     library = os.getenv('MAGE_TEST_MQ_LIBRARY')
     if not library or not os.path.exists(library):
         pytest.skip('The IBM MQ client library is not configured: MAGE_TEST_MQ_LIBRARY unset')
@@ -901,6 +965,7 @@ def toxiproxy_url():
     url = os.getenv('MAGE_TEST_TOXIPROXY_URL')
     if not url:
         pytest.skip('Toxiproxy is not configured: MAGE_TEST_TOXIPROXY_URL unset')
+    require_url('Toxiproxy', url)
     return url
 
 
@@ -909,6 +974,7 @@ def nats_url():
     url = os.getenv('MAGE_TEST_NATS_URL')
     if not url:
         pytest.skip('NATS is not configured: MAGE_TEST_NATS_URL unset')
+    require_url('NATS', url)
     return url
 
 
@@ -917,6 +983,7 @@ def activemq_port():
     port = os.getenv('MAGE_TEST_ACTIVEMQ_PORT')
     if not port:
         pytest.skip('ActiveMQ is not configured: MAGE_TEST_ACTIVEMQ_PORT unset')
+    require_service('ActiveMQ', '127.0.0.1', port)
     return int(port)
 
 
