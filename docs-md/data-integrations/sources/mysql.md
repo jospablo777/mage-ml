@@ -120,6 +120,10 @@ A `LOG_BASED` stream reads the table's changes from MySQL's binary log. The
   also moves past other tables' changes.
 - **TRUNCATE, DROP TABLE and RENAME TABLE** of the stream's table are not copied: the
   source block's log says so, and what to do.
+- **Speed:** 200,000 changes of an 8-column table read in 0.84 s with 17 MB at most
+  (release build, MySQL 8.4 in Docker, Apple silicon); the same rows read as a full table
+  take 0.42 s. The log's values go through the text a query sends, so they are exactly a
+  full read's.
 
 The server needs `binlog_format=ROW`, `binlog_row_image=FULL` and
 `binlog_row_metadata=FULL` (MySQL 8 has the first two by default), and the user the

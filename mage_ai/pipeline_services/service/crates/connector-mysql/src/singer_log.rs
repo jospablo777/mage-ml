@@ -469,12 +469,9 @@ fn text_of(
 
 /// A change's values for the stream's columns (by name; a column the change lacks is
 /// null), cast as a full read casts them.
-fn values(
-    row: &BinlogRow,
-    kinds: &[Kind],
-    columns: &[Selected],
-    zone: Option<i64>,
-) -> Result<Vec<PyValue>, SingerError> {
+/// Where each selected column is in a change's row (by name; None: the row lacks it),
+/// worked out once per event: a table's rows in one event share their columns.
+fn positions(row: &BinlogRow, columns: &[Selected]) -> Vec<Option<usize>> {
     let names: Vec<String> = row
         .columns_ref()
         .iter()
@@ -482,8 +479,22 @@ fn values(
         .collect();
     columns
         .iter()
-        .map(|column| {
-            let Some(index) = names.iter().position(|n| *n == column.name) else {
+        .map(|column| names.iter().position(|n| *n == column.name))
+        .collect()
+}
+
+fn values(
+    row: &BinlogRow,
+    kinds: &[Kind],
+    positions: &[Option<usize>],
+    columns: &[Selected],
+    zone: Option<i64>,
+) -> Result<Vec<PyValue>, SingerError> {
+    columns
+        .iter()
+        .zip(positions)
+        .map(|(column, position)| {
+            let Some(index) = *position else {
                 return Ok(PyValue::Null);
             };
             let failed = |why: String| invalid(format!("column {}: {why}", column.name));
@@ -673,15 +684,18 @@ pub(crate) async fn read_changes(
                     )));
                 };
                 let mut row_kinds: Option<Vec<Kind>> = None;
+                let mut row_positions: Option<Vec<Option<usize>>> = None;
+                let at = format!("{current}:{header_end}");
                 for row in changed.rows(map) {
                     let (before, after_image) =
                         row.map_err(|e| invalid(format!("MySQL: a changed row: {e}")))?;
                     let image = before.as_ref().or(after_image.as_ref());
                     let Some(image) = image else { continue };
                     let row_kinds = row_kinds.get_or_insert_with(|| kinds(image, known_table));
-                    let at = format!("{current}:{header_end}");
+                    let row_positions =
+                        row_positions.get_or_insert_with(|| positions(image, &columns));
                     let read = |row: &BinlogRow| {
-                        values(row, row_kinds, &columns, zone).map_err(|e| {
+                        values(row, row_kinds, row_positions, &columns, zone).map_err(|e| {
                             invalid(format!("Stream {table}, a change at {at} in the log: {e}"))
                         })
                     };
