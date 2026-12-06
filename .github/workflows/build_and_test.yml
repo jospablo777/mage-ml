@@ -742,6 +742,8 @@ jobs:
           MAGE_TEST_MSSQL_USER: sa
           MAGE_TEST_MSSQL_PASSWORD: Mage_dev_12345
           MAGE_TEST_MSSQL_DATABASE: master
+          # The network cut tests proxy this compose service (Babelfish's is mssql).
+          MAGE_TEST_MSSQL_SERVICE: sqlserver
         run: >-
           make -C integration_tests ci-tests TESTS="integration_tests/mssql"
           REPORT=results-sqlserver.xml

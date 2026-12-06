@@ -42,10 +42,24 @@ def cdc_database(mssql_settings):
     with connection.cursor() as cursor:
         cursor.execute('EXEC sys.sp_cdc_enable_db')
     yield name, connection
+    # CDC's own work in the database deadlocked the DROP in CI (1205): CDC goes first, and a
+    # drop chosen as a deadlock victim is tried again.
+    with connection.cursor() as cursor:
+        try:
+            cursor.execute('EXEC sys.sp_cdc_disable_db')
+        except pymssql.Error:
+            pass
     connection.close()
-    with admin.cursor() as cursor:
-        cursor.execute(f'ALTER DATABASE {name} SET SINGLE_USER WITH ROLLBACK IMMEDIATE')
-        cursor.execute(f'DROP DATABASE {name}')
+    for attempt in range(3):
+        try:
+            with admin.cursor() as cursor:
+                cursor.execute(f'ALTER DATABASE {name} SET SINGLE_USER WITH ROLLBACK IMMEDIATE')
+                cursor.execute(f'DROP DATABASE {name}')
+            break
+        except pymssql.OperationalError as error:
+            if '1205' not in str(error) or attempt == 2:
+                raise
+            time.sleep(2)
     admin.close()
 
 

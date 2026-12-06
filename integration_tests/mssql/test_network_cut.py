@@ -1,10 +1,12 @@
 """
 The SQL Server destination and source through a network cut (integration_tests/network_cut.py):
-every TDS connection reset for a second in the middle of the work, on the compose server
-(Babelfish). The destination finishes with every row once; the source's output is the same
-as an uninterrupted read's.
+every TDS connection reset for a second in the middle of the work. The proxy forwards to the
+compose service under test: MAGE_TEST_MSSQL_SERVICE (`mssql`, Babelfish, by default; CI's
+SQL Server step sets `sqlserver`). The destination finishes with every row once; the source's
+output is the same as an uninterrupted read's.
 """
 import json
+import os
 import subprocess
 
 from integration_tests.mssql.test_singer import execute, rows, run
@@ -12,6 +14,11 @@ from integration_tests.network_cut import proxied, run_through_cut
 from integration_tests.postgres.test_integrations import singer_binary
 
 ROWS = 100_000
+# The server under test, as toxiproxy reaches it in the compose network. Proxying Babelfish
+# while the test checked SQL Server, the cuts went to the other server.
+UPSTREAM = f"{os.getenv('MAGE_TEST_MSSQL_SERVICE', 'mssql')}:1433"
+# Answers held to this many KB a second: a fast server finished before the cut otherwise.
+RATE_KB = 3000
 
 
 def config(mssql_settings, schema, host, port, **extra):
@@ -32,7 +39,7 @@ def test_the_destination_writes_every_row_once_through_a_cut(
               for i in range(ROWS)]
     lines.append(dict(type='STATE', value=dict(bookmarks=dict(orders=dict(id=ROWS - 1)))))
     path.write_text('\n'.join(json.dumps(line) for line in lines) + '\n')
-    with proxied(toxiproxy_url, 'mssql:1433') as (proxy, host, port):
+    with proxied(toxiproxy_url, UPSTREAM, rate_kb=RATE_KB) as (proxy, host, port):
         state = tmp_path / 'state.json'
         command = [singer_binary(), 'singer', 'destination', 'mssql', '--log_to_stdout', '1',
                    '--config_json', json.dumps(config(mssql_settings, schema, host, port,
@@ -67,7 +74,7 @@ def test_the_source_reads_every_row_once_through_a_cut(
                     json.dumps(direct), '--catalog', str(catalog_path),
                     '--output_file_path', str(whole)], check=True, capture_output=True,
                    timeout=600)
-    with proxied(toxiproxy_url, 'mssql:1433') as (proxy, host, port):
+    with proxied(toxiproxy_url, UPSTREAM, rate_kb=RATE_KB) as (proxy, host, port):
         healed = tmp_path / 'healed.jsonl'
         result, during = run_through_cut(
             [singer_binary(), 'singer', 'source', 'mssql', '--config_json',
