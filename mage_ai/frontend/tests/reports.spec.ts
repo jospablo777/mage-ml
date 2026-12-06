@@ -31,11 +31,10 @@ test.beforeAll(async ({ playwright }, testInfo) => {
 });
 
 test.afterAll(async () => {
+  // The whole folder: deleting its files left an empty folder per run.
   for (const name of [GOOD, BAD]) {
-    for (const file of ['report.yaml', 'report.py']) {
-      await api.call('DELETE', `files/${encodeURIComponent(`reports/${name}/${file}`)}`)
-        .catch(() => null);
-    }
+    await api.call('DELETE', `folders/${encodeURIComponent(`reports/${name}`)}`)
+      .catch(() => null);
   }
   await apiContext.dispose();
 });

@@ -30,10 +30,7 @@ test.beforeAll(async ({ playwright }, testInfo) => {
 
 test.afterAll(async () => {
   await api.call('PUT', `data_apps/${NAME}`, { data_app: { action: 'stop' } }).catch(() => null);
-  for (const file of ['app.yaml', 'app.py']) {
-    await api.call('DELETE', `files/${encodeURIComponent(`apps/${NAME}/${file}`)}`)
-      .catch(() => null);
-  }
+  await api.call('DELETE', `folders/${encodeURIComponent(`apps/${NAME}`)}`).catch(() => null);
   await apiContext.dispose();
 });
 
