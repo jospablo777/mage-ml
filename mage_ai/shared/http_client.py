@@ -4,6 +4,7 @@ from typing import Dict
 import requests
 
 from mage_ai.shared.hash import ignore_keys_with_blank_values
+from mage_ai.shared.http_timeout import HTTP_TIMEOUT_SECONDS
 
 
 class HttpClient:
@@ -28,12 +29,14 @@ class HttpClient:
                 url,
                 headers=self.headers,
                 params=ignore_keys_with_blank_values(params),
+                timeout=HTTP_TIMEOUT_SECONDS,
             )
         elif method == 'POST':
             response = requests.post(
                 url,
                 data=json.dumps(ignore_keys_with_blank_values(payload)),
                 headers=self.headers,
+                timeout=HTTP_TIMEOUT_SECONDS,
             )
         if response is not None:
             response.raise_for_status()

@@ -52,6 +52,7 @@ from mage_ai.orchestration.run_lineage import current_pipeline_run_id
 from mage_ai.orchestration.trigger_rules import missing_upstream_outputs
 from mage_ai.shared.dates import utc_now
 from mage_ai.shared.hash import merge_dict
+from mage_ai.shared.http_timeout import HTTP_TIMEOUT_SECONDS
 from mage_ai.shared.utils import clean_name
 
 
@@ -1796,6 +1797,7 @@ class BlockExecutor:
             headers={
                 'Content-Type': 'application/json',
             },
+            timeout=HTTP_TIMEOUT_SECONDS,
         )
         self.logger.info(
             f'Callback response: {response.text}',

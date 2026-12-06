@@ -4,6 +4,7 @@ import requests
 
 from mage_ai.server.logger import Logger
 from mage_ai.services.slack.config import SlackConfig
+from mage_ai.shared.http_timeout import HTTP_TIMEOUT_SECONDS
 
 logger = Logger().new_server_logger(__name__)
 
@@ -27,6 +28,7 @@ def send_slack_message(config: SlackConfig, message: str, title: str = None) -> 
     response = requests.post(
         config.webhook_url,
         json.dumps(payload),
+        timeout=HTTP_TIMEOUT_SECONDS,
     )
 
     try:

@@ -1,6 +1,7 @@
 import requests
 
 from mage_ai.services.telegram.config import TelegramConfig
+from mage_ai.shared.http_timeout import HTTP_TIMEOUT_SECONDS
 
 
 def send_telegram_message(config: TelegramConfig, message: str, title: str) -> None:
@@ -16,5 +17,5 @@ def send_telegram_message(config: TelegramConfig, message: str, title: str) -> N
 
     requests.post(
         url=config.webhook_url,
-        json=payload
+        json=payload, timeout=HTTP_TIMEOUT_SECONDS
     )

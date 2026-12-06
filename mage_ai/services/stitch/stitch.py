@@ -1,4 +1,9 @@
+import time
 from datetime import datetime, timedelta
+from typing import Dict, List, Optional, Union
+
+import requests
+
 from mage_ai.services.stitch.config import StitchConfig
 from mage_ai.services.stitch.constants import (
     DEFAULT_POLL_INTERVAL,
@@ -6,9 +11,7 @@ from mage_ai.services.stitch.constants import (
     STITCH_BASE_URL,
 )
 from mage_ai.shared.http_client import HttpClient
-from typing import Dict, List, Optional, Union
-import requests
-import time
+from mage_ai.shared.http_timeout import HTTP_TIMEOUT_SECONDS
 
 LOG_TEXT_FOR_STREAMS_WITH_EXTRACTED_ROWS = \
     'com.stitchdata.target-stitch-avro.flush-pipeline - send-stream-record-count-impl'
@@ -201,7 +204,7 @@ class StitchClient(HttpClient):
 
     def __get_logs_for_extraction(self, stitch_client_id: int, job_name: str) -> str:
         url = f'{STITCH_BASE_URL}/{stitch_client_id}/extractions/{job_name}'
-        response = requests.get(url, headers=self.headers)
+        response = requests.get(url, headers=self.headers, timeout=HTTP_TIMEOUT_SECONDS)
         return response.text
 
     def __get_streams_extracted_from_extraction_job(

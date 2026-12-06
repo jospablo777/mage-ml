@@ -6,6 +6,7 @@ import boto3
 import requests
 
 from mage_ai.shared.config import BaseConfig
+from mage_ai.shared.http_timeout import METADATA_TIMEOUT_SECONDS
 
 ECS_CONTAINER_METADATA_URI_VAR = 'ECS_CONTAINER_METADATA_URI_V4'
 
@@ -32,9 +33,13 @@ class EcsConfig(BaseConfig):
         if ecs_container_metadata_uri is None:
             return dict()
 
-        container_metadata = requests.get(ecs_container_metadata_uri).json()
+        container_metadata = requests.get(
+            ecs_container_metadata_uri, timeout=METADATA_TIMEOUT_SECONDS,
+        ).json()
         container_name = container_metadata['Name']
-        task_metadata = requests.get(ecs_container_metadata_uri + '/task').json()
+        task_metadata = requests.get(
+            ecs_container_metadata_uri + '/task', timeout=METADATA_TIMEOUT_SECONDS,
+        ).json()
         cluster = task_metadata.get('Cluster').split('/')[-1]
         task_definition = task_metadata.get('Family')
         task_arn = task_metadata.get('TaskARN')

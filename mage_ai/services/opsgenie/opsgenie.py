@@ -1,6 +1,9 @@
-from mage_ai.services.opsgenie.config import OpsgenieConfig
-import requests
 import json
+
+import requests
+
+from mage_ai.services.opsgenie.config import OpsgenieConfig
+from mage_ai.shared.http_timeout import HTTP_TIMEOUT_SECONDS
 
 
 def send_opsgenie_alert(
@@ -33,7 +36,8 @@ def send_opsgenie_alert(
     }
 
     print(f'Creating Opsgenie Alert {payload}')
-    response = requests.post(url, headers=headers, data=json.dumps(payload))
+    response = requests.post(url, headers=headers, data=json.dumps(payload),
+                             timeout=HTTP_TIMEOUT_SECONDS)
 
     if response.status_code == 202:
         print(f'Alert successfully opened: {message}')

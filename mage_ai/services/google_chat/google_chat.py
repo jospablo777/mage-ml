@@ -1,5 +1,7 @@
-from mage_ai.services.google_chat.config import GoogleChatConfig
 import requests
+
+from mage_ai.services.google_chat.config import GoogleChatConfig
+from mage_ai.shared.http_timeout import HTTP_TIMEOUT_SECONDS
 
 
 def send_google_chat_message(
@@ -12,4 +14,5 @@ def send_google_chat_message(
         json={
             'text': '*{title}*\n{message}'.format(title=title, message=message),
         },
+        timeout=HTTP_TIMEOUT_SECONDS,
     )

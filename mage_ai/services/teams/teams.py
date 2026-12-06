@@ -1,6 +1,7 @@
 import requests
 
 from mage_ai.services.teams.config import TeamsConfig
+from mage_ai.shared.http_timeout import HTTP_TIMEOUT_SECONDS
 
 
 def send_teams_message(
@@ -18,4 +19,5 @@ def send_teams_message(
                     'activitySubtitle': message,
                 }],
             },
+            timeout=HTTP_TIMEOUT_SECONDS,
         )
