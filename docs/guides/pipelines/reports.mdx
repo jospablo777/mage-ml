@@ -121,7 +121,9 @@ A render without email settings, or whose email failed, says so in its history.
 ## The Reports page, CLI and API
 
 **Reports**, in the left navigation, lists the reports the user may read, with how each one
-renders, its last render and its error. **Render now** (editors) starts a render; a row
+renders, its last render and its error. Errors are for editors: the end of a notebook's
+traceback can hold code, data or what its author printed, and viewers read that the render
+failed. **Render now** (editors) starts a render; a row
 opens the history, with a link to each render.
 
 ```bash

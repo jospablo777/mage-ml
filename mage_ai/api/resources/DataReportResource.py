@@ -14,6 +14,20 @@ def _not_found(message: str) -> ApiError:
     return ApiError(dict(ApiError.RESOURCE_NOT_FOUND, message=message))
 
 
+def _for_reader(record, user):
+    """A render as this user reads it: its error (the end of the notebook's traceback, which
+    can hold code, data or what the author printed) for editors only; others read that it
+    failed."""
+    from mage_ai.api.utils import has_at_least_editor_role
+    from mage_ai.data_preparation.repo_manager import get_project_uuid
+    from mage_ai.orchestration.constants import Entity
+
+    if not record or not record.get('error') or \
+            has_at_least_editor_role(user, Entity.PROJECT, get_project_uuid()):
+        return record
+    return dict(record, error='The render failed; an editor can read why.')
+
+
 class DataReportResource(GenericResource):
     """
     Scheduled reports (mage_ai/apps/reports.py): GET /api/data_reports lists the reports the
@@ -35,8 +49,8 @@ class DataReportResource(GenericResource):
             # A broken report has no role yet: editors see it, to fix it.
             role = report.get('role') or 'editor'
             if reports.may_read(user, dict(report, role=role)):
-                found.append(dict(report, rendering=reports.is_rendering(
-                    _repo(user), report['name'])))
+                found.append(dict(report, latest=_for_reader(report.get('latest'), user),
+                                  rendering=reports.is_rendering(_repo(user), report['name'])))
         return cls.build_result_set(found, user, **kwargs)
 
     @classmethod
@@ -50,7 +64,7 @@ class DataReportResource(GenericResource):
             raise _not_found(str(error))
         if not reports.may_read(user, report):
             raise _not_found(f'No report {pk}.')
-        found = reports.renders(repo, report['name'])
+        found = [_for_reader(r, user) for r in reports.renders(repo, report['name'])]
         return cls(dict(
             report, latest=found[0] if found else None, renders=found,
             rendering=reports.is_rendering(repo, report['name']),

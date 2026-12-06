@@ -141,3 +141,30 @@ class DataReportsApiTest(BaseApiTestCase):
                                            pk='broken_report')
         self.assertEqual(code, 404, response)
         self.assertIn('kind is notebook, python or quarto', response['error']['message'])
+
+    async def test_render_errors_are_for_editors(self):
+        # The end of a notebook's traceback can hold code, data or what its author printed.
+        import json
+        from pathlib import Path
+
+        Role.create_default_roles()
+        viewer = create_user(roles_new=[Role.get_role('Viewer')])
+        editor = create_user(roles_new=[Role.get_role('Editor')])
+        folder = Path(self.repo_path, reports.RENDERS_DIR, 'open_report', '20261206T010000Z-abcd')
+        folder.mkdir(parents=True)
+        (folder / 'render.json').write_text(json.dumps(dict(
+            id='20261206T010000Z-abcd', status='failed', started_at='2026-12-06T01:00:00+00:00',
+            error='KeyError: password=hunter2')))
+        with patch('mage_ai.api.utils.REQUIRE_USER_AUTHENTICATION', True), \
+                patch('mage_ai.api.policies.BasePolicy.REQUIRE_USER_AUTHENTICATION', True):
+            for user, shown in ((viewer, False), (editor, True)):
+                code, detail = await self.answer(action=constants.DETAIL,
+                                                 resource='data_reports', pk='open_report',
+                                                 user=user)
+                self.assertIsNone(code, detail)
+                text = json.dumps(detail)
+                self.assertEqual('hunter2' in text, shown)
+                self.assertEqual(detail['data_report']['latest']['status'], 'failed')
+                code, listed = await self.answer(action=constants.LIST, resource='data_reports',
+                                                 user=user)
+                self.assertEqual('hunter2' in json.dumps(listed), shown)
