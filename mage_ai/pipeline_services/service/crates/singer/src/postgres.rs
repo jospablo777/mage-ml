@@ -45,6 +45,22 @@ pub fn full_table_name(schema: &str, table: &str) -> String {
     format!("{}.{}", quote(schema), quote(table))
 }
 
+/// The longest name PostgreSQL keeps (NAMEDATALEN - 1 bytes); it cuts a longer one at a
+/// character boundary.
+pub const MAX_IDENTIFIER_BYTES: usize = 63;
+
+/// A name as PostgreSQL stores it: cut to [`MAX_IDENTIFIER_BYTES`] at a character boundary.
+pub fn stored_identifier(name: &str) -> &str {
+    if name.len() <= MAX_IDENTIFIER_BYTES {
+        return name;
+    }
+    let mut end = MAX_IDENTIFIER_BYTES;
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    &name[..end]
+}
+
 /// How a destination names its columns.
 #[derive(Debug, Clone, Copy)]
 pub struct Naming {
@@ -53,8 +69,47 @@ pub struct Naming {
 }
 
 impl Naming {
+    /// A column's name as the table has it: cleaned as Python cleaned it, then cut as
+    /// PostgreSQL cuts it. Compared uncut with the table's own names, a column longer than
+    /// 63 bytes looked missing on every sync after the first, which then failed adding it.
     pub fn clean(&self, name: &str) -> String {
-        clean_column_name(name, self.lower_case, self.allow_reserved_words)
+        stored_identifier(&clean_column_name(
+            name,
+            self.lower_case,
+            self.allow_reserved_words,
+        ))
+        .to_string()
+    }
+
+    /// Source columns that become the same column of the table (cleaning, cutting), as a
+    /// message that names them; PostgreSQL refused the table with "specified more than once".
+    pub fn duplicate_columns<'a>(
+        &self,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> Option<String> {
+        let mut seen: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
+        let mut clashes = Vec::new();
+        for name in names {
+            let column = self.clean(name);
+            match seen.get(&column) {
+                Some(first) => {
+                    clashes.push(format!("{first:?} and {name:?} both become {column:?}"))
+                }
+                None => {
+                    seen.insert(column, name);
+                }
+            }
+        }
+        if clashes.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "Columns of the stream become the same column of the table: {}. PostgreSQL keeps \
+             the first 63 bytes of a name, and names are cleaned (lower case, characters other \
+             than letters, digits and _ replaced). Rename one of each pair before the \
+             destination, in a transformer.",
+            clashes.join("; ")
+        ))
     }
 
     /// A column as a quoted identifier: cleaned, then quoted as Python writes it
@@ -194,6 +249,48 @@ mod tests {
     use super::*;
     use crate::schema::columns;
     use crate::schema::tests::schema;
+
+    const NAMING: Naming = Naming {
+        lower_case: true,
+        allow_reserved_words: false,
+    };
+
+    #[test]
+    fn names_are_cut_as_postgresql_cuts_them() {
+        let long = "a_very_long_column_name_that_goes_on_and_on_for_more_than_sixty_three_bytes";
+        assert_eq!(NAMING.clean(long), &long[..63]);
+        assert_eq!(NAMING.clean("short"), "short");
+        // 'é' is two bytes; the cut does not split it.
+        let accents = "é".repeat(40);
+        assert_eq!(NAMING.clean(&accents), "é".repeat(31));
+        assert_eq!(stored_identifier(&accents).len(), 62);
+    }
+
+    #[test]
+    fn columns_that_become_one_are_named() {
+        let base = "a_very_long_column_name_that_goes_on_and_on_for_more_than_sixty_three";
+        let one = format!("{base}_one");
+        let two = format!("{base}_two");
+        let message = NAMING
+            .duplicate_columns([one.as_str(), two.as_str(), "id"])
+            .unwrap();
+        assert!(
+            message.contains(&format!("{one:?} and {two:?} both become")),
+            "{message}"
+        );
+        let message = NAMING
+            .duplicate_columns(["Name", "name", "a-b", "a_b"])
+            .unwrap();
+        assert!(
+            message.contains("\"Name\" and \"name\" both become \"name\""),
+            "{message}"
+        );
+        assert!(
+            message.contains("\"a-b\" and \"a_b\" both become \"a_b\""),
+            "{message}"
+        );
+        assert!(NAMING.duplicate_columns(["id", "name"]).is_none());
+    }
 
     #[test]
     fn create_table_matches_python() {

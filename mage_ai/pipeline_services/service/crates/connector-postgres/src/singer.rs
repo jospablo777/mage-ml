@@ -389,6 +389,9 @@ async fn prepare_table(
             .await
             .map_err(|e| db_error("creating the schema", e))?;
     }
+    if let Some(message) = naming.duplicate_columns(columns.iter().map(|c| c.name.as_str())) {
+        return Err(SingerError::Invalid(message));
+    }
     let exists = transaction
         .query_opt(
             "SELECT 1 FROM pg_tables WHERE schemaname = $1 AND tablename = $2",

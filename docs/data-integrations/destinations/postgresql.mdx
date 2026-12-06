@@ -55,6 +55,11 @@ Apple silicon):
 | Again, every row updated by key | 22.5 s | 4.2 s |
 | Peak memory | 1.11 GB | 0.23 GB |
 
+- Column names longer than 63 bytes are cut there, as PostgreSQL cuts them, and synced
+  again and again under that name (the Python program failed the second sync of such a
+  table). Two columns of a stream that become the same column, cut or cleaned (`Name` and
+  `name` with `lower_case`, `a-b` and `a_b`), stop the sync with an error that names both:
+  rename one before the destination, in a transformer.
 - Each batch (up to `maximum_batch_size_mb`, 100 MB of lines by default) is one
   transaction: it is written whole or not at all, and the state moves on only after it
   commits. A run stopped in the middle of a batch leaves none of its rows; the next run
