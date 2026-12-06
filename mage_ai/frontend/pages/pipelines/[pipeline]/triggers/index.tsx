@@ -74,6 +74,7 @@ function PipelineSchedules({
     revalidateOnFocus: false,
   });
   const pipeline = useMemo(() => data?.pipeline || pipelineProp, [data?.pipeline, pipelineProp]);
+  const pipelineLoaded = !!data?.pipeline;
 
   const [errors, setErrors] = useState<ErrorsType>(null);
   const [triggerErrors, setTriggerErrors] = useState<ErrorsType>(null);
@@ -403,7 +404,9 @@ function PipelineSchedules({
       resetPageOnFilterApply
       secondaryButtonProps={!isCreateDisabled && {
         beforeIcon: <Once size={ICON_SIZE_SMALL} />,
-        disabled: isViewerRole,
+        // The popup keeps the pipeline it opens with: opened before the pipeline loaded, it
+        // had no typed variables to ask for, and a required one went unasked (I-914).
+        disabled: isViewerRole || !pipelineLoaded,
         isLoading: isLoadingCreateOnceSchedule,
         label: 'Run@once',
         onClick: showModal,
@@ -423,6 +426,7 @@ function PipelineSchedules({
     isLoadingCreateOnceSchedule,
     isViewerRole,
     newTriggerFromInteractionsButtonMemo,
+    pipelineLoaded,
     pipelineUUID,
     router,
     showModal,
