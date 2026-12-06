@@ -32,7 +32,21 @@ def _with_tags(repo_path: str, entry: Dict, found: Dict, user) -> Dict:
         if not column['tags'] and name in suggested:
             column['suggested'] = dict(tag='pii', reason=suggested[name])
     return dict(found, columns=columns, column_tags=tags,
-                tag_definitions=column_tags.definitions(repo_path))
+                tag_definitions=column_tags.definitions(repo_path),
+                shares=_shares_of(repo_path, entry['id']))
+
+
+def _shares_of(repo_path: str, dataset_id: str):
+    """The Delta Sharing shares (shares.yaml) that carry a dataset, and as which table."""
+    from mage_ai.data_preparation import sharing
+
+    try:
+        found = sharing.load(repo_path)
+    except sharing.SharingError as error:
+        return [dict(error=str(error))]
+    return [dict(share=s['name'], schema=t['schema'], table=t['name'],
+                 recipients=s['recipients'], include_tagged=t['include_tagged'])
+            for s in found for t in s['tables'] if t['dataset'] == dataset_id]
 
 
 class DatasetResource(GenericResource):

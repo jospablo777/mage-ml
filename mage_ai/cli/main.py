@@ -480,6 +480,7 @@ import mage_ai.cli.quality  # noqa: E402,F401
 import mage_ai.cli.promotions  # noqa: E402,F401
 import mage_ai.cli.reports  # noqa: E402,F401
 import mage_ai.cli.apps  # noqa: E402,F401
+import mage_ai.cli.shares  # noqa: E402,F401
 import mage_ai.cli.spark  # noqa: E402,F401
 import mage_ai.cli.projects  # noqa: E402,F401
 import mage_ai.cli.languages  # noqa: E402,F401

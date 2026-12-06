@@ -57,6 +57,7 @@ from mage_ai.orchestration.utils.distributed_lock import DistributedLock
 from mage_ai.server.api.apps import AppProxyHandler
 from mage_ai.server.api.base import BaseHandler
 from mage_ai.server.api.blocks import ApiPipelineBlockAnalysisHandler
+from mage_ai.server.api.delta_sharing import routes as delta_sharing_routes
 from mage_ai.server.api.downloads import ApiDownloadHandler, ApiResourceDownloadHandler
 from mage_ai.server.api.events import (
     ApiEventHandler,
@@ -310,6 +311,7 @@ def make_app(
         (r'/promotions', MainPageHandler),
         (r'/reports', MainPageHandler),
         (r'/apps/(?P<name>[a-z][a-z0-9_]{0,63})(?P<rest>/.*)?', AppProxyHandler),
+        *delta_sharing_routes(),
         (
             r'/reports/(?P<name>[a-z][a-z0-9_]{0,63})/(?P<render_id>[\w\-]+)',
             ReportPageHandler,

@@ -350,6 +350,8 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Datasets](guides/pipelines/datasets.md)
 - [Column tags and masking](guides/pipelines/column-governance.md)
 - [Mask personal data for viewers](guides/pipelines/mask-personal-data.md)
+- [Delta Sharing](guides/pipelines/delta-sharing.md)
+- [Share a dataset with a partner](guides/pipelines/share-a-dataset.md)
 - [Experiments with MLflow](guides/pipelines/experiments.md)
 - [Model release checks](guides/pipelines/model-releases.md)
 - [Model inference](guides/pipelines/model-inference.md)

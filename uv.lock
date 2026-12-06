@@ -2188,6 +2188,38 @@ wheels = [
 ]
 
 [[package]]
+name = "delta-kernel-rust-sharing-wrapper"
+version = "0.3.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/db/25/75373f92d71de4eb9d906ad26125d9b7d9c98106491a8ca31466cef41c90/delta_kernel_rust_sharing_wrapper-0.3.4.tar.gz", hash = "sha256:6e13bdf8f8c311821637eef9dc9b79dae5e0208fea27b53cd959b01b09b000b4", size = 23547, upload-time = "2026-10-28T01:47:14.179Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9a/2b/589a6827d19464d72750b37584a10af876597efce89fd2630245f9e77068/delta_kernel_rust_sharing_wrapper-0.3.4-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:a00aa370aec891971966fcbc811242304786580dc81c7ca8b893c80ec7095d50", size = 11207696, upload-time = "2026-10-28T01:32:45.335Z" },
+    { url = "https://files.pythonhosted.org/packages/6e/c3/a5921366273cf064669f7d0708ae41183d2c2858a4183a798bac277cd028/delta_kernel_rust_sharing_wrapper-0.3.4-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:edf67ab8fe37407894dfb0bad5ba49dad4ed3350fe61238786fed2e3c438906c", size = 10642262, upload-time = "2026-10-28T01:32:50.954Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/e9/82bc2968f2c5e96bb17d5226d2a6e979dbb82c5d3d0898a7e49fc75e23f0/delta_kernel_rust_sharing_wrapper-0.3.4-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:b458d5a66d29588a983c3ea4fc4bd731d2a9080b70a8f3985e7fa48dd7d38421", size = 12846912, upload-time = "2026-10-28T01:47:10.273Z" },
+    { url = "https://files.pythonhosted.org/packages/27/de/8db736795a7ada3d67b8f78aeb04a37368d4f19819596995ba5ad2438439/delta_kernel_rust_sharing_wrapper-0.3.4-cp310-abi3-win_amd64.whl", hash = "sha256:79b9a81e8b774e6b6b10b4d2508dca6bf9950f8b4761f9eb1079a724c5a12c16", size = 10381592, upload-time = "2026-10-28T01:47:12.454Z" },
+]
+
+[[package]]
+name = "delta-sharing"
+version = "1.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "certifi" },
+    { name = "delta-kernel-rust-sharing-wrapper" },
+    { name = "fsspec" },
+    { name = "jwcrypto" },
+    { name = "pandas" },
+    { name = "pyarrow" },
+    { name = "requests" },
+    { name = "yarl" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fd/2d/5931a8ad3584479fe1e9990558ee2bff676820cd8229834c9158ff6f65b1/delta_sharing-1.5.0.tar.gz", hash = "sha256:3fe43051726a3e2453be55ba277e93e1a22ce492261d3146ca6acddd53e9a0a7", size = 33058, upload-time = "2026-11-12T01:40:41.84Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/de/58/4e409c68c239a1becac6889fbb9973cbca5c6798169bbb443a1617e9d026/delta_sharing-1.5.0-py3-none-any.whl", hash = "sha256:704234713e7dda464f023a32d93980fb25f90d14fe0694bb2b2fb8f77f07df3d", size = 36071, upload-time = "2026-11-12T01:40:40.736Z" },
+]
+
+[[package]]
 name = "deltalake"
 version = "1.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -4075,6 +4107,19 @@ wheels = [
 ]
 
 [[package]]
+name = "jwcrypto"
+version = "1.6.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fd/fa/92e27bc1b178bd367c304ea0eb3be4228e1c2f2651ded39ae5d7a2d07957/jwcrypto-1.6.3.tar.gz", hash = "sha256:a1e7c6bfffc40c57e2994271834eed1ba87184b1c211a1c817a28ecc88b0f569", size = 121372, upload-time = "2026-12-02T14:29:57.143Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/da/45/01e38f13323111fd99b52a21b995ea55bfbf14740111ec2ea22ea44cb915/jwcrypto-1.6.3-py3-none-any.whl", hash = "sha256:36c4e1a187a034b7f14172c88970d8c6e0cdbc411eef1adcd6bf289ec2ae7598", size = 126122, upload-time = "2026-12-02T14:29:56.049Z" },
+]
+
+[[package]]
 name = "kafka-python"
 version = "2.3.2"
 source = { registry = "https://pypi.org/simple" }
@@ -5004,6 +5049,7 @@ dev = [
     { name = "black" },
     { name = "catboost" },
     { name = "commitizen" },
+    { name = "delta-sharing" },
     { name = "interrogate" },
     { name = "isort" },
     { name = "mypy" },
@@ -5210,6 +5256,7 @@ dev = [
     { name = "black" },
     { name = "catboost" },
     { name = "commitizen" },
+    { name = "delta-sharing", specifier = ">=1.3" },
     { name = "interrogate" },
     { name = "isort" },
     { name = "mypy" },

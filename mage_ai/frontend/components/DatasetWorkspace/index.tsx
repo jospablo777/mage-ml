@@ -104,6 +104,14 @@ export type DatasetType = {
   rows?: number;
   runs?: { at: string; block_run_id: number; pipeline_run_id: number; status: string }[];
   source?: string;
+  shares?: {
+    error?: string;
+    include_tagged?: string[];
+    recipients?: string[];
+    schema?: string;
+    share?: string;
+    table?: string;
+  }[];
   tag_definitions?: { [tag: string]: { description: string; readers: string } };
   time_column?: string;
   max_age?: string;
@@ -425,6 +433,23 @@ function Detail({ id, select }: { id: string; select: (id: string) => void }) {
             : <Text muted small>No registered dataset</Text>}
         </Spacing>
       ))}
+
+      {dataset.shares?.length > 0 && (
+        <Spacing mt={2}>
+          <Text bold small>Shared through Delta Sharing</Text>
+          {dataset.shares.map(item => item.error ? (
+            <Text danger key="error" small>{item.error}</Text>
+          ) : (
+            <Text key={`${item.share}.${item.schema}.${item.table}`} small>
+              {item.share}.{item.schema}.{item.table}, with{' '}
+              {item.recipients?.length ? item.recipients.join(', ') : 'no recipient yet'}
+              {item.include_tagged?.length
+                ? `; tagged columns shared: ${item.include_tagged.join(', ')}`
+                : '; tagged columns left out'}
+            </Text>
+          ))}
+        </Spacing>
+      )}
 
       {dataset.columns?.length > 0 && (
         <Spacing mt={2}>

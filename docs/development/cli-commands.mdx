@@ -448,6 +448,20 @@ mage apps <project_path>
 mage apps <project_path> <app_name> [--port 8600]
 ```
 
+## Delta Sharing
+
+#### `shares`
+
+List the project's shares (`shares.yaml`) with their tables, versions and recipients'
+tokens; make a recipient's token as a profile file (shown once), or revoke a recipient's
+tokens. See [Delta Sharing](/guides/pipelines/delta-sharing).
+
+```bash
+mage shares <project_path>
+mage shares <project_path> token <share> <recipient> [--days 365] [--endpoint URL] [--output file.share]
+mage shares <project_path> revoke <share> <recipient>
+```
+
 ## Run timelines
 
 #### `run-timeline`

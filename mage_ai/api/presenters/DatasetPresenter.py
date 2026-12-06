@@ -24,6 +24,7 @@ class DatasetPresenter(BasePresenter):
         'published_at',
         'rows',
         'runs',
+        'shares',
         'source',
         'tag_definitions',
         'time_column',

@@ -20,3 +20,5 @@ services/*/.env*
 # Scheduled reports (rendered HTML, the schedule state) and data apps (output, pids)
 .mage/reports/
 .mage/apps/
+# Delta Sharing: recipients' token hashes, the URL signing key, shared copies
+.mage/sharing/
