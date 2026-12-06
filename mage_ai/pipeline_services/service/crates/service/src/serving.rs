@@ -698,16 +698,50 @@ pub(crate) fn rollout_command(
     ExitCode::SUCCESS
 }
 
-/// Moves the models' rollouts on every MAGE_SERVICE_ROLLOUT_TICK_SECONDS (rollout.rs).
+/// Moves the models' rollouts on every MAGE_SERVICE_ROLLOUT_TICK_SECONDS (rollout.rs). With
+/// a PostgreSQL run history the replicas share them, and the holder of a lease decides.
 pub(crate) async fn rollout_loop(service: Arc<Service>) {
     let every = crate::rollout::interval();
+    // Another replica takes over after three missed ticks, and not sooner than 30 seconds.
+    let lease_seconds = (every.as_secs_f64() * 3.0).ceil().max(30.0) as i64;
+    let mut deciding = false;
     loop {
         let (data, models) = (service.data_dir.clone(), service.manifest.models.clone());
+        let ledger = service.ledger.clone();
         let ticks = tokio::task::spawn_blocking(move || {
-            crate::rollout::tick(&data, &models, chrono::Utc::now())
+            if !ledger.is_shared() {
+                return (
+                    crate::rollout::tick(&data, &models, chrono::Utc::now()),
+                    None,
+                );
+            }
+            let owner = ledger.instance().to_string();
+            let lease = ledger.acquire_lease(crate::rollout::LEASE, &owner, lease_seconds);
+            let controller = matches!(lease, Ok(true));
+            let ticks = crate::rollout::tick_shared(
+                &ledger,
+                &data,
+                &models,
+                chrono::Utc::now(),
+                controller,
+            );
+            (ticks, Some(lease.map_err(|e| e.to_string())))
         })
         .await
         .unwrap_or_default();
+        let (ticks, lease) = ticks;
+        match lease {
+            Some(Ok(true)) if !deciding => {
+                log::info("This replica decides the model rollouts.");
+                deciding = true;
+            }
+            Some(Ok(false)) if deciding => {
+                log::warn("Another replica decides the model rollouts now.");
+                deciding = false;
+            }
+            Some(Err(error)) => log::error(&format!("The rollout lease failed: {error}")),
+            _ => {}
+        }
         for tick in ticks {
             report_rollout(&service, &tick);
         }

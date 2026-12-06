@@ -540,7 +540,21 @@ rollout under the pipelines: the model and its status, then the challenger, its 
 step, or the reason it rolled back.
 [Roll out a new model version](../guides/pipelines/model-rollout.md) walks through one.
 
-Each replica decides from its own records: shares can differ between replicas for a while.
+With several replicas, how they agree depends on the run history:
+
+| Run history | Who decides | Over which rows |
+|---|---|---|
+| SQLite (the default) | Each replica, for itself; shares can differ between replicas for a while | Its own |
+| PostgreSQL (`MAGE_SERVICE_LEDGER_URL`) | One replica, the holder of the `rollouts` lease; another takes over within 30 seconds (three ticks when longer) after it stops | Every replica's: each records its tally of the step in the run history |
+
+With PostgreSQL, every replica copies the shared state to its own `<data>/rollouts` and
+its callers get the same share, a pause or rollback from any replica holds for all, and
+`/v1/rollouts` shows the step over all replicas (`replicas` counts them). The 95th
+percentile time per row is then within 0.5 % of the exact one: each replica sends counts
+in fine time buckets, not every call's time. `/metrics` stays per replica, so a sum over
+replicas counts each row once. A replica keeps its name for the tally in
+`<data>/rollouts/replica`, so a restart on the same data directory does not count its
+rows twice.
 
 ### Promote a model
 

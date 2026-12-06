@@ -124,6 +124,8 @@ pub struct StepStats {
     pub agreement: Option<f64>,
     pub mean_abs_diff: Option<f64>,
     pub last_error: Option<String>,
+    /// Replicas whose records these are: 1, or each one's when they share the rollout.
+    pub replicas: u64,
 }
 
 impl StepStats {
@@ -350,6 +352,136 @@ fn p95(mut values: Vec<f64>) -> Option<f64> {
     Some(values[rank - 1])
 }
 
+/// Relative accuracy of the latency sketch: a quantile from it is within 0.5 % of the true
+/// one.
+const SKETCH_ACCURACY: f64 = 0.005;
+/// Below this many milliseconds a row counts as zero.
+const SKETCH_FLOOR: f64 = 1e-6;
+
+fn sketch_gamma() -> f64 {
+    (1.0 + SKETCH_ACCURACY) / (1.0 - SKETCH_ACCURACY)
+}
+
+/// Milliseconds per row of a step's calls. Exact within a replica; across replicas, merged
+/// as counts in logarithmic buckets (a 95th percentile can't be merged from each replica's
+/// own), within SKETCH_ACCURACY.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Latencies {
+    #[serde(skip)]
+    values: Vec<f64>,
+    buckets: std::collections::BTreeMap<i32, u64>,
+}
+
+impl Latencies {
+    fn add(&mut self, ms: f64) {
+        self.values.push(ms);
+        let bucket = if ms < SKETCH_FLOOR {
+            i32::MIN
+        } else {
+            (ms.ln() / sketch_gamma().ln()).ceil() as i32
+        };
+        *self.buckets.entry(bucket).or_default() += 1;
+    }
+
+    /// Adds another replica's; the result is the sketch's.
+    fn merge(&mut self, other: &Latencies) {
+        self.values.clear();
+        for (bucket, count) in &other.buckets {
+            *self.buckets.entry(*bucket).or_default() += count;
+        }
+    }
+
+    fn p95(&self) -> Option<f64> {
+        if !self.values.is_empty() {
+            return p95(self.values.clone());
+        }
+        let total: u64 = self.buckets.values().sum();
+        if total == 0 {
+            return None;
+        }
+        let rank = ((0.95 * total as f64).ceil() as u64).clamp(1, total);
+        let mut seen = 0;
+        for (bucket, count) in &self.buckets {
+            seen += count;
+            if seen >= rank {
+                if *bucket == i32::MIN {
+                    return Some(0.0);
+                }
+                // The middle of (gamma^(k-1), gamma^k], in relative terms.
+                let gamma = sketch_gamma();
+                return Some(2.0 * gamma.powi(*bucket) / (gamma + 1.0));
+            }
+        }
+        None
+    }
+}
+
+/// A step's counts, from one replica's records or merged from several (shared rollouts).
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Tally {
+    pub calls: u64,
+    pub served_rows: u64,
+    pub fallback_rows: u64,
+    pub unkeyed_rows: u64,
+    pub last_error: Option<String>,
+    pub challenger_ms: Latencies,
+    pub champion_ms: Latencies,
+    pub compared_rows: u64,
+    pub agreed_rows: u64,
+    pub diff_sum: f64,
+    pub diff_count: u64,
+    /// A compared pair was not two numbers: no mean difference.
+    pub non_numeric: bool,
+    /// Replicas merged into it; 1 for one's own.
+    #[serde(default)]
+    pub replicas: u64,
+}
+
+impl Tally {
+    pub fn merge(&mut self, other: &Tally) {
+        self.calls += other.calls;
+        self.served_rows += other.served_rows;
+        self.fallback_rows += other.fallback_rows;
+        self.unkeyed_rows += other.unkeyed_rows;
+        if other.last_error.is_some() {
+            self.last_error.clone_from(&other.last_error);
+        }
+        self.challenger_ms.merge(&other.challenger_ms);
+        self.champion_ms.merge(&other.champion_ms);
+        self.compared_rows += other.compared_rows;
+        self.agreed_rows += other.agreed_rows;
+        self.diff_sum += other.diff_sum;
+        self.diff_count += other.diff_count;
+        self.non_numeric |= other.non_numeric;
+        self.replicas += other.replicas;
+    }
+
+    pub fn stats(&self) -> StepStats {
+        let mut stats = StepStats {
+            calls: self.calls,
+            served_rows: self.served_rows,
+            fallback_rows: self.fallback_rows,
+            unkeyed_rows: self.unkeyed_rows,
+            challenger_ms_p95: self.challenger_ms.p95(),
+            champion_ms_p95: self.champion_ms.p95(),
+            compared_rows: self.compared_rows,
+            last_error: self.last_error.clone(),
+            replicas: self.replicas,
+            ..StepStats::default()
+        };
+        if stats.seen() > 0 {
+            stats.error_rate = Some(stats.fallback_rows as f64 / stats.seen() as f64);
+        }
+        if self.compared_rows > 0 {
+            stats.agreement = Some(self.agreed_rows as f64 / self.compared_rows as f64);
+            if !self.non_numeric && self.diff_count > 0 {
+                stats.mean_abs_diff = Some(self.diff_sum / self.diff_count as f64);
+            }
+        }
+        stats
+    }
+}
+
 /// The step's statistics: the challenger's records written since `since`.
 pub fn step_stats(
     shadow_dir: &Path,
@@ -357,6 +489,11 @@ pub fn step_stats(
     challenger: &str,
     since: DateTime<Utc>,
 ) -> StepStats {
+    step_tally(shadow_dir, model, challenger, since).stats()
+}
+
+/// The counts of the challenger's records written since `since`, on this replica.
+pub fn step_tally(shadow_dir: &Path, model: &str, challenger: &str, since: DateTime<Utc>) -> Tally {
     let folder = shadow_dir.join(model).join(challenger);
     let first_day = since.date_naive();
     let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
@@ -372,9 +509,10 @@ pub fn step_stats(
         })
         .collect();
     files.sort();
-    let mut stats = StepStats::default();
-    let (mut ours, mut theirs) = (Vec::new(), Vec::new());
-    let (mut agreed, mut diffs, mut numeric) = (0u64, Vec::new(), true);
+    let mut tally = Tally {
+        replicas: 1,
+        ..Tally::default()
+    };
     for path in files {
         let Ok(file) = std::fs::File::open(&path) else {
             continue;
@@ -389,19 +527,19 @@ pub fn step_stats(
             }
             match record["kind"].as_str() {
                 Some("serve") => {
-                    stats.calls += 1;
+                    tally.calls += 1;
                     let count = |key: &str| record[key].as_u64().unwrap_or(0);
-                    stats.served_rows += count("challenger_rows");
-                    stats.fallback_rows += count("fallback_rows");
-                    stats.unkeyed_rows += count("unkeyed_rows");
+                    tally.served_rows += count("challenger_rows");
+                    tally.fallback_rows += count("fallback_rows");
+                    tally.unkeyed_rows += count("unkeyed_rows");
                     if let Some(error) = record["error"].as_str() {
-                        stats.last_error = Some(error.to_string());
+                        tally.last_error = Some(error.to_string());
                     }
                     if let (Some(ms), rows) =
                         (record["challenger_ms"].as_f64(), count("challenger_rows"))
                         && rows > 0
                     {
-                        theirs.push(ms / rows as f64);
+                        tally.challenger_ms.add(ms / rows as f64);
                     }
                     // The champion's own rows only: a call with a fallback timed both.
                     if let (Some(ms), rows) =
@@ -409,36 +547,28 @@ pub fn step_stats(
                         && rows > 0
                         && count("fallback_rows") == 0
                     {
-                        ours.push(ms / rows as f64);
+                        tally.champion_ms.add(ms / rows as f64);
                     }
                 }
                 Some("row") => {
-                    stats.compared_rows += 1;
+                    tally.compared_rows += 1;
                     let (mine, other) = (&record["champion"], &record["challenger"]);
                     if mine == other {
-                        agreed += 1;
+                        tally.agreed_rows += 1;
                     }
                     match (mine.as_f64(), other.as_f64()) {
-                        (Some(a), Some(b)) if numeric => diffs.push((a - b).abs()),
-                        _ => numeric = false,
+                        (Some(a), Some(b)) if !tally.non_numeric => {
+                            tally.diff_sum += (a - b).abs();
+                            tally.diff_count += 1;
+                        }
+                        _ => tally.non_numeric = true,
                     }
                 }
                 _ => {}
             }
         }
     }
-    if stats.seen() > 0 {
-        stats.error_rate = Some(stats.fallback_rows as f64 / stats.seen() as f64);
-    }
-    stats.challenger_ms_p95 = p95(theirs);
-    stats.champion_ms_p95 = p95(ours);
-    if stats.compared_rows > 0 {
-        stats.agreement = Some(agreed as f64 / stats.compared_rows as f64);
-        if numeric && !diffs.is_empty() {
-            stats.mean_abs_diff = Some(diffs.iter().sum::<f64>() / diffs.len() as f64);
-        }
-    }
-    stats
+    tally
 }
 
 pub fn state_path(data_dir: &Path, model: &str) -> PathBuf {
@@ -508,6 +638,14 @@ pub fn tick(data_dir: &Path, models: &[Model], now: DateTime<Utc>) -> Vec<Tick> 
     ticks
 }
 
+fn settings<'a>(models: &'a [Model], model: &str) -> Result<&'a Rollout, String> {
+    models
+        .iter()
+        .find(|m| m.name == model)
+        .and_then(|m| m.rollout.as_ref())
+        .ok_or_else(|| format!("model {model} has no rollout"))
+}
+
 /// A person's action on a model's rollout; the state after it.
 pub fn act_on(
     data_dir: &Path,
@@ -517,18 +655,221 @@ pub fn act_on(
     who: &str,
 ) -> Result<State, String> {
     let _writing = WRITING.lock().unwrap_or_else(|p| p.into_inner());
-    let Some(rollout) = models
-        .iter()
-        .find(|m| m.name == model)
-        .and_then(|m| m.rollout.as_ref())
-    else {
-        return Err(format!("model {model} has no rollout"));
-    };
+    let rollout = settings(models, model)?;
     let now = Utc::now();
     let state = initial(rollout, read_state(data_dir, model), now);
     let after = act(&state, action, who, now)?;
     write_state(data_dir, model, &after)?;
     Ok(after)
+}
+
+// Replicas that share a PostgreSQL run history share their rollouts (ROLLOUTS.md stage 4):
+// the state is in the ledger, one replica (the lease holder) decides it, and each replica
+// copies it to its state file, which its workers read. Each replica records its tally of
+// the step in the ledger; the decision is over all of them.
+
+/// The lease of the replica that decides shared rollouts.
+pub const LEASE: &str = "rollouts";
+
+/// This replica's name for its tally. Kept in the data directory, so a restart on the same
+/// directory replaces its tally instead of counting its records twice.
+pub fn replica_id(data_dir: &Path) -> String {
+    use std::io::Write;
+
+    let path = data_dir.join("rollouts").join("replica");
+    let read = || {
+        std::fs::read_to_string(&path)
+            .ok()
+            .map(|text| text.trim().to_string())
+            .filter(|text| !text.is_empty())
+    };
+    if let Some(id) = read() {
+        return id;
+    }
+    let id = uuid::Uuid::now_v7().to_string();
+    let _ = std::fs::create_dir_all(data_dir.join("rollouts"));
+    // create_new: two processes on one directory keep the first one's.
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+    {
+        Ok(mut file) => {
+            let _ = file.write_all(id.as_bytes());
+            id
+        }
+        Err(_) => read().unwrap_or(id),
+    }
+}
+
+fn step_key(state: &State) -> String {
+    format!(
+        "{}@{}",
+        state.challenger,
+        state.step_started_at.to_rfc3339()
+    )
+}
+
+/// The shared state and its revision. One that can't be read is replaced at its revision.
+fn shared_state(
+    ledger: &crate::ledger::Ledger,
+    model: &str,
+) -> Result<(Option<State>, Option<i64>), String> {
+    Ok(
+        match ledger.rollout_state(model).map_err(|e| e.to_string())? {
+            None => (None, None),
+            Some((text, revision)) => (serde_json::from_str(&text).ok(), Some(revision)),
+        },
+    )
+}
+
+/// Records this replica's tally of the state's step; returns every replica's, merged.
+fn shared_tally(
+    ledger: &crate::ledger::Ledger,
+    data_dir: &Path,
+    model: &str,
+    state: &State,
+    prune: bool,
+) -> Result<Tally, String> {
+    let key = step_key(state);
+    let own = step_tally(
+        &data_dir.join("shadow"),
+        model,
+        &state.challenger,
+        state.step_started_at,
+    );
+    let text = serde_json::to_string(&own).map_err(|e| e.to_string())?;
+    ledger
+        .put_rollout_tally(model, &replica_id(data_dir), &key, &text)
+        .map_err(|e| e.to_string())?;
+    let mut total = Tally::default();
+    for text in ledger
+        .rollout_tallies(model, &key, prune)
+        .map_err(|e| e.to_string())?
+    {
+        if let Ok(tally) = serde_json::from_str::<Tally>(&text) {
+            total.merge(&tally);
+        }
+    }
+    Ok(total)
+}
+
+/// The step's statistics over every replica that shares the rollout.
+pub fn shared_step_stats(
+    ledger: &crate::ledger::Ledger,
+    data_dir: &Path,
+    model: &str,
+    state: &State,
+) -> Result<StepStats, String> {
+    shared_tally(ledger, data_dir, model, state, false).map(|tally| tally.stats())
+}
+
+/// Copies the shared state to this replica's file when it differs.
+fn follow(data_dir: &Path, model: &str, state: &State) -> Result<(), String> {
+    if read_state(data_dir, model).as_ref() != Some(state) {
+        write_state(data_dir, model, state)?;
+    }
+    Ok(())
+}
+
+/// One pass when replicas share the rollouts: each records its tally and follows the shared
+/// state; the `controller` (the lease holder) also decides. The ticks are the controller's
+/// only, so a change is logged and alerted once.
+pub fn tick_shared(
+    ledger: &crate::ledger::Ledger,
+    data_dir: &Path,
+    models: &[Model],
+    now: DateTime<Utc>,
+    controller: bool,
+) -> Vec<Tick> {
+    let _writing = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    let mut ticks = Vec::new();
+    for model in models {
+        let Some(rollout) = &model.rollout else {
+            continue;
+        };
+        match tick_shared_model(ledger, data_dir, &model.name, rollout, now, controller) {
+            Ok(Some(tick)) => ticks.push(tick),
+            Ok(None) => {}
+            Err(error) => crate::log::error(&format!(
+                "The shared rollout of model {} could not be checked; this replica keeps \
+                 its last state: {error}",
+                model.name
+            )),
+        }
+    }
+    ticks
+}
+
+fn tick_shared_model(
+    ledger: &crate::ledger::Ledger,
+    data_dir: &Path,
+    model: &str,
+    rollout: &Rollout,
+    now: DateTime<Utc>,
+    controller: bool,
+) -> Result<Option<Tick>, String> {
+    let (shared, revision) = shared_state(ledger, model)?;
+    if !controller {
+        if let Some(state) = shared {
+            shared_tally(ledger, data_dir, model, &state, false)?;
+            follow(data_dir, model, &state)?;
+        }
+        return Ok(None);
+    }
+    // The first controller starts from its own file, from before the rollout was shared.
+    let before = shared.clone().or_else(|| read_state(data_dir, model));
+    let state = initial(rollout, before.clone(), now);
+    let stats = shared_tally(ledger, data_dir, model, &state, true)?.stats();
+    let decision = decide(rollout, &state, &stats, now);
+    let after = apply(rollout, &state, &decision, now).unwrap_or(state);
+    if shared.as_ref() != Some(&after) {
+        let text = serde_json::to_string(&after).map_err(|e| e.to_string())?;
+        if !ledger
+            .put_rollout_state(model, &text, revision)
+            .map_err(|e| e.to_string())?
+        {
+            // Someone acted on another replica meanwhile; the next tick starts from theirs.
+            return Ok(None);
+        }
+    }
+    follow(data_dir, model, &after)?;
+    Ok(Some(Tick {
+        model: model.to_string(),
+        before,
+        after,
+        decision,
+    }))
+}
+
+/// A person's action on a shared rollout, from any replica.
+pub fn act_on_shared(
+    ledger: &crate::ledger::Ledger,
+    data_dir: &Path,
+    models: &[Model],
+    model: &str,
+    action: &str,
+    who: &str,
+) -> Result<State, String> {
+    let _writing = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    let rollout = settings(models, model)?;
+    for _ in 0..5 {
+        let (shared, revision) = shared_state(ledger, model)?;
+        let now = Utc::now();
+        let state = initial(rollout, shared.or_else(|| read_state(data_dir, model)), now);
+        let after = act(&state, action, who, now)?;
+        let text = serde_json::to_string(&after).map_err(|e| e.to_string())?;
+        if ledger
+            .put_rollout_state(model, &text, revision)
+            .map_err(|e| e.to_string())?
+        {
+            follow(data_dir, model, &after)?;
+            return Ok(after);
+        }
+    }
+    Err(format!(
+        "the rollout of model {model} kept changing on other replicas; try again"
+    ))
 }
 
 /// Seconds between ticks: MAGE_SERVICE_ROLLOUT_TICK_SECONDS, 30 by default.
@@ -840,5 +1181,139 @@ mod tests {
             "a rolled_back rollout can't promote"
         );
         assert!(act_on(dir.path(), &[], "churn", "pause", "ana").is_err());
+    }
+
+    #[test]
+    fn merged_latencies_keep_the_95th_percentile_within_half_a_percent() {
+        let (mut first, mut second, mut whole) =
+            (Tally::default(), Tally::default(), Tally::default());
+        for i in 1..=2000u32 {
+            let ms = f64::from(i) * 0.37 + f64::from(i % 7) * 11.0;
+            whole.challenger_ms.add(ms);
+            if i % 3 == 0 { &mut first } else { &mut second }
+                .challenger_ms
+                .add(ms);
+        }
+        let exact = whole.challenger_ms.p95().unwrap();
+        // Through the ledger: the values stay with their replica, the buckets travel.
+        let mut merged = Tally::default();
+        for tally in [&first, &second] {
+            let text = serde_json::to_string(tally).unwrap();
+            merged.merge(&serde_json::from_str(&text).unwrap());
+        }
+        let sketched = merged.challenger_ms.p95().unwrap();
+        assert!(
+            ((sketched - exact) / exact).abs() <= SKETCH_ACCURACY,
+            "{sketched} against {exact}"
+        );
+        // Zeros count, as zero.
+        let mut zeros = Latencies::default();
+        zeros.add(0.0);
+        let mut far = Latencies::default();
+        far.merge(&zeros);
+        assert_eq!(far.p95(), Some(0.0));
+        assert_eq!(Latencies::default().p95(), None);
+    }
+
+    #[test]
+    fn a_replica_keeps_its_name_across_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = replica_id(dir.path());
+        assert_eq!(replica_id(dir.path()), name);
+        assert_ne!(replica_id(tempfile::tempdir().unwrap().path()), name);
+    }
+
+    /// Two replicas sharing a run history on PostgreSQL (`MAGE_TEST_POSTGRES_URL`).
+    #[test]
+    fn replicas_share_a_rollout_decided_over_all_their_rows() {
+        use crate::ledger::{Ledger, Location};
+
+        let Ok(url) = std::env::var("MAGE_TEST_POSTGRES_URL") else {
+            eprintln!("MAGE_TEST_POSTGRES_URL is not set: skipped");
+            return;
+        };
+        let schema = format!("rollout_test_{}", uuid::Uuid::new_v4().simple());
+        let location = Location::Postgres {
+            url: url.clone(),
+            schema: schema.clone(),
+            service: "scoring".into(),
+        };
+        let (first, second) = (
+            Ledger::open_at(&location, true).unwrap(),
+            Ledger::open_at(&location, true).unwrap(),
+        );
+        let (here, there) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let model: Model = serde_json::from_value(serde_json::json!({
+            "name": "churn", "uri": "models:/churn/3", "path": "models/churn",
+            "sha256": "x", "rollout": rollout(),
+        }))
+        .unwrap();
+        let models = std::slice::from_ref(&model);
+        let serve = |dir: &Path, rows: u64| {
+            let folder = dir.join("shadow").join("churn").join("v4");
+            std::fs::create_dir_all(&folder).unwrap();
+            let record = serde_json::json!({
+                "kind": "serve", "at": "2026-12-03T10:00:10.000+00:00",
+                "challenger_rows": rows, "fallback_rows": 0, "champion_rows": rows,
+                "challenger_ms": 0.2 * rows as f64, "champion_ms": 0.2 * rows as f64,
+            });
+            std::fs::write(folder.join("2026-12-03.jsonl"), format!("{record}\n")).unwrap();
+        };
+
+        // A replica that doesn't decide waits for a shared state.
+        assert!(tick_shared(&second, there.path(), models, at(0), false).is_empty());
+        assert!(read_state(there.path(), "churn").is_none());
+        let ticks = tick_shared(&first, here.path(), models, at(0), true);
+        assert_eq!(ticks[0].after.share, 0.1);
+        assert!(tick_shared(&second, there.path(), models, at(1), false).is_empty());
+        assert_eq!(read_state(there.path(), "churn").unwrap().share, 0.1);
+
+        // 60 rows on each replica: the step's 100 are reached only together.
+        serve(here.path(), 60);
+        serve(there.path(), 60);
+        let ticks = tick_shared(&first, here.path(), models, at(66), true);
+        assert!(matches!(ticks[0].decision, Decision::Wait(_)));
+        tick_shared(&second, there.path(), models, at(67), false);
+        let ticks = tick_shared(&first, here.path(), models, at(70), true);
+        assert_eq!((ticks[0].after.step, ticks[0].after.share), (1, 0.5));
+        tick_shared(&second, there.path(), models, at(71), false);
+        assert_eq!(read_state(there.path(), "churn").unwrap().share, 0.5);
+        // Each replica's tally of the new step counts once it has ticked in it.
+        tick_shared(&first, here.path(), models, at(72), true);
+        let stats = shared_step_stats(
+            &second,
+            there.path(),
+            "churn",
+            &read_state(there.path(), "churn").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stats.replicas, 2);
+
+        // A person acts on the replica that doesn't decide; the deciding one follows.
+        let paused = act_on_shared(&second, there.path(), models, "churn", "pause", "ana").unwrap();
+        assert_eq!(paused.status, Status::Paused);
+        assert_eq!(
+            read_state(there.path(), "churn").unwrap().status,
+            Status::Paused
+        );
+        tick_shared(&first, here.path(), models, at(90), true);
+        assert_eq!(
+            read_state(here.path(), "churn").unwrap().status,
+            Status::Paused
+        );
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+                .await
+                .unwrap();
+            tokio::spawn(connection);
+            client
+                .batch_execute(&format!("DROP SCHEMA {schema} CASCADE"))
+                .await
+                .unwrap();
+        });
     }
 }

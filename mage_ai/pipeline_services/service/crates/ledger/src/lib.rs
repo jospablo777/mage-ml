@@ -110,7 +110,9 @@ pub const SQLITE_VERSION: i64 = 1;
 /// timestamps in ISO 8601 UTC, integers), so a statement means the same on both. Version 2
 /// keeps run logs (`run_logs`) and version 3 block output files up to a size
 /// (`run_outputs`), so every instance serves what another ran; a SQLite run history has one
-/// instance, whose files are enough.
+/// instance, whose files are enough. Version 4 shares model rollouts between replicas: the
+/// state one controller decides (`rollout_states`) and each replica's tally of the step
+/// (`rollout_tallies`).
 const POSTGRES_MIGRATIONS: &[&str] = &[
     r#"
 CREATE TABLE runs (
@@ -186,6 +188,22 @@ CREATE TABLE run_outputs (
     idx BIGINT NOT NULL,
     data BYTEA NOT NULL,
     PRIMARY KEY (run_id, block, idx)
+);
+"#,
+    r#"
+CREATE TABLE rollout_states (
+    model TEXT PRIMARY KEY,
+    state TEXT NOT NULL,
+    revision BIGINT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE rollout_tallies (
+    model TEXT NOT NULL,
+    replica TEXT NOT NULL,
+    step TEXT NOT NULL,
+    tally TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (model, replica)
 );
 "#,
 ];
@@ -1046,6 +1064,112 @@ impl Ledger {
         })
     }
 
+    /// Whether other instances share this run history (PostgreSQL); a SQLite one has one.
+    pub fn is_shared(&self) -> bool {
+        matches!(*self.store, Store::Postgres(_))
+    }
+
+    fn shared_only(&self) -> Result<()> {
+        if self.is_shared() {
+            Ok(())
+        } else {
+            Err(LedgerError::Version(
+                "rollouts are shared through a PostgreSQL run history only".into(),
+            ))
+        }
+    }
+
+    /// A model's shared rollout state, as JSON, and its revision.
+    pub fn rollout_state(&self, model: &str) -> Result<Option<(String, i64)>> {
+        self.shared_only()?;
+        let model = model.to_string();
+        self.store.run(move |db| {
+            db.query_one(
+                "SELECT state, revision FROM rollout_states WHERE model = ?1",
+                cells![model],
+            )?
+            .map(|row| Ok((row.text(0)?, row.int(1)?)))
+            .transpose()
+        })
+    }
+
+    /// Replaces a model's rollout state when its revision is still `expected` (`None`: there
+    /// is none yet). False when another instance changed it first.
+    pub fn put_rollout_state(
+        &self,
+        model: &str,
+        state: &str,
+        expected: Option<i64>,
+    ) -> Result<bool> {
+        self.shared_only()?;
+        let (model, state) = (model.to_string(), state.to_string());
+        self.store.run(move |db| {
+            let changed = match expected {
+                None => db.execute(
+                    "INSERT INTO rollout_states (model, state, revision, updated_at) \
+                     VALUES (?1, ?2, 1, db_now()) ON CONFLICT (model) DO NOTHING",
+                    cells![model, state],
+                )?,
+                Some(revision) => db.execute(
+                    "UPDATE rollout_states SET state = ?2, revision = revision + 1, \
+                     updated_at = db_now() WHERE model = ?1 AND revision = ?3",
+                    cells![model, state, revision],
+                )?,
+            };
+            Ok(changed == 1)
+        })
+    }
+
+    /// Records a replica's tally of a model's rollout step, replacing its earlier one.
+    pub fn put_rollout_tally(
+        &self,
+        model: &str,
+        replica: &str,
+        step: &str,
+        tally: &str,
+    ) -> Result<()> {
+        self.shared_only()?;
+        let (model, replica, step, tally) = (
+            model.to_string(),
+            replica.to_string(),
+            step.to_string(),
+            tally.to_string(),
+        );
+        self.store.run(move |db| {
+            db.execute(
+                "INSERT INTO rollout_tallies (model, replica, step, tally, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, db_now()) ON CONFLICT (model, replica) DO UPDATE \
+                 SET step = excluded.step, tally = excluded.tally, \
+                 updated_at = excluded.updated_at",
+                cells![model, replica, step, tally],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Every replica's tally of a model's rollout step; with `prune`, the tallies of other
+    /// steps go.
+    pub fn rollout_tallies(&self, model: &str, step: &str, prune: bool) -> Result<Vec<String>> {
+        self.shared_only()?;
+        let (model, step) = (model.to_string(), step.to_string());
+        self.store.run(move |db| {
+            if prune {
+                db.execute(
+                    "DELETE FROM rollout_tallies WHERE model = ?1 AND step <> ?2",
+                    cells![model.as_str(), step.as_str()],
+                )?;
+            }
+            db.query(
+                "SELECT tally FROM rollout_tallies WHERE model = ?1 AND step = ?2 \
+                 ORDER BY replica",
+                cells![model, step],
+            )?
+            .iter()
+            .map(|row| row.text(0))
+            .collect()
+        })
+    }
+
     /// Deletes finished runs older than the cutoff; returns their ids.
     pub fn prune(&self, older_than: DateTime<Utc>) -> Result<Vec<String>> {
         self.store.run(move |db| {
@@ -1461,6 +1585,14 @@ mod tests {
         assert_eq!(ledger.logs("r").unwrap(), None);
         ledger.put_output("r", "b", 0, vec![1]).unwrap();
         assert_eq!(ledger.output("r", "b", 0).unwrap(), None);
+    }
+
+    #[test]
+    fn a_sqlite_run_history_shares_no_rollouts() {
+        let ledger = Ledger::in_memory().unwrap();
+        assert!(!ledger.is_shared());
+        assert!(ledger.rollout_state("churn").is_err());
+        assert!(ledger.put_rollout_tally("churn", "r", "s", "{}").is_err());
     }
 
     #[test]
@@ -1958,6 +2090,65 @@ mod postgres_tests {
             idempotency_key: key,
             blocks,
         }
+    }
+
+    #[test]
+    fn rollouts_share_a_state_by_compare_and_set_and_a_tally_per_replica() {
+        let Some(url) = url() else { return };
+        let schema = schema();
+        let (me, other) = (open(&url, &schema, "first"), open(&url, &schema, "second"));
+        assert!(me.is_shared());
+        assert_eq!(me.rollout_state("churn").unwrap(), None);
+        assert!(me.put_rollout_state("churn", r#"{"a":1}"#, None).unwrap());
+        // The second to start a rollout loses, and reads the first one's.
+        assert!(
+            !other
+                .put_rollout_state("churn", r#"{"a":2}"#, None)
+                .unwrap()
+        );
+        let (state, revision) = other.rollout_state("churn").unwrap().unwrap();
+        assert_eq!((state.as_str(), revision), (r#"{"a":1}"#, 1));
+        assert!(
+            other
+                .put_rollout_state("churn", r#"{"a":3}"#, Some(1))
+                .unwrap()
+        );
+        // A change from a revision another instance already replaced is refused.
+        assert!(
+            !me.put_rollout_state("churn", r#"{"a":4}"#, Some(1))
+                .unwrap()
+        );
+        assert_eq!(
+            me.rollout_state("churn").unwrap(),
+            Some((r#"{"a":3}"#.to_string(), 2))
+        );
+
+        me.put_rollout_tally("churn", "r1", "v4@t1", "1").unwrap();
+        other
+            .put_rollout_tally("churn", "r2", "v4@t1", "2")
+            .unwrap();
+        other
+            .put_rollout_tally("churn", "r2", "v4@t1", "3")
+            .unwrap();
+        other
+            .put_rollout_tally("pricing", "r2", "v8@t1", "9")
+            .unwrap();
+        assert_eq!(
+            me.rollout_tallies("churn", "v4@t1", false).unwrap(),
+            ["1", "3"]
+        );
+        me.put_rollout_tally("churn", "r1", "v4@t2", "4").unwrap();
+        assert_eq!(me.rollout_tallies("churn", "v4@t2", true).unwrap(), ["4"]);
+        assert!(
+            me.rollout_tallies("churn", "v4@t1", false)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            me.rollout_tallies("pricing", "v8@t1", false).unwrap(),
+            ["9"]
+        );
+        drop_schema(&me, &schema);
     }
 
     #[test]

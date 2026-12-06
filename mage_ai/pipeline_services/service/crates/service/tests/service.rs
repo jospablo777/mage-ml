@@ -1618,9 +1618,9 @@ fn the_ledger_command_migrates_postgresql_and_imports_a_sqlite_history() {
         (output.status.success(), text)
     };
     let (ok, text) = ledger(&["migrate"]);
-    assert!(ok && text.contains("from version 0 to 3"), "{text}");
+    assert!(ok && text.contains("from version 0 to 4"), "{text}");
     let (ok, text) = ledger(&["migrate"]);
-    assert!(ok && text.contains("is at version 3"), "{text}");
+    assert!(ok && text.contains("is at version 4"), "{text}");
     let history = service.dir.path().join("data/runs.db");
     let history = history.to_str().unwrap();
     let (ok, text) = ledger(&["import", history]);

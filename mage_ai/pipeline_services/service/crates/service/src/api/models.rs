@@ -115,9 +115,10 @@ pub(crate) async fn rollouts(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     authorize(&state, &headers, Access::Read)?;
-    let (data, models) = (
+    let (data, models, ledger) = (
         state.service.data_dir.clone(),
         state.service.manifest.models.clone(),
+        state.service.ledger.clone(),
     );
     let list = tokio::task::spawn_blocking(move || {
         models
@@ -126,12 +127,21 @@ pub(crate) async fn rollouts(
                 let settings = model.rollout.as_ref()?;
                 let current = crate::rollout::read_state(&data, &model.name);
                 let step = current.as_ref().map(|s| {
-                    crate::rollout::step_stats(
-                        &data.join("shadow"),
-                        &model.name,
-                        &s.challenger,
-                        s.step_started_at,
-                    )
+                    // Shared rollouts: every replica's rows; this one's if the ledger fails.
+                    ledger
+                        .is_shared()
+                        .then(|| {
+                            crate::rollout::shared_step_stats(&ledger, &data, &model.name, s).ok()
+                        })
+                        .flatten()
+                        .unwrap_or_else(|| {
+                            crate::rollout::step_stats(
+                                &data.join("shadow"),
+                                &model.name,
+                                &s.challenger,
+                                s.step_started_at,
+                            )
+                        })
                 });
                 Some(json!({
                     "model": model.name,
@@ -161,15 +171,20 @@ pub(crate) async fn rollout_action(
         .map(|v| v.chars().take(80).collect::<String>())
         .filter(|v| !v.trim().is_empty())
         .unwrap_or_else(|| "the API".to_string());
-    let (data, models) = (
+    let (data, models, ledger) = (
         state.service.data_dir.clone(),
         state.service.manifest.models.clone(),
+        state.service.ledger.clone(),
     );
     let known = models
         .iter()
         .any(|m| m.name == model && m.rollout.is_some());
     let result = tokio::task::spawn_blocking(move || {
-        crate::rollout::act_on(&data, &models, &model, &action, &who)
+        if ledger.is_shared() {
+            crate::rollout::act_on_shared(&ledger, &data, &models, &model, &action, &who)
+        } else {
+            crate::rollout::act_on(&data, &models, &model, &action, &who)
+        }
     })
     .await
     .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

@@ -41,7 +41,7 @@ def register(mlflow_url, monkeypatch, broken=False) -> str:
     return name
 
 
-def start(mage_project, tmp_path, registered, rollout):
+def start(mage_project, tmp_path, registered, rollout, replicas=1, **env):
     from mage_ai.pipeline_services import export
 
     pipeline = build(mage_project, [dict(uuid='score', type='data_loader', code=SCORE)])
@@ -54,17 +54,22 @@ def start(mage_project, tmp_path, registered, rollout):
     directory = export.write(captured, str(tmp_path / 'service'), force=True)
     [model] = json.loads((directory / 'service.json').read_text())['models']
     assert model['rollout'] == rollout
-    service = RunningService(service_binary(), directory, tmp_path / 'data',
-                             MAGE_SERVICE_ROLLOUT_TICK_SECONDS='0.3')
-    service.start()
-    deadline = time.time() + 120
-    while time.time() < deadline:
-        try:
-            service.get('/healthz')
-            break
-        except OSError:
-            time.sleep(0.25)
-    return service, pipeline, block_uuid(pipeline, 'score')
+    services = [
+        RunningService(service_binary(), directory, tmp_path / f'data{index or ""}',
+                       MAGE_SERVICE_ROLLOUT_TICK_SECONDS='0.3', **env)
+        for index in range(replicas)
+    ]
+    for service in services:
+        service.start()
+        deadline = time.time() + 120
+        while time.time() < deadline:
+            try:
+                service.get('/healthz')
+                break
+            except OSError:
+                time.sleep(0.25)
+    block = block_uuid(pipeline, 'score')
+    return (services if replicas > 1 else services[0]), pipeline, block
 
 
 def rollout_state(service, until, timeout=30):
@@ -168,3 +173,59 @@ def test_a_failing_challenger_is_rolled_back_and_callers_keep_the_champion(
         assert "a rolled_back rollout can't promote" in printed.stderr
     finally:
         service.stop()
+
+
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
+def test_replicas_on_one_run_history_share_the_rollout_and_its_rows(
+        mage_project, mlflow_url, tmp_path, monkeypatch, postgres_settings, pg):
+    """
+    Two replicas on a PostgreSQL run history, each with its own data folder: the challenger
+    fails on 10 rows on each, under the step's 15 on either, and the decision over both
+    rolls it back on both (ROLLOUTS.md stage 4).
+    """
+    import uuid
+
+    from mage_ai.pipeline_services.models import served_by_challenger
+
+    registered = register(mlflow_url, monkeypatch, broken=True)
+    rollout = dict(challenger='v2', steps=[0.5, 1.0], hold_seconds=60.0, min_rows=15,
+                   gates=dict(max_error_rate=0.01), promote='auto')
+    s = postgres_settings
+    schema = f'rollouts_{uuid.uuid4().hex[:12]}'
+    services, pipeline, block = start(
+        mage_project, tmp_path, registered, rollout, replicas=2,
+        MAGE_SERVICE_LEDGER_URL=(
+            f"postgresql://{s['user']}:{s['password']}@{s['host']}:{s['port']}/{s['dbname']}"
+        ),
+        MAGE_SERVICE_LEDGER_SCHEMA=schema,
+    )
+    try:
+        for service in services:
+            rollout_state(service, lambda state: state['share'] == 0.5)
+        keys = range(1, 400)
+        theirs = [i for i in keys if served_by_challenger('churn', 'v2', i, 0.5)]
+        ours = [i for i in keys if not served_by_challenger('churn', 'v2', i, 0.5)]
+        first = theirs[:10] + ours[:10]
+        second = theirs[10:20] + ours[10:20]
+
+        run = request(services[0].port, pipeline, block, first)
+        assert [r['score'] for r in run['output']] == pytest.approx([2.0 * i for i in first])
+        # Ten failed rows are not the step's fifteen: it waits.
+        time.sleep(2)
+        for service in services:
+            [current] = service.get('/v1/rollouts')['rollouts']
+            assert current['state']['status'] == 'canary', current
+
+        request(services[1].port, pipeline, block, second)
+        for service in services:
+            rolled = rollout_state(service, lambda state: state['status'] == 'rolled_back')
+            assert rolled['state']['reason'].startswith('the challenger failed on 100 % of rows')
+            assert (rolled['step']['fallback_rows'], rolled['step']['replicas']) == (20, 2)
+        # One replica decided: one rollback in the history.
+        assert [c['status'] for c in rolled['state']['history']] == ['canary', 'rolled_back']
+    finally:
+        for service in services:
+            service.stop()
+        with pg.cursor() as cursor:
+            cursor.execute(f'DROP SCHEMA IF EXISTS {schema} CASCADE')
+        pg.commit()

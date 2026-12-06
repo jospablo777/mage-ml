@@ -187,11 +187,15 @@
   [Disk use](/guides/developer-ux/disk-use), tutorial
   [Free the room old builds take](/guides/developer-ux/free-disk-space).
 
-### Model rollouts in the console
+### Model rollouts in the console and across replicas
 
 - `mage-console` lists a service's model rollouts beside its pipelines: each model's status,
   its challenger with the share and step, and why a rolled-back one stopped. The service
   snapshot carries them (`rollout` on each model).
+- Replicas on a PostgreSQL run history share their model rollouts: one replica decides
+  over every replica's rows, and each follows the shared state, so callers get the same
+  share and a pause or rollback holds for all. The run history moves to version 4 at
+  start (`rollout_states`, `rollout_tallies`).
 
 ### A sturdier engine
 
