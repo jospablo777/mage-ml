@@ -44,8 +44,8 @@ driver; its behavior was ported from that program's code.
 - Discovery lists the schema's tables and their columns in column order, the primary key as
   the stream's key. Integers, `bit` (boolean), numbers (`decimal`, `numeric`, `money`,
   `float`, `real`), dates and times (date-time), other types as text.
-- `FULL_TABLE` and `INCREMENTAL` streams. A stream is one query; its rows stream in as the
-  server sends them. A read cut short by a lost connection continues after its last row
+- `FULL_TABLE`, `INCREMENTAL` and `LOG_BASED` ([below](#log-based-replication)) streams. A
+  stream is one query; its rows stream in as the server sends them. A read cut short by a lost connection continues after its last row
   when the stream has a key.
 - Values: integers and booleans as themselves, `decimal`, `numeric` and `money` exact with
   their scale's digits, `float` and `real` as numbers, text as it is (`char` padded), `text`
@@ -67,3 +67,40 @@ driver; its behavior was ported from that program's code.
 
 The [SQL Server to PostgreSQL tutorial](/guides/sqlserver-to-postgres) copies a table, then
 only its changed rows.
+
+## Log-based replication
+
+A `LOG_BASED` stream reads the table's changes from SQL Server's change data capture
+(CDC). The Python source refused it. The
+[SQL Server changes tutorial](/guides/sqlserver-log-based) runs one.
+
+- **The first sync** reads where CDC's log ends, then the table, then bookmarks that
+  position (`lsn`, as `0x` and 20 hex digits) and the table's capture instance.
+- **Each later sync** reads the capture instance's changes after the bookmark, up to where
+  the log ended when the sync began, in commit order. An insert or an update is the new
+  row; an update of the key comes as a delete of the old key and an insert; a delete is
+  the deleted row with `_mage_deleted_at` set to when it was read.
+- **Changes made while the table was first read** come again. The stream's SCHEMA sets the
+  table's key as its unique constraint (unless the catalog names one) with `UPDATE`, so the
+  destination updates them in place.
+
+Turn CDC on for the database and the table (a member of `sysadmin` for the first, of
+`db_owner` for the second):
+
+```sql
+EXEC sys.sp_cdc_enable_db;
+EXEC sys.sp_cdc_enable_table @source_schema = N'dbo', @source_name = N'orders',
+  @role_name = NULL;
+```
+
+SQL Server Agent runs CDC's capture job, which writes the changes; without it the source
+finds none and says so. The user reads the change tables (`db_owner`, or the gating role
+`@role_name` names).
+
+These stop the sync with the reason:
+
+- A table without CDC.
+- A selected column the capture instance does not capture: leave it out, or capture it
+  in a new capture instance (`@captured_column_list`).
+- A bookmark older than what CDC keeps (its cleanup job keeps three days by default).
+  Delete the stream's state to read the table again.

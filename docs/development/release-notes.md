@@ -22,9 +22,15 @@
   began, deletes marked with `_mage_deleted_at`. Every value is what a full read of the row
   gives. A purged or foreign bookmark, a missing `binlog_row_metadata=FULL` or replication
   privilege stops the sync with what to do. The Python source refused `LOG_BASED`, and
-  the UI offered it for PostgreSQL only; it now offers it for MySQL, MongoDB and DynamoDB too
+  the UI offered it for PostgreSQL only; it now offers it for MySQL, MongoDB, DynamoDB and
+  SQL Server too
   (I-835). ([guide](/data-integrations/sources/mysql#log-based-replication),
   [tutorial](/guides/mysql-log-based))
+- The SQL Server source reads `LOG_BASED` streams from change data capture: the first sync
+  reads the table and bookmarks where CDC's log ended, the next ones read the capture
+  instance's changes after it, deletes marked with `_mage_deleted_at`. The Python source
+  refused LOG_BASED (I-842). ([guide](/data-integrations/sources/mssql#log-based-replication),
+  [tutorial](/guides/sqlserver-log-based))
 - The DynamoDB source reads `LOG_BASED` streams from the table's DynamoDB stream, as
   tap-dynamodb does: the first sync scans the table, the next ones read each shard after
   its bookmark, deletes marked with `_mage_deleted_at`. The Python source read FULL_TABLE

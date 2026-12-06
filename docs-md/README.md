@@ -275,6 +275,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Copy a DynamoDB table into PostgreSQL](guides/dynamodb-to-postgres.md)
 - [Copy a DynamoDB table, then its changes](guides/dynamodb-log-based.md)
 - [Copy a SQL Server table into PostgreSQL](guides/sqlserver-to-postgres.md)
+- [Copy a SQL Server table, then its changes](guides/sqlserver-log-based.md)
 - [Load a PostgreSQL table into SQL Server](guides/postgres-to-sqlserver.md)
 - [SQL Server in Rust blocks and Polars](guides/sqlserver-rust-blocks.md)
 - [Load a Singer tap into PostgreSQL](guides/singer-tap-to-postgres.md)

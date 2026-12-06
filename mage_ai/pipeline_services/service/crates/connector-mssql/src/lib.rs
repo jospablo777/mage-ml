@@ -11,6 +11,7 @@
 
 pub mod bulk;
 pub mod singer_destination;
+mod singer_log;
 pub mod singer_source;
 pub mod sink;
 pub mod values;

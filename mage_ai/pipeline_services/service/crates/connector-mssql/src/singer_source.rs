@@ -1,6 +1,6 @@
 //! The SQL Server Singer source (ADR-0050): what `sources/mssql` read for FULL_TABLE and
 //! INCREMENTAL streams, with one query per stream whose rows stream in as the server sends
-//! them. The query and the lines come from [`mage_singer::source`] ([`SqlDialect::MsSql`]);
+//! them; LOG_BASED streams read change data capture ([`crate::singer_log`]). The query and the lines come from [`mage_singer::source`] ([`SqlDialect::MsSql`]);
 //! values as [`crate::values`] reads them.
 //!
 //! Discovery runs the Python source's query (columns of `schema`, their keys from the
@@ -59,8 +59,37 @@ async fn session(settings: &Settings) -> Result<Connection, SingerError> {
     Ok(conn)
 }
 
+/// The catalog with its LOG_BASED streams as FULL_TABLE (the shared planner reads no SQL
+/// Server log), and the LOG_BASED streams' ids.
+fn as_full_table(catalog: &PyValue) -> (PyValue, std::collections::HashSet<String>) {
+    let mut catalog = catalog.clone();
+    let mut log_based = std::collections::HashSet::new();
+    if let Some(PyValue::List(entries)) = catalog.get("streams").cloned() {
+        let entries = entries
+            .into_iter()
+            .map(|mut entry| {
+                if entry.get("replication_method").and_then(PyValue::as_str) == Some("LOG_BASED") {
+                    if let Some(id) = entry
+                        .get("tap_stream_id")
+                        .or_else(|| entry.get("stream"))
+                        .and_then(PyValue::as_str)
+                    {
+                        log_based.insert(id.to_string());
+                    }
+                    entry.set("replication_method", PyValue::Str("FULL_TABLE".into()));
+                }
+                entry
+            })
+            .collect();
+        catalog.set("streams", PyValue::List(entries));
+    }
+    (catalog, log_based)
+}
+
 /// Syncs the selected streams: their SCHEMA, RECORD and STATE lines into `out`, through
 /// [`mage_singer::source::sync`] (retries, and reads that continue after their last row).
+/// A LOG_BASED stream reads its table the first time, then its change data capture table
+/// ([`crate::singer_log`]).
 pub fn sync(
     handle: &Handle,
     request: SourceRequest<'_>,
@@ -68,8 +97,10 @@ pub fn sync(
     log: Log<'_>,
 ) -> Result<Counts, SingerError> {
     let settings = Settings::new(request.config, "source")?;
+    let schema = schema_of(request.config)?;
+    let (catalog, log_based) = as_full_table(request.catalog);
     let plans = plan(
-        request.catalog,
+        &catalog,
         request.state,
         request.query,
         request.selected_streams,
@@ -78,18 +109,60 @@ pub fn sync(
     )?;
     let mut session = Session {
         handle,
-        settings,
+        settings: settings.clone(),
         conn: None,
         money: Default::default(),
     };
-    mage_singer::source::sync(
-        &plans,
-        &mut session,
-        out,
-        log,
-        RetryPolicy::from_env(),
-        &std::thread::sleep,
-    )
+    let mut counts = Counts::new();
+    for mut plan in plans {
+        let id = plan.tap_stream_id.clone();
+        if !log_based.contains(&id) {
+            counts.extend(mage_singer::source::sync(
+                std::slice::from_ref(&plan),
+                &mut session,
+                out,
+                &mut *log,
+                RetryPolicy::from_env(),
+                &std::thread::sleep,
+            )?);
+            continue;
+        }
+        let table = format!("{}.{}", bracketed(&schema), bracketed(&id));
+        if crate::singer_log::reads_changes(request.state, &id) {
+            let written = handle.block_on(async {
+                let mut conn = self::session(&settings).await?;
+                let money = money_columns(&mut conn, &table).await?;
+                crate::singer_log::changes(
+                    &mut conn,
+                    &schema,
+                    &plan,
+                    request.state,
+                    &money,
+                    out,
+                    &mut *log,
+                )
+                .await
+            })?;
+            counts.push((id, written));
+            continue;
+        }
+        // Where the log ends, before the table: changes made while it is read come again.
+        let (instance, end) = handle.block_on(async {
+            let mut conn = self::session(&settings).await?;
+            crate::singer_log::before_table(&mut conn, &schema, &plan).await
+        })?;
+        plan.schema_line = crate::singer_log::schema_line(&plan)?;
+        counts.extend(mage_singer::source::sync(
+            std::slice::from_ref(&plan),
+            &mut session,
+            out,
+            &mut *log,
+            RetryPolicy::from_env(),
+            &std::thread::sleep,
+        )?);
+        crate::singer_log::after_table(&id, &instance, end.as_deref(), out)?;
+    }
+    Ok(counts)
 }
 
 struct Session<'a> {
@@ -344,8 +417,9 @@ pub fn count_records(
     request: SourceRequest<'_>,
 ) -> Result<Vec<(String, u64)>, SingerError> {
     let settings = Settings::new(request.config, "source")?;
+    let (catalog, log_based) = as_full_table(request.catalog);
     let plans = plan(
-        request.catalog,
+        &catalog,
         request.state,
         request.query,
         request.selected_streams,
@@ -356,6 +430,11 @@ pub fn count_records(
         let mut conn = open(&settings).await?;
         let mut counts = Vec::new();
         for stream in &plans {
+            // As the other sources: a LOG_BASED stream counts 1.
+            if log_based.contains(&stream.tap_stream_id) {
+                counts.push((stream.tap_stream_id.clone(), 1));
+                continue;
+            }
             let row = conn
                 .simple_query(stream.count_query.as_str())
                 .await

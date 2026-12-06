@@ -431,6 +431,7 @@
               "guides/dynamodb-to-postgres",
               "guides/dynamodb-log-based",
               "guides/sqlserver-to-postgres",
+              "guides/sqlserver-log-based",
               "guides/postgres-to-sqlserver",
               "guides/sqlserver-rust-blocks",
               "guides/singer-tap-to-postgres",

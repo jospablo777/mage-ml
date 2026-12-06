@@ -575,10 +575,11 @@ fn plan_stream(
     // `_replication_method`: a LOG_BASED stream without a log position reads its table.
     let log = if method == "LOG_BASED" {
         if matches!(dialect, SqlDialect::MsSql { .. }) {
+            // The SQL Server source reads LOG_BASED streams from change data capture itself
+            // and plans them as FULL_TABLE (connector-mssql singer_log).
             return Err(invalid(format!(
-                "Stream {tap_stream_id}: LOG_BASED streams read PostgreSQL's write-ahead log \
-                 or MySQL's binary log; the SQL Server source reads FULL_TABLE and INCREMENTAL \
-                 streams."
+                "Stream {tap_stream_id}: a SQL Server LOG_BASED stream is read from change \
+                 data capture by the SQL Server source, not planned here."
             )));
         }
         Some(match stream_bookmarks.and_then(|b| b.get(LSN_COLUMN)) {
@@ -1419,7 +1420,8 @@ mod tests {
             &postgres,
         );
         assert!(text.unwrap_err().to_string().contains("not a log position"));
-        // MySQL reads its binary log the same way (I-835); SQL Server has no log read.
+        // MySQL reads its binary log the same way (I-835); SQL Server's change data capture
+        // is read by its source, outside the planner (I-842).
         let mysql = one(
             &catalog(""),
             Some(r#"{"bookmarks": {"t": {"lsn": 51539607556}}}"#),
@@ -1443,7 +1445,7 @@ mod tests {
             mssql
                 .unwrap_err()
                 .to_string()
-                .contains("the SQL Server source reads FULL_TABLE")
+                .contains("read from change data capture by the SQL Server source")
         );
         // A bookmark line moves the stream past the log read, with no change written.
         let plan = changes;
