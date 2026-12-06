@@ -71,6 +71,10 @@ class OddBodiesTest(BaseApiTestCase):
             ('blocks', {'block': {'configuration': 'x'}}, 'configuration is an object, not text.'),
             ('blocks', {'block': {'upstream_blocks': [{}]}},
              'upstream_blocks is a list of text, not a list of objects.'),
+            ('pipeline_runs', {'pipeline_run': {'variables': 'x'}},
+             'variables is an object, not text.'),
+            ('pipeline_runs', {'pipeline_run': {'variables': ['a']}},
+             'variables is an object, not a list of text.'),
         ]
         for resource, payload, message in cases:
             with self.subTest(resource=resource, payload=payload):
