@@ -950,3 +950,32 @@ def pytest_collection_modifyitems(config, items):
         elif item.nodeid.startswith(IMAGE_BUILD_TESTS):
             item.add_marker(pytest.mark.xdist_group('image_builds'))
             item.add_marker(pytest.mark.timeout(RUST_BUILD_TIMEOUT))
+
+
+# How much of each service log a failed test's report shows.
+SERVICE_LOG_TAIL = 6000
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """
+    A failed test's report ends with the tail of every service log under its temporary
+    folder (RunningService writes service-<port>.log there): CI keeps no other copy, and a
+    stream that stalled or a service that never joined its group can only be explained from
+    them.
+    """
+    outcome = yield
+    report = outcome.get_result()
+    if report.when != 'call' or not report.failed:
+        return
+    tmp_path = item.funcargs.get('tmp_path') if hasattr(item, 'funcargs') else None
+    if tmp_path is None:
+        return
+    logs = sorted(Path(tmp_path).rglob('service-*.log'))
+    for path in logs:
+        try:
+            text = path.read_text(errors='replace')
+        except OSError:
+            continue
+        report.sections.append(
+            (f'service log {path.relative_to(tmp_path)}', text[-SERVICE_LOG_TAIL:]))

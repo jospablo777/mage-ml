@@ -2,8 +2,10 @@
 FROM python:3.12-slim
 
 WORKDIR /feast
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Every package pinned (requirements.lock, from requirements.txt by uv pip compile
+# --universal): a release upstream cannot change what CI tests against.
+COPY requirements.lock .
+RUN pip install --no-cache-dir -r requirements.lock
 COPY feature_repo ./feature_repo
 COPY dataset.py typed_push.py entrypoint.py ./
 
