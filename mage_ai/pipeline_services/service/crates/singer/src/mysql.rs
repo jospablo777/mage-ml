@@ -74,6 +74,63 @@ pub fn clean_column_name(name: &str, lower_case: bool) -> String {
     }
 }
 
+/// MySQL's limit on a table or column name, in characters.
+pub const MAX_IDENTIFIER_CHARS: usize = 64;
+
+/// What MySQL would refuse in a stream's names, said at once before any DDL: a table or
+/// column name past [`MAX_IDENTIFIER_CHARS`] (error 1059 named only the first one) and
+/// columns that become one after cleaning (names compare without case in MySQL). None when
+/// the names are fine.
+pub fn name_problems<'a>(
+    table: &str,
+    columns: impl IntoIterator<Item = &'a str>,
+    lower_case: bool,
+) -> Option<String> {
+    let mut problems = Vec::new();
+    if table.chars().count() > MAX_IDENTIFIER_CHARS {
+        problems.push(format!(
+            "the table name {table:?} has {} characters",
+            table.chars().count()
+        ));
+    }
+    let mut long = Vec::new();
+    let mut seen: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
+    let mut clashes = Vec::new();
+    for name in columns {
+        let column = clean_column_name(name, lower_case);
+        let length = column.chars().count();
+        if length > MAX_IDENTIFIER_CHARS {
+            long.push(format!("{column:?} ({length})"));
+        }
+        match seen.get(&column.to_lowercase()) {
+            Some(first) => clashes.push(format!("{first:?} and {name:?} both become {column:?}")),
+            None => {
+                seen.insert(column.to_lowercase(), name);
+            }
+        }
+    }
+    if !long.is_empty() {
+        problems.push(format!(
+            "column names have more than {MAX_IDENTIFIER_CHARS} characters: {}",
+            long.join(", ")
+        ));
+    }
+    if !clashes.is_empty() {
+        problems.push(format!(
+            "columns become the same column (MySQL compares names without case): {}",
+            clashes.join("; ")
+        ));
+    }
+    if problems.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "MySQL would refuse the stream's names: {}. Rename them before the destination, in a \
+         transformer.",
+        problems.join("; ")
+    ))
+}
+
 fn not_negative(value: &PyValue) -> bool {
     match value {
         PyValue::Int(digits) | PyValue::Decimal(digits) => !digits.starts_with('-'),
@@ -438,6 +495,28 @@ pub fn load_field(text: Option<&str>, out: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn names_mysql_would_refuse_are_named_at_once() {
+        let long = "c".repeat(70);
+        let problem = name_problems("items", [long.as_str(), "Total", "total", "ok"], false)
+            .expect("problems");
+        assert!(problem.contains(&format!("{long:?} (70)")), "{problem}");
+        assert!(
+            problem.contains("\"Total\" and \"total\" both become \"total\""),
+            "{problem}"
+        );
+        assert!(
+            name_problems(&"t".repeat(65), ["a"], false)
+                .unwrap()
+                .contains("has 65 characters")
+        );
+        // 64 characters, with letters of two bytes: fine.
+        assert_eq!(
+            name_problems("items", ["ñ".repeat(64).as_str(), "id"], false),
+            None
+        );
+    }
+
     use super::*;
     use crate::records::prepare;
     use crate::schema::columns;

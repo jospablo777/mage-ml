@@ -119,6 +119,11 @@ tutorial](/guides/mysql-rust-sync) copies a million rows.
 - Use `ssh_tunnel` mode when connecting to databases hosted in private networks or VPCs.
 - The `conn_kwargs` parameter is useful for enabling SSL/TLS and advanced options (e.g., `ssl_ca`, `ssl_cert`, `connect_timeout`).
 - MageML creates the destination table if it does not exist. `skip_schema_creation: true` only skips the `CREATE SCHEMA` command.
+- MySQL keeps table and column names to 64 characters and compares column names without
+  case. A stream with a longer name, or with two columns that become one after cleaning
+  (`Total` and `total`, `a-b` and `a_b`), stops before any table is changed, with an error
+  that names each of them: rename them before the destination, in a transformer. Names with
+  accents and other letters are kept as they are within the 64 characters.
 
 ---
 

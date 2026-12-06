@@ -326,6 +326,13 @@ async fn prepare_table(
     stream: &StreamSchema,
     columns: &[Column],
 ) -> Result<(), SingerError> {
+    if let Some(problem) = mage_singer::mysql::name_problems(
+        table,
+        columns.iter().map(|c| c.name.as_str()),
+        lower_case,
+    ) {
+        return Err(SingerError::Invalid(problem));
+    }
     let lock = lock_name(database, table);
     let got: Option<Option<i64>> = conn
         .exec_first("SELECT GET_LOCK(?, 300)", (&lock,))
