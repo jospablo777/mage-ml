@@ -3,6 +3,9 @@ SQL Server as MageML's own database (MAGE_DATABASE_CONNECTION_URL=mssql+pymssql:
 install could not finish its migrations (an index on a column made VARCHAR(max), error 5074),
 a block run that failed upstream or on its condition could not be saved (the status column
 was 9 characters), and a downgrade failed on a column's default constraint (I-903).
+
+SQL Server only: CI runs it in the SQL Server step and deselects it on Babelfish, whose
+skip would fail the no-skips check.
 """
 import uuid
 
