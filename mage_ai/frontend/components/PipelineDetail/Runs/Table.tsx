@@ -141,11 +141,17 @@ function RetryButton({
     });
   }, [onCancel, pipelineRunId, setCancelingRunId, setShowConfirmationId]);
 
+  // Why a run failed before any block ran (it could not start, I-938): on hover, as the
+  // run page shows it.
+  const runError: string = (pipelineRun?.metrics as { error?: { message?: string } })
+    ?.error?.message;
+
   return (
     <div
       style={{
         position: 'relative',
       }}
+      title={runError || undefined}
     >
       <Button
         backgroundColor={isCancelingPipeline && dark.accent.yellow}
