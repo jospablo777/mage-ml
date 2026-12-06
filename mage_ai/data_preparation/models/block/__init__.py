@@ -1034,9 +1034,11 @@ class Block(
                     block.uuid: block
                     for block in upstream_dbt_blocks
                 }
-                pipeline.blocks_by_uuid.update(upstream_dbt_blocks_by_uuid)
-                pipeline.validate('A cycle was formed while adding a block')
-                pipeline.save()
+                # One change at a time, as add_block (I-933).
+                with pipeline._structure_change():
+                    pipeline.blocks_by_uuid.update(upstream_dbt_blocks_by_uuid)
+                    pipeline.validate('A cycle was formed while adding a block')
+                    pipeline.save()
             else:
                 pipeline.add_block(
                     block,

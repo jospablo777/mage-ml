@@ -21,6 +21,7 @@ from mage_ai.authentication.operation_history.utils import (
     record_detail_pipeline,
 )
 from mage_ai.cache.pipeline import PipelineCache
+from mage_ai.data_preparation.models import pipeline_changes
 from mage_ai.data_preparation.models.constants import (
     BlockLanguage,
     BlockType,
@@ -602,15 +603,21 @@ class PipelineResource(BaseResource):
     async def update(self, payload, **kwargs):
         context_data = kwargs.get('context_data')
         if 'add_upstream_for_block_uuid' in payload:
-            block_uuid = payload['add_upstream_for_block_uuid']
-            block = self.model.get_block(block_uuid, widget=False)
-            if BlockType.DBT == block.type and block.language == BlockLanguage.SQL:
-                upstream_dbt_blocks_by_uuid = {
-                    block.uuid: block for block in block.upstream_dbt_blocks()
-                }
-                self.model.blocks_by_uuid.update(upstream_dbt_blocks_by_uuid)
-                self.model.validate('A cycle was formed while adding a block')
-                self.model.save()
+            # One change at a time, from the pipeline as saved (I-933): it saved the copy
+            # this request had loaded, outside the pipelines lock.
+            async with pipeline_changes.changing_async(self.model.repo_path) as fresh:
+                if fresh:
+                    self.model._reload_if_saved_by_another()
+                block_uuid = payload['add_upstream_for_block_uuid']
+                block = self.model.get_block(block_uuid, widget=False)
+                if block is not None and BlockType.DBT == block.type and \
+                        block.language == BlockLanguage.SQL:
+                    upstream_dbt_blocks_by_uuid = {
+                        block.uuid: block for block in block.upstream_dbt_blocks()
+                    }
+                    self.model.blocks_by_uuid.update(upstream_dbt_blocks_by_uuid)
+                    self.model.validate('A cycle was formed while adding a block')
+                    self.model.save()
             return self
 
         repo_path = get_repo_path(context_data=context_data, user=self.current_user)

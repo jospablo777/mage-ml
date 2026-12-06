@@ -224,3 +224,25 @@ class BusyAnswerTest(AsyncDBTestCase):
         self.assertIn('try again', response['error']['message'])
         self.assertNotIn('waits', Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
                          .blocks_by_uuid)
+
+
+class DbtUpstreamTest(AsyncDBTestCase):
+    def test_adding_dbt_upstream_blocks_starts_from_the_saved_pipeline(self):
+        # It saved the copy its request had loaded, outside the pipelines lock (I-933).
+        from types import SimpleNamespace
+
+        from mage_ai.api.resources.PipelineResource import PipelineResource
+        from mage_ai.data_preparation.models.constants import BlockLanguage, BlockType
+
+        pipeline = Pipeline.create(f'dbt {uuid.uuid4().hex[:8]}', repo_path=self.repo_path)
+        stale = Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
+        added = Block.create(f'added_{uuid.uuid4().hex[:6]}', 'transformer', self.repo_path,
+                             language='python',
+                             pipeline=Pipeline.get(pipeline.uuid, repo_path=self.repo_path))
+        dbt_block = SimpleNamespace(type=BlockType.DBT, language=BlockLanguage.SQL,
+                                    upstream_dbt_blocks=lambda: [])
+        with patch.object(Pipeline, 'get_block', return_value=dbt_block):
+            asyncio.run(PipelineResource(stale, None).update(
+                dict(add_upstream_for_block_uuid='model')))
+        self.assertIn(added.uuid,
+                      Pipeline.get(pipeline.uuid, repo_path=self.repo_path).blocks_by_uuid)
