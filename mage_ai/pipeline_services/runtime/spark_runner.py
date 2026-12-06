@@ -599,7 +599,7 @@ def start(plan: Dict[str, Any], remote: str, checkpoint: str,
         raise SparkRunError('A checkpoint location is required: Spark keeps the stream\'s '
                             'positions there.')
     if worker_source is None:
-        worker_source = (HERE / 'worker.py').read_text()
+        worker_source = (HERE / 'worker.py').read_text(encoding='utf-8')
     source = source_options(plan, environ)
     targets = [(s['after'], sink_target(s, plan, environ)) for s in plan['sinks']]
     if plan.get('dead_letter'):
@@ -967,7 +967,7 @@ def main() -> int:
         print('Set MAGE_SPARK_REMOTE (sc://host:15002) and MAGE_SPARK_CHECKPOINT.',
               file=sys.stderr)
         return 2
-    plan = json.loads(plan_path.read_text())
+    plan = json.loads(plan_path.read_text(encoding='utf-8'))
     stop = threading.Event()
     for signal_number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signal_number, lambda *_: stop.set())

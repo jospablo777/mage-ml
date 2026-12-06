@@ -106,7 +106,7 @@ class Preferences:
             elif config_dict:
                 project_preferences = config_dict
             elif os.path.exists(self.preferences_file_path):
-                with open(self.preferences_file_path) as f:
+                with open(self.preferences_file_path, encoding='utf-8') as f:
                     project_preferences = yaml.full_load(f.read()) or {}
         except Exception:
             traceback.print_exc()
@@ -136,7 +136,7 @@ class Preferences:
     def update_preferences(self, updates: Dict):
         preferences = self.to_dict()
         preferences.update(updates)
-        with open(self.preferences_file_path, 'w') as f:
+        with open(self.preferences_file_path, 'w', encoding='utf-8') as f:
             yaml.dump(preferences, f)
 
     def to_dict(self) -> Dict:

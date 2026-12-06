@@ -67,7 +67,7 @@ def pipeline_configs(repo_path: str) -> List[Tuple[str, Dict]]:
             config = kept[2]
         else:
             try:
-                config = load_yaml(metadata.read_text()) or {}
+                config = load_yaml(metadata.read_text(encoding='utf-8')) or {}
             except (OSError, yaml.YAMLError):
                 continue
             if not isinstance(config, dict):

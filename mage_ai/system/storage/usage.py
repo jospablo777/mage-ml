@@ -121,7 +121,7 @@ def _walk(path: str) -> Tuple[int, int, float]:
 def _held(lock_file: Path) -> bool:
     """Whether another process holds the lock (flock) on the file."""
     try:
-        with open(lock_file, 'a') as handle:
+        with open(lock_file, 'a', encoding='utf-8') as handle:
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -229,7 +229,7 @@ def environments(directory: Path, now: float) -> Area:
         busy = lock.exists() and _held(lock)
         item.locks = [str(lock)]
         try:
-            recorded = json.loads((env / 'mage-environment.json').read_text())
+            recorded = json.loads((env / 'mage-environment.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):
             recorded = None
         if recorded is None:
@@ -380,7 +380,7 @@ def _take_locks(locks: List[str]):
     handles = []
     for lock in locks:
         try:
-            handle = open(lock, 'a')
+            handle = open(lock, 'a', encoding='utf-8')
         except OSError:
             continue
         try:

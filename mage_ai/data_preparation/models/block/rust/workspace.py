@@ -253,7 +253,7 @@ def sync_sdk(workspace: Workspace) -> str:
     """Copies Mage's block runtime into the workspace when it changed; returns its digest."""
     digest = sdk_digest()
     marker = workspace.sdk / '.digest'
-    if marker.exists() and marker.read_text().strip() == digest:
+    if marker.exists() and marker.read_text(encoding='utf-8').strip() == digest:
         return digest
     staging = workspace.generated / f'.sdk.{os.getpid()}.tmp'
     shutil.rmtree(staging, ignore_errors=True)
@@ -262,7 +262,7 @@ def sync_sdk(workspace: Workspace) -> str:
         staging,
         ignore=shutil.ignore_patterns(*_SKIP, 'Cargo.lock', 'rust-toolchain.toml', '.gitignore'),
     )
-    (staging / '.digest').write_text(digest)
+    (staging / '.digest').write_text(digest, encoding='utf-8')
     previous = workspace.generated / f'.sdk.{os.getpid()}.old'
     if workspace.sdk.exists():
         os.replace(workspace.sdk, previous)

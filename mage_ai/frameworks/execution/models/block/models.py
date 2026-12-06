@@ -52,7 +52,7 @@ class Configuration(BaseDataClass):
 
     def load_templates(self, path: str):
         self.templates = self.templates or {}
-        with open(path, 'r') as file:
+        with open(path, 'r', encoding='utf-8') as file:
             template_configurations = yaml.safe_load(file)
             self.templates.update({
                 k: Template.load(**v) for k, v in template_configurations.items()

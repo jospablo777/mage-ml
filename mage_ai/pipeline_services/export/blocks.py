@@ -179,7 +179,7 @@ def _event_time(source_block, pipeline, prefix: str, has_dead_letter: bool,
                                 # with the clock
     """
     try:
-        config = compile_stream_config(Path(source_block.file_path).read_text(),
+        config = compile_stream_config(Path(source_block.file_path).read_text(encoding='utf-8'),
                                        getattr(pipeline, 'variables', None))
     except (OSError, ValueError):
         return None
@@ -514,7 +514,7 @@ def _prepare_rust_block(block, project: Path, problems: List[str], where: str,
 
     try:
         prepared = rust_build.prepare(
-            Path(block.file_path).read_text(), block.type, block.uuid, str(project),
+            Path(block.file_path).read_text(encoding='utf-8'), block.type, block.uuid, str(project),
             stream=stream, environment=environment,
         )
     except Exception as error:

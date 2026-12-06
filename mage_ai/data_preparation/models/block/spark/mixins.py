@@ -312,7 +312,7 @@ class SparkBlock:
         if not os.path.exists(self.spark_jobs_full_path):
             return jobs
 
-        with open(self.spark_jobs_full_path) as f:
+        with open(self.spark_jobs_full_path, encoding='utf-8') as f:
             content = f.read()
             if content:
                 return json.loads(content)
@@ -328,7 +328,7 @@ class SparkBlock:
         data = {}
         if not overwrite:
             if os.path.exists(self.spark_jobs_full_path):
-                with open(self.spark_jobs_full_path) as f:
+                with open(self.spark_jobs_full_path, encoding='utf-8') as f:
                     content = f.read()
                     if content:
                         data.update(json.loads(content) or {})
@@ -337,7 +337,7 @@ class SparkBlock:
             key: data_to_cache,
         })
 
-        with open(self.spark_jobs_full_path, 'w') as f:
+        with open(self.spark_jobs_full_path, 'w', encoding='utf-8') as f:
             f.write(json.dumps(data))
 
     def __load_spark_job_submission_timestamps(self) -> None:

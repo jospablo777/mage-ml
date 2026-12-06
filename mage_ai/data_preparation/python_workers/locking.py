@@ -33,11 +33,11 @@ def _lock_in(definition: Path, pyproject: Optional[str] = None,
         copy = Path(directory) / definition.name
         shutil.copytree(definition, copy, ignore=shutil.ignore_patterns('.venv'))
         if pyproject is not None:
-            (copy / 'pyproject.toml').write_text(pyproject)
+            (copy / 'pyproject.toml').write_text(pyproject, encoding='utf-8')
         if python is not None:
             (copy / '.python-version').unlink(missing_ok=True)
             if python:
-                (copy / '.python-version').write_text(f'{python}\n')
+                (copy / '.python-version').write_text(f'{python}\n', encoding='utf-8')
         result = _uv_lock(copy, upgrade)
         if result.returncode != 0 and 'failed to parse `uv.lock`' in result.stderr.lower():
             # The worker's uv.lock is broken (an edit, a merge conflict): locked anew from
@@ -51,12 +51,12 @@ def _lock_in(definition: Path, pyproject: Optional[str] = None,
                     'changed.')
             error = PipelineEnvironmentError(
                 'uv could not lock the change, so nothing changed: '
-                + _conflict(result.stderr, (copy / 'pyproject.toml').read_text())
+                + _conflict(result.stderr, (copy / 'pyproject.toml').read_text(encoding='utf-8'))
                 + _uv_output(result.stderr))
             # uv's own explanation, for _held.
             error.uv_reason = environments._resolver_reason(result.stderr)
             raise error
-        return (copy / 'uv.lock').read_text()
+        return (copy / 'uv.lock').read_text(encoding='utf-8')
 
 
 LOCK_TIMEOUT = 600

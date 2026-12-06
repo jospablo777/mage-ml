@@ -44,7 +44,7 @@ class TestGetMemory(unittest.TestCase):
             ),
         }
 
-        def open_side_effect(path, mode='r'):
+        def open_side_effect(path, mode='r', **kwargs):
             return mock_file_handles.get(path)
 
         mock_open.side_effect = open_side_effect
@@ -94,7 +94,7 @@ class TestGetMemory(unittest.TestCase):
             ),
         }
 
-        def open_side_effect(path, mode='r'):
+        def open_side_effect(path, mode='r', **kwargs):
             return mock_file_handles.get(path)
 
         mock_open.side_effect = open_side_effect
@@ -142,7 +142,7 @@ class TestGetMemory(unittest.TestCase):
             ),
         }
 
-        def open_side_effect(path, mode='r'):
+        def open_side_effect(path, mode='r', **kwargs):
             return mock_file_handles.get(path)
 
         mock_open.side_effect = open_side_effect
@@ -224,7 +224,7 @@ class TestGetMemory(unittest.TestCase):
             ),
         }
 
-        def open_side_effect(path, mode='r'):
+        def open_side_effect(path, mode='r', **kwargs):
             return mock_file_handles.get(path)
 
         mock_open.side_effect = open_side_effect

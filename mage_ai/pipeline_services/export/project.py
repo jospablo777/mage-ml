@@ -382,7 +382,7 @@ def _apply_environment(capture_: Capture) -> None:
         environments.ensure(environment, log=lambda _line: None)
     except environments.PipelineEnvironmentError as error:
         raise ExportError([f'Building the pipeline environment failed: {error}'])
-    marker = json.loads((environment.directory / environments.MARKER).read_text())
+    marker = json.loads((environment.directory / environments.MARKER).read_text(encoding='utf-8'))
     for line in marker.get('packages') or []:
         match = re.match(r'\s*([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;]+)\s*$', line)
         if match is None:

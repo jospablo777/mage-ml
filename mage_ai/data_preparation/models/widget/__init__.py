@@ -318,7 +318,7 @@ class Widget(Block):
         elif self.content is not None:
             exec(self.content, results)
         elif os.path.exists(self.file_path):
-            with open(self.file_path) as file:
+            with open(self.file_path, encoding='utf-8') as file:
                 exec(file.read(), results)
 
         options = dict(

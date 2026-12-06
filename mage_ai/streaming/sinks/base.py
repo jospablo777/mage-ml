@@ -54,7 +54,7 @@ class BaseSink(ABC):
         self.buffer = []
         if not self.buffer_path:
             return
-        with open(self.buffer_path, 'w'):
+        with open(self.buffer_path, 'w', encoding='utf-8'):
             pass
 
     def destroy(self):  # noqa: B027
@@ -77,7 +77,7 @@ class BaseSink(ABC):
             return buffer
         # A line that does not read (one cut short when the process stopped) is skipped:
         # reading stopped at it, and every message buffered after it was lost.
-        with open(self.buffer_path) as fp:
+        with open(self.buffer_path, encoding='utf-8') as fp:
             for number, line in enumerate(fp, start=1):
                 if not line.strip():
                     continue
@@ -99,7 +99,7 @@ class BaseSink(ABC):
         self.buffer += data
         if not self.buffer_path or not data:
             return
-        with open(self.buffer_path, 'a') as fp:
+        with open(self.buffer_path, 'a', encoding='utf-8') as fp:
             for record in data:
                 fp.write(json.dumps(record) + '\n')
 

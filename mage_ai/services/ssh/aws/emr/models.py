@@ -208,7 +208,7 @@ def create_tunnel(
         if fresh:
             os.remove(absolute_file_path)
         else:
-            with open(absolute_file_path, 'r') as f:
+            with open(absolute_file_path, 'r', encoding='utf-8') as f:
                 text = f.read()
                 if text:
                     commands = json.loads(text) or {}

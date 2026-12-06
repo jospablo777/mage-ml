@@ -99,7 +99,7 @@ def parse_directory_to_df(
             if file_name.endswith('.log'):
                 process_uuid = file_name.replace('.log', '')
                 file_path = os.path.join(root, file_name)
-                with open(file_path, 'r') as file:
+                with open(file_path, 'r', encoding='utf-8') as file:
                     log_contents = file.read()
                     df = parse_log_to_polars(log_contents, process_uuid)
 

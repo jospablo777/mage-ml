@@ -138,7 +138,7 @@ class Profiles(object):
             os.makedirs(os.path.dirname(interpoalted_profiles_full_path), exist_ok=True)
 
         try:
-            with open(interpoalted_profiles_full_path, 'w') as f:
+            with open(interpoalted_profiles_full_path, 'w', encoding='utf-8') as f:
                 yaml.safe_dump(self.profiles, f)
         except Exception as e:
             msg = (
@@ -183,7 +183,7 @@ class Profiles(object):
                 f'`{PROFILES_FILE_NAME}` in `{self.__raw_profiles_dir}` does not exist.'
             )
         try:
-            async with aiofiles.open(raw_profiles_full_path, mode='r') as f:
+            async with aiofiles.open(raw_profiles_full_path, mode='r', encoding='utf-8') as f:
                 content = await f.read()
                 profiles = Template(content).render(
                     variables=lambda x: self.__variables.get(x) if self.__variables else None,

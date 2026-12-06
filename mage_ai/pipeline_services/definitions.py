@@ -113,7 +113,7 @@ def _load_legacy(repo_path: str) -> Dict[str, Dict]:
     if not path.is_file():
         return {}
     try:
-        content = yaml.safe_load(path.read_text()) or {}
+        content = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
     except yaml.YAMLError as error:
         raise DefinitionError(f'{LEGACY_FILE} is not valid YAML: {error}')
     services = content.get('services') or {}
@@ -131,7 +131,7 @@ def _load_folder(repo_path: str) -> Dict[str, Dict]:
         name = path.parent.name
         label = f'{SERVICES_DIR}/{name}/{SERVICE_FILE}'
         try:
-            content = yaml.safe_load(path.read_text()) or {}
+            content = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
         except yaml.YAMLError as error:
             raise DefinitionError(f'{label} is not valid YAML: {error}')
         if not isinstance(content, dict):
@@ -459,7 +459,7 @@ def delete_definition(repo_path: str, name: str) -> bool:
             found = True
     environments = folder / ENVIRONMENTS_DIR
     if (environments / 'dev.yaml').is_file() and \
-            (environments / 'dev.yaml').read_text() == DEV_ENVIRONMENT:
+            (environments / 'dev.yaml').read_text(encoding='utf-8') == DEV_ENVIRONMENT:
         (environments / 'dev.yaml').unlink()
     for directory in (environments, folder):
         if directory.is_dir() and not any(directory.iterdir()):
@@ -486,7 +486,7 @@ def scaffold(repo_path: str, name: str) -> List[Path]:
     dev = service_path(repo_path, name) / ENVIRONMENTS_DIR / 'dev.yaml'
     if not dev.exists():
         dev.parent.mkdir(parents=True, exist_ok=True)
-        dev.write_text(DEV_ENVIRONMENT)
+        dev.write_text(DEV_ENVIRONMENT, encoding='utf-8')
         written.append(dev)
     return written
 
@@ -516,7 +516,7 @@ def _compact(value: Dict) -> Dict:
 def _atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + '.tmp')
-    temporary.write_text(text)
+    temporary.write_text(text, encoding='utf-8')
     os.replace(temporary, path)
 
 
@@ -556,14 +556,14 @@ def _remove_legacy(repo_path: str, names: List[str]) -> bool:
 def ensure_gitignore(repo_path: str) -> None:
     """Generated builds and local secret files stay out of Git."""
     path = Path(repo_path) / '.gitignore'
-    existing = path.read_text().splitlines() if path.is_file() else []
+    existing = path.read_text(encoding='utf-8').splitlines() if path.is_file() else []
     missing = [line for line in GITIGNORE_LINES if line not in existing]
     if missing:
-        text = path.read_text() if path.is_file() else ''
+        text = path.read_text(encoding='utf-8') if path.is_file() else ''
         if text and not text.endswith('\n'):
             text += '\n'
         path.write_text(text + '# MageML services and streams: generated files and local secrets\n'
-                        + '\n'.join(missing) + '\n')
+                        + '\n'.join(missing) + '\n', encoding='utf-8')
 
 
 def summarize(name: str, value: Dict, repo_path: Optional[str] = None) -> Dict:

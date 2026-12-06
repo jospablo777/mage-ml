@@ -200,7 +200,7 @@ class BlockActionObjectCache(BaseCache):
             if block:
                 content = block.content
             else:
-                with open(block_file_absolute_path, 'r') as f:
+                with open(block_file_absolute_path, 'r', encoding='utf-8') as f:
                     content = f.read()
 
             mapping[OBJECT_TYPE_BLOCK_FILE][key] = dict(

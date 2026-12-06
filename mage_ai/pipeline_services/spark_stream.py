@@ -254,7 +254,7 @@ def plan(repo_path: str, pipeline_uuid: str) -> Dict[str, Any]:
     chain = [
         dict(
             uuid=block['uuid'],
-            code=(Path(repo_path) / block['file']).read_text(),
+            code=(Path(repo_path) / block['file']).read_text(encoding='utf-8'),
             upstream=list(block.get('upstream') or []),
             configuration=block.get('configuration') or {},
         )
@@ -415,9 +415,11 @@ def export(repo_path: str, pipeline_uuid: str, output: str) -> Path:
     stream = plan(repo_path, pipeline_uuid)
     folder = Path(output)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / 'plan.json').write_text(json.dumps(stream, indent=2, sort_keys=True) + '\n')
+    (folder / 'plan.json').write_text(
+        json.dumps(stream, indent=2, sort_keys=True) + '\n', encoding='utf-8'
+    )
     for name in ('worker.py', 'spark_runner.py'):
-        (folder / name).write_text((RUNTIME / name).read_text())
+        (folder / name).write_text((RUNTIME / name).read_text(encoding='utf-8'), encoding='utf-8')
     python = f'{sys.version_info[0]}.{sys.version_info[1]}'
     (folder / 'Dockerfile').write_text(DOCKERFILE.format(
         pipeline=pipeline_uuid, python=python,
@@ -425,11 +427,11 @@ def export(repo_path: str, pipeline_uuid: str, output: str) -> Path:
         # pyspark the spark-connect extra installs.
         pyspark=_version('pyspark-client', None) or _version('pyspark', '4.1.4'),
         pyarrow=_version('pyarrow', '26.0.0'),
-    ))
+    ), encoding='utf-8')
     variables = ''.join(f'  -e {name} \\\n' for name in _variables(stream))
     kinds = {sink.get('kind') for sink in stream['sinks']}
     (folder / 'README.md').write_text(README.format(
         pipeline=pipeline_uuid, image=pipeline_uuid.replace('_', '-'), python=python,
         variables=variables, tables=''.join(TABLE_JARS[k] for k in sorted(kinds & set(TABLE_JARS))),
-    ))
+    ), encoding='utf-8')
     return folder

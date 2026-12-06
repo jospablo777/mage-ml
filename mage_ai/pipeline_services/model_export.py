@@ -35,7 +35,7 @@ def detect(path: Path) -> List[Tuple[str, str]]:
     `predict('name', data, uri='...')`.
     """
     try:
-        tree = ast.parse(path.read_text(), str(path))
+        tree = ast.parse(path.read_text(encoding='utf-8'), str(path))
     except (SyntaxError, UnicodeDecodeError):
         return []
     found = []
@@ -121,7 +121,7 @@ def _mlmodel(directory: Path) -> Dict:
     path = directory / 'MLmodel'
     if not path.is_file():
         return {}
-    data = yaml.safe_load(path.read_text()) or {}
+    data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
     return dict(
         flavors=sorted((data.get('flavors') or {}).keys()),
         signature=data.get('signature'),
@@ -150,7 +150,7 @@ def requirements(directory: Path) -> List[str]:
     if not path.is_file():
         return []
     lines = []
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding='utf-8').splitlines():
         line = line.split('#', 1)[0].strip()
         if line and not line.startswith('-'):
             lines.append(line)
@@ -286,7 +286,9 @@ def download(name: str, uri: str, target: Path) -> Dict:
     metadata['size_bytes'] = sum(p.stat().st_size for p in artifacts.rglob('*') if p.is_file())
     metadata['requirements'] = requirements(artifacts)
     metadata['tracking_uri'] = _safe_tracking_uri()
-    (target / 'mage-model.json').write_text(json.dumps(metadata, indent=2, default=str) + '\n')
+    (target / 'mage-model.json').write_text(
+        json.dumps(metadata, indent=2, default=str) + '\n', encoding='utf-8'
+    )
     return metadata
 
 

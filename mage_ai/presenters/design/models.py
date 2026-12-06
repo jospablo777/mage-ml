@@ -134,7 +134,7 @@ class CustomDesign(BaseDataClass):
 
         file_path_to_use = file_path or self.file_path(repo_path=repo_path)
         if os.path.exists(file_path_to_use):
-            with open(file_path_to_use, 'r') as fp:
+            with open(file_path_to_use, 'r', encoding='utf-8') as fp:
                 content = fp.read()
                 if content:
                     yaml_config = yaml.safe_load(content) or {}
@@ -193,10 +193,10 @@ class CustomDesign(BaseDataClass):
 
         content_original = None
         if os.path.exists(file_path):
-            with open(file_path) as f:
+            with open(file_path, encoding='utf-8') as f:
                 content_original = f.read()
 
-        with open(file_path, 'w'):
+        with open(file_path, 'w', encoding='utf-8'):
             try:
                 data = self.to_dict()
                 content = yaml.safe_dump(data)

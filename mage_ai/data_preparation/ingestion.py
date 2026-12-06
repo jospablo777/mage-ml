@@ -366,7 +366,7 @@ def create(
                              pipeline=pipeline)
         Path(block.file_path).write_text(''.join(
             f'{key}: {json.dumps(value)}\n' for key, value in settings.items()
-        ))
+        ), encoding='utf-8')
         pipeline.add_block(block, upstream_block_uuids=[b.uuid for b in upstream])
         return block
 
@@ -585,9 +585,11 @@ def add_tables(repo_path: str, pipeline_uuid: str, tables: List[Any]) -> Dict[st
             key = {t['table'].split('.', 1)[1]: list(t['key']) for t in every}
     mirror['key'] = key
     Path(source_block.file_path).write_text(
-        _set(source_block.content or '', 'tables', synced + names),
+        _set(source_block.content or '', 'tables', synced + names), encoding='utf-8',
     )
-    Path(sink_block.file_path).write_text(_set(sink_block.content or '', 'mirror', mirror))
+    Path(sink_block.file_path).write_text(
+        _set(sink_block.content or '', 'mirror', mirror), encoding='utf-8'
+    )
     template = sink.get('table') or (sink.get('config') or {}).get('table_name') or ''
     prefix = template.split('{_mage_table}')[0]
     schema = sink.get('database') if target == 'clickhouse' else sink.get('schema') or 'public'
@@ -635,8 +637,12 @@ def remove_tables(repo_path: str, pipeline_uuid: str, tables: List[Any]) -> Dict
     if isinstance(mirror.get('key'), dict):
         taken = {n.split('.', 1)[1] for n in names}
         mirror['key'] = {k: v for k, v in mirror['key'].items() if k not in taken}
-    Path(source_block.file_path).write_text(_set(source_block.content or '', 'tables', left))
-    Path(sink_block.file_path).write_text(_set(sink_block.content or '', 'mirror', mirror))
+    Path(source_block.file_path).write_text(
+        _set(source_block.content or '', 'tables', left), encoding='utf-8'
+    )
+    Path(sink_block.file_path).write_text(
+        _set(sink_block.content or '', 'mirror', mirror), encoding='utf-8'
+    )
     if len(names) == 1:
         lines = [
             f'Takes out {names[0]}: from the next start its changes are not read, and the '

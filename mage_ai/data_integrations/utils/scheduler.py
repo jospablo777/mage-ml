@@ -236,7 +236,7 @@ def update_stream_states(
             destination_state_file_path,
         )
 
-        with open(source_state_file_path, 'r') as f:
+        with open(source_state_file_path, 'r', encoding='utf-8') as f:
             text = f.read()
             d = json.loads(text) if text else {}
             bookmark_values = d.get('bookmarks', {}).get(tap_stream_id)
@@ -245,7 +245,7 @@ def update_stream_states(
                 tags=merge_dict(tags, d),
             )
 
-        with open(destination_state_file_path, 'r') as f:
+        with open(destination_state_file_path, 'r', encoding='utf-8') as f:
             text = f.read()
             d = json.loads(text) if text else {}
             bookmark_values = d.get('bookmarks', {}).get(tap_stream_id)

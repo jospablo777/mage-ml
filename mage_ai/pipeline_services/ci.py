@@ -99,7 +99,7 @@ def environment_plan(repo_path: str, environment: str) -> List[Dict]:
             / f'{environment}.yaml'
         if not path.is_file():
             continue
-        settings = yaml.safe_load(path.read_text()) or {}
+        settings = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
         plan.append(dict(
             service=name,
             environment=environment,
@@ -282,5 +282,5 @@ def write(repo_path: str, rules: List[Rule], force: bool = False,
         raise CiError(f'{path.relative_to(root)} exists; pass --force to write it again.')
     version = mage_version or importlib.metadata.version('mage-ml')
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(workflow(project, rules, version))
+    path.write_text(workflow(project, rules, version), encoding='utf-8')
     return path

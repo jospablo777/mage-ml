@@ -201,7 +201,7 @@ def main() -> int:
             raise ValueError(f"unknown command {request['command']}")
     except Exception as error:
         answer, code = dict(error=f'{type(error).__name__}: {error}'), 1
-    answer_path.write_text(json.dumps(answer, default=str))
+    answer_path.write_text(json.dumps(answer, default=str), encoding='utf-8')
     return code
 
 

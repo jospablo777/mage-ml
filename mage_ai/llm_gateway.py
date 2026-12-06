@@ -50,7 +50,7 @@ def load_settings(path: Path) -> Dict:
 
     from mage_ai.data_preparation.shared.utils import get_template_vars
 
-    text = Template(path.read_text()).render(**get_template_vars())
+    text = Template(path.read_text(encoding='utf-8')).render(**get_template_vars())
     settings = yaml.safe_load(text)
     if not isinstance(settings, dict):
         raise GatewayNotStarted(f'{path} is not a mapping of routes, limits, cache and redact.')

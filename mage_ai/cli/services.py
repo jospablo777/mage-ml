@@ -446,7 +446,9 @@ def service_deploy(
         # machine's, or the one the deployment runs with.
         token_path = deploy.token_file(project, name, env)
         given = values.get('MAGE_SERVICE_TOKEN')
-        if not given and not (token_path.is_file() and token_path.read_text().strip()):
+        if not given and not (
+            token_path.is_file() and token_path.read_text(encoding='utf-8').strip()
+        ):
             given = target.current_token(name, env)
         values['MAGE_SERVICE_TOKEN'] = local_run.service_token(token_path, given)
         labels = dict(commit=commit, lock=lock_sha, values=deploy.values_digest(values),

@@ -81,7 +81,7 @@ def model_metadata(name: str, uri: Optional[str] = None) -> Dict:
     """Version, run, flavors, signature, params and metrics, as recorded at export."""
     embedded = _embedded(name)
     if embedded is not None:
-        return json.loads((embedded / METADATA_FILE).read_text())
+        return json.loads((embedded / METADATA_FILE).read_text(encoding='utf-8'))
     if not uri:
         raise ModelNotFound(f'The model {name!r} needs a uri.')
     from mage_ai.pipeline_services.model_export import describe
@@ -140,7 +140,9 @@ def _native_flavor(path: str) -> str:
     mlmodel = Path(path) / 'MLmodel'
     flavors = []
     if mlmodel.is_file():
-        flavors = list((yaml.safe_load(mlmodel.read_text()) or {}).get('flavors') or {})
+        flavors = list(
+            (yaml.safe_load(mlmodel.read_text(encoding='utf-8')) or {}).get('flavors') or {}
+        )
     native = [f for f in flavors if f != 'python_function']
     if not native:
         raise ModelNotFound(
@@ -370,7 +372,7 @@ def challengers(name: str) -> Dict:
     embedded = _embedded(name)
     if embedded is None or not (embedded / CHALLENGERS_FILE).is_file():
         return dict(sample=0.0, challengers=[])
-    return json.loads((embedded / CHALLENGERS_FILE).read_text())
+    return json.loads((embedded / CHALLENGERS_FILE).read_text(encoding='utf-8'))
 
 
 def _challenger(name: str, label: str, flavor: Optional[str]):
@@ -555,7 +557,7 @@ def rollout_state(name: str) -> Optional[Dict]:
     if cached and cached[0] == changed:
         return cached[1]
     try:
-        state = json.loads(path.read_text())
+        state = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         # The engine replaces the file whole; a read error keeps the last state.
         return cached[1] if cached else None
@@ -846,7 +848,7 @@ def audit_settings(name: str) -> Optional[Dict]:
     embedded = _embedded(name)
     if embedded is None or not (embedded / AUDIT_FILE).is_file():
         return None
-    return json.loads((embedded / AUDIT_FILE).read_text())
+    return json.loads((embedded / AUDIT_FILE).read_text(encoding='utf-8'))
 
 
 def _hash_value(value) -> str:
@@ -954,7 +956,7 @@ def audit(name: str, data, output, key: Optional[str] = None,
     with _write_lock:
         previous = _chain.get(str(path))
         if previous is None and path.exists():
-            text = path.read_text().rstrip('\n')
+            text = path.read_text(encoding='utf-8').rstrip('\n')
             last = text.rsplit('\n', 1)[-1] if text else ''
             previous = hashlib.sha256(last.encode()).hexdigest() if last else None
         for position in range(count):

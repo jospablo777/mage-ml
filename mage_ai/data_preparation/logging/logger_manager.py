@@ -118,6 +118,7 @@ class LoggerManager:
                     log_filepath,
                     backupCount=LOG_FILE_SEGMENTS,
                     maxBytes=MAX_LOG_FILE_SIZE,
+                    encoding='utf-8',
                 )
 
             handler.setLevel(self.log_level)

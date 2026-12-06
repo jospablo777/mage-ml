@@ -70,7 +70,7 @@ class Application(BaseSparkModel):
 
         data = {}
         if os.path.exists(self.__cache_file_path()):
-            with open(self.__cache_file_path()) as f:
+            with open(self.__cache_file_path(), encoding='utf-8') as f:
                 content = f.read()
                 if content:
                     data.update(json.loads(content) or {})
@@ -79,7 +79,7 @@ class Application(BaseSparkModel):
             application.calculated_id(): application.to_dict(),
         })
 
-        with open(self.__cache_file_path(), 'w') as f:
+        with open(self.__cache_file_path(), 'w', encoding='utf-8') as f:
             f.write(json.dumps(data))
 
     @classmethod
@@ -87,7 +87,7 @@ class Application(BaseSparkModel):
         data = {}
 
         if os.path.exists(self.__cache_file_path()):
-            with open(self.__cache_file_path()) as f:
+            with open(self.__cache_file_path(), encoding='utf-8') as f:
                 content = f.read()
                 if content:
                     for application_dict in json.loads(content).values():

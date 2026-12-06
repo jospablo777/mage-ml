@@ -207,7 +207,7 @@ ENGINES = {'evidently': run_evidently, 'nannyml': run_nannyml}
 
 def main(request_path):
     warnings.filterwarnings('ignore')
-    request = json.loads(Path(request_path).read_text())
+    request = json.loads(Path(request_path).read_text(encoding='utf-8'))
     output = Path(request['output_dir'])
     output.mkdir(parents=True, exist_ok=True)
     current = _frame(request['current'])
@@ -225,7 +225,7 @@ def main(request_path):
                 details=traceback.format_exc()[-4000:],
                 checks=[], reports=[],
             )
-    (output / 'result.json').write_text(json.dumps(result, default=str))
+    (output / 'result.json').write_text(json.dumps(result, default=str), encoding='utf-8')
 
 
 if __name__ == '__main__':

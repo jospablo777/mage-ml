@@ -46,7 +46,7 @@ def project_secrets(captured) -> Dict[str, str]:
     for path in sorted(captured.files | captured.stream_files):
         if path.suffix not in ('.py', '.yaml', '.yml') or not path.is_file():
             continue
-        for name in SECRET_VAR_TEMPLATE.findall(path.read_text(errors='replace')):
+        for name in SECRET_VAR_TEMPLATE.findall(path.read_text(errors='replace', encoding='utf-8')):
             variable = secret_variable_name(name)
             if variable in os.environ or variable in values:
                 continue
@@ -108,7 +108,7 @@ def _free_port() -> int:
 def _log_tail(path: Path, lines: int = LOG_LINES) -> List[str]:
     if not path.is_file():
         return []
-    return path.read_text(errors='replace').splitlines()[-lines:]
+    return path.read_text(encoding='utf-8', errors='replace').splitlines()[-lines:]
 
 
 def start(repo_path: str, pipeline_uuid: str, confirmed_sinks: List[str],
@@ -143,9 +143,9 @@ def start(repo_path: str, pipeline_uuid: str, confirmed_sinks: List[str],
                           + '\n'.join(f'- {p}' for p in error.problems)) from None
     box = Path(export.write(captured, str(folder / 'box'), force=True))
     manifest_path = box / 'service.json'
-    manifest = json.loads(manifest_path.read_text())
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
     notes = for_development_manifest(manifest, user)
-    manifest_path.write_text(json.dumps(manifest, indent=2))
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding='utf-8')
     local_run._build_rust_blocks(box)
     data = folder / 'data'
     data.mkdir(parents=True, exist_ok=True)
@@ -153,7 +153,7 @@ def start(repo_path: str, pipeline_uuid: str, confirmed_sinks: List[str],
     # A webhook source's senders use a token that can only send messages; the port and that
     # token are kept for `mage examples generate`, readable by their owner only.
     ingest_token = local_run.service_token(folder / 'ingest_token')
-    (folder / 'port').write_text(str(port))
+    (folder / 'port').write_text(str(port), encoding='utf-8')
     # A variable the blocks need that is not set stops the start, with its name.
     # MAGE_SERVICE_TAP keeps the last messages at each block for the editor's tap.
     env = dict(local_run.engine_environment(box, data, port, token, project_secrets(captured)),
@@ -161,7 +161,7 @@ def start(repo_path: str, pipeline_uuid: str, confirmed_sinks: List[str],
                MAGE_SERVICE_INGEST_TOKEN=ingest_token)
     local_run._validate(binary, env)
     log_path = folder / 'engine.log'
-    log = open(log_path, 'w')
+    log = open(log_path, 'w', encoding='utf-8')
     process = subprocess.Popen([str(binary), 'serve'], env=env, stdout=log,
                                stderr=subprocess.STDOUT)
     log.close()
@@ -205,9 +205,9 @@ def check_connections(repo_path: str, pipeline_uuid: str, user: Optional[str] = 
                           + '\n'.join(f'- {p}' for p in error.problems)) from None
     box = Path(export.write(captured, str(folder / 'check'), force=True))
     manifest_path = box / 'service.json'
-    manifest = json.loads(manifest_path.read_text())
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
     notes = for_development_manifest(manifest, user)
-    manifest_path.write_text(json.dumps(manifest, indent=2))
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding='utf-8')
     data = folder / 'data'
     data.mkdir(parents=True, exist_ok=True)
     env = local_run.engine_environment(box, data, _free_port(), secrets.token_urlsafe(24),

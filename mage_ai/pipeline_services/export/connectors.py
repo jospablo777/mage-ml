@@ -1079,7 +1079,9 @@ def _clickhouse_sink_settings(config: Dict, capture_: Capture, where: str,
     profile = config.get('profile') or 'default'
     path = capture_.project / 'io_config.yaml'
     try:
-        connection = compile_io_config(path.read_text(), profile) if path.is_file() else None
+        connection = (
+            compile_io_config(path.read_text(encoding='utf-8'), profile) if path.is_file() else None
+        )
     except ValueError as error:
         problems.append(f'{where}: {error}')
         connection = None
@@ -1139,7 +1141,9 @@ def _mysql_sink_settings(config: Dict, capture_: Capture, where: str,
     profile = config.get('profile') or 'default'
     path = capture_.project / 'io_config.yaml'
     try:
-        connection = compile_io_config(path.read_text(), profile) if path.is_file() else None
+        connection = (
+            compile_io_config(path.read_text(encoding='utf-8'), profile) if path.is_file() else None
+        )
     except ValueError as error:
         problems.append(f'{where}: {error}')
         connection = None
@@ -1205,7 +1209,9 @@ def _mssql_sink_settings(config: Dict, capture_: Capture, where: str,
     profile = config.get('profile') or 'default'
     path = capture_.project / 'io_config.yaml'
     try:
-        connection = compile_io_config(path.read_text(), profile) if path.is_file() else None
+        connection = (
+            compile_io_config(path.read_text(encoding='utf-8'), profile) if path.is_file() else None
+        )
     except ValueError as error:
         problems.append(f'{where}: {error}')
         connection = None
@@ -1428,7 +1434,9 @@ def _python_sink_connector(block, connector_type: str, config: Dict, capture_: C
         path = capture_.project / 'io_config.yaml'
         try:
             profile_settings = (
-                compile_io_config(path.read_text(), profile) if path.is_file() else None
+                compile_io_config(path.read_text(encoding='utf-8'), profile)
+                if path.is_file()
+                else None
             )
         except ValueError as error:
             problems.append(f'{where}: {error}')
@@ -1467,7 +1475,7 @@ def _project_relative(path: Path, capture_: Capture) -> str:
 def _marked_dead_letter(block, pipeline) -> bool:
     """Whether a YAML sink sets `dead_letter: true`."""
     try:
-        config = compile_stream_config(Path(block.file_path).read_text(),
+        config = compile_stream_config(Path(block.file_path).read_text(encoding='utf-8'),
                                        getattr(pipeline, 'variables', None))
     except (OSError, ValueError):
         return False
@@ -1617,7 +1625,9 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
         return None
     capture_.stream_files.add(path)
     try:
-        config = compile_stream_config(path.read_text(), getattr(pipeline, 'variables', None))
+        config = compile_stream_config(
+            path.read_text(encoding='utf-8'), getattr(pipeline, 'variables', None)
+        )
     except ValueError as error:
         problems.append(f'{where}: {error}')
         return None

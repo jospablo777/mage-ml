@@ -75,7 +75,7 @@ class BaseSource(ABC):
         if self.checkpoint_path is None:
             return None
         try:
-            with open(self.checkpoint_path) as fp:
+            with open(self.checkpoint_path, encoding='utf-8') as fp:
                 checkpoint = json.load(fp)
         except Exception:
             pass
@@ -85,7 +85,7 @@ class BaseSource(ABC):
         if self.checkpoint_path is None or self.checkpoint is None:
             return
         try:
-            with open(self.checkpoint_path, 'w') as fp:
+            with open(self.checkpoint_path, 'w', encoding='utf-8') as fp:
                 json.dump(self.checkpoint, fp)
         except Exception:
             pass

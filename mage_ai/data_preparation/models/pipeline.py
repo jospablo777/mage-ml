@@ -287,7 +287,7 @@ class Pipeline:
         if not path or not os.path.isfile(path):
             return {}
         try:
-            with open(path) as file:
+            with open(path, encoding='utf-8') as file:
                 statuses = json.load(file)
             return statuses if isinstance(statuses, dict) else {}
         except (OSError, ValueError):
@@ -395,7 +395,7 @@ class Pipeline:
         # Copy pipeline files from template folder
         copy_template_directory('pipeline', pipeline_path)
         # Update metadata.yaml with pipeline config
-        with open(os.path.join(pipeline_path, PIPELINE_CONFIG_FILE), 'w') as fp:
+        with open(os.path.join(pipeline_path, PIPELINE_CONFIG_FILE), 'w', encoding='utf-8') as fp:
             data = dict(
                 created_at=str(datetime.now(tz=pytz.UTC)),
                 description=description,
@@ -458,7 +458,7 @@ class Pipeline:
             for source, destination in pipeline_files:
                 try:
                     dir_path, file_name = os.path.split(destination)
-                    with open(source, 'r') as src:
+                    with open(source, 'r', encoding='utf-8') as src:
                         File.create(file_name, dir_path, src.read(), overwrite=overwrite)
                 except Exception:
                     raise FileWriteError(f'Failed to write pipeline file to {destination}.')
@@ -500,7 +500,7 @@ class Pipeline:
             source_pipeline.type == PipelineType.INTEGRATION
             and source_pipeline.data_integration is not None
         ):
-            with open(duplicate_pipeline.catalog_config_path, 'w') as fp:
+            with open(duplicate_pipeline.catalog_config_path, 'w', encoding='utf-8') as fp:
                 json.dump(source_pipeline.data_integration, fp)
 
         duplicate_pipeline_dict = source_pipeline.to_dict(exclude_data_integration=True)
@@ -734,7 +734,7 @@ class Pipeline:
                 DATA_INTEGRATION_CATALOG_FILE,
             )
             if os.path.exists(catalog_config_path):
-                async with aiofiles.open(catalog_config_path, mode='r') as f:
+                async with aiofiles.open(catalog_config_path, mode='r', encoding='utf-8') as f:
                     try:
                         catalog = json.loads(await f.read())
                     except Exception as err:
@@ -954,7 +954,7 @@ class Pipeline:
     def get_catalog_from_json(self):
         if not os.path.exists(self.catalog_config_path):
             raise Exception(f'Data integration pipeline {self.uuid} is missing stream data.')
-        with open(self.catalog_config_path) as f:
+        with open(self.catalog_config_path, encoding='utf-8') as f:
             config = json.load(f)
         return config
 
@@ -2541,7 +2541,7 @@ class Pipeline:
             )
         else:
             if self.data_integration is not None:
-                with open(self.catalog_config_path, 'w') as fp:
+                with open(self.catalog_config_path, 'w', encoding='utf-8') as fp:
                     json.dump(self.data_integration, fp)
             pipeline_dict = self.to_dict(
                 exclude_data_integration=True,
@@ -2619,7 +2619,9 @@ class Pipeline:
             pipeline_dict = current_pipeline.to_dict(include_extensions=True)
         else:
             if self.data_integration is not None:
-                async with aiofiles.open(self.catalog_config_path, mode='w') as fp:
+                async with aiofiles.open(
+                    self.catalog_config_path, mode='w', encoding='utf-8'
+                ) as fp:
                     await fp.write(json.dumps(self.data_integration))
             pipeline_dict = self.to_dict(
                 exclude_data_integration=True,

@@ -38,7 +38,7 @@ def held_back(repo_path: str, alias: str, refresh: bool = False) -> Dict:
     if lock is None:
         return dict(name=worker.alias, state='unchecked', packages=[],
                     reason='The worker has no uv.lock yet.')
-    pyproject = (Path(worker.definition) / 'pyproject.toml').read_text()
+    pyproject = (Path(worker.definition) / 'pyproject.toml').read_text(encoding='utf-8')
     try:
         _lock_packages(lock, worker.python)
     except ValueError as error:
@@ -47,7 +47,7 @@ def held_back(repo_path: str, alias: str, refresh: bool = False) -> Dict:
     path = _held_back_path(lock, pyproject)
     if not refresh:
         try:
-            report = json.loads(path.read_text())
+            report = json.loads(path.read_text(encoding='utf-8'))
             if time.time() - report['checked_at'] <= AUDIT_SECONDS:
                 return dict(report, name=worker.alias)
         except (OSError, ValueError, KeyError):
@@ -207,8 +207,8 @@ def cached_held_back(worker) -> List[str]:
     if lock is None:
         return []
     try:
-        pyproject = (Path(worker.definition) / 'pyproject.toml').read_text()
-        report = json.loads(_held_back_path(lock, pyproject).read_text())
+        pyproject = (Path(worker.definition) / 'pyproject.toml').read_text(encoding='utf-8')
+        report = json.loads(_held_back_path(lock, pyproject).read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return []
     return [p['package'] for p in report.get('packages') or [] if p.get('state') == 'held']

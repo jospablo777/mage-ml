@@ -61,7 +61,7 @@ def pipeline_environment(pipeline) -> Optional[Environment]:
                 f'Pipeline {pipeline.uuid} names the requirements file {requirements}, which '
                 f'does not exist in {pipeline.dir_path}.'
             )
-        requirements = path.read_text().splitlines()
+        requirements = path.read_text(encoding='utf-8').splitlines()
     python = str(config.get('python') or f'{sys.version_info.major}.{sys.version_info.minor}')
     return environment_for(requirements, python)
 
@@ -103,7 +103,7 @@ def ensure(environment: Environment, log=print) -> Path:
     root = environments_dir()
     root.mkdir(parents=True, exist_ok=True)
     with _process_lock(environment.identity):
-        with open(root / f'{environment.identity[:24]}.lock', 'w') as lock_file:
+        with open(root / f'{environment.identity[:24]}.lock', 'w', encoding='utf-8') as lock_file:
             # Another process may be building the same environment; wait for it.
             if fcntl is not None:
                 fcntl.flock(lock_file, fcntl.LOCK_EX)
@@ -155,7 +155,9 @@ def _build(environment: Environment, log) -> None:
     try:
         _run([uv, 'venv', '--relocatable', '--python', environment.python, str(staging)], log)
         python = staging / ('Scripts/python.exe' if sys.platform == 'win32' else 'bin/python')
-        with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as file:
+        with tempfile.NamedTemporaryFile(
+            'w', encoding='utf-8', suffix='.txt', delete=False
+        ) as file:
             file.write('\n'.join(environment.requirements + environment.pins) + '\n')
             requirements_path = file.name
         try:
@@ -175,7 +177,7 @@ def _build(environment: Environment, log) -> None:
             requirements=list(environment.requirements),
             pins=list(environment.pins),
             packages=frozen,
-        ), indent=2) + '\n')
+        ), indent=2) + '\n', encoding='utf-8')
         shutil.rmtree(final, ignore_errors=True)
         os.replace(staging, final)
     except BaseException:
@@ -191,8 +193,12 @@ def _check_project_name(worker: NamedWorker) -> None:
     """
     import tomllib
 
-    project = tomllib.loads(
-        (Path(worker.definition) / 'pyproject.toml').read_text()).get('project') or {}
+    project = (
+        tomllib.loads((Path(worker.definition) / 'pyproject.toml').read_text(encoding='utf-8')).get(
+            'project'
+        )
+        or {}
+    )
     name = (project.get('name') or '').lower().replace('_', '-').replace('.', '-')
     for dependency in project.get('dependencies') or []:
         required = (_requirement_name(dependency) or '').replace('.', '-')
@@ -258,7 +264,7 @@ def _build_worker(worker: NamedWorker, log) -> None:
             digest=worker.digest,
             python=worker.python,
             packages=frozen,
-        ), indent=2) + '\n')
+        ), indent=2) + '\n', encoding='utf-8')
         # An environment left without its marker (a cleanup stopped halfway) would make the
         # replace fail on a folder that is not empty, every time.
         shutil.rmtree(final, ignore_errors=True)
@@ -284,7 +290,7 @@ def _remove_superseded(worker: NamedWorker, log) -> None:
     found = []
     for marker in environments_dir().glob(f'*/{MARKER}'):
         try:
-            recorded = json.loads(marker.read_text())
+            recorded = json.loads(marker.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
         if recorded.get('source') == source:
@@ -331,8 +337,12 @@ def _import_once(python: Path, worker: NamedWorker, log) -> None:
     import tomllib
 
     try:
-        project = tomllib.loads(
-            (Path(worker.definition) / 'pyproject.toml').read_text()).get('project') or {}
+        project = (
+            tomllib.loads(
+                (Path(worker.definition) / 'pyproject.toml').read_text(encoding='utf-8')
+            ).get('project')
+            or {}
+        )
     except (OSError, tomllib.TOMLDecodeError):
         project = {}
     names = [n for n in (_requirement_name(d) for d in project.get('dependencies') or []) if n]
@@ -355,7 +365,7 @@ def _check_python(worker: NamedWorker, environment: Path) -> None:
     """uv sync replaces an environment whose Python its requires-python does not allow; a
     worker must run on the Python it says (the pages, the combine check and exports use it)."""
     try:
-        config = (environment / 'pyvenv.cfg').read_text()
+        config = (environment / 'pyvenv.cfg').read_text(encoding='utf-8')
     except OSError:
         return
     found = next((line.split('=', 1)[1].strip() for line in config.splitlines()

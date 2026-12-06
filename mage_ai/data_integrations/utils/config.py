@@ -135,7 +135,7 @@ def load_yaml(text: str):
 
 
 def load_yaml_file(absolute_file_path: str) -> Dict:
-    with open(absolute_file_path, 'r') as f:
+    with open(absolute_file_path, 'r', encoding='utf-8') as f:
         return load_yaml(f.read())
 
 
@@ -147,7 +147,7 @@ def interpolate_variables_for_block_settings(
     if content:
         return interpolate_variables(content, variables)
 
-    with open(absolute_file_path, 'r') as f:
+    with open(absolute_file_path, 'r', encoding='utf-8') as f:
         return interpolate_variables(f.read(), variables)
 
 

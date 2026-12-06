@@ -82,7 +82,7 @@ def read(pipeline, preview_id: str) -> Dict[str, Any]:
     path = _path(pipeline, preview_id)
     if not os.path.isfile(path):
         raise PreviewError('Unknown preview.')
-    with open(path) as file:
+    with open(path, encoding='utf-8') as file:
         return json.load(file)
 
 
@@ -90,7 +90,7 @@ def write(pipeline, preview: Dict[str, Any]) -> None:
     path = _path(pipeline, preview['id'])
     os.makedirs(os.path.dirname(path), exist_ok=True)
     temporary = f'{path}.tmp'
-    with open(temporary, 'w') as file:
+    with open(temporary, 'w', encoding='utf-8') as file:
         json.dump(preview, file, default=str)
     os.replace(temporary, path)
 
@@ -104,7 +104,7 @@ def listed(pipeline) -> List[Dict[str, Any]]:
     for name in os.listdir(folder):
         if name.endswith('.json'):
             try:
-                with open(os.path.join(folder, name)) as file:
+                with open(os.path.join(folder, name), encoding='utf-8') as file:
                     preview = json.load(file)
             except (OSError, ValueError):
                 continue
@@ -153,7 +153,7 @@ def changes(pipeline, baseline_run) -> Tuple[Dict[str, str], List[str]]:
             if old is None:
                 shared.append(path)
                 continue
-            with open(os.path.join(repo_path, path)) as file:
+            with open(os.path.join(repo_path, path), encoding='utf-8') as file:
                 new = file.read()
             settings_before, settings_now = _block_settings(old), _block_settings(new)
             for uuid in pipeline.blocks_by_uuid:
@@ -579,7 +579,7 @@ def format_preview(preview: Dict[str, Any]) -> str:
 def start(pipeline, preview_id: str) -> subprocess.Popen:
     """Runs the preview in a process of its own; its file says where it is."""
     log_path = os.path.join(_folder(pipeline), f'{preview_id}.log')
-    with open(log_path, 'a') as log:
+    with open(log_path, 'a', encoding='utf-8') as log:
         return subprocess.Popen(
             [sys.executable, '-m', 'mage_ai.orchestration.previews', pipeline.repo_path,
              pipeline.uuid, preview_id],

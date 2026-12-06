@@ -73,25 +73,31 @@ def endpoint(repo_path: str, name: str, environment: Optional[str] = None,
                 f'{name} has not run here: start it with `mage service run {name}`, or name '
                 'a deployed environment with --env.'
             )
-        port = port_file.read_text().strip()
-        return Endpoint(f'http://127.0.0.1:{port}', token_file.read_text().strip())
+        port = port_file.read_text(encoding='utf-8').strip()
+        return Endpoint(f'http://127.0.0.1:{port}', token_file.read_text(encoding='utf-8').strip())
     target = target or deploy.DockerTarget()
     token_file = deploy.token_file(repo_path, name, environment)
     if hasattr(target, 'api_url'):
         if not token_file.is_file():
             raise ClientError(f'No API token for {name} in {environment} ({token_file}).')
-        return Endpoint(target.api_url(name, environment), token_file.read_text().strip())
+        return Endpoint(
+            target.api_url(name, environment), token_file.read_text(encoding='utf-8').strip()
+        )
     if hasattr(target, 'port_forward'):
         if not token_file.is_file():
             raise ClientError(f'No API token for {name} in {environment} ({token_file}).')
         port, process = target.port_forward(name, environment)
-        return Endpoint(f'http://127.0.0.1:{port}', token_file.read_text().strip(), process)
+        return Endpoint(
+            f'http://127.0.0.1:{port}', token_file.read_text(encoding='utf-8').strip(), process
+        )
     deployment = target.inspect(name, environment)
     if deployment is None or deployment.port is None:
         raise ClientError(f'{name} is not deployed in {environment}.')
     if not token_file.is_file():
         raise ClientError(f'No API token for {name} in {environment} ({token_file}).')
-    return Endpoint(f'http://127.0.0.1:{deployment.port}', token_file.read_text().strip())
+    return Endpoint(
+        f'http://127.0.0.1:{deployment.port}', token_file.read_text(encoding='utf-8').strip()
+    )
 
 
 def runs(api: Endpoint, pipeline: Optional[str] = None, status: Optional[str] = None,

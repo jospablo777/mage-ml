@@ -59,7 +59,7 @@ def verify_fusion(
         print(f'[red]{_e(error)}[/red]')
         raise typer.Exit(code=2)
     if report:
-        with open(report, 'w') as file:
+        with open(report, 'w', encoding='utf-8') as file:
             json.dump(verification.to_dict(), file, indent=2)
     # Plain text: rich would read brackets in values as markup.
     typer.echo(format_report(verification))

@@ -203,7 +203,7 @@ def apply(pipeline, template: str) -> None:
 
     def add(name, kind, content, language, upstream=()):
         block = Block.create(f'{pipeline.uuid}_{name}', kind, repo_path, language=language)
-        with open(block.file_path, 'w') as file:
+        with open(block.file_path, 'w', encoding='utf-8') as file:
             file.write(textwrap.dedent(content).lstrip())
         pipeline.add_block(block, upstream_block_uuids=[b.uuid for b in upstream])
         return block

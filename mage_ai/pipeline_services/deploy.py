@@ -363,7 +363,7 @@ def deployments(
         folder = definitions.service_path(repo_path, name) / definitions.ENVIRONMENTS_DIR
         for path in sorted(folder.glob('*.yaml')) if folder.is_dir() else []:
             try:
-                settings = yaml.safe_load(path.read_text()) or {}
+                settings = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
             except yaml.YAMLError:
                 continue
             if isinstance(settings, dict) and settings.get('target') in REMOTE_TARGETS:
@@ -412,7 +412,7 @@ def token_file(repo_path: str, service: str, environment: str) -> Path:
     ignore = root / '.gitignore'
     if not ignore.is_file():
         root.mkdir(parents=True, exist_ok=True)
-        ignore.write_text('*\n')
+        ignore.write_text('*\n', encoding='utf-8')
     return root / service / environment / 'token'
 
 

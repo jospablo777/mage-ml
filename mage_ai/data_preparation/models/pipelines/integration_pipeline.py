@@ -138,7 +138,7 @@ class IntegrationPipeline(Pipeline):
         os.makedirs(stream_dir, exist_ok=True)
 
         if not os.path.exists(file_path):
-            with open(file_path, 'w') as f:
+            with open(file_path, 'w', encoding='utf-8') as f:
                 f.write(json.dumps(dict(bookmarks={})))
 
         return file_path
@@ -156,7 +156,7 @@ class IntegrationPipeline(Pipeline):
         os.makedirs(stream_dir, exist_ok=True)
 
         if not os.path.exists(file_path):
-            with open(file_path, 'w') as f:
+            with open(file_path, 'w', encoding='utf-8') as f:
                 f.write('')
 
         return file_path
@@ -168,7 +168,7 @@ class IntegrationPipeline(Pipeline):
         os.makedirs(stream_dir, exist_ok=True)
 
         if not os.path.exists(file_path):
-            with open(file_path, 'w') as f:
+            with open(file_path, 'w', encoding='utf-8') as f:
                 f.write(json.dumps(dict(bookmarks={})))
 
         return file_path

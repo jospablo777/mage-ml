@@ -82,7 +82,7 @@ def load(repo_path: str, name: str) -> Dict:
     path = definition_path(repo_path, name)
     if not path.is_file():
         raise SampleError([f'There is no sample {name}: {path} does not exist.'])
-    value = yaml.safe_load(path.read_text()) or {}
+    value = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
     problems = check(value)
     if problems:
         raise SampleError([f'{path.name}: {p}' for p in problems])
@@ -305,7 +305,9 @@ def run(repo_path: str, name: str, reader=None, out_dir: Optional[str] = None) -
             by=getpass.getuser(), source=dict(profile=value['source']['profile'], kind=kind),
             key_env=key_env, tables=record_tables,
         )
-        (out / 'record.json').write_text(json.dumps(record, indent=2, default=str) + '\n')
+        (out / 'record.json').write_text(
+            json.dumps(record, indent=2, default=str) + '\n', encoding='utf-8'
+        )
         return record
     finally:
         shutil.rmtree(staging, ignore_errors=True)

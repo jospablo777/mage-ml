@@ -34,7 +34,10 @@ def describe_workers(repo_path: str) -> List[Dict]:
     described = []
     for alias, worker in named_workers(repo_path).items():
         folder = Path(worker.definition)
-        project = tomllib.loads((folder / 'pyproject.toml').read_text()).get('project') or {}
+        project = (
+            tomllib.loads((folder / 'pyproject.toml').read_text(encoding='utf-8')).get('project')
+            or {}
+        )
         entry = dict(
             name=alias,
             label=worker.display_name,
@@ -50,7 +53,7 @@ def describe_workers(repo_path: str) -> List[Dict]:
         )
         marker = worker.directory / MARKER
         if marker.is_file():
-            entry['packages'] = json.loads(marker.read_text()).get('packages') or []
+            entry['packages'] = json.loads(marker.read_text(encoding='utf-8')).get('packages') or []
         job = prepare_job(repo_path, alias)
         if job:
             entry['job'] = job
@@ -126,7 +129,7 @@ def new_worker(
         '[tool.mageml.worker]\n'
         + (f'label = {json.dumps(label or chosen["label"])}\n'
            if label or chosen['label'] else '')
-        + f'description = {json.dumps(description or chosen["description"])}\n'
+        + f'description = {json.dumps(description or chosen["description"])}\n', encoding='utf-8'
     )
     return folder
 
@@ -216,7 +219,7 @@ def combine_check(repo_path: str, aliases: List[str]) -> Dict:
             return dict(_combine_cache[key])
 
     names = {w.alias: w.display_name for w in chosen}
-    locks = {w.alias: (Path(w.definition) / 'uv.lock').read_text() for w in chosen}
+    locks = {w.alias: (Path(w.definition) / 'uv.lock').read_text(encoding='utf-8') for w in chosen}
     sizes = {
         alias: json.loads(column_atlas_native.worker_lock_size(text, 'linux-x86_64',
                                                                chosen[0].python))['bytes']
@@ -250,8 +253,12 @@ def combine_check(repo_path: str, aliases: List[str]) -> Dict:
 
             requirements, constraints, failed = [], [], None
             for worker in chosen:
-                project = tomllib.loads(
-                    (Path(worker.definition) / 'pyproject.toml').read_text()).get('project') or {}
+                project = (
+                    tomllib.loads(
+                        (Path(worker.definition) / 'pyproject.toml').read_text(encoding='utf-8')
+                    ).get('project')
+                    or {}
+                )
                 requirements += project.get('dependencies') or []
                 exported = run(
                     [uv, 'export', '--frozen', '--no-hashes', '--no-emit-project', '--quiet',
@@ -263,7 +270,7 @@ def combine_check(repo_path: str, aliases: List[str]) -> Dict:
                     failed = (worker, exported.stderr)
                     break
                 path = folder / f'{worker.alias}.txt'
-                path.write_text(exported.stdout)
+                path.write_text(exported.stdout, encoding='utf-8')
                 constraints += ['-c', str(path)]
             if failed:
                 worker, stderr = failed
@@ -272,7 +279,9 @@ def combine_check(repo_path: str, aliases: List[str]) -> Dict:
                     f'uv could not read the uv.lock of {worker.display_name}: '
                     f'{lines[-1] if lines else "no message"}'))
             else:
-                (folder / 'combined.in').write_text('\n'.join(dict.fromkeys(requirements)) + '\n')
+                (folder / 'combined.in').write_text(
+                    '\n'.join(dict.fromkeys(requirements)) + '\n', encoding='utf-8'
+                )
                 compile_ = [uv, 'pip', 'compile', '--quiet', '--universal', '--python-version',
                             chosen[0].python, str(folder / 'combined.in'), '-o',
                             str(folder / 'combined.txt')]
@@ -281,13 +290,13 @@ def combine_check(repo_path: str, aliases: List[str]) -> Dict:
                     # The exact versions, which one environment for them all installs
                     # (an exported service builds it, export._merge_extra_workers).
                     result.update(state='same', changes={},
-                                  resolved=(folder / 'combined.txt').read_text())
+                                  resolved=(folder / 'combined.txt').read_text(encoding='utf-8'))
                 else:
                     logger.info('Python workers %s do not resolve at their locked versions: %s',
                                 ', '.join(w.alias for w in chosen), pinned.stderr.strip())
                     free = run(compile_, timeout=300)
                     if free.returncode == 0:
-                        resolved = (folder / 'combined.txt').read_text()
+                        resolved = (folder / 'combined.txt').read_text(encoding='utf-8')
                         changes = {
                             alias: json.loads(
                                 column_atlas_native.worker_lock_changes(text, resolved))
@@ -332,8 +341,12 @@ def combine_into(
         raise PipelineEnvironmentError('Name two Python workers or more to combine.')
     dependencies = []
     for worker in chosen:
-        project = tomllib.loads(
-            (Path(worker.definition) / 'pyproject.toml').read_text()).get('project') or {}
+        project = (
+            tomllib.loads(
+                (Path(worker.definition) / 'pyproject.toml').read_text(encoding='utf-8')
+            ).get('project')
+            or {}
+        )
         dependencies += project.get('dependencies') or []
     folder = new_worker(
         pipeline.repo_path, name, 'empty',
@@ -341,10 +354,10 @@ def combine_into(
         description=f'Combines {", ".join(w.alias for w in chosen)}',
     )
     pyproject = folder / 'pyproject.toml'
-    text = pyproject.read_text()
+    text = pyproject.read_text(encoding='utf-8')
     listed = ', '.join(json.dumps(d) for d in dict.fromkeys(dependencies + ['pyarrow']))
     pyproject.write_text(re.sub(r'dependencies = \[.*?\]', f'dependencies = [{listed}]', text,
-                                count=1))
+                                count=1), encoding='utf-8')
     combined = {w.alias for w in chosen}
     alias = normalized_alias(name)
     # Blocks that name one of them; blocks that inherit the pipeline's worker follow it.

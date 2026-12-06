@@ -67,7 +67,7 @@ def convert_dataframe_to_output(
             records_in_batch = records[start_index:end_index]
             file_path = os.path.join(dir_path, number_string(index))
 
-            with open(file_path, 'w') as f:
+            with open(file_path, 'w', encoding='utf-8') as f:
                 if schema:
                     f.write(f'{json.dumps(schema)}\n')
 

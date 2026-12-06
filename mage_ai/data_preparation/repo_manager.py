@@ -90,7 +90,7 @@ class RepoConfig:
         try:
             if not config_dict:
                 if os.path.exists(self.metadata_path):
-                    with open(self.metadata_path) as f:
+                    with open(self.metadata_path, encoding='utf-8') as f:
                         config_file = compiled(f.read()).render(**get_template_vars())
                         repo_config = load_yaml(config_file) or {}
                         repo_config = trim_strings(repo_config)
@@ -230,7 +230,7 @@ class RepoConfig:
 
     def save(self, **kwargs) -> None:
         if os.path.exists(self.metadata_path):
-            with open(self.metadata_path) as f:
+            with open(self.metadata_path, encoding='utf-8') as f:
                 data = yml.load(f) or {}
         else:
             data = {}
@@ -243,7 +243,7 @@ class RepoConfig:
             elif hasattr(self, key):
                 setattr(self, key, value)
 
-        with open(self.metadata_path, 'w') as f:
+        with open(self.metadata_path, 'w', encoding='utf-8') as f:
             yml.dump(data, f)
 
 

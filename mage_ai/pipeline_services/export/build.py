@@ -240,7 +240,7 @@ def measure_image(tag: str, out_dir: Path) -> Optional[Dict]:
         size, _, created_by = line.partition('\t')
         if size.strip().isdigit():
             history.append((int(size), created_by))
-    parts = image_parts(history, dockerfile.read_text())
+    parts = image_parts(history, dockerfile.read_text(encoding='utf-8'))
     image_id, _, platform = inspected.stdout.strip().partition(' ')
     return dict(
         bytes=sum(p['bytes'] for p in parts),

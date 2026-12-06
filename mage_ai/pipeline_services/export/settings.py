@@ -102,10 +102,10 @@ def _rust_io_config(
         return None
     profile = (block.configuration or {}).get('data_provider_profile') or 'default'
     try:
-        return compile_io_config(config_path.read_text(), profile)
+        return compile_io_config(config_path.read_text(encoding='utf-8'), profile)
     except Exception as error:
         # Only blocks that read the profile need it.
-        if READS_IO_CONFIG.search(path.read_text(errors='replace')):
+        if READS_IO_CONFIG.search(path.read_text(encoding='utf-8', errors='replace')):
             problems.append(f'{where}: {error}')
         return None
 
@@ -136,7 +136,7 @@ def _cloud_secret_marks() -> Dict:
 def _environment_reads(path: Path, project: Path) -> List[Tuple[str, bool, bool, str]]:
     """(name, required, secret, file) for each environment variable a file reads."""
     label = str(path.relative_to(project))
-    text = path.read_text(errors='replace')
+    text = path.read_text(encoding='utf-8', errors='replace')
     reads = []
     if path.suffix in ('.yaml', '.yml'):
         reads += [(name, False, False) for name in ENV_VAR_TEMPLATE.findall(text)]
@@ -186,7 +186,7 @@ def _uses_io_config(capture_: Capture) -> bool:
         if path.suffix == '.sql':
             return True
         if path.suffix in ('.py', '.r', '.R', '.rs') and READS_IO_CONFIG_FILE.search(
-            path.read_text(errors='replace'),
+            path.read_text(errors='replace', encoding='utf-8'),
         ):
             return True
     return False
@@ -199,7 +199,7 @@ PROFILE_SETTING = re.compile(r'^\s*data_provider_profile:\s*[\'"]?([^\s\'"#]+)',
 def _io_config_profiles(path: Path) -> Dict[str, Set[str]]:
     """{profile: the environment variables its values read} from io_config.yaml."""
     try:
-        content = yaml.safe_load(path.read_text(errors='replace')) or {}
+        content = yaml.safe_load(path.read_text(encoding='utf-8', errors='replace')) or {}
     except yaml.YAMLError:
         return {}
     def strings(value) -> Iterable[str]:
@@ -231,11 +231,13 @@ def _profiles_used(capture_: Capture, profiles: Iterable[str]) -> Set[str]:
     named: Set[str] = set()
     for path in capture_.files:
         if path.suffix in ('.py', '.r', '.R', '.rs', '.sql'):
-            named.update(PROFILE_LITERAL.findall(path.read_text(errors='replace')))
+            named.update(
+                PROFILE_LITERAL.findall(path.read_text(errors='replace', encoding='utf-8'))
+            )
     for pipeline in capture_.manifest.get('pipelines') or []:
         metadata = capture_.project / 'pipelines' / pipeline['uuid'] / 'metadata.yaml'
         if metadata.is_file():
-            text = metadata.read_text(errors='replace')
+            text = metadata.read_text(errors='replace', encoding='utf-8')
             named.update(PROFILE_SETTING.findall(text))
             if not pipeline.get('stream') and \
                     any(b['language'] == 'sql' for b in pipeline['blocks']) and \
@@ -318,7 +320,7 @@ def _environment(capture_: Capture) -> List[Dict]:
     for path in sorted(capture_.files | capture_.stream_files):
         if path.suffix not in ('.yaml', '.yml') or not path.is_file():
             continue
-        text = path.read_text(errors='replace')
+        text = path.read_text(errors='replace', encoding='utf-8')
         for provider, secret_id, key in CLOUD_SECRET_VAR_TEMPLATE.findall(text):
             name = cloud_secret_variable_name(provider, secret_id, key or None)
             if name in variables:
@@ -371,7 +373,7 @@ def _client_reads(path: Path, project: Path) -> List[Tuple[str, bool, bool, str]
 
 def _imports(path: Path) -> Set[str]:
     try:
-        tree = ast.parse(path.read_text(), str(path))
+        tree = ast.parse(path.read_text(encoding='utf-8'), str(path))
     except (SyntaxError, UnicodeDecodeError):
         return set()
     names = set()

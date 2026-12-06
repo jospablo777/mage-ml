@@ -129,7 +129,7 @@ def tunnel(
     absolute_file_path = file_path()
     os.makedirs(os.path.dirname(absolute_file_path), exist_ok=True)
 
-    with open(absolute_file_path, 'w') as f:
+    with open(absolute_file_path, 'w', encoding='utf-8') as f:
         f.write(simplejson.dumps(
             data,
             default=encode_complex,
@@ -142,7 +142,7 @@ def cluster_info_from_tunnel() -> Dict:
 
     absolute_file_path = file_path()
     if os.path.exists(absolute_file_path):
-        with open(absolute_file_path, 'r') as f:
+        with open(absolute_file_path, 'r', encoding='utf-8') as f:
             text = f.read()
             if text:
                 commands = json.loads(text) or {}

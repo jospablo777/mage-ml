@@ -89,7 +89,7 @@ def operations(cls: type) -> List[str]:
 
 def frontend_pairs(path: str = FRONTEND_INDEX) -> List[Tuple[str, ...]]:
     """The (resource, parent[, grandchild]) entries of RESOURCES_PAIRS_ARRAY with a parent."""
-    text = open(path).read()
+    text = open(path, encoding='utf-8').read()
     names = dict(re.findall(r"export const (\w+)(?::\s*'[\w-]+')?\s*=\s*'([\w-]+)';", text))
     array = text.split('const RESOURCES_PAIRS_ARRAY', 1)[1].split('];', 1)[0]
     pairs = []

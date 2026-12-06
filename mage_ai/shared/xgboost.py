@@ -49,7 +49,7 @@ def load_model(
         model.load_model(model_path)
 
         config_path = os.path.join(model_dir, config_filename)
-        with open(config_path, 'r') as file:
+        with open(config_path, 'r', encoding='utf-8') as file:
             model_config = json.load(file)
 
         model_config_str = json.dumps(model_config)
@@ -86,7 +86,7 @@ def save_model(
     # Save the structure of the trees (for tree-based models like gradient boosting)
     # along with some basic configurations necessary to understand the model structure itself
     config_path = os.path.join(model_dir, config_filename)
-    with open(config_path, 'w') as f:
+    with open(config_path, 'w', encoding='utf-8') as f:
         f.write(booster.save_config())
 
     if image_filename:

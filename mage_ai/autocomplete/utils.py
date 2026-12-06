@@ -116,7 +116,7 @@ def class_members(file_content: str) -> dict:
 @async_cache_file_read(autocomplete_file_cache)
 async def extract_classes_from_file(file_path: str, cwd: str = None, mode: str = 'r'):
     cwd = cwd or os.getcwd()
-    async with aiofiles.open(file_path, mode='r') as f:
+    async with aiofiles.open(file_path, mode='r', encoding='utf-8') as f:
         file_content = await f.read()
 
     file_name = file_path.replace(f'{cwd}/', '').replace(f'{root_path}/', '')

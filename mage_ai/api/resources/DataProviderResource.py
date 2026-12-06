@@ -48,7 +48,7 @@ class DataProviderResource(GenericResource):
         file_path = f'{get_repo_path(user=user)}/io_config.yaml'
         profiles = []
         if os.path.exists(file_path):
-            async with aiofiles.open(file_path, mode='r') as file:
+            async with aiofiles.open(file_path, mode='r', encoding='utf-8') as file:
                 content = await file.read()
                 profiles = list(yaml.safe_load(template_render(content)).keys()) if content else []
 

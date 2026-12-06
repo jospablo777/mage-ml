@@ -77,7 +77,7 @@ def signature_command(service: str = typer.Argument(..., help='the feature servi
         typer.echo(f"Kept the signature of {service} ({found['digest'][:12]}) in "
                    f"{kept['path']}.")
     if save:
-        with open(save, 'w') as file:
+        with open(save, 'w', encoding='utf-8') as file:
             file.write(text + '\n')
         typer.echo(f"Saved the signature of {service} ({found['digest'][:12]}) to {save}.")
     elif not keep:
@@ -91,7 +91,7 @@ def compare_command(signature: str = typer.Argument(..., help='a saved signature
     """What changed in the feature service since the signature was saved; 1 when anything did."""
     from mage_ai.feature_stores import parity
 
-    with open(signature) as file:
+    with open(signature, encoding='utf-8') as file:
         trained = json.load(file)
     try:
         current = parity.signature(parity.registry(os.path.abspath(project), repo, worker),

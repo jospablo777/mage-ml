@@ -152,7 +152,7 @@ def load_triggers_file_content(
 
     trigger_file_path = get_triggers_file_path(pipeline_uuid, repo_path=repo_path)
     if os.path.exists(trigger_file_path):
-        with open(trigger_file_path) as fp:
+        with open(trigger_file_path, encoding='utf-8') as fp:
             content = fp.read()
 
     return content

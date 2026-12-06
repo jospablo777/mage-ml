@@ -85,7 +85,7 @@ def _scan_workers(repo_path: str) -> Tuple[Dict[str, NamedWorker], Dict[str, Dic
         digest.update(lock_bytes)
         version_file = folder / '.python-version'
         project = parsed.get('project') if isinstance(parsed.get('project'), dict) else {}
-        python = (version_file.read_text().strip() if version_file.is_file()
+        python = (version_file.read_text(encoding='utf-8').strip() if version_file.is_file()
                   else _worker_python(project.get('requires-python')))
         tool = parsed.get('tool') if isinstance(parsed.get('tool'), dict) else {}
         mageml = tool.get('mageml') if isinstance(tool.get('mageml'), dict) else {}
@@ -190,7 +190,9 @@ def _folder_alias(repo_path: str, alias: str) -> str:
         return alias
     for folder_alias, folder in folders.items():
         try:
-            project = tomllib.loads((folder / 'pyproject.toml').read_text()).get('project')
+            project = tomllib.loads((folder / 'pyproject.toml').read_text(encoding='utf-8')).get(
+                'project'
+            )
         except (OSError, tomllib.TOMLDecodeError):
             continue
         if normalized_alias((project or {}).get('name') or '') == alias:

@@ -62,7 +62,7 @@ def get_schema_file_paths(dirname: str = None, project: Dict = None) -> List[str
 
 async def read_content_async(file_path: str) -> Dict:
     if os.path.exists(file_path):
-        async with aiofiles.open(file_path, mode='r') as f:
+        async with aiofiles.open(file_path, mode='r', encoding='utf-8') as f:
             content = await f.read()
             try:
                 content_interpolated = Template(content).render(
@@ -113,7 +113,7 @@ async def build_mapping_async(file_path: str) -> Dict:
 
 def read_content(file_path: str) -> Dict:
     if os.path.exists(file_path):
-        with open(file_path, mode='r') as f:
+        with open(file_path, encoding='utf-8', mode='r') as f:
             content = f.read()
             try:
                 content_interpolated = Template(content).render(

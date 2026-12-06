@@ -49,7 +49,7 @@ def _write_llm_settings(capture_: Capture, out_dir: Path) -> None:
     path = capture_.project / 'llm.yaml'
     if not path.is_file():
         return
-    text = path.read_text()
+    text = path.read_text(encoding='utf-8')
     if '{{' in text or '{%' in text:
         raise ExportError([
             f'{path} uses templates, which a service cannot render: name keys with '
@@ -58,7 +58,7 @@ def _write_llm_settings(capture_: Capture, out_dir: Path) -> None:
     settings = yaml.safe_load(text)
     if not isinstance(settings, dict):
         raise ExportError([f'{path} is not a mapping of routes, limits, cache and redact.'])
-    (out_dir / 'llm.json').write_text(json.dumps(settings, indent=2) + '\n')
+    (out_dir / 'llm.json').write_text(json.dumps(settings, indent=2) + '\n', encoding='utf-8')
 
 
 def write(capture_: Capture, out: str, force: bool = False) -> Path:
@@ -84,7 +84,9 @@ def write(capture_: Capture, out: str, force: bool = False) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, target)
     model_requirements = _embed_models(capture_, out_dir)
-    (out_dir / 'service.json').write_text(json.dumps(capture_.manifest, indent=2) + '\n')
+    (out_dir / 'service.json').write_text(
+        json.dumps(capture_.manifest, indent=2) + '\n', encoding='utf-8'
+    )
     _write_llm_settings(capture_, out_dir)
 
     if capture_.needs_python:
@@ -102,8 +104,8 @@ def write(capture_: Capture, out: str, force: bool = False) -> Path:
         # The exact versions of the merged workers; installed with uv pip sync.
         target = out_dir / 'workers' / name
         target.mkdir(parents=True, exist_ok=True)
-        (target / 'requirements.txt').write_text(merged['resolved'])
-        (target / '.python-version').write_text(f"{merged['python']}\n")
+        (target / 'requirements.txt').write_text(merged['resolved'], encoding='utf-8')
+        (target / '.python-version').write_text(f"{merged['python']}\n", encoding='utf-8')
     for alias, worker in sorted(capture_.extra_workers.items()):
         target = out_dir / 'workers' / alias
         target.mkdir(parents=True, exist_ok=True)
@@ -129,21 +131,22 @@ def write(capture_: Capture, out: str, force: bool = False) -> Path:
             if (folder / name).is_file():
                 shutil.copy2(folder / name, target / name)
     _copy_service_source(out_dir / 'build' / 'mage_service')
-    (out_dir / 'Dockerfile').write_text(_dockerfile(capture_))
+    (out_dir / 'Dockerfile').write_text(_dockerfile(capture_), encoding='utf-8')
     (out_dir / '.dockerignore').write_text(
         '**/__pycache__\n**/target\n**/.venv\ndata/\n.tekton/\n.github/\n.git/\ndeploy/\n.env\n'
         '.env.*\n'
-        'uv.env\n'
+        'uv.env\n', encoding='utf-8'
     )
     (out_dir / '.gitignore').write_text(
         '# The folder can be its own repository: export again into it and commit the diff.\n'
-        '.env\n.env.*\n!.env.example\nuv.env\ndata/\n**/__pycache__/\n**/target/\n'
+        '.env\n.env.*\n!.env.example\nuv.env\ndata/\n**/__pycache__/\n**/target/\n',
+        encoding='utf-8',
     )
-    (out_dir / 'compose.yaml').write_text(_compose(capture_))
-    (out_dir / 'README.md').write_text(_readme(capture_))
-    (out_dir / '.env.example').write_text(_env_example(capture_))
+    (out_dir / 'compose.yaml').write_text(_compose(capture_), encoding='utf-8')
+    (out_dir / 'README.md').write_text(_readme(capture_), encoding='utf-8')
+    (out_dir / '.env.example').write_text(_env_example(capture_), encoding='utf-8')
     _write_deploy_files(capture_, out_dir)
-    (out_dir / 'report.txt').write_text(report(capture_))
+    (out_dir / 'report.txt').write_text(report(capture_), encoding='utf-8')
     _write_manifest(capture_, out_dir)
     return out_dir
 
@@ -156,7 +159,7 @@ def _locked_packages(folder: Path) -> Dict[str, str]:
     path = folder / 'uv.lock'
     if not path.is_file():
         return {}
-    lock = tomllib.loads(path.read_text())
+    lock = tomllib.loads(path.read_text(encoding='utf-8'))
     return {
         package['name']: package.get('version', '')
         for package in lock.get('package', [])
@@ -181,7 +184,7 @@ def compare(old: str, new: str) -> List[str]:
             raise ExportError([
                 f'{folder} has no manifest.json: export it with this MageML version first.',
             ])
-        manifests.append(json.loads(path.read_text()))
+        manifests.append(json.loads(path.read_text(encoding='utf-8')))
     before, after = manifests
     lines: List[str] = []
 
@@ -283,7 +286,7 @@ def _project_requirements(capture_: Capture, pinned: Set[str]) -> List[str]:
     if not path.is_file():
         return []
     requirements = []
-    for raw in path.read_text().splitlines():
+    for raw in path.read_text(encoding='utf-8').splitlines():
         line = raw.split('#', 1)[0].strip()
         if not line:
             continue
@@ -338,7 +341,7 @@ def _write_python_lock(capture_: Capture, out_dir: Path, dependencies: List[str]
         '[tool.uv]\n'
         'package = false\n'
         '# The image runs on Linux, on amd64 or arm64.\n'
-        'environments = ["sys_platform == \'linux\'"]\n'
+        'environments = ["sys_platform == \'linux\'"]\n', encoding='utf-8'
     )
     uv = _uv()
     # MageML's own environment must not become the lock's target.
@@ -425,7 +428,7 @@ def _write_manifest(capture_: Capture, out_dir: Path) -> None:
         models=capture_.manifest.get('models') or [],
         files=files,
     )
-    (out_dir / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    (out_dir / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
 
 
 def _installed(distribution: str) -> bool:
@@ -487,7 +490,7 @@ def _embed_models(capture_: Capture, out_dir: Path) -> List[str]:
         capture_.manifest['models'].append(entry)
         if name in capture_.audits:
             (out_dir / 'models' / name / 'audit.json').write_text(
-                json.dumps(capture_.audits[name], indent=2) + '\n')
+                json.dumps(capture_.audits[name], indent=2) + '\n', encoding='utf-8')
             entry['audit'] = capture_.audits[name]
         shadow = capture_.challengers.get(name)
         if shadow:
@@ -511,9 +514,18 @@ def _embed_models(capture_: Capture, out_dir: Path) -> List[str]:
                 problems.append(f'The rollout of model {name} names challenger '
                                 f'{rollout["challenger"]}, which was not embedded.')
                 rollout = None
-            (out_dir / 'models' / name / 'challengers.json').write_text(json.dumps(
-                dict(sample=shadow['sample'], challengers=embedded,
-                     **({'rollout': rollout} if rollout else {})), indent=2) + '\n')
+            (out_dir / 'models' / name / 'challengers.json').write_text(
+                json.dumps(
+                    dict(
+                        sample=shadow['sample'],
+                        challengers=embedded,
+                        **({'rollout': rollout} if rollout else {}),
+                    ),
+                    indent=2,
+                )
+                + '\n',
+                encoding='utf-8',
+            )
             entry['challengers'] = embedded
             entry['shadow_sample'] = shadow['sample']
             if rollout:

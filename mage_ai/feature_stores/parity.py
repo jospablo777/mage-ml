@@ -84,7 +84,7 @@ def resolve(repo_path: str, repo: Optional[str] = None,
 
 def _has_feast(worker) -> bool:
     try:
-        return 'feast' in Path(worker.definition).read_text().lower()
+        return 'feast' in Path(worker.definition).read_text(encoding='utf-8').lower()
     except OSError:
         return False
 
@@ -110,7 +110,7 @@ def _call(repo_path: str, request: Dict[str, Any], repo: Optional[str],
     if not answer_path.is_file():
         tail = '\n'.join((finished.stderr or '').strip().splitlines()[-5:])
         raise FeatureStoreError(f'The Feast worker {named.alias} did not answer: {tail}')
-    answer = json.loads(answer_path.read_text())
+    answer = json.loads(answer_path.read_text(encoding='utf-8'))
     if 'error' in answer:
         raise FeatureStoreError(f"Feast: {answer['error']}")
     return answer

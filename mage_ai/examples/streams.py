@@ -598,7 +598,7 @@ def write(repo_path: str, name: str, pipeline_name: Optional[str] = None) -> Dic
         code = textwrap.dedent(content).lstrip()
         if language == 'python':
             code = _with_decorator_import(code)
-        with open(block.file_path, 'w') as file:
+        with open(block.file_path, 'w', encoding='utf-8') as file:
             file.write(code)
         pipeline.add_block(block, upstream_block_uuids=[uuids[u] for u in upstream])
         uuids[block_name] = block.uuid
@@ -680,8 +680,8 @@ def _post_events(name: str, project: str, pipeline: str, total: int, rate: float
 
     folder = os.path.join(project, '.mage', 'dev', pipeline)
     try:
-        port = open(os.path.join(folder, 'port')).read().strip()
-        token = open(os.path.join(folder, 'ingest_token')).read().strip()
+        port = open(os.path.join(folder, 'port'), encoding='utf-8').read().strip()
+        token = open(os.path.join(folder, 'ingest_token'), encoding='utf-8').read().strip()
     except FileNotFoundError:
         raise ExampleError(f'{pipeline} is not running on the local engine: start it from '
                            'its Run tab.') from None
@@ -751,7 +751,7 @@ def _write_files(name: str, folder: Optional[str], total: int, rate: float,
         stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')
         path = os.path.join(folder, f'{name}-{stamp}.csv')
         partial = f'{path}.part'
-        with open(partial, 'w', newline='') as handle:
+        with open(partial, 'w', encoding='utf-8', newline='') as handle:
             writer = csv.DictWriter(handle, fieldnames=list(chunk[0]))
             writer.writeheader()
             writer.writerows(chunk)

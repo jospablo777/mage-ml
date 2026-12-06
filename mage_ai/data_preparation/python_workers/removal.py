@@ -36,7 +36,7 @@ def delete(repo_path: str, alias: str) -> Dict:
     removed = 0
     for marker in environments.environments_dir().glob(f'*/{environments.MARKER}'):
         try:
-            recorded = json.loads(marker.read_text())
+            recorded = json.loads(marker.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
         if recorded.get('source') == source or (

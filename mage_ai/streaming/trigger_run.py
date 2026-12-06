@@ -73,7 +73,7 @@ def take_slot(base: Path):
     for slot in range(MAX_SLOTS):
         folder = base / str(slot)
         folder.mkdir(parents=True, exist_ok=True)
-        lock = open(folder / 'lock', 'a')
+        lock = open(folder / 'lock', 'a', encoding='utf-8')
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -137,9 +137,9 @@ def prepare(
         box = Path(export.write(captured, str(folder / 'box'), force=True))
         if development:
             manifest_path = box / 'service.json'
-            manifest = json.loads(manifest_path.read_text())
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
             notes = for_development_manifest(manifest, development_user)
-            manifest_path.write_text(json.dumps(manifest, indent=2))
+            manifest_path.write_text(json.dumps(manifest, indent=2), encoding='utf-8')
         local_run._build_rust_blocks(box)
         data = folder / 'data'
         data.mkdir(parents=True, exist_ok=True)

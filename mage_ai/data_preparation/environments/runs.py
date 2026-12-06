@@ -180,7 +180,7 @@ def run_block(
         directory = Path(directory)
         if code is not None:
             path = directory / f'{block.uuid}.py'
-            path.write_text(code)
+            path.write_text(code, encoding='utf-8')
         else:
             path = Path(block.file_path)
         inputs = []

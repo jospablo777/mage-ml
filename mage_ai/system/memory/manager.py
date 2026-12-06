@@ -113,7 +113,7 @@ class MemoryManager:
             )
         )
 
-        with open(self.log_path, 'a') as f:
+        with open(self.log_path, 'a', encoding='utf-8') as f:
             f.write(format_log_message(log_type=LogType.START, metadata=self.metadata))
             f.write(format_log_message(message=current_memory_usage()))
         return self
@@ -123,7 +123,7 @@ class MemoryManager:
             return
 
         try:
-            with open(self.log_path, 'a') as f:
+            with open(self.log_path, 'a', encoding='utf-8') as f:
                 f.write(format_log_message(message=current_memory_usage()))
                 f.write(format_log_message(log_type=LogType.END, metadata=self.metadata))
         except Exception as err:
@@ -158,7 +158,7 @@ class MemoryManager:
             self.stop()
 
     def __write_sync(self, memory: float) -> None:
-        with open(self.log_path, 'a') as f:
+        with open(self.log_path, 'a', encoding='utf-8') as f:
             f.write(format_log_message(message=memory))
 
     async def __write_async(self, memory: float) -> None:

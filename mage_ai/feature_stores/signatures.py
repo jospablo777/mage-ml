@@ -26,7 +26,7 @@ def save(repo_path: str, signature: Dict) -> Dict:
     if not os.path.exists(path):
         saved = dict(signature, saved_at=datetime.now(timezone.utc).isoformat(timespec='seconds'))
         temporary = path + '.tmp'
-        with open(temporary, 'w') as file:
+        with open(temporary, 'w', encoding='utf-8') as file:
             json.dump(saved, file, indent=2, sort_keys=True)
             file.write('\n')
         os.replace(temporary, path)
@@ -34,7 +34,7 @@ def save(repo_path: str, signature: Dict) -> Dict:
 
 
 def _entry(repo_path: str, path: str) -> Dict:
-    with open(path) as file:
+    with open(path, encoding='utf-8') as file:
         saved = json.load(file)
     return dict(path=os.path.relpath(path, repo_path), digest=saved['digest'],
                 saved_at=saved.get('saved_at'), signature=saved)

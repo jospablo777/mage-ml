@@ -69,7 +69,7 @@ class Sources(object):
             }
             return self.__sources
         try:
-            with Path(self.__sources_full_path).open('r') as f:
+            with Path(self.__sources_full_path).open('r', encoding='utf-8') as f:
                 sources = yaml.safe_load(f.read())
         except Exception as e:
             raise SourcesError(
@@ -259,7 +259,7 @@ class Sources(object):
             SourcesError: Error while handling mage_sources.yml
         """
         try:
-            with Path(self.__sources_full_path).open('w') as f:
+            with Path(self.__sources_full_path).open('w', encoding='utf-8') as f:
                 yaml.safe_dump(self.__sources, f)
         except Exception as e:
             raise SourcesError(

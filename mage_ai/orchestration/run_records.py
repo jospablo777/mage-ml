@@ -264,7 +264,7 @@ def _python_workers(pipeline) -> Dict[str, Any]:
         )
         marker = worker.directory / environments.MARKER
         if marker.is_file():
-            entry['packages'] = json.loads(marker.read_text()).get('packages') or []
+            entry['packages'] = json.loads(marker.read_text(encoding='utf-8')).get('packages') or []
         described[uuid] = entry
     return described
 
@@ -286,7 +286,7 @@ def _pipeline_environment(pipeline) -> Dict[str, Any]:
     )
     marker = env.directory / environments.MARKER
     if marker.is_file():
-        described['packages'] = json.loads(marker.read_text()).get('packages') or []
+        described['packages'] = json.loads(marker.read_text(encoding='utf-8')).get('packages') or []
     return described
 
 

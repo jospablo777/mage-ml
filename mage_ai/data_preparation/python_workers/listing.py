@@ -103,7 +103,7 @@ def detail(repo_path: str, alias: str) -> Dict:
     worker = _worker(repo_path, alias, broken_ok=True)
     [item] = [w for w in overview(repo_path) if w['name'] == worker.alias]
     item['pyproject'] = (Path(worker.definition) / 'pyproject.toml').read_text(
-        errors='replace')
+        errors='replace', encoding='utf-8')
     if item.get('broken'):
         item['packages'] = []
         return item

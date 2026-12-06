@@ -80,7 +80,7 @@ def _integration_connector(block, role: str, pipeline, capture_: Capture,
     path = Path(block.file_path).resolve()
     capture_.stream_files.add(path)
     try:
-        settings = compile_stream_config(path.read_text(),
+        settings = compile_stream_config(path.read_text(encoding='utf-8'),
                                          getattr(pipeline, 'variables', None))
     except ValueError as error:
         problems.append(f'{where}: {error}')
@@ -192,7 +192,7 @@ def _integration_pipeline_entry(pipeline, project: Path, repo_config, capture_: 
                                          capture_, problems)
     catalog_path = Path(pipeline.catalog_config_path)
     try:
-        catalog = json.loads(catalog_path.read_text()).get('catalog') or {}
+        catalog = json.loads(catalog_path.read_text(encoding='utf-8')).get('catalog') or {}
     except (OSError, ValueError) as error:
         problems.append(f'{prefix}: its catalog {catalog_path} can\'t be read ({error}); '
                         'choose its streams in the pipeline first.')
@@ -243,7 +243,7 @@ def _rabbitmq_settling(transformers, prefix: str, problems: List[str]) -> None:
         if str(getattr(block.language, 'value', block.language)) != 'python':
             continue
         try:
-            code = Path(block.file_path).read_text()
+            code = Path(block.file_path).read_text(encoding='utf-8')
         except OSError:
             continue
         if RABBITMQ_SETTLING.search(code):

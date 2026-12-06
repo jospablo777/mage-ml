@@ -76,7 +76,9 @@ class StreamProgram:
             job.update(socket=path)
         listener.listen(1)
         listener.settimeout(START_SECONDS)
-        Path(self.directory, 'stream.json').write_text(json.dumps(job, default=str))
+        Path(self.directory, 'stream.json').write_text(
+            json.dumps(job, default=str), encoding='utf-8'
+        )
         self.process = subprocess.Popen(
             [*command, self.directory], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace',
@@ -184,13 +186,16 @@ class StreamProgram:
 
 def build_stream_program(block, repo_path: str) -> Path:
     """The block's program, from the binary cache or built now."""
-    from mage_ai.data_preparation.models.block.rust import build as rust_build
-
     from mage_ai.data_preparation import block_environments
+    from mage_ai.data_preparation.models.block.rust import build as rust_build
 
     try:
         prepared = rust_build.prepare(
-            Path(block.file_path).read_text(), block.type, block.uuid, repo_path, stream=True,
+            Path(block.file_path).read_text(encoding='utf-8'),
+            block.type,
+            block.uuid,
+            repo_path,
+            stream=True,
             environment=block_environments.selection(block, 'rust'),
         )
     except (rust_build.RustBuildError, block_environments.EnvironmentNameError) as error:
@@ -245,9 +250,8 @@ class RStreamProgram(StreamProgram):
 
     def __init__(self, block, pipeline_uuid: str, variables: Dict, repo_path: str,
                  timeout: float):
-        from mage_ai.data_preparation.models.block.r.stream import stream_command
-
         from mage_ai.data_preparation import block_environments
+        from mage_ai.data_preparation.models.block.r.stream import stream_command
 
         command = stream_command(repo_path, environment=block_environments.selection(block, 'r'))
         super().__init__(

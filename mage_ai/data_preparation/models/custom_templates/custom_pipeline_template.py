@@ -156,7 +156,7 @@ class CustomPipelineTemplate(BaseConfig):
         if os.path.isfile(self.triggers_file_path):
             pipeline_uuid = pipeline.uuid
 
-            with open(self.triggers_file_path, 'r') as f:
+            with open(self.triggers_file_path, 'r', encoding='utf-8') as f:
                 content = f.read()
 
                 for trigger in load_trigger_configs(content, pipeline_uuid=pipeline_uuid):

@@ -56,7 +56,7 @@ def read_env_file(path: Path) -> Dict[str, str]:
     values = {}
     if not path.is_file():
         return values
-    for number, line in enumerate(path.read_text().splitlines(), start=1):
+    for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), start=1):
         line = line.strip()
         if not line or line.startswith('#'):
             continue
@@ -80,7 +80,7 @@ def environment_settings(repo_path: str, name: str, environment: str) -> Dict:
         if environment != 'dev':
             raise LocalRunError(f'Service {name} has no environment {environment} ({path}).')
         return {}
-    settings = yaml.safe_load(path.read_text()) or {}
+    settings = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
     # The service's platforms, unless the environment names its own.
     if not settings.get('platforms'):
         try:
@@ -111,7 +111,7 @@ def environment_values(repo_path: str, name: str, environment: str) -> Dict[str,
 def _build_rust_blocks(box: Path) -> None:
     import shutil
 
-    manifest = json.loads((box / 'service.json').read_text())
+    manifest = json.loads((box / 'service.json').read_text(encoding='utf-8'))
     binaries = sorted({
         Path(block['binary']).name
         for pipeline in manifest['pipelines'] for block in pipeline['blocks']
@@ -144,11 +144,11 @@ def service_token(token_file: Path, token: Optional[str] = None) -> str:
     else a new one.
     """
     if not token and token_file.is_file():
-        token = token_file.read_text().strip()
+        token = token_file.read_text(encoding='utf-8').strip()
         if token:
             return token
     token = token or secrets.token_urlsafe(32)
-    if token_file.is_file() and token_file.read_text().strip() == token:
+    if token_file.is_file() and token_file.read_text(encoding='utf-8').strip() == token:
         return token
     token_file.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -175,16 +175,16 @@ def prepare(
     from mage_ai.streaming.development import for_development_manifest
 
     manifest_path = box / 'service.json'
-    manifest = json.loads(manifest_path.read_text())
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
     notes = for_development_manifest(manifest)
     if notes:
-        manifest_path.write_text(json.dumps(manifest, indent=2))
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding='utf-8')
     _build_rust_blocks(box)
     data = folder / 'data'
     data.mkdir(parents=True, exist_ok=True)
     token_file = folder / 'token'
     # For `mage service runs` and `logs`.
-    (folder / 'port').write_text(str(port))
+    (folder / 'port').write_text(str(port), encoding='utf-8')
     env = engine_environment(box, data, port, service_token(token_file), values)
     _validate(binary, env)
     return LocalRun(
@@ -237,7 +237,7 @@ def _validate(binary: Path, env: Dict[str, str]) -> None:
 
 def _missing(box: Path, env: Dict[str, str]) -> List[str]:
     """The environment variables the blocks need that are not set (the manifest lists them)."""
-    manifest = json.loads((box / 'service.json').read_text())
+    manifest = json.loads((box / 'service.json').read_text(encoding='utf-8'))
     return sorted(
         variable['name'] for variable in manifest.get('environment') or []
         if variable.get('required') and not env.get(variable['name'])

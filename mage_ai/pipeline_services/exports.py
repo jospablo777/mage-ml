@@ -281,7 +281,7 @@ def export_pipelines(
             on_stage(STAGE_WRITING_MODELS if captured.models else STAGE_WRITING, 0.6)
         # Downloads the models from the registry into the build context.
         export.write(captured, str(out_dir), force=True)
-    (out_dir / 'report.txt').write_text(export.report(captured))
+    (out_dir / 'report.txt').write_text(export.report(captured), encoding='utf-8')
     return summary(captured, out_dir)
 
 
@@ -329,7 +329,7 @@ def unused_models(captured, models: Optional[List[Dict]]) -> List[str]:
     for path in captured.files:
         if path.suffix == '.py':
             try:
-                named.update(_MODEL_CALL.findall(path.read_text()))
+                named.update(_MODEL_CALL.findall(path.read_text(encoding='utf-8')))
             except (OSError, UnicodeDecodeError):
                 continue
     return [
@@ -345,7 +345,7 @@ def _embedded_model(model: Dict, out_dir: Optional[Path]) -> Dict:
     path = out_dir / model['path'] / 'mage-model.json' if out_dir and model.get('path') else None
     if path and path.is_file():
         try:
-            metadata = json.loads(path.read_text())
+            metadata = json.loads(path.read_text(encoding='utf-8'))
         except ValueError:
             pass
     return dict(
@@ -431,7 +431,7 @@ def list_exports(repo_path: str) -> List[Dict]:
         if not _NAME.match(directory.name) or not manifest_path.is_file():
             continue
         try:
-            manifest = json.loads(manifest_path.read_text())
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
         exported_at = (manifest.get('service') or {}).get('exported_at') or (
@@ -473,7 +473,10 @@ def zip_export(repo_path: str, name: str):
     # export (SOURCE_DATE_EPOCH set) gives the same zip, byte for byte.
     try:
         made = datetime.fromisoformat(
-            json.loads((directory / 'service.json').read_text())['service']['exported_at'])
+            json.loads((directory / 'service.json').read_text(encoding='utf-8'))['service'][
+                'exported_at'
+            ]
+        )
         stamp = max(made.timetuple()[:6], (1980, 1, 1, 0, 0, 0))
     except (KeyError, TypeError, ValueError):
         stamp = (1980, 1, 1, 0, 0, 0)
@@ -599,7 +602,7 @@ def _builds_path(repo_path: str, name: str) -> Path:
 def image_builds(repo_path: str, name: str) -> List[Dict]:
     """The measured builds of a service's image, newest first."""
     try:
-        builds = json.loads(_builds_path(repo_path, name).read_text())
+        builds = json.loads(_builds_path(repo_path, name).read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return []
     return builds if isinstance(builds, list) else []
@@ -618,7 +621,10 @@ def record_build(repo_path: str, name: str, image: str, directory: Path) -> Opti
         size = export.measure_image(image, directory)
         if size is None:
             return None
-        service = json.loads((directory / 'service.json').read_text()).get('service') or {}
+        service = (
+            json.loads((directory / 'service.json').read_text(encoding='utf-8')).get('service')
+            or {}
+        )
         size.update(
             built_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
             exported_at=service.get('exported_at'),
@@ -628,7 +634,7 @@ def record_build(repo_path: str, name: str, image: str, directory: Path) -> Opti
         path.parent.mkdir(parents=True, exist_ok=True)
         builds = [size] + image_builds(repo_path, name)
         written = path.with_suffix('.tmp')
-        written.write_text(json.dumps(builds[:KEPT_BUILDS], indent=2))
+        written.write_text(json.dumps(builds[:KEPT_BUILDS], indent=2), encoding='utf-8')
         os.replace(written, path)
         return size
     except (OSError, ValueError):

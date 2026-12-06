@@ -129,7 +129,9 @@ class ProjectResource(GenericResource):
             )
             proc.check_returncode()
 
-            with open(os.path.join(directory, project_uuid, 'profiles.yml'), 'w') as f:
+            with open(
+                os.path.join(directory, project_uuid, 'profiles.yml'), 'w', encoding='utf-8'
+            ) as f:
                 content = yaml.safe_dump({
                     project_uuid: dict(
                         outputs=dict(

@@ -153,7 +153,7 @@ async def read_async(file_path: str) -> str:
     if not os.path.isdir(dirname):
         os.mkdir(dirname)
 
-    async with aiofiles.open(file_path, mode='r') as file:
+    async with aiofiles.open(file_path, mode='r', encoding='utf-8') as file:
         try:
             return await file.read()
         except Exception as err:
@@ -215,7 +215,7 @@ async def write_async(
 
     try:
         await makedirs_async(os.path.dirname(path))
-        async with aiofiles.open(path, 'w') as file:
+        async with aiofiles.open(path, 'w', encoding='utf-8') as file:
             await file.write('' if data is None else data)
         return True
     except Exception as err:
@@ -279,7 +279,7 @@ async def check_file(
     criteria: Mapping[str, List[str]],
     files_with_criteria: List[Dict[str, Any]],
 ):
-    async with aiofiles.open(file_path, 'r') as file:
+    async with aiofiles.open(file_path, 'r', encoding='utf-8') as file:
         content = await file.read()
 
         def __match(key: str, values: List[Optional[str]], content=content) -> bool:

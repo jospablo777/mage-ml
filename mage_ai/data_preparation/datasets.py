@@ -69,7 +69,7 @@ def load(repo_path: str) -> List[Dict[str, Any]]:
     if not os.path.isfile(path):
         return []
     try:
-        with open(path) as file:
+        with open(path, encoding='utf-8') as file:
             document = yaml.safe_load(file) or {}
     except yaml.YAMLError as error:
         raise DatasetError(f'{FILE} is not valid YAML: {error}')
@@ -97,7 +97,7 @@ def _save(repo_path: str, entries: List[Dict[str, Any]]) -> None:
     ]
     path = _path(repo_path)
     temporary = f'{path}.tmp'
-    with open(temporary, 'w') as file:
+    with open(temporary, 'w', encoding='utf-8') as file:
         yaml.safe_dump(dict(datasets=cleaned), file, sort_keys=False, allow_unicode=True)
     os.replace(temporary, path)
 
@@ -455,7 +455,7 @@ def _alerts_path(repo_path: str) -> str:
 
 def _read_alerts(repo_path: str) -> Dict[str, Dict[str, Any]]:
     try:
-        with open(_alerts_path(repo_path)) as file:
+        with open(_alerts_path(repo_path), encoding='utf-8') as file:
             found = json.load(file)
         return found if isinstance(found, dict) else {}
     except (OSError, ValueError):
@@ -466,7 +466,7 @@ def _write_alerts(repo_path: str, alerts: Dict[str, Dict[str, Any]]) -> None:
     path = _alerts_path(repo_path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     temporary = f'{path}.tmp'
-    with open(temporary, 'w') as file:
+    with open(temporary, 'w', encoding='utf-8') as file:
         json.dump(alerts, file, sort_keys=True)
     os.replace(temporary, path)
 

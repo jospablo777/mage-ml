@@ -162,7 +162,7 @@ def _json_safe(value: Any) -> Any:
 
 def load_contract(name: str, repo_path: str) -> Dict:
     path = contract_path(name, repo_path)
-    return parse_contract(name, path.read_text(), path.name)
+    return parse_contract(name, path.read_text(encoding='utf-8'), path.name)
 
 
 def parse_contract(name: str, text: str, file_name: str) -> Dict:
@@ -379,10 +379,10 @@ def _quarantine(path: str, contract: Dict, destination: Optional[str]) -> int:
         pq.write_table(kept.slice(0, rows), sample)
     statistics = os.path.join(directory, 'statistics.json')
     if os.path.isfile(statistics):
-        with open(statistics) as file:
+        with open(statistics, encoding='utf-8') as file:
             values = json.load(file) or {}
         values['original_row_count'] = kept.num_rows
-        with open(statistics, 'w') as file:
+        with open(statistics, 'w', encoding='utf-8') as file:
             json.dump(values, file)
     return count
 

@@ -21,7 +21,7 @@ from mage_ai.shared.models import BaseDataClass
 
 
 async def read_file(full_path: str) -> str:
-    async with aiofiles.open(full_path, mode='r') as f:
+    async with aiofiles.open(full_path, mode='r', encoding='utf-8') as f:
         content = await f.read()
         try:
             content_interpolated = Template(content).render(

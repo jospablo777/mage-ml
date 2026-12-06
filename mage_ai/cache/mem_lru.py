@@ -122,11 +122,15 @@ file_cache = MemorySizeLRUCache()
 
 @cache_file_read(file_cache)
 def read_yaml_file(file_path, mode: str = 'r', **kwargs):
+    if 'b' not in mode:
+        kwargs.setdefault('encoding', 'utf-8')
     with open(file_path, mode, **kwargs) as file:
         return load_yaml(file.read()) or {}
 
 
 @async_cache_file_read(file_cache)
 async def read_yaml_file_async(file_path, mode: str = 'r', **kwargs):
+    if 'b' not in mode:
+        kwargs.setdefault('encoding', 'utf-8')
     async with aiofiles.open(file_path, mode, **kwargs) as file:
         return load_yaml(await file.read()) or {}

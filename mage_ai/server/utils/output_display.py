@@ -213,7 +213,7 @@ def __interpolate_code_content(
     current_directory = os.path.dirname(__file__)
     path_to_file = os.path.join(current_directory, file_name)
 
-    with open(path_to_file, 'r') as file:
+    with open(path_to_file, 'r', encoding='utf-8') as file:
         content = file.read()
 
         for placeholder, replacement in replacements:

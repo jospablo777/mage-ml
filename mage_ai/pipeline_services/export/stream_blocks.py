@@ -41,7 +41,7 @@ def _stream_sql_entry(pipeline, block, project: Path, prefix: str, capture_: Cap
     where = f'{prefix}, block {block.uuid}'
     path = Path(block.file_path).resolve()
     try:
-        text = path.read_text()
+        text = path.read_text(encoding='utf-8')
     except OSError as error:
         problems.append(f'{where}: {error}')
         return None
@@ -154,7 +154,9 @@ def _join_connection(block, capture_: Capture, where: str,
     profile = configuration.get('data_provider_profile') or 'default'
     path = capture_.project / 'io_config.yaml'
     try:
-        settings = compile_io_config(path.read_text(), profile) if path.is_file() else None
+        settings = (
+            compile_io_config(path.read_text(encoding='utf-8'), profile) if path.is_file() else None
+        )
     except ValueError as error:
         problems.append(f'{where}: {error}')
         return None
@@ -184,7 +186,7 @@ def _join_connection(block, capture_: Capture, where: str,
 
 def _is_lookup(pipeline, block) -> bool:
     try:
-        config = compile_stream_config(Path(block.file_path).read_text(),
+        config = compile_stream_config(Path(block.file_path).read_text(encoding='utf-8'),
                                        getattr(pipeline, 'variables', None))
     except (OSError, ValueError):
         return False
@@ -229,7 +231,9 @@ def _lookup_entry(pipeline, block, project: Path, prefix: str, capture_: Capture
     where = f'{prefix}, block {block.uuid}'
     path = Path(block.file_path).resolve()
     try:
-        config = compile_stream_config(path.read_text(), getattr(pipeline, 'variables', None))
+        config = compile_stream_config(
+            path.read_text(encoding='utf-8'), getattr(pipeline, 'variables', None)
+        )
     except (OSError, ValueError) as error:
         problems.append(f'{where}: {error}')
         return None
@@ -330,7 +334,9 @@ def _window_entry(pipeline, block, project: Path, prefix: str, capture_: Capture
     where = f'{prefix}, block {block.uuid}'
     path = Path(block.file_path).resolve()
     try:
-        config = compile_stream_config(path.read_text(), getattr(pipeline, 'variables', None))
+        config = compile_stream_config(
+            path.read_text(encoding='utf-8'), getattr(pipeline, 'variables', None)
+        )
     except (OSError, ValueError) as error:
         problems.append(f'{where}: {error}')
         return None
@@ -405,7 +411,7 @@ def _window_spec(window: Dict, where: str, problems: List[str]) -> Optional[Dict
 
 def _is_pattern(pipeline, block) -> bool:
     try:
-        config = compile_stream_config(Path(block.file_path).read_text(),
+        config = compile_stream_config(Path(block.file_path).read_text(encoding='utf-8'),
                                        getattr(pipeline, 'variables', None))
     except (OSError, ValueError):
         return False
@@ -452,7 +458,9 @@ def _pattern_entry(pipeline, block, project: Path, prefix: str, capture_: Captur
     where = f'{prefix}, block {block.uuid}'
     path = Path(block.file_path).resolve()
     try:
-        config = compile_stream_config(path.read_text(), getattr(pipeline, 'variables', None))
+        config = compile_stream_config(
+            path.read_text(encoding='utf-8'), getattr(pipeline, 'variables', None)
+        )
     except (OSError, ValueError) as error:
         problems.append(f'{where}: {error}')
         return None

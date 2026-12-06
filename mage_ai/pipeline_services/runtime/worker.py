@@ -1468,7 +1468,7 @@ def _reply_line(message: Dict) -> str:
 def _rss_bytes() -> Optional[int]:
     """The worker's resident memory now (Linux), or its peak where only that is known."""
     try:
-        with open('/proc/self/statm') as file:
+        with open('/proc/self/statm', encoding='utf-8') as file:
             return int(file.read().split()[1]) * os.sysconf('SC_PAGE_SIZE')
     except (OSError, ValueError, IndexError):
         pass

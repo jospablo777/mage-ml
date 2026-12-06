@@ -51,13 +51,13 @@ def get_memory() -> Tuple[float, float, float]:
 
         # Read memory usage
         if os.path.exists(usage_path):
-            with open(usage_path, "r") as f:
+            with open(usage_path, "r", encoding='utf-8') as f:
                 usage_bytes = int(f.read().strip())
                 used_memory = usage_bytes / mb_factor
 
         # Read memory limit
         if os.path.exists(limit_path):
-            with open(limit_path, "r") as f:
+            with open(limit_path, "r", encoding='utf-8') as f:
                 limit_value = f.read().strip()
                 # Handle cgroup v2 "max" value or v1 very large limit (no limit set)
                 if limit_value != "max":

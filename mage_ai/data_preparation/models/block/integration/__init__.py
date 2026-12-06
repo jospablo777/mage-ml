@@ -131,7 +131,7 @@ class IntegrationBlock(Block):
         if BlockType.DATA_LOADER == self.type:
             lines_in_file = 0
 
-            with open(source_output_file_path, 'w') as f:
+            with open(source_output_file_path, 'w', encoding='utf-8') as f:
                 config, config_json = build_config(
                     self.pipeline.data_loader.file_path,
                     variables_dictionary_for_config,
@@ -397,7 +397,7 @@ class DestinationBlock(IntegrationBlock):
                 stream=state_stream,
             )
             if os.path.isfile(destination_state_file_path):
-                with open(destination_state_file_path, 'r') as f:
+                with open(destination_state_file_path, 'r', encoding='utf-8') as f:
                     text = f.read()
                     d = json.loads(text) if text else {}
                     bookmark_values = d.get('bookmarks', {}).get(state_stream)

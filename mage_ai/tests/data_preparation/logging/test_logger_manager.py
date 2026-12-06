@@ -34,6 +34,20 @@ class LoggerManagerTest(TestCase):
         writer.logger.info('second')
         self.assertIn('second', open(writer.get_log_filepath()).read())
 
+    def test_a_run_log_is_utf_8_whatever_the_locale(self):
+        """
+        The handler took the locale's encoding: under Latin-1 each line with a character
+        outside it was lost, the handler's error swallowed by logging (I-873).
+        """
+        writer = LoggerManager(pipeline_uuid='encodings', partition='7/20260101T000000')
+        handlers = [h for h in writer.logger.handlers if hasattr(h, 'baseFilename')]
+        self.assertEqual([h.encoding for h in handlers], ['utf-8'])
+        writer.logger.info('café ☕ 東京')
+        with open(writer.get_log_filepath(), 'rb') as file:
+            self.assertIn('café ☕ 東京', file.read().decode('utf-8'))
+        reader = LoggerManager(pipeline_uuid='encodings', partition='7/20260101T000000')
+        self.assertIn('café ☕ 東京', reader.get_logs()['content'])
+
     def test_delete_old_logs_no_retention_period(self):
         # Test the scenario when retention_period is not set,
         # it should return without doing anything

@@ -58,7 +58,7 @@ class DataContractResource(GenericResource):
         except contracts.ContractError as error:
             raise ApiError(dict(code=400, message=str(error)))
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(document)
+        path.write_text(document, encoding='utf-8')
         return cls(dict(
             content=document,
             file_path=f'{contracts.CONTRACTS_FOLDER}/{path.name}',
@@ -74,7 +74,7 @@ class DataContractResource(GenericResource):
         except contracts.ContractError as error:
             raise ApiError(dict(code=404, message=str(error)))
         model = dict(
-            content=path.read_text(),
+            content=path.read_text(encoding='utf-8'),
             file_path=f'{contracts.CONTRACTS_FOLDER}/{path.name}',
             id=pk,
             name=pk,

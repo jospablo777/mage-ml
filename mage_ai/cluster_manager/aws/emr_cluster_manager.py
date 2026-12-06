@@ -80,7 +80,7 @@ class EmrClusterManager(ClusterManager):
         # Get cluster information and update cluster url in sparkmagic config
         home_dir = str(Path.home())
         sparkmagic_config_path = os.path.join(home_dir, '.sparkmagic', 'config.json')
-        with open(sparkmagic_config_path) as f:
+        with open(sparkmagic_config_path, encoding='utf-8') as f:
             fcontent = f.read()
 
         config = json.loads(fcontent)
@@ -89,7 +89,7 @@ class EmrClusterManager(ClusterManager):
                 v['url'] = f'http://{emr_dns}:8998'
 
         config['session_configs']['jars'] = emr_config.spark_jars
-        with open(sparkmagic_config_path, 'w') as f:
+        with open(sparkmagic_config_path, 'w', encoding='utf-8') as f:
             f.write(json.dumps(config))
 
         return merge_dict(cluster_info, dict(cluster_id=cluster_id))

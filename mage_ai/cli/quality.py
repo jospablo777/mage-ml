@@ -61,7 +61,7 @@ def contract_draft(
             print(f'[red]{_e(path)} exists; pass --force to replace it.[/red]')
             raise typer.Exit(code=2)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(document)
+        path.write_text(document, encoding='utf-8')
         typer.echo(f'Wrote {path}')
     else:
         typer.echo(document, nl=False)
@@ -220,7 +220,7 @@ def reproduce(
         print(f'[red]{_e(error)}[/red]')
         raise typer.Exit(code=2)
     if report:
-        with open(report, 'w') as file:
+        with open(report, 'w', encoding='utf-8') as file:
             json.dump(result, file, indent=2, default=str)
     typer.echo(run_records.format_reproduction(result))
     if not result['passed']:
@@ -250,7 +250,7 @@ def reproduce_run(
         result = dict(pipeline_run_id=run.id, status=str(run.status))
     except Exception as error:
         result = dict(error=f'{type(error).__name__}: {error}')
-    with open(report, 'w') as file:
+    with open(report, 'w', encoding='utf-8') as file:
         json.dump(result, file)
 
 
@@ -617,7 +617,7 @@ def openapi_document(
         raise typer.Exit(code=1)
     text = json.dumps(document, indent=2, default=str)
     if output:
-        with open(output, 'w') as file:
+        with open(output, 'w', encoding='utf-8') as file:
             file.write(text + '\n')
         count = len(document['paths'])
         typer.echo(f'Wrote {output}: {count} API trigger{"" if count == 1 else "s"}.')

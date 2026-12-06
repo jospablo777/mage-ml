@@ -40,7 +40,9 @@ def ca_certificate_file(value: Optional[str]) -> Optional[str]:
     path = os.path.join(directory, f'{digest}.pem')
     if not os.path.exists(path):
         partial = f'{path}.{os.getpid()}'
-        with open(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as file:
+        with open(
+            os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8'
+        ) as file:
             file.write(pem)
         os.replace(partial, path)
     return path

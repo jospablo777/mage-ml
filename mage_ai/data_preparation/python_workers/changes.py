@@ -73,7 +73,7 @@ def create(
                                          description=description)
         if environments.normalized_alias(name) in environments.named_workers(repo_path):
             raise PipelineEnvironmentError(f'A Python worker named {folder.name} exists already.')
-        document = tomlkit.parse((folder / 'pyproject.toml').read_text())
+        document = tomlkit.parse((folder / 'pyproject.toml').read_text(encoding='utf-8'))
         if pyproject_text is not None:
             document = _brought(document, pyproject_text, notes)
         if dependencies is not None:
@@ -88,21 +88,27 @@ def create(
                 raise PipelineEnvironmentError(
                     f'"{python}" is not a Python version, such as 3.12.')
             document['project']['requires-python'] = f'>={python}'
-            (folder / '.python-version').write_text(f'{python}\n')
-        (folder / 'pyproject.toml').write_text(tomlkit.dumps(document))
+            (folder / '.python-version').write_text(f'{python}\n', encoding='utf-8')
+        (folder / 'pyproject.toml').write_text(tomlkit.dumps(document), encoding='utf-8')
         result = _uv_lock(folder)
         if result.returncode != 0:
-            reason = ('uv could not reach the package index.'
-                      if environments._offline(result.stderr)
-                      else _conflict(result.stderr, (folder / 'pyproject.toml').read_text()))
+            reason = (
+                'uv could not reach the package index.'
+                if environments._offline(result.stderr)
+                else _conflict(
+                    result.stderr, (folder / 'pyproject.toml').read_text(encoding='utf-8')
+                )
+            )
             raise PipelineEnvironmentError(
                 f'uv could not lock these packages, so no worker was added: {reason}'
                 + _uv_output(result.stderr))
         if not accept_older:
             older = _older_releases(
-                (folder / 'pyproject.toml').read_text(), (folder / 'uv.lock').read_text(),
+                (folder / 'pyproject.toml').read_text(encoding='utf-8'),
+                (folder / 'uv.lock').read_text(encoding='utf-8'),
                 python or f'{sys.version_info.major}.{sys.version_info.minor}',
-                lambda text: _lock_in(folder, text))
+                lambda text: _lock_in(folder, text),
+            )
             if older:
                 return dict(name=folder.name, job=None, confirm=older, notes=notes)
         target = Path(repo_path) / environments.WORKERS_DIR / folder.name
@@ -170,7 +176,7 @@ def update(
 
     worker = _worker(repo_path, alias)
     folder = Path(worker.definition)
-    document = tomlkit.parse((folder / 'pyproject.toml').read_text())
+    document = tomlkit.parse((folder / 'pyproject.toml').read_text(encoding='utf-8'))
     project = document.setdefault('project', tomlkit.table())
     needs_lock = False
     upgrade: List[str] = []

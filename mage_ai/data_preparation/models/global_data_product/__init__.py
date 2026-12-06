@@ -63,7 +63,7 @@ class GlobalDataProduct:
             if not os.path.exists(file_path_to_use):
                 continue
 
-            with open(file_path_to_use) as fp:
+            with open(file_path_to_use, encoding='utf-8') as fp:
                 content = fp.read()
                 if content:
                     yaml_config = yaml.safe_load(content) or {}

@@ -298,7 +298,10 @@ def _r_version_of(folder: Path) -> Optional[str]:
     import tomllib
 
     try:
-        project = tomllib.loads((folder / 'rproject.toml').read_text()).get('project') or {}
+        project = (
+            tomllib.loads((folder / 'rproject.toml').read_text(encoding='utf-8')).get('project')
+            or {}
+        )
     except (OSError, tomllib.TOMLDecodeError):
         return None
     version = str(project.get('r_version') or '').strip()

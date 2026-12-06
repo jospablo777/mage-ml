@@ -1120,7 +1120,7 @@ class Block(
 
                 if not os.path.exists(block_dir_path):
                     os.mkdir(block_dir_path)
-                    with open(os.path.join(block_dir_path, '__init__.py'), 'w'):
+                    with open(os.path.join(block_dir_path, '__init__.py'), 'w', encoding='utf-8'):
                         pass
 
                 file_extension = BLOCK_LANGUAGE_TO_FILE_EXTENSION[language]
@@ -2083,7 +2083,7 @@ class Block(
         elif self.content is not None:
             exec(self._compiled(self.content), results)
         elif os.path.exists(self.file_path):
-            with open(self.file_path) as file:
+            with open(self.file_path, encoding='utf-8') as file:
                 exec(self._compiled(file.read()), results)
 
         outputs = None
@@ -3496,7 +3496,7 @@ class Block(
             if custom_code is not None:
                 exec(self._compiled(custom_code), results)
             elif os.path.exists(self.file_path):
-                with open(self.file_path) as file:
+                with open(self.file_path, encoding='utf-8') as file:
                     exec(self._compiled(file.read()), results)
         elif not contracts_only:
             test_functions = self.test_functions
@@ -4385,7 +4385,7 @@ class Block(
                 Detaching a block creates a copy of the block file while keeping the existing block
                 file the same. Without detaching a block, the existing block file is simply renamed.
                 """
-                with open(new_file_path, 'w') as f:
+                with open(new_file_path, 'w', encoding='utf-8') as f:
                     f.write(block_content)
             elif os.path.exists(old_file_path):
                 os.rename(old_file_path, new_file_path)
@@ -4444,7 +4444,7 @@ class Block(
         os.rename(old_file_path, new_file_path)
         if self.pipeline is not None:
             self.pipeline.update_block(self)
-        with open(new_file_path) as f:
+        with open(new_file_path, encoding='utf-8') as f:
             existing_code = f.read()
         load_template(
             block_type,

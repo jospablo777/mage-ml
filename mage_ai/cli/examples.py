@@ -149,9 +149,9 @@ def examples_amplitude_webhook(
     if pipeline and not url:
         folder = os.path.join(os.path.abspath(project), '.mage', 'dev', pipeline)
         try:
-            with open(os.path.join(folder, 'port')) as file:
+            with open(os.path.join(folder, 'port'), encoding='utf-8') as file:
                 port = file.read().strip()
-            with open(os.path.join(folder, 'ingest_token')) as file:
+            with open(os.path.join(folder, 'ingest_token'), encoding='utf-8') as file:
                 token = token or file.read().strip()
         except FileNotFoundError:
             print(f'[red]{_e(pipeline)} is not running on the local engine: start it from '

@@ -93,7 +93,7 @@ class LocalStorage(BaseStorage):
                 # for an error, so a deleted block output reached the next block as {}.
                 raise FileNotFoundError(file_path)
             return {} if default_value is None else default_value
-        with open(file_path) as file:
+        with open(file_path, encoding='utf-8') as file:
             try:
                 return json.load(file)
             except Exception:
@@ -111,7 +111,7 @@ class LocalStorage(BaseStorage):
             if raise_exception:
                 raise FileNotFoundError(file_path)
             return {} if default_value is None else default_value
-        async with aiofiles.open(file_path, mode='r') as file:
+        async with aiofiles.open(file_path, mode='r', encoding='utf-8') as file:
             try:
                 return json.loads(await file.read())
             except Exception:
@@ -141,7 +141,7 @@ class LocalStorage(BaseStorage):
             ) from err
 
         with self.writing(file_path) as temporary:
-            with open(temporary, 'w') as file:
+            with open(temporary, 'w', encoding='utf-8') as file:
                 file.write(contents)
 
     async def write_json_file_async(self, file_path: str, data) -> None:
@@ -154,7 +154,7 @@ class LocalStorage(BaseStorage):
         )
 
         with self.writing(file_path) as temporary:
-            async with aiofiles.open(temporary, mode='w') as file:
+            async with aiofiles.open(temporary, mode='w', encoding='utf-8') as file:
                 await file.write(fcontent)
 
     def read_parquet(self, file_path: str, **kwargs) -> pd.DataFrame:
@@ -185,12 +185,12 @@ class LocalStorage(BaseStorage):
             dirname = os.path.dirname(file_path)
             if not os.path.isdir(dirname):
                 os.mkdir(dirname)
-            with open(file_path, 'a') as file:
+            with open(file_path, 'a', encoding='utf-8') as file:
                 yield file
             return
 
         with self.writing(file_path) as temporary:
-            with open(temporary, 'w') as file:
+            with open(temporary, 'w', encoding='utf-8') as file:
                 yield file
 
     def polars_location(self, path: str) -> Tuple[str, None]:
@@ -201,7 +201,7 @@ class LocalStorage(BaseStorage):
         if not os.path.isdir(dirname):
             os.mkdir(dirname)
 
-        async with aiofiles.open(file_path, mode='r') as file:
+        async with aiofiles.open(file_path, mode='r', encoding='utf-8') as file:
             try:
                 return await file.read()
             except Exception as err:
@@ -213,7 +213,7 @@ class LocalStorage(BaseStorage):
         if not os.path.isdir(dirname):
             os.mkdir(dirname)
 
-        with open(file_path, mode='r') as file:
+        with open(file_path, encoding='utf-8', mode='r') as file:
             try:
                 return file.read()
             except Exception as err:

@@ -99,7 +99,7 @@ def get_state_file_path(block, data_integration_uuid: str, stream: str) -> str:
     file_path = os.path.join(full_path, STATE_FILENAME)
 
     if not os.path.exists(file_path):
-        with open(file_path, 'w') as f:
+        with open(file_path, 'w', encoding='utf-8') as f:
             f.write(json.dumps(dict(bookmarks={})))
 
     return file_path
@@ -945,7 +945,7 @@ def __execute_destination(
 
         # Get the schema from the upstream block if the upstream block isn’t
         if not catalog_from_source:
-            with open(output_file_path, 'r') as f:
+            with open(output_file_path, 'r', encoding='utf-8') as f:
                 for line in f:
                     row = json.loads(line)
                     if row and OUTPUT_TYPE_SCHEMA == row.get(KEY_TYPE):
@@ -1243,7 +1243,7 @@ def convert_outputs_to_data(
 
         for output_file_path in output_file_paths:
             if os.path.exists(output_file_path):
-                with open(output_file_path) as f:
+                with open(output_file_path, encoding='utf-8') as f:
                     for line in f:
                         try:
                             if sample_count is not None and row_count >= sample_count:

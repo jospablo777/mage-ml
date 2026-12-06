@@ -59,7 +59,7 @@ class TokenManager:
         environ = os.environ if environ is None else environ
         api_key = environ.get('IBM_CLOUD_API_KEY')
         if not api_key and environ.get('IBM_CLOUD_API_KEY_FILE'):
-            with open(environ['IBM_CLOUD_API_KEY_FILE']) as file:
+            with open(environ['IBM_CLOUD_API_KEY_FILE'], encoding='utf-8') as file:
                 api_key = file.read().strip()
         return cls(
             api_key=api_key,
@@ -84,7 +84,7 @@ class TokenManager:
                 'trusted profile on the Code Engine app or IKS pod, or set '
                 'IBM_CLOUD_CR_TOKEN_FILE.'
             )
-        with open(path) as file:
+        with open(path, encoding='utf-8') as file:
             cr_token = file.read().strip()
         key = 'profile_id' if self.trusted_profile.startswith('Profile-') else 'profile_name'
         return {

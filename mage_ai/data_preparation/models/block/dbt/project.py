@@ -103,7 +103,7 @@ class Project(object):
                 f'`{PROJECT_FILE_NAME}` in `{self.__project_dir}` does not exist.'
             )
         try:
-            async with aiofiles.open(project_full_path, mode='r') as f:
+            async with aiofiles.open(project_full_path, mode='r', encoding='utf-8') as f:
                 content = await f.read()
                 project = yaml.safe_load(content)
         except Exception as e:

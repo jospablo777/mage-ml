@@ -25,7 +25,7 @@ class BaseConfig:
                 )
             if not os.path.exists(self.config_path):
                 raise Exception(f'{config_class_name} {self.config_path} does not exist.')
-            with open(self.config_path) as fp:
+            with open(self.config_path, encoding='utf-8') as fp:
                 config = yaml.full_load(fp) or {}
 
         if config_class_key in config:
@@ -77,7 +77,7 @@ class BaseConfig:
             return config
 
         try:
-            with open(config_path, 'r') as stream:
+            with open(config_path, 'r', encoding='utf-8') as stream:
                 file_config = load_yaml(stream)
                 return merge_dict(config, file_config)
         except yaml.YAMLError as e:

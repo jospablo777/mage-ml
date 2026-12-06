@@ -113,7 +113,9 @@ def ignore_in_git(repo_path: str, pipeline_uuid: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     ignore = folder / '.gitignore'
     if not ignore.exists():
-        ignore.write_text('# Samples captured from the source can hold real data.\n*.jsonl\n')
+        ignore.write_text(
+            '# Samples captured from the source can hold real data.\n*.jsonl\n', encoding='utf-8'
+        )
 
 
 def _source_block(pipeline):

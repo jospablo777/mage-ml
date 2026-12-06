@@ -532,7 +532,7 @@ def _checked_before(config: RConfig) -> bool:
     network, for a package from a URL or git, which it downloads again on each check.
     """
     try:
-        return json.loads(_check_file(config).read_text()) == _key_json(config)
+        return json.loads(_check_file(config).read_text(encoding='utf-8')) == _key_json(config)
     except (OSError, ValueError):
         return False
 
@@ -542,7 +542,7 @@ def _remember_check(config: RConfig) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f'.{path.name}.{os.getpid()}')
-        tmp.write_text(json.dumps(_key_json(config)))
+        tmp.write_text(json.dumps(_key_json(config)), encoding='utf-8')
         os.replace(tmp, path)
     except OSError:
         pass
@@ -785,7 +785,7 @@ def init_project(
 
     dependencies = list(dict.fromkeys((packages or DEFAULT_PACKAGES) + EXCHANGE_PACKAGES))
     toml_path = directory / 'rproject.toml'
-    text = toml_path.read_text()
+    text = toml_path.read_text(encoding='utf-8')
     repositories = ',\n'.join(
         f'    {{alias = "{r["alias"]}", url = "{r["url"]}"}}' for r in DEFAULT_REPOSITORIES
     )
@@ -793,7 +793,7 @@ def init_project(
     text = _replace_list(
         text, 'dependencies', ',\n'.join(_dependency_line(p) for p in dependencies),
     )
-    toml_path.write_text(text)
+    toml_path.write_text(text, encoding='utf-8')
     sync(RConfig(
         project_dir=directory.resolve(),
         rscript=os.getenv('MAGE_RSCRIPT') or choose_rscript(r_version),

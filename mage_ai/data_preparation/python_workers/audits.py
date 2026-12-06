@@ -34,7 +34,7 @@ def cached_audit(worker) -> Dict:
     if lock is None:
         return dict(state='unchecked', reason='The worker has no uv.lock yet.')
     try:
-        report = json.loads(_audit_path(lock).read_text())
+        report = json.loads(_audit_path(lock).read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return dict(state='unchecked')
     summary = {k: report[k] for k in ('state', 'checked_at', 'advisories', 'fixable')
@@ -57,7 +57,7 @@ def audit(repo_path: str, alias: str, refresh: bool = False) -> Dict:
     path = _audit_path(lock)
     if not refresh:
         try:
-            report = json.loads(path.read_text())
+            report = json.loads(path.read_text(encoding='utf-8'))
             if time.time() - report['checked_at'] <= AUDIT_SECONDS:
                 return dict(report, name=worker.alias)
         except (OSError, ValueError, KeyError):

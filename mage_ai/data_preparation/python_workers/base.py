@@ -49,7 +49,7 @@ def mageml_environment() -> Dict:
     for folder in (prefix.parent, Path.cwd()):
         candidate = folder / 'pyproject.toml'
         try:
-            text = candidate.read_text()
+            text = candidate.read_text(encoding='utf-8')
         except OSError:
             continue
         if 'mage-ml' in text or 'mage_ml' in text or 'mage-ai' in text:
@@ -102,7 +102,7 @@ def _project(worker) -> Dict:
     import tomllib
 
     project = tomllib.loads(
-        (Path(worker.definition) / 'pyproject.toml').read_text()).get('project')
+        (Path(worker.definition) / 'pyproject.toml').read_text(encoding='utf-8')).get('project')
     project = dict(project) if isinstance(project, dict) else {}
     dependencies = project.get('dependencies')
     project['dependencies'] = ([str(d) for d in dependencies]
@@ -112,7 +112,7 @@ def _project(worker) -> Dict:
 
 def _lock_text(worker) -> Optional[str]:
     path = Path(worker.definition) / 'uv.lock'
-    return path.read_text(errors='replace') if path.is_file() else None
+    return path.read_text(errors='replace', encoding='utf-8') if path.is_file() else None
 
 
 def _digest(text: Optional[str]) -> str:
@@ -148,7 +148,7 @@ class _BrokenWorker:
         self.broken = info['reason']
         version_file = Path(self.definition) / '.python-version'
         try:
-            self.python = version_file.read_text().strip()
+            self.python = version_file.read_text(encoding='utf-8').strip()
         except OSError:
             self.python = f'{sys.version_info.major}.{sys.version_info.minor}'
         self.directory = None
@@ -160,7 +160,7 @@ class _BrokenWorker:
 def _write(path: Path, text: str) -> None:
     """Replaces a file in one step: a reader sees the old or the new one."""
     staging = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
-    staging.write_text(text)
+    staging.write_text(text, encoding='utf-8')
     os.replace(staging, path)
 
 

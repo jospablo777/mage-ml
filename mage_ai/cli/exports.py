@@ -103,7 +103,7 @@ def export_spark_stream(
     except spark_stream.SparkStreamError as error:
         print(f'[red]{_e(error)}[/red]')
         raise typer.Exit(code=2)
-    for note in spark_stream.notes(json.loads((folder / 'plan.json').read_text())):
+    for note in spark_stream.notes(json.loads((folder / 'plan.json').read_text(encoding='utf-8'))):
         typer.echo(note)
     typer.echo(f'Wrote {folder}: build it with docker build; README.md says how to run it.')
 

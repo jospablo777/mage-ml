@@ -518,7 +518,7 @@ def make_app(
     file_path = file_path_aws_emr()
     if not os.path.exists(file_path):
         os.makedirs(os.path.dirname(file_path), exist_ok=True)
-        with open(file_path, 'w') as f:
+        with open(file_path, 'w', encoding='utf-8') as f:
             f.write(json.dumps({}))
 
     if is_dev() and not DISABLE_AUTORELOAD:
@@ -855,7 +855,7 @@ async def main(
     metadata_file = get_metadata_path(root_project=True)
     if not os.path.exists(metadata_file):
         os.makedirs(os.path.dirname(metadata_file), exist_ok=True)
-        with open(metadata_file, 'w') as f:
+        with open(metadata_file, 'w', encoding='utf-8') as f:
             f.write('')
     observer.schedule(event_handler, path=metadata_file)
     observer.start()

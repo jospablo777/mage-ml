@@ -162,7 +162,7 @@ class DataIntegrationMixin:
         catalog_full_path = self.get_catalog_file_path()
 
         if os.path.exists(catalog_full_path):
-            with open(catalog_full_path, mode='r') as f:
+            with open(catalog_full_path, encoding='utf-8', mode='r') as f:
                 t = f.read()
                 if t:
                     try:
@@ -180,7 +180,7 @@ class DataIntegrationMixin:
         catalog_full_path = self.get_catalog_file_path()
 
         if os.path.exists(catalog_full_path):
-            async with aiofiles.open(catalog_full_path, mode='r') as f:
+            async with aiofiles.open(catalog_full_path, mode='r', encoding='utf-8') as f:
                 t = await f.read()
                 if t:
                     try:
@@ -200,7 +200,7 @@ class DataIntegrationMixin:
         os.makedirs(os.path.dirname(catalog_full_path), exist_ok=True)
 
         if catalog:
-            with open(catalog_full_path, mode='w') as f:
+            with open(catalog_full_path, encoding='utf-8', mode='w') as f:
                 f.write(json.dumps(catalog))
 
     def is_data_integration(self, pipeline_project: Project = None) -> bool:
@@ -652,7 +652,7 @@ class DataIntegrationMixin:
         if self.content is not None:
             exec(self.content, results)
         elif os.path.exists(self.file_path):
-            with open(self.file_path) as file:
+            with open(self.file_path, encoding='utf-8') as file:
                 exec(file.read(), results)
 
         if not self._data_integration:

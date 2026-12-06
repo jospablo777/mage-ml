@@ -96,7 +96,7 @@ def create_ssh_keys(
                 ):
                     public_key = public_key_from_secrets
                 if public_key:
-                    with open(public_key_file, 'w') as f:
+                    with open(public_key_file, 'w', encoding='utf-8') as f:
                         f.write(base64.b64decode(public_key).decode('utf-8'))
                     os.chmod(public_key_file, 0o600)
             except Exception:
@@ -120,7 +120,7 @@ def create_ssh_keys(
                 ):
                     private_key = private_key_from_secrets
                 if private_key:
-                    with open(custom_private_key_file, 'w') as f:
+                    with open(custom_private_key_file, 'w', encoding='utf-8') as f:
                         f.write(base64.b64decode(private_key).decode('utf-8'))
                     os.chmod(custom_private_key_file, 0o600)
                     private_key_file = custom_private_key_file
@@ -152,7 +152,9 @@ def create_ssh_keys(
 User {git_config.username}
 IdentityFile {private_key_file}
                 '''
-                with open(os.path.join(DEFAULT_SSH_KEY_DIRECTORY, 'config'), 'w') as f:
+                with open(
+                    os.path.join(DEFAULT_SSH_KEY_DIRECTORY, 'config'), 'w', encoding='utf-8'
+                ) as f:
                     f.write(config)
 
     return private_key_file
