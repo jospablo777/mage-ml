@@ -45,6 +45,32 @@ async function run(page: Page, index: number) {
   await page.keyboard.press('ControlOrMeta+Enter');
 }
 
+const NOT_TAKEN = /did not take the run|being replaced by a new kernel when the run was sent/;
+
+// Runs a block and waits for the text it shows. In CI the kernel sometimes stops taking
+// runs after an interrupt (I-939): MageML then says so, starts a new kernel, and the block
+// runs when run again. The log tells how often that happened.
+async function runUntilShown(page: Page, index: number, shown: string | RegExp, label: string) {
+  const expected = page.getByText(shown).first();
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    await run(page, index);
+    // Only a report about this run counts. A run clears its block's earlier output, a report
+    // included, so the count is taken once the run has started.
+    await page.waitForTimeout(1500);
+    const reported = await page.getByText(NOT_TAKEN).count();
+    await expect.poll(
+      async () => (await expected.isVisible())
+        || (await page.getByText(NOT_TAKEN).count()) > reported,
+      { timeout: 90000 },
+    ).toBe(true);
+    if (await expected.isVisible()) {
+      return;
+    }
+    console.log(`kernel recovery: ${label}: the run was not taken (attempt ${attempt}); again`);
+  }
+  await expect(expected).toBeVisible({ timeout: 1000 });
+}
+
 test('a block that never ends is interrupted and the next block runs', async ({ page }) => {
   test.setTimeout(180000);
   const uuid = await pipelineWith('ui_kernel_hang', `
@@ -65,8 +91,7 @@ def hang(*args, **kwargs):
     // The block stops with the interrupt, readably.
     await expect(page.getByText(/KeyboardInterrupt/).first()).toBeVisible({ timeout: 30000 });
     console.log(`kernel recovery: interrupt shown after ${Date.now() - started} ms`);
-    await run(page, 1);
-    await expect(page.getByText('the next block ran').first()).toBeVisible({ timeout: 30000 });
+    await runUntilShown(page, 1, 'the next block ran', 'after the interrupt');
     console.log(`kernel recovery: interrupt to next output ${Date.now() - started} ms`);
   } finally {
     await api.deletePipelineAndFiles(uuid);
@@ -111,14 +136,44 @@ def die(*args, **kwargs):
 `);
   try {
     await page.goto(`/pipelines/${uuid}/edit`);
-    await run(page, 0);
     const started = Date.now();
     // The editor tells why the run ended, not a block running forever (I-879).
-    await expect(page.getByText(/The kernel stopped while .* ran: it exited with code 1/).first())
-      .toBeVisible({ timeout: 30000 });
+    await runUntilShown(
+      page, 0, /The kernel stopped while .* ran: it exited with code 1/, 'the dying block',
+    );
     console.log(`kernel recovery: death shown after ${Date.now() - started} ms`);
+    await runUntilShown(page, 1, 'the next block ran', 'after the death');
+    console.log(`kernel recovery: next output after ${Date.now() - started} ms`);
+  } finally {
+    await api.deletePipelineAndFiles(uuid);
+  }
+});
+
+test('a kernel that stops taking runs says so and the next block runs', async ({ page }) => {
+  // The kernel finishes the block, says it is idle, then stops (SIGSTOP a second later):
+  // alive, and answering nothing, as kernels in CI were after an interrupt (I-939).
+  test.setTimeout(240000);
+  const uuid = await pipelineWith('ui_kernel_quiet', `
+import os
+import signal
+import threading
+
+@transformer
+def go_quiet(*args, **kwargs):
+    threading.Timer(1, lambda: os.kill(os.getpid(), signal.SIGSTOP)).start()
+    print('going ' + 'quiet')
+`);
+  try {
+    await page.goto(`/pipelines/${uuid}/edit`);
+    await run(page, 0);
+    await expect(page.getByText('going quiet').first()).toBeVisible({ timeout: 60000 });
+    await page.waitForTimeout(3000);
+    const started = Date.now();
     await run(page, 1);
-    await expect(page.getByText('the next block ran').first()).toBeVisible({ timeout: 60000 });
+    await expect(page.getByText(/The kernel stopped before .* ran: it did not take the run/).first())
+      .toBeVisible({ timeout: 90000 });
+    console.log(`kernel recovery: a quiet kernel reported after ${Date.now() - started} ms`);
+    await runUntilShown(page, 1, 'the next block ran', 'after the quiet kernel');
     console.log(`kernel recovery: next output after ${Date.now() - started} ms`);
   } finally {
     await api.deletePipelineAndFiles(uuid);

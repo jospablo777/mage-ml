@@ -1,4 +1,6 @@
+import asyncio
 import threading
+import time
 from typing import Dict, List
 
 from jupyter_client import KernelClient, KernelManager
@@ -174,9 +176,29 @@ def interrupt_kernel() -> None:
     active_kernel.kernel.interrupt_kernel()
 
 
+# Set while the kernel can take runs, cleared while restart_kernel replaces it: a run sent
+# meanwhile went to the old kernel and never answered (I-939).
+kernel_ready = threading.Event()
+kernel_ready.set()
+
+
 def restart_kernel() -> None:
-    active_kernel.kernel.restart_kernel()
-    _replace_client(active_kernel.kernel.client())
+    kernel_ready.clear()
+    try:
+        active_kernel.kernel.restart_kernel()
+        _replace_client(active_kernel.kernel.client())
+    finally:
+        kernel_ready.set()
+
+
+async def wait_until_kernel_ready(timeout: float = 120) -> bool:
+    """Waits, without holding the event loop, while the kernel is being replaced."""
+    deadline = time.monotonic() + timeout
+    while not kernel_ready.is_set():
+        if time.monotonic() > deadline:
+            return False
+        await asyncio.sleep(0.1)
+    return True
 
 
 def start_kernel() -> None:

@@ -81,6 +81,93 @@ class KernelWatchTest(unittest.TestCase):
         self.assertEqual((lost['cause'], lost['restart']), ('it exited with code 1', False))
 
 
+class UnansweredRunTest(unittest.TestCase):
+    """
+    A run the kernel never takes (I-939): in CI, after an interrupt, the kernel lived but did
+    not answer the next run at all, and the editor showed the block running without end.
+    """
+
+    def setUp(self):
+        self.now = [1000.0]
+        patcher = patch('mage_ai.server.kernel_watch.time.monotonic',
+                        side_effect=lambda: self.now[0])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.waiting = []
+        self.watch = KernelWatch(lambda: [m for m, _ in self.waiting],
+                                 waiting=lambda: list(self.waiting))
+        self.kernel = patch('mage_ai.server.kernel_watch.get_active_kernel',
+                            return_value=kernel())
+        self.kernel.start()
+        self.addCleanup(self.kernel.stop)
+
+    def status(self, state):
+        self.watch.seen(dict(msg_type='status', content=dict(execution_state=state)))
+
+    def test_an_idle_kernel_that_sends_nothing_back_ends_the_run_and_is_restarted(self):
+        self.status('idle')
+        self.waiting.append(('next', self.now[0]))
+        self.now[0] += 29
+        self.assertIsNone(self.watch.check())
+        self.now[0] += 2
+        lost = self.watch.check()
+        self.assertEqual(lost['msg_ids'], ['next'])
+        self.assertTrue(lost['restart'])
+        self.assertIn('did not take the run', lost['cause'])
+        # Reported once, not every second after.
+        self.assertIsNone(self.watch.check())
+
+    def test_a_run_queued_behind_a_busy_kernel_is_not_reported(self):
+        # A long block, or a whole pipeline run in the kernel: busy, quiet for minutes.
+        self.status('busy')
+        self.waiting.append(('queued', self.now[0]))
+        self.now[0] += 600
+        self.assertIsNone(self.watch.check())
+
+    def test_an_old_quiet_kernel_gets_the_whole_wait_from_when_the_run_was_sent(self):
+        # Idle for an hour, then a run: the wait counts from the run, not the last message.
+        self.status('idle')
+        self.now[0] += 3600
+        self.waiting.append(('new', self.now[0]))
+        self.now[0] += 5
+        self.assertIsNone(self.watch.check())
+
+    def test_anything_from_the_kernel_restarts_the_wait(self):
+        self.status('idle')
+        self.waiting.append(('next', self.now[0]))
+        self.now[0] += 25
+        self.watch.seen(dict(msg_type='stream', content=dict(text='x')))
+        self.now[0] += 25
+        self.assertIsNone(self.watch.check())
+
+    def test_runs_sent_while_the_kernel_was_replaced_end_too(self):
+        # Sent to the old kernel during the restart: they would wait without end.
+        self.status('idle')
+        self.waiting.append(('next', self.now[0]))
+        self.now[0] += 31
+        self.assertTrue(self.watch.check())
+        self.waiting.clear()
+        self.waiting.append(('during', self.now[0] + 1))
+
+        def restart():
+            self.now[0] += 5
+
+        with patch('mage_ai.server.kernel_watch.restart_kernel', side_effect=restart):
+            self.watch.restart()
+        self.waiting.append(('after', self.now[0] + 1))
+        left = self.watch.left_by_restart()
+        self.assertEqual(left['msg_ids'], ['during'])
+        self.assertFalse(left['restart'])
+        self.assertIn('being replaced by a new kernel', left['cause'])
+
+    def test_the_server_lists_the_runs_the_kernel_has_not_started(self):
+        sent = dict(a=dict(sent_at=1.0), b=dict(sent_at=2.0, started=True),
+                    c=dict(sent_at=3.0))
+        with patch.object(WebSocketServer, 'sent_runs', sent), \
+                patch.object(WebSocketServer, 'running_blocks', dict(c={})):
+            self.assertEqual(WebSocketServer.waiting_runs(), [('a', 1.0)])
+
+
 class EndLostRunsTest(unittest.TestCase):
     def setUp(self):
         self.client = Mock()
@@ -151,3 +238,35 @@ class ReaderTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(asyncio.CancelledError):
                     await reader
         watch.restart.assert_called()
+
+
+class KernelReadyTest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_run_waits_while_the_kernel_is_replaced(self):
+        # Sent during the restart, a run went to the old kernel and never answered (I-939).
+        import threading
+
+        from mage_ai.server import active_kernel
+
+        replaced = threading.Event()
+        order = []
+
+        def slow_restart():
+            order.append('restart started')
+            replaced.wait(5)
+            order.append('restart done')
+
+        with patch.object(active_kernel.active_kernel.kernel, 'restart_kernel',
+                          side_effect=slow_restart), \
+                patch.object(active_kernel, '_replace_client'), \
+                patch.object(active_kernel.active_kernel.kernel, 'client'):
+            restarting = asyncio.create_task(asyncio.to_thread(active_kernel.restart_kernel))
+            while not order:
+                await asyncio.sleep(0.01)
+            waiting = asyncio.create_task(active_kernel.wait_until_kernel_ready(timeout=5))
+            await asyncio.sleep(0.2)
+            self.assertFalse(waiting.done())
+            replaced.set()
+            self.assertTrue(await waiting)
+            await restarting
+        self.assertEqual(order, ['restart started', 'restart done'])
+        self.assertTrue(active_kernel.kernel_ready.is_set())

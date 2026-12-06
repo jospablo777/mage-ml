@@ -893,6 +893,7 @@ async def main(
         watch=KernelWatch(
             lambda: list(dict.fromkeys([*WebSocketServer.running_blocks,
                                         *WebSocketServer.sent_runs])),
+            waiting=WebSocketServer.waiting_runs,
         ),
         on_lost=WebSocketServer.end_lost_runs,
     )

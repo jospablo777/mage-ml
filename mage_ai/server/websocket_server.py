@@ -6,10 +6,11 @@ import multiprocessing
 import os
 import re
 import shutil
+import time
 import traceback
 import uuid
 from datetime import datetime, timedelta
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 import simplejson
 import tornado.websocket
@@ -36,6 +37,7 @@ from mage_ai.server.active_kernel import (
     get_active_kernel_client,
     get_active_kernel_name,
     switch_active_kernel,
+    wait_until_kernel_ready,
 )
 from mage_ai.server.execution_manager import (
     cancel_pipeline_execution,
@@ -404,12 +406,13 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
             # Need to use Python magic command for changing directories
             code = re.sub(r'^!%cd|^!cd', '%cd', code)
 
+            await wait_until_kernel_ready()
             client = self.init_kernel_client(DEFAULT_KERNEL_NAME)
             msg_id = client.execute(code)
             value = dict(block_uuid=message.get('uuid'))
             WebSocketServer.remember_execution(msg_id, value)
             if value['block_uuid']:
-                WebSocketServer.sent_runs[msg_id] = value
+                WebSocketServer.sent_runs[msg_id] = dict(value, sent_at=time.monotonic())
         elif execute_pipeline and pipeline.type == PipelineType.STREAMING and \
                 self.__unconfirmed_sinks(pipeline, message):
             unconfirmed = self.__unconfirmed_sinks(pipeline, message)
@@ -578,6 +581,13 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
             del mapping[oldest]
 
     @classmethod
+    def waiting_runs(cls) -> List[Tuple[str, float]]:
+        """Runs sent to the kernel that it has not started (no busy state yet), with when
+        they were sent (kernel_watch.py, I-939)."""
+        return [(msg_id, run.get('sent_at') or 0.0) for msg_id, run in list(cls.sent_runs.items())
+                if msg_id not in cls.running_blocks and not run.get('started')]
+
+    @classmethod
     def track_running(cls, msg_id: str, execution_state: str, block: Dict) -> None:
         if execution_state == 'busy':
             cls.running_blocks[msg_id] = block
@@ -657,6 +667,8 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
 
         code = custom_code
 
+        # Not to a kernel being replaced: the run would go to the old one (I-939).
+        await wait_until_kernel_ready()
         client = self.init_kernel_client(kernel_name)
 
         reload_all_repo_modules(custom_code, client)
@@ -752,7 +764,7 @@ db_connection.start_session()
             )
 
             WebSocketServer.remember_execution(msg_id, value)
-            WebSocketServer.sent_runs[msg_id] = value
+            WebSocketServer.sent_runs[msg_id] = dict(value, sent_at=time.monotonic())
             # Which runs went to the kernel, and which were still waiting there: a run that
             # never answered (CI, after an interrupt) left no trace to tell where it stopped.
             logger.info(

@@ -38,6 +38,8 @@ async def _read(loop, executor, callback, watch=None, on_lost=None):
     while True:
         try:
             message = await loop.run_in_executor(executor, read)
+            if watch is not None:
+                watch.seen(message)
             if message.get('content'):
                 if callback:
                     callback(message)
@@ -51,6 +53,10 @@ async def _read(loop, executor, callback, watch=None, on_lost=None):
                         on_lost(lost)
                         if lost.get('restart'):
                             await loop.run_in_executor(executor, watch.restart)
+                            left = getattr(watch, 'left_by_restart', None)
+                            left = await loop.run_in_executor(executor, left) if left else None
+                            if left:
+                                on_lost(left)
                 except Exception:
                     logger.exception('Checking the kernel of the running blocks failed')
             continue

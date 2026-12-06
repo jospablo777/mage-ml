@@ -8,7 +8,9 @@ kernel output reader checks the kernel each second it has nothing to read; when 
 stopped, or is another process than the one the runs started on, it ends each run with an
 error saying why and starts a new kernel.
 """
-from typing import Optional
+import os
+import time
+from typing import Callable, Iterable, Optional, Tuple
 
 from mage_ai.server.active_kernel import get_active_kernel, restart_kernel
 from mage_ai.server.logger import Logger
@@ -30,14 +32,63 @@ def cause_of(exit_code: Optional[int]) -> str:
     return f'it exited with code {exit_code}'
 
 
+# A run the kernel does not take: sent, the kernel idle, nothing from it for this long.
+UNANSWERED_SECONDS = float(os.getenv('MAGE_KERNEL_UNANSWERED_SECONDS', '30') or 30)
+UNANSWERED_CAUSE = (
+    'it did not take the run: nothing came back from it for {seconds:.0f} seconds while it '
+    'had nothing else to run (seen after an interrupt)'
+)
+
+
 class KernelWatch:
-    def __init__(self, running):
+    def __init__(
+        self,
+        running,
+        waiting: Optional[Callable[[], Iterable[Tuple[str, float]]]] = None,
+    ):
         # running(): the msg_ids of the block runs in progress.
         self.running = running
+        # waiting(): (msg_id, sent at, time.monotonic) of the runs sent that the kernel has not
+        # started.
+        self.waiting = waiting
         self.pid = None
         # The kernel process the runs started on: once Jupyter restarted it (its own
         # restarter can be first), its exit code still tells why it stopped.
         self.process = None
+        # The kernel's last state (busy, idle) and when it last sent anything.
+        self.state = None
+        self.last_message = time.monotonic()
+        # When restart() last gave a new kernel.
+        self.restarted_at = None
+
+    def seen(self, message: dict) -> None:
+        """On the reader's thread, for each message of the kernel."""
+        self.last_message = time.monotonic()
+        if message.get('msg_type') == 'status':
+            self.state = (message.get('content') or {}).get('execution_state')
+
+    def _unanswered(self) -> Optional[dict]:
+        """
+        Runs the kernel has not taken while it had nothing else to do (I-939). In CI, after
+        an interrupt, the kernel process lived but never answered the next run, not even
+        busy: the editor showed the block running without end. Only when the kernel's last
+        state was idle, so a run queued behind a long one (or a whole pipeline run in the
+        kernel) never counts, and only after nothing at all came back since the run was sent.
+        """
+        if self.waiting is None or self.state != 'idle':
+            return None
+        waiting = list(self.waiting())
+        if not waiting:
+            return None
+        since = max(self.last_message, min(sent for _, sent in waiting))
+        if time.monotonic() - since < UNANSWERED_SECONDS:
+            return None
+        self.state = None
+        return dict(
+            cause=UNANSWERED_CAUSE.format(seconds=UNANSWERED_SECONDS),
+            msg_ids=[msg_id for msg_id, _ in waiting],
+            restart=True,
+        )
 
     def check(self) -> Optional[dict]:
         """On the kernel output reader's thread: what happened to the kernel of the runs in
@@ -75,12 +126,31 @@ class KernelWatch:
         if self.pid is None:
             self.pid = pid
             self.process = getattr(provisioner, 'process', None)
-        return None
+        return self._unanswered()
+
+    def left_by_restart(self) -> Optional[dict]:
+        """
+        After restart(): runs sent while the new kernel was starting went to the old one and
+        will never answer; they end readably too. A run sent during the restart after a quiet
+        kernel (I-939) waited without end.
+        """
+        if self.waiting is None or self.restarted_at is None:
+            return None
+        left = [msg_id for msg_id, sent in self.waiting() if sent <= self.restarted_at]
+        if not left:
+            return None
+        return dict(
+            cause='it was being replaced by a new kernel when the run was sent',
+            msg_ids=left,
+            restart=False,
+        )
 
     def restart(self) -> None:
         """On the reader's thread: a new kernel for the next run."""
         try:
+            self.state = None
             restart_kernel()
+            self.restarted_at = time.monotonic()
             provisioner = getattr(get_active_kernel(), 'provisioner', None)
             self.pid = getattr(provisioner, 'pid', None)
             self.process = getattr(provisioner, 'process', None)
