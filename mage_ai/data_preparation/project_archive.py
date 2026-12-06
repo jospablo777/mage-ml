@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Dict, Iterable, List, Optional
 
+from mage_ai.shared.io import is_partial_write
+
 FORMAT = 1
 MANIFEST = 'mageml-project.json'
 # Folders an archive may write to, relative to the project.
@@ -60,7 +62,7 @@ def pipeline_files(pipeline) -> List[str]:
         # hidden one (~/.cache/...), and its pipelines exported without their own files (I-636).
         dirs[:] = [d for d in dirs if not d.startswith('.') and d != '__pycache__']
         for name in names:
-            if name.endswith('.pyc'):
+            if name.endswith('.pyc') or is_partial_write(name):
                 continue
             relative = _relative(os.path.join(root, name), repo_path)
             if relative:

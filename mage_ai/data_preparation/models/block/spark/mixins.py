@@ -20,6 +20,7 @@ from mage_ai.services.spark.models.sqls import Sql
 from mage_ai.services.spark.models.stages import Stage
 from mage_ai.services.spark.utils import get_compute_service
 from mage_ai.shared.array import find
+from mage_ai.shared.io import safe_write
 
 
 class SparkBlock:
@@ -337,8 +338,7 @@ class SparkBlock:
             key: data_to_cache,
         })
 
-        with open(self.spark_jobs_full_path, 'w', encoding='utf-8') as f:
-            f.write(json.dumps(data))
+        safe_write(self.spark_jobs_full_path, json.dumps(data))
 
     def __load_spark_job_submission_timestamps(self) -> None:
         self.execution_end_application = None

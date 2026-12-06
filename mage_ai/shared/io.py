@@ -34,65 +34,84 @@ def chmod(path: Union[str, os.PathLike], mode: int, append: bool = True) -> None
         traceback.print_exc()
 
 
+# safe_write's file in progress: ".<name>.<random>.writing" beside the target.
+PARTIAL_WRITE_SUFFIX = '.writing'
+
+
+def is_partial_write(name: str) -> bool:
+    """Whether a file name is a safe_write in progress: code that copies or lists a whole
+    folder (archives, bundles, versions) leaves it out; it is renamed or gone a moment later."""
+    name = os.path.basename(name)
+    return name.startswith('.') and name.endswith(PARTIAL_WRITE_SUFFIX)
+
+
+def _prepare_temporary(filepath: str, write_mode: str):
+    """A new file beside the target (same file system, so the rename is atomic), with the
+    target's permissions, holding its content first when appending."""
+    import stat
+    import tempfile
+
+    target = os.path.realpath(filepath)
+    directory = os.path.dirname(target) or '.'
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=f'.{os.path.basename(target)}.', suffix=PARTIAL_WRITE_SUFFIX, dir=directory,
+    )
+    os.close(descriptor)
+    if os.path.isfile(target):
+        os.chmod(temporary, stat.S_IMODE(os.stat(target).st_mode))
+        if 'a' in write_mode:
+            shutil.copyfile(target, temporary)
+    else:
+        umask = os.umask(0)
+        os.umask(umask)
+        os.chmod(temporary, 0o666 & ~umask)
+    return target, temporary
+
+
+def _encoding(write_mode: str) -> Optional[str]:
+    return None if 'b' in write_mode else 'utf-8'
+
+
 def safe_write(
     filepath: str, content: str, write_func: Optional[Callable] = None, write_mode: str = 'w'
 ):
-    temp_file_path = filepath + '.temp'
-    if os.path.isfile(filepath):
-        shutil.copy2(filepath, temp_file_path)
-        prev_existed = True
-    else:
-        prev_existed = False
-
-    success = False
+    """
+    Writes the file whole into a new file beside it, then renames it over the target: a
+    reader sees the old content or the new, never an empty or half-written file. It was
+    rewritten in place, so a pipeline saved while the editor or the scheduler read it read
+    {} ("Invalid pipeline config", I-927), and writers at once shared one backup path.
+    A symlink is written through to its target.
+    """
+    target, temporary = _prepare_temporary(filepath, write_mode)
     try:
-        with open(filepath, write_mode, encoding='utf-8') as fp:
+        with open(temporary, write_mode, encoding=_encoding(write_mode)) as fp:
             if write_func is not None:
                 write_func(fp, content)
             else:
                 fp.write(content)
-        success = True
-    except Exception as e:
-        raise e
+        os.replace(temporary, target)
     finally:
-        if not success and prev_existed:
-            shutil.copy2(temp_file_path, filepath)
-        try:
-            if os.path.exists(temp_file_path):
-                os.remove(temp_file_path)
-        except Exception:
-            traceback.print_exc()
+        if os.path.exists(temporary):
+            os.remove(temporary)
 
 
 async def safe_write_async(
     filepath: str, content: str, write_func: Optional[Callable] = None, write_mode: str = 'w'
 ):
-    temp_file_path = filepath + '.temp'
-    if os.path.isfile(filepath):
-        shutil.copy2(filepath, temp_file_path)
-        prev_existed = True
-    else:
-        prev_existed = False
-
-    success = False
+    """safe_write, with the writing awaited (aiofiles)."""
+    target, temporary = _prepare_temporary(filepath, write_mode)
     try:
-        async with aiofiles.open(filepath, mode=write_mode, encoding='utf-8') as fp:
+        async with aiofiles.open(
+            temporary, mode=write_mode, encoding=_encoding(write_mode),
+        ) as fp:
             if write_func is not None:
                 await write_func(fp, content)
             else:
                 await fp.write(content)
-
-        success = True
-    except Exception as e:
-        raise e
+        os.replace(temporary, target)
     finally:
-        if not success and prev_existed:
-            shutil.copy2(temp_file_path, filepath)
-        try:
-            if os.path.exists(temp_file_path):
-                os.remove(temp_file_path)
-        except Exception:
-            traceback.print_exc()
+        if os.path.exists(temporary):
+            os.remove(temporary)
 
 
 async def read_last_line_async(file_path: str) -> str:

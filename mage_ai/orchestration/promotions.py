@@ -42,6 +42,8 @@ from typing import Dict, Iterator, List, Optional, Tuple
 
 import yaml
 
+from mage_ai.shared.io import is_partial_write
+
 PROMOTIONS_DIR = Path('.mage') / 'promotions'
 ENVIRONMENTS_FILE = 'environments.yaml'
 PENDING, APPLIED, REJECTED, ROLLED_BACK = 'pending', 'applied', 'rejected', 'rolled_back'
@@ -99,7 +101,7 @@ def pipeline_files(pipeline) -> Dict[str, bytes]:
     for root, folders, names in os.walk(pipeline.dir_path):
         folders[:] = [f for f in folders if not f.startswith('.') and f != '__pycache__']
         for name in names:
-            if not name.endswith('.pyc'):
+            if not name.endswith('.pyc') and not is_partial_write(name):
                 add(os.path.join(root, name))
     mappings = [pipeline.blocks_by_uuid, pipeline.callbacks_by_uuid,
                 pipeline.conditionals_by_uuid, pipeline.widgets_by_uuid]
@@ -335,7 +337,7 @@ def _pipeline_folder_files(repo_path: str, pipeline_uuid: str) -> List[str]:
     for root, folders, names in os.walk(folder):
         folders[:] = [f for f in folders if not f.startswith('.') and f != '__pycache__']
         for name in names:
-            if not name.endswith('.pyc'):
+            if not name.endswith('.pyc') and not is_partial_write(name):
                 found.append(os.path.relpath(os.path.join(root, name), repo_path)
                              .replace(os.sep, '/'))
     return sorted(found)

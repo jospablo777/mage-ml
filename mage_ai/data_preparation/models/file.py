@@ -19,6 +19,7 @@ from mage_ai.settings.repo import get_repo_path
 from mage_ai.settings.utils import base_repo_path
 from mage_ai.shared.environments import is_debug
 from mage_ai.shared.files import exists_async, rename_async
+from mage_ai.shared.io import is_partial_write, safe_write, safe_write_async
 from mage_ai.shared.path_fixer import remove_base_repo_path_or_name
 from mage_ai.shared.utils import get_absolute_path
 
@@ -39,6 +40,24 @@ MAX_NUMBER_OF_FILE_VERSIONS = int(os.getenv('MAX_NUMBER_OF_FILE_VERSIONS', 100) 
 
 PIPELINES_FOLDER_PREFIX = f'pipelines{os.sep}'
 
+
+
+def version_names(file_path_versions_dir: str) -> List[str]:
+    """
+    A file's saved versions, oldest first: the files named by the second they were saved.
+    A save in progress writes a temporary file in the same folder (safe_write); counted as a
+    version, it was the first pruned (its name starts with a dot) and the save failed with
+    "No such file or directory" (I-932).
+    """
+    try:
+        names = os.listdir(file_path_versions_dir)
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    return sorted(
+        (name for name in names
+         if name.isdigit() and os.path.isfile(os.path.join(file_path_versions_dir, name))),
+        key=int,
+    )
 
 class File:
     def __init__(
@@ -282,22 +301,20 @@ class File:
         if MAX_NUMBER_OF_FILE_VERSIONS >= 1:
             arr.append((file_path_versions, True, True))
 
-            file_versions = []
-            step = 0
-            for _, _, files in os.walk(file_path_versions_dir):
-                if step >= 1:
-                    continue
-                file_versions += files
-                step += 1
+            file_versions = version_names(file_path_versions_dir)
             number_of_file_versions = len(file_versions)
 
             if number_of_file_versions >= MAX_NUMBER_OF_FILE_VERSIONS:
                 number_of_file_versions_to_delete = 1 + (
                     number_of_file_versions - MAX_NUMBER_OF_FILE_VERSIONS
                 )
-                for fn in sorted(file_versions)[:number_of_file_versions_to_delete]:
+                for fn in file_versions[:number_of_file_versions_to_delete]:
                     fn_path = os.path.join(file_path_versions_dir, fn)
-                    os.remove(fn_path)
+                    try:
+                        os.remove(fn_path)
+                    except FileNotFoundError:
+                        # A save at the same moment removed it first.
+                        pass
 
         for tup in arr:
             file_path, should_overwrite, should_create_directories = tup
@@ -330,14 +347,9 @@ class File:
             file_version_only=file_version_only,
             overwrite=overwrite,
         ):
-            kwargs = dict(
-                mode=write_type,
-            )
-            if write_type != 'wb':
-                kwargs['encoding'] = 'utf-8'
-            with open(file_path, **kwargs) as f:
-                if content:
-                    f.write(content or '')
+            # A run or the scheduler may read the file while it is saved (I-929).
+            safe_write(file_path, content or (b'' if 'b' in write_type else ''),
+                       write_mode=write_type)
         self.validate_content(dir_path, filename, content)
 
         update_caches(repo_path, dir_path, filename)
@@ -364,13 +376,11 @@ class File:
             file_version_only=file_version_only,
             overwrite=overwrite,
         ):
-            kwargs = dict(
-                mode=write_type,
+            await safe_write_async(
+                file_path,
+                content or (b'' if 'b' in write_type else ''),
+                write_mode=write_type,
             )
-            if write_type != 'wb':
-                kwargs['encoding'] = 'utf-8'
-            async with aiofiles.open(file_path, **kwargs) as fp:
-                await fp.write(content or '')
 
         await update_caches_async(repo_path, dir_path, filename)
 
@@ -413,13 +423,7 @@ class File:
             self.dir_path,
             self.filename,
         )
-        file_versions = []
-        step = 0
-        for _, _, files in os.walk(file_path_versions_dir):
-            if step >= 1:
-                continue
-            file_versions += files
-            step += 1
+        file_versions = version_names(file_path_versions_dir)
 
         file_path_versions_dir_without_repo = file_path_versions_dir.replace(
             os.path.join(self.repo_path, ''),
@@ -431,7 +435,7 @@ class File:
                 file_path_versions_dir_without_repo,
                 self.repo_path,
             )
-            for v in sorted(file_versions, reverse=True)
+            for v in reversed(file_versions)
         ]
 
     def update_content(self, content: str):
@@ -572,7 +576,7 @@ def traverse(
         dir_selector=dir_selector,
         file_selector=file_selector,
     ) -> bool:
-        if entry.name in BLACKLISTED_DIRS:
+        if entry.name in BLACKLISTED_DIRS or is_partial_write(entry.name):
             return False
 
         if not file_selector:

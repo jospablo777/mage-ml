@@ -38,6 +38,7 @@ from mage_ai.data_preparation.templates.utils import get_variable_for_template
 from mage_ai.shared.array import find
 from mage_ai.shared.environments import is_debug
 from mage_ai.shared.hash import merge_dict
+from mage_ai.shared.io import safe_write
 
 
 class DataIntegrationMixin:
@@ -200,8 +201,7 @@ class DataIntegrationMixin:
         os.makedirs(os.path.dirname(catalog_full_path), exist_ok=True)
 
         if catalog:
-            with open(catalog_full_path, encoding='utf-8', mode='w') as f:
-                f.write(json.dumps(catalog))
+            safe_write(catalog_full_path, json.dumps(catalog))
 
     def is_data_integration(self, pipeline_project: Project = None) -> bool:
         """

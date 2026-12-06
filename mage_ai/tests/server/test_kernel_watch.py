@@ -5,6 +5,7 @@ frontend/tests/kernel_recovery.spec.ts.
 """
 import asyncio
 import json
+import threading
 import unittest
 from queue import Empty
 from types import SimpleNamespace
@@ -131,16 +132,22 @@ class EndLostRunsTest(unittest.TestCase):
 class ReaderTest(unittest.IsolatedAsyncioTestCase):
     async def test_the_reader_checks_the_kernel_when_nothing_comes(self):
         reported = asyncio.Event()
-        watch = Mock(check=Mock(return_value=dict(cause='x', msg_ids=['a'], restart=True)))
+        restarted = threading.Event()
+        watch = Mock(
+            check=Mock(return_value=dict(cause='x', msg_ids=['a'], restart=True)),
+            restart=Mock(side_effect=lambda: restarted.set()),
+        )
         client = Mock(get_iopub_msg=Mock(side_effect=Empty))
         with patch('mage_ai.server.subscriber.get_active_kernel_client', return_value=client):
             reader = asyncio.create_task(get_messages(
                 lambda _: None, watch=watch, on_lost=lambda lost: reported.set()))
             try:
                 await asyncio.wait_for(reported.wait(), timeout=3)
+                # The restart runs on the reader's thread after on_lost; cancelling the
+                # reader before that thread picks it up would drop it (a slow CI runner).
+                await asyncio.wait_for(asyncio.to_thread(restarted.wait, 10), timeout=11)
             finally:
                 reader.cancel()
                 with self.assertRaises(asyncio.CancelledError):
                     await reader
-        await asyncio.sleep(0.1)
         watch.restart.assert_called()

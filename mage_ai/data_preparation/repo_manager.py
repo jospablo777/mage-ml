@@ -25,6 +25,7 @@ from mage_ai.settings.repo import set_repo_path as set_repo_path_new
 from mage_ai.settings.utils import base_repo_path
 from mage_ai.shared.enum import StrEnum
 from mage_ai.shared.environments import is_debug
+from mage_ai.shared.io import safe_write
 from mage_ai.shared.jinja import compiled
 from mage_ai.shared.yaml import load_yaml, trim_strings
 
@@ -243,8 +244,8 @@ class RepoConfig:
             elif hasattr(self, key):
                 setattr(self, key, value)
 
-        with open(self.metadata_path, 'w', encoding='utf-8') as f:
-            yml.dump(data, f)
+        # Every request and the scheduler read this file: a rename, never a truncate (I-929).
+        safe_write(self.metadata_path, data, write_func=lambda fp, value: yml.dump(value, fp))
 
 
 def init_repo(

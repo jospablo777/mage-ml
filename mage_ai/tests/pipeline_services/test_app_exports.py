@@ -4,6 +4,7 @@ data folder, reports what it holds, refuses what cannot be exported, and the dow
 serves it as a zip under a folder named like the service.
 """
 import asyncio
+import io
 import json
 import os
 import shutil
@@ -108,7 +109,20 @@ class AppExportTest(AppExportBase):
                 time.sleep(1.1)
                 with exports.zip_export(self.repo_path, 'shop') as archive:
                     zips.append(archive.read())
-        self.assertEqual(zips[0], zips[1])
+        if zips[0] != zips[1]:
+            # Name the entries that differ: a whole-bytes compare said nothing about which.
+            entries = []
+            for data in zips:
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    entries.append({
+                        info.filename: (info.CRC, info.date_time, oct(info.external_attr >> 16))
+                        for info in archive.infolist()
+                    })
+            differ = sorted(
+                name for name in set(entries[0]) | set(entries[1])
+                if entries[0].get(name) != entries[1].get(name)
+            )
+            self.fail(f'The two exports differ in: {differ[:20]}')
         service = json.loads((self.root / 'shop' / 'service.json').read_text())
         self.assertEqual(service['service']['exported_at'], '2026-11-18T11:06:40+00:00')
 

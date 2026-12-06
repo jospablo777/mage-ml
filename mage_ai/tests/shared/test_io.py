@@ -88,3 +88,106 @@ class IOTests(TestCase):
         except RuntimeError as err:
             print(f'[WARNING] IOTests.test_safe_write_sync: {err}')
         os.remove(file_path)
+
+
+class AtomicWriteTest(TestCase):
+    """safe_write renames a complete new file over the target (I-927)."""
+
+    def setUp(self):
+        import tempfile
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+
+    def test_a_reader_never_sees_an_empty_or_partial_file(self):
+        import threading
+
+        from mage_ai.shared.io import safe_write
+
+        path = os.path.join(self.folder, 'metadata.yaml')
+        contents = [f'name: p{i}\nblocks: [{", ".join(str(j) for j in range(300))}]\n'
+                    for i in range(2)]
+        safe_write(path, contents[0])
+        seen, stop = set(), threading.Event()
+
+        def write():
+            for i in range(400):
+                safe_write(path, contents[i % 2])
+            stop.set()
+
+        def read():
+            while not stop.is_set():
+                with open(path, encoding='utf-8') as file:
+                    seen.add(file.read())
+
+        threads = [threading.Thread(target=write), threading.Thread(target=write),
+                   threading.Thread(target=read), threading.Thread(target=read)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(seen - set(contents), set())
+        self.assertEqual([n for n in os.listdir(self.folder) if n != 'metadata.yaml'], [])
+
+    def test_permissions_symlinks_appends_and_failures(self):
+        from mage_ai.shared.io import safe_write
+
+        path = os.path.join(self.folder, 'a.txt')
+        safe_write(path, 'one\n')
+        os.chmod(path, 0o640)
+        safe_write(path, 'two\n')
+        self.assertEqual(oct(os.stat(path).st_mode & 0o777), '0o640')
+        safe_write(path, 'three\n', write_mode='a')
+        with open(path, encoding='utf-8') as file:
+            self.assertEqual(file.read(), 'two\nthree\n')
+
+        link = os.path.join(self.folder, 'link.txt')
+        os.symlink(path, link)
+        safe_write(link, 'through the link\n')
+        self.assertTrue(os.path.islink(link))
+        with open(path, encoding='utf-8') as file:
+            self.assertEqual(file.read(), 'through the link\n')
+
+        def failing(fp, content):
+            fp.write('half')
+            raise ValueError('disk full')
+
+        with self.assertRaises(ValueError):
+            safe_write(path, 'x', write_func=failing)
+        with open(path, encoding='utf-8') as file:
+            self.assertEqual(file.read(), 'through the link\n')
+        self.assertEqual(sorted(os.listdir(self.folder)), ['a.txt', 'link.txt'])
+
+    def test_the_async_write_is_atomic_too(self):
+        import asyncio
+
+        from mage_ai.shared.io import safe_write_async
+
+        path = os.path.join(self.folder, 'b.txt')
+        asyncio.run(safe_write_async(path, 'async\n'))
+        with open(path, encoding='utf-8') as file:
+            self.assertEqual(file.read(), 'async\n')
+        self.assertEqual(os.listdir(self.folder), ['b.txt'])
+
+    def test_a_write_in_progress_is_named_so_folder_walkers_skip_it(self):
+        from unittest.mock import patch
+
+        from mage_ai.shared.io import is_partial_write, safe_write
+
+        path = os.path.join(self.folder, 'metadata.yaml')
+        seen = []
+        real_replace = os.replace
+
+        def look(source, target):
+            seen.extend(os.listdir(self.folder))
+            real_replace(source, target)
+
+        with patch('mage_ai.shared.io.os.replace', side_effect=look):
+            safe_write(path, 'a: 1\n')
+        partial = [name for name in seen if name != 'metadata.yaml']
+        self.assertEqual(len(partial), 1)
+        self.assertTrue(is_partial_write(partial[0]))
+        self.assertTrue(is_partial_write(os.path.join('/x', partial[0])))
+        for name in ('metadata.yaml', '.gitignore', 'a.writing', '.mage'):
+            self.assertFalse(is_partial_write(name), name)

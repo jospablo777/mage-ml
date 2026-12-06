@@ -21,7 +21,6 @@ from tornado import autoreload
 from tornado.ioloop import PeriodicCallback
 from tornado.log import enable_pretty_logging
 from tornado.options import options
-from watchdog.observers import Observer
 
 from mage_ai.authentication.passwords import (
     create_bcrypt_hash,
@@ -81,7 +80,7 @@ from mage_ai.server.api.v1 import (
 from mage_ai.server.constants import DATA_PREP_SERVER_PORT
 from mage_ai.server.docs_server import run_docs_server
 from mage_ai.server.events.stream import EventStreamHandler
-from mage_ai.server.file_observer import MetadataEventHandler
+from mage_ai.server.file_observer import watch_metadata
 from mage_ai.server.kernel_output_parser import parse_output_message
 from mage_ai.server.kernel_watch import KernelWatch
 from mage_ai.server.logger import Logger
@@ -880,15 +879,12 @@ async def main(
     get_memory_manager_controller()
 
     update_settings_on_metadata_change()
-    observer = Observer()
-    event_handler = MetadataEventHandler()
     metadata_file = get_metadata_path(root_project=True)
     if not os.path.exists(metadata_file):
         os.makedirs(os.path.dirname(metadata_file), exist_ok=True)
         with open(metadata_file, 'w', encoding='utf-8') as f:
             f.write('')
-    observer.schedule(event_handler, path=metadata_file)
-    observer.start()
+    watch_metadata(metadata_file)
 
     await get_messages(
         lambda content: WebSocketServer.send_message(

@@ -23,6 +23,7 @@ from mage_ai.settings.keys import (
 )
 from mage_ai.settings.repo import get_repo_path
 from mage_ai.shared.hash import merge_dict
+from mage_ai.shared.io import safe_write
 
 ENV_VAR_TO_CONFIG_KEY = {
     GIT_REPO_LINK: 'remote_repo_link',
@@ -136,8 +137,11 @@ class Preferences:
     def update_preferences(self, updates: Dict):
         preferences = self.to_dict()
         preferences.update(updates)
-        with open(self.preferences_file_path, 'w', encoding='utf-8') as f:
-            yaml.dump(preferences, f)
+        safe_write(
+            self.preferences_file_path,
+            preferences,
+            write_func=lambda fp, value: yaml.dump(value, fp),
+        )
 
     def to_dict(self) -> Dict:
         return dict(

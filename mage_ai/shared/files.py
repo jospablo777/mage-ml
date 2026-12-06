@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 import aiofiles
 
 from mage_ai.shared.environments import is_debug
+from mage_ai.shared.io import safe_write_async
 
 
 def reverse_readline(filename, buf_size=8192):
@@ -215,8 +216,7 @@ async def write_async(
 
     try:
         await makedirs_async(os.path.dirname(path))
-        async with aiofiles.open(path, 'w', encoding='utf-8') as file:
-            await file.write('' if data is None else data)
+        await safe_write_async(path, '' if data is None else data)
         return True
     except Exception as err:
         if is_debug():

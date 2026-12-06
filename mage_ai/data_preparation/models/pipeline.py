@@ -2586,8 +2586,7 @@ class Pipeline:
             )
         else:
             if self.data_integration is not None:
-                with open(self.catalog_config_path, 'w', encoding='utf-8') as fp:
-                    json.dump(self.data_integration, fp)
+                safe_write(self.catalog_config_path, json.dumps(self.data_integration))
             pipeline_dict = self.to_dict(
                 exclude_data_integration=True,
                 include_execution_framework=True,
@@ -2664,10 +2663,9 @@ class Pipeline:
             pipeline_dict = current_pipeline.to_dict(include_extensions=True)
         else:
             if self.data_integration is not None:
-                async with aiofiles.open(
-                    self.catalog_config_path, mode='w', encoding='utf-8'
-                ) as fp:
-                    await fp.write(json.dumps(self.data_integration))
+                await safe_write_async(
+                    self.catalog_config_path, json.dumps(self.data_integration),
+                )
             pipeline_dict = self.to_dict(
                 exclude_data_integration=True,
                 include_extensions=True,
