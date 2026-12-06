@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -38,6 +39,24 @@ REMOTE_NAME = 'mage-repo'
 
 logger = Logger().new_server_logger(__name__)
 
+
+
+_TRUST_LOCK = threading.Lock()
+
+
+def trust_directory(path: str) -> None:
+    """safe.directory for path in the environment of the git commands this process runs
+    (GIT_CONFIG_COUNT, git 2.31 and later), once; nothing written to any git config."""
+    value = Path(path).as_posix()
+    with _TRUST_LOCK:
+        count = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
+        for index in range(count):
+            if os.environ.get(f'GIT_CONFIG_KEY_{index}') == 'safe.directory' and \
+                    os.environ.get(f'GIT_CONFIG_VALUE_{index}') == value:
+                return
+        os.environ[f'GIT_CONFIG_KEY_{count}'] = 'safe.directory'
+        os.environ[f'GIT_CONFIG_VALUE_{count}'] = value
+        os.environ['GIT_CONFIG_COUNT'] = str(count + 1)
 
 class Git:
     def __init__(
@@ -768,24 +787,21 @@ class Git:
             shutil.rmtree(tmp_path)
 
     def __set_git_config(self):
-        from git.config import GitConfigParser
-        if self.git_config:
-            if self.git_config.username:
-                self.repo.config_writer().set_value(
-                    'user', 'name', self.git_config.username).release()
-            if self.git_config.email:
-                self.repo.config_writer().set_value(
-                    'user', 'email', self.git_config.email).release()
+        # The repository's identity, written only when it changes: every Git() rewrote
+        # .git/config, and requests at once met each other's lock.
+        if self.git_config and self.repo:
+            reader = self.repo.config_reader()
+            for option, value in (('name', self.git_config.username),
+                                  ('email', self.git_config.email)):
+                # A default of None means none to GitPython (it raises): '' when unset.
+                if value and reader.get_value('user', option, '') != value:
+                    self.repo.config_writer().set_value('user', option, value).release()
 
-        # This GitConfigParser is created in the same way that GitPython creates a
-        # global config parser. We create it this way to avoid needing to create a
-        # git.Repo object.
-        global_config = GitConfigParser(
-            os.path.normpath(os.path.expanduser("~/.gitconfig")),
-            read_only=False,
-        )
-        global_config.set_value(
-            'safe', 'directory', Path(self.repo_path).as_posix()).release()
+        # The project is trusted (safe.directory) for the git commands MageML runs, through
+        # their environment. It was written into the user's ~/.gitconfig at every Git():
+        # set_value replaced the user's own safe.directory entries with this one path, and
+        # requests at once failed on the file's lock (500) (I-922).
+        trust_directory(self.repo_path)
 
     def __pip_install(self) -> None:
         requirements_file = os.path.join(
