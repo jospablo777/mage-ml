@@ -148,7 +148,10 @@ def transform_file(
     messages = []
 
     transformed_path = f'{path}.transformed'
-    with open(path, 'r') as source, open(transformed_path, 'w') as output:
+    # UTF-8 whatever the locale: the engine and MageML write these lines in UTF-8, and a
+    # container with a Latin-1 locale read them as Latin-1.
+    with open(path, 'r', encoding='utf-8') as source, \
+            open(transformed_path, 'w', encoding='utf-8') as output:
 
         def write(line: str):
             if schema_updated is None and schema_original is not None:
