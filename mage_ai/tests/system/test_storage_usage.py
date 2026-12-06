@@ -99,6 +99,36 @@ class StorageUsageTest(TestCase):
         self.assertFalse(items['orders/0'].removable)
         self.assertTrue(items['orders/1'].removable)
 
+    def test_a_run_that_starts_after_the_look_keeps_its_folder(self):
+        """The look and the removal are apart: a run that took its slot's lock between them
+        lost its folder (I-864). Clean takes the lock first, and keeps what is held."""
+        project = self.root / 'project'
+        slot = project / '.mage' / 'triggers' / 'orders' / '0'
+        touch(slot / 'box' / 'service.json', days_old=30)
+        touch(slot / 'lock', days_old=30, size=0)
+        areas = usage.project_folders(project, 14, self.now)
+        triggers = next(a for a in areas if a.key == 'project_triggers')
+        self.assertTrue(self.by_name(triggers)['orders/0'].removable)
+        # A run starts now.
+        lock = open(slot / 'lock', 'a')
+        self.addCleanup(lock.close)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        report = usage.clean(areas)
+        self.assertTrue((slot / 'box' / 'service.json').exists())
+        self.assertEqual(report['removed'], [])
+        self.assertIn('orders/0: in use now, kept', report['errors'])
+        # Once it ends, the folder can go, and clean held the lock while removing it.
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        report = usage.clean(areas)
+        self.assertFalse(slot.exists())
+        self.assertEqual([r['name'] for r in report['removed']], ['orders/0'])
+
+    def test_the_api_answer_leaves_the_locks_out(self):
+        target = self.root / 'target'
+        touch(target / 'release' / 'block_old_1a2b', days_old=30)
+        answer = usage.rust_builds(target, 14, False, self.now).to_dict()
+        self.assertNotIn('locks', answer['items'][0])
+
     def test_clean_removes_what_can_go_and_a_dry_run_nothing(self):
         target = self.root / 'target'
         old = touch(target / 'release' / 'block_old_1a2b', days_old=30, size=4096)

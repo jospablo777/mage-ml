@@ -48,6 +48,9 @@ class Item:
     last_used: Optional[float]
     removable: bool
     reason: str
+    # The lock files of the build, run or environment the item belongs to: clean takes them
+    # before removing anything and holds them until it is done. Not in the API's answer.
+    locks: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -76,7 +79,8 @@ class Area:
         return dict(key=self.key, title=self.title, path=self.path,
                     shown_path=self.shown_path, note=self.note,
                     bytes=self.bytes, removable_bytes=self.removable_bytes,
-                    items=[asdict(i) for i in self.items])
+                    items=[{k: v for k, v in asdict(i).items() if k != 'locks'}
+                           for i in self.items])
 
 
 def _walk(path: str) -> Tuple[int, int, float]:
@@ -176,16 +180,18 @@ def rust_builds(target: Path, older_than_days: float, everything: bool, now: flo
                 continue
             crate = name.split('.', 1)[0]
             (groups.setdefault(crate, []) if crate.startswith('block_') else rest).append(entry)
+        lock = str(profile / '.cargo-lock')
         for crate, paths in sorted(groups.items()):
             specs.append((f'{profile.name}/{crate}', paths))
-            kinds.append(('block', busy))
+            kinds.append(('block', busy, lock))
         if (profile / 'incremental').exists():
             specs.append((f'{profile.name}/incremental', [profile / 'incremental']))
-            kinds.append(('incremental', busy))
+            kinds.append(('incremental', busy, lock))
         if rest:
             specs.append((f'{profile.name}/dependencies', rest))
-            kinds.append(('dependencies', busy))
-    for item, (kind, busy) in zip(_measured(specs), kinds):
+            kinds.append(('dependencies', busy, lock))
+    for item, (kind, busy, lock) in zip(_measured(specs), kinds):
+        item.locks = [lock]
         if busy:
             item.reason = 'a build is running'
         elif kind == 'incremental':
@@ -221,6 +227,7 @@ def environments(directory: Path, now: float) -> Area:
     for env, item in zip(folders, _measured([(p.name, [p]) for p in folders])):
         lock = directory / f'{env.name[:24]}.lock'
         busy = lock.exists() and _held(lock)
+        item.locks = [str(lock)]
         try:
             recorded = json.loads((env / 'mage-environment.json').read_text())
         except (OSError, ValueError):
@@ -259,6 +266,7 @@ def project_folders(project: Path, older_than_days: float, now: float) -> List[A
         for child, item in zip(children, _measured(specs)):
             locks = [*child.glob('lock'), *child.glob('*.lock')] if child.is_dir() else []
             busy = any(_held(lock) for lock in locks)
+            item.locks = [str(lock) for lock in locks]
             stale = item.last_used is not None and now - item.last_used > older_than_days * DAY
             item.removable = stale and not busy
             item.reason = 'in use' if busy else _age(item.last_used, now) + (
@@ -349,25 +357,67 @@ def clean(areas: List[Area], only: Optional[Iterable[str]] = None, dry_run: bool
             if not item.removable:
                 continue
             if not dry_run:
+                # The item's locks, taken without waiting and held while it goes: a build,
+                # run or environment preparation that started after the look keeps its files.
+                held = _take_locks(item.locks)
+                if held is None:
+                    errors.append(f'{item.name}: in use now, kept')
+                    continue
                 failed = False
-                for path in map(Path, item.paths):
-                    try:
-                        # An environment's marker first: one removed halfway is never used.
-                        marker = path / 'mage-environment.json'
-                        if area.key == 'environments' and marker.exists():
-                            marker.unlink()
-                        if path.is_dir() and not path.is_symlink():
-                            shutil.rmtree(path)
-                        else:
-                            path.unlink(missing_ok=True)
-                    except OSError as error:
-                        errors.append(f'{path}: {error}')
-                        failed = True
+                try:
+                    failed = _remove(area.key, item.paths, errors)
+                finally:
+                    _release_locks(held)
                 if failed:
                     continue
             removed.append(dict(area=area.key, name=item.name, bytes=item.bytes))
             freed += item.bytes
     return dict(removed=removed, errors=errors, bytes_freed=freed, dry_run=dry_run)
+
+
+def _take_locks(locks: List[str]):
+    """Each lock file's exclusive lock, or None (nothing held) when one is taken."""
+    handles = []
+    for lock in locks:
+        try:
+            handle = open(lock, 'a')
+        except OSError:
+            continue
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.close()
+            _release_locks(handles)
+            return None
+        handles.append(handle)
+    return handles
+
+
+def _release_locks(handles) -> None:
+    for handle in handles:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+        finally:
+            handle.close()
+
+
+def _remove(area_key: str, paths: List[str], errors: List[str]) -> bool:
+    """Removes the paths; whether one failed."""
+    failed = False
+    for path in map(Path, paths):
+        try:
+            # An environment's marker first: one removed halfway is never used.
+            marker = path / 'mage-environment.json'
+            if area_key == 'environments' and marker.exists():
+                marker.unlink()
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink(missing_ok=True)
+        except OSError as error:
+            errors.append(f'{path}: {error}')
+            failed = True
+    return failed
 
 
 def format_bytes(size: int) -> str:
