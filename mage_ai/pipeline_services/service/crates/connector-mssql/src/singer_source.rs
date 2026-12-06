@@ -481,7 +481,14 @@ ON c.column_name = ccu.column_name
 LEFT JOIN information_schema.table_constraints AS tc
 ON tc.constraint_schema = ccu.constraint_schema
     AND tc.constraint_name = ccu.constraint_name
-WHERE c.table_schema = {}",
+WHERE c.table_schema = {}
+-- Tables SQL Server makes for itself in the schema (change data capture's
+-- dbo.systranschemas): not the user's.
+AND NOT EXISTS (
+    SELECT 1 FROM sys.tables AS st
+    WHERE st.is_ms_shipped = 1 AND st.name = c.table_name
+        AND SCHEMA_NAME(st.schema_id) = c.table_schema
+)",
         literal(schema)
     );
     if let Some(streams) = streams.filter(|s| !s.is_empty()) {

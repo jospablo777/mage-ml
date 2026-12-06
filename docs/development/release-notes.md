@@ -43,6 +43,8 @@
   instance's changes after it, deletes marked with `_mage_deleted_at`. The Python source
   refused LOG_BASED (I-842). ([guide](/data-integrations/sources/mssql#log-based-replication),
   [tutorial](/guides/sqlserver-log-based))
+- SQL Server discovery leaves out the tables SQL Server makes for itself in the schema:
+  `dbo.systranschemas`, which turning CDC on adds, was listed as a stream (I-849).
 - The SQL Server source reads `sql_variant` columns: any value, each read as its base
   type reads it, a JSON column in the destinations. The engine failed on them, as pyodbc
   did (I-844).

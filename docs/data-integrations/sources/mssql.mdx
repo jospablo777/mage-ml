@@ -108,3 +108,7 @@ These stop the sync with the reason:
   in a new capture instance (`@captured_column_list`).
 - A bookmark older than what CDC keeps (its cleanup job keeps three days by default).
   Delete the stream's state to read the table again.
+
+100,000 changes of an 8-column table read in 0.65 s with 12 MB at most (release build,
+Azure SQL Edge in Docker, Apple silicon). Discovery leaves out the tables SQL Server makes
+for itself in the schema, such as the `dbo.systranschemas` CDC adds.

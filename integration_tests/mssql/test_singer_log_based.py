@@ -259,3 +259,15 @@ def test_the_tutorial_pipeline_copies_the_table_then_its_changes(
     assert found[8] == ('placed', True)
     assert found[101] == ('placed', False)
     assert len(found) == 101
+
+
+def test_discovery_leaves_out_the_tables_sql_server_makes(mssql_settings, cdc_database):
+    """sp_cdc_enable_db makes dbo.systranschemas, a table of SQL Server's own: discovery
+    listed it as a stream, and a LOG_BASED sync of every stream failed on it."""
+    database, connection = cdc_database
+    execute(connection, 'CREATE TABLE dbo.mine (id INT PRIMARY KEY)')
+    config = settings(dict(mssql_settings, database=database), 'dbo')
+    found = run('source', config, ['--discover'])
+    assert found.returncode == 0, found.stdout[-3000:] + found.stderr[-3000:]
+    catalog = json.loads(found.stdout[found.stdout.index('{'):found.stdout.rindex('}') + 1])
+    assert [s['tap_stream_id'] for s in catalog['streams']] == ['mine']
