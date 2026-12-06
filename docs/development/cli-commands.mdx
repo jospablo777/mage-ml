@@ -422,6 +422,20 @@ mage promotions <project_path> <promotion_id> [--diff]
 mage promotions <project_path> <promotion_id> --approve | --reject | --rollback [--comment "why"]
 ```
 
+## Reports
+
+#### `reports`
+
+List a project's reports with their last render, show one report's renders with their
+errors, or render one now (it waits, prints the HTML's path and exits 1 when the render
+fails). See [Scheduled reports](/guides/pipelines/reports).
+
+```bash
+mage reports <project_path>
+mage reports <project_path> <report_name>
+mage reports <project_path> <report_name> --render
+```
+
 ## Run timelines
 
 #### `run-timeline`

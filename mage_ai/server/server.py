@@ -65,6 +65,7 @@ from mage_ai.server.api.pipeline_documentation import (
     PipelineDocumentationImageHandler,
     PipelineDocumentationRenderHandler,
 )
+from mage_ai.server.api.reports import ReportPageHandler
 from mage_ai.server.api.runs import ApiRunHandler
 from mage_ai.server.api.triggers import ApiTriggerPipelineHandler
 from mage_ai.server.api.v1 import (
@@ -305,6 +306,11 @@ def make_app(
         (r'/monitors', MainPageHandler),
         (r'/incidents', MainPageHandler),
         (r'/promotions', MainPageHandler),
+        (r'/reports', MainPageHandler),
+        (
+            r'/reports/(?P<name>[a-z][a-z0-9_]{0,63})/(?P<render_id>[\w\-]+)',
+            ReportPageHandler,
+        ),
         (r'/ingestion', MainPageHandler),
         (r'/datasets', MainPageHandler),
         (r'/feature-stores', MainPageHandler),

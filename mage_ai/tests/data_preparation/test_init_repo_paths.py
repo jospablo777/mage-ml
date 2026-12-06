@@ -30,3 +30,11 @@ class InitRepoPathsTest(unittest.TestCase):
                 metadata, Path(work, 'project', 'requirements.txt'),
             )]
             self.assertLess(max(ages), 120, ages)
+
+    def test_generated_folders_are_left_out_of_git(self):
+        with tempfile.TemporaryDirectory() as work:
+            repo_manager.init_repo(os.path.join(work, 'project'))
+            ignored = Path(work, 'project', '.gitignore').read_text().splitlines()
+        # Report renders and their schedule state are this server's, not the project's code.
+        for entry in ('.mage/build/', '.mage/reports/', '.variables/'):
+            self.assertIn(entry, ignored)

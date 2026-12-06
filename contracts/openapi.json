@@ -1032,6 +1032,22 @@
     },
     "type": "object"
    },
+   "DataReport": {
+    "properties": {
+     "after": {},
+     "error": {},
+     "kind": {},
+     "latest": {},
+     "name": {},
+     "recipients": {},
+     "rendering": {},
+     "role": {},
+     "schedule": {},
+     "source": {},
+     "title": {}
+    },
+    "type": "object"
+   },
    "Dataset": {
     "properties": {
      "block": {},
@@ -8953,6 +8969,112 @@
      "data_providers"
     ]
    }
+  },
+  "/api/data_reports": {
+   "get": {
+    "operationId": "list_data_reports",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "data_reports": {
+           "items": {
+            "$ref": "#/components/schemas/DataReport"
+           },
+           "type": "array"
+          },
+          "metadata": {
+           "type": "object"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "list data_reports",
+    "tags": [
+     "data_reports"
+    ]
+   },
+   "post": {
+    "operationId": "create_data_reports",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "data_report": {
+          "type": "object"
+         }
+        },
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "data_report": {
+           "$ref": "#/components/schemas/DataReport"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "create data_reports",
+    "tags": [
+     "data_reports"
+    ]
+   }
+  },
+  "/api/data_reports/{id}": {
+   "get": {
+    "operationId": "detail_data_reports",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "data_report": {
+           "$ref": "#/components/schemas/DataReport"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "detail data_reports",
+    "tags": [
+     "data_reports"
+    ]
+   },
+   "parameters": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ]
   },
   "/api/datasets": {
    "get": {
@@ -22719,6 +22841,14 @@
    ],
    "schema": "DataProvider"
   },
+  "data_reports": {
+   "operations": [
+    "list",
+    "create",
+    "detail"
+   ],
+   "schema": "DataReport"
+  },
   "datasets": {
    "operations": [
     "list",
@@ -23528,6 +23658,7 @@
   "custom_designs": "no list or detail reached",
   "custom_templates": "no list or detail reached",
   "data_contracts": "no list or detail reached",
+  "data_reports": "no list or detail reached",
   "datasets": "no list or detail reached",
   "downloads": "no list or detail reached",
   "event_rules": "no list or detail reached",

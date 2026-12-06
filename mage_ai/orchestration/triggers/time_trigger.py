@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 
 from mage_ai.orchestration.pipeline_scheduler import (
     check_datasets,
+    check_reports,
     check_sla,
     schedule_all,
 )
@@ -15,6 +16,7 @@ class TimeTrigger(ABC):
         schedule_all()
         check_sla()
         check_datasets()
+        check_reports()
 
     @abstractmethod
     def start(self) -> None:

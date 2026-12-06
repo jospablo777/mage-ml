@@ -19,6 +19,7 @@ import {
   Database,
   Table,
   BranchAlt,
+  Charts,
   CubeWithArrowDown,
   GraphWithNodes,
   Insights,
@@ -171,6 +172,14 @@ const DEFAULT_NAV_ITEMS = ({
           label: () => 'Promotions',
           linkProps: {
             href: '/promotions',
+          },
+        },
+        {
+          Icon: Charts,
+          id: 'reports',
+          label: () => 'Reports',
+          linkProps: {
+            href: '/reports',
           },
         },
         {

@@ -45,6 +45,8 @@ dependencies = [
   "jupyter-client>=8.6,<9",
   "ldap3==2.9.1",
   "memory_profiler",
+  # Scheduled reports render notebooks with it (mage_ai/apps/reports.py).
+  "nbconvert>=7.16",
   "newrelic>=13.6",
   "numpy>=2.4",
   # pandas reads .xlsx files with it (file loaders, mage_ai/io/base.py).

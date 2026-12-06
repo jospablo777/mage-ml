@@ -352,6 +352,7 @@ class PipelineScheduler:
                         logger=self.logger, logging_tags=self.build_tags(),
                     )
                     start_followers(self.pipeline_run, 'completed')
+                    _render_reports_after(self.pipeline_run)
 
                 self.logger_manager.output_logs_to_destination()
 
@@ -2348,6 +2349,34 @@ def check_datasets():
         datasets.watch_freshness(get_repo_path(), datasets.notify_change)
     except Exception as error:
         logger.warning(f'Checking the datasets\' freshness failed: {error}')
+
+
+_reports_checked_at = None
+
+
+def _render_reports_after(pipeline_run) -> None:
+    """The reports that wait on this pipeline's completed runs (mage_ai/apps/reports.py)."""
+    try:
+        from mage_ai.apps import reports
+
+        reports.on_pipeline_completed(get_repo_path(), pipeline_run)
+    except Exception as error:
+        logger.warning(f'Starting the reports after run {pipeline_run.id} failed: {error}')
+
+
+def check_reports():
+    """Every minute: starts the scheduled reports that are due (mage_ai/apps/reports.py)."""
+    global _reports_checked_at
+    from mage_ai.apps import reports
+
+    now = time.monotonic()
+    if _reports_checked_at is not None and now - _reports_checked_at < 60:
+        return
+    _reports_checked_at = now
+    try:
+        reports.check(get_repo_path())
+    except Exception as error:
+        logger.warning(f'Checking the scheduled reports failed: {error}')
 
 
 def schedule_all():

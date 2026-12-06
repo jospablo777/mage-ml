@@ -74,3 +74,18 @@ export const redirectToUrl = (url: string, server?: ServerResponse) => {
     Router.push(url);
   }
 };
+
+/**
+ * redirect_url when it is a path on this server, else null. A full URL there sent a user who
+ * had just signed in to another site (an open redirect, I-908); "//host" and "/\host" are
+ * URLs too, and browsers drop tabs and newlines, so "/\t/host" is one as well.
+ */
+export function sameOriginPath(value: string | string[] | null | undefined): string | null {
+  const text = Array.isArray(value) ? value[0] : value;
+  if (typeof text !== 'string') {
+    return null;
+  }
+
+  // A path: "/", then neither "/" nor "\\", and no backslash, space or control character.
+  return /^\/(?![/\\])[^\u0000- \\]*$/.test(text) ? text : null;
+}

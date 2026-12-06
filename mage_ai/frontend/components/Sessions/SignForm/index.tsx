@@ -22,7 +22,7 @@ import { PADDING_HORIZONTAL_UNITS } from '@oracle/styles/units/spacing';
 import { ignoreKeys } from '@utils/hash';
 import { onSuccess } from '@api/utils/response';
 import { onlyKeysPresent } from '@utils/hooks/keyboardShortcuts/utils';
-import { queryFromUrl, queryString } from '@utils/url';
+import { queryFromUrl, queryString, sameOriginPath } from '@utils/url';
 import { setUser } from '@utils/session';
 
 const KEY_EMAIL = 'email';
@@ -71,8 +71,9 @@ function SignForm({
                       ['redirect_url', 'access_token', 'provider'],
                     ),
                   );
-                  if (query.redirect_url) {
-                    url = `${query.redirect_url}?${qs}`;
+                  const redirectPath = sameOriginPath(query.redirect_url);
+                  if (redirectPath) {
+                    url = `${redirectPath}?${qs}`;
                   }
 
                   window.location.href = url;

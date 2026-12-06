@@ -536,6 +536,8 @@
               "guides/pipelines/approve-price-load",
               "guides/pipelines/promotions",
               "guides/pipelines/promote-to-prod",
+              "guides/pipelines/reports",
+              "guides/pipelines/daily-sales-report",
               "guides/pipelines/typed-run-variables",
               "guides/pipelines/run-timeline",
               "guides/pipelines/model-rollout",

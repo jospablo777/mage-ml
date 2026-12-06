@@ -16,3 +16,6 @@ secrets/
 # MageML services: generated builds and local secrets
 .mage/build/
 services/*/.env*
+
+# Scheduled reports: rendered HTML and the schedule state
+.mage/reports/

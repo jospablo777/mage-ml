@@ -358,6 +358,8 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Approve a price load](guides/pipelines/approve-price-load.md)
 - [Promotions between environments](guides/pipelines/promotions.md)
 - [Promote a pipeline to prod](guides/pipelines/promote-to-prod.md)
+- [Scheduled reports](guides/pipelines/reports.md)
+- [Make a daily sales report](guides/pipelines/daily-sales-report.md)
 - [Check a report's run variables](guides/pipelines/typed-run-variables.md)
 - [Find where a run's time goes](guides/pipelines/run-timeline.md)
 - [Roll out a new model version](guides/pipelines/model-rollout.md)

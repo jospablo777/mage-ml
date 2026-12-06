@@ -88,7 +88,7 @@ class CliContractTest(unittest.TestCase):
              'run-diff', 'reproduce', 'reproduce-run', 'release-status', 'release-promote',
              'release-rollback', 'monitor-status', 'monitor-silence', 'partitions',
              'preview', 'approvals', 'approve', 'openapi', 'run-timeline', 'promote',
-             'promotions', 'spark-stream',
+             'promotions', 'reports', 'spark-stream',
              'verify-fusion',
              'project-export', 'project-import', 'r',
              'rust', 'examples', 'export', 'service', 'data', 'workers', 'golden',
