@@ -40,7 +40,9 @@ function ApprovalSteps({
     { refreshInterval: 5000 },
   );
   const waiting: BlockRunApprovalType[] = (data?.block_run_approvals || [])
-    .filter((a: BlockRunApprovalType) => a.pipeline_run_id === pipelineRunId);
+    // The run page's id comes from the URL as text: compared strictly with the API's number,
+    // no approval ever matched and the panel never showed (I-907).
+    .filter((a: BlockRunApprovalType) => Number(a.pipeline_run_id) === Number(pipelineRunId));
 
   if (!waiting.length) {
     return null;

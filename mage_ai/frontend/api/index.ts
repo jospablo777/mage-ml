@@ -125,6 +125,8 @@ export const PULL_REQUESTS: 'pull_requests' = 'pull_requests';
 export const PROJECTS: 'projects' = 'projects';
 export const ROLES: 'roles' = 'roles';
 export const INCIDENTS: 'incidents' = 'incidents';
+export const PROMOTIONS: 'promotions' = 'promotions';
+export const PROMOTION_REQUESTS: 'promotion_requests' = 'promotion_requests';
 export const RUN_RECORDS: 'run_records' = 'run_records';
 export const SEARCH_RESULTS: 'search_results' = 'search_results';
 export const SECRETS: 'secrets' = 'secrets';
@@ -217,6 +219,8 @@ const RESOURCES_PAIRS_ARRAY: any[][] = [
   [PIPELINE_SERVICE_MODELS],
   [LANGUAGE_ENVIRONMENTS],
   [INCIDENTS],
+  [PROMOTIONS],
+  [PROMOTION_REQUESTS],
   [PYTHON_WORKERS],
   [PYTHON_WORKER_COMBINATIONS],
   [PYTHON_WORKER_AUDITS],
@@ -352,6 +356,13 @@ RESOURCES_PAIRS_ARRAY.forEach(([resource, parentResource, grandchildResource, sw
       },
       updateAsyncServer: async (ctx: any, id: string, body: any) => {
         const response = await useUpdate(ctx, resource, id, body);
+
+        return await handle(response);
+      },
+      // The approval panel, disk use and feature stores call it: undefined, their buttons
+      // threw "updateAsync is not a function" (I-907).
+      updateAsync: async (id: string, body: any, query: any = {}) => {
+        const response = await fetchUpdate(resource, id, body, query);
 
         return await handle(response);
       },
