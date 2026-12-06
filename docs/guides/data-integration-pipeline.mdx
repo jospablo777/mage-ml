@@ -121,6 +121,11 @@ Here are the steps you can optionally go through:
      not unique is compared with `>=`, so rows that share the last value are not left out:
      the last row of the previous run is read again. Unique columns (step 3) make that
      copy an update or skip it; a bookmark that is itself unique compares with `>`.
+   - `LOG_BASED`: the first run reads the table; each later run reads only what changed
+     since, from the database's change log, deleted rows included (marked with
+     `_mage_deleted_at`). Offered for PostgreSQL (the write-ahead log), MySQL (the binary
+     log), SQL Server (change data capture), MongoDB (change streams) and DynamoDB (its
+     streams); each source's page says what the database needs.
 6. Unique conflict method: choose how to handle duplicate records
    - `IGNORE`: skip the new record if it’s a duplicate of an existing record.
    - `UPDATE`: update the existing record with the new record’s properties.
