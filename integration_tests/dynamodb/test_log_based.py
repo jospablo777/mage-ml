@@ -235,3 +235,21 @@ def test_the_tutorial_pipeline_copies_the_table_then_its_changes(
         assert len(second) == 101
     finally:
         dynamodb.delete_table(TableName=name)
+
+
+def test_with_new_images_only_a_delete_is_its_key(dynamodb, dynamodb_url, streamed,
+                                                  tmp_path):
+    """The NEW_IMAGE view has no old item: a removed item comes as its key, the other
+    attributes null, with _mage_deleted_at."""
+    table = streamed('NEW_IMAGE')
+    put(dynamodb, table, 1, 'one')
+    config = settings(dynamodb_url)
+    catalog = catalog_of(config, table, tmp_path)
+    first = sync(config, catalog)
+    put(dynamodb, table, 2, 'two')
+    dynamodb.delete_item(TableName=table, Key={'id': {'N': '1'}})
+    changes = records(sync(config, catalog, last_state(first)))
+    deleted = [r for r in changes if r['_mage_deleted_at'] is not None]
+    assert deleted == [{'id': 1, 'note': None, 'tags': None,
+                        '_mage_deleted_at': deleted[0]['_mage_deleted_at']}]
+    assert {'id': 2, 'note': 'two', 'tags': ['a', 'b'], '_mage_deleted_at': None} in changes

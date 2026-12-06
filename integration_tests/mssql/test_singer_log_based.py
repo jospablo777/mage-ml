@@ -271,3 +271,24 @@ def test_discovery_leaves_out_the_tables_sql_server_makes(mssql_settings, cdc_da
     assert found.returncode == 0, found.stdout[-3000:] + found.stderr[-3000:]
     catalog = json.loads(found.stdout[found.stdout.index('{'):found.stdout.rindex('}') + 1])
     assert [s['tap_stream_id'] for s in catalog['streams']] == ['mine']
+
+
+def test_sql_variant_and_money_changes_read_as_the_table_reads_them(
+        mssql_settings, cdc_database, tmp_path):
+    """A change table's sql_variant and money columns go through the same reads as the
+    table's (each value as its base type; money with four decimals)."""
+    database, connection = cdc_database
+    execute(connection,
+            'CREATE TABLE dbo.mixed (id INT PRIMARY KEY, v SQL_VARIANT, m MONEY)',
+            "EXEC sys.sp_cdc_enable_table @source_schema = N'dbo', @source_name = N'mixed', "
+            '@role_name = NULL')
+    config = settings(dict(mssql_settings, database=database), 'dbo')
+    _, path = catalog_of(config, ['mixed'], tmp_path, replication_method='LOG_BASED')
+    first = sync(config, path)
+    for number, value in enumerate(['CAST(42 AS INT)', "CAST(N'text' AS NVARCHAR(10))",
+                                    'CAST(1.500 AS DECIMAL(10, 3))', 'NULL'], 1):
+        execute(connection, f'INSERT INTO dbo.mixed VALUES ({number}, {value}, 12.3456)')
+    capture(connection, 'mixed', 4)
+    changes = [m for m in sync(config, path, last_state(first)) if m['type'] == 'RECORD']
+    assert [(r['record']['v'], r['record']['m']) for r in changes] == [
+        (42, 12.3456), ('text', 12.3456), (1.5, 12.3456), (None, 12.3456)]
