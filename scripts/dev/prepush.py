@@ -11,6 +11,7 @@ changed files touch.
 Exit 1 when a check fails; the folders it names are advice (run them before pushing).
 """
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -109,11 +110,25 @@ def main(argv=None) -> int:
                '-p', 'no:warnings', *tests])
     names = folders(paths)
     if names:
-        print('Integration tests the changes touch (run before pushing):')
+        print('Integration tests the changes touch (run before pushing; SERVICES left empty '
+              'starts every service, more than the machine has room for):')
         for name in names:
-            print(f'  make -C integration_tests test TESTS=integration_tests/{name}')
+            print(f'  make -C integration_tests test SERVICES="{services_of(name)}" '
+                  f'TESTS=integration_tests/{name}')
     print('OK' if ok else 'Some checks failed.')
     return 0 if ok else 1
+
+
+def services_of(folder: str) -> str:
+    """The compose services a test folder needs, as far as its name says: the service of
+    the same name (`?` when none has it: look in the CI workflow's groups), and toxiproxy
+    for its network cuts."""
+    compose = (ROOT / 'integration_tests' / 'compose.yaml').read_text(encoding='utf-8')
+    names = set(re.findall(r'^  ([a-z0-9][a-z0-9_-]*):\s*$', compose, re.MULTILINE))
+    wanted = [folder.replace('_', '-') if folder.replace('_', '-') in names else '?']
+    if (ROOT / 'integration_tests' / folder / 'test_network_cut.py').exists():
+        wanted.append('toxiproxy')
+    return ' '.join(wanted)
 
 
 if __name__ == '__main__':

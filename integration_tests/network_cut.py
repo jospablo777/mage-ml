@@ -33,12 +33,18 @@ def _call(url: str, method: str, path: str, body=None):
 
 
 @contextmanager
-def proxied(toxiproxy_url: str, upstream: str):
+def proxied(toxiproxy_url: str, upstream: str, rate_kb: int = None):
     """A proxy to `upstream` (a compose service, `mongodb:27017`): yields its name and the
-    host and port connectors use."""
+    host and port connectors use. `rate_kb` holds the answers to that many KB a second, so
+    a read lasts long enough for a cut on any machine (CI's read 100,000 documents before
+    a cut half a second in)."""
     name = f'cut_{uuid.uuid4().hex[:8]}'
     _call(toxiproxy_url, 'POST', '/proxies', dict(
         name=name, listen='0.0.0.0:8666', upstream=upstream, enabled=True))
+    if rate_kb:
+        _call(toxiproxy_url, 'POST', f'/proxies/{name}/toxics', dict(
+            name='rate_downstream', type='bandwidth', stream='downstream',
+            attributes=dict(rate=rate_kb)))
     try:
         yield name, '127.0.0.1', PROXY_PORT
     finally:

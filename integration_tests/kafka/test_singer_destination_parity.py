@@ -164,7 +164,6 @@ def test_failures_fail(kafka_bootstrap, tmp_path):
     properties = {'id': {'type': ['integer']}}
     cases = {
         'record_before_schema': [record('s', id=1)],
-        'unknown_type': [schema_line('s', properties), json.dumps(dict(type='WHAT'))],
         'validation': [schema_line('s', properties, disable_column_type_check=False),
                        record('s', id='not an integer')],
     }
@@ -172,6 +171,20 @@ def test_failures_fail(kafka_bootstrap, tmp_path):
         topic = new_topic(kafka_bootstrap)
         rust = write('rust', kafka_bootstrap, topic, lines, tmp_path / name)
         assert rust[0] != 0, f'{name}: Rust wrote: {rust[2][-2000:]}'
+
+
+def test_a_message_of_an_unknown_type_is_logged_and_skipped(kafka_bootstrap, tmp_path):
+    """As singer-python reads a tap's output (4171c85e8): a newer message type does not fail
+    the run; the records around it are written."""
+    lines = [schema_line('s', {'id': {'type': ['integer']}}), record('s', id=1),
+             json.dumps(dict(type='WHAT')), record('s', id=2)]
+    topic = new_topic(kafka_bootstrap)
+    code, _, output = write('rust', kafka_bootstrap, topic, lines, tmp_path)
+    assert code == 0, output[-2000:]
+    assert 'Unknown message type WHAT skipped' in output
+    ids = sorted(value['id'] for messages in consumed(kafka_bootstrap, topic).values()
+                 for _, _, value in messages)
+    assert ids == [1, 2]
 
 
 def test_the_rust_destination_waits_for_a_broker_coming_up(broker, tmp_path):  # noqa: F811

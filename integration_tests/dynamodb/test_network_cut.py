@@ -14,8 +14,9 @@ from integration_tests.dynamodb.test_singer_source import (
 from integration_tests.network_cut import proxied, run_through_cut
 from integration_tests.postgres.test_integrations import singer_binary
 
-# About 6 s of scanning on DynamoDB Local (11,000 items a second).
-ROWS = 60_000
+# 60,000 items took DynamoDB Local past its memory in CI (killed, exit 137, with every later
+# DynamoDB test skipped); 20,000 at 2 MB a second through the proxy still scan for seconds.
+ROWS = 20_000
 
 
 def test_the_scan_reads_every_item_once_through_a_cut(toxiproxy_url, dynamodb, dynamodb_url,
@@ -28,7 +29,7 @@ def test_the_scan_reads_every_item_once_through_a_cut(toxiproxy_url, dynamodb, d
     catalog = select(discover(settings(dynamodb_url), [table]), tmp_path / 'catalog.json')
     whole = run(settings(dynamodb_url), ['--catalog', catalog])
     assert whole.returncode == 0, whole.stderr[-2000:]
-    with proxied(toxiproxy_url, 'dynamodb:8000') as (proxy, host, port):
+    with proxied(toxiproxy_url, 'dynamodb:8000', rate_kb=2000) as (proxy, host, port):
         result, during = run_through_cut(
             [singer_binary(), 'singer', 'source', 'dynamodb', '--config_json',
              json.dumps(settings(f'http://{host}:{port}')), '--catalog', catalog],

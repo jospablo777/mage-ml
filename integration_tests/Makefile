@@ -123,8 +123,9 @@ down:
 r-env:
 	cd r_env && $(RV) sync
 
+# TESTS narrows the run (TESTS=integration_tests/dynamodb); every folder but soak by default.
 test: up r-env
-	cd .. && $(PYTHON) -m pytest integration_tests --ignore=integration_tests/soak $(PYTEST_ARGS)
+	cd .. && $(PYTHON) -m pytest $(TESTS) $(PYTEST_ARGS)
 
 # Block fusion against block by block; needs no services. MAGE_BENCHMARK_ROWS sets the rows.
 test-benchmark:

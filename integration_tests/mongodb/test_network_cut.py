@@ -50,7 +50,8 @@ def test_the_source_reads_every_document_once_through_a_cut(
     document written; incremental reads by a key that ten documents share (`n`), so a
     continued read skips the documents of the last value already written."""
     mongo['events'].insert_many([dict(_id=i, v='y' * 200, n=i // 10) for i in range(ROWS)])
-    with proxied(toxiproxy_url, 'mongodb:27017') as (proxy, host, port):
+    # About 23 MB of documents at 4 MB a second: the cut falls inside the read.
+    with proxied(toxiproxy_url, 'mongodb:27017', rate_kb=4000) as (proxy, host, port):
         config = tmp_path / 'config.json'
         config.write_text(json.dumps(dict(
             host=f'mongodb://{host}:{port}/?directConnection=true', database=mongo.name)))

@@ -724,7 +724,7 @@ jobs:
           make -C integration_tests ci-tests TESTS="${{ matrix.tests }}"
           REPORT=results-${{ matrix.id }}.xml
           PYTEST_ARGS='-n 4 --dist loadgroup -v --timeout=900 --durations=25
-          ${{ matrix.id == 'sql' && '--deselect integration_tests/mssql/test_python_fallback.py --deselect integration_tests/mssql/test_singer_log_based.py' || '' }}'
+          ${{ matrix.id == 'sql' && '--deselect integration_tests/mssql/test_python_fallback.py --deselect integration_tests/mssql/test_singer_log_based.py --deselect integration_tests/mssql/test_contained_user.py' || '' }}'
       # The SQL Server tests once more, on Microsoft's SQL Server: Babelfish accepted bulk
       # loads SQL Server refuses (I-800). The Python fallback's comparison runs here only,
       # through FreeTDS's ODBC driver, which Babelfish refuses at sign-in.

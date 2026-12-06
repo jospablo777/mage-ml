@@ -256,7 +256,7 @@ pub async fn take_running(
         .cloned()
         .ok_or_else(|| Refusal::Missing(format!("Stream {pipeline} is not running here.")))?;
     let paused_before = *switch.borrow();
-    let _resume = Resume((!paused_before).then(|| switch.clone()));
+    let resume = Resume((!paused_before).then(|| switch.clone()));
     if !paused_before {
         let _ = switch.send(true);
     }
@@ -310,7 +310,23 @@ pub async fn take_running(
     })
     .await
     .map_err(|e| Refusal::Failed(e.to_string()))??;
-    Ok((taken, started.elapsed()))
+    let paused_for = started.elapsed();
+    if !paused_before {
+        // Resumed before the answer, so a read of the stream's state right after it finds
+        // it running: the stream's loop takes the switch on its next turn (it answered
+        // `paused` for a moment).
+        drop(resume);
+        let resumed = std::time::Instant::now();
+        while resumed.elapsed() < std::time::Duration::from_secs(2)
+            && status
+                .lock()
+                .map(|s| s.state == crate::stream::StreamState::Paused)
+                .unwrap_or(false)
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+    Ok((taken, paused_for))
 }
 
 #[cfg(test)]

@@ -137,7 +137,8 @@ SELECT DISTINCT
             THEN 'NO'
         WHEN NOT pg_attribute.attnotnull
             THEN 'YES'
-    END AS is_nullable
+    END AS is_nullable,
+    pg_attribute.attnum AS column_position
 FROM pg_class
 LEFT JOIN
     pg_namespace ON pg_class.relnamespace = pg_namespace.oid
@@ -159,7 +160,13 @@ WHERE
         if streams:
             table_names = ', '.join([f"'{n}'" for n in streams])
             query = f'{query}\nAND pg_class.relname IN ({table_names})'
-        return query
+        # In the columns' order: without it the rows came in the server's hash order, and a
+        # composite key's columns with them (key_properties ["b", "a"] for PRIMARY KEY (a, b)).
+        return f"""
+SELECT table_name, column_default, column_key, column_name, data_type, is_nullable
+FROM ({query}) AS discovered
+ORDER BY table_name, column_position, column_key
+        """
 
     def get_columns(self, table_name: str) -> List[str]:
         schema_name = self.config['schema']

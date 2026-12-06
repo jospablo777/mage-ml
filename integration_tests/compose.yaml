@@ -540,7 +540,9 @@ services:
   dynamodb:
     image: amazon/dynamodb-local:3.1.0
     command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
-    mem_limit: 512m
+    # Its tables live in native SQLite memory beside the 256 MB heap: 512m got it killed
+    # (exit 137) in CI's documents job.
+    mem_limit: 1g
     environment:
       JAVA_TOOL_OPTIONS: "-Xmx256m"
     ports:
