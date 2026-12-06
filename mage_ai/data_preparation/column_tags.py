@@ -344,6 +344,68 @@ def mask_analysis(analysis: Any, masked: Set[str]) -> Any:
     return mask_outputs(found, masked)
 
 
+# A comparison's text where it may quote values the reader may not see.
+DETAIL_HIDDEN = ('The comparison\'s details are hidden: the output has tagged columns your '
+                 'role may not read.')
+
+
+def mask_preview(preview: Any, masked_by_block: Dict[str, Set[str]],
+                 hidden_tags: bool = False) -> Any:
+    """
+    A change preview (orchestration/previews.py) for a reader: in each block's comparison,
+    the sample keys of rows added, removed or changed show masked values for the block's
+    masked columns, and a text detail (pandas quotes the values it compared) is hidden when
+    the block has any. Errors are redacted by pattern when the pipeline has tags the reader
+    may not read, as logs are. They showed every value to viewers.
+    """
+    if not isinstance(preview, dict):
+        return preview
+    found = dict(preview)
+    if hidden_tags and found.get('error'):
+        found['error'] = redact_text(found['error'])
+    blocks = found.get('blocks')
+    if not isinstance(blocks, list):
+        return found
+    shown = []
+    for block in blocks:
+        if not isinstance(block, dict):
+            shown.append(block)
+            continue
+        block = dict(block)
+        masked = masked_by_block.get(block.get('block_uuid')) or set()
+        if hidden_tags:
+            for key in ('error', 'reason'):
+                if isinstance(block.get(key), str):
+                    block[key] = redact_text(block[key])
+        outputs = block.get('outputs')
+        if masked and isinstance(outputs, dict):
+            block['outputs'] = {
+                name: _mask_comparison(output, masked) for name, output in outputs.items()
+            }
+        shown.append(block)
+    found['blocks'] = shown
+    return found
+
+
+def _mask_comparison(output: Any, masked: Set[str]) -> Any:
+    if not isinstance(output, dict):
+        return output
+    output = dict(output)
+    if output.get('detail'):
+        output['detail'] = DETAIL_HIDDEN
+    diff = output.get('diff')
+    if isinstance(diff, dict) and isinstance(diff.get('samples'), dict):
+        samples = {}
+        for kind, rows in diff['samples'].items():
+            samples[kind] = [
+                {k: (mask_value(v) if str(k) in masked else v) for k, v in row.items()}
+                if isinstance(row, dict) else row
+                for row in (rows if isinstance(rows, list) else [])
+            ]
+        output['diff'] = dict(diff, samples=samples)
+    return output
+
+
 def redact_text(text: Optional[str]) -> Optional[str]:
     if not text:
         return text

@@ -116,6 +116,54 @@ class ColumnMaskingApiTest(Setup, DBTestCase):
                 self.assertEqual(len(logs['logs'][0]['block_run_logs']), 1)
                 self.assertEqual('ana@example.com' in text, shown)
 
+    def test_change_previews(self):
+        # A preview's comparison lists sample keys of the rows that differ, and texts that
+        # quote values; viewers saw the emails in them.
+        from mage_ai.orchestration import previews
+
+        previews.write(self.pipeline, dict(
+            id='p1', pipeline_uuid=self.pipeline.uuid, baseline_run_id=1, state='done',
+            created_at='2026-12-06T00:00:00', error='failed near ana@example.com',
+            blocks=[dict(
+                block_uuid=self.block_uuid, status='run',
+                error='KeyError: bo@example.com',
+                outputs=dict(
+                    output_0=dict(result='differs', diff=dict(
+                        keys=['email'], added=1, removed=0, changed=1, unchanged=1,
+                        samples=dict(added=[dict(email='new@example.com')],
+                                     changed=[dict(email='ana@example.com')], removed=[]),
+                    )),
+                    output_1=dict(result='differs',
+                                  detail='[left]: [ana@example.com]\n[right]: [x@example.com]'),
+                ),
+            )],
+        ))
+        for user, masked in ((self.viewer, True), (self.editor, False)):
+            with self.subTest(user=user.username):
+                response = self.call(user, action=OperationType.DETAIL,
+                                     resource='change_previews', pk='p1',
+                                     query=dict(pipeline_uuid=[self.pipeline.uuid]))
+                self.assertNotIn('error', response, response.get('error'))
+                preview = response['change_preview']
+                block = preview['blocks'][0]
+                samples = block['outputs']['output_0']['diff']['samples']
+                detail = block['outputs']['output_1']['detail']
+                text = json.dumps(preview)
+                if masked:
+                    self.assertEqual(samples['added'], [dict(email='***')])
+                    self.assertEqual(samples['changed'], [dict(email='***')])
+                    self.assertNotIn('@example.com', text)
+                    self.assertIn('hidden', detail)
+                else:
+                    self.assertEqual(samples['changed'], [dict(email='ana@example.com')])
+                    self.assertIn('ana@example.com', detail)
+                    self.assertIn('bo@example.com', block['error'])
+                listed = self.call(user, action=OperationType.LIST, resource='change_previews',
+                                   query=dict(pipeline_uuid=[self.pipeline.uuid]))
+                self.assertNotIn('error', listed, listed.get('error'))
+                self.assertEqual(
+                    '@example.com' in json.dumps(listed['change_previews']), not masked)
+
     def test_settings_that_cannot_be_read_show_nothing(self):
         path = Path(self.repo_path, datasets.FILE)
         path.write_text('tags: [pii]\n' + path.read_text())

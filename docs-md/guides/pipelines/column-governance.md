@@ -53,6 +53,7 @@ the tag; tag the dataset made from it too. With sign-in turned off, nothing is m
 | Block outputs and run outputs | The table preview shows `***` |
 | CSV download of an output | `***` in the column |
 | The output's analysis | The column's statistics keep counts and rates; its value counts, minimum, maximum and charts are left out |
+| Change previews | Sample keys of rows added, removed or changed show `***` in tagged columns; a comparison's text, which can quote values, is hidden; errors are redacted as logs are |
 | Logs of the pipeline | Emails, phone numbers (with a country code or in a usual national form), card numbers (checked) and national ids (123-45-6789) are replaced by `***`. A pattern, not the tagged values: other personal data written to logs stays |
 
 Missing values stay missing.
@@ -63,6 +64,8 @@ Masking is for people who read stored data without running code. Anyone who can 
 block (editors, in the notebook or a pipeline) reads the data itself, and an app or a
 report shows what its code shows. To keep data from editors, keep it out of the project
 they work in: [development data](../blocks/development-data.md) masks it at the source.
+The feature store's skew check, which shows feature values, is for editors for the same
+reason, and is not masked.
 
 ## The API
 

@@ -13,6 +13,22 @@ def _query_pipeline(query, user):
     return _pipeline(value, user)
 
 
+def _for_reader(pipeline, preview: Dict, user) -> Dict:
+    """The preview with the values of tagged columns this user may not read masked: sample
+    keys of the differences, texts that quote values, errors (column governance)."""
+    from mage_ai.data_preparation import column_tags
+
+    blocks = [b.get('block_uuid') for b in preview.get('blocks') or []
+              if isinstance(b, dict) and b.get('block_uuid')]
+    masked = {
+        block_uuid: column_tags.masked_for_request(
+            pipeline.repo_path, pipeline.uuid, block_uuid, user)
+        for block_uuid in blocks
+    }
+    hidden = bool(column_tags.hidden_tags_in_pipeline(pipeline.repo_path, pipeline.uuid, user))
+    return column_tags.mask_preview(preview, masked, hidden_tags=hidden)
+
+
 class ChangePreviewResource(GenericResource):
     """
     Change previews (orchestration/previews.py, ADR-0044): POST /api/change_previews with
@@ -56,6 +72,8 @@ class ChangePreviewResource(GenericResource):
 
         pipeline = _query_pipeline(query, user)
         rows = await asyncio.to_thread(previews.listed, pipeline)
+        rows = await asyncio.to_thread(
+            lambda: [_for_reader(pipeline, row, user) for row in rows])
         return cls.build_result_set(rows, user, **kwargs)
 
     @classmethod
@@ -67,4 +85,5 @@ class ChangePreviewResource(GenericResource):
             preview = await asyncio.to_thread(previews.read, pipeline, str(pk))
         except previews.PreviewError as error:
             raise ApiError(dict(code=404, message=str(error)))
+        preview = await asyncio.to_thread(_for_reader, pipeline, preview, user)
         return cls(preview, user, **kwargs)
