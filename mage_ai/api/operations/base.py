@@ -392,6 +392,12 @@ class BaseOperation:
             if field:
                 code = 400
                 message = f'{field} has the wrong type ({_json_kind(member[field])}): {cause}'
+        elif _optional_class('mage_ai.data_preparation.git', 'GitConflictError') and isinstance(
+            error, _optional_class('mage_ai.data_preparation.git', 'GitConflictError'),
+        ):
+            # A merge, rebase or pull stopped on conflicts and was undone (I-940).
+            code = 409
+            message = str(error)
         else:
             git_error = _git_command_error()
             if git_error and isinstance(error, git_error):

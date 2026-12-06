@@ -206,6 +206,15 @@ Once you fill in both input text fields, click the button labeled <b>Create new 
 1. Type a commit message for the rebase action.
 1. Click the button labeled <b>Rebase</b>.
 
+### When a pull, merge or rebase conflicts
+
+When the branches changed the same lines, MageML undoes the pull, merge or rebase and says
+which files conflict, for example `Merging feature stopped on conflicts in
+pipelines/orders/metadata.yaml. Nothing was changed: the merge was undone.` The project
+stays as it was, so every pipeline keeps loading; Git would otherwise leave conflict
+markers in the files. Resolve the conflicts in a terminal (`git merge feature`, edit, `git
+commit`) or with your Git host's pull request, then pull again.
+
 ### Delete branch
 
 1. Under the Base branch dropdown, select the name of the branch you want to delete.

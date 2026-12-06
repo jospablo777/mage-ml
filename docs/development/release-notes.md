@@ -299,6 +299,10 @@ test project.
   (I-862); buttons failed with "updateAsync is not a function" (I-907); project settings
   edited in metadata.yaml are applied without a restart on macOS too, and after editors
   that save by renaming (I-931).
+- **Git.** A pull, merge or rebase from the version control page that conflicts is undone
+  and names the files in conflict (409), instead of leaving conflict markers in the
+  project's files, where a pipeline's metadata.yaml no longer loaded (I-940).
+  ([Version control](/guides/data-sync/version-control#when-a-pull-merge-or-rebase-conflicts))
 - **Connectors.** PostgreSQL LOG_BASED after a table rename, names past 63 bytes, and type
   changes that would change values (I-882, I-883, I-887); MySQL names past 64 characters
   (I-901); SQL Server CDC of a renamed table (I-884); DynamoDB throttling logged (I-872).

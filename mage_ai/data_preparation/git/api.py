@@ -136,6 +136,8 @@ def pull(
     try:
         remote.pull(branch_name, custom_progress)
     except Exception as err:
+        # A pull that stopped on conflicts is undone (I-940); any other error as it was.
+        git_manager._undo_conflict(f'Pulling {branch_name} from {remote_name}', err)
         raise err
     finally:
         try:

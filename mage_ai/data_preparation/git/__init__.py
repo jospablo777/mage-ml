@@ -5,7 +5,7 @@ import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from mage_ai.authentication.oauth.constants import ProviderName
@@ -58,6 +58,11 @@ def trust_directory(path: str) -> None:
         os.environ[f'GIT_CONFIG_KEY_{count}'] = 'safe.directory'
         os.environ[f'GIT_CONFIG_VALUE_{count}'] = value
         os.environ['GIT_CONFIG_COUNT'] = str(count + 1)
+
+class GitConflictError(Exception):
+    """A merge, rebase or pull that stopped on conflicts, undone so the project's files stay
+    as they were (I-940)."""
+
 
 class Git:
     def __init__(
@@ -492,9 +497,50 @@ class Git:
             self.current_branch,
         )
 
+    def _in_progress(self) -> Optional[str]:
+        """The merge or rebase git left unfinished in the repository, if any."""
+        git_dir = self.repo.git_dir
+        if os.path.exists(os.path.join(git_dir, 'MERGE_HEAD')):
+            return 'merge'
+        if os.path.isdir(os.path.join(git_dir, 'rebase-merge')) or \
+                os.path.isdir(os.path.join(git_dir, 'rebase-apply')):
+            return 'rebase'
+        return None
+
+    def _undo_conflict(self, action: str, error: Optional[Exception] = None) -> None:
+        """
+        A merge or rebase that stopped on conflicts left the repository in the middle of it,
+        with conflict markers in the project's files: a pipeline's metadata.yaml with them no
+        longer loads, and the editor could not finish or undo it. It is undone here and the
+        conflicting files named (I-940). Does nothing when git finished.
+        """
+        state = self._in_progress()
+        if state is None:
+            return
+        try:
+            files = [f for f in self.repo.git.diff(
+                '--name-only', '--diff-filter=U').splitlines() if f]
+        except Exception:
+            files = []
+        self.repo.git.execute(['git', state, '--abort'])
+        named = ', '.join(files[:10]) + (f' and {len(files) - 10} more' if len(files) > 10
+                                         else '')
+        raise GitConflictError(
+            f'{action} stopped on conflicts'
+            + (f' in {named}' if named else '')
+            + f'. Nothing was changed: the {state} was undone. Resolve the conflicts in a '
+            'terminal or with your Git host, then try again.'
+        ) from error
+
     @_remote_command
     def pull(self) -> None:
-        self.origin.pull(self.current_branch)
+        import git
+
+        try:
+            self.origin.pull(self.current_branch)
+        except git.exc.GitCommandError as error:
+            self._undo_conflict(f'Pulling {self.current_branch}', error)
+            raise
         self.__pip_install()
 
     @_remote_command
@@ -509,6 +555,7 @@ class Git:
             try:
                 remote.pull(branch_name, custom_progress)
             except git.exc.GitCommandError as err:
+                self._undo_conflict(f'Pulling {branch_name} from {remote_name}', err)
                 raise err
         else:
             # The following error will occur when no branch name is passed in as the argument.
@@ -517,8 +564,9 @@ class Git:
             # cmdline: git pull -v -- test2
             try:
                 remote.pull(progress=custom_progress)
-            except git.exc.GitCommandError:
-                pass
+            except git.exc.GitCommandError as err:
+                # Ignored, but not a pull that stopped on conflicts (I-940).
+                self._undo_conflict(f'Pulling from {remote_name}', err)
 
         return custom_progress
 
@@ -573,12 +621,24 @@ class Git:
         self.repo.branches[base_branch_name].delete(self.repo, base_branch_name, '-D')
 
     def merge_branch(self, base_branch_name: str, message: str = None) -> None:
-        self.repo.git.merge(self.repo.branches[base_branch_name])
+        import git
+
+        try:
+            self.repo.git.merge(self.repo.branches[base_branch_name])
+        except git.exc.GitCommandError as error:
+            self._undo_conflict(f'Merging {base_branch_name}', error)
+            raise
         if message:
             self.repo.index.commit(message)
 
     def rebase_branch(self, base_branch_name: str, message: str = None) -> None:
-        self.repo.git.rebase(self.repo.branches[base_branch_name])
+        import git
+
+        try:
+            self.repo.git.rebase(self.repo.branches[base_branch_name])
+        except git.exc.GitCommandError as error:
+            self._undo_conflict(f'Rebasing on {base_branch_name}', error)
+            raise
         if message:
             self.repo.index.commit(message)
 

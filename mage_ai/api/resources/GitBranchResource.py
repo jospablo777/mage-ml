@@ -296,6 +296,8 @@ class GitBranchResource(GenericResource):
             if action_remote:
                 from git.exc import GitCommandError
 
+                from mage_ai.data_preparation.git import GitConflictError
+
                 try:
                     if token:
                         custom_progress = None
@@ -328,7 +330,7 @@ class GitBranchResource(GenericResource):
                         ] = 'Please authenticate with {} before trying to pull.'.format(
                             capitalize_remove_underscore_lower(provider),
                         )
-                except GitCommandError as err:
+                except (GitCommandError, GitConflictError) as err:
                     self.model['error'] = str(err)
             else:
                 git_manager.pull()
