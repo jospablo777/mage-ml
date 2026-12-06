@@ -22,3 +22,5 @@ services/*/.env*
 .mage/apps/
 # Delta Sharing: recipients' token hashes, the URL signing key, shared copies
 .mage/sharing/
+# Locks MageML takes on project files
+.mage/*.lock

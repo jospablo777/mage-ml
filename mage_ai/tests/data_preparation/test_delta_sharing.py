@@ -336,3 +336,17 @@ class DeltaSharingTest(DBTestCase):
             dict(share='auditors', schema='default', table='customer_sales',
                  recipients=['audit_firm'], include_tagged=['email']),
         ])
+
+    def test_tokens_made_at_once_are_all_kept(self):
+        made = []
+        threads = [threading.Thread(target=lambda: made.append(sharing.issue_token(
+            self.repo_path, 'partners', 'acme', endpoint=self.server.endpoint)))
+            for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        for profile in made:
+            self.assertEqual(self.call('GET', '/shares', profile['bearerToken']).status_code,
+                             200)
+        self.assertEqual(sharing.revoke(self.repo_path, 'partners', 'acme'), 8)

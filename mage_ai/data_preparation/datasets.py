@@ -164,9 +164,23 @@ def validate(repo_path: str, entry: Dict[str, Any]) -> Dict[str, Any]:
                 'output_0', columns=columns or None)
 
 
+def _locked(repo_path: str):
+    """datasets.yaml read, changed and written by one process at a time: two registrations
+    at once each read the file and the second write lost the first's dataset (I-917). The
+    lock is in .mage, out of git."""
+    from mage_ai.shared.file_lock import locked
+
+    return locked(os.path.join(repo_path, '.mage', 'datasets.lock'))
+
+
 def register(repo_path: str, entry: Dict[str, Any]) -> Dict[str, Any]:
     """Adds or replaces a dataset by id."""
     entry = validate(repo_path, entry)
+    with _locked(repo_path):
+        return _register(repo_path, entry)
+
+
+def _register(repo_path: str, entry: Dict[str, Any]) -> Dict[str, Any]:
     current = load(repo_path)
     taken = [e['id'] for e in current if e.get('id') != entry['id'] and
              (e.get('pipeline'), e.get('block'), e.get('output')) ==
@@ -183,10 +197,11 @@ def register(repo_path: str, entry: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def unregister(repo_path: str, dataset_id: str) -> None:
-    entries = load(repo_path)
-    if not any(e.get('id') == dataset_id for e in entries):
-        raise DatasetError('Unknown dataset.')
-    _save(repo_path, [e for e in entries if e.get('id') != dataset_id])
+    with _locked(repo_path):
+        entries = load(repo_path)
+        if not any(e.get('id') == dataset_id for e in entries):
+            raise DatasetError('Unknown dataset.')
+        _save(repo_path, [e for e in entries if e.get('id') != dataset_id])
 
 
 def suggestions(repo_path: str) -> List[Dict[str, Any]]:

@@ -6,6 +6,7 @@ datasets each one reads or feeds.
 import textwrap
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
@@ -265,3 +266,31 @@ class DatasetsTest(DBTestCase):
         self.assertNotIn('daily_totals', saved)
         self.assertIn('tags:', saved)
         self.assertEqual(yaml.safe_load(saved)['tags'], dict(finance=dict(readers='admin')))
+
+    def test_registrations_at_once_keep_every_dataset(self):
+        # Each read the file and wrote it back: the last write lost the others.
+        import threading
+
+        datasets.register(self.repo_path, dict(id='first_one', pipeline=self.pipeline.uuid,
+                                               block=self.load_uuid))
+        errors = []
+
+        def register(number):
+            try:
+                datasets.register(self.repo_path, dict(
+                    id=f'more_{number}', pipeline=self.pipeline.uuid, block=self.total_uuid,
+                    output=f'output_{number}'))
+            except Exception as error:
+                errors.append(error)
+
+        # Each its own output of one block, so none is refused as taken.
+        with patch.object(datasets, 'validate',
+                          lambda repo, entry: dict(entry, name=entry['id'], columns=None)):
+            threads = [threading.Thread(target=register, args=(n,)) for n in range(1, 9)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(e['id'] for e in datasets.load(self.repo_path)),
+                         ['first_one'] + [f'more_{n}' for n in range(1, 9)])

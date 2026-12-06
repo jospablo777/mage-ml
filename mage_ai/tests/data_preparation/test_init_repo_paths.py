@@ -37,5 +37,5 @@ class InitRepoPathsTest(unittest.TestCase):
             ignored = Path(work, 'project', '.gitignore').read_text().splitlines()
         # Report renders and their schedule state are this server's, not the project's code.
         for entry in ('.mage/build/', '.mage/reports/', '.mage/apps/', '.mage/sharing/',
-                      '.variables/'):
+                      '.mage/*.lock', '.variables/'):
             self.assertIn(entry, ignored)

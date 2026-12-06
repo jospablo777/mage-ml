@@ -174,10 +174,11 @@ def issue_token(repo_path: str, share_name: str, recipient: str,
         raise SharingError('A token lasts at least a day.')
     token = secrets.token_urlsafe(32)
     expires = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=days)
-    tokens = _tokens(repo_path)
-    tokens[_hash(token)] = dict(share=share_name, recipient=recipient,
-                                expires=expires.isoformat(), created=_now().isoformat())
-    _write_private(_state(repo_path) / 'tokens.json', json.dumps(tokens, indent=1))
+    with _tokens_locked(repo_path):
+        tokens = _tokens(repo_path)
+        tokens[_hash(token)] = dict(share=share_name, recipient=recipient,
+                                    expires=expires.isoformat(), created=_now().isoformat())
+        _write_private(_state(repo_path) / 'tokens.json', json.dumps(tokens, indent=1))
     return dict(
         shareCredentialsVersion=1,
         endpoint=endpoint or default_endpoint(),
@@ -187,11 +188,18 @@ def issue_token(repo_path: str, share_name: str, recipient: str,
 
 
 def revoke(repo_path: str, share_name: str, recipient: str) -> int:
-    tokens = _tokens(repo_path)
-    kept = {h: t for h, t in tokens.items()
-            if not (t.get('share') == share_name and t.get('recipient') == recipient)}
-    _write_private(_state(repo_path) / 'tokens.json', json.dumps(kept, indent=1))
+    with _tokens_locked(repo_path):
+        tokens = _tokens(repo_path)
+        kept = {h: t for h, t in tokens.items()
+                if not (t.get('share') == share_name and t.get('recipient') == recipient)}
+        _write_private(_state(repo_path) / 'tokens.json', json.dumps(kept, indent=1))
     return len(tokens) - len(kept)
+
+
+def _tokens_locked(repo_path: str):
+    from mage_ai.shared.file_lock import locked
+
+    return locked(str(_state(repo_path) / 'tokens.lock'))
 
 
 def recipient_of(repo_path: str, authorization: Optional[str]) -> Dict[str, Any]:
