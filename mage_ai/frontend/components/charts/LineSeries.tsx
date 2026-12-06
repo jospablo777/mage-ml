@@ -13,6 +13,7 @@ import { curveBasis } from '@visx/curve';
 import { localPoint } from '@visx/event';
 import { range } from 'lodash';
 import { scaleLinear, scaleOrdinal, scaleTime } from '@visx/scale';
+import { finiteDomain, isDrawable } from './domain';
 
 import FlexContainer from '@oracle/components/FlexContainer';
 import Text from '@oracle/elements/Text';
@@ -135,7 +136,12 @@ const LineSeries = withTooltip<LineSeriesProps>(
       d => (getXProp ? getXProp(d) : convertToMillisecondsTimestamp(d?.x)),
       [getXProp],
     );
-    const getY = useCallback((d, idx = 0) => (getYProp ? getYProp(d) : d?.y?.[idx]), [getYProp]);
+    // The series' index goes to the caller's getY too: the block runtime monitor's "All
+    // blocks" chart reads its series by index, and without it plotted nothing, ever.
+    const getY = useCallback(
+      (d, idx = 0) => (getYProp ? getYProp(d, idx) : d?.y?.[idx]),
+      [getYProp],
+    );
 
     const border = dark.monotone.gray;
     const purplePastel = dark.brand.wind200;
@@ -162,24 +168,24 @@ const LineSeries = withTooltip<LineSeriesProps>(
     const maxNumberOfYValues =
       data.length === 0 ? 0 : Math.max(...data.map(({ y }) => y?.length || 0));
 
+    // Finite values only, widened when there is one (finiteDomain): a single run, or a
+    // block still running without a runtime, drew every point at NaN.
+    const xDomain = finiteDomain(xValues);
     let xScale = null;
     if (timeSeries) {
       xScale = scaleTime<number>({
-        domain: [Math.min(...xValues), Math.max(...xValues)],
+        domain: xDomain,
         range: [0, xMax],
       });
     } else {
       xScale = scaleLinear<number>({
-        domain: [Math.min(...xValues), Math.max(...xValues)],
+        domain: xDomain,
         range: [0, xMax],
       });
     }
 
-    const yScaleMin = Math.min(
-      ...data.map(({ y }) => Math.min(...(getYScaleValues ? getYScaleValues(y) : y || []))),
-    );
-    const yScaleMax = Math.max(
-      ...data.map(({ y }) => Math.max(...(getYScaleValues ? getYScaleValues(y) : y || []))),
+    const [yScaleMin, yScaleMax] = finiteDomain(
+      data.flatMap(({ y }) => (getYScaleValues ? getYScaleValues(y) : y || [])),
     );
     const yScale = useMemo(
       () =>
@@ -407,12 +413,14 @@ const LineSeries = withTooltip<LineSeriesProps>(
               <LinePath
                 {...curveProps}
                 data={data.filter(d => d.y != undefined)}
+                // A point without a finite value leaves a gap instead of a NaN path.
+                defined={(d: { y?: unknown[] }) => isDrawable(getX(d))
+                  && (!d.y || i >= d.y.length || isDrawable(getY(d, i)))}
                 key={i}
                 pointerEvents="none"
                 strokeWidth={strokeWidth}
                 // Adjust the x value to account for padding
                 x={d => {
-                  const originalX = xScale(getX(d)); // Original X position
                   const paddedXMax = xMax - endXPadding; // Maximum X value after applying end padding
                   const scaleX = scaleLinear({
                     range: [startXPadding, paddedXMax], // Adjust range to account for padding
@@ -425,6 +433,48 @@ const LineSeries = withTooltip<LineSeriesProps>(
                 {...linePathProps[i]}
               />
             ))}
+
+            {/*
+              A point whose neighbours have no value draws no line: a single run, among days
+              without runs, showed an empty chart. Each such point gets a dot.
+            */}
+            {range(0, maxNumberOfYValues).map((i) => {
+              const drawn = data.filter(d => d.y != undefined);
+              const valueAt = (j: number) => {
+                const point = drawn[j];
+                if (!point || !isDrawable(getX(point)) || !point.y || i >= point.y.length) {
+                  return null;
+                }
+                const y = getY(point, i);
+                return isDrawable(y) ? y : null;
+              };
+              const paddedX = scaleLinear({
+                domain: xScale.domain(),
+                range: [startXPadding, xMax - endXPadding],
+              });
+
+              return drawn.map((point, j) => {
+                const y = valueAt(j);
+                if (y === null || valueAt(j - 1) !== null || valueAt(j + 1) !== null) {
+                  return null;
+                }
+
+                // Inside the plot by its radius: today's point sits on the right edge, where
+                // the chart cut the dot in half.
+                const radius = Math.max(3, strokeWidth * 2);
+
+                return (
+                  <circle
+                    cx={Math.min(Math.max(paddedX(getX(point)), radius), xMax - radius)}
+                    cy={yScale(y)}
+                    fill={linePathProps[i]?.stroke}
+                    key={`point-${i}-${j}`}
+                    pointerEvents="none"
+                    r={radius}
+                  />
+                );
+              });
+            })}
           </Group>
 
           {tooltipData && (

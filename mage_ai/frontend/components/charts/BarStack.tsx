@@ -19,6 +19,9 @@ import { UNIT } from '@oracle/styles/units/spacing';
 import { formatNumber } from '@utils/number';
 import { formatNumberLabel } from './utils/label';
 
+// The widest a bar is drawn, in pixels, however few bars share the chart.
+const MAX_BAR_WIDTH = 48;
+
 type TooltipData = {
   bar: any;
   color: string;
@@ -101,8 +104,11 @@ function BarStackChart({
     round: false,
   });
 
+  // At least 1: without runs, or with only zeros, the domain was [0, 0] or [0, -Infinity].
+  const yTop = yValueTotals.reduce((top, value) => (
+    Number.isFinite(value) && value > top ? value : top), 0) || 1;
   const yScale = scaleLinear<number>({
-    domain: [0, Math.max(...yValueTotals)],
+    domain: [0, yTop],
     range: [yMax, 0],
     round: true,
   });
@@ -158,29 +164,36 @@ function BarStackChart({
           >
             {(barStacks) =>
               barStacks.map((barStack) =>
-                barStack.bars.map((bar) => (
-                  <rect
-                    fill={bar.color}
-                    height={bar.height}
-                    key={`bar-stack-${barStack.index}-${bar.index}`}
-                    onMouseLeave={hideTooltip}
-                    onMouseMove={(event) => {
-                      // TooltipInPortal expects coordinates to be relative to containerRef
-                      // localPoint returns coordinates relative to the nearest SVG, which
-                      // is what containerRef is set to in this example.
-                      const eventSvgCoords = localPoint(event);
-                      const left = bar.x + bar.width / 2 + tooltipLeftOffset;
-                      showTooltip({
-                        tooltipData: bar,
-                        tooltipLeft: left,
-                        tooltipTop: eventSvgCoords?.y + 10,
-                      });
-                    }}
-                    width={bar.width}
-                    x={bar.x}
-                    y={bar.y}
-                  />
-                )),
+                barStack.bars.map((bar) => {
+                  // A band of a few days is a whole chart wide: one day of runs drew a
+                  // block across it. The bar keeps to MAX_BAR_WIDTH, centred in its band.
+                  const barWidth = Math.min(bar.width, MAX_BAR_WIDTH);
+                  const barX = bar.x + (bar.width - barWidth) / 2;
+
+                  return (
+                    <rect
+                      fill={bar.color}
+                      height={bar.height}
+                      key={`bar-stack-${barStack.index}-${bar.index}`}
+                      onMouseLeave={hideTooltip}
+                      onMouseMove={(event) => {
+                        // TooltipInPortal expects coordinates to be relative to containerRef
+                        // localPoint returns coordinates relative to the nearest SVG, which
+                        // is what containerRef is set to in this example.
+                        const eventSvgCoords = localPoint(event);
+                        const left = barX + barWidth / 2 + tooltipLeftOffset;
+                        showTooltip({
+                          tooltipData: bar,
+                          tooltipLeft: left,
+                          tooltipTop: eventSvgCoords?.y + 10,
+                        });
+                      }}
+                      width={barWidth}
+                      x={barX}
+                      y={bar.y}
+                    />
+                  );
+                }),
               )
             }
           </BarStack>
