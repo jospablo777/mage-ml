@@ -3,11 +3,29 @@
 use super::*;
 
 pub(crate) fn draw_rail(frame: &mut Frame, area: Rect, app: &App) {
-    let tall = area.height >= 30;
+    let mut tall = area.height >= 30;
+    // Model rollouts, two lines each, as many as fit under the pipelines, the totals and the
+    // queue. The session panel gives way when not even one would fit beside it.
+    let rollouts = app.snapshot.as_ref().map_or(0, |s| {
+        s.models.iter().filter(|m| m.rollout.is_some()).count()
+    });
+    let fitting = |session: u16| {
+        let room = area.height.saturating_sub(12 + 1 + 8 + session);
+        rollouts
+            .min(ROLLOUT_ROWS)
+            .min(usize::from(room.saturating_sub(2) / 2))
+    };
+    let mut shown = fitting(if tall { 8 } else { 0 });
+    if shown == 0 && tall && rollouts > 0 {
+        tall = false;
+        shown = fitting(0);
+    }
+    let rollout_height = if shown > 0 { shown as u16 * 2 + 2 } else { 0 };
     let rows = Layout::vertical([
         Constraint::Min(12),
         Constraint::Length(1),
         Constraint::Length(8),
+        Constraint::Length(rollout_height),
         Constraint::Length(if tall { 1 } else { 0 }),
         Constraint::Length(if tall { 7 } else { 0 }),
     ])
@@ -16,6 +34,10 @@ pub(crate) fn draw_rail(frame: &mut Frame, area: Rect, app: &App) {
     let Some(snapshot) = &app.snapshot else {
         return;
     };
+    if rollout_height > 0 {
+        draw_rollouts(frame, rows[3], snapshot, shown);
+    }
+    let rows = [rows[0], rows[1], rows[2], rows[4], rows[5]];
     let active: u64 = snapshot
         .pipelines
         .iter()
@@ -96,6 +118,69 @@ pub(crate) fn draw_rail(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_widget(
         Paragraph::new(lines).block(panel(" Session ").padding(Padding::horizontal(1))),
         rows[4],
+    );
+}
+
+/// The most model rollouts the rail lists.
+const ROLLOUT_ROWS: usize = 3;
+
+/// Two lines per model rollout: the model, its challenger and share, the step, and the status
+/// in its color; a rolled-back one with why.
+fn draw_rollouts(
+    frame: &mut Frame,
+    area: Rect,
+    snapshot: &mage_service_core::protocol::Snapshot,
+    shown: usize,
+) {
+    let lines: Vec<Line> = snapshot
+        .models
+        .iter()
+        .filter_map(|model| model.rollout.as_ref().map(|r| (model, r)))
+        .take(shown)
+        .flat_map(|(model, rollout)| {
+            let color = match rollout.status.as_str() {
+                "canary" => palette().ice,
+                "promoted" => palette().green,
+                "rolled_back" => palette().error,
+                "holding" | "paused" => palette().warning,
+                _ => palette().muted,
+            };
+            let status = rollout.status.replace('_', " ");
+            let width = (area.width as usize).saturating_sub(4);
+            let name_width = width.saturating_sub(status.chars().count() + 1).max(1);
+            let head = Line::from(vec![
+                Span::styled(
+                    format!("{:<name_width$} ", clean(&model.name, name_width)),
+                    strong(palette().text),
+                ),
+                Span::styled(status, strong(color)),
+            ]);
+            let mut detail = vec![Span::styled(
+                format!("  {} ", clean(&rollout.challenger, 8)),
+                style(palette().lavender),
+            )];
+            match (&rollout.reason, rollout.status.as_str()) {
+                (Some(reason), "rolled_back") => detail.push(Span::styled(
+                    clean(reason, width.saturating_sub(11)),
+                    style(palette().muted),
+                )),
+                _ => {
+                    detail.push(Span::styled(
+                        format!("{:.0}% ", rollout.share * 100.0),
+                        strong(palette().text),
+                    ));
+                    detail.push(Span::styled(
+                        format!("step {}/{}", rollout.step, rollout.steps),
+                        style(palette().muted),
+                    ));
+                }
+            }
+            [head, Line::from(detail)]
+        })
+        .collect();
+    frame.render_widget(
+        Paragraph::new(lines).block(panel(" Model rollouts ").padding(Padding::horizontal(1))),
+        area,
     );
 }
 

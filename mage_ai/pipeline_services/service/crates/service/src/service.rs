@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use chrono::Utc;
 use mage_service_core::manifest::{Manifest, Pipeline, TriggerKind};
 use mage_service_core::protocol::{
-    API_VERSION, ModelSnapshot, MonitorSnapshot, PipelineSnapshot, RunStatus, RunSummary, Snapshot,
-    StreamSnapshot, TriggerSnapshot,
+    API_VERSION, ModelSnapshot, MonitorSnapshot, PipelineSnapshot, RolloutSnapshot, RunStatus,
+    RunSummary, Snapshot, StreamSnapshot, TriggerSnapshot,
 };
 use mage_service_core::run_rules::{self, Admission};
 use serde_json::{Map, Value, json};
@@ -946,6 +946,27 @@ impl Service {
                     uri: m.uri.clone(),
                     version: m.version.clone(),
                     flavors: m.flavors.clone(),
+                    rollout: m.rollout.as_ref().map(|rollout| {
+                        // The controller's state file; before its first tick, starting.
+                        match crate::rollout::read_state(&self.data_dir, &m.name) {
+                            Some(state) => RolloutSnapshot {
+                                challenger: state.challenger,
+                                share: state.share,
+                                status: state.status.as_str().to_string(),
+                                step: state.step + 1,
+                                steps: rollout.steps.len(),
+                                reason: state.reason,
+                            },
+                            None => RolloutSnapshot {
+                                challenger: rollout.challenger.clone(),
+                                share: 0.0,
+                                status: "starting".into(),
+                                step: 0,
+                                steps: rollout.steps.len(),
+                                reason: None,
+                            },
+                        }
+                    }),
                 })
                 .collect(),
         })

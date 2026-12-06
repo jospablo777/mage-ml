@@ -147,6 +147,13 @@ orders -> v2: canary, 100 % of keyed rows, step 2 (gates passed)
 Now every customer gets version 2. One more call (the step's 10 rows) and 20 seconds
 later the status reads `promoted, 100 % of keyed rows, step 2 (every step passed)`.
 
+`mage-console` shows the same under **Model rollouts**, two lines per model:
+
+```text
+orders        promoted
+  v2 100% step 2/2
+```
+
 ## 6. Roll it back
 
 ```bash

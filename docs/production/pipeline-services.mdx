@@ -538,7 +538,9 @@ mage-service rollout rollback churn   # the champion answers every row
 `GET /v1/rollouts` has each rollout's settings, state with its history, and the current
 step's statistics; `POST /v1/rollouts/<model>/<pause|resume|promote|rollback>` acts on one
 (the `X-Mage-Actor` header names who, in the history). A promoted challenger becomes the
-champion with `mage service promote` (below) and a new build.
+champion with `mage service promote` (below) and a new build. `mage-console` lists each
+rollout under the pipelines: the model and its status, then the challenger, its share and
+step, or the reason it rolled back.
 [Roll out a new model version](/guides/pipelines/model-rollout) walks through one.
 
 Each replica decides from its own records: shares can differ between replicas for a while.

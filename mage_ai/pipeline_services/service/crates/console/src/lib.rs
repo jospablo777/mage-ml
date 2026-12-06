@@ -5,7 +5,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crossterm::event::KeyCode;
 use mage_service_core::protocol::{
-    ControlCommand, ControlRequest, MonitorSnapshot, PipelineSnapshot, Snapshot, StreamSnapshot,
+    ControlCommand, ControlRequest, ModelSnapshot, MonitorSnapshot, PipelineSnapshot,
+    RolloutSnapshot, Snapshot, StreamSnapshot,
 };
 
 pub const MAX_RESPONSE_BYTES: u64 = 1_048_576;
@@ -413,6 +414,36 @@ pub fn demo_snapshot() -> Snapshot {
                     lag_history: vec![2_100, 1_900, 1_700, 1_650, 1_500, 1_450],
                 }),
                 ..Default::default()
+            },
+        ],
+        models: vec![
+            ModelSnapshot {
+                name: "churn".into(),
+                uri: "models:/churn@champion".into(),
+                version: Some("3".into()),
+                flavors: vec!["sklearn".into()],
+                rollout: Some(RolloutSnapshot {
+                    challenger: "v4".into(),
+                    share: 0.25,
+                    status: "canary".into(),
+                    step: 2,
+                    steps: 4,
+                    reason: None,
+                }),
+            },
+            ModelSnapshot {
+                name: "pricing".into(),
+                uri: "models:/pricing@champion".into(),
+                version: Some("7".into()),
+                flavors: vec!["xgboost".into()],
+                rollout: Some(RolloutSnapshot {
+                    challenger: "v8".into(),
+                    share: 0.0,
+                    status: "rolled_back".into(),
+                    step: 1,
+                    steps: 3,
+                    reason: Some("error rate 3.1% above 1%".into()),
+                }),
             },
         ],
         ..Default::default()

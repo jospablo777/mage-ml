@@ -159,6 +159,23 @@ pub struct ModelSnapshot {
     pub uri: String,
     pub version: Option<String>,
     pub flavors: Vec<String>,
+    /// The model's rollout to a challenger, when its settings have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollout: Option<RolloutSnapshot>,
+}
+
+/// Where a model's rollout is: the challenger, the share of keyed rows it answers, the
+/// status (`starting`, `canary`, `holding`, `promoted`, `rolled_back`, `paused`), the step
+/// (from 1) of how many, and why it last changed.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct RolloutSnapshot {
+    pub challenger: String,
+    pub share: f64,
+    pub status: String,
+    pub step: usize,
+    pub steps: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]

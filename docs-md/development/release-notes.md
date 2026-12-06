@@ -186,6 +186,12 @@
   [Disk use](../guides/developer-ux/disk-use.md), tutorial
   [Free the room old builds take](../guides/developer-ux/free-disk-space.md).
 
+### Model rollouts in the console
+
+- `mage-console` lists a service's model rollouts beside its pipelines: each model's status,
+  its challenger with the share and step, and why a rolled-back one stopped. The service
+  snapshot carries them (`rollout` on each model).
+
 ### A sturdier engine
 
 - A bug that panics in a stream's sink, source or block no longer leaves the stream waiting

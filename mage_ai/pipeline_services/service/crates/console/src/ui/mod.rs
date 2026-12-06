@@ -109,6 +109,46 @@ mod tests {
     }
 
     #[test]
+    fn model_rollouts_show_their_share_step_and_status() {
+        let mut app = App::new(Mode::Demo, false);
+        app.update(demo_snapshot()).unwrap();
+        let output = render(&app, 160, 40);
+        assert!(output.contains(" Model rollouts "), "{output}");
+        let lines: Vec<&str> = output.lines().collect();
+        let churn = lines
+            .iter()
+            .position(|l| l.contains("churn"))
+            .expect("churn's row");
+        assert!(lines[churn].contains("canary"), "{output}");
+        let detail = lines[churn + 1];
+        assert!(
+            detail.contains("v4") && detail.contains("25%") && detail.contains("step 2/4"),
+            "{output}"
+        );
+        let pricing = lines
+            .iter()
+            .position(|l| l.contains("pricing"))
+            .expect("pricing's row");
+        assert!(lines[pricing].contains("rolled back"), "{output}");
+        assert!(
+            lines[pricing + 1].contains("v8") && lines[pricing + 1].contains("error rate"),
+            "{output}"
+        );
+        // A taller terminal keeps the session panel beside them.
+        let tall = render(&app, 160, 52);
+        assert!(
+            tall.contains(" Model rollouts ") && tall.contains(" Session "),
+            "{tall}"
+        );
+        assert!(tall.contains("step 2/4"), "{tall}");
+        // A service without rollouts keeps the rail as it was.
+        let mut plain = demo_snapshot();
+        plain.models.clear();
+        app.update(plain).unwrap();
+        assert!(!render(&app, 160, 40).contains(" Model rollouts "));
+    }
+
+    #[test]
     fn overview_shows_unselected_pipeline_outcomes() {
         let mut app = App::new(Mode::Demo, false);
         app.update(demo_snapshot()).unwrap();
