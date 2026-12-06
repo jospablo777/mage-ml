@@ -24,7 +24,14 @@ description: "Read SQL Server tables into MageML pipelines: full copies or rows 
 | `trust_server_certificate` | Accept the server's certificate without checking it. Defaults to `true`. | `false` |
 
 The source connects with SQL Server logins. Azure AD modes (`authentication`) need
-Microsoft's ODBC driver, which MageML does not use; set up a SQL login for MageML instead.
+Microsoft's ODBC driver, which MageML does not use; set up a SQL login for MageML instead. On Azure SQL, a contained database user with a password works:
+
+```sql
+CREATE USER mageml WITH PASSWORD = '...';
+ALTER ROLE db_datareader ADD MEMBER mageml;
+```
+
+A server that allows Microsoft Entra sign-in only has to allow SQL authentication too.
 
 A `driver` setting (the ODBC driver the Python program loaded, such as `ODBC Driver 18 for
 SQL Server`) is not needed and not read: the engine speaks SQL Server's protocol itself, so

@@ -76,7 +76,10 @@ impl Settings {
         {
             return Err(invalid(format!(
                 "SQL Server authentication {mode} is not supported: the engine connects with a \
-                 SQL Server login (username and password)."
+                 SQL Server login (username and password). On Azure SQL, create a contained \
+                 database user with a password (CREATE USER ... WITH PASSWORD = ...) for it; \
+                 a server that allows Microsoft Entra sign-in only has to allow SQL \
+                 authentication too."
             )));
         }
         Ok(Settings {

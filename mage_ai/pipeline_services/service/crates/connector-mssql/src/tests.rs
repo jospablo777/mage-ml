@@ -181,3 +181,25 @@ fn a_time_at_the_days_end_is_not_its_start() {
         PyValue::Str("12:00:00".into())
     );
 }
+
+#[test]
+fn azure_ad_sign_in_is_refused_with_what_to_use_instead() {
+    let config = |mode: &str| {
+        PyValue::parse(&format!(
+            r#"{{"host": "h", "database": "d", "username": "u", "password": "p",
+            "authentication": "{mode}"}}"#
+        ))
+        .unwrap()
+    };
+    let error = crate::Settings::new(&config("ActiveDirectoryPassword"), "source")
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.contains("ActiveDirectoryPassword is not supported"),
+        "{error}"
+    );
+    assert!(error.contains("contained database user"), "{error}");
+    assert!(crate::Settings::new(&config("SqlPassword"), "source").is_ok());
+    assert!(crate::Settings::new(&config(""), "source").is_ok());
+}
