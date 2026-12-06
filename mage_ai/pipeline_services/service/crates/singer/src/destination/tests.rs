@@ -661,7 +661,7 @@ fn activate_version_of_a_stream_without_versions_removes_nothing() {
 }
 
 #[test]
-fn a_batch_message_is_refused_and_other_unknown_types_are_skipped() {
+fn a_batch_messages_records_are_written_and_other_unknown_types_are_skipped() {
     let mut writer = Recorder::default();
     let (output, result) = run_lines(
         &[
@@ -679,13 +679,29 @@ fn a_batch_message_is_refused_and_other_unknown_types_are_skipped() {
             .iter()
             .any(|(_, m, _)| m.starts_with("Unknown message type LOG_EVENT skipped"))
     );
+    // singer-sdk's batch mode: the records of the files a BATCH names (A6, I-837).
+    let file = std::env::temp_dir().join(format!("mage_c_{}.jsonl.gz", std::process::id()));
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut encoder, b"{\"id\": 7}\n{\"id\": 8}\n").unwrap();
+    std::fs::write(&file, encoder.finish().unwrap()).unwrap();
     let mut writer = Recorder::default();
     let (_, result) = run_lines(
         &[
             TAP_CUSTOMERS,
-            r#"{"type": "BATCH", "stream": "c", "encoding": {"format": "jsonl", "compression": "gzip"}, "manifest": ["file:///tmp/c-1.jsonl.gz"]}"#,
+            r#"{"type": "RECORD", "stream": "c", "record": {"id": 6}}"#,
+            &format!(
+                r#"{{"type": "BATCH", "stream": "c", "encoding": {{"format": "jsonl", "compression": "gzip"}}, "manifest": ["file://{}"]}}"#,
+                file.display()
+            ),
         ],
         &mut writer,
     );
-    assert!(result.unwrap_err().to_string().contains("A BATCH message"));
+    std::fs::remove_file(&file).unwrap();
+    result.unwrap();
+    let ids: Vec<String> = writer
+        .writes
+        .iter()
+        .flat_map(|(_, _, records)| records.iter().map(|r| r.get("id").unwrap().dumps()))
+        .collect();
+    assert_eq!(ids, ["6", "7", "8"]);
 }

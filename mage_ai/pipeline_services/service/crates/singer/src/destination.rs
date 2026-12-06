@@ -24,7 +24,8 @@
 //! written by the SQL destinations (which need a method) as INCREMENTAL and, without
 //! `unique_constraints`, upserted on its `key_properties`, with a column for each record
 //! field it does not declare, as Singer targets do; a message of an unknown type is logged and
-//! skipped as singer-python reads it (Python failed), except BATCH, whose rows are in files.
+//! skipped as singer-python reads it (Python failed); BATCH messages become the RECORD lines of
+//! their files ([`crate::batch`]).
 
 use std::io::BufRead;
 use std::sync::{Arc, OnceLock};
@@ -429,7 +430,7 @@ impl<'a> Destination<'a> {
         let mut loose: Vec<(u64, PyValue)> = Vec::new();
         let mut state_lines: u64 = 0;
         let mut bytes: u64 = 0;
-        for line in lines(input) {
+        for line in crate::batch::with_batches(lines(input)) {
             let line = line?;
             // Most lines are RECORDs: their type and stream are read without building the
             // record, which is parsed when it is written. Anything serde does not read as
@@ -621,14 +622,6 @@ impl<'a> Destination<'a> {
                     if unplaced {
                         loose.push((state_lines, row.clone()));
                     }
-                }
-                // A BATCH message's rows are in files it names: skipping it would lose them.
-                "BATCH" => {
-                    return Err(SingerError::Invalid(format!(
-                        "A BATCH message (rows in files, singer-sdk's batch mode) is not read \
-                         yet; turn batch mode off in the tap's config: {}",
-                        row.dumps()
-                    )));
                 }
                 // singer-python's parse_message reads other types as nothing, and Singer
                 // targets go on (Python failed).

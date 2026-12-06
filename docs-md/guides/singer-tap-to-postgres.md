@@ -1,10 +1,11 @@
 # Load a Singer tap into PostgreSQL
 
-*Pipe a Singer tap you already use into MageML's PostgreSQL destination, then sync again from its state.*
+*Pipe a Singer tap you already use into MageML's PostgreSQL destination, sync again from its state, and read a singer-sdk tap's batch files.*
 
 You run singer-io's tap-mysql against a MySQL table and pipe its output into MageML's
 PostgreSQL destination on the engine. A second run starts from the state the first saved
-and updates rows by key instead of adding them twice. It takes about fifteen minutes. Any
+and updates rows by key instead of adding them twice. Then a singer-sdk tap sends its records
+in files, which the destination reads too. It takes about twenty minutes. Any
 Singer tap works the same way; what the destination takes from taps is listed in
 [Output of Singer taps](../data-integrations/destinations/overview.md#output-of-singer-taps).
 
@@ -111,11 +112,55 @@ docker exec -i mysql mysql -uroot -pmysql -e "
 The tap reads from its bookmark, the bookmark's own row included, and the destination
 updates by `id`: the table has four rows, the chair at 54.00, and no row twice.
 
+## 5. A singer-sdk tap in batch mode
+
+Taps built on singer-sdk can write their records into files and send a `BATCH` message
+naming them, instead of a RECORD line for each record. The destination reads those files.
+MeltanoLabs' tap-postgres is one such tap; here it reads back the table you just filled:
+
+```bash
+uv venv -p 3.12 ~/taps/sdk-tap-postgres
+uv pip install -p ~/taps/sdk-tap-postgres/bin/python meltanolabs-tap-postgres==0.10.0
+mkdir -p /tmp/mage-batches
+```
+
+The tap's settings, with `batch_config`: JSON lines, gzip, in a folder on this machine:
+
+```json
+{"host": "127.0.0.1", "port": 5432, "user": "postgres", "password": "postgres", "database": "postgres", "filter_schemas": ["shop"], "batch_config": {"encoding": {"format": "jsonl", "compression": "gzip"}, "storage": {"root": "file:///tmp/mage-batches", "prefix": "batch-"}}}
+```
+
+The copy goes into another table:
+
+```json
+{"host": "127.0.0.1", "port": 5432, "username": "postgres", "password": "postgres", "database": "postgres", "schema": "shop", "table": "items_copy"}
+```
+
+```bash
+~/taps/sdk-tap-postgres/bin/tap-postgres --config sdk.json --discover > sdk_catalog.json
+python - <<'PY'
+import json
+catalog = json.load(open('sdk_catalog.json'))
+for stream in catalog['streams']:
+    for entry in stream['metadata']:
+        entry['metadata']['selected'] = stream['tap_stream_id'] == 'shop-items'
+json.dump(catalog, open('sdk_catalog.json', 'w'))
+PY
+~/taps/sdk-tap-postgres/bin/tap-postgres --config sdk.json --catalog sdk_catalog.json \
+  | mage-service singer destination postgresql --config postgres_copy.json --state sdk_state.json
+```
+
+The tap sends one `BATCH` line for the stream, naming a `.json.gz` file in
+`/tmp/mage-batches`. `shop.items_copy` has the same four rows as `shop.items`. Parquet
+files and object storage roots (`s3://`) stop the run and say what to set instead.
+
 ## Clean up
 
 ```bash
 docker rm -f mysql postgres
-rm tap.json postgres.json catalog.json state.json
+rm tap.json postgres.json catalog.json state.json sdk.json postgres_copy.json \
+  sdk_catalog.json sdk_state.json
+rm -r /tmp/mage-batches
 ```
 
 ## Next

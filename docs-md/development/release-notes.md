@@ -43,7 +43,11 @@
   rows of other versions when a version is activated after its rows, so a FULL_TABLE
   re-sync drops the rows deleted at the source instead of keeping them (I-826).
 - A message of an unknown type is logged and skipped, as singer-python reads it, instead of
-  failing the sync; BATCH messages are refused by name (I-827).
+  failing the sync (I-827).
+- BATCH messages (singer-sdk's batch mode) are read in every engine destination: the
+  records of the JSON lines files they name, gzip or not, a line at a time. The engine
+  refused them and the Python destinations skipped them, losing the rows. CI replays
+  MeltanoLabs' tap-postgres in batch mode (I-837).
 - The state of a stream with no records in a batch is saved; it was dropped, so the next
   run could read from an older bookmark (I-823).
 - The PostgreSQL source and destination read a tap-postgres config: `dbname`, `user`, one

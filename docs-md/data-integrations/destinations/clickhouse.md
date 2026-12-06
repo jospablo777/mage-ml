@@ -145,8 +145,9 @@ taken as it is.
 - Names are quoted, so a column or table named like a keyword works; a table another
   writer makes at the same time is taken as it is.
 - `stream_maps` (singer-sdk's inline mappings) are not read: transform the records in a
-  transformer block before the destination. `BATCH` messages are refused: the source
-  must send records.
+  transformer block before the destination. `BATCH` messages (singer-sdk's batch mode)
+  are read: the records of their JSON lines files, gzip or not, on this machine
+  ([details](overview.md#output-of-singer-taps)).
 
 Measured on 1M records of 8 columns (ClickHouse 25.8 in Docker, Apple silicon): 2.9 s and
 172 MB, where the earlier Python program took 33.8 s and 442 MB. The

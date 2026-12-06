@@ -5878,6 +5878,7 @@ dependencies = [
 name = "mage-singer"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "regex",
  "ryu",
  "serde",

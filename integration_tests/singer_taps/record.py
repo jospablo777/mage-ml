@@ -1,8 +1,9 @@
 """
 Records what real singer-io taps write (tap-postgres 0.2.1, tap-mysql 1.17.7, tap-mongodb
 3.3.0) for the source data below, into this folder, for the compatibility tests of the
-engine's destinations (SINGER_GAPS F1). CI replays the recordings; the taps are not
-installed there.
+engine's destinations (SINGER_GAPS F1), and what a singer-sdk tap writes in batch mode
+(MeltanoLabs' tap-postgres 0.10.0 on singer-sdk 0.54.9, SINGER_GAPS A6). CI replays the
+recordings; the taps are not installed there.
 
 The taps need Python 3.10 and their own environments, outside MageML's:
 
@@ -15,6 +16,8 @@ The taps need Python 3.10 and their own environments, outside MageML's:
       "psycopg2-binary<2.10" strict-rfc3339==0.7
     uv pip install -p $TAPS/tap-mysql/bin/python tap-mysql==1.17.7 "cryptography<45"
     uv pip install -p $TAPS/tap-mongodb/bin/python tap-mongodb==3.3.0
+    uv venv -p 3.12 $TAPS/sdk-tap-postgres
+    uv pip install -p $TAPS/sdk-tap-postgres/bin/python meltanolabs-tap-postgres==0.10.0
 
 Then, with the compose PostgreSQL, MySQL and MongoDB up and integration_tests' MAGE_TEST_*
 settings in the environment:
@@ -231,6 +234,69 @@ def record_mongodb(taps, work):
     run_tap(tap, ['--config', config, '--catalog', properties], HERE / 'tap_mongodb.jsonl')
 
 
+def record_sdk_postgres(taps, work):
+    """MeltanoLabs' tap-postgres (singer-sdk) in batch mode: BATCH messages naming gzip JSON
+    lines files (SINGER_GAPS A6). The files are kept under sdk_batches/ with stable names and
+    the manifests name them as file://{BATCHES}/<name>, which the tests fill in."""
+    import gzip
+    import shutil
+
+    import psycopg2
+
+    connection = psycopg2.connect(
+        host=setting('POSTGRES_HOST', '127.0.0.1'), port=int(setting('POSTGRES_PORT', 15432)),
+        user=setting('POSTGRES_USER', 'postgres'), password=setting('POSTGRES_PASSWORD'),
+        dbname=setting('POSTGRES_DBNAME', 'test'))
+    connection.autocommit = True
+    connection.cursor().execute(POSTGRES)
+    tap = taps / 'sdk-tap-postgres' / 'bin' / 'tap-postgres'
+    batches = work / 'batches'
+    batches.mkdir()
+    config = work / 'sdk_postgres.json'
+    config.write_text(json.dumps(dict(
+        host=setting('POSTGRES_HOST', '127.0.0.1'), port=int(setting('POSTGRES_PORT', 15432)),
+        user=setting('POSTGRES_USER', 'postgres'), password=setting('POSTGRES_PASSWORD'),
+        database=setting('POSTGRES_DBNAME', 'test'), filter_schemas=['tap_src'],
+        batch_config=dict(encoding=dict(format='jsonl', compression='gzip'),
+                          storage=dict(root=f'file://{batches}', prefix='batch-')),
+    )))
+    catalog = json.loads(run_tap(tap, ['--config', config, '--discover']))
+    for stream in catalog['streams']:
+        incremental = stream['tap_stream_id'] == 'tap_src-orders'
+        for entry in stream['metadata']:
+            entry['metadata']['selected'] = True
+            if entry['breadcrumb'] == [] and incremental:
+                entry['metadata'].update({'replication-method': 'INCREMENTAL',
+                                          'replication-key': 'placed_at'})
+            elif entry['breadcrumb'] == []:
+                entry['metadata']['replication-method'] = 'FULL_TABLE'
+        if incremental:
+            stream.update(replication_method='INCREMENTAL', replication_key='placed_at')
+    path = work / 'sdk_postgres_catalog.json'
+    path.write_text(json.dumps(catalog))
+    output = run_tap(tap, ['--config', config, '--catalog', path])
+    target = HERE / 'sdk_batches'
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir()
+    lines = []
+    for line in output.splitlines():
+        message = json.loads(line)
+        if message.get('type') == 'BATCH':
+            names = []
+            for number, uri in enumerate(message['manifest'], 1):
+                name = f"{message['stream']}-{number}.jsonl.gz"
+                # Written again without the gzip header's time, so a new recording of the
+                # same rows is the same file.
+                rows = gzip.decompress(Path(uri.removeprefix('file://')).read_bytes())
+                (target / name).write_bytes(gzip.compress(rows, mtime=0))
+                names.append(f'file://{{BATCHES}}/{name}')
+            line = line.replace(json.dumps(message['manifest'], separators=(',', ':')),
+                                json.dumps(names, separators=(',', ':')))
+            assert '{BATCHES}' in line, line
+        lines.append(line)
+    (HERE / 'sdk_tap_postgres_batch.jsonl').write_text('\n'.join(lines) + '\n')
+
+
 def main():
     if os.getenv('TZ') != 'UTC':
         sys.exit('Run with TZ=UTC: tap-mongodb reads naive date-times in the machine zone.')
@@ -240,6 +306,7 @@ def main():
         record_postgres(taps, work)
         record_mysql(taps, work)
         record_mongodb(taps, work)
+        record_sdk_postgres(taps, work)
 
 
 if __name__ == '__main__':

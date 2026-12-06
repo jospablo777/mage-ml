@@ -162,3 +162,53 @@ def test_the_recordings_are_what_the_taps_wrote(recording):
     kinds = {line.split('"type": "', 1)[1].split('"', 1)[0] for line in lines}
     assert {'SCHEMA', 'RECORD', 'STATE', 'ACTIVATE_VERSION'} <= kinds
     assert all('"time_extracted": ' in line for line in lines if '"type": "RECORD"' in line)
+
+
+def sdk_batch_lines(stream, folder, expanded):
+    """MeltanoLabs' tap-postgres (singer-sdk) in batch mode for one stream: its SCHEMA, its
+    BATCH (the recorded files copied into `folder`), the STATE lines; with `expanded`, each
+    BATCH as the RECORD lines of its files, as the tap writes without batch mode."""
+    import gzip
+    import shutil
+
+    source = TAPS / 'sdk_batches'
+    for path in source.iterdir():
+        shutil.copy(path, folder / path.name)
+    kept = []
+    for line in (TAPS / 'sdk_tap_postgres_batch.jsonl').read_text().splitlines():
+        message = json.loads(line)
+        if message['type'] != 'STATE' and message.get('stream') != stream:
+            continue
+        if message['type'] == 'BATCH':
+            line = line.replace('{BATCHES}', str(folder))
+            if expanded:
+                for uri in json.loads(line)['manifest']:
+                    rows = gzip.decompress(Path(uri.removeprefix('file://')).read_bytes())
+                    kept += [json.dumps(dict(type='RECORD', stream=stream))[:-1]
+                             + f', "record": {row}}}'
+                             for row in rows.decode().splitlines() if row]
+                continue
+        kept.append(line)
+    return kept
+
+
+@pytest.mark.parametrize('stream', ['tap_src-customers', 'tap_src-orders'])
+def test_a_singer_sdk_taps_batch_messages_are_its_records(postgres_settings, pg, schema,
+                                                         tmp_path, stream):
+    """A singer-sdk tap in batch mode sends BATCH messages naming gzip JSON lines files
+    (SINGER_GAPS A6; the engine refused them, the Python destination skipped them and lost
+    the rows): the table is the one the same records as RECORD lines make."""
+    from integration_tests.postgres.test_singer_destination_parity import contents
+
+    results = {}
+    for expanded in (False, True):
+        folder = tmp_path / f'batches_{expanded}'
+        folder.mkdir()
+        table = f'{"records" if expanded else "batch"}_{stream.split("-")[1]}'
+        lines = sdk_batch_lines(stream, folder, expanded)
+        assert any('"BATCH"' in line for line in lines) != expanded
+        found = contents(pg, schema, table, write('rust', postgres_settings, schema, table,
+                                                  lines, tmp_path))
+        results[expanded] = found
+    assert results[False] == results[True]
+    assert results[False]['count'] == (3 if stream == 'tap_src-customers' else 250)

@@ -18,7 +18,7 @@
 //! `version`) carries it in `_sdc_table_version`, a column added when the first one comes.
 //!
 //! Different on purpose: a write that fails because the connection or the server was
-//! lost is tried again (Python failed); BATCH messages are refused by name; Python ran
+//! lost is tried again (Python failed); BATCH messages are read ([`crate::batch`]); Python ran
 //! ACTIVATE_VERSION before writing the records it held, with `<=`, and wrote no versions
 //! without record metadata, so it removed the rows of the run's earlier batches (a run of
 //! more than one batch kept its last one only); the record metadata columns come in a fixed order (Python's came in a set's
@@ -418,12 +418,17 @@ impl<'a> SdkRun<'a> {
     /// Reads every line, writes the records, then the state.
     pub fn run(mut self, input: impl std::io::BufRead) -> Result<(), SingerError> {
         let mut counts: HashMap<&'static str, u64> = HashMap::new();
-        let mut lines = input.lines();
+        // BATCH messages become the RECORD lines of their files.
+        let mut lines = crate::batch::with_batches(
+            input
+                .lines()
+                .map(|l| l.map_err(|e| invalid(format!("reading the input: {e}")))),
+        );
         loop {
             // Lines parsed on worker threads a chunk at a time, then handled in order.
             let mut chunk = Vec::with_capacity(PARSE_CHUNK);
             for line in lines.by_ref().take(PARSE_CHUNK) {
-                chunk.push(line.map_err(|e| invalid(format!("reading the input: {e}")))?);
+                chunk.push(line?);
             }
             if chunk.is_empty() {
                 break;
@@ -496,13 +501,6 @@ impl<'a> SdkRun<'a> {
             "ACTIVATE_VERSION" => {
                 self.activate(&message)?;
                 "ACTIVATE_VERSION"
-            }
-            "BATCH" => {
-                return Err(invalid(
-                    "BATCH messages are not supported: the source must send its records as \
-                     RECORD messages."
-                        .into(),
-                ));
             }
             _ => return Ok(None),
         };
@@ -1175,6 +1173,29 @@ mod tests {
     }
 
     #[test]
+    fn a_batch_messages_files_are_its_records() {
+        // singer-sdk's batch mode, as its taps write it (SINGER_GAPS A6, I-837).
+        let file = std::env::temp_dir().join(format!("mage_sdk_{}.jsonl.gz", std::process::id()));
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut encoder, b"{\"id\":1}\n{\"id\":2}\n").unwrap();
+        std::fs::write(&file, encoder.finish().unwrap()).unwrap();
+        let input = format!(
+            "{}\n{}\n",
+            r#"{"type":"SCHEMA","stream":"s","schema":{"properties":{"id":{"type":"integer"}}},"key_properties":["id"]}"#,
+            format_args!(
+                r#"{{"type":"BATCH","stream":"s","encoding":{{"format":"jsonl","compression":"gzip"}},"manifest":["file://{}"]}}"#,
+                file.display()
+            )
+        );
+        let mut writer = Memory::default();
+        let result = run(&input, &mut writer, 10);
+        std::fs::remove_file(&file).unwrap();
+        result.unwrap();
+        let written: Vec<&String> = writer.writes.iter().flat_map(|(_, rows)| rows).collect();
+        assert_eq!(written, [r#"{"id": 1}"#, r#"{"id": 2}"#]);
+    }
+
+    #[test]
     fn versions_must_be_integers_and_follow_a_schema() {
         let schema = r#"{"type": "SCHEMA", "stream": "s", "schema": {"properties": {"id": {"type": "integer"}}}}"#;
         for (input, message) in [
@@ -1198,7 +1219,7 @@ mod tests {
             ),
             (
                 format!("{schema}\n{}", r#"{"type": "BATCH", "stream": "s"}"#),
-                "BATCH messages are not supported",
+                "The BATCH message of s has no encoding",
             ),
         ] {
             let Err(error) = run(&input, &mut Memory::default(), 10) else {

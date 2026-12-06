@@ -81,3 +81,44 @@ def test_the_tap_pipes_into_postgresql_and_syncs_again(postgres_settings, pg, sc
         cursor.execute(f'SELECT count(*), count(DISTINCT id) FROM "{schema}".items')
         assert cursor.fetchone() == (3, 3)
     pg.rollback()
+
+
+def test_a_singer_sdk_tap_in_batch_mode_pipes_its_files(postgres_settings, pg, schema,
+                                                        tmp_path):
+    """Step 5 as written, without the tap: its output is the one recorded from MeltanoLabs'
+    tap-postgres 0.10.0 in batch mode (integration_tests/singer_taps/sdk_tap_postgres_batch
+    .jsonl, stream `tap_src-orders`), its batch files in a folder of their own."""
+    import shutil
+
+    text = page()
+    tap = json_file(text, 'sdk.json')
+    assert tap['batch_config'] == {
+        'encoding': {'format': 'jsonl', 'compression': 'gzip'},
+        'storage': {'root': 'file:///tmp/mage-batches', 'prefix': 'batch-'}}
+    config = json_file(text, 'postgres_copy.json')
+    config.update(host=postgres_settings['host'], port=int(postgres_settings['port']),
+                  username=postgres_settings['user'],
+                  password=postgres_settings['password'],
+                  database=postgres_settings['dbname'], schema=schema)
+    (tmp_path / 'postgres_copy.json').write_text(json.dumps(config))
+    pipe = re.search(r'(~/taps/sdk-tap-postgres/bin/tap-postgres --config sdk.json '
+                     r'--catalog sdk_catalog.json \\\n.*?)\n```', text, re.DOTALL).group(1)
+    destination = pipe.split('| ', 1)[1]
+    assert destination == ('mage-service singer destination postgresql --config '
+                           'postgres_copy.json --state sdk_state.json')
+    batches = tmp_path / 'batches'
+    shutil.copytree(TAPS / 'sdk_batches', batches)
+    lines = [line.replace('{BATCHES}', str(batches)) for line in
+             (TAPS / 'sdk_tap_postgres_batch.jsonl').read_text().splitlines()
+             if '"stream":"tap_src-orders"' in line or '"type":"STATE"' in line]
+    assert sum('"type":"BATCH"' in line for line in lines) == 1
+    (tmp_path / 'output.jsonl').write_text('\n'.join(lines) + '\n')
+    command = ('cat output.jsonl | '
+               + destination.replace('mage-service', shlex.quote(str(singer_binary()))))
+    run = subprocess.run(['bash', '-c', command], cwd=tmp_path, capture_output=True,
+                         text=True, env=dict(os.environ, TZ='UTC'), timeout=300)
+    assert run.returncode == 0, run.stderr[-3000:]
+    with pg.cursor() as cursor:
+        cursor.execute(f'SELECT count(*), sum(total) FROM "{schema}".items_copy')
+        assert cursor.fetchone() == (250, 39218.75)
+    pg.rollback()
