@@ -21,15 +21,17 @@
 //! emptied) once the log is half the state's size or [`MAX_CHANGE_FILES`] files. Rewriting
 //! the whole state at every commit made a commit's cost grow with the number of keys: with
 //! a million keys, 46 MB and 105 ms per batch. A load reads the state, then the log after
-//! the state's `through`. Exactly-once saves the whole state each time (its recovery picks
-//! among whole saved states).
+//! the state's `through`.
 //!
 //! With exactly-once delivery (Kafka transactions) a message the saved state holds is not
 //! done: the transaction that wrote its outputs may not have committed, and skipped, its
-//! outputs would be lost. So the file also keeps the state as of the last committed
-//! transaction (`committed`), and the first message read in a partition after a load tells
-//! which one stands: when the newest state already holds it, its transaction did not commit,
-//! and the committed state is used instead (`reconcile`).
+//! outputs would be lost. So each save is a change file kept as unconfirmed until its
+//! transaction commits; the commit applies it to the committed state, which alone is folded
+//! into the whole file. After a load, the first message read in a partition tells which
+//! change files stand: those that already hold it were saved for transactions that did not
+//! commit, and are dropped (`reconcile`). Files of the old form, with the committed state
+//! inside, are reconciled as they were written and rewritten in the new form. A save costs
+//! 5 ms with a million keys (it wrote whole states: 0.9 to 4 s).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, RwLock};
@@ -68,7 +70,7 @@ struct Saved {
 }
 
 /// One save's changes, a file of the change log: a value or timer, or null when removed.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Change {
     applied: Option<i64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -110,11 +112,20 @@ pub struct Partition {
     applied: Option<i64>,
     /// Each batch's changes, by its last position, oldest first.
     pending: Vec<(Option<i64>, Update)>,
-    /// Exactly-once: the state as of the last committed transaction, once reconciled.
-    committed: Option<Saved>,
-    /// Exactly-once: each state saved since, with the position it was saved for, oldest
-    /// first; a transaction's commit takes the one saved for its positions (I-766).
-    saved_since: Vec<(Option<i64>, Saved)>,
+    /// Exactly-once: `saved` is the state of the last committed transaction, and these are
+    /// the saves written since, not known to have committed, oldest first (file number,
+    /// size, changes); a transaction's commit applies its saves to `saved` (I-766).
+    unconfirmed: Vec<(u64, usize, Change)>,
+    /// Exactly-once: the last change file `saved` holds, and the whole file's `through` as
+    /// read at the load.
+    confirmed: u64,
+    whole_through: u64,
+    /// Exactly-once: changes taken for a save whose write failed, written with the next.
+    unwritten_change: Option<Change>,
+    /// Exactly-once, from a load to the partition's first message: the whole file's state and
+    /// the change files after it, to rebuild from without the saves of transactions that did
+    /// not commit.
+    loaded: Option<Loaded>,
     /// Exactly-once: the partition's first message since the load was looked at.
     reconciled: bool,
     /// Committed changes merged into `saved` but not yet in its file: a write that failed
@@ -130,10 +141,15 @@ pub struct Partition {
     state_bytes: usize,
 }
 
+/// A whole file's state and the change files read after it, by number.
+type Loaded = (Saved, Vec<(u64, Change)>);
+
 /// What a save writes: a change file, or the whole state and the change files it folds in.
 enum Write {
     Change(u64, Vec<u8>),
     Whole(Vec<u8>, Vec<u64>),
+    /// Exactly-once: a change file not yet known committed.
+    Unconfirmed(u64, Vec<u8>, Change),
 }
 
 /// What a save wrote: a change file and its size, or the whole state's size and the change
@@ -141,6 +157,7 @@ enum Write {
 enum Written {
     Change(u64, usize),
     Whole(usize, Vec<u64>),
+    Unconfirmed(u64, usize, Change),
 }
 
 pub struct KeyedState {
@@ -263,8 +280,14 @@ impl KeyedState {
                 };
                 let log = self.files.child(&Self::change_folder(partition));
                 let mut seq = saved.through.unwrap_or(0);
+                let whole_through = seq;
                 let mut change_files = Vec::new();
                 let mut change_bytes = 0;
+                // A file of the old exactly-once form (committed states inside) is reconciled
+                // as it was written.
+                let legacy = saved.committed.is_some() || !saved.unconfirmed.is_empty();
+                let base = (self.exactly_once && !legacy).then(|| saved.alone());
+                let mut read = Vec::new();
                 for name in log.list()? {
                     let Some(number) = name
                         .strip_suffix(".json")
@@ -289,6 +312,9 @@ impl KeyedState {
                         )
                     })?;
                     change_bytes += bytes.len();
+                    if base.is_some() {
+                        read.push((number, change.clone()));
+                    }
                     merge(&mut saved.values, change.values);
                     merge(&mut saved.timers, change.timers);
                     if let Some(at) = change.applied {
@@ -301,8 +327,11 @@ impl KeyedState {
                     applied: saved.applied,
                     saved,
                     pending: Vec::new(),
-                    committed: None,
-                    saved_since: Vec::new(),
+                    unconfirmed: Vec::new(),
+                    confirmed: seq,
+                    whole_through,
+                    unwritten_change: None,
+                    loaded: base.map(|base| (base, read)),
                     reconciled: false,
                     unwritten: false,
                     seq,
@@ -321,19 +350,56 @@ impl KeyedState {
     }
 
     /// Exactly-once, at the partition's first message since the state was loaded (`first`,
-    /// the first offset its assignment reads): a saved state that already holds it was saved
-    /// for a transaction that did not commit, so the last committed state stands. Returns
-    /// whether it fell back.
+    /// the first offset its assignment reads): the change files saved for transactions that
+    /// did not commit hold it, and the state is rebuilt without them (they are removed); a
+    /// file of the old form falls back to the committed state inside it. Returns whether it
+    /// fell back.
     pub fn reconcile(&mut self, partition: u32, first: i64) -> Result<bool, String> {
         let exactly_once = self.exactly_once;
-        self.with(partition, |state| {
+        let (fell_back, dropped, refold) = self.with(partition, |state| {
             if !exactly_once || state.reconciled {
-                return false;
+                return (false, Vec::new(), false);
             }
             state.reconciled = true;
+            let holds = |change: &Change| change.applied.is_some_and(|a| first <= a);
+            if let Some((mut base, read)) = state.loaded.take() {
+                if !read.iter().any(|(_, change)| holds(change)) {
+                    return (false, Vec::new(), false);
+                }
+                let mut dropped = Vec::new();
+                for (seq, change) in read {
+                    if holds(&change) || !dropped.is_empty() {
+                        dropped.push(seq);
+                        continue;
+                    }
+                    merge(&mut base.values, change.values);
+                    merge(&mut base.timers, change.timers);
+                    if let Some(at) = change.applied {
+                        base.applied = Some(base.applied.map_or(at, |a| a.max(at)));
+                    }
+                }
+                state.change_files.retain(|seq| !dropped.contains(seq));
+                // The whole file's through, or the last change file kept after it.
+                state.confirmed = state
+                    .change_files
+                    .iter()
+                    .copied()
+                    .max()
+                    .unwrap_or(0)
+                    .max(state.whole_through);
+                state.current = base.values.clone();
+                state.timers = base.timers.clone();
+                state.applied = base.applied;
+                state.saved = base;
+                state.pending.clear();
+                state.unconfirmed.clear();
+                state.unwritten_change = None;
+                return (true, dropped, false);
+            }
             let committed = state.saved.committed.take();
             let unconfirmed = std::mem::take(&mut state.saved.unconfirmed);
-            if state.saved.applied.is_some_and(|applied| first <= applied) {
+            let legacy = committed.is_some() || !unconfirmed.is_empty();
+            if legacy && state.saved.applied.is_some_and(|applied| first <= applied) {
                 // The newest state saved before the first message read: the state of the
                 // last transaction that committed.
                 let base = unconfirmed
@@ -347,44 +413,104 @@ impl KeyedState {
                 state.timers = base.timers.clone();
                 state.applied = base.applied;
                 state.pending.clear();
-                state.saved_since.clear();
-                state.committed = Some(base.clone());
                 state.saved = base;
-                true
-            } else {
-                state.committed = Some(state.saved.alone());
-                false
+                return (true, Vec::new(), true);
             }
-        })
+            (false, Vec::new(), legacy)
+        })?;
+        let log = self.files.child(&Self::change_folder(partition));
+        for seq in dropped {
+            log.remove(&Self::change_file(seq))?;
+        }
+        if refold {
+            // Written again in the new form, without the committed states inside.
+            self.fold(partition)?;
+        }
+        Ok(fell_back)
     }
 
-    /// Exactly-once: the transaction with these positions committed, so the state saved
-    /// for them is the committed state now.
+    /// Exactly-once: writes the committed state whole (`saved`, through its last change file)
+    /// and removes the change files it holds.
+    fn fold(&mut self, partition: u32) -> Result<(), String> {
+        let prepared = {
+            let mut partitions = self.partitions.write().unwrap_or_else(|p| p.into_inner());
+            let Some(state) = partitions.get_mut(&partition) else {
+                return Ok(());
+            };
+            let mut whole = state.saved.alone();
+            whole.through = (state.confirmed > 0).then_some(state.confirmed);
+            let folded: Vec<u64> = state
+                .change_files
+                .iter()
+                .copied()
+                .filter(|seq| *seq <= state.confirmed)
+                .collect();
+            (
+                serde_json::to_vec(&whole).map_err(|e| e.to_string())?,
+                folded,
+            )
+        };
+        let (bytes, folded) = prepared;
+        self.files.write(&Self::file(partition), &bytes)?;
+        let log = self.files.child(&Self::change_folder(partition));
+        let removed: Vec<u64> = folded
+            .into_iter()
+            .filter(|seq| log.remove(&Self::change_file(*seq)).is_ok())
+            .collect();
+        let mut partitions = self.partitions.write().unwrap_or_else(|p| p.into_inner());
+        if let Some(state) = partitions.get_mut(&partition) {
+            state.state_bytes = bytes.len();
+            state.change_files.retain(|seq| !removed.contains(seq));
+            state.change_bytes = state.unconfirmed.iter().map(|(_, size, _)| size).sum();
+        }
+        Ok(())
+    }
+
+    /// Exactly-once: the transaction with these positions committed, so its saves are the
+    /// committed state now; the log is folded into the whole file when it is long.
     pub fn transaction_committed(&mut self, commits: &[Commit]) {
         if !self.exactly_once {
             return;
         }
-        let mut partitions = self.partitions.write().unwrap_or_else(|p| p.into_inner());
-        for commit in commits {
-            let Some(state) = partitions.get_mut(&commit.partition.0) else {
-                continue;
-            };
-            let position = position_number(&commit.position);
-            // The newest save at or before the committed position.
-            let chosen = match position {
-                Some(position) => state
-                    .saved_since
+        let mut long = Vec::new();
+        {
+            let mut partitions = self.partitions.write().unwrap_or_else(|p| p.into_inner());
+            for commit in commits {
+                let Some(state) = partitions.get_mut(&commit.partition.0) else {
+                    continue;
+                };
+                let position = position_number(&commit.position);
+                let count = state
+                    .unconfirmed
                     .iter()
-                    .rposition(|(at, _)| at.is_none_or(|at| at <= position)),
-                None => state.saved_since.len().checked_sub(1),
-            };
-            if let Some(index) = chosen {
-                let (_, saved) = state
-                    .saved_since
-                    .drain(..=index)
-                    .next_back()
-                    .expect("chosen");
-                state.committed = Some(saved);
+                    .take_while(|(_, _, change)| match (change.applied, position) {
+                        (Some(applied), Some(position)) => applied <= position,
+                        _ => true,
+                    })
+                    .count();
+                for (seq, _, change) in state.unconfirmed.drain(..count) {
+                    merge(&mut state.saved.values, change.values);
+                    merge(&mut state.saved.timers, change.timers);
+                    if let Some(at) = change.applied {
+                        state.saved.applied = Some(state.saved.applied.map_or(at, |a| a.max(at)));
+                    }
+                    state.confirmed = seq;
+                }
+                if state.state_bytes == 0
+                    || state.change_files.len() >= MAX_CHANGE_FILES
+                    || state.change_bytes > MIN_CHANGE_LOG_BYTES.max(state.state_bytes / 2)
+                {
+                    long.push(commit.partition.0);
+                }
+            }
+        }
+        for partition in long {
+            // A fold that fails is tried again at the next commit; the log holds it all.
+            if let Err(error) = self.fold(partition) {
+                crate::log::warn(&format!(
+                    "Folding the keyed state of partition {partition} failed, tried again at \
+                     the next commit: {error}"
+                ));
             }
         }
     }
@@ -460,55 +586,67 @@ impl KeyedState {
                         _ => true,
                     })
                     .count();
-                if through == 0 && !state.unwritten {
-                    continue;
-                }
-                // A write that failed left its changes merged and in no file: the whole
-                // state is written next.
-                let failed_before = state.unwritten;
-                state.unwritten = true;
-                let mut change = Change::default();
-                for (at, update) in state.pending.drain(..through) {
-                    change.values.extend(update.values);
-                    change.timers.extend(update.timers);
-                    if let Some(at) = at {
-                        state.saved.applied = Some(state.saved.applied.map_or(at, |a| a.max(at)));
+                if self.exactly_once {
+                    // The batches' changes as a change file, unconfirmed until their
+                    // transaction commits (`transaction_committed`); `saved` stays the
+                    // committed state.
+                    if through == 0 && state.unwritten_change.is_none() {
+                        continue;
                     }
-                }
-                merge(&mut state.saved.values, change.values.clone());
-                merge(&mut state.saved.timers, change.timers.clone());
-                change.applied = state.saved.applied;
-
-                let mut logged = None;
-                // A partition's first save writes the whole state (small then), so its
-                // `partition-<n>.json` is there from the start.
-                if !self.exactly_once && !failed_before && state.state_bytes > 0 {
-                    let bytes = serde_json::to_vec(&change).map_err(|e| e.to_string())?;
-                    if state.change_files.len() < MAX_CHANGE_FILES
-                        && state.change_bytes + bytes.len()
-                            <= MIN_CHANGE_LOG_BYTES.max(state.state_bytes / 2)
-                    {
-                        state.seq += 1;
-                        logged = Some(Write::Change(state.seq, bytes));
-                    }
-                }
-                match logged {
-                    Some(write) => write,
-                    None => {
-                        if self.exactly_once {
-                            // Written with the new state, the committed one and those between:
-                            // the transactions of the last ones may not commit.
-                            state.saved.committed = state.committed.clone().map(Box::new);
-                            state.saved.unconfirmed =
-                                state.saved_since.iter().map(|(_, s)| s.clone()).collect();
-                            // A save tried again after a failed write is not counted twice.
-                            if state.saved_since.last().map(|(at, _)| *at) != Some(committed) {
-                                state.saved_since.push((committed, state.saved.alone()));
-                            }
+                    let mut change = state.unwritten_change.take().unwrap_or_default();
+                    for (at, update) in state.pending.drain(..through) {
+                        change.values.extend(update.values);
+                        change.timers.extend(update.timers);
+                        if let Some(at) = at {
+                            change.applied = Some(change.applied.map_or(at, |a| a.max(at)));
                         }
-                        state.saved.through = Some(state.seq);
-                        let bytes = serde_json::to_vec(&state.saved).map_err(|e| e.to_string())?;
-                        Write::Whole(bytes, state.change_files.clone())
+                    }
+                    let bytes = serde_json::to_vec(&change).map_err(|e| e.to_string())?;
+                    state.seq += 1;
+                    state.unwritten_change = Some(change.clone());
+                    Write::Unconfirmed(state.seq, bytes, change)
+                } else {
+                    if through == 0 && !state.unwritten {
+                        continue;
+                    }
+                    // A write that failed left its changes merged and in no file: the whole
+                    // state is written next.
+                    let failed_before = state.unwritten;
+                    state.unwritten = true;
+                    let mut change = Change::default();
+                    for (at, update) in state.pending.drain(..through) {
+                        change.values.extend(update.values);
+                        change.timers.extend(update.timers);
+                        if let Some(at) = at {
+                            state.saved.applied =
+                                Some(state.saved.applied.map_or(at, |a| a.max(at)));
+                        }
+                    }
+                    merge(&mut state.saved.values, change.values.clone());
+                    merge(&mut state.saved.timers, change.timers.clone());
+                    change.applied = state.saved.applied;
+
+                    let mut logged = None;
+                    // A partition's first save writes the whole state (small then), so its
+                    // `partition-<n>.json` is there from the start.
+                    if !failed_before && state.state_bytes > 0 {
+                        let bytes = serde_json::to_vec(&change).map_err(|e| e.to_string())?;
+                        if state.change_files.len() < MAX_CHANGE_FILES
+                            && state.change_bytes + bytes.len()
+                                <= MIN_CHANGE_LOG_BYTES.max(state.state_bytes / 2)
+                        {
+                            state.seq += 1;
+                            logged = Some(Write::Change(state.seq, bytes));
+                        }
+                    }
+                    match logged {
+                        Some(write) => write,
+                        None => {
+                            state.saved.through = Some(state.seq);
+                            let bytes =
+                                serde_json::to_vec(&state.saved).map_err(|e| e.to_string())?;
+                            Write::Whole(bytes, state.change_files.clone())
+                        }
                     }
                 }
             };
@@ -517,6 +655,10 @@ impl KeyedState {
                 Write::Change(seq, bytes) => {
                     log.write(&Self::change_file(seq), &bytes)?;
                     Written::Change(seq, bytes.len())
+                }
+                Write::Unconfirmed(seq, bytes, change) => {
+                    log.write(&Self::change_file(seq), &bytes)?;
+                    Written::Unconfirmed(seq, bytes.len(), change)
                 }
                 Write::Whole(bytes, folded) => {
                     self.files.write(&Self::file(partition), &bytes)?;
@@ -546,6 +688,12 @@ impl KeyedState {
                         state.state_bytes = bytes;
                         state.change_bytes = 0;
                         state.change_files = kept;
+                    }
+                    Written::Unconfirmed(seq, bytes, change) => {
+                        state.unwritten_change = None;
+                        state.change_files.push(seq);
+                        state.change_bytes += bytes;
+                        state.unconfirmed.push((seq, bytes, change));
                     }
                 }
             }
@@ -1066,6 +1214,101 @@ mod tests {
     }
 
     #[test]
+    fn exactly_once_saves_write_change_files_and_commits_fold_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = KeyedState::new(dir.path().to_path_buf()).exactly_once(true);
+        state
+            .apply(0, Some(0), values(&[("a", Some(json!(1)))]))
+            .unwrap();
+        state.save(&[commit(0)]).unwrap();
+        assert!(
+            !dir.path().join("partition-0.json").exists(),
+            "not committed yet"
+        );
+        state.transaction_committed(&[commit(0)]);
+        let whole = std::fs::read(dir.path().join("partition-0.json")).unwrap();
+        assert!(change_files(dir.path()).is_empty());
+        for at in 1..4 {
+            state
+                .apply(0, Some(at), values(&[("a", Some(json!(at + 1)))]))
+                .unwrap();
+            state.save(&[commit(at)]).unwrap();
+            state.transaction_committed(&[commit(at)]);
+        }
+        assert_eq!(
+            std::fs::read(dir.path().join("partition-0.json")).unwrap(),
+            whole
+        );
+        assert_eq!(change_files(dir.path()).len(), 3);
+        let mut restarted = KeyedState::new(dir.path().to_path_buf()).exactly_once(true);
+        assert!(!restarted.reconcile(0, 4).unwrap());
+        assert_eq!(
+            Value::Object(restarted.slice(0, &["a".to_string()]).unwrap()),
+            json!({"a": 4})
+        );
+    }
+
+    #[test]
+    fn exactly_once_counts_each_message_once_through_folds_with_commits_behind() {
+        // Each transaction commits after the next save (I-766), across more saves than a log
+        // holds before it is folded; the restart reads again from the save not committed.
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = KeyedState::new(dir.path().to_path_buf()).exactly_once(true);
+        let last = MAX_CHANGE_FILES as i64 + 40;
+        for at in 0..=last {
+            state
+                .apply(0, Some(at), values(&[("n", Some(json!(at + 1)))]))
+                .unwrap();
+            state.save(&[commit(at)]).unwrap();
+            if at > 0 {
+                state.transaction_committed(&[commit(at - 1)]);
+            }
+        }
+        assert!(change_files(dir.path()).len() < MAX_CHANGE_FILES);
+        let mut restarted = KeyedState::new(dir.path().to_path_buf()).exactly_once(true);
+        assert!(
+            restarted.reconcile(0, last).unwrap(),
+            "the last save is dropped"
+        );
+        assert_eq!(restarted.applied(0).unwrap(), Some(last - 1));
+        assert_eq!(
+            Value::Object(restarted.slice(0, &["n".to_string()]).unwrap()),
+            json!({ "n": last })
+        );
+        assert_eq!(change_files(dir.path()).len(), {
+            let saved: Value = serde_json::from_slice(
+                &std::fs::read(dir.path().join("partition-0.json")).unwrap(),
+            )
+            .unwrap();
+            let through = saved["through"].as_u64().unwrap() as i64;
+            // The files after the whole one, without the dropped save.
+            (last - through) as usize
+        });
+    }
+
+    #[test]
+    fn an_exactly_once_file_of_the_old_form_is_reconciled_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("partition-0.json"),
+            br#"{"applied": 1, "values": {"a": 2},
+                "committed": {"applied": 0, "values": {"a": 1}}}"#,
+        )
+        .unwrap();
+        let mut restarted = KeyedState::new(dir.path().to_path_buf()).exactly_once(true);
+        assert!(restarted.reconcile(0, 1).unwrap());
+        assert_eq!(
+            Value::Object(restarted.slice(0, &["a".to_string()]).unwrap()),
+            json!({"a": 1})
+        );
+        let saved: Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("partition-0.json")).unwrap())
+                .unwrap();
+        assert!(saved.get("committed").is_none(), "{saved}");
+        assert_eq!(saved["values"], json!({"a": 1}));
+    }
+
+    #[test]
     fn the_saved_state_is_the_committed_one() {
         let dir = tempfile::tempdir().unwrap();
         let mut state = KeyedState::new(dir.path().to_path_buf());
@@ -1405,9 +1648,15 @@ mod save_cost {
     #[test]
     #[ignore]
     fn a_commit_costs_the_same_with_more_keys() {
-        for keys in [10_000usize, 100_000, 1_000_000] {
+        for (keys, exactly_once) in [
+            (10_000usize, false),
+            (100_000, false),
+            (1_000_000, false),
+            (100_000, true),
+            (1_000_000, true),
+        ] {
             let dir = tempfile::tempdir().unwrap();
-            let mut state = KeyedState::new(dir.path().to_path_buf());
+            let mut state = KeyedState::new(dir.path().to_path_buf()).exactly_once(exactly_once);
             let all: Changes = (0..keys)
                 .map(|i| {
                     (
@@ -1432,6 +1681,7 @@ mod save_cost {
                 position: Position::Offset(p),
             };
             state.save(&[c(1)]).unwrap();
+            state.transaction_committed(&[c(1)]);
             let mut times = Vec::new();
             for b in 2..7i64 {
                 let few: Changes = (0..100)
@@ -1450,6 +1700,7 @@ mod save_cost {
                 let t = std::time::Instant::now();
                 state.save(&[c(b)]).unwrap();
                 times.push(t.elapsed().as_secs_f64() * 1000.0);
+                state.transaction_committed(&[c(b)]);
             }
             let size = std::fs::metadata(dir.path().join("partition-0.json"))
                 .map(|m| m.len())
@@ -1458,7 +1709,7 @@ mod save_cost {
             let mut again = KeyedState::new(dir.path().to_path_buf());
             again.applied(0).unwrap();
             println!(
-                "keys {keys}: file {} MB, save of a 100-key batch {:?} ms, load {:.0} ms",
+                "keys {keys}, exactly-once {exactly_once}: file {} MB, save of a 100-key batch {:?} ms, load {:.0} ms",
                 size / 1_000_000,
                 times.iter().map(|t| t.round()).collect::<Vec<_>>(),
                 t.elapsed().as_secs_f64() * 1000.0

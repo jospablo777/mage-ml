@@ -279,10 +279,9 @@ each partition's open windows as of it are written to
 closed, to a change log folded into the whole file as keyed state's is (below). A batch and
 its commit cost the same with many open windows: under 1 ms and about 5 ms with a million
 (800 ms and 2.7 s when each batch kept a copy of every window and each commit wrote them
-all). Patterns are saved the same way. With exactly-once delivery each commit writes the
-whole state, with the last committed one next to it: about 0.3 s a commit with 100,000
-open windows and 6.5 s with a million, so keep exactly-once streams to fewer open windows or
-longer transactions. A restarted service resumes them from the same point,
+all). Patterns are saved the same way, and so are exactly-once streams: each save is a
+change file until its transaction commits, and a restart drops the change files of
+transactions that did not commit. A restarted service resumes them from the same point,
 and with Kafka or PostgreSQL changes it skips the messages its saved windows already hold.
 The files are on the instance's data volume, so a partition that moves to another instance
 starts its windows empty there, unless the service keeps state in an object store:
@@ -737,7 +736,8 @@ velocity <- function(messages, ...) {
   next to the state (`partition-<n>.changes/`); the whole state is written again when the log reaches half
   its size or 256 files. A commit costs the same with many keys: about 5 ms for a 100-key
   batch with 10,000 or 1,000,000 keys (it was 105 ms at a million when each save wrote
-  everything). With exactly-once delivery each save writes the whole state. State grows
+  everything). With exactly-once delivery too (5 ms, against 0.9 to 4 s when each save wrote
+  the whole state with the committed one). State grows
   with its keys: delete a key, or set a timer that deletes it, when it is no longer needed.
 - In the editor, a sample run starts from empty state, and **Execute pipeline** keeps the
   state in memory for the run, without saving it.

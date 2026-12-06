@@ -11,9 +11,10 @@
 //! (keyed_state.rs), so a restart resumes windows and positions from the same point. A
 //! snapshot of every window after each batch, and the whole file at each commit, cost 800 ms
 //! a batch and 2.7 s a commit with a million open windows; patterns (stream_pattern.rs)
-//! are kept the same way. With exactly-once delivery batches keep their changes too, and
-//! each commit writes the whole file, with the committed state next to it (its recovery
-//! picks between whole states): 290 ms a commit at 100,000 open windows, 6.5 s at a million. With offsets (Kafka, change capture) a restarted stream
+//! are kept the same way, and so are exactly-once streams: each save is a change file kept
+//! as unconfirmed until its transaction commits, and recovery drops the change files of
+//! transactions that did not commit (as keyed state does, keyed_state.rs). With offsets
+//! (Kafka, change capture) a restarted stream
 //! skips the messages its saved windows already hold, which the source may read again when
 //! it stopped between saving and committing; queues redeliver only what they did not
 //! acknowledge. A partition that moves to another reader drops its windows here; the state
@@ -93,6 +94,32 @@ struct Log<S> {
     whole_bytes: usize,
     /// A write failed: its changes are applied to `saved` and in no file.
     failed: bool,
+    /// Exactly-once: `saved` is the state of the last committed transaction; these are the
+    /// saves written since, not known to have committed, oldest first. A transaction's
+    /// commit applies its saves to `saved`.
+    unconfirmed: Vec<Unconfirmed>,
+    /// Exactly-once: the last change file `saved` holds.
+    confirmed: u64,
+    /// The `through` of the whole file as read at the load.
+    whole_through: u64,
+    /// Exactly-once: batches taken for a save whose write failed, written with the next.
+    unwritten: Vec<(i64, Option<i64>, Value)>,
+    /// Exactly-once, from a load to the partition's first message: the whole file's state and
+    /// the change files after it, to rebuild from without the saves of transactions that did
+    /// not commit.
+    loaded: Option<Loaded<S>>,
+}
+
+/// A whole file's state and the change files read after it, by number.
+type Loaded<S> = (PartitionState<S>, Vec<(u64, ChangeFile)>);
+
+/// Exactly-once: a save written and not yet known to have committed.
+struct Unconfirmed {
+    seq: u64,
+    size: usize,
+    applied: Option<i64>,
+    latest: Option<i64>,
+    changes: Vec<Value>,
 }
 
 /// One save's changes: each batch's, in order.
@@ -394,6 +421,18 @@ impl<L: Logic> EventSession<L> {
         if !self.exactly_once || !self.reconciled.insert(partition) {
             return Ok(());
         }
+        self.state(partition)?;
+        if let Some((base, read)) = self
+            .logs
+            .get_mut(&partition)
+            .and_then(|log| log.loaded.take())
+        {
+            return self.reconcile_log(partition, first, base, read);
+        }
+        let by_changes = self
+            .logs
+            .get(&partition)
+            .is_some_and(|log| log.saved.is_some());
         let state = self.state(partition)?;
         let committed = state.committed.take();
         let unconfirmed = std::mem::take(&mut state.unconfirmed);
@@ -412,15 +451,85 @@ impl<L: Logic> EventSession<L> {
         self.pending.remove(&partition);
         self.saved_since.remove(&partition);
         self.committed.insert(partition, base);
-        // The state the partition goes on from is the saved copy changes apply to.
-        if let Some(log) = self.logs.get_mut(&partition)
-            && log.saved.is_some()
-        {
+        if by_changes {
+            // A file of the old form: the state it settled on is written whole in the new
+            // one, the committed state changes go on from.
             let state = self.partitions.get_mut(&partition).expect("loaded");
             self.logic.track_changes(&mut state.state);
             self.logic.take_changes(&mut state.state);
-            log.saved = Some(state.alone());
+            let snapshot = state.alone();
+            let log = self.logs.get_mut(&partition).expect("loaded");
+            log.saved = Some(snapshot);
+            log.unconfirmed.clear();
+            self.fold(partition)?;
         }
+        Ok(())
+    }
+
+    /// Exactly-once over the change log: the whole file's state and the change files before
+    /// the first message read; later ones were saved for transactions that did not commit.
+    fn reconcile_log(
+        &mut self,
+        partition: u32,
+        first: i64,
+        mut base: PartitionState<L::State>,
+        read: Vec<(u64, ChangeFile)>,
+    ) -> Result<(), String> {
+        let holds_first = |change: &ChangeFile| change.applied.is_some_and(|a| first <= a);
+        if !read.iter().any(|(_, change)| holds_first(change)) {
+            return Ok(());
+        }
+        let changes = self.change_log(partition);
+        let mut dropped = Vec::new();
+        for (seq, change) in read {
+            if holds_first(&change) || !dropped.is_empty() {
+                dropped.push(seq);
+                continue;
+            }
+            for batch in change.changes {
+                self.logic.apply_changes(&mut base.state, batch)?;
+            }
+            base.applied = change.applied.or(base.applied);
+            base.latest = change.latest.or(base.latest);
+        }
+        for seq in &dropped {
+            changes.remove(&Self::change_file(*seq))?;
+        }
+        self.logic.track_changes(&mut base.state);
+        let log = self.logs.get_mut(&partition).expect("loaded");
+        log.files.retain(|seq| !dropped.contains(seq));
+        // The whole file's through, or the last change file kept after it.
+        log.confirmed = log
+            .files
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(0)
+            .max(log.whole_through);
+        log.saved = Some(base.alone());
+        log.unconfirmed.clear();
+        log.unwritten.clear();
+        self.pending.remove(&partition);
+        self.partitions.insert(partition, base);
+        Ok(())
+    }
+
+    /// Exactly-once: writes the committed state whole and removes the change files it holds.
+    fn fold(&mut self, partition: u32) -> Result<(), String> {
+        let changes = self.change_log(partition);
+        let log = self.logs.get_mut(&partition).expect("loaded");
+        let Some(saved) = log.saved.as_ref() else {
+            return Ok(());
+        };
+        let mut whole = saved.saved(L::WHAT)?;
+        whole.through = (log.confirmed > 0).then_some(log.confirmed);
+        let bytes = serde_json::to_vec(&whole).map_err(|e| e.to_string())?;
+        self.files.write(&Self::file(partition), &bytes)?;
+        let through = log.confirmed;
+        log.whole_bytes = bytes.len();
+        log.files
+            .retain(|seq| *seq > through || changes.remove(&Self::change_file(*seq)).is_err());
+        log.bytes = log.unconfirmed.iter().map(|u| u.size).sum();
         Ok(())
     }
 
@@ -428,6 +537,45 @@ impl<L: Logic> EventSession<L> {
     /// them is the committed one now.
     fn transaction_committed(&mut self, commits: &[Commit]) {
         for commit in commits {
+            let partition = commit.partition.0;
+            if let Some(log) = self.logs.get_mut(&partition)
+                && log.saved.is_some()
+            {
+                let position = position_number(&commit.position);
+                let count = log
+                    .unconfirmed
+                    .iter()
+                    .take_while(|u| match (u.applied, position) {
+                        (Some(applied), Some(position)) => applied <= position,
+                        _ => true,
+                    })
+                    .count();
+                let saved = log.saved.as_mut().expect("by changes");
+                let mut applied = Ok(());
+                for done in log.unconfirmed.drain(..count) {
+                    for batch in done.changes {
+                        if applied.is_ok() {
+                            applied = self.logic.apply_changes(&mut saved.state, batch);
+                        }
+                    }
+                    saved.applied = done.applied.or(saved.applied);
+                    saved.latest = done.latest.or(saved.latest);
+                    log.confirmed = done.seq;
+                }
+                let long = log.whole_bytes == 0
+                    || log.files.len() >= MAX_CHANGE_FILES
+                    || log.bytes > MIN_CHANGE_LOG_BYTES.max(log.whole_bytes / 2);
+                // A fold that fails is tried again at the next commit; the log holds it all.
+                let folded = applied.and_then(|_| if long { self.fold(partition) } else { Ok(()) });
+                if let Err(error) = folded {
+                    crate::log::warn(&format!(
+                        "{}: folding the saved {} failed, tried again at the next commit: {error}",
+                        self.block,
+                        L::WHAT
+                    ));
+                }
+                continue;
+            }
             let Some(saves) = self.saved_since.get_mut(&commit.partition.0) else {
                 continue;
             };
@@ -481,6 +629,9 @@ impl<L: Logic> EventSession<L> {
             };
             let changes = self.change_log(partition);
             log.seq = through.unwrap_or(0);
+            log.whole_through = log.seq;
+            let base = self.exactly_once.then(|| state.alone());
+            let mut read = Vec::new();
             for name in changes.list()? {
                 let Some(seq) = name
                     .strip_suffix(".json")
@@ -501,16 +652,28 @@ impl<L: Logic> EventSession<L> {
                 log.bytes += bytes.len();
                 let change: ChangeFile = serde_json::from_slice(&bytes)
                     .map_err(|e| unreadable(changes.describe(&name), e.to_string()))?;
-                for batch in change.changes {
+                for batch in &change.changes {
                     self.logic
-                        .apply_changes(&mut state.state, batch)
+                        .apply_changes(&mut state.state, batch.clone())
                         .map_err(|e| unreadable(changes.describe(&name), e))?;
                 }
                 state.applied = change.applied.or(state.applied);
                 state.latest = change.latest.or(state.latest);
+                if self.exactly_once {
+                    read.push((seq, change));
+                }
             }
+            log.confirmed = log.seq;
             if self.logic.track_changes(&mut state.state) {
                 log.saved = Some(state.alone());
+                // A file of the old exactly-once form (committed states inside) is
+                // reconciled as it was written.
+                let legacy = state.committed.is_some() || !state.unconfirmed.is_empty();
+                if let Some(base) = base
+                    && !legacy
+                {
+                    log.loaded = Some((base, read));
+                }
             }
             self.logs.insert(partition, log);
             self.partitions.insert(partition, state);
@@ -666,6 +829,9 @@ impl<L: Logic> EventSession<L> {
             .iter()
             .take_while(|(at, _)| committed.is_none_or(|committed| *at <= committed))
             .count();
+        if self.exactly_once {
+            return self.save_unconfirmed(partition, through);
+        }
         let log = self.logs.get_mut(&partition).expect("by changes");
         if through == 0 && !log.failed {
             return Ok(());
@@ -683,14 +849,6 @@ impl<L: Logic> EventSession<L> {
             saved.applied = Some(saved.applied.map_or(at, |a| a.max(at)));
             saved.latest = latest.or(saved.latest);
             batches.push(changes);
-        }
-        if self.exactly_once {
-            // The whole state, with the committed one and those between (save_whole): built
-            // from the saved copy at the commit, not cloned after every batch.
-            let snapshot = saved.alone();
-            self.write_whole(partition, committed, snapshot)?;
-            self.logs.get_mut(&partition).expect("by changes").failed = false;
-            return Ok(());
         }
         let change = serde_json::to_vec(&ChangeFile {
             applied: saved.applied,
@@ -723,6 +881,49 @@ impl<L: Logic> EventSession<L> {
         log.files
             .retain(|seq| changes.remove(&Self::change_file(*seq)).is_err());
         log.failed = false;
+        Ok(())
+    }
+
+    /// Exactly-once: the batches through the committed position as a change file, kept as
+    /// unconfirmed until their transaction commits (`transaction_committed`).
+    fn save_unconfirmed(&mut self, partition: u32, through: usize) -> Result<(), String> {
+        let changes = self.change_log(partition);
+        let pending = self.pending.entry(partition).or_default();
+        let log = self.logs.get_mut(&partition).expect("by changes");
+        for (at, kept) in pending.drain(..through) {
+            if let Kept::Changes { latest, changes } = kept {
+                log.unwritten.push((at, latest, changes));
+            }
+        }
+        if log.unwritten.is_empty() {
+            return Ok(());
+        }
+        let applied = log.unwritten.iter().map(|(at, _, _)| *at).max();
+        let latest = log
+            .unwritten
+            .iter()
+            .rev()
+            .find_map(|(_, latest, _)| *latest);
+        let batches: Vec<Value> = log.unwritten.iter().map(|(_, _, c)| c.clone()).collect();
+        let bytes = serde_json::to_vec(&ChangeFile {
+            applied,
+            latest,
+            changes: batches.clone(),
+        })
+        .map_err(|e| e.to_string())?;
+        let seq = log.seq + 1;
+        changes.write(&Self::change_file(seq), &bytes)?;
+        log.seq = seq;
+        log.unwritten.clear();
+        log.files.push(seq);
+        log.bytes += bytes.len();
+        log.unconfirmed.push(Unconfirmed {
+            seq,
+            size: bytes.len(),
+            applied,
+            latest,
+            changes: batches,
+        });
         Ok(())
     }
 
@@ -1121,7 +1322,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn exactly_once_writes_the_whole_file_and_clears_the_change_log() {
+    async fn a_stream_switched_to_exactly_once_goes_on_from_the_change_log() {
         let dir = tempfile::tempdir().unwrap();
         let mut windows = session(dir.path());
         for position in 0..3 {
@@ -1132,12 +1333,12 @@ mod tests {
             windows.committed(&[commit(position)]).await.unwrap();
         }
         assert_eq!(change_files(dir.path()).len(), 2);
-        // The same stream with exactly-once: the log is read, then folded at its first save.
+        // The same stream with exactly-once: the log is read, and its saves go on from it.
         let mut once = session(dir.path()).exactly_once(true);
         once.transform(batch(&[(3, 2, "a", 1.0)])).await.unwrap();
         once.committed(&[commit(3)]).await.unwrap();
-        assert!(change_files(dir.path()).is_empty());
-        let mut restarted = session(dir.path());
+        TransformSession::transaction_committed(&mut once, &[commit(3)]);
+        let mut restarted = session(dir.path()).exactly_once(true);
         let output = restarted
             .transform(batch(&[(4, 61, "b", 1.0)]))
             .await
@@ -1358,6 +1559,108 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn exactly_once_saves_write_change_files_and_commits_fold_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut windows = session(dir.path()).exactly_once(true);
+        windows.transform(batch(&[(0, 0, "a", 1.0)])).await.unwrap();
+        windows.committed(&[commit(0)]).await.unwrap();
+        assert!(
+            !dir.path().join("partition-0.json").exists(),
+            "not committed yet"
+        );
+        TransformSession::transaction_committed(&mut windows, &[commit(0)]);
+        // The first commit writes the whole state.
+        let whole = std::fs::read(dir.path().join("partition-0.json")).unwrap();
+        assert!(change_files(dir.path()).is_empty());
+        for position in 1..4 {
+            windows
+                .transform(batch(&[(position, 1, "a", 1.0)]))
+                .await
+                .unwrap();
+            windows.committed(&[commit(position)]).await.unwrap();
+            TransformSession::transaction_committed(&mut windows, &[commit(position)]);
+        }
+        assert_eq!(
+            std::fs::read(dir.path().join("partition-0.json")).unwrap(),
+            whole
+        );
+        assert_eq!(change_files(dir.path()).len(), 3);
+        let mut restarted = session(dir.path()).exactly_once(true);
+        let output = restarted
+            .transform(batch(&[(4, 61, "b", 1.0)]))
+            .await
+            .unwrap();
+        assert_eq!(results(&output)[0]["n"], json!(4));
+    }
+
+    #[tokio::test]
+    async fn exactly_once_counts_each_message_once_through_folds_with_commits_behind() {
+        // Each transaction commits after the next save (I-766), across more saves than a log
+        // holds before it is folded; the restart reads again from the save not committed.
+        let dir = tempfile::tempdir().unwrap();
+        let mut windows = session(dir.path()).exactly_once(true);
+        let last = MAX_CHANGE_FILES as i64 + 40;
+        for position in 0..=last {
+            windows
+                .transform(batch(&[(position, 1, "a", 1.0)]))
+                .await
+                .unwrap();
+            windows.committed(&[commit(position)]).await.unwrap();
+            if position > 0 {
+                TransformSession::transaction_committed(&mut windows, &[commit(position - 1)]);
+            }
+        }
+        assert!(change_files(dir.path()).len() < MAX_CHANGE_FILES);
+        let mut restarted = session(dir.path()).exactly_once(true);
+        let output = restarted
+            .transform(batch(&[(last, 1, "a", 1.0), (last + 1, 61, "b", 1.0)]))
+            .await
+            .unwrap();
+        let closed = results(&output);
+        assert_eq!(closed.len(), 1, "{closed:?}");
+        assert_eq!(
+            closed[0]["n"],
+            json!(last + 1),
+            "each position counted once"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_exactly_once_file_of_the_old_form_is_reconciled_as_written() {
+        // As exactly-once wrote it before the change log: the newest state (positions 0 and
+        // 1) with the committed one (position 0) inside.
+        let window = |n: u64| {
+            format!(
+                r#"{{"open":{{"a":{{"0":[60000,{{"count":{n},"seen":[0,{n}],"sum":[0.0,{n}.0],
+                "min":[null,1.0],"max":[null,1.0],"distinct":[[],[]]}}]}}}}}}"#
+            )
+        };
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("partition-0.json"),
+            format!(
+                r#"{{"applied":1,"latest":1000,"windows":{},
+                "committed":{{"applied":0,"latest":0,"windows":{}}}}}"#,
+                window(2),
+                window(1)
+            ),
+        )
+        .unwrap();
+        // Read again from 1: its transaction did not commit.
+        let mut restarted = session(dir.path()).exactly_once(true);
+        let output = restarted
+            .transform(batch(&[(1, 1, "a", 1.0), (2, 61, "b", 1.0)]))
+            .await
+            .unwrap();
+        assert_eq!(results(&output)[0]["n"], json!(2));
+        // Written again in the new form, without the committed state inside.
+        let saved: Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("partition-0.json")).unwrap())
+                .unwrap();
+        assert!(saved.get("committed").is_none(), "{saved}");
+    }
+
+    #[tokio::test]
     async fn exactly_once_windows_of_a_transaction_that_did_not_commit_are_dropped() {
         let dir = tempfile::tempdir().unwrap();
         let mut windows = session(dir.path()).exactly_once(true);
@@ -1444,8 +1747,8 @@ mod tests {
 /// -- --ignored window_save_cost --nocapture`). Measured 2026-12-06 on a laptop SSD, a
 /// 100-event batch at 10k / 100k / 1M open windows: before, 2 / 20 / 800 ms a batch and
 /// 17 / 140 / 2,700 ms its commit; with the end index and the change log, under 1 ms a batch
-/// and 5 ms a commit at each. With exactly-once, 800 ms a batch at a million before; now
-/// under 3 ms a batch, and 290 ms / 6.5 s a commit at 100k / 1M (whole states).
+/// and 5 ms a commit at each. With exactly-once, before: 800 ms a batch and 6.5 s a commit at
+/// a million (whole states); now under 1 ms and about 6 ms, as without it.
 #[cfg(test)]
 mod window_save_cost {
     use mage_service_core::manifest::{LatePolicy, TimeFormat};
