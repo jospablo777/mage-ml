@@ -32,6 +32,35 @@ class LoadArtifactTest(unittest.TestCase):
         X = np.array([[0.0], [1.0], [2.0]])
         return LinearRegression().fit(X, 2 * X[:, 0] + 1)
 
+    def test_a_replaced_file_or_a_new_loader_keeps_one_model_in_memory(self):
+        """A model retrained to the same path every day, or loaded with a lambda made on each
+        call, kept every version in a long-running worker (I-865)."""
+        path = self.path('weights.txt')
+        for version in range(5):
+            with open(path, 'w') as file:
+                file.write(str(version))
+            stamp = time.time() + version
+            os.utime(path, (stamp, stamp))
+            loaded = models.load_artifact('models/weights.txt', loader=lambda p: open(p).read())
+            self.assertEqual(loaded, str(version))
+        self.assertEqual(len(models._artifacts), 1)
+        # The same file and loader: loaded once, from the cache after.
+        calls = []
+
+        def loader(p):
+            calls.append(p)
+            return open(p).read()
+
+        models.load_artifact('models/weights.txt', loader=loader)
+        models.load_artifact('models/weights.txt', loader=loader)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(models._artifacts), 1)
+        # A loader named by an equal string made at run time is the same loader.
+        with patch.object(models, '_read', return_value='read') as read:
+            models.load_artifact('models/weights.txt', loader=''.join(['pick', 'le']))
+            models.load_artifact('models/weights.txt', loader=''.join(['pi', 'ckle']))
+        self.assertEqual(read.call_count, 1)
+
     def test_skops_and_joblib_files_load_from_a_path_in_the_project(self):
         import joblib
         import skops.io

@@ -332,14 +332,23 @@ def load_artifact(path: str, loader: Any = None, **options):
                 f'{path}: the suffix does not say which framework reads it; pass loader=, '
                 f'one of {", ".join(sorted(LOADER_MODULES))}, or a function that takes the path.'
             )
-    key = (absolute, os.path.getmtime(absolute), loader if isinstance(loader, str) else id(loader),
-           tuple(sorted((k, repr(v)) for k, v in options.items())))
+    # One entry per file, loader and options: a file replaced in place (a model retrained to
+    # the same path) or a loader function made again on each call (a lambda) replaces the
+    # entry, instead of keeping every version in a long-running worker's memory.
+    slot = (absolute, loader if isinstance(loader, str) else 'function',
+            tuple(sorted((k, repr(v)) for k, v in options.items())))
+    # The loader itself, not its id(): a collected function's id is reused by the next one,
+    # which then got the model another function had loaded.
+    version = (os.path.getmtime(absolute), loader)
     with _lock:
-        if key in _artifacts:
-            return _artifacts[key]
+        cached = _artifacts.get(slot)
+        same_loader = cached and (cached[0][1] == loader if isinstance(loader, str)
+                                  else cached[0][1] is loader)
+        if cached and cached[0][0] == version[0] and same_loader:
+            return cached[1]
     model = loader(absolute) if callable(loader) else _read(loader, absolute, options)
     with _lock:
-        _artifacts[key] = model
+        _artifacts[slot] = (version, model)
     return model
 
 
