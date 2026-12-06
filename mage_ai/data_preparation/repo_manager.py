@@ -272,8 +272,9 @@ def init_repo(
             cluster_type=cluster_type,
         )
     elif project_type == ProjectType.SUB:
+        # Expanded: '~/.mage_data' made a folder named ~ where `mage init` ran (I-906).
         os.makedirs(
-            os.getenv(MAGE_DATA_DIR_ENV_VAR) or DEFAULT_MAGE_DATA_DIR,
+            os.path.expanduser(os.getenv(MAGE_DATA_DIR_ENV_VAR) or DEFAULT_MAGE_DATA_DIR),
             exist_ok=True,
         )
         copy_template_directory('repo', repo_path)
@@ -283,8 +284,9 @@ def init_repo(
             project_uuid=project_uuid,
         )
     else:
+        # Expanded: '~/.mage_data' made a folder named ~ where `mage init` ran (I-906).
         os.makedirs(
-            os.getenv(MAGE_DATA_DIR_ENV_VAR) or DEFAULT_MAGE_DATA_DIR,
+            os.path.expanduser(os.getenv(MAGE_DATA_DIR_ENV_VAR) or DEFAULT_MAGE_DATA_DIR),
             exist_ok=True,
         )
         copy_template_directory('repo', repo_path)

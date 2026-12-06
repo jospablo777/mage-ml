@@ -31,7 +31,10 @@ def copy_template_directory(template_path: str, dest_path: str) -> None:
     )
     if not os.path.exists(template_path):
         raise IOError(f'Could not find templates for {template_path}.')
-    shutil.copytree(template_path, dest_path)
+    # Copied with today's times: copytree's copy2 kept the templates' months-old access and
+    # change times, and cleaners that remove files unread for days (macOS's dirhelper in the
+    # temporary folder) removed a new project's files the first night (I-906).
+    shutil.copytree(template_path, dest_path, copy_function=shutil.copy)
     chmod(dest_path, stat.S_IRWXU)
 
 
