@@ -16,6 +16,7 @@ from mage_ai.settings.platform.utils import full_paths_for_all_projects
 from mage_ai.settings.repo import get_repo_path
 from mage_ai.shared.array import find
 from mage_ai.shared.dates import utc_now, week_of_month
+from mage_ai.shared.file_lock import locked
 from mage_ai.shared.hash import extract, index_by
 from mage_ai.shared.io import safe_write
 from mage_ai.shared.path_fixer import add_absolute_path, get_path_parts
@@ -339,6 +340,14 @@ class GlobalDataProduct:
         self.save(delete=True)
 
     def save(self, delete: bool = False) -> None:
+        # global_data_products.yaml holds every product: read, changed and written back under
+        # a lock, or saves at once from two processes (two servers on one project, a kernel)
+        # lost each other's products: 8 threads saving 80 kept 10 (I-937).
+        with locked(os.path.join(self.repo_path or get_repo_path(), '.mage',
+                                 'global_data_products.lock')):
+            self.__save(delete=delete)
+
+    def __save(self, delete: bool = False) -> None:
         mapping = index_by(lambda x: x.uuid, self.load_all(self.repo_path))
 
         if delete:

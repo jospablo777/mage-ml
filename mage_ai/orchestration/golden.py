@@ -385,9 +385,11 @@ def record(pipeline, pipeline_run) -> Dict[str, Any]:
         blocks={uuid: entry['outputs'] for uuid, entry in blocks.items()},
         effects={name: dict(probes[name], count=counted[name]) for name in sorted(probes)},
     )
+    from mage_ai.shared.io import safe_write
+
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w', encoding='utf8') as file:
-        yaml.safe_dump(document, file, sort_keys=False, width=100)
+    # Whole or not at all: a test run reading it while it was rewritten read it cut (I-937).
+    safe_write(path, yaml.safe_dump(document, sort_keys=False, width=100))
     return document
 
 

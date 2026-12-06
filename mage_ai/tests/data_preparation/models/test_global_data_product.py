@@ -477,3 +477,27 @@ class GlobalDataProductTest(DBTestCase):
         self.assertEqual(gdp.outdated_after, dict(seconds=777))
         self.assertEqual(gdp.outdated_starting_at, dict(day_of_month=40))
         self.assertEqual(gdp.settings, dict(mage=dict(partitions=3)))
+
+
+class GlobalDataProductSaveTest(DBTestCase):
+    def test_saves_at_once_keep_every_product(self):
+        # Each save reads global_data_products.yaml, changes it and writes it back: without
+        # a lock, 8 threads saving 80 products kept 10 (I-937).
+        import tempfile
+        import threading
+
+        folder = tempfile.mkdtemp()
+
+        def save(k):
+            for n in range(10):
+                GlobalDataProduct(f'p{k}_{n}', object_type='pipeline', object_uuid='x',
+                                  repo_path=folder).save()
+
+        threads = [threading.Thread(target=save, args=(k,)) for k in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(len(GlobalDataProduct.load_all(folder)), 80)
+        GlobalDataProduct('p0_0', repo_path=folder).delete()
+        self.assertEqual(len(GlobalDataProduct.load_all(folder)), 79)

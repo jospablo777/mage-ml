@@ -4,6 +4,7 @@ from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.GenericResource import GenericResource
 from mage_ai.data_preparation import contracts
 from mage_ai.settings.repo import get_repo_path
+from mage_ai.shared.io import safe_write
 
 
 def _first(query: Dict, key: str) -> Optional[str]:
@@ -58,7 +59,7 @@ class DataContractResource(GenericResource):
         except contracts.ContractError as error:
             raise ApiError(dict(code=400, message=str(error)))
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(document, encoding='utf-8')
+        safe_write(str(path), document)
         return cls(dict(
             content=document,
             file_path=f'{contracts.CONTRACTS_FOLDER}/{path.name}',
