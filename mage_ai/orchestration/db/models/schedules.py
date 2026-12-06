@@ -1,4 +1,5 @@
 import collections
+import os
 import traceback
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -86,6 +87,20 @@ pipeline_schedule_event_matcher_association_table = Table(
 )
 
 
+
+def repo_path_forms(repo_path: str) -> List[str]:
+    """
+    The project's path as given and with its links resolved. macOS reports /var/... as
+    /private/var/...: a trigger stored under one form was not found under the other, and it
+    never ran, without a word.
+    """
+    forms = [repo_path]
+    if repo_path:
+        real = os.path.realpath(repo_path)
+        if real != repo_path:
+            forms.append(real)
+    return forms
+
 class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
     name = Column(String(255))
     description = Column(Text)
@@ -118,7 +133,7 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
 
         return cls.query.filter(
             or_(
-                PipelineSchedule.repo_path == get_repo_path(),
+                PipelineSchedule.repo_path.in_(repo_path_forms(get_repo_path())),
                 PipelineSchedule.repo_path.is_(None),
             )
         )
@@ -1984,7 +1999,7 @@ class GenericJob(BaseModel):
     def repo_query(cls):
         return cls.query.filter(
             or_(
-                GenericJob.repo_path == get_repo_path(),
+                GenericJob.repo_path.in_(repo_path_forms(get_repo_path())),
                 GenericJob.repo_path.is_(None),
             )
         )
