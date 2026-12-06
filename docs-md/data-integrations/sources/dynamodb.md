@@ -66,7 +66,10 @@ The source runs on the engine (`mage-service`), installed with
   page is read while one is written, and a page is kept as its text, each item read as it
   is written. 50,000 items: 0.6 s and 29 MB (the Python program: 2.4 s and 137 MB). Throttling and
   DynamoDB's own failures are tried again (10 tries per call); a read cut short after that
-  continues from the last page whose rows were written.
+  continues from the last page whose rows were written. Calls tried again are told in the
+  log after each read, in one WARNING line: how many, the time spent waiting and the last
+  error (`DynamoDB answered 12 calls with a retryable error, tried again after 3.1 s of
+  waits in all; the last: Scan: ...`). A slow sync of a throttled table names its cause.
 - Different from the Python program: it wrote each value in DynamoDB's typed form
   (`{"N": "2"}`) and, through its catalog, only the key's attributes; it read 100 items per
   request, had no endpoint setting, needed keys unless `role_arn` was set, failed the

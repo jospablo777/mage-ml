@@ -24,7 +24,7 @@
 //! (Python's catalog was empty); a binary key is typed as text (its base64), where Python
 //! wrote the type `binary`, which JSON schema has not.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mage_aws::{CallError, Credentials, JsonApi, Protocol};
@@ -103,11 +103,21 @@ fn call_error(error: CallError) -> SingerError {
     }
 }
 
+/// Calls tried again since the log last told of them: a throttled scan waits without a
+/// line otherwise, and a slow sync has no cause in its log.
+#[derive(Default)]
+struct Retried {
+    calls: u64,
+    waited: Duration,
+    last: String,
+}
+
 /// One call, tried again on throttling and the service's failures with a growing wait;
 /// the answer's text.
 async fn call_text(
     api: Arc<JsonApi>,
     attempts: u32,
+    retried: Arc<Mutex<Retried>>,
     action: &'static str,
     body: String,
 ) -> Result<String, SingerError> {
@@ -120,6 +130,11 @@ async fn call_text(
             }
             Err(error) if error.retryable && attempt < attempts => {
                 let wait = Duration::from_millis(50 << attempt.min(9)).min(Duration::from_secs(20));
+                if let Ok(mut retried) = retried.lock() {
+                    retried.calls += 1;
+                    retried.waited += wait;
+                    retried.last = format!("{action}: {}", error.message);
+                }
                 tokio::time::sleep(wait).await;
                 attempt += 1;
             }
@@ -193,6 +208,7 @@ pub struct DynamoSource {
     attempts: u32,
     /// How a read cut short is tried again.
     retry: mage_singer::RetryPolicy,
+    retried: Arc<Mutex<Retried>>,
 }
 
 impl DynamoSource {
@@ -259,6 +275,7 @@ impl DynamoSource {
             sample_size,
             attempts: ATTEMPTS,
             retry: mage_singer::RetryPolicy::from_env(),
+            retried: Arc::default(),
         })
     }
 
@@ -273,6 +290,7 @@ impl DynamoSource {
         let text = self.handle.block_on(call_text(
             self.api.clone(),
             self.attempts,
+            self.retried.clone(),
             action,
             body.dumps(),
         ))?;
@@ -288,6 +306,7 @@ impl DynamoSource {
         let text = self.handle.block_on(call_text(
             self.streams.clone(),
             self.attempts,
+            self.retried.clone(),
             action,
             body.dumps(),
         ))?;
@@ -298,6 +317,7 @@ impl DynamoSource {
         self.handle.spawn(call_text(
             self.api.clone(),
             self.attempts,
+            self.retried.clone(),
             "Scan",
             body.dumps(),
         ))
@@ -307,6 +327,23 @@ impl DynamoSource {
         self.handle
             .block_on(scan)
             .map_err(|e| invalid(format!("DynamoDB Scan: {e}")))?
+    }
+
+    /// The calls tried again since the last time, as a line for the log.
+    pub(crate) fn take_retried(&self) -> Option<String> {
+        let mut retried = self.retried.lock().ok()?;
+        if retried.calls == 0 {
+            return None;
+        }
+        let taken = std::mem::take(&mut *retried);
+        Some(format!(
+            "DynamoDB answered {} {} with a retryable error, tried again after {:.1} s of \
+             waits in all; the last: {}",
+            taken.calls,
+            if taken.calls == 1 { "call" } else { "calls" },
+            taken.waited.as_secs_f64(),
+            taken.last
+        ))
     }
 
     /// `--test_connection`: DynamoDB answers with these credentials.
@@ -542,6 +579,10 @@ impl DynamoSource {
             .unwrap_or_default();
         let mut counts = Counts::new();
         for entry in entries {
+            // Calls outside a stream's read (DescribeTable, the stream's shards).
+            if let Some(note) = self.take_retried() {
+                log("WARNING", &note, PyValue::Dict(Vec::new()));
+            }
             let log_based =
                 entry.get("replication_method").and_then(PyValue::as_str) == Some("LOG_BASED");
             let mut entry = entry.clone();
@@ -590,6 +631,9 @@ impl DynamoSource {
             plan.schema_line = crate::log_based::schema_line(plan)?;
             counts.extend(self.scan_streams(&plans, out, log)?);
             self.scanned(&id, &table, out)?;
+        }
+        if let Some(note) = self.take_retried() {
+            log("WARNING", &note, PyValue::Dict(Vec::new()));
         }
         Ok(counts)
     }
@@ -715,6 +759,10 @@ struct Session<'a> {
 impl SourceSession for Session<'_> {
     fn open(&mut self) -> Result<(), SingerError> {
         Ok(())
+    }
+
+    fn retried(&mut self) -> Option<String> {
+        self.source.take_retried()
     }
 
     fn read(&mut self, stream: &StreamPlan, rows: &mut RowLines<'_>) -> Result<(), SingerError> {

@@ -837,6 +837,11 @@ pub trait SourceSession {
     fn open(&mut self) -> Result<(), SingerError>;
     /// Writes the lines of the stream's batch past its first `rows.read()` rows.
     fn read(&mut self, stream: &StreamPlan, rows: &mut RowLines<'_>) -> Result<(), SingerError>;
+    /// Calls the source tried again inside its last read (throttling, a lost answer), as a
+    /// line the sync logs after the read; none by default.
+    fn retried(&mut self) -> Option<String> {
+        None
+    }
     /// LOG_BASED, after the initial read: the position the next sync reads the log after.
     fn log_position(&mut self, stream: &StreamPlan) -> Result<u64, SingerError> {
         Err(invalid(format!(
@@ -1062,6 +1067,16 @@ pub fn sync(
             }
             .and_then(|()| rows.write());
             read = rows.read;
+            if let Some(note) = session.retried() {
+                log(
+                    "WARNING",
+                    &format!("Reading stream {}: {note}", stream.tap_stream_id),
+                    PyValue::Dict(vec![(
+                        "stream".into(),
+                        PyValue::Str(stream.tap_stream_id.clone()),
+                    )]),
+                );
+            }
             if let (Some(position), Some(written)) = (after, rows.written_lsn) {
                 after = Some(position.max(written));
             }

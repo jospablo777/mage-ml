@@ -220,16 +220,9 @@ fn discovery_types_the_key_and_the_sampled_attributes() {
     assert!(scans[1].contains(r#""Limit": 2"#), "{}", scans[1]);
 }
 
-#[test]
-fn a_scan_cut_short_continues_after_its_last_row() {
-    let runtime = runtime();
-    // Pages of three items; the page from item 6 fails once.
-    // Items big enough that the lines of the first pages are written before the failure.
-    let fake = fake(padded(10, 400_000), 3, Some(6));
-    // Discovery reads the first page only, so the failure falls in the sync.
-    let source = source(&fake.url, &runtime, r#", "discover_sample_size": 3"#);
-    let (catalog, _) = source.discover(Some(&["orders".to_string()])).unwrap();
-    let mut catalog = catalog;
+/// The catalog of the fake's table, every attribute selected.
+fn selected_orders(source: &DynamoSource) -> PyValue {
+    let (mut catalog, _) = source.discover(Some(&["orders".to_string()])).unwrap();
     if let Some(PyValue::List(streams)) = catalog.get("streams").cloned() {
         let selected: Vec<PyValue> = streams
             .into_iter()
@@ -252,6 +245,56 @@ fn a_scan_cut_short_continues_after_its_last_row() {
             .collect();
         catalog.set("streams", PyValue::List(selected));
     }
+    catalog
+}
+
+#[test]
+fn calls_tried_again_inside_a_read_are_logged() {
+    let runtime = runtime();
+    // Pages of three items; the page from item 3 answers 500 once, and the call is tried
+    // again inside the read, where the sync's own retries do not see it.
+    let fake = fake(items(9), 3, Some(3));
+    let source = source(&fake.url, &runtime, r#", "discover_sample_size": 3"#).with_retries(
+        3,
+        mage_singer::RetryPolicy {
+            retries: 0,
+            first_wait: std::time::Duration::ZERO,
+            max_wait: std::time::Duration::ZERO,
+        },
+    );
+    let catalog = selected_orders(&source);
+    let mut warnings = Vec::new();
+    let mut log = |level: &str, message: &str, _: PyValue| {
+        if level == "WARNING" {
+            warnings.push(message.to_string());
+        }
+    };
+    let counts = source
+        .sync(&catalog, None, None, &mut Vec::new(), &mut log)
+        .unwrap();
+    assert_eq!(counts, vec![("orders".to_string(), 9)]);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with(
+            "Reading stream orders: DynamoDB answered 1 call with a retryable error, tried again \
+             after 0.1 s of waits in all; the last: Scan: "
+        ),
+        "{warnings:?}"
+    );
+    assert!(warnings[0].contains("busy"), "{warnings:?}");
+    // Told once: the next sync starts with nothing to tell.
+    assert!(source.take_retried().is_none());
+}
+
+#[test]
+fn a_scan_cut_short_continues_after_its_last_row() {
+    let runtime = runtime();
+    // Pages of three items; the page from item 6 fails once.
+    // Items big enough that the lines of the first pages are written before the failure.
+    let fake = fake(padded(10, 400_000), 3, Some(6));
+    // Discovery reads the first page only, so the failure falls in the sync.
+    let source = source(&fake.url, &runtime, r#", "discover_sample_size": 3"#);
+    let catalog = selected_orders(&source);
     fake.scans.lock().unwrap().clear();
     let mut out = Vec::new();
     let mut warnings = Vec::new();
