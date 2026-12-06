@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import BookmarkValues, { BookmarkValuesMapping } from '../BookmarkValues';
 import Button from '@oracle/elements/Button';
@@ -43,6 +43,9 @@ function RunPipelinePopup({
   variables,
 }: RunPipelinePopupProps) {
   const [bookmarkValues, setBookmarkValues] = useState<{BookmarkValuesMapping}>(null);
+  // Once per popup: a double click started the pipeline twice (two run-once triggers), as
+  // both clicks ran before the popup closed (I-886).
+  const submitted = useRef<boolean>(false);
 
   const [enableVariablesOverwrite, setEnableVariablesOverwrite] = useState<boolean>(true);
   const [runtimeVariables, setRuntimeVariables] = useState<{
@@ -140,6 +143,10 @@ function RunPipelinePopup({
           <Button
             disabled={variableProblems.length >= 1}
             onClick={() => {
+              if (submitted.current) {
+                return;
+              }
+              submitted.current = true;
               onSuccess({
                 pipeline_schedule: finalPipelineSchedulePayload,
               });
