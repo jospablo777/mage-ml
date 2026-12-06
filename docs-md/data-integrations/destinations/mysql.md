@@ -77,6 +77,9 @@ Apple silicon):
   runs the previous one; each value is the same SQL expression the Python program writes.
 - Batches of one stream running at the same time wait for each other's `CREATE TABLE`
   (a named lock), where they raced before.
+- A column the stream now sends as a number (`DOUBLE`, `DECIMAL`) that the table holds as a
+  whole-number type stops the sync before it writes a row, with the `ALTER TABLE` that
+  changes the column: MySQL rounded the values (9.5 written as 10).
 - A column added to the stream's schema while a run is under way is added to the table
   before its rows are written.
 - A batch that fails because the connection was lost, the server restarted, or a deadlock

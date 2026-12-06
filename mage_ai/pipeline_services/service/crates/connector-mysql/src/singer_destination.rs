@@ -381,18 +381,52 @@ async fn add_missing_columns(
     lower_case: bool,
     columns: &[Column],
 ) -> Result<(), SingerError> {
-    let current: Vec<String> = conn
+    let described: Vec<(String, String)> = conn
         .exec(
-            "SELECT column_name FROM information_schema.columns \
+            "SELECT column_name, data_type FROM information_schema.columns \
              WHERE table_name = ? AND table_schema = ?",
             (table, database),
         )
         .await
         .map_err(|e| error("reading the table's columns", e))?;
-    let current: Vec<String> = current
-        .into_iter()
-        .map(|c| if lower_case { c.to_lowercase() } else { c })
+    let current: Vec<String> = described
+        .iter()
+        .map(|(c, _)| {
+            if lower_case {
+                c.to_lowercase()
+            } else {
+                c.clone()
+            }
+        })
         .collect();
+    // Numbers into a whole-number column were rounded without a word (9.5 written as 10).
+    // Checked before any row is written (I-887).
+    const WHOLE: [&str; 5] = ["tinyint", "smallint", "mediumint", "int", "bigint"];
+    for column in columns.iter().filter(|c| !c.is_array()) {
+        let name = clean_column_name(&column.name, lower_case);
+        let sent = column.type_converted.to_uppercase();
+        let held = described
+            .iter()
+            .find(|(c, _)| {
+                (if lower_case {
+                    c.to_lowercase()
+                } else {
+                    c.clone()
+                }) == name
+            })
+            .map(|(_, kind)| kind.to_lowercase());
+        if let Some(held) = held
+            && WHOLE.contains(&held.as_str())
+            && (sent.starts_with("DOUBLE") || sent.starts_with("DECIMAL"))
+        {
+            return Err(SingerError::Invalid(format!(
+                "Column {name:?} of {database}.{table} is {held}, and the stream now sends it \
+                 as {sent}: its values would be rounded to whole numbers. Nothing was written. \
+                 Change the column first (ALTER TABLE `{database}`.`{table}` MODIFY `{name}` \
+                 {sent}), or keep the source's type."
+            )));
+        }
+    }
     let new_columns: Vec<&Column> = columns
         .iter()
         .filter(|c| !current.contains(&clean_column_name(&c.name, lower_case)))
