@@ -90,15 +90,47 @@ def load(repo_path: str) -> List[Dict[str, Any]]:
 
 
 def _save(repo_path: str, entries: List[Dict[str, Any]]) -> None:
-    cleaned = [
-        {k: e[k] for k in FIELDS if e.get(k) not in (None, '') and
-         not (k == 'output' and e[k] == 'output_0')}
-        for e in entries
-    ]
+    """
+    Writes the datasets into datasets.yaml in place: the file's comments, its other keys
+    (tags) and the datasets it already had keep their text; a dataset's fields are set or
+    removed one by one. Rewriting the file whole dropped its comments and any key this
+    module did not know (I-912).
+    """
+    from ruamel.yaml import YAML
+    from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+    round_trip = YAML()
+    round_trip.preserve_quotes = True
+    round_trip.indent(mapping=2, sequence=4, offset=2)
     path = _path(repo_path)
+    document = None
+    if os.path.isfile(path):
+        with open(path, encoding='utf-8') as file:
+            document = round_trip.load(file)
+    if not isinstance(document, CommentedMap):
+        document = CommentedMap()
+    existing = document.get('datasets')
+    if not isinstance(existing, CommentedSeq):
+        existing = CommentedSeq()
+    by_id = {str(e.get('id')): e for e in existing if isinstance(e, CommentedMap)}
+
+    saved = CommentedSeq()
+    for entry in entries:
+        wanted = {k: entry[k] for k in FIELDS if entry.get(k) not in (None, '', {}) and
+                  not (k == 'output' and entry[k] == 'output_0')}
+        target = by_id.get(str(entry.get('id')))
+        if target is None:
+            target = CommentedMap()
+        for key in [k for k in target if k in FIELDS and k not in wanted]:
+            del target[key]
+        for key, value in wanted.items():
+            if target.get(key) != value:
+                target[key] = value
+        saved.append(target)
+    document['datasets'] = saved
     temporary = f'{path}.tmp'
     with open(temporary, 'w', encoding='utf-8') as file:
-        yaml.safe_dump(dict(datasets=cleaned), file, sort_keys=False, allow_unicode=True)
+        round_trip.dump(document, file)
     os.replace(temporary, path)
 
 
@@ -126,13 +158,18 @@ def validate(repo_path: str, entry: Dict[str, Any]) -> Dict[str, Any]:
 def register(repo_path: str, entry: Dict[str, Any]) -> Dict[str, Any]:
     """Adds or replaces a dataset by id."""
     entry = validate(repo_path, entry)
-    entries = [e for e in load(repo_path) if e.get('id') != entry['id']]
-    taken = [e['id'] for e in entries
-             if (e.get('pipeline'), e.get('block'), e.get('output')) ==
+    current = load(repo_path)
+    taken = [e['id'] for e in current if e.get('id') != entry['id'] and
+             (e.get('pipeline'), e.get('block'), e.get('output')) ==
              (entry['pipeline'], entry['block'], entry['output'])]
     if taken:
         raise DatasetError(f'That output is the dataset {taken[0]} already.')
-    _save(repo_path, entries + [entry])
+    # A dataset registered again keeps its place in the file.
+    if any(e.get('id') == entry['id'] for e in current):
+        entries = [entry if e.get('id') == entry['id'] else e for e in current]
+    else:
+        entries = current + [entry]
+    _save(repo_path, entries)
     return entry
 
 

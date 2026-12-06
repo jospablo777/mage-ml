@@ -240,3 +240,28 @@ class DatasetsTest(DBTestCase):
         self.assertEqual(datasets.describe_age(3600), '1 hour')
         self.assertEqual(datasets.describe_age(150), '2 minutes')
         self.assertEqual(datasets.describe_age(9), '9 seconds')
+
+    def test_registering_keeps_the_files_comments_and_other_keys(self):
+        # The file was rewritten whole: comments, tags and other keys were lost (I-912).
+        self.register(id='first_sales', block=self.load_uuid, owner='ana@example.com')
+        path = Path(self.repo_path, datasets.FILE)
+        text = path.read_text()
+        path.write_text(
+            '# Datasets the sales team relies on.\n'
+            'tags:\n  finance:\n    readers: admin  # the auditors\n'
+            + text.replace('owner: ana@example.com',
+                           'owner: ana@example.com  # until March'),
+        )
+        self.register(id='daily_totals', block=self.total_uuid)
+        self.register(id='first_sales', block=self.load_uuid, owner='bo@example.com')
+        saved = path.read_text()
+        self.assertIn('# Datasets the sales team relies on.', saved)
+        self.assertIn('readers: admin  # the auditors', saved)
+        self.assertIn('owner: bo@example.com', saved)
+        self.assertEqual([e['id'] for e in datasets.load(self.repo_path)],
+                         ['first_sales', 'daily_totals'])
+        datasets.unregister(self.repo_path, 'daily_totals')
+        saved = path.read_text()
+        self.assertNotIn('daily_totals', saved)
+        self.assertIn('tags:', saved)
+        self.assertEqual(yaml.safe_load(saved)['tags'], dict(finance=dict(readers='admin')))
