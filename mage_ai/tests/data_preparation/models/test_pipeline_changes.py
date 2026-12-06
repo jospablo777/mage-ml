@@ -170,3 +170,19 @@ class StaleCopiesTest(AsyncDBTestCase):
                      language='python', pipeline=pipeline,
                      upstream_block_uuids=[self.root.uuid])
         self.assertIs(pipeline.get_block(self.root.uuid), root)
+
+    def test_variables_and_blocks_changed_through_stale_copies_are_all_kept(self):
+        stale_for_variable, stale_for_update = self.copy(), self.copy()
+        added = Block.create(f'added_{uuid.uuid4().hex[:6]}', 'transformer', self.repo_path,
+                             language='python', pipeline=self.copy())
+        stale_for_variable.update_global_variable('region', 'emea')
+        asyncio.run(stale_for_update.update(dict(description='after the variable')))
+
+        saved = self.copy()
+        self.assertIn(added.uuid, saved.blocks_by_uuid)
+        self.assertEqual((saved.variables or {}).get('region'), 'emea')
+        self.assertEqual(saved.description, 'after the variable')
+
+        self.copy().delete_global_variable('region')
+        self.copy().delete_global_variable('region')
+        self.assertNotIn('region', self.copy().variables or {})

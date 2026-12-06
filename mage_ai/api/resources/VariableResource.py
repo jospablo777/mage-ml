@@ -3,6 +3,7 @@ from typing import Dict
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.GenericResource import GenericResource
 from mage_ai.api.resources.shared.parents import parent_of
+from mage_ai.data_preparation.models import pipeline_changes
 from mage_ai.data_preparation.models.variables.constants import VariableType
 from mage_ai.data_preparation.variable_manager import (
     VariableManager,
@@ -103,7 +104,15 @@ class VariableResource(GenericResource):
 
     @classmethod
     @safe_db_query
-    def create(self, payload: Dict, user, **kwargs) -> 'VariableResource':
+    async def create(self, payload: Dict, user, **kwargs) -> 'VariableResource':
+        # Variables live in the pipeline's metadata.yaml: one change at a time to it, without
+        # holding the event loop (pipeline_changes.py, I-933).
+        pipeline = parent_of(kwargs, 'variables', 'pipelines')
+        async with pipeline_changes.changing_async(pipeline.repo_path):
+            return self._create(payload, user, **kwargs)
+
+    @classmethod
+    def _create(self, payload: Dict, user, **kwargs) -> 'VariableResource':
         pipeline_uuid = parent_of(kwargs, 'variables', 'pipelines').uuid
 
         error = ApiError.RESOURCE_INVALID.copy()
@@ -146,7 +155,12 @@ class VariableResource(GenericResource):
         return self(dict(name=pk), user, **kwargs)
 
     @safe_db_query
-    def update(self, payload, **kwargs):
+    async def update(self, payload, **kwargs):
+        pipeline = parent_of(kwargs, 'variables', 'pipelines')
+        async with pipeline_changes.changing_async(pipeline.repo_path):
+            return self._update(payload, **kwargs)
+
+    def _update(self, payload, **kwargs):
         pipeline_uuid = parent_of(kwargs, 'variables', 'pipelines').uuid
 
         error = ApiError.RESOURCE_INVALID.copy()
@@ -186,7 +200,8 @@ class VariableResource(GenericResource):
         return self
 
     @safe_db_query
-    def delete(self, **kwargs):
-        pipeline_uuid = parent_of(kwargs, 'variables', 'pipelines').uuid
-        delete_global_variable(pipeline_uuid, self.name)
+    async def delete(self, **kwargs):
+        pipeline = parent_of(kwargs, 'variables', 'pipelines')
+        async with pipeline_changes.changing_async(pipeline.repo_path):
+            delete_global_variable(pipeline.uuid, self.name)
         return self

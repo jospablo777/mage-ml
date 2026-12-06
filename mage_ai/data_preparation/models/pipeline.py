@@ -2494,14 +2494,18 @@ class Pipeline:
             raise SerializationError(
                 f'Failed to update variable {key} because the value is not serializable.'
             )
-        if self.variables is None:
-            self.variables = {}
-        self.variables[key] = value
-        self.save()
+        # On the pipeline as saved, one change at a time (I-933): a variable saved while a
+        # pipeline update held its copy was lost when that update saved.
+        with self._structure_change():
+            if self.variables is None:
+                self.variables = {}
+            self.variables[key] = value
+            self.save()
 
     def delete_global_variable(self, key):
-        del self.variables[key]
-        self.save()
+        with self._structure_change():
+            (self.variables or {}).pop(key, None)
+            self.save()
 
     def delete(self):
         for block_uuid in list(self.blocks_by_uuid.keys()):
