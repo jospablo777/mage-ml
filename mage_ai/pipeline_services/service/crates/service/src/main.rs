@@ -27,6 +27,7 @@ mod gateway_scheduler;
 mod gateway_schedules;
 mod gateway_shadow;
 mod gcp;
+mod http_serve;
 mod ibm;
 mod jobs;
 mod keyed_state;

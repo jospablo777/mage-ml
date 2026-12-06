@@ -64,6 +64,19 @@ const MAX_BODY: usize = 1024 * 1024;
 /// The largest webhook request; each stream also caps it at its batch size in bytes.
 const MAX_INGEST_BODY: usize = 64 * 1024 * 1024;
 const MAX_WAIT_SECONDS: u64 = 3600;
+/// How long a client has to send a request's body (MAGE_SERVICE_BODY_READ_SECONDS, 30).
+/// One that sent its headers and then stalled held a connection and a task open with no end
+/// (a few of them, and the service ran out).
+fn body_read_seconds() -> u64 {
+    static SECONDS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *SECONDS.get_or_init(|| {
+        std::env::var("MAGE_SERVICE_BODY_READ_SECONDS")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(30)
+    })
+}
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -105,9 +118,75 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/control", post(control))
         .route_layer(axum::middleware::from_fn(trace_request))
+        .layer(axum::middleware::from_fn(guard_body))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::from_fn(answer_panics))
         .with_state(state)
+}
+
+/// A request body within its route's limit, read in body_read_seconds(): a body declared
+/// larger is refused from its headers (413), before any of it is read, and one that does
+/// not arrive in time is refused (408) instead of holding the connection.
+async fn guard_body(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+
+    let limit = if request.uri().path().ends_with("/messages") {
+        MAX_INGEST_BODY
+    } else {
+        MAX_BODY
+    };
+    let declared = request
+        .headers()
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limit as u64) {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("The request body is larger than {limit} bytes."),
+        )
+            .into_response();
+    }
+    if declared == Some(0) {
+        return next.run(request).await;
+    }
+    let (parts, body) = request.into_parts();
+    let seconds = body_read_seconds();
+    let read = tokio::time::timeout(
+        std::time::Duration::from_secs(seconds),
+        axum::body::to_bytes(body, limit),
+    )
+    .await;
+    match read {
+        Err(_) => (
+            StatusCode::REQUEST_TIMEOUT,
+            format!("The request body did not arrive within {seconds} s."),
+        )
+            .into_response(),
+        Ok(Err(error)) => {
+            // Past the limit (a body without a length), or a client that went away.
+            let too_large = std::error::Error::source(&error)
+                .is_some_and(|inner| inner.to_string().contains("length limit"));
+            let status = if too_large {
+                StatusCode::PAYLOAD_TOO_LARGE
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            (
+                status,
+                format!("The request body could not be read: {error}"),
+            )
+                .into_response()
+        }
+        Ok(Ok(bytes)) => {
+            let request = axum::extract::Request::from_parts(parts, axum::body::Body::from(bytes));
+            next.run(request).await
+        }
+    }
 }
 
 /// A handler that panics answers 500 with the reason: the connection was dropped without an

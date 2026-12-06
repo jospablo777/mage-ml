@@ -72,6 +72,8 @@ tokio-util = { version = "0.7", default-features = false }
 # through axum.
 hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+# Router::call in http_serve (axum depends on it already).
+tower-service = "0.3"
 http-body-util = "0.1"
 # Pipeline tags from metadata.yaml, for the gateway's pipeline runs list.
 yaml-rust2 = "0.13"

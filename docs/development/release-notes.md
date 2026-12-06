@@ -182,6 +182,10 @@
 
 ### A sturdier engine
 
+- An exported service's API closes connections that stall inside their headers (30 s) or
+  body (30 s, answered 408), and refuses a body declared past its route's limit from its
+  headers (413), so slow or stuck clients cannot hold its connections; it answered about
+  150 malformed requests (odd ids, bodies, queries, tokens) without a 500 in CI (I-870).
 - The ClickHouse destination kept a batch twice when ClickHouse wrote it but the answer was
   lost (a network cut): each insert now carries a deduplication token, and its tables a
   deduplication window (I-869). The MongoDB source continues a read after a dropped

@@ -364,30 +364,36 @@ pub(crate) async fn serve(common: Common, args: ServeArgs) -> Result<ExitCode, S
     let failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let failing = failed.clone();
     let watched = service.clone();
-    let server = axum::serve(listener, api::router(state)).with_graceful_shutdown(async move {
-        tokio::select! {
-            _ = shutdown_signal(terminate) => {}
-            (pipeline, error) = stream_stopped(watched) => {
-                log::error(&format!(
-                    "Stopping: stream {pipeline} stopped ({error}), and \
-                     MAGE_SERVICE_EXIT_ON_STREAM_FAILURE asks the service to stop with it."
-                ));
-                failing.store(true, std::sync::atomic::Ordering::SeqCst);
+    // Not axum::serve: it set no header timeout (http_serve.rs).
+    let server = crate::http_serve::serve(
+        listener,
+        api::router(state),
+        crate::http_serve::header_timeout(),
+        async move {
+            tokio::select! {
+                _ = shutdown_signal(terminate) => {}
+                (pipeline, error) = stream_stopped(watched) => {
+                    log::error(&format!(
+                        "Stopping: stream {pipeline} stopped ({error}), and \
+                         MAGE_SERVICE_EXIT_ON_STREAM_FAILURE asks the service to stop with it."
+                    ));
+                    failing.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
             }
-        }
-        signalled.notify_one();
-        log::info("Stopping: no new runs are accepted.");
-        // Streams stop reading and finish the batches in flight.
-        shutdown_service.stream_stop.cancel();
-        shutdown_service.shutdown(deadline).await;
-    });
+            signalled.notify_one();
+            log::info("Stopping: no new runs are accepted.");
+            // Streams stop reading and finish the batches in flight.
+            shutdown_service.stream_stop.cancel();
+            shutdown_service.shutdown(deadline).await;
+        },
+    );
     // Open connections hold a graceful shutdown; past the deadline the service stops anyway.
     let bounded = async {
         stopping.notified().await;
         tokio::time::sleep(deadline + Duration::from_secs(30)).await;
     };
     tokio::select! {
-        result = server.into_future() => {
+        result = server => {
             result.map_err(|e| format!("The server failed: {e}"))?;
         }
         _ = bounded => log::warn("Stopping with connections still open, past the deadline."),

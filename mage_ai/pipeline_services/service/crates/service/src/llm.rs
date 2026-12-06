@@ -173,9 +173,14 @@ async fn bind(
         token,
     };
     Ok((address, async move {
-        axum::serve(listener, router(state))
-            .await
-            .map_err(|e| format!("The LLM gateway stopped: {e}"))
+        crate::http_serve::serve(
+            listener,
+            router(state),
+            crate::http_serve::header_timeout(),
+            std::future::pending(),
+        )
+        .await
+        .map_err(|e| format!("The LLM gateway stopped: {e}"))
     }))
 }
 

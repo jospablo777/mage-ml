@@ -948,6 +948,8 @@ them.
 | `MAGE_SERVICE_LEDGER_SCHEMA` | `mage_service` | Its schema; one service per schema |
 | `MAGE_SERVICE_LEDGER_MIGRATE` | `on` | `off` refuses an older run history instead of migrating it at start |
 | `MAGE_SERVICE_INSTANCE_ID` | none | A stable name for this replica, such as a Kubernetes StatefulSet pod's name. Kafka streams then join their group as static members (`group.instance.id`), so a restart within the session timeout keeps the replica's partitions instead of moving the group's partitions twice |
+| `MAGE_SERVICE_HEADER_READ_SECONDS` | `30` | How long a client has to send a request's headers; a connection that stalls inside them is closed |
+| `MAGE_SERVICE_BODY_READ_SECONDS` | `30` | How long a client has to send a request's body; past it the request is answered 408. A body declared larger than the route's limit (1 MB; 64 MB for `/v1/streams/<pipeline>/messages`) is answered 413 from its headers, before it is read |
 
 ### What block code can read
 

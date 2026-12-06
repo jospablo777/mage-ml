@@ -5859,6 +5859,7 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tokio-util",
+ "tower-service",
  "ureq",
  "uuid",
  "yaml-rust2",
