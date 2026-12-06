@@ -118,3 +118,27 @@ def test_the_schema_at_the_head_matches_the_models(database):
 
     assert differences_at_head(database) == []
     save_long_statuses(database)
+
+
+def test_a_schema_named_in_the_search_path_holds_every_table(database):
+    """As the production settings page shows: ?options=-c search_path=<schema>."""
+    from mage_ai.tests.orchestration.db.migration_fixtures import (
+        differences_at_head,
+        save_long_statuses,
+    )
+
+    engine = create_engine(database, isolation_level='AUTOCOMMIT')
+    with engine.connect() as connection:
+        connection.execute(text('CREATE SCHEMA mage_app'))
+    url = database.replace('postgresql://', 'postgresql+psycopg2://', 1) + \
+        '?options=-c%20search_path%3Dmage_app'
+    assert differences_at_head(url) == []
+    save_long_statuses(url)
+    with engine.connect() as connection:
+        schemas = dict(connection.execute(text(
+            "SELECT table_schema, count(*) FROM information_schema.tables "
+            "WHERE table_schema IN ('public', 'mage_app') GROUP BY 1"
+        )).all())
+    engine.dispose()
+    assert schemas.get('public') is None, schemas
+    assert schemas['mage_app'] >= 20, schemas
