@@ -104,12 +104,127 @@ pub struct SingerSearch {
     metadata_fields: HashMap<String, Vec<(String, Path)>>,
     chunk_size: usize,
     raise_on_error: bool,
+    bulk: BulkSettings,
     created: HashSet<String>,
     notices: Vec<String>,
 }
 
 fn invalid(message: String) -> SingerError {
     SingerError::Invalid(message)
+}
+
+/// elasticsearch-py's bulk helpers' arguments in `bulk_kwargs`, as the Python program passed
+/// them on: `streaming_bulk`'s `max_chunk_bytes`, `max_retries`, `initial_backoff` and
+/// `max_backoff`, and `parallel_bulk`'s `use_parallel` with `thread_count` (`queue_size`
+/// is taken: the chunks are in memory already).
+#[derive(Debug, Clone, PartialEq)]
+struct BulkSettings {
+    /// A bulk request's largest body: 100 MiB.
+    max_chunk_bytes: usize,
+    /// Times documents the cluster refused with 429 (too many requests) are sent again: 0.
+    max_retries: u32,
+    /// Seconds before the first such retry, doubling each time up to `max_backoff`: 2, 600.
+    initial_backoff: f64,
+    max_backoff: f64,
+    /// `use_parallel`: this many chunks in flight at once (`thread_count`, 4).
+    parallel: Option<usize>,
+}
+
+impl Default for BulkSettings {
+    fn default() -> BulkSettings {
+        BulkSettings {
+            max_chunk_bytes: 100 * 1024 * 1024,
+            max_retries: 0,
+            initial_backoff: 2.0,
+            max_backoff: 600.0,
+            parallel: None,
+        }
+    }
+}
+
+/// `bulk_kwargs` keys read elsewhere, or that change nothing the engine does.
+const BULK_TAKEN: [&str; 7] = [
+    "chunk_size",
+    "raise_on_error",
+    "queue_size",
+    "request_timeout",
+    "raise_on_exception",
+    "yield_ok",
+    "stats_only",
+];
+
+impl BulkSettings {
+    fn read(
+        bulk: Option<&PyValue>,
+        label: &str,
+    ) -> Result<(BulkSettings, Vec<String>), SingerError> {
+        let mut settings = BulkSettings::default();
+        let mut notices = Vec::new();
+        let Some(PyValue::Dict(pairs)) = bulk else {
+            return Ok((settings, notices));
+        };
+        let number = |key: &str, value: &PyValue| -> Result<f64, SingerError> {
+            match value {
+                PyValue::Int(digits) => digits.parse::<f64>().ok(),
+                PyValue::Float(f) => Some(*f),
+                PyValue::Str(text) => text.trim().parse::<f64>().ok(),
+                _ => None,
+            }
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .ok_or_else(|| {
+                invalid(format!(
+                    "{label} bulk_kwargs.{key} must be a number of zero or more, not {}.",
+                    value.dumps()
+                ))
+            })
+        };
+        let mut threads = 4usize;
+        let mut parallel = false;
+        for (key, value) in pairs {
+            match key.as_str() {
+                "max_chunk_bytes" => {
+                    settings.max_chunk_bytes = (number(key, value)? as usize).max(1);
+                }
+                "max_retries" => settings.max_retries = number(key, value)? as u32,
+                "initial_backoff" => settings.initial_backoff = number(key, value)?,
+                "max_backoff" => settings.max_backoff = number(key, value)?,
+                "thread_count" => threads = (number(key, value)? as usize).max(1),
+                "use_parallel" => parallel = value.truthy(),
+                taken if BULK_TAKEN.contains(&taken) => {}
+                other => notices.push(format!(
+                    "{label} bulk_kwargs.{other} is not read by the engine; the bulk requests \
+                     are sent without it."
+                )),
+            }
+        }
+        settings.parallel = parallel.then_some(threads);
+        Ok((settings, notices))
+    }
+
+    /// `streaming_bulk`'s wait before retry `attempt` (from 1).
+    fn backoff(&self, attempt: u32) -> Duration {
+        let seconds = self.initial_backoff * 2f64.powi(attempt.saturating_sub(1) as i32);
+        Duration::from_secs_f64(seconds.min(self.max_backoff))
+    }
+}
+
+/// Requests of at most `chunk` documents and `max_bytes` bytes (one document over it goes
+/// alone), as each document's lines sizes say, in order: the documents' indices.
+fn requests(sizes: &[usize], chunk: usize, max_bytes: usize) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    let mut bytes = 0usize;
+    for (index, size) in sizes.iter().enumerate() {
+        let full = out.last().is_none_or(|last| {
+            last.len() >= chunk || (!last.is_empty() && bytes + size > max_bytes)
+        });
+        if full {
+            out.push(Vec::new());
+            bytes = 0;
+        }
+        out.last_mut().expect("pushed").push(index);
+        bytes += size;
+    }
+    out
 }
 
 fn text(config: &PyValue, key: &str) -> Option<String> {
@@ -225,6 +340,7 @@ impl SingerSearch {
             bulk.and_then(|b| b.get("raise_on_error")),
             Some(PyValue::Bool(false))
         );
+        let (bulk, notices) = BulkSettings::read(bulk, label)?;
         let op_type = match flavor {
             Flavor::Elasticsearch => text(config, "_op_type").unwrap_or_else(|| "index".into()),
             Flavor::OpenSearch => "index".into(),
@@ -250,14 +366,16 @@ impl SingerSearch {
             metadata_fields: per_stream(config, "metadata_fields", label)?,
             chunk_size,
             raise_on_error,
+            bulk,
             created: HashSet::new(),
-            notices: Vec::new(),
+            notices,
         })
     }
 
     /// Records a sink holds before they are written: the bulk helper's chunk.
     pub fn chunk_size(&self) -> usize {
-        self.chunk_size
+        // parallel_bulk: a chunk for each request in flight.
+        self.chunk_size * self.bulk.parallel.unwrap_or(1)
     }
 
     /// `--test_connection`: the cluster's health answers.
@@ -268,6 +386,17 @@ impl SingerSearch {
     /// A request; its status and body. Lost connections and busy clusters are retryable;
     /// with `answered_400`, a 400 is returned for the caller to read.
     fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<(Vec<u8>, &str)>,
+        answered_400: bool,
+    ) -> Result<(u16, Vec<u8>), SingerError> {
+        self.handle
+            .block_on(self.send(method, path, body, answered_400))
+    }
+
+    async fn send(
         &self,
         method: &str,
         path: &str,
@@ -288,7 +417,7 @@ impl SingerSearch {
         let request = request
             .body(HttpRequestBody::from(bytes))
             .map_err(|e| invalid(format!("{label}: {e}")))?;
-        self.handle.block_on(async {
+        {
             let response = self
                 .http
                 .execute(request)
@@ -310,7 +439,86 @@ impl SingerSearch {
                 });
             }
             Ok((status, bytes.to_vec()))
-        })
+        }
+    }
+
+    /// One bulk request of these documents (each its action and source lines); the
+    /// documents the cluster refused with 429 are sent again `max_retries` times. The
+    /// documents refused for good, by their index in `pairs`.
+    async fn bulk_request(
+        &self,
+        pairs: &[Vec<u8>],
+        mut documents: Vec<usize>,
+        identified: bool,
+    ) -> Result<Vec<(usize, String)>, SingerError> {
+        let label = self.flavor.label();
+        let mut attempt = 0u32;
+        let mut refused_for_good = Vec::new();
+        loop {
+            let mut body = Vec::with_capacity(documents.iter().map(|d| pairs[*d].len()).sum());
+            for document in &documents {
+                body.extend_from_slice(&pairs[*document]);
+            }
+            let sent = self
+                .send(
+                    "POST",
+                    "/_bulk",
+                    Some((body, "application/x-ndjson")),
+                    false,
+                )
+                .await;
+            let (_, answer) = match sent {
+                Ok(done) => done,
+                // Documents without ids would be written twice by a second try.
+                Err(SingerError::Retryable(message)) if !identified => {
+                    return Err(invalid(message));
+                }
+                Err(e) => return Err(e),
+            };
+            let answer: Value = serde_json::from_slice(&answer).map_err(|e| {
+                SingerError::Retryable(format!("{label}: the bulk answer is not JSON: {e}"))
+            })?;
+            let mut refused = Vec::new();
+            let mut again = Vec::new();
+            if answer.get("errors") == Some(&Value::Bool(true)) {
+                let items = answer.get("items").and_then(Value::as_array);
+                for (position, item) in items.into_iter().flatten().enumerate() {
+                    let Some(result) = item.as_object().and_then(|o| o.values().next()) else {
+                        continue;
+                    };
+                    let Some(document) = documents.get(position).copied() else {
+                        continue;
+                    };
+                    let status = result.get("status").and_then(Value::as_u64).unwrap_or(0);
+                    if status == 429 && attempt < self.bulk.max_retries {
+                        again.push(document);
+                    } else if status >= 300 {
+                        refused.push((
+                            document,
+                            format!(
+                                "{} ({status}): {}",
+                                result
+                                    .get("_index")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or_default(),
+                                result
+                                    .get("error")
+                                    .map(Value::to_string)
+                                    .unwrap_or_default()
+                            ),
+                        ));
+                    }
+                }
+            }
+            refused_for_good.extend(refused);
+            if again.is_empty() {
+                return Ok(refused_for_good);
+            }
+            // streaming_bulk: those refused with 429 go again after a pause that doubles.
+            attempt += 1;
+            tokio::time::sleep(self.bulk.backoff(attempt)).await;
+            documents = again;
+        }
     }
 
     /// The index made with the cluster's defaults, unless it is there.
@@ -505,7 +713,8 @@ impl SdkWriter for SingerSearch {
 
     fn write(&mut self, sink: &SdkSink, records: &[PyValue]) -> Result<u64, SingerError> {
         let label = self.flavor.label();
-        let mut body = Vec::with_capacity(records.len() * 256);
+        // Each document's action and source lines.
+        let mut pairs: Vec<Vec<u8>> = Vec::with_capacity(records.len());
         let mut indices = Vec::new();
         let mut identified = true;
         for record in records {
@@ -553,61 +762,43 @@ impl SdkWriter for SingerSearch {
             }
             identified &= target.contains_key("_id");
             let action = serde_json::json!({ op_type.as_str(): Value::Object(target) });
-            body.extend_from_slice(action.to_string().as_bytes());
-            body.push(b'\n');
+            let mut pair = action.to_string().into_bytes();
+            pair.push(b'\n');
             let document = if op_type == "update" {
                 format!("{{\"doc\": {}}}", source.dumps())
             } else {
                 source.dumps()
             };
-            body.extend_from_slice(document.as_bytes());
-            body.push(b'\n');
+            pair.extend_from_slice(document.as_bytes());
+            pair.push(b'\n');
+            pairs.push(pair);
         }
         for index in &indices {
             self.create_index(index)?;
         }
-        let sent = self.request(
-            "POST",
-            "/_bulk",
-            Some((body, "application/x-ndjson")),
-            false,
-        );
-        let (_, answer) = match sent {
-            Ok(done) => done,
-            // Documents without ids would be written twice by a second try.
-            Err(SingerError::Retryable(message)) if !identified => return Err(invalid(message)),
-            Err(e) => return Err(e),
-        };
-        let answer: Value = serde_json::from_slice(&answer).map_err(|e| {
-            SingerError::Retryable(format!("{label}: the bulk answer is not JSON: {e}"))
-        })?;
-        let mut refused = Vec::new();
-        if answer.get("errors") == Some(&Value::Bool(true)) {
-            for item in answer
-                .get("items")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                let Some(result) = item.as_object().and_then(|o| o.values().next()) else {
-                    continue;
-                };
-                let status = result.get("status").and_then(Value::as_u64).unwrap_or(0);
-                if status >= 300 {
-                    refused.push(format!(
-                        "{} ({status}): {}",
-                        result
-                            .get("_index")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default(),
-                        result
-                            .get("error")
-                            .map(Value::to_string)
-                            .unwrap_or_default()
-                    ));
+        let sizes: Vec<usize> = pairs.iter().map(Vec::len).collect();
+        let batches = requests(&sizes, self.chunk_size, self.bulk.max_chunk_bytes);
+        // parallel_bulk: `thread_count` requests in flight; bulk: one at a time.
+        let in_flight = self.bulk.parallel.unwrap_or(1);
+        let pairs = &pairs;
+        let this = &*self;
+        let mut refused: Vec<(usize, String)> = Vec::new();
+        self.handle.block_on(async {
+            for window in batches.chunks(in_flight) {
+                let sent = futures_util::future::join_all(
+                    window
+                        .iter()
+                        .map(|documents| this.bulk_request(pairs, documents.clone(), identified)),
+                )
+                .await;
+                for result in sent {
+                    refused.extend(result?);
                 }
             }
-        }
+            Ok::<_, SingerError>(())
+        })?;
+        refused.sort_by_key(|(document, _)| *document);
+        let refused: Vec<String> = refused.into_iter().map(|(_, text)| text).collect();
         if refused.is_empty() {
             return Ok(records.len() as u64);
         }
@@ -795,6 +986,202 @@ mod tests {
         for refused in ["$..kind", "tags[?(@ == 'x')]", "tags[0:1]", ""] {
             assert!(Path::parse(refused).is_err(), "{refused}");
         }
+    }
+
+    #[test]
+    fn bulk_kwargs_are_elasticsearch_pys_and_requests_split_as_it_splits() {
+        let read = |text: &str| BulkSettings::read(Some(&PyValue::parse(text).unwrap()), "ES");
+        let (settings, notices) = read(
+            r#"{"max_chunk_bytes": 1000, "max_retries": 3, "initial_backoff": 0.5,
+                "max_backoff": 1, "use_parallel": true, "thread_count": 8, "queue_size": 2,
+                "chunk_size": 10, "refresh": "wait_for"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            settings,
+            BulkSettings {
+                max_chunk_bytes: 1000,
+                max_retries: 3,
+                initial_backoff: 0.5,
+                max_backoff: 1.0,
+                parallel: Some(8),
+            }
+        );
+        assert_eq!(notices.len(), 1);
+        assert!(notices[0].contains("bulk_kwargs.refresh is not read"));
+        assert_eq!(read("{}").unwrap().0, BulkSettings::default());
+        assert!(read(r#"{"max_retries": -1}"#).is_err());
+        assert_eq!(settings.backoff(1), Duration::from_millis(500));
+        assert_eq!(settings.backoff(5), Duration::from_secs(1));
+        // At most `chunk` documents and `max_bytes` bytes; a larger document goes alone.
+        assert_eq!(
+            requests(&[4, 4, 4, 4, 4], 2, 100),
+            [vec![0, 1], vec![2, 3], vec![4]]
+        );
+        assert_eq!(requests(&[4, 4, 4], 10, 8), [vec![0, 1], vec![2]]);
+        assert_eq!(requests(&[20, 1, 1], 10, 8), [vec![0], vec![1, 2]]);
+        assert!(requests(&[], 10, 8).is_empty());
+    }
+
+    /// A cluster on a local port: indices are made, and each bulk request's answer is the
+    /// next of `answers` (a status per document). The bulk bodies it was sent.
+    fn fake_cluster(
+        answers: Vec<Vec<u16>>,
+    ) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let bodies = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = bodies.clone();
+        let answers = std::sync::Arc::new(std::sync::Mutex::new(answers.into_iter()));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let (seen, answers) = (seen.clone(), answers.clone());
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut writer = stream;
+                    loop {
+                        let mut first = String::new();
+                        if reader.read_line(&mut first).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let mut length = 0usize;
+                        loop {
+                            let mut header = String::new();
+                            reader.read_line(&mut header).unwrap();
+                            if header.trim().is_empty() {
+                                break;
+                            }
+                            if let Some((name, value)) = header.split_once(':')
+                                && name.eq_ignore_ascii_case("content-length")
+                            {
+                                length = value.trim().parse().unwrap();
+                            }
+                        }
+                        let mut body = vec![0; length];
+                        reader.read_exact(&mut body).unwrap();
+                        let answer = if first.starts_with("POST /_bulk") {
+                            let body = String::from_utf8(body).unwrap();
+                            seen.lock().unwrap().push(body);
+                            let statuses = answers.lock().unwrap().next().unwrap();
+                            let items: Vec<String> = statuses
+                                .iter()
+                                .map(|status| {
+                                    format!(
+                                        r#"{{"index": {{"_index": "items", "status": {status}, "error": {}}}}}"#,
+                                        if *status >= 300 { r#"{"type": "es_rejected_execution_exception"}"# } else { "null" }
+                                    )
+                                })
+                                .collect();
+                            format!(
+                                r#"{{"errors": {}, "items": [{}]}}"#,
+                                statuses.iter().any(|s| *s >= 300),
+                                items.join(", ")
+                            )
+                        } else {
+                            r#"{"acknowledged": true}"#.to_string()
+                        };
+                        write!(
+                            writer,
+                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{answer}",
+                            answer.len()
+                        )
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        (port, bodies)
+    }
+
+    struct Logs(Vec<String>);
+
+    impl mage_singer::destination::Output for Logs {
+        fn log(&mut self, _: &str, message: &str, _: PyValue) {
+            self.0.push(message.to_string());
+        }
+
+        fn state(&mut self, _: &PyValue) -> Result<(), SingerError> {
+            Ok(())
+        }
+    }
+
+    /// Three records through the destination as the service runs it.
+    fn write_three(port: u16, bulk: &str) -> (Result<(), SingerError>, Vec<String>) {
+        // As the service's: Handle::block_on drives no I/O on a current-thread runtime.
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let config = PyValue::parse(&format!(
+            r#"{{"host": "127.0.0.1", "port": {port}, "table": "items", "bulk_kwargs": {bulk}}}"#
+        ))
+        .unwrap();
+        let mut writer =
+            SingerSearch::connect(runtime.handle().clone(), Flavor::Elasticsearch, &config)
+                .unwrap();
+        let options = mage_singer::sdk::SdkOptions {
+            table_name: None,
+            record_metadata: false,
+            max_size: writer.chunk_size(),
+            names: mage_singer::sdk::SdkNames::AsSent,
+            coerce: false,
+            validate: true,
+            versions: false,
+            retry: mage_singer::RetryPolicy::from_env(),
+            sleep: Box::new(std::thread::sleep),
+        };
+        let input = [
+            r#"{"type": "SCHEMA", "stream": "items", "schema": {"properties": {"id": {"type": "integer"}}}, "key_properties": ["id"]}"#,
+            r#"{"type": "RECORD", "stream": "items", "record": {"id": 1}}"#,
+            r#"{"type": "RECORD", "stream": "items", "record": {"id": 2}}"#,
+            r#"{"type": "RECORD", "stream": "items", "record": {"id": 3}}"#,
+        ]
+        .join("\n");
+        let mut logs = Logs(Vec::new());
+        let result = mage_singer::sdk::SdkRun::new(options, &mut writer, &mut logs)
+            .run(std::io::Cursor::new(input));
+        (result, logs.0)
+    }
+
+    #[test]
+    fn documents_refused_with_429_are_sent_again_after_a_pause() {
+        // streaming_bulk's max_retries: the second document is refused, then taken.
+        let (port, bodies) = fake_cluster(vec![vec![201, 429, 201], vec![201]]);
+        let (result, _) = write_three(port, r#"{"max_retries": 2, "initial_backoff": 0.01}"#);
+        result.unwrap();
+        let bodies = bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 2);
+        assert_eq!(bodies[1].lines().count(), 2);
+        assert!(bodies[1].contains(r#"{"id": 2}"#), "{}", bodies[1]);
+        // Without retries (elasticsearch-py's default) a 429 is a failed document.
+        let (port, _) = fake_cluster(vec![vec![201, 429, 201]]);
+        let (result, _) = write_three(port, "{}");
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("1 document(s) failed to index") && error.contains("(429)"));
+    }
+
+    #[test]
+    fn max_chunk_bytes_and_use_parallel_split_the_requests() {
+        let (port, bodies) = fake_cluster(vec![vec![201]; 3]);
+        let (result, _) = write_three(port, r#"{"max_chunk_bytes": 1}"#);
+        result.unwrap();
+        assert_eq!(bodies.lock().unwrap().len(), 3);
+        // parallel_bulk: chunks of chunk_size, thread_count of them at once.
+        let (port, bodies) = fake_cluster(vec![vec![201], vec![201], vec![201]]);
+        let (result, logs) = write_three(
+            port,
+            r#"{"use_parallel": true, "thread_count": 3, "chunk_size": 1, "queue_size": 4}"#,
+        );
+        result.unwrap();
+        let mut sent = bodies.lock().unwrap().clone();
+        sent.sort();
+        assert_eq!(sent.len(), 3);
+        assert!(sent[0].contains(r#"{"id": 1}"#) && sent[2].contains(r#"{"id": 3}"#));
+        assert!(!logs.iter().any(|l| l.contains("is not read")));
     }
 
     #[test]

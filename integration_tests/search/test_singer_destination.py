@@ -70,6 +70,29 @@ def test_refused_documents_are_warnings_with_raise_on_error_off(cluster, tmp_pat
     assert sorted(d['id'] for d in found.values()) == [1, 3]
 
 
+def test_elasticsearch_pys_bulk_arguments_are_read(cluster, tmp_path):
+    """bulk_kwargs as the Python program passed them to elasticsearch-py's bulk helpers:
+    max_chunk_bytes splits the requests, max_retries with the backoffs sends again what a
+    busy cluster refuses, use_parallel sends thread_count chunks at once (SINGER_GAPS B3;
+    the engine read only chunk_size and raise_on_error)."""
+    _, url, table = cluster
+    lines = [schema('many', {'id': {'type': ['integer']}, 'v': {'type': ['string']}})]
+    lines += [record('many', id=n, v='x' * 50) for n in range(2000)]
+    result = run(cluster, lines, tmp_path, bulk_kwargs={
+        'use_parallel': True, 'thread_count': 3, 'queue_size': 4, 'chunk_size': 100,
+        'max_chunk_bytes': 5000, 'max_retries': 2, 'initial_backoff': 0.1,
+        'max_backoff': 1})
+    assert result.returncode == 0, result.stdout[-3000:]
+    assert 'is not read by the engine' not in result.stdout
+    call(f"{url}/{table.replace('_', '-')}/_refresh", 'POST')
+    counted = call(f"{url}/{table.replace('_', '-')}/_count")
+    assert counted['count'] == 2000
+    # Another argument is named in the log, and the run goes on.
+    result = run(cluster, lines[:2], tmp_path, bulk_kwargs={'pipeline': 'p'})
+    assert result.returncode == 0, result.stdout[-3000:]
+    assert 'bulk_kwargs.pipeline is not read by the engine' in result.stdout
+
+
 @pytest.mark.parametrize('path, error', [
     ('missing', 'has nothing at missing'),
     ('tags[*]', 'matches 2 values'),

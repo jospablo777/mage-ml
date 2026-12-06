@@ -44,6 +44,10 @@
   re-sync drops the rows deleted at the source instead of keeping them (I-826).
 - A message of an unknown type is logged and skipped, as singer-python reads it, instead of
   failing the sync (I-827).
+- The Elasticsearch and OpenSearch destinations read the bulk helpers' arguments in
+  `bulk_kwargs` that the Python program passed on: `max_chunk_bytes`, `max_retries` with
+  `initial_backoff` and `max_backoff` (documents a busy cluster refuses are sent again),
+  and `use_parallel` with `thread_count`. Other keys are named in the log (I-838).
 - BATCH messages (singer-sdk's batch mode) are read in every engine destination: the
   records of the JSON lines files they name, gzip or not, a line at a time. The engine
   refused them and the Python destinations skipped them, losing the rows. CI replays

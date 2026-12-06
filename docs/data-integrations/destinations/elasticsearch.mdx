@@ -27,7 +27,7 @@ By default, the stream's `table` name is the Elasticsearch **index** name.
 | `index_schema_fields` | Per stream, names for record values (JSONPath) that `index_format` uses.                                                                               | `None`      | ❌            |
 | `_op_type`         | The bulk action: `index`, `create` (data streams) or `update` (the record's fields update the document `_id` names).                                       | `index`     | ❌            |
 | `metadata_fields`  | Per stream, the bulk action's metadata from record values (JSONPath): `_id`, `routing`, `pipeline`, `version`, ...                                          | `None`      | ❌            |
-| `bulk_kwargs`      | `chunk_size` (records per bulk request, 500) and `raise_on_error` (true). Other keys are not read.                                                          | `None`      | ❌            |
+| `bulk_kwargs`      | *(Optional)* the bulk helpers' arguments: see [Bulk requests](#bulk-requests). | `None`      | ❌            |
 
 ---
 
@@ -87,6 +87,24 @@ metadata_fields:
 bulk_kwargs:
   chunk_size: 1000
 ```
+
+### Bulk requests
+
+`bulk_kwargs` takes the arguments of elasticsearch-py's bulk helpers, which the Python
+program passed on:
+
+| Key | What it does | Default |
+| --- | --- | --- |
+| `chunk_size` | Documents per bulk request | 500 |
+| `max_chunk_bytes` | A request's largest body in bytes; a larger chunk goes in several requests | 104857600 (100 MiB) |
+| `max_retries` | Times the documents a busy cluster refuses (429) are sent again | 0 |
+| `initial_backoff`, `max_backoff` | Seconds before the first retry, doubling each time up to `max_backoff` | 2, 600 |
+| `use_parallel`, `thread_count` | Send `thread_count` chunks at once, as `parallel_bulk` | false, 4 |
+| `raise_on_error` | A refused document fails the run; with `false` it is a warning and the others are written | true |
+
+`queue_size`, `request_timeout` (the engine waits 60 seconds), `raise_on_exception`,
+`yield_ok` and `stats_only` change nothing in what is written. Any other key is named in
+the log as not read, and the run goes on.
 
 ---
 

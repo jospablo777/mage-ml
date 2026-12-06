@@ -11,9 +11,14 @@ mage-singer = { path = "../singer" }
 mage-stream-ports = { path = "../stream-ports" }
 # The Singer destinations' index names: Jinja templates, as the Python programs rendered them.
 minijinja = { version = "2", default-features = false, features = ["builtins", "serde"] }
-tokio = { version = "1.47", features = ["rt"] }
+tokio = { version = "1.47", features = ["rt", "time"] }
+# parallel_bulk: several bulk requests in flight.
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 serde_json.workspace = true
 # The HTTP client, AWS credentials and SigV4 of the object storage sink.
 object_store = { version = "0.14", default-features = false, features = ["aws"] }
 http = "1"
 base64 = "0.22"
+
+[dev-dependencies]
+tokio = { version = "1.47", features = ["rt-multi-thread", "time", "net"] }
