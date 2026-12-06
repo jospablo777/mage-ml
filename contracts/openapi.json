@@ -4882,7 +4882,7 @@
       "type": "string"
      },
      "platform": {
-      "type": "string"
+      "type": "null"
      },
      "problems": {
       "type": "null"
@@ -4891,7 +4891,7 @@
       "type": "null"
      },
      "reason": {
-      "type": "null"
+      "type": "string"
      },
      "started_at": {
       "type": "null"
@@ -5059,6 +5059,36 @@
      "plan": {},
      "size": {},
      "written": {}
+    },
+    "type": "object"
+   },
+   "Promotion": {
+    "properties": {
+     "also_used_by": {},
+     "applied_order": {},
+     "changes": {},
+     "comments": {},
+     "decided_at": {},
+     "decided_by": {},
+     "id": {},
+     "manifest": {},
+     "pipeline_uuid": {},
+     "received_at": {},
+     "received_by": {},
+     "rolled_back_at": {},
+     "rolled_back_by": {},
+     "status": {}
+    },
+    "type": "object"
+   },
+   "PromotionRequest": {
+    "properties": {
+     "environment": {},
+     "kind": {},
+     "name": {},
+     "pipeline_uuid": {},
+     "promotion": {},
+     "target": {}
     },
     "type": "object"
    },
@@ -17188,6 +17218,220 @@
     ]
    }
   },
+  "/api/promotion_requests": {
+   "get": {
+    "operationId": "list_promotion_requests",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "metadata": {
+           "type": "object"
+          },
+          "promotion_requests": {
+           "items": {
+            "$ref": "#/components/schemas/PromotionRequest"
+           },
+           "type": "array"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "list promotion_requests",
+    "tags": [
+     "promotion_requests"
+    ]
+   },
+   "post": {
+    "operationId": "create_promotion_requests",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "promotion_request": {
+          "type": "object"
+         }
+        },
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "promotion_request": {
+           "$ref": "#/components/schemas/PromotionRequest"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "create promotion_requests",
+    "tags": [
+     "promotion_requests"
+    ]
+   }
+  },
+  "/api/promotions": {
+   "get": {
+    "operationId": "list_promotions",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "metadata": {
+           "type": "object"
+          },
+          "promotions": {
+           "items": {
+            "$ref": "#/components/schemas/Promotion"
+           },
+           "type": "array"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "list promotions",
+    "tags": [
+     "promotions"
+    ]
+   },
+   "post": {
+    "operationId": "create_promotions",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "promotion": {
+          "type": "object"
+         }
+        },
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "promotion": {
+           "$ref": "#/components/schemas/Promotion"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "create promotions",
+    "tags": [
+     "promotions"
+    ]
+   }
+  },
+  "/api/promotions/{id}": {
+   "get": {
+    "operationId": "detail_promotions",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "promotion": {
+           "$ref": "#/components/schemas/Promotion"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "detail promotions",
+    "tags": [
+     "promotions"
+    ]
+   },
+   "parameters": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "operationId": "update_promotions",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "promotion": {
+          "type": "object"
+         }
+        },
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "promotion": {
+           "$ref": "#/components/schemas/Promotion"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "update promotions",
+    "tags": [
+     "promotions"
+    ]
+   }
+  },
   "/api/pull_requests": {
    "get": {
     "operationId": "list_pull_requests",
@@ -22900,6 +23144,22 @@
    ],
    "schema": "Project"
   },
+  "promotion_requests": {
+   "operations": [
+    "list",
+    "create"
+   ],
+   "schema": "PromotionRequest"
+  },
+  "promotions": {
+   "operations": [
+    "list",
+    "create",
+    "detail",
+    "update"
+   ],
+   "schema": "Promotion"
+  },
   "pull_requests": {
    "operations": [
     "list",
@@ -23309,6 +23569,8 @@
   "pipeline_services": "no list or detail reached",
   "pipeline_triggers": "get /api/pipeline_triggers: error 400: Pipeline triggers belong to a pipeline: /api/pipelines/<uuid>/pipeline_triggers.",
   "project_archives": "no list or detail reached",
+  "promotion_requests": "no list or detail reached",
+  "promotions": "no list or detail reached",
   "pull_requests": "no list or detail reached",
   "python_packages": "no list or detail reached",
   "python_worker_audits": "no list or detail reached",

@@ -394,6 +394,31 @@ Approve a block run that waits, or reject it with `--reject` (the block fails). 
 mage approve <project_path> <block_run_id> [--reject] [--comment "why"]
 ```
 
+## Promotions
+
+#### `promote`
+
+Propose a pipeline to an environment of the project's `environments.yaml` (another server,
+or a project on this machine). It waits there for an approval unless that project does not
+ask for one. See [Promotions between environments](../guides/pipelines/promotions.md).
+
+```bash
+mage promote <project_path> <pipeline_uuid> --to <environment> [--note "what changes"]
+```
+
+---
+
+#### `promotions`
+
+List the promotions a project received, show one with its diff, or decide one: approve
+(write its files), reject, or roll back an applied one.
+
+```bash
+mage promotions <project_path> [--pipeline <pipeline_uuid>]
+mage promotions <project_path> <promotion_id> [--diff]
+mage promotions <project_path> <promotion_id> --approve | --reject | --rollback [--comment "why"]
+```
+
 ## Run timelines
 
 #### `run-timeline`

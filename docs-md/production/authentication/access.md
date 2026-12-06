@@ -100,6 +100,8 @@ a field. A pipeline's own permissions (roles on one pipeline) narrow these furth
 | `pipelines` | Viewer | Viewer | Editor * | Editor | Editor * |
 | `project_archives` | No one | No one | Editor | No one | No one |
 | `projects` | Anyone, Viewer, Editor, Admin, Owner | No one | Editor | Viewer | No one |
+| `promotion_requests` | Viewer | No one | Editor | No one | No one |
+| `promotions` | Viewer | Viewer | Editor | Admin | No one |
 | `pull_requests` | Viewer | Viewer | Editor | No one | No one |
 | `python_packages` | No one | Editor | No one | No one | No one |
 | `python_worker_audits` | No one | Viewer | No one | No one | No one |

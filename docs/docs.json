@@ -534,6 +534,8 @@
               "guides/pipelines/retrain-on-drift",
               "guides/pipelines/approval-steps",
               "guides/pipelines/approve-price-load",
+              "guides/pipelines/promotions",
+              "guides/pipelines/promote-to-prod",
               "guides/pipelines/typed-run-variables",
               "guides/pipelines/run-timeline",
               "guides/pipelines/model-rollout",

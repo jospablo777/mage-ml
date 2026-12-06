@@ -356,6 +356,8 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Retrain when the data drifts](guides/pipelines/retrain-on-drift.md)
 - [Approval steps](guides/pipelines/approval-steps.md)
 - [Approve a price load](guides/pipelines/approve-price-load.md)
+- [Promotions between environments](guides/pipelines/promotions.md)
+- [Promote a pipeline to prod](guides/pipelines/promote-to-prod.md)
 - [Check a report's run variables](guides/pipelines/typed-run-variables.md)
 - [Find where a run's time goes](guides/pipelines/run-timeline.md)
 - [Roll out a new model version](guides/pipelines/model-rollout.md)

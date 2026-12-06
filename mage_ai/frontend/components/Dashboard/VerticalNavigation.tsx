@@ -166,6 +166,14 @@ const DEFAULT_NAV_ITEMS = ({
           },
         },
         {
+          Icon: BranchAlt,
+          id: 'promotions',
+          label: () => 'Promotions',
+          linkProps: {
+            href: '/promotions',
+          },
+        },
+        {
           Icon: GraphWithNodes,
           id: 'pipeline-dependencies',
           label: () => 'Dependencies',

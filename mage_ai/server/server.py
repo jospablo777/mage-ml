@@ -304,6 +304,7 @@ def make_app(
         (r'/version-control', MainPageHandler),
         (r'/monitors', MainPageHandler),
         (r'/incidents', MainPageHandler),
+        (r'/promotions', MainPageHandler),
         (r'/ingestion', MainPageHandler),
         (r'/datasets', MainPageHandler),
         (r'/feature-stores', MainPageHandler),
