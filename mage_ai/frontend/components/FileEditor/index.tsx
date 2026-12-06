@@ -155,6 +155,13 @@ function FileEditor({
     }
   }, [onContentChange]);
   const [touched, setTouched] = useState<boolean>(false);
+  // The file's text the edit started from: as loaded, then as last saved. A save sends it,
+  // and the server refuses one over a file changed since by someone else (I-885).
+  const contentBase = useRef<string>(file?.content);
+  const contentSending = useRef<string>(null);
+  useEffect(() => {
+    contentBase.current = file?.content;
+  }, [file?.content]);
 
   const isSelected = useMemo(() => encodeURIComponent(selectedFilePath) === filePath, [
     filePath,
@@ -181,6 +188,9 @@ function FileEditor({
           callback: ({
             file_content: fc,
           }) => {
+            if (typeof contentSending.current === 'string') {
+              contentBase.current = contentSending.current;
+            }
             setApiReloads(prev => ({
               ...prev,
               [`FileVersions/${file?.path}`]: Number(new Date()),
@@ -200,14 +210,17 @@ function FileEditor({
   );
   const saveFile = useCallback((value: string, f: FileType) => {
     if (saveFileProp) {
+      // The Text Editor keeps each file's base itself (useFileComponents).
       return saveFileProp(value, f);
     }
 
+    contentSending.current = value;
     // @ts-ignore
     updateFile({
       file_content: {
         ...f,
         content: value,
+        content_base: contentBase.current,
       },
     }).then(() => {
       const fileName = decodeURIComponent(filePath).split(path.sep).pop();

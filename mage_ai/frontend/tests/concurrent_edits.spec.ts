@@ -124,3 +124,55 @@ test('a save over another editor\'s change to the same block is refused', async 
     await api.deletePipelineAndFiles(uuid);
   }
 });
+
+test('a file saved over another editor\'s change is refused', async ({
+  browser,
+  page,
+}, testInfo) => {
+  const uuid = await pipelineWithTwoBlocks('ui_concurrent_file');
+  const name = `settings_${SUFFIX}.yaml`;
+  await api.writeFile('utils', name, 'value: 1\n');
+  const other = await secondEditor(browser, testInfo.project.use.baseURL);
+
+  async function openFile(editor: Page) {
+    await editor.goto(`/pipelines/${uuid}/edit`);
+    await editor.getByText('utils', { exact: true }).first().click();
+    await editor.getByText(name, { exact: true }).first().click();
+    await expect(editor.locator('.monaco-editor').filter({ hasText: 'value: 1' })).toBeVisible();
+  }
+
+  async function editFileAndSave(editor: Page, line: string) {
+    await editor.locator('.monaco-editor').filter({ hasText: 'value: 1' }).last().click();
+    await editor.keyboard.press('ControlOrMeta+End');
+    await editor.keyboard.type(`\n${line}`);
+    const saved = editor.waitForResponse(response => response.request().method() === 'PUT'
+      && response.url().includes('/api/file_contents/'));
+    // The Text Editor's File menu: headless Chromium does not hand Cmd+S to the editor's
+    // own key binding (the action runs when called).
+    await editor.getByText('File', { exact: true }).last().click();
+    await editor.getByText('Save file and all changes').click();
+
+    return (await saved).json();
+  }
+
+  try {
+    await openFile(page);
+    await openFile(other);
+    expect((await editFileAndSave(page, 'first: 2')).error).toBeUndefined();
+    const refused = await editFileAndSave(other, 'second: 3');
+    expect(refused.error?.code).toBe(409);
+    await expect(other.getByText(/changed since this editor opened it/).first()).toBeVisible();
+    const { file_content: file } = await api.call(
+      'GET', `file_contents/${encodeURIComponent(`utils/${name}`)}`,
+    );
+    expect(file.content).toContain('first: 2');
+    expect(file.content).not.toContain('second: 3');
+    // The first editor saves again from what it saved.
+    expect((await editFileAndSave(page, 'third: 4')).error).toBeUndefined();
+  } finally {
+    await other.context().close();
+    await api.call('DELETE', `files/${encodeURIComponent(`utils/${name}`)}`).catch(() => null);
+    await api.deletePipelineAndFiles(uuid);
+  }
+});
+

@@ -425,8 +425,16 @@ function useFileComponents(
     [addOpenFilePath, onOpenFile, status, setSelectedFilePath],
   );
 
+  // The text each open file's edit started from: as fetched, then as last saved. A save
+  // sends it, and the server refuses one over a file changed since by someone else (I-885).
+  const contentBaseByPath = useRef<{ [path: string]: string }>({});
+  const contentSentByPath = useRef<{ [path: string]: string }>({});
+
   const onFileFetched = useCallback(
     (file: FileType) => {
+      if (typeof file?.content === 'string') {
+        contentBaseByPath.current[convertFilePathToRelativeRoot(file.path, status)] = file.content;
+      }
       setFilesMapping(prev => ({
         ...prev,
         [convertFilePathToRelativeRoot(file.path, status)]: file,
@@ -675,6 +683,9 @@ function useFileComponents(
         onSuccess(response, {
           callback: ({ file_content: file }) => {
             const filePath = convertFilePathToRelativeRoot(file?.path, status);
+            if (typeof contentSentByPath.current[filePath] === 'string') {
+              contentBaseByPath.current[filePath] = contentSentByPath.current[filePath];
+            }
 
             setApiReloads(prev => ({
               ...prev,
@@ -702,10 +713,14 @@ function useFileComponents(
 
   const saveFile = useCallback(
     (value: string, f: FileType) => {
+      const key = convertFilePathToRelativeRoot(f?.path, status);
+      contentSentByPath.current[key] = value;
       // @ts-ignore
       updateFile({
         ...f,
         content: value,
+        // @ts-ignore
+        content_base: contentBaseByPath.current[key] ?? f?.content_base,
       });
       // @ts-ignore
       setFilesTouched((prev: { [path: string]: boolean }) => ({
@@ -713,7 +728,7 @@ function useFileComponents(
         [f?.path]: false,
       }));
     },
-    [setFilesTouched, updateFile],
+    [setFilesTouched, status, updateFile],
   );
 
   const saveStatus: string = useMemo(
@@ -960,7 +975,7 @@ function useFileComponents(
         items: [
           {
             beforeIcon: <Save {...MENU_ICON_PROPS} />,
-            uuid: 'Save file and and all changes',
+            uuid: 'Save file and all changes',
             onClick: opts => {
               if (contentByFilePath?.current?.[selectedFilePath]?.length >= 1) {
                 saveFile(contentByFilePath.current[selectedFilePath], {
