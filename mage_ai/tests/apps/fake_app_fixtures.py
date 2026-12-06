@@ -7,13 +7,30 @@ path with what it received, as JSON, and echoes websocket messages.
 import json
 import sys
 
+import tornado.gen
 import tornado.ioloop
 import tornado.web
 import tornado.websocket
 
 
 class Echo(tornado.web.RequestHandler):
-    def _answer(self):
+    async def _slow(self):
+        self.write(b'first part;')
+        await self.flush()
+        await tornado.gen.sleep(3)
+        self.write(b'second part')
+
+    async def _answer(self):
+        if self.request.path.endswith('/slow'):
+            return await self._slow()
+        if self.request.path.endswith('/big'):
+            size = int(self.get_argument('mb')) * 1024 * 1024
+            self.set_header('Content-Type', 'application/octet-stream')
+            self.set_header('Content-Length', str(size))
+            chunk = b'x' * (1024 * 1024)
+            for _ in range(size // len(chunk)):
+                self.write(chunk)
+            return
         if self.request.path.endswith('/redirect'):
             port = self.request.host.split(':')[-1]
             return self.redirect(f'http://127.0.0.1:{port}{self.request.path[:-9]}/landed')

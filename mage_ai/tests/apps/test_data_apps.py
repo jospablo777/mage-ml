@@ -70,6 +70,12 @@ class AppProxyTest(AsyncHTTPTestCase, DBTestCase):
     def get_app(self):
         return Application([(ROUTE, AppProxyHandler)])
 
+    def get_http_client(self):
+        from tornado.httpclient import AsyncHTTPClient
+
+        # The test's own client reads past Tornado's default 100 MB.
+        return AsyncHTTPClient(force_instance=True, max_body_size=1 << 31)
+
     def cookie(self, user):
         client = Oauth2Application.query_client(OAUTH2_APPLICATION_CLIENT_ID) or \
             Oauth2Application.create(client_id=OAUTH2_APPLICATION_CLIENT_ID, name='frontend')
@@ -111,6 +117,33 @@ class AppProxyTest(AsyncHTTPTestCase, DBTestCase):
         self.assertEqual(moved.headers['Location'], '/apps/shiny_app/x/landed')
         moved = self.call('/apps/sales_app/x/redirect', self.viewer)
         self.assertEqual(moved.headers['Location'], '/apps/sales_app/x/landed')
+
+    def test_a_large_download_streams_through(self):
+        # Answers were held whole in memory, and over Tornado's default 100 MB refused.
+        response = self.call('/apps/sales_app/files/big?mb=110', self.viewer,
+                             request_timeout=120)
+        self.assertEqual(response.code, 200)
+        self.assertEqual(len(response.body), 110 * 1024 * 1024)
+        self.assertEqual(response.headers['Content-Type'], 'application/octet-stream')
+
+    @gen_test(timeout=30)
+    async def test_an_answer_reaches_the_reader_as_the_app_sends_it(self):
+        import time as clock
+
+        started = clock.monotonic()
+        arrivals = []
+        response = await self.http_client.fetch(
+            HTTPRequest(self.get_url('/apps/sales_app/slow'),
+                        headers={'Cookie': self.cookie(self.viewer)},
+                        streaming_callback=lambda chunk: arrivals.append(
+                            (clock.monotonic() - started, chunk))),
+            raise_error=False,
+        )
+        self.assertEqual(response.code, 200)
+        self.assertEqual(b''.join(c for _, c in arrivals), b'first part;second part')
+        # The first part came before the app finished (3 s later): it was not held.
+        first = next(t for t, c in arrivals if c)
+        self.assertLess(first, arrivals[-1][0] - 2)
 
     def test_the_app_root_needs_its_slash(self):
         response = self.call('/apps/sales_app?a=1', self.viewer)
@@ -215,6 +248,20 @@ class AppManagerTest(DBTestCase):
 
         return asyncio.run(self.manager.ensure(self.repo_path, app, **kwargs))
 
+    @staticmethod
+    def gone(pid, seconds=10) -> bool:
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            try:
+                os.killpg(pid, 0)
+            except ProcessLookupError:
+                return True
+            except PermissionError:
+                # The group's leader exited and is not reaped yet.
+                pass
+            time.sleep(0.05)
+        return False
+
     def test_settings_are_checked(self):
         found = self.app('ok_app')
         self.assertEqual((found['source'], found['role'], found['idle_minutes']),
@@ -243,8 +290,8 @@ class AppManagerTest(DBTestCase):
         pid = running.process.pid
         self.assertEqual(self.manager.stop_idle(now=time.time() + 30), [])
         self.assertEqual(self.manager.stop_idle(now=time.time() + 61), ['idle_app'])
-        with self.assertRaises(ProcessLookupError):
-            os.killpg(pid, 0)
+        # Stopped on a thread of its own, the event loop not waiting: gone shortly.
+        self.assertTrue(self.gone(pid))
         # In use, it stays.
         running = self.start(app)
         running.sessions = 1

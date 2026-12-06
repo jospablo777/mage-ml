@@ -25,6 +25,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -302,18 +303,34 @@ class AppManager:
         self._stop(found)
         return True
 
-    def _stop(self, found: RunningApp) -> None:
-        if found.alive:
+    def _stop(self, found: RunningApp, wait: bool = False) -> None:
+        """SIGTERM to the app's process group, SIGKILL if it is still there 5 s later. The
+        server's event loop does not wait for it (it waited up to 5 s, every request with
+        it): a thread does, unless wait (the server's exit)."""
+        process = found.process
+        self._forget(found)
+        if process.poll() is not None:
+            return
+
+        def finish():
             try:
-                os.killpg(found.process.pid, signal.SIGTERM)
-                found.process.wait(timeout=5)
-            except (ProcessLookupError, subprocess.TimeoutExpired):
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
                 try:
-                    os.killpg(found.process.pid, signal.SIGKILL)
+                    os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-                found.process.wait()
-        self._forget(found)
+                process.wait()
+
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            process.wait()
+            return
+        if wait:
+            finish()
+        else:
+            threading.Thread(target=finish, daemon=True, name='stop-app').start()
 
     def _forget(self, found: RunningApp) -> None:
         if found.log is not None:
@@ -335,7 +352,7 @@ class AppManager:
 
     def stop_all(self) -> None:
         for found in list(self.running.values()):
-            self._stop(found)
+            self._stop(found, wait=True)
 
 
 def _pid_file(repo_path: str, name: str) -> Path:

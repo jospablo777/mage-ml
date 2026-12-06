@@ -27,7 +27,10 @@ HOP_BY_HOP = {
     'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer',
     'transfer-encoding', 'upgrade', 'content-length', 'host',
 }
+# Websocket messages.
 MAX_BODY_BYTES = 512 * 1024 * 1024
+# HTTP answers stream through: a download as large as an app serves.
+STREAM_LIMIT_BYTES = 1 << 40
 REQUEST_TIMEOUT_SECONDS = 300
 
 
@@ -167,34 +170,67 @@ class AppProxyHandler(tornado.websocket.WebSocketHandler):
         await self._proxy()
 
     async def _proxy(self) -> None:
+        """The request to the app, its answer streamed back as it comes: an app's large
+        download is not held whole in the server's memory."""
+        from tornado import httputil
+
         method = self.request.method
         body = self.request.body if method in ('POST', 'PUT', 'PATCH') or \
             (self.request.body and method in ('DELETE', 'OPTIONS')) else None
+        state = dict(code=None, reason=None, headers=httputil.HTTPHeaders(), sent=False)
+
+        def on_header(line: str) -> None:
+            if line.startswith('HTTP/'):
+                start = httputil.parse_response_start_line(line.strip())
+                # A 100 Continue comes before the real answer: start over.
+                state.update(code=start.code, reason=start.reason,
+                             headers=httputil.HTTPHeaders())
+            elif line.strip():
+                state['headers'].parse_line(line)
+
+        def send_headers(code, reason, headers) -> None:
+            if state['sent']:
+                return
+            state['sent'] = True
+            self.set_status(code, reason)
+            self.clear_header('Content-Type')
+            for header, value in headers.get_all():
+                if header.lower() in HOP_BY_HOP:
+                    continue
+                if header.lower() == 'location':
+                    value = self._local(value)
+                self.add_header(header, value)
+
+        def on_chunk(chunk: bytes) -> None:
+            send_headers(state['code'], state['reason'], state['headers'])
+            if method != 'HEAD':
+                self.write(chunk)
+                self.flush()
+
         request = HTTPRequest(
             self._app_url('http'), method=method, headers=self._forward_headers(), body=body,
             follow_redirects=False, decompress_response=False,
             request_timeout=REQUEST_TIMEOUT_SECONDS, allow_nonstandard_methods=True,
+            header_callback=on_header, streaming_callback=on_chunk,
         )
-        client = AsyncHTTPClient(max_body_size=MAX_BODY_BYTES)
+        # An instance of its own: AsyncHTTPClient() is shared per event loop, and keeps the
+        # settings of whoever made it first (a 100 MB body limit by default).
+        client = AsyncHTTPClient(force_instance=True, max_body_size=STREAM_LIMIT_BYTES)
         try:
             response = await client.fetch(request, raise_error=False)
         except HTTPClientError as error:
             response = error.response
         except OSError as error:
-            return self._page(502, f'App {self.app["name"]} did not answer', str(error))
-        if response is None:
+            if not state['sent']:
+                return self._page(502, f'App {self.app["name"]} did not answer', str(error))
+            response = None
+        finally:
+            client.close()
+        if response is None and not state['sent']:
             return self._page(502, f'App {self.app["name"]} did not answer', 'No response.')
         self.running.last_used = time.time()
-        self.set_status(response.code, response.reason)
-        self.clear_header('Content-Type')
-        for header, value in response.headers.get_all():
-            if header.lower() in HOP_BY_HOP:
-                continue
-            if header.lower() == 'location':
-                value = self._local(value)
-            self.add_header(header, value)
-        if method != 'HEAD' and response.body:
-            self.write(response.body)
+        if response is not None and not state['sent']:
+            send_headers(response.code, response.reason, response.headers)
         self.finish()
 
     def _local(self, location: str) -> str:
