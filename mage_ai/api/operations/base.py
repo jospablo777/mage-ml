@@ -299,7 +299,8 @@ class BaseOperation:
             ))
         member = (self.payload or {}).get(self.__resource_name_singular()) or {}
         for group in resource_class.create_requires:
-            if not any(member.get(key) not in (None, '') for key in group):
+            # Empty text, lists and objects are no value either: resources read `or`.
+            if not any(member.get(key) not in (None, '', [], {}) for key in group):
                 error = ApiError(dict(ApiError.RESOURCE_INVALID))
                 error.message = f'{" or ".join(group)} is required.'
                 raise error

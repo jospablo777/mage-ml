@@ -4,12 +4,14 @@ from typing import Dict
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.GenericResource import GenericResource
 from mage_ai.api.resources.shared.parents import parent_of
+from mage_ai.data_preparation.models.constants import BlockType
 from mage_ai.data_preparation.models.widget import Widget
 from mage_ai.orchestration.db import safe_db_query
 from mage_ai.settings.repo import get_repo_path
 
 
 class WidgetResource(GenericResource):
+    create_requires = (('name', 'uuid'),)
     @classmethod
     @safe_db_query
     async def collection(self, query, meta, user, **kwargs):
@@ -36,10 +38,18 @@ class WidgetResource(GenericResource):
     @safe_db_query
     async def create(self, payload: Dict, user, **kwargs) -> 'WidgetResource':
         pipeline = parent_of(kwargs, 'widgets', 'pipelines')
+        # Widgets are charts: no type is a chart, another one is refused (it failed inside
+        # with 'NoneType' object is not callable).
+        widget_type = payload.get('type') or BlockType.CHART
+        if widget_type != BlockType.CHART:
+            raise ApiError(dict(
+                ApiError.RESOURCE_INVALID,
+                message=f'A widget is a chart, not {str(widget_type)[:40]!r}.',
+            ))
 
         resource = Widget.create(
             payload.get('name') or payload.get('uuid'),
-            payload.get('type'),
+            widget_type,
             get_repo_path(user=user),
             config=payload.get('config'),
             language=payload.get('language'),

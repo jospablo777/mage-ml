@@ -151,6 +151,33 @@ class OddBodiesTest(BaseApiTestCase):
                 self.assertEqual(code, 400, response)
                 self.assertIn(message, response['error']['message'])
 
+    async def test_widgets_and_variables_of_a_pipeline_without_what_they_need_are_a_400(self):
+        await self.answer(action=constants.CREATE, resource='pipelines',
+                          payload={'pipeline': {'name': 'with_children'}})
+        under = dict(resource_parent='pipelines', resource_parent_id='with_children')
+        cases = [
+            (constants.CREATE, 'widgets', {}, 'name or uuid is required.'),
+            (constants.CREATE, 'widgets', {'widget': {'name': []}}, 'name or uuid is required.'),
+            (constants.CREATE, 'widgets', {'widget': {'name': 'w', 'type': 'x'}},
+             "A widget is a chart, not 'x'."),
+            (constants.CREATE, 'variables', {}, 'Invalid variable name syntax'),
+            (constants.CREATE, 'variables', {'variable': {'name': None, 'value': 1}},
+             'Invalid variable name syntax'),
+        ]
+        for action, resource, payload, message in cases:
+            with self.subTest(resource=resource, payload=payload):
+                code, response = await self.answer(
+                    action=action, resource=resource, payload=payload, **under)
+                self.assertEqual(code, 400, response)
+                self.assertIn(message, response['error']['message'])
+        # An update without a name keeps the variable the path names.
+        await self.answer(action=constants.CREATE, resource='variables',
+                          payload={'variable': {'name': 'rate', 'value': 1}}, **under)
+        code, response = await self.answer(action=constants.UPDATE, resource='variables',
+                                           pk='rate', payload={'variable': {'value': 2}},
+                                           **under)
+        self.assertIsNone(code, response)
+
     async def test_a_resource_without_a_create_is_a_405(self):
         code, response = await self.answer(
             action=constants.CREATE, resource='client_pages', payload={})

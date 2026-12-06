@@ -109,7 +109,7 @@ class VariableResource(GenericResource):
         error = ApiError.RESOURCE_INVALID.copy()
 
         variable_uuid = payload.get('name')
-        if not variable_uuid.isidentifier():
+        if not isinstance(variable_uuid, str) or not variable_uuid.isidentifier():
             error.update(
                 message=f'Invalid variable name syntax for variable name {variable_uuid}.'
             )
@@ -151,8 +151,9 @@ class VariableResource(GenericResource):
 
         error = ApiError.RESOURCE_INVALID.copy()
 
-        variable_uuid = payload.get('name')
-        if not variable_uuid.isidentifier():
+        # The variable the path names, when the body does not rename it.
+        variable_uuid = payload.get('name', self.name)
+        if not isinstance(variable_uuid, str) or not variable_uuid.isidentifier():
             error.update(message=f'Invalid variable name syntax for variable name {self.name}.')
             error.update(
                 message=f'Invalid variable name syntax for variable name {self.name}.'
