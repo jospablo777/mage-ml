@@ -295,3 +295,259 @@ fn a_scan_cut_short_continues_after_its_last_row() {
     );
     assert!(scans.len() <= 6, "{}", scans.len());
 }
+
+/// A server that answers each call with `answer(target, body)`, one connection a call.
+fn scripted(answer: impl Fn(&str, &PyValue) -> (&'static str, String) + Send + 'static) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 65536];
+            let (head, length) = loop {
+                let n = stream.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text[..end]
+                        .lines()
+                        .find_map(|l| {
+                            l.to_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap())
+                        })
+                        .unwrap_or(0);
+                    break (text[..end].to_string(), length);
+                }
+            };
+            let start = request.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+            while request.len() < start + length {
+                let n = stream.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..n]);
+            }
+            let body = PyValue::parse(&String::from_utf8_lossy(&request[start..])).unwrap();
+            let target = head
+                .lines()
+                .find_map(|l| {
+                    l.to_lowercase()
+                        .strip_prefix("x-amz-target:")
+                        .map(|v| v.trim().to_string())
+                })
+                .unwrap_or_default();
+            let (status, text) = answer(&target, &body);
+            let response = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/x-amz-json-1.0\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+                text.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+        }
+    });
+    url
+}
+
+const STREAMED_TABLE: &str = r#"{"Table": {"KeySchema": [{"AttributeName": "id", "KeyType": "HASH"}],
+    "AttributeDefinitions": [{"AttributeName": "id", "AttributeType": "N"}],
+    "StreamSpecification": {"StreamEnabled": true, "StreamViewType": "NEW_AND_OLD_IMAGES"},
+    "LatestStreamArn": "arn:s"}}"#;
+
+fn change(kind: &str, sequence: &str, image: &str) -> String {
+    let images = match kind {
+        "REMOVE" => format!(r#""OldImage": {image}"#),
+        _ => format!(r#""NewImage": {image}"#),
+    };
+    format!(
+        r#"{{"eventName": "{kind}", "dynamodb": {{"Keys": {{"id": {{"N": "1"}}}}, {images}, "SequenceNumber": "{sequence}", "ApproximateCreationDateTime": 1.0}}}}"#
+    )
+}
+
+fn log_based_catalog() -> PyValue {
+    parse(
+        r#"{"streams": [{"tap_stream_id": "orders", "stream": "orders",
+            "replication_method": "LOG_BASED", "key_properties": ["id"],
+            "schema": {"properties": {"id": {"type": ["number"]},
+                                      "v": {"type": ["null", "string"]}}},
+            "metadata": [{"breadcrumb": [], "metadata": {"selected": true}},
+                         {"breadcrumb": ["properties", "id"], "metadata": {"selected": true}},
+                         {"breadcrumb": ["properties", "v"], "metadata": {"selected": true}}]}]}"#,
+    )
+}
+
+fn lines(out: Vec<u8>) -> Vec<PyValue> {
+    String::from_utf8(out)
+        .unwrap()
+        .lines()
+        .map(|l| PyValue::parse(l).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_parent_shard_then_its_child_and_an_expired_iterator_made_again() {
+    // Shard p closed with two changes, its child c open with one; p's second page answers
+    // that its iterator expired, once.
+    let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = calls.clone();
+    let expired = Arc::new(Mutex::new(false));
+    let url = scripted(move |target, body| {
+        let text = |key: &str| {
+            body.get(key)
+                .and_then(PyValue::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        seen.lock().unwrap().push(format!(
+            "{target} {} {} {}",
+            text("ShardId"),
+            text("ShardIteratorType"),
+            text("ShardIterator")
+        ));
+        match target {
+            "dynamodb_20120810.describetable" => ("200 OK", STREAMED_TABLE.into()),
+            "dynamodbstreams_20120810.describestream" => (
+                "200 OK",
+                // The child is listed first: the parent is read before it all the same.
+                r#"{"StreamDescription": {"Shards": [
+                    {"ShardId": "c", "ParentShardId": "p",
+                     "SequenceNumberRange": {"StartingSequenceNumber": "3"}},
+                    {"ShardId": "p", "SequenceNumberRange":
+                        {"StartingSequenceNumber": "1", "EndingSequenceNumber": "2"}}]}}"#
+                    .into(),
+            ),
+            "dynamodbstreams_20120810.getsharditerator" => {
+                let iterator = match (text("ShardId").as_str(), text("SequenceNumber").as_str()) {
+                    ("p", "") => "p-1",
+                    ("p", "1") => "p-3",
+                    ("c", _) => "c-1",
+                    other => panic!("{other:?}"),
+                };
+                ("200 OK", format!(r#"{{"ShardIterator": "{iterator}"}}"#))
+            }
+            "dynamodbstreams_20120810.getrecords" => match text("ShardIterator").as_str() {
+                "p-1" => (
+                    "200 OK",
+                    format!(
+                        r#"{{"Records": [{}], "NextShardIterator": "p-2"}}"#,
+                        change("INSERT", "1", r#"{"id": {"N": "1"}, "v": {"S": "a"}}"#)
+                    ),
+                ),
+                "p-2" if !*expired.lock().unwrap() => {
+                    *expired.lock().unwrap() = true;
+                    (
+                        "400 Bad Request",
+                        r#"{"__type": "com.amazonaws.dynamodb.v20120810#ExpiredIteratorException", "message": "expired"}"#.into(),
+                    )
+                }
+                "p-3" => (
+                    "200 OK",
+                    // The closed shard's last page: no next iterator.
+                    format!(
+                        r#"{{"Records": [{}]}}"#,
+                        change("MODIFY", "2", r#"{"id": {"N": "1"}, "v": {"S": "b"}}"#)
+                    ),
+                ),
+                "c-1" => (
+                    "200 OK",
+                    format!(
+                        r#"{{"Records": [{}], "NextShardIterator": "c-2"}}"#,
+                        change("REMOVE", "3", r#"{"id": {"N": "1"}, "v": {"S": "b"}}"#)
+                    ),
+                ),
+                _ => (
+                    "200 OK",
+                    r#"{"Records": [], "NextShardIterator": "c-2"}"#.into(),
+                ),
+            },
+            other => panic!("{other}"),
+        }
+    });
+    let runtime = runtime();
+    let source = source(&url, &runtime, "");
+    let state = parse(
+        r#"{"bookmarks": {"orders": {"initial_full_table_complete": true, "stream_arn": "arn:s"}}}"#,
+    );
+    let mut out = Vec::new();
+    let mut log = |_: &str, _: &str, _: PyValue| {};
+    let counts = source
+        .sync(&log_based_catalog(), Some(&state), None, &mut out, &mut log)
+        .unwrap();
+    assert_eq!(counts, vec![("orders".to_string(), 3)]);
+    let messages = lines(out);
+    let records: Vec<String> = messages
+        .iter()
+        .filter(|m| m.get("type").and_then(PyValue::as_str) == Some("RECORD"))
+        .map(|m| {
+            let record = m.get("record").unwrap();
+            format!(
+                "{} {}",
+                record.get("v").unwrap().simplejson(),
+                !record.get("_mage_deleted_at").unwrap().is_null()
+            )
+        })
+        .collect();
+    assert_eq!(records, ["\"a\" false", "\"b\" false", "\"b\" true"]);
+    let last = messages
+        .iter()
+        .rev()
+        .find(|m| m.get("type").and_then(PyValue::as_str) == Some("STATE"))
+        .unwrap();
+    let bookmark = last
+        .get("value")
+        .unwrap()
+        .get("bookmarks")
+        .unwrap()
+        .get("orders")
+        .unwrap();
+    // The parent read to its end is finished; the open child goes on from its last change.
+    assert_eq!(
+        bookmark.get("finished_shards").unwrap().simplejson(),
+        r#"["p"]"#
+    );
+    assert_eq!(
+        bookmark.get("shard_seq_numbers").unwrap().simplejson(),
+        r#"{"c": "3"}"#
+    );
+    // The expired iterator was made again from the last change read.
+    let calls = calls.lock().unwrap();
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.contains("getsharditerator p AFTER_SEQUENCE_NUMBER"))
+    );
+}
+
+#[test]
+fn changes_older_than_the_stream_keeps_are_refused_by_name() {
+    let url = scripted(|target, _| {
+        match target {
+        "dynamodb_20120810.describetable" => ("200 OK", STREAMED_TABLE.into()),
+        "dynamodbstreams_20120810.describestream" => (
+            "200 OK",
+            r#"{"StreamDescription": {"Shards": [{"ShardId": "p",
+                "SequenceNumberRange": {"StartingSequenceNumber": "9"}}]}}"#
+                .into(),
+        ),
+        "dynamodbstreams_20120810.getsharditerator" => (
+            "400 Bad Request",
+            r#"{"__type": "com.amazonaws.dynamodb.v20120810#TrimmedDataAccessException", "message": "trimmed"}"#.into(),
+        ),
+        other => panic!("{other}"),
+    }
+    });
+    let runtime = runtime();
+    let source = source(&url, &runtime, "");
+    let state = parse(
+        r#"{"bookmarks": {"orders": {"initial_full_table_complete": true, "stream_arn": "arn:s",
+            "shard_seq_numbers": {"p": "1"}}}}"#,
+    );
+    let mut out = Vec::new();
+    let mut log = |_: &str, _: &str, _: PyValue| {};
+    let error = source
+        .sync(&log_based_catalog(), Some(&state), None, &mut out, &mut log)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("no longer has the changes after the bookmark"),
+        "{error}"
+    );
+}
