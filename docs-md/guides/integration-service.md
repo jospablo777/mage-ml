@@ -77,13 +77,18 @@ config:
 ```
 
 The catalog says which streams to copy and how: `orders` incrementally by `updated_at`,
-into the table `orders`, updated by `id`. The source lists the streams; select `orders`:
+into the table `orders`, updated by `id`. The source lists the streams; select `orders`.
+The settings go in a file only you can read: `--config_json` would show the password to
+every user of the machine (`ps`) while the program runs.
 
 ```bash
 export PG_PASSWORD=postgres
-mage-service singer source postgresql --discover --config_json \
-  '{"host": "127.0.0.1", "port": 5432, "database": "postgres", "username": "postgres",
-    "password": "postgres", "schema": "shop"}' > discovered.json
+umask 077
+cat > source.json <<'JSON'
+{"host": "127.0.0.1", "port": 5432, "database": "postgres", "username": "postgres",
+ "password": "postgres", "schema": "shop"}
+JSON
+mage-service singer source postgresql --discover --config source.json > discovered.json
 python - <<'PY'
 import json
 

@@ -13,6 +13,7 @@ from mage_ai.data_integrations.destinations.truncate import (
     truncate_destination_table,
 )
 from mage_ai.data_integrations.logger.utils import print_log_from_line
+from mage_ai.data_integrations.private_arguments import private_arguments
 from mage_ai.data_integrations.utils.config import (
     build_config,
     get_batch_fetch_limit,
@@ -179,19 +180,22 @@ class IntegrationBlock(Block):
                 if engine:
                     # The engine writes the lines into the file itself; only logs come here.
                     args += ['--output_file_path', source_output_file_path]
-                proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                with private_arguments(args, 'source') as command:
+                    proc = subprocess.Popen(command, stdout=subprocess.PIPE,
+                                            stderr=subprocess.STDOUT)
 
-                for line in proc.stdout:
-                    if not engine:
-                        f.write(line.decode())
-                        lines_in_file += 1
-                    print_log_from_line(
-                        line,
-                        config=config,
-                        logger=logger,
-                        logging_tags=logging_tags,
-                        tags=tags,
-                    )
+                    for line in proc.stdout:
+                        if not engine:
+                            f.write(line.decode())
+                            lines_in_file += 1
+                        print_log_from_line(
+                            line,
+                            config=config,
+                            logger=logger,
+                            logging_tags=logging_tags,
+                            tags=tags,
+                        )
+                    proc.wait()
 
                 outputs.append(proc)
 
@@ -333,22 +337,26 @@ class IntegrationBlock(Block):
                     tags=tags,
                 )
 
-            proc = subprocess.Popen(
+            with private_arguments(
                 destination_args + ['--input_file_path', source_output_file_path],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-            )
-
-            for line in proc.stdout:
-                print_log_from_line(
-                    line,
-                    config=config,
-                    logger=logger,
-                    logging_tags=logging_tags,
-                    tags=tags,
+                'destination',
+            ) as command:
+                proc = subprocess.Popen(
+                    command,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
                 )
 
-            proc.communicate()
+                for line in proc.stdout:
+                    print_log_from_line(
+                        line,
+                        config=config,
+                        logger=logger,
+                        logging_tags=logging_tags,
+                        tags=tags,
+                    )
+
+                proc.communicate()
             if proc.returncode != 0 and proc.returncode is not None:
                 cmd = proc.args if isinstance(proc.args, str) else str(proc.args)
                 raise singer_runtime.run_failed(

@@ -63,6 +63,15 @@ When a sync, a connection test, a discovery or a sample fails on the engine, the
 with these two steps. Please report the engine's error as well. The SQL Server Python
 program also needs an ODBC driver, FreeTDS's or Microsoft's, which MageML does not install.
 
+### Settings stay off the command line
+
+MageML hands a connector program its config, catalog and state in files only the server's
+user can read (a folder made for the run, removed when the program ends), not as
+`--config_json` and the like on its command line. Every user of the machine can read a
+process's command line (`ps`), and Linux refuses one argument of 128 KiB or more, which a
+catalog of a few hundred tables reaches. The Python destinations still take their catalog
+as `--catalog_json`, the only form they read; their config is in a file.
+
 ## Use cases
 
 ### Syncing external data → internal systems

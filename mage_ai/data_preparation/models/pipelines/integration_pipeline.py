@@ -9,6 +9,7 @@ import simplejson
 import yaml
 
 from mage_ai.data_integrations.logger.utils import print_logs_from_output
+from mage_ai.data_integrations.private_arguments import private_arguments
 from mage_ai.data_integrations.utils.config import (
     build_config,
     get_catalog,
@@ -204,12 +205,13 @@ class IntegrationPipeline(Pipeline):
                     config=config_interpolated if isinstance(config_interpolated, dict) else None,
                 )
 
-                proc = subprocess.run(
-                    run_args,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    timeout=10,
-                )
+                with private_arguments(run_args, role) as command:
+                    proc = subprocess.run(
+                        command,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        timeout=10,
+                    )
                 proc.check_returncode()
         except subprocess.CalledProcessError as err:
             stderr = err.stderr.decode('utf-8')
@@ -271,11 +273,12 @@ class IntegrationPipeline(Pipeline):
                     config=config,
                 )
 
-                proc = subprocess.run(
-                    run_args,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                )
+                with private_arguments(run_args, role) as command:
+                    proc = subprocess.run(
+                        command,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                    )
                 proc.check_returncode()
 
                 output = proc.stdout.decode()
@@ -403,7 +406,8 @@ class IntegrationPipeline(Pipeline):
 
     def __run_in_subprocess(self, run_args: List[str], config: Dict = None) -> str:
         try:
-            proc = subprocess.run(run_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            with private_arguments(run_args, 'source') as command:
+                proc = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             proc.check_returncode()
 
             return parse_logs_and_json(

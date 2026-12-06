@@ -100,9 +100,18 @@ class BatchPipelineTest(TestCase):
         return block
 
     def truncate(self, block):
+        self.configs = []
+
+        def started(args, **kwargs):
+            # The config is in a file while the program runs, not on its command line.
+            if '--config' in args:
+                with open(args[args.index('--config') + 1], encoding='utf-8') as file:
+                    self.configs.append(file.read())
+            return finished_process()
+
         with patch(
             'mage_ai.data_integrations.destinations.truncate.subprocess.Popen',
-            return_value=finished_process(),
+            side_effect=started,
         ) as popen:
             truncated = truncate_destination_before_sync(block, 'users', logger=MagicMock())
         return truncated, popen
@@ -114,7 +123,8 @@ class BatchPipelineTest(TestCase):
         args = popen.call_args[0][0]
         self.assertEqual(args[-1], '--truncate_table')
         self.assertNotIn('--input_file_path', args)
-        self.assertIn('"table": "people"', args[args.index('--config_json') + 1])
+        self.assertNotIn('--config_json', args)
+        self.assertIn('"table": "people"', self.configs[0])
 
     def test_without_the_setting_nothing_runs(self):
         truncated, popen = self.truncate(self.block({}))

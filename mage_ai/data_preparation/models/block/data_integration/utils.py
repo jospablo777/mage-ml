@@ -18,6 +18,7 @@ from mage_ai.data_integrations.logger.utils import (
     print_log_from_line,
     print_logs_from_output,
 )
+from mage_ai.data_integrations.private_arguments import private_arguments
 from mage_ai.data_integrations.utils.config import get_batch_fetch_limit
 from mage_ai.data_integrations.utils.parsers import parse_logs_and_json
 from mage_ai.data_preparation.models.block.data_integration.constants import (
@@ -580,26 +581,10 @@ def execute_data_integration(
             # The engine writes the lines into the file itself; only its logs come here.
             os.makedirs(variable.variable_path, exist_ok=True)
             target = variable.full_path(filename)
-            proc = subprocess.Popen(args + ['--output_file_path', target],
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            for line in proc.stdout:
-                print_log_from_line(
-                    line,
-                    config=config,
-                    logger=logger if not from_notebook else None,
-                    logging_tags=logging_tags,
-                    tags=tags,
-                )
-            proc.wait()
-            if os.path.exists(target):
-                with open(target, 'rb') as written:
-                    lines_in_file = sum(chunk.count(b'\n') for chunk in iter(
-                        lambda: written.read(1 << 20), b''))
-        else:
-            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            with variable.open_to_write(filename) as f:
+            with private_arguments(args + ['--output_file_path', target], 'source') as command:
+                proc = subprocess.Popen(command, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT)
                 for line in proc.stdout:
-                    f.write(line.decode()),
                     print_log_from_line(
                         line,
                         config=config,
@@ -607,7 +592,27 @@ def execute_data_integration(
                         logging_tags=logging_tags,
                         tags=tags,
                     )
-                    lines_in_file += 1
+                proc.wait()
+            if os.path.exists(target):
+                with open(target, 'rb') as written:
+                    lines_in_file = sum(chunk.count(b'\n') for chunk in iter(
+                        lambda: written.read(1 << 20), b''))
+        else:
+            with private_arguments(args, 'source') as command:
+                proc = subprocess.Popen(command, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT)
+                with variable.open_to_write(filename) as f:
+                    for line in proc.stdout:
+                        f.write(line.decode()),
+                        print_log_from_line(
+                            line,
+                            config=config,
+                            logger=logger if not from_notebook else None,
+                            logging_tags=logging_tags,
+                            tags=tags,
+                        )
+                        lines_in_file += 1
+                proc.wait()
 
         outputs.append(proc)
     else:
@@ -1103,16 +1108,17 @@ def __execute_destination(
         )
         return True
 
-    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-
-    for line in proc.stdout:
-        print_log_from_line(
-            line,
-            config=config,
-            logger=logger,
-            logging_tags=logging_tags,
-            tags=tags,
-        )
+    with private_arguments(args, 'destination') as command:
+        proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        for line in proc.stdout:
+            print_log_from_line(
+                line,
+                config=config,
+                logger=logger,
+                logging_tags=logging_tags,
+                tags=tags,
+            )
+        proc.wait()
 
     return proc
 
@@ -1481,12 +1487,15 @@ def test_connection(block) -> None:
                 config=config,
             )
 
-            proc = subprocess.run(
-                run_args,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=10,
-            )
+            with private_arguments(
+                run_args, 'source' if is_source else 'destination',
+            ) as command:
+                proc = subprocess.run(
+                    command,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    timeout=10,
+                )
             proc.check_returncode()
     except subprocess.CalledProcessError as err:
         from mage_ai.data_integrations import singer_runtime
@@ -1615,11 +1624,12 @@ def __fetch_data_from_source_block(
             run_args, config=config,
         )
 
-        proc = subprocess.run(
-            run_args,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
+        with private_arguments(run_args, 'source' if is_source else 'destination') as command:
+            proc = subprocess.run(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
         proc.check_returncode()
 
         output = proc.stdout.decode()
@@ -1710,7 +1720,8 @@ def persist_data_for_stream(
 
 def __run_in_subprocess(run_args: List[str], config: Dict = None) -> str:
     try:
-        proc = subprocess.run(run_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        with private_arguments(run_args, 'source') as command:
+            proc = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         proc.check_returncode()
 
         return parse_logs_and_json(

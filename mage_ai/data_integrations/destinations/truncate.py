@@ -2,6 +2,7 @@ import subprocess
 from typing import Dict, List
 
 from mage_ai.data_integrations.logger.utils import print_log_from_line
+from mage_ai.data_integrations.private_arguments import private_arguments
 from mage_ai.shared.security import filter_out_config_values
 
 # Destination config: empty the table once per run before a FULL_TABLE stream writes to it.
@@ -30,20 +31,21 @@ def truncate_destination_table(
     sync, before any batch of the stream is written, so batches that run in parallel never
     lose rows to a later truncate.
     """
-    proc = subprocess.Popen(
-        args + ['--truncate_table'],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
-    for line in proc.stdout:
-        print_log_from_line(
-            line,
-            config=config,
-            logger=logger,
-            logging_tags=logging_tags,
-            tags=tags,
+    with private_arguments(args + ['--truncate_table'], 'destination') as command:
+        proc = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
         )
-    proc.communicate()
+        for line in proc.stdout:
+            print_log_from_line(
+                line,
+                config=config,
+                logger=logger,
+                logging_tags=logging_tags,
+                tags=tags,
+            )
+        proc.communicate()
     if proc.returncode:
         raise subprocess.CalledProcessError(
             proc.returncode,
