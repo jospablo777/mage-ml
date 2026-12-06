@@ -14,6 +14,8 @@ from mage_ai.shared.dates import utc_now
 
 
 class DownloadResource(GenericResource):
+    create_parents = ('pipelines', 'files')
+
 
     @classmethod
     @safe_db_query

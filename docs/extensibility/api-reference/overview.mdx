@@ -175,6 +175,36 @@ To check for an error:
     ```
 </CodeGroup>
 
+Error codes:
+
+| Code | When | `type` |
+| --- | --- | --- |
+| `400` | The body is not JSON, the resource member (`pipeline`, `block`) is not an object, a required field is missing or blank, a field has the wrong shape, a nested resource is created without its parent route | `record_invalid`, `parent_required` |
+| `403` | The user may not do this | `unauthorized_access` |
+| `404` | The record, file or pipeline is not there | `record_not_found` |
+| `405` | The resource has no such action (for example, client pages cannot be created) | `method_not_allowed` |
+| `409` | A pipeline or block of that name already exists, or the code changed since it was opened | `already_exists`, `content_conflict` |
+| `500` | A fault in the server; the trace is in the server log | |
+
+A `400` names the field: `{"block": {"configuration": "x"}}` answers
+`configuration is an object, not text.`
+
+### Declaring what a resource takes
+
+A resource declares what a create or update needs; the API checks it before the resource
+runs and answers `400`:
+
+```python
+class BlockResource(GenericResource):
+    create_requires = (('name', 'uuid', 'block_action_object'),)  # one of each group
+    payload_nonempty = ('name',)  # not null or blank when sent
+    payload_types = dict(configuration=dict, upstream_blocks=List[str])
+
+
+class PipelineScheduleResource(DatabaseResource):
+    create_parents = ('pipelines',)  # POST /api/pipelines/<uuid>/pipeline_schedules
+```
+
 ## Components
 
 To call the API, use the [quickstart](#quickstart) above. An endpoint is built from three components:

@@ -97,6 +97,18 @@ def query_pipeline_schedules(
 
 
 class PipelineResource(BaseResource):
+    create_requires = (('name', 'clone_pipeline_uuid'),)
+    payload_nonempty = ('name',)
+    payload_types = dict(
+        blocks=List[dict],
+        callbacks=List[dict],
+        conditionals=List[dict],
+        extensions=dict,
+        settings=dict,
+        tags=List[str],
+        widgets=List[dict],
+    )
+
     @classmethod
     @safe_db_query
     async def collection(self, query, meta, user, **kwargs):

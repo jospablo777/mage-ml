@@ -28,6 +28,8 @@ OBJECT_TYPE_KEY = 'object_type'
 
 
 class CustomTemplateResource(GenericResource):
+    create_requires = (('object_type',),)
+
     @classmethod
     def collection(self, query, meta, user, **kwargs):
         object_type = query.get(OBJECT_TYPE_KEY, [None])

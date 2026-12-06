@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
-from typing import Any, Coroutine, Optional, Type, Union
+from typing import Any, Coroutine, Dict, Optional, Tuple, Type, Union
 
 import inflection
 
@@ -29,6 +29,19 @@ class BaseResource(Resource, ResultSetMixIn):
     child_resource_attr = {}
     parent_models_attr = {}
     parent_resource_attr = {}
+
+    # What a create needs, checked by the operation before the resource runs: each group
+    # in create_requires needs one field with a value, and create_parents names the parent
+    # resources a create is made under (POST /api/pipelines/:uuid/pipeline_schedules).
+    # Without them a create failed inside on None and answered 500.
+    create_requires: Tuple[Tuple[str, ...], ...] = ()
+    create_parents: Tuple[str, ...] = ()
+    # The JSON shape of fields a create or update takes, for fields the code indexes or
+    # copies: dict, list, or List[dict] / List[str]. A field of another shape is a 400; a
+    # null is let through.
+    payload_types: Dict[str, Any] = {}
+    # Fields that, when a create or update sends them, cannot be null or blank.
+    payload_nonempty: Tuple[str, ...] = ()
 
     @classmethod
     def model_name(cls) -> str:

@@ -110,6 +110,7 @@ from mage_ai.data_preparation.models.constants import (  # PIPELINES_FOLDER,
     ExecutorType,
     PipelineType,
 )
+from mage_ai.data_preparation.models.errors import AlreadyExistsError
 from mage_ai.data_preparation.models.file import File
 from mage_ai.data_preparation.models.utils import is_basic_iterable, warn_for_repo_path
 from mage_ai.data_preparation.models.variable import Variable
@@ -1141,7 +1142,7 @@ class Block(
                         link them to the existing block file so the user can choose to add the
                         existing block to their pipeline.
                         """
-                        raise Exception(
+                        raise AlreadyExistsError(
                             f'{BLOCK_EXISTS_ERROR} Block {uuid} already exists. \
                                         Please use a different name.'
                         )
@@ -4366,13 +4367,13 @@ class Block(
                 block_type=self.type,
                 extension_uuid=self.extension_uuid,
             ):
-                raise Exception(
+                raise AlreadyExistsError(
                     f'Block {new_uuid} already exists in pipeline. Please use a different name.'
                 )
 
         if not self.replicated_block and BlockType.GLOBAL_DATA_PRODUCT != self.type:
             if new_file_path and os.path.exists(new_file_path):
-                raise Exception(
+                raise AlreadyExistsError(
                     f'Block {new_uuid} already exists at {new_file_path}. '
                     'Please use a different name.'
                 )
@@ -4437,7 +4438,7 @@ class Block(
         self.type = block_type
         new_file_path = self.file_path
         if os.path.exists(new_file_path):
-            raise Exception(
+            raise AlreadyExistsError(
                 f'Block {self.type}{os.sep}{self.uuid} already exists.'
                 ' Please rename it before changing the type.'
             )

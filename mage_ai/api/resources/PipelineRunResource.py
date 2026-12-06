@@ -34,6 +34,8 @@ from mage_ai.settings.repo import get_repo_path
 
 
 class PipelineRunResource(DatabaseResource):
+    create_parents = ('pipeline_schedules',)
+
     datetime_keys = ['execution_date']
     model_class = PipelineRun
 

@@ -71,6 +71,8 @@ async def build_project(
 
 
 class ProjectResource(GenericResource):
+    create_requires = (('uuid',), ('type',))
+
     @classmethod
     @safe_db_query
     async def collection(self, query, meta, user, **kwargs):
@@ -104,7 +106,7 @@ class ProjectResource(GenericResource):
     @safe_db_query
     async def create(self, payload, user, **kwargs):
         project_uuid = payload.get('uuid')
-        project_repo_path = payload.get('repo_path')
+        project_repo_path = payload.get('repo_path') or ''
         project_type = payload.get('type')
 
         directory = os.path.join(base_repo_path(), project_repo_path)

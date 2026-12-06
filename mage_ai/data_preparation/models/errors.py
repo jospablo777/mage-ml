@@ -1,7 +1,11 @@
 from mage_ai.errors.base import MageBaseException
 
 
-class FileExistsError(MageBaseException):
+class AlreadyExistsError(MageBaseException):
+    """A pipeline, block or file of that name is already there: the API answers 409."""
+
+
+class FileExistsError(AlreadyExistsError):
     pass
 
 

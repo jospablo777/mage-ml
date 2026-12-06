@@ -1,0 +1,197 @@
+"""
+Write requests with bodies the API should refuse: answered 400, 404 or 405, not 500. A probe
+of every resource's create and update with odd bodies found 330 answers of 500 (I-891).
+"""
+import errno
+import os
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+from git.exc import GitCommandError
+from sqlalchemy.exc import IntegrityError
+
+from mage_ai.api import views
+from mage_ai.api.operations import constants
+from mage_ai.tests.api.operations.test_base import BaseApiTestCase
+
+
+class OddBodiesTest(BaseApiTestCase):
+    async def answer(self, **kwargs):
+        response = await self.build_operation(**kwargs).execute()
+        return (response.get('error') or {}).get('code'), response
+
+    def refused(self, error: Exception, action=constants.CREATE, payload=None):
+        operation = self.build_operation(
+            action=action,
+            payload=payload or {'block': {'name': 'x'}},
+            resource='blocks',
+        )
+        return operation._BaseOperation__request_error(error)
+
+    async def test_a_body_or_member_that_is_not_an_object_is_a_400(self):
+        cases = [
+            ('blocks', {'block': 'x'}, 'block is a JSON object, not text.'),
+            ('blocks', {'block': []}, 'block is a JSON object, not a list.'),
+            ('pipelines', {'pipeline': 7}, 'pipeline is a JSON object, not a number.'),
+            ('pipelines', [1, 2], 'The request body is a JSON object, not a list of numbers.'),
+        ]
+        for action in (constants.CREATE, constants.UPDATE):
+            for resource, payload, message in cases:
+                with self.subTest(action=action, resource=resource, payload=payload):
+                    code, response = await self.answer(
+                        action=action, resource=resource, payload=payload, pk='p')
+                    self.assertEqual(code, 400, response)
+                    self.assertEqual(response['error']['message'], message)
+
+    async def test_a_create_without_what_it_needs_is_a_400(self):
+        cases = [
+            ('blocks', {}, 'name or uuid or block_action_object is required.'),
+            ('blocks', {'block': None}, 'name or uuid or block_action_object is required.'),
+            ('blocks', {'block': {'name': ''}}, 'name or uuid or block_action_object'),
+            ('pipelines', {'pipeline': {}}, 'name or clone_pipeline_uuid is required.'),
+            ('custom_templates', {}, 'object_type is required.'),
+            ('projects', {'project': {'type': 'standalone'}}, 'uuid is required.'),
+            ('pipeline_schedules', {}, 'belong to a pipeline: /api/pipelines/<uuid>/pipeline_'),
+            ('pipeline_runs', {}, '/api/pipeline_schedules/<uuid>/pipeline_runs.'),
+            ('downloads', {}, 'pipeline or file: /api/pipelines/<uuid>/downloads or /api/fi'),
+        ]
+        for resource, payload, message in cases:
+            with self.subTest(resource=resource, payload=payload):
+                code, response = await self.answer(
+                    action=constants.CREATE, resource=resource, payload=payload)
+                self.assertEqual(code, 400, response)
+                self.assertIn(message, response['error']['message'])
+
+    async def test_a_field_of_another_shape_than_declared_is_a_400(self):
+        cases = [
+            ('pipelines', {'pipeline': {'blocks': 'x'}}, 'blocks is a list of objects, not text.'),
+            ('pipelines', {'pipeline': {'blocks': [1]}},
+             'blocks is a list of objects, not a list of numbers.'),
+            ('pipelines', {'pipeline': {'settings': []}}, 'settings is an object, not a list.'),
+            ('blocks', {'block': {'configuration': 'x'}}, 'configuration is an object, not text.'),
+            ('blocks', {'block': {'upstream_blocks': [{}]}},
+             'upstream_blocks is a list of text, not a list of objects.'),
+        ]
+        for resource, payload, message in cases:
+            with self.subTest(resource=resource, payload=payload):
+                code, response = await self.answer(
+                    action=constants.UPDATE, resource=resource, payload=payload, pk='p')
+                self.assertEqual(code, 400, response)
+                self.assertEqual(response['error']['message'], message)
+
+    async def test_a_blank_name_is_a_400(self):
+        for resource, payload in (
+            ('pipelines', {'pipeline': {'name': ''}}),
+            ('pipelines', {'pipeline': {'name': None}}),
+            ('blocks', {'block': {'name': '  '}}),
+        ):
+            with self.subTest(resource=resource, payload=payload):
+                code, response = await self.answer(
+                    action=constants.UPDATE, resource=resource, payload=payload, pk='p')
+                self.assertEqual(code, 400, response)
+                self.assertEqual(response['error']['message'], 'name cannot be empty.')
+
+    async def test_a_name_already_taken_is_a_409(self):
+        for _ in range(2):
+            code, response = await self.answer(
+                action=constants.CREATE,
+                resource='pipelines',
+                payload={'pipeline': {'name': 'taken_name'}},
+            )
+        self.assertEqual(code, 409, response)
+        self.assertEqual(response['error']['type'], 'already_exists')
+        self.assertIn('Pipeline taken_name already exists.', response['error']['message'])
+        self.assertEqual(response['error']['exception'], response['error']['message'])
+
+    async def test_a_block_name_taken_keeps_the_ui_marker(self):
+        """edit.tsx offers the existing block's file when the exception starts with it."""
+        block = dict(name='taken_block', type='data_loader', language='python',
+                     require_unique_name=True)
+        for _ in range(2):
+            code, response = await self.answer(
+                action=constants.CREATE, resource='blocks', payload={'block': dict(block)})
+        self.assertEqual(code, 409, response)
+        self.assertTrue(response['error']['exception'].startswith('[ERR_BLOCK_EXISTS]'))
+
+    async def test_a_resource_without_a_create_is_a_405(self):
+        code, response = await self.answer(
+            action=constants.CREATE, resource='client_pages', payload={})
+        self.assertEqual(code, 405, response)
+
+    async def test_a_field_the_model_does_not_have_is_a_400(self):
+        code, response = await self.answer(
+            action=constants.CREATE,
+            resource='permissions',
+            payload={'permission': {'name': 'x'}},
+        )
+        self.assertEqual(code, 400, response)
+        self.assertIn("'name' is an invalid keyword argument", response['error']['message'])
+
+    async def test_a_field_of_the_wrong_type_is_a_400(self):
+        code, response = await self.answer(
+            action=constants.CREATE,
+            resource='pipelines',
+            payload={'pipeline': {'name': 123}},
+        )
+        self.assertEqual(code, 400, response)
+        self.assertIn('name has the wrong type (a number)', response['error']['message'])
+
+    def test_errors_from_what_the_request_asked_for(self):
+        path = os.path.join('a', 'b')
+        long_name = OSError(errno.ENAMETOOLONG, 'File name too long', 'x' * 300)
+        unique = IntegrityError('INSERT', {}, Exception('UNIQUE constraint failed: role.name'))
+        cases = [
+            (KeyError('dir_path'), 400, 'dir_path is required.'),
+            (TypeError("f() missing 1 required positional argument: 'name'"), 400, 'f()'),
+            (TypeError("f() got an unexpected keyword argument 'x'"), 400, "argument 'x'"),
+            (FileNotFoundError(errno.ENOENT, 'No such file or directory', path), 404, path),
+            (FileExistsError(errno.EEXIST, 'File exists', path), 400, f'File exists: {path}'),
+            (IsADirectoryError(errno.EISDIR, 'Is a directory', path), 400, path),
+            (long_name, 400, 'File name too long'),
+            (unique, 400, 'A record with these values already exists.'),
+            (GitCommandError(['git', 'checkout', 'x'], 1, stderr='no branch x'), 400,
+             'no branch x'),
+        ]
+        for error, code, message in cases:
+            with self.subTest(error=repr(error)):
+                refused = self.refused(error)
+                self.assertIsNotNone(refused)
+                self.assertEqual(refused.code, code)
+                self.assertIn(message, refused.message)
+
+    def test_server_faults_stay_500(self):
+        """Errors not caused by the request keep their trace and their 500."""
+        cases = [
+            KeyError('name'),  # a key the request has: the server's own lookup failed
+            KeyError(3),
+            AttributeError("'str' object has no attribute 'keys'"),
+            AttributeError("'NoneType' object has no attribute 'uuid'"),
+            TypeError("unsupported operand type(s) for +: 'int' and 'str'"),
+            ConnectionResetError(errno.ECONNRESET, 'Connection reset by peer'),
+            PermissionError(errno.EACCES, 'Permission denied', '/etc/x'),
+            ValueError('bad'),
+        ]
+        for error in cases:
+            with self.subTest(error=repr(error)):
+                self.assertIsNone(self.refused(error))
+        self.assertIsNone(self.refused(KeyError('dir_path'), action=constants.LIST))
+
+    async def test_a_body_that_is_not_json_is_a_400(self):
+        for body in (b'{not json', b'\xff\xfe', b'[1,'):
+            with self.subTest(body=body):
+                handler = MagicMock()
+                handler.request = SimpleNamespace(
+                    body=body,
+                    body_arguments={},
+                    current_user=None,
+                    error=None,
+                    files={},
+                    headers={},
+                    method='POST',
+                    oauth_token=None,
+                    query_arguments={'_http_error_codes': [b'true']},
+                )
+                await views.execute_operation(handler, 'pipelines')
+                handler.set_status.assert_called_with(400)
+                written = handler.write.call_args[0][0]
+                self.assertIn('not valid JSON', written['error']['message'])

@@ -1,5 +1,6 @@
 import os
 import urllib.parse
+from typing import List
 
 from mage_ai.api.errors import ApiError
 from mage_ai.api.operations.constants import META_KEY_LIMIT, META_KEY_OFFSET
@@ -40,6 +41,18 @@ from mage_ai.shared.hash import merge_dict
 
 
 class BlockResource(GenericResource):
+    create_requires = (('name', 'uuid', 'block_action_object'),)
+    payload_nonempty = ('name',)
+    payload_types = dict(
+        callback_blocks=List[str],
+        catalog=dict,
+        conditional_blocks=List[str],
+        configuration=dict,
+        downstream_blocks=List[str],
+        retry_config=dict,
+        upstream_blocks=List[str],
+    )
+
     @classmethod
     @safe_db_query
     def collection(self, query_arg, meta, user, **kwargs):

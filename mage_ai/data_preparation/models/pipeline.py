@@ -43,6 +43,7 @@ from mage_ai.data_preparation.models.constants import (
     PipelineType,
 )
 from mage_ai.data_preparation.models.errors import (
+    AlreadyExistsError,
     BlockContentConflictError,
     FileWriteError,
     InvalidPipelineZipError,
@@ -392,7 +393,7 @@ class Pipeline:
         uuid = clean_name(name)
         pipeline_path = os.path.join(repo_path, PIPELINES_FOLDER, uuid)
         if os.path.exists(pipeline_path):
-            raise Exception(f'Pipeline {name} already exists.')
+            raise AlreadyExistsError(f'Pipeline {name} already exists.')
         # Copy pipeline files from template folder
         copy_template_directory('pipeline', pipeline_path)
         # Update metadata.yaml with pipeline config
@@ -1445,7 +1446,9 @@ class Pipeline:
 
             all_pipelines = self.get_all_pipelines(self.repo_path)
             if new_uuid in all_pipelines:
-                raise Exception(f'Pipeline {new_uuid} already exists. Choose a different name.')
+                raise AlreadyExistsError(
+                    f'Pipeline {new_uuid} already exists. Choose a different name.'
+                )
 
             old_pipeline_path = self.dir_path
             self.name = new_name

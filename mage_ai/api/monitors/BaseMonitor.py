@@ -18,5 +18,9 @@ class BaseMonitor:
             data['message'] = self.error.message
         if self.error.type:
             data['type'] = self.error.type
+        # The model's own message, where the UI matches on it (BLOCK_EXISTS_ERROR in edit.tsx
+        # offers the existing block's file).
+        if getattr(self.error, 'exception', None):
+            data['exception'] = self.error.exception
 
         return data

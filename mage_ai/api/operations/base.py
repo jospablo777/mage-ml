@@ -1,7 +1,10 @@
+import errno
 import functools
 import importlib
 import importlib.util
 import inspect
+import logging
+import typing
 from collections import UserList
 from typing import Any, Callable, Dict, List, Union
 
@@ -32,6 +35,7 @@ from mage_ai.api.resources.BaseResource import BaseResource
 from mage_ai.api.result_set import ResultSet
 from mage_ai.authentication.permissions.constants import EntityName
 from mage_ai.data_preparation.models.errors import (
+    AlreadyExistsError,
     BlockContentConflictError,
     PipelineNotFoundError,
 )
@@ -61,6 +65,73 @@ from mage_ai.shared.strings import classify
 @functools.lru_cache(maxsize=None)
 def singularize(name):
     return inflection.singularize(name)
+
+
+def _json_kind(value: Any) -> str:
+    if isinstance(value, list):
+        kinds = sorted({_json_kind(item) for item in value if not isinstance(item, list)})
+        if kinds and len(kinds) == 1 and value:
+            return f'a list of {_PLURAL.get(kinds[0], kinds[0])}'
+        return 'a list'
+    if isinstance(value, str):
+        return 'text'
+    if isinstance(value, bool):
+        return 'true or false'
+    if isinstance(value, (int, float)):
+        return 'a number'
+    if isinstance(value, dict):
+        return 'an object'
+    return type(value).__name__
+
+
+_PLURAL = {'a number': 'numbers', 'an object': 'objects', 'text': 'text',
+           'true or false': 'true or false values'}
+
+_JSON_TYPE_NAMES = {
+    bool: 'bool',
+    dict: 'dict',
+    float: 'float',
+    int: 'int',
+    list: 'list',
+}
+
+
+def _field_of_wrong_type(member: Dict, text: str) -> Union[str, None]:
+    """
+    The request field whose JSON type an error names: "'int' object has no attribute
+    'replace'", "object of type 'int' has no len()", "unhashable type: 'list'". Only the
+    types JSON gives that are not text, and only when a field of the request has it.
+    """
+    for key, value in member.items():
+        type_name = _JSON_TYPE_NAMES.get(type(value))
+        if not type_name:
+            continue
+        if (
+            f"'{type_name}' object" in text
+            or f"type '{type_name}'" in text
+            or f"type: '{type_name}'" in text
+        ):
+            return key
+    return None
+
+
+def _is_unique_violation(error: Exception) -> bool:
+    try:
+        from sqlalchemy.exc import IntegrityError
+    except ImportError:
+        return False
+    if not isinstance(error, IntegrityError):
+        return False
+    text = str(getattr(error, 'orig', error)).lower()
+    return 'unique' in text or 'duplicate' in text
+
+
+def _git_command_error():
+    try:
+        from git.exc import GitCommandError
+    except ImportError:
+        return None
+    return GitCommandError
 
 
 @functools.lru_cache(maxsize=None)
@@ -118,6 +189,179 @@ class BaseOperation:
                 raise error
             self.meta[key] = max(min(number, 2**31 - 1), -(2**31))
 
+    def __check_payload_shape(self) -> None:
+        """
+        A create or update needs a JSON object, and its resource member (`block` for
+        blocks) an object too. A list, text or number there failed deep inside the
+        resource (`'str' object has no attribute 'keys'`) and answered 500. A null member
+        means the same as none.
+        """
+        if self.action not in (CREATE, UPDATE):
+            return
+        if self.payload is None:
+            self.payload = {}
+        if not isinstance(self.payload, dict):
+            error = ApiError(dict(ApiError.RESOURCE_INVALID))
+            error.message = f'The request body is a JSON object, not {_json_kind(self.payload)}.'
+            raise error
+        name = self.__resource_name_singular()
+        member = self.payload.get(name)
+        if member is None:
+            if name in self.payload:
+                self.payload[name] = {}
+            return
+        if not isinstance(member, dict):
+            error = ApiError(dict(ApiError.RESOURCE_INVALID))
+            error.message = f'{name} is a JSON object, not {_json_kind(member)}.'
+            raise error
+
+    def __check_payload_types(self) -> None:
+        """Fields of a create or update in the shape the resource declares (payload_types)."""
+        if self.action not in (CREATE, UPDATE):
+            return
+        resource_class = self.__resource_class()
+        types = resource_class.payload_types
+        member = self.payload.get(self.__resource_name_singular()) or {}
+        for key in resource_class.payload_nonempty:
+            value = member.get(key)
+            if key in member and (value is None or (isinstance(value, str) and not value.strip())):
+                error = ApiError(dict(ApiError.RESOURCE_INVALID))
+                error.message = f'{key} cannot be empty.'
+                raise error
+        for key, expected in types.items():
+            value = member.get(key)
+            if value is None:
+                continue
+            outer = typing.get_origin(expected) or expected
+            inner = (typing.get_args(expected) or (None,))[0]
+            if not isinstance(value, outer) or (
+                inner is not None and not all(isinstance(item, inner) for item in value)
+            ):
+                shape = {dict: 'an object', list: 'a list'}[outer]
+                if inner is not None:
+                    shape = f'a list of {"objects" if inner is dict else "text"}'
+                error = ApiError(dict(ApiError.RESOURCE_INVALID))
+                error.message = f'{key} is {shape}, not {_json_kind(value)}.'
+                raise error
+
+    def __check_create_requirements(self) -> None:
+        """The resource's declared needs for a create (BaseResource.create_requires)."""
+        if self.action != CREATE:
+            return
+        resource_class = self.__resource_class()
+        if getattr(resource_class.create, '__func__', None) is BaseResource.create.__func__:
+            raise ApiError(dict(
+                code=405,
+                message=f'{self.resource} cannot be created.',
+                type='method_not_allowed',
+            ))
+        parents = resource_class.create_parents
+        given = singularize(self.resource_parent) if self.resource_parent else None
+        if parents and given not in [singularize(parent) for parent in parents]:
+            # The same answer as shared/parents.py parent_of, for a create the parser or
+            # the resource would have failed on before reaching parent_of.
+            kinds = ' or '.join(
+                inflection.humanize(singularize(parent)).lower() for parent in parents
+            )
+            routes = ' or '.join(f'/api/{parent}/<uuid>/{self.resource}' for parent in parents)
+            raise ApiError(dict(
+                code=400,
+                message=f'{inflection.humanize(self.resource)} belong to a {kinds}: {routes}.',
+                type='parent_required',
+            ))
+        member = (self.payload or {}).get(self.__resource_name_singular()) or {}
+        for group in resource_class.create_requires:
+            if not any(member.get(key) not in (None, '') for key in group):
+                error = ApiError(dict(ApiError.RESOURCE_INVALID))
+                error.message = f'{" or ".join(group)} is required.'
+                raise error
+
+    def __request_error(self, error: Exception) -> Union[ApiError, None]:
+        """
+        Errors that a create, update or delete raises because of what the request asked
+        for, answered as 400 or 404 instead of 500. Each is matched narrowly: a missing
+        key must be absent from the request, a TypeError must be about the arguments a
+        request field became, and file errors carry the path the request named.
+        Anything else stays a 500 and keeps its trace in the server log.
+        """
+        if self.action not in (CREATE, UPDATE, DELETE):
+            return None
+
+        code = None
+        message = None
+        member = self.payload.get(self.__resource_name_singular()) \
+            if isinstance(self.payload, dict) else None
+        if not isinstance(member, dict):
+            member = {}
+
+        if isinstance(error, KeyError) and len(error.args) == 1:
+            key = error.args[0]
+            if isinstance(key, str) and key not in member and key not in self.payload:
+                code = 400
+                message = f'{key} is required.'
+        elif isinstance(error, (TypeError, AttributeError)):
+            text = str(error)
+            if isinstance(error, TypeError) and (
+                'unexpected keyword argument' in text
+                or 'required positional argument' in text
+                or 'required keyword-only argument' in text
+                or 'is an invalid keyword argument for' in text
+            ):
+                code = 400
+                message = f'The request has fields this action does not take: {text}'
+            elif isinstance(error, AttributeError) and 'has no setter' in text:
+                field = next((key for key in member if f"'{key}'" in text), None)
+                if field:
+                    code = 400
+                    message = f'{field} cannot be set.'
+            else:
+                field = _field_of_wrong_type(member, text)
+                if field:
+                    code = 400
+                    message = (
+                        f'{field} has the wrong type ({_json_kind(member[field])}): {text}'
+                    )
+        elif isinstance(error, OSError) and not isinstance(error, (ConnectionError, TimeoutError)):
+            if isinstance(error, FileNotFoundError):
+                code = 404
+            elif isinstance(error, (FileExistsError, IsADirectoryError, NotADirectoryError)):
+                code = 400
+            elif error.errno == errno.ENAMETOOLONG:
+                code = 400
+            if code:
+                reason = error.strerror or type(error).__name__
+                name = error.filename
+                message = f'{reason}: {name}' if name else str(error)
+        elif _is_unique_violation(error):
+            code = 400
+            message = 'A record with these values already exists.'
+        else:
+            git_error = _git_command_error()
+            if git_error and isinstance(error, git_error):
+                code = 400
+                detail = (getattr(error, 'stderr', '') or '').strip() or str(error)
+                message = f'git: {detail}'
+
+        if code is None:
+            return None
+
+        # The view commits when an operation answers with an error and rolls back when it
+        # raises. These used to raise; roll back so a half-done write stays undone.
+        try:
+            db_connection.session.rollback()
+        except Exception:
+            pass
+
+        logging.getLogger(__name__).warning(
+            '%s %s refused with %s: %s: %s', self.action, self.resource, code,
+            type(error).__name__, error,
+        )
+        refused = ApiError(dict(
+            ApiError.RESOURCE_NOT_FOUND if code == 404 else ApiError.RESOURCE_INVALID,
+        ))
+        refused.message = message
+        return refused
+
     async def execute(self):
         db_connection.start_cache()
 
@@ -135,8 +379,13 @@ class BaseOperation:
             already_validated = False
 
             self.__check_paging()
+            self.__check_payload_shape()
+            self.__check_create_requirements()
+            self.__check_payload_types()
             try:
                 result = await self.__executed_result()
+            except ApiError:
+                raise
             except PipelineNotFoundError as error:
                 # A pipeline that is not there, named in the path: 404 (it answered 500).
                 not_found = ApiError(dict(ApiError.RESOURCE_NOT_FOUND))
@@ -149,6 +398,23 @@ class BaseOperation:
                     message=str(error),
                     type='content_conflict',
                 ))
+            except AlreadyExistsError as error:
+                try:
+                    db_connection.session.rollback()
+                except Exception:
+                    pass
+                exists = ApiError(dict(
+                    code=ErrorCode.CODE_409.value,
+                    message=str(error),
+                    type='already_exists',
+                ))
+                exists.exception = str(error)
+                raise exists
+            except Exception as error:
+                refused = self.__request_error(error)
+                if refused is None:
+                    raise
+                raise refused from error
             presented_init = await self.__present_results(result)
 
             if isinstance(result, ResultSet):

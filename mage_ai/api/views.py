@@ -64,7 +64,22 @@ async def execute_operation(
             **tags,
         )
 
-    action, options = __determine_action(request, child=child, child_pk=child_pk, pk=pk)
+    try:
+        action, options = __determine_action(request, child=child, child_pk=child_pk, pk=pk)
+        payload = __payload(request)
+    except ValueError as err:
+        # A body that is not JSON (or not UTF-8) is the client's mistake: 400, not 500.
+        return __render_error(
+            handler,
+            dict(
+                code=400,
+                errors=[],
+                message=f'The request body is not valid JSON: {str(err)[:200]}',
+                type='record_invalid',
+            ),
+            http_error_codes=http_error_codes,
+            **tags,
+        )
     try:
         base_operation = BaseOperation(
             action=action,
@@ -74,7 +89,7 @@ async def execute_operation(
             oauth_client=request.oauth_client,
             oauth_token=request.oauth_token,
             options=options,
-            payload=__payload(request),
+            payload=payload,
             pk=child_pk or pk,
             query=__query(request),
             remote_ip=getattr(request, 'remote_ip', None),

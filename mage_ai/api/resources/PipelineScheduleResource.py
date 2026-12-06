@@ -65,6 +65,8 @@ def _typed_variables(pipeline, schedule_type, variables):
 
 
 class PipelineScheduleResource(DatabaseResource):
+    create_parents = ('pipelines',)
+
     datetime_keys = ['start_time']
     model_class = PipelineSchedule
 
