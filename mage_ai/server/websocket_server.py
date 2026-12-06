@@ -72,6 +72,8 @@ from mage_ai.utils.code import reload_all_repo_modules
 
 logger = Logger().new_server_logger(__name__)
 
+MAX_EXECUTIONS_KEPT = 10_000
+
 
 def run_pipeline(
     pipeline: Pipeline,
@@ -170,6 +172,8 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
     # Note that `clients` is a class variable and `send_message` is a
     # classmethod.
     clients = set()
+    # msg_id to the block or pipeline a kernel execution ran, to label its outputs. Kept for
+    # the newest MAX_EXECUTIONS_KEPT runs: it grew with every run for the server's life.
     running_executions_mapping = dict()
     # Executions the kernel reported busy and not idle yet: msg_id to the block's identity.
     # A client that reconnects asks for them (running_blocks): the idle message of a run
@@ -403,7 +407,7 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
             client = self.init_kernel_client(DEFAULT_KERNEL_NAME)
             msg_id = client.execute(code)
             value = dict(block_uuid=message.get('uuid'))
-            WebSocketServer.running_executions_mapping[msg_id] = value
+            WebSocketServer.remember_execution(msg_id, value)
             if value['block_uuid']:
                 WebSocketServer.sent_runs[msg_id] = value
         elif execute_pipeline and pipeline.type == PipelineType.STREAMING and \
@@ -559,6 +563,19 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
                     client.write_message(text)
                 except tornado.websocket.WebSocketClosedError:
                     cls.clients.discard(client)
+
+    @classmethod
+    def remember_execution(cls, msg_id: str, value: Dict) -> None:
+        """Labels a kernel execution's outputs; the oldest labels go past MAX_EXECUTIONS_KEPT."""
+        mapping = cls.running_executions_mapping
+        mapping.pop(msg_id, None)
+        mapping[msg_id] = value
+        while len(mapping) > MAX_EXECUTIONS_KEPT:
+            oldest = next(iter(mapping))
+            if oldest in cls.running_blocks or oldest in cls.sent_runs:
+                # Still running: its outputs need their label. Rare: 10,000 runs at once.
+                break
+            del mapping[oldest]
 
     @classmethod
     def track_running(cls, msg_id: str, execution_state: str, block: Dict) -> None:
@@ -734,7 +751,7 @@ db_connection.start_session()
                 )
             )
 
-            WebSocketServer.running_executions_mapping[msg_id] = value
+            WebSocketServer.remember_execution(msg_id, value)
             WebSocketServer.sent_runs[msg_id] = value
 
             block_output_process_code = get_block_output_process_code(
@@ -795,7 +812,7 @@ db_connection.start_session()
             client = self.init_kernel_client(kernel_name)
             msg_id = client.execute(code)
 
-            WebSocketServer.running_executions_mapping[msg_id] = dict(pipeline_uuid=pipeline_uuid)
+            WebSocketServer.remember_execution(msg_id, dict(pipeline_uuid=pipeline_uuid))
         else:
             # TODO: save config for other kernel types.
             def save_pipeline_config() -> str:
