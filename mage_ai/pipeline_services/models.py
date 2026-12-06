@@ -458,8 +458,24 @@ def _write(name: str, label: str, records: List[Dict]) -> None:
     day = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     lines = ''.join(json.dumps(r, default=str) + '\n' for r in records)
     with _write_lock:
-        with open(folder / f'{day}.jsonl', 'a', encoding='utf-8') as file:
-            file.write(lines)
+        append_whole(folder / f'{day}.jsonl', lines.encode('utf-8'))
+
+
+def append_whole(path: Path, data: bytes) -> None:
+    """
+    Appends data in one write on an O_APPEND descriptor, so records from other processes
+    (several Python workers write the same file) never land inside it. A buffered file
+    flushes in 8 KB pieces, which interleaved with another worker's lines.
+    """
+    descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        view = memoryview(data)
+        while view:
+            # A short write (a signal, a full disk) leaves the rest for the next call.
+            written = os.write(descriptor, view)
+            view = view[written:]
+    finally:
+        os.close(descriptor)
 
 
 def _now() -> str:
@@ -781,15 +797,21 @@ def _enqueue(job: Dict) -> None:
         )])
 
 
-def wait_for_challengers(timeout: float = 30) -> None:
-    """Waits until the challengers scored every queued call (tests, shutdown)."""
+def wait_for_challengers(timeout: float = 30) -> bool:
+    """
+    Waits until the challengers scored every queued call (tests, shutdown); False when calls
+    are still queued after `timeout` seconds.
+    """
     import time
 
     deadline = time.monotonic() + timeout
-    while _shadow_queue is not None and time.monotonic() < deadline:
+    while _shadow_queue is not None:
         if _shadow_queue.unfinished_tasks == 0:
-            return
+            return True
+        if time.monotonic() >= deadline:
+            return False
         time.sleep(0.01)
+    return True
 
 
 # ---- audit records -------------------------------------------------------------------------
@@ -943,6 +965,5 @@ def audit(name: str, data, output, key: Optional[str] = None,
             line = json.dumps(record, default=str, sort_keys=True)
             previous = hashlib.sha256(line.encode()).hexdigest()
             lines.append(line)
-        with open(path, 'a', encoding='utf-8') as file:
-            file.write(''.join(f'{line}\n' for line in lines))
+        append_whole(path, ''.join(f'{line}\n' for line in lines).encode('utf-8'))
         _chain[str(path)] = previous

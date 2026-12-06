@@ -75,7 +75,7 @@ class ChallengersTest(unittest.TestCase):
         frame = pd.DataFrame(dict(id=[10, 11, 12], x=[1.0, 7.0, 4.0]))
 
         output = models.predict('churn', frame, key='id', flavor='native')
-        models.wait_for_challengers()
+        self.assertTrue(models.wait_for_challengers())
 
         self.assertEqual(output.tolist(), Doubler().predict(frame).tolist())
         call, *rows = self.records('v4')
@@ -94,7 +94,7 @@ class ChallengersTest(unittest.TestCase):
         frame = pd.DataFrame(dict(id=list(range(200)), x=[1.0] * 200))
         for _ in range(2):
             models.predict('churn', frame, key='id', flavor='native')
-        models.wait_for_challengers()
+        self.assertTrue(models.wait_for_challengers())
         rows = [r for r in self.records('v4') if r['kind'] == 'row']
         first, second = rows[:len(rows) // 2], rows[len(rows) // 2:]
         self.assertEqual([r['key'] for r in first], [r['key'] for r in second])

@@ -81,7 +81,7 @@ class RolloutTest(unittest.TestCase):
         self.set_state(0.1)
         first = models.predict('churn', self.frame, key='id', flavor='native')
         again = models.predict('churn', self.frame, key='id', flavor='native')
-        models.wait_for_challengers()
+        self.assertTrue(models.wait_for_challengers())
 
         served = self.served(first)
         self.assertEqual(served, self.served(again))
@@ -93,6 +93,8 @@ class RolloutTest(unittest.TestCase):
         self.set_state(0.5)
         wider = self.served(models.predict('churn', self.frame, key='id', flavor='native'))
         self.assertLess(served, wider)
+        # The shadow thread writes the third call's row records: read them once written.
+        self.assertTrue(models.wait_for_challengers())
 
         serve = self.records('v4', 'serve')
         self.assertEqual(len(serve), 3)
@@ -129,7 +131,7 @@ class RolloutTest(unittest.TestCase):
         self.set_state(1.0)
         small = self.frame.head(5)
         models.predict('churn', small, key='id', flavor='native')
-        models.wait_for_challengers()
+        self.assertTrue(models.wait_for_challengers())
         rows = [r for r in self.records('v4', 'row') if r.get('served')]
         self.assertEqual([(r['key'], r['champion'], r['challenger']) for r in rows],
                          [(i, 2.0 * (i + 1), 3.0 * (i + 1)) for i in range(5)])
