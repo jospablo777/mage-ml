@@ -222,6 +222,85 @@
   each time, up to 30 s (I-784). The gateway no longer spins when it runs out of file
   descriptors (I-783).
 
+### Teams and the people who use the data
+
+- **Promotions** move a pipeline from one MageML project to another (development to
+  staging to production, on another server or folder): a reviewed bundle with its diff,
+  approved or rejected on the target, rolled back in one step. `mage promote`, `mage
+  promotions`, the Promotions page. [Promotions](../guides/pipelines/promotions.md), tutorial
+  [Promote a pipeline to production](../guides/pipelines/promote-to-prod.md).
+- **Scheduled reports**: a notebook, a Python script or a Quarto document rendered on a
+  schedule, after a pipeline's run or on request, kept with its history, served by role in
+  a sandbox, and emailed as a link. `mage reports`. [Reports](../guides/pipelines/reports.md),
+  tutorial [A daily sales report](../guides/pipelines/daily-sales-report.md).
+- **Data apps**: Streamlit, Dash and Shiny apps in the project, started on first request,
+  served at `/apps/<name>/` behind MageML's roles, stopped when idle.
+  `uv pip install "mage-ml[apps]"`, `mage apps`. [Data apps](../guides/pipelines/data-apps.md),
+  tutorial [A sales explorer](../guides/pipelines/sales-explorer-app.md).
+- **Column governance**: tags on datasets' columns (`pii` built in), carried to the blocks
+  after them by name and through SQL queries, and masked for roles a tag does not allow in
+  ColumnAtlas, block and run outputs, analyses, CSV downloads and change previews; log
+  lines redacted by pattern. [Column governance](../guides/pipelines/column-governance.md),
+  tutorial [Mask personal data](../guides/pipelines/mask-personal-data.md).
+- **Delta Sharing**: share a dataset with people outside MageML through the open Delta
+  Sharing protocol, read with any Delta Sharing client; tokens as profile files, file links
+  signed and short-lived, tagged columns left out unless included. `mage shares`.
+  [Delta Sharing](../guides/pipelines/delta-sharing.md), tutorial
+  [Share a dataset](../guides/pipelines/share-a-dataset.md).
+
+### A sturdier server and editor
+
+Found by an audit of the whole server before this release: concurrent soaks (150,000 API
+calls from 16 clients, writes from 8, block code saved while the scheduler ran it), a probe
+of every API resource as each role, a full disk, and the end-to-end tests on a copy of the
+test project.
+
+- **Saves are whole or not at all.** Files were truncated, then written: a pipeline read
+  while another request saved it was empty ("Invalid pipeline config", 95 of 27,824 calls
+  in a write soak), and a run that read a block during a save failed. Every save now
+  writes a new file and renames it into place (I-927, I-929, I-932, I-937).
+- **Changes to one pipeline at once are kept.** Each request wrote the pipeline it had
+  loaded: of 40 blocks 8 people added at once, 33 were lost while every answer said
+  success, and description edits brought deleted blocks back. Changes to a project's
+  pipelines (blocks, variables, settings) now take one lock and start from the pipeline as
+  saved; a change that waits too long answers 409 (I-933, I-936). Two editors of one block
+  or file no longer save over each other: the second save is refused with what to do
+  (I-875, I-885).
+- **The notebook gets you out of a stuck kernel.** A block that kills its kernel says why
+  (`it was killed (signal 9)...`) and the next block runs (I-879, I-915); a block dropped
+  after an interrupt says it did not run (I-880); a kernel that stops taking runs is
+  reported and replaced after 30 s (`MAGE_KERNEL_UNANSWERED_SECONDS`), and runs sent while
+  a kernel is replaced wait for the new one (I-939). 300,000 printed lines no longer blank
+  the page (I-881).
+- **A full disk is said plainly.** Saves answer 507 "The disk is full: nothing was saved",
+  a run that cannot start shows why on its run page, and Server health leads with "The
+  disk is almost full" under 1 GB or 5% free; the server carries on once space is freed
+  (I-938).
+- **The server keeps serving.** It ran out of database connections after a while of
+  threaded work (I-919); every HTTP call it makes (notifications, callbacks) and SMTP now
+  time out (I-910, I-925); malformed API requests answer 400 or 404 instead of 500 (probes
+  had found 98, 330 and 210 such answers; I-871, I-891, I-900); every text file is read as UTF-8 under any locale
+  (I-873); the open file limit applies to `mage start` too (I-904).
+- **Roles and secrets.** Every user but the owner got a 500 from actions whose payload
+  had a field named `action` (I-911); the sign-in page followed a redirect to any site
+  (I-908); a report's render error was shown to viewers (I-926); Singer connectors' configs
+  were on their command line, readable by every user of the host (I-874); MageML no
+  longer writes your `~/.gitconfig` or `~/.ssh/config` (I-922, I-924).
+- **Scheduling.** Two schedulers on one project without Redis each started the same runs
+  (I-889); triggers matched a project by one form of its path (I-888); triggers with an
+  unknown type or status broke every later scheduling pass on SQLite (I-894); two approval
+  decisions at once both applied (I-905); a recorded `mage run` stored its outputs where
+  the datasets page could not find them (I-909).
+- **Editor and pages.** "Run now" clicked twice started the pipeline twice (I-886); Run@once
+  opened before the page loaded never got its variables (I-914); pipelines added on disk (a
+  git pull) were on no page of the list (I-902); the block runtime chart never plotted
+  (I-862); buttons failed with "updateAsync is not a function" (I-907); project settings
+  edited in metadata.yaml are applied without a restart on macOS too, and after editors
+  that save by renaming (I-931).
+- **Connectors.** PostgreSQL LOG_BASED after a table rename, names past 63 bytes, and type
+  changes that would change values (I-882, I-883, I-887); MySQL names past 64 characters
+  (I-901); SQL Server CDC of a renamed table (I-884); DynamoDB throttling logged (I-872).
+
 ## MageML 0.6.0 (2026-12-05)
 
 ### Fixed in the release candidate
