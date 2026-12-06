@@ -1,5 +1,8 @@
 //! Schedules: each active time trigger starts a run at each occurrence of its cron
-//! expression, in its timezone.
+//! expression, in its timezone (UTC unless the manifest names one; the exporter writes UTC).
+//! Across a daylight saving change a time in the skipped hour runs at the change, a time in
+//! the repeated hour runs once, and an hourly schedule skips the repeated hour; in UTC every
+//! hour runs (across_daylight_saving_changes_a_daily_time_runs_once_a_day).
 //!
 //! One service owns the schedules: it holds a lease in the run history, so replicas that
 //! share the data volume do not fire twice. Each occurrence has a key, trigger and instant,
@@ -310,6 +313,51 @@ mod tests {
         assert_eq!(
             costa_rica.next_after(at("2026-10-10T05:00:00Z")),
             Some(at("2026-10-10T06:00:00Z"))
+        );
+    }
+
+    fn occurrences(s: &Schedule, from: &str, to: &str) -> Vec<DateTime<Utc>> {
+        let (mut t, end) = (at(from), at(to));
+        let mut seen = vec![];
+        while let Some(next) = s.next_after(t) {
+            if next > end {
+                break;
+            }
+            seen.push(next);
+            t = next;
+        }
+        seen
+    }
+
+    #[test]
+    fn across_daylight_saving_changes_a_daily_time_runs_once_a_day() {
+        // New York, 2026-03-08: 02:00 to 03:00 does not exist; 02:30 runs at the change.
+        let spring = schedule("30 2 * * *", Some("America/New_York"), None);
+        assert_eq!(
+            occurrences(&spring, "2026-03-06T12:00:00Z", "2026-03-09T12:00:00Z"),
+            vec![
+                at("2026-03-07T07:30:00Z"),
+                at("2026-03-08T07:00:00Z"),
+                at("2026-03-09T06:30:00Z"),
+            ]
+        );
+        // 2026-11-01: 01:00 to 02:00 happens twice; 01:30 runs the first time only.
+        let autumn = schedule("30 1 * * *", Some("America/New_York"), None);
+        assert_eq!(
+            occurrences(&autumn, "2026-10-31T12:00:00Z", "2026-11-02T12:00:00Z"),
+            vec![at("2026-11-01T05:30:00Z"), at("2026-11-02T06:30:00Z")]
+        );
+        // An hourly schedule in that timezone skips the repeated hour (as the docs say);
+        // in UTC, the default, it runs every hour.
+        let hourly = schedule("0 * * * *", Some("America/New_York"), None);
+        assert_eq!(
+            occurrences(&hourly, "2026-11-01T04:30:00Z", "2026-11-01T07:30:00Z"),
+            vec![at("2026-11-01T05:00:00Z"), at("2026-11-01T07:00:00Z")]
+        );
+        let utc = schedule("0 * * * *", None, None);
+        assert_eq!(
+            occurrences(&utc, "2026-11-01T04:30:00Z", "2026-11-01T07:30:00Z").len(),
+            3
         );
     }
 
