@@ -59,7 +59,7 @@ export function FilterEditor({
         onChange={event => setColumnId(Number(event.target.value))}
         value={columnId}
       >
-        {columns.map(item => (
+        {columns.filter(item => !item.masked).map(item => (
           <option key={item.id} value={item.id}>
             {item.name}
           </option>

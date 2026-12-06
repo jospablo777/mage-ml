@@ -348,6 +348,8 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Run records and reproducing runs](guides/pipelines/run-records.md)
 - [Change previews](guides/pipelines/change-previews.md)
 - [Datasets](guides/pipelines/datasets.md)
+- [Column tags and masking](guides/pipelines/column-governance.md)
+- [Mask personal data for viewers](guides/pipelines/mask-personal-data.md)
 - [Experiments with MLflow](guides/pipelines/experiments.md)
 - [Model release checks](guides/pipelines/model-releases.md)
 - [Model inference](guides/pipelines/model-inference.md)

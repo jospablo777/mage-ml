@@ -378,8 +378,13 @@ export function SummaryDetail({
           />
         )}
       </dl>
+      {summary.masked && (
+        <p className="ca-muted-text">
+          Masked for your role: its counts show, its values do not.
+        </p>
+      )}
       {summary.histogram.length > 0 && <Histogram summary={summary} />}
-      {summary.kind === 'numeric' && (
+      {!summary.masked && summary.kind === 'numeric' && (
         <dl className="ca-metrics">
           <Metric label="Minimum" value={formatNumber(m.min)} />
           <Metric label="25%" value={formatNumber(m.q25)} />
@@ -394,13 +399,13 @@ export function SummaryDetail({
           {Number(m.infinite) > 0 && <Metric label="Infinite" value={formatCount(m.infinite as number)} />}
         </dl>
       )}
-      {summary.kind === 'temporal' && (
+      {!summary.masked && summary.kind === 'temporal' && (
         <dl className="ca-metrics">
           <Metric label="Earliest" value={formatNumber(m.min)} />
           <Metric label="Latest" value={formatNumber(m.max)} />
         </dl>
       )}
-      {summary.kind === 'string' && (
+      {!summary.masked && summary.kind === 'string' && (
         <dl className="ca-metrics">
           <Metric label="Empty" value={formatCount(m.empty as number)} />
           <Metric label="Mean length" value={formatNumber(m.mean_length)} />

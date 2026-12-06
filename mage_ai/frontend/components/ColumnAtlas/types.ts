@@ -36,6 +36,9 @@ export interface AtlasColumn {
   exact_integer: boolean;
   id: number;
   kind: ColumnKind;
+  // Tagged for roles above the reader's (column_tags.py): values show as ***, and the column
+  // cannot filter or sort.
+  masked?: boolean;
   name: string;
 }
 
@@ -91,6 +94,7 @@ export interface ColumnSummary {
   histogram: HistogramBin[];
   kind: ColumnKind;
   metrics: Record<string, number | string | null>;
+  masked?: boolean;
   missing: number;
   other_count?: number;
   top_values: TopValue[];

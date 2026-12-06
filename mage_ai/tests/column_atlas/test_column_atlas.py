@@ -284,6 +284,59 @@ class EndpointTest(OutputMixin, AsyncDBTestCase):
         self.assertEqual(without_role['error']['code'], 403)
 
 
+    async def test_a_tagged_column_is_masked_for_viewers(self):
+        from pathlib import Path
+
+        from mage_ai.data_preparation import datasets
+        from mage_ai.orchestration.db.models.oauth import Role
+
+        pipeline, block = self.output_pipeline()
+        self.addCleanup(lambda: Path(self.repo_path, datasets.FILE).unlink(missing_ok=True))
+        datasets.register(self.repo_path, dict(
+            id='people', pipeline=pipeline.uuid, block=block.uuid, columns=dict(name=['pii'])))
+        Role.create_default_roles()
+        viewer = create_user(roles_new=[Role.get_role('Viewer')])
+        editor = create_user(roles_new=[Role.get_role('Editor')])
+        source = dict(pipeline_uuid=pipeline.uuid, block_uuid=block.uuid)
+        pool = WorkerPool(workers=1, timeout_seconds=60)
+        self.addCleanup(pool.close)
+        with patch('mage_ai.column_atlas.service._service', ColumnAtlasService(pool)), \
+                patch('mage_ai.api.utils.REQUIRE_USER_AUTHENTICATION', True), \
+                patch('mage_ai.api.policies.BasePolicy.REQUIRE_USER_AUTHENTICATION', True):
+            metadata = await self.query(viewer, action='metadata', source=source)
+            rows = await self.query(viewer, action='rows', source=source, offset=0, limit=12,
+                                    columns=[0, 1])
+            summaries = await self.query(viewer, action='summaries', source=source,
+                                         columns=[1, 2])
+            filtered = await self.query(viewer, action='count', source=source, view=dict(
+                filters=[dict(column_id=1, op='eq', value='n3')]))
+            sorted_ = await self.query(viewer, action='rows', source=source, offset=0,
+                                       limit=5, columns=[0], view=dict(
+                                           sort=[dict(column_id=1, descending=True)]))
+            by_amount = await self.query(viewer, action='count', source=source, view=dict(
+                filters=[dict(column_id=2, op='gt', value='10')]))
+            editors = await self.query(editor, action='rows', source=source, offset=0,
+                                       limit=12, columns=[0, 1])
+
+        columns = {c['name']: c for c in metadata['column_atlas_query']['result']['columns']}
+        self.assertTrue(columns['name']['masked'])
+        self.assertNotIn('masked', columns['amount'])
+        values = [row[1] for row in rows['column_atlas_query']['result']['rows']]
+        self.assertEqual(set(values), {'***', None})
+        self.assertIn(None, values)
+        name_summary, amount_summary = summaries['column_atlas_query']['result']['summaries']
+        self.assertTrue(name_summary['masked'])
+        self.assertEqual((name_summary['top_values'], name_summary['histogram']), ([], []))
+        self.assertEqual(name_summary['missing'], 10)
+        self.assertTrue(amount_summary['histogram'])
+        for refused in (filtered, sorted_):
+            self.assertEqual(refused['error']['code'], 403)
+            self.assertIn('name is masked for your role', refused['error']['message'])
+        self.assertNotIn('error', by_amount, by_amount.get('error'))
+        editor_values = [row[1] for row in editors['column_atlas_query']['result']['rows']]
+        self.assertIn('n1', editor_values)
+
+
 GEO_LOADER = '''
 import geopandas as gpd
 @data_loader

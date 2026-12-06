@@ -33,8 +33,8 @@ DatasetPolicy.allow_read(
 )
 
 DatasetPolicy.allow_write(
-    ['block', 'description', 'id', 'max_age', 'name', 'output', 'owner', 'pipeline',
-     'time_column'],
+    ['block', 'columns', 'description', 'id', 'max_age', 'name', 'output', 'owner',
+     'pipeline', 'time_column'],
     scopes=[OauthScope.CLIENT_PRIVATE],
     on_action=[constants.CREATE],
     condition=lambda policy: policy.has_at_least_editor_role(),

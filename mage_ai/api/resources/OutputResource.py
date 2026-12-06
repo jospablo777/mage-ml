@@ -17,6 +17,20 @@ from mage_ai.orchestration.db.models.schedules import BlockRun
 from mage_ai.settings.repo import get_repo_path
 
 
+def _masked_streams(model, repo_path, pipeline_uuid, block_uuid, user):
+    """Stream samples with the columns this user sees masked replaced (column_tags.py)."""
+    from mage_ai.data_preparation import column_tags
+
+    if not model.get('outputs') or not pipeline_uuid or not block_uuid:
+        return model
+    masked = column_tags.masked_for_request(repo_path, pipeline_uuid, block_uuid, user)
+    if not masked:
+        return model
+    return dict(model, outputs=[
+        dict(o, data=column_tags.mask_outputs(o.get('data'), masked)) for o in model['outputs']
+    ])
+
+
 class OutputResource(GenericResource):
     @classmethod
     @safe_db_query
@@ -35,10 +49,16 @@ class OutputResource(GenericResource):
 
         outputs = []
         if type(parent_model) is BlockRun:
+            from mage_ai.data_preparation import column_tags
+
             outputs = parent_model.get_outputs(
                 sample_count=query.get('sample_count', DATAFRAME_SAMPLE_COUNT),
                 exclude_blank_variable_uuids=True,
             )
+            outputs = column_tags.mask_outputs(outputs, column_tags.masked_for_request(
+                get_repo_path(user=user), parent_model.pipeline_run.pipeline_uuid,
+                parent_model.block_uuid, user,
+            ))
 
         return self.build_result_set(
             outputs,
@@ -129,7 +149,8 @@ class OutputResource(GenericResource):
                                 output,
                                 partition=partition,
                             )
-        return self(model, user, **kwargs)
+        return self(_masked_streams(model, get_repo_path(user=user), pipeline_uuid,
+                                    block_uuid, user), user, **kwargs)
 
     @classmethod
     @safe_db_query
@@ -194,4 +215,5 @@ class OutputResource(GenericResource):
                             )
                         )
 
-        return self(model, user, **kwargs)
+        return self(_masked_streams(model, get_repo_path(user=user), pipeline.uuid,
+                                    block.uuid if block else None, user), user, **kwargs)

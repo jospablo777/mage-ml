@@ -77,6 +77,14 @@ class ApiDownloadHandler(BaseHandler):
             sample=False,
             variable_type=VariableType.DATAFRAME,
         )
+        from mage_ai.api.errors import ApiError
+        from mage_ai.data_preparation import column_tags
+
+        try:
+            masked = column_tags.masked_for_request(repo_path, pipeline_uuid, block.uuid, user)
+        except ApiError as error:
+            return self.refuse(400, error.message)
+        tables = column_tags.mask_outputs(tables, masked)
         for data in tables:
             table = data.get('table', [])
             line_count = len(table)

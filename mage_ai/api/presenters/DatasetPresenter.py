@@ -8,6 +8,7 @@ class DatasetPresenter(BasePresenter):
         'checks',
         'columns',
         'column_lineage',
+        'column_tags',
         'coverage',
         'data_through',
         'dependencies',
@@ -24,5 +25,6 @@ class DatasetPresenter(BasePresenter):
         'rows',
         'runs',
         'source',
+        'tag_definitions',
         'time_column',
     ]

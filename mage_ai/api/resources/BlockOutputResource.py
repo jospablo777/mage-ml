@@ -67,5 +67,10 @@ class BlockOutputResource(GenericResource):
             outputs = block.get_outputs(
                 **outputs_query,
             )
+            from mage_ai.data_preparation import column_tags
+
+            outputs = column_tags.mask_outputs(outputs, column_tags.masked_for_request(
+                repo_path, pipeline_uuid, block.uuid, user,
+            ))
 
         return cls(dict(outputs=outputs), user, **kwargs)

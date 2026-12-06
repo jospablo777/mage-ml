@@ -77,8 +77,15 @@ export type DatasetType = {
   block: string;
   block_run_id?: number;
   checks: { failing: string[]; state: 'passing' | 'failing' | 'unknown' };
-  columns?: { name: string; type: string }[];
+  columns?: {
+    masked?: boolean;
+    name: string;
+    suggested?: { reason: string; tag: string };
+    tags?: string[];
+    type: string;
+  }[];
   column_lineage?: ColumnLineageType[];
+  column_tags?: { [column: string]: string[] };
   coverage?: CoverageType;
   data_through?: string;
   dependencies?: {
@@ -97,7 +104,83 @@ export type DatasetType = {
   rows?: number;
   runs?: { at: string; block_run_id: number; pipeline_run_id: number; status: string }[];
   source?: string;
+  tag_definitions?: { [tag: string]: { description: string; readers: string } };
+  time_column?: string;
+  max_age?: string;
 };
+
+// A column's tags (column_tags.py): who reads them, whether this user sees the column
+// masked, and a suggestion for an untagged column that looks personal.
+function ColumnTags({
+  column,
+  dataset,
+  onChange,
+}: {
+  column: DatasetType['columns'][number];
+  dataset: DatasetType;
+  onChange: () => void;
+}) {
+  const [saving, setSaving] = useState<boolean>(false);
+  const [error, setError] = useState<string>(null);
+  const save = (tags: string[]) => {
+    const columns = { ...(dataset.column_tags || {}) };
+    if (tags.length) {
+      columns[column.name] = tags;
+    } else {
+      delete columns[column.name];
+    }
+    setSaving(true);
+    setError(null);
+    api.datasets.useCreate()({
+      dataset: {
+        block: dataset.block,
+        columns,
+        description: dataset.description,
+        id: dataset.id,
+        max_age: dataset.max_age,
+        name: dataset.name,
+        output: dataset.output,
+        owner: dataset.owner,
+        pipeline: dataset.pipeline,
+        time_column: dataset.time_column,
+      },
+    }).then((response: any) => {
+      const failure = response?.data?.error;
+      if (failure) {
+        setError(failure.message);
+      } else {
+        onChange();
+      }
+    }).finally(() => setSaving(false));
+  };
+  const readers = (tag: string) => dataset.tag_definitions?.[tag]?.readers;
+
+  return (
+    <FlexContainer alignItems="center">
+      {column.tags?.length > 0 ? (
+        <>
+          <Text small warning>
+            {column.tags.map(tag => `${tag} (${readers(tag) || 'editor'} and up read it)`).join(', ')}
+            {column.masked ? '; masked for you' : ''}
+          </Text>
+          <Spacing ml={1}>
+            <Button compact disabled={saving} onClick={() => save([])}>Remove tags</Button>
+          </Spacing>
+        </>
+      ) : column.suggested ? (
+        <>
+          <Text muted small>Looks personal ({column.suggested.reason})</Text>
+          <Spacing ml={1}>
+            <Button compact disabled={saving} onClick={() => save([column.suggested.tag])}>
+              Tag {column.suggested.tag}
+            </Button>
+          </Spacing>
+        </>
+      ) : null}
+      {error && <Spacing ml={1}><Text danger small>{error}</Text></Spacing>}
+    </FlexContainer>
+  );
+}
 
 function ago(seconds: number): string {
   if (seconds < 3600) {
@@ -273,7 +356,7 @@ function Register({ draft, onDone }: { draft?: Partial<DatasetType>; onDone: (id
 }
 
 function Detail({ id, select }: { id: string; select: (id: string) => void }) {
-  const { data } = api.datasets.detail(id);
+  const { data, mutate } = api.datasets.detail(id);
   const dataset: DatasetType = data?.dataset;
   if (data?.error) {
     return <Text danger>{data.error.message}</Text>;
@@ -357,6 +440,11 @@ function Detail({ id, select }: { id: string; select: (id: string) => void }) {
                       <Text muted small>
                         {lineageText(dataset.column_lineage?.find(c => c.column === column.name))}
                       </Text>
+                    </Spacing>
+                  </td>
+                  <td>
+                    <Spacing pl={2}>
+                      <ColumnTags column={column} dataset={dataset} onChange={() => mutate()} />
                     </Spacing>
                   </td>
                 </tr>

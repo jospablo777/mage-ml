@@ -54,6 +54,8 @@ datasets:
 ```
 
 - `id` is lowercase letters, digits and `_`. One output is one dataset.
+- `columns` tags columns, such as `email: [pii]`: viewers then see their values masked.
+  See [Column tags and masking](column-governance.md).
 - Without `max_age`, freshness is unknown, and the page says so.
 - The outputs of global data products are offered as drafts to register.
 

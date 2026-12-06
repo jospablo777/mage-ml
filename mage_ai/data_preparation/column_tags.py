@@ -1,0 +1,380 @@
+"""
+Column governance (GOVERNANCE.md): tags on the columns of registered datasets, in
+datasets.yaml, and the masking of tagged values for users whose role a tag does not allow.
+
+    tags:
+      pii:                        # built in, readers: editor
+        description: Personal data
+        readers: editor           # viewer, editor, admin or owner; lower roles see ***
+    datasets:
+      - id: customers
+        pipeline: crm_daily
+        block: load_customers
+        columns:
+          email: [pii]
+
+A block's tagged columns are those of the datasets on it and on the blocks upstream of it
+in its pipeline, by column name: a column that keeps its name keeps its tags. Masking is
+for people who read stored data without running code (viewers on run pages, ColumnAtlas,
+downloads, logs); whoever runs a block reads its data.
+"""
+import re
+from typing import Any, Dict, Iterable, List, Optional, Set
+
+import yaml
+
+MASK = '***'
+ROLES = ('viewer', 'editor', 'admin', 'owner')
+BUILT_IN = {'pii': dict(description='Personal data', readers='editor')}
+TAG = re.compile(r'^[a-z][a-z0-9_]{0,31}$')
+# What log lines may hold of a person, redacted for users who lack a tag of the pipeline.
+# Best effort: patterns, not the tagged values themselves. Phones need a country code
+# (+506 8888 1234) or a usual national form ((555) 123-4567, 555-123-4567), so dates and
+# times do not match; card numbers must pass the Luhn check.
+PATTERNS = (
+    ('email', re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')),
+    ('national id', re.compile(r'\b\d{3}-\d{2}-\d{4}\b')),
+    ('phone', re.compile(
+        r'(?<![\w+])\+\d{1,3}(?:[ .-]?\(?\d{1,4}\)?){2,5}(?!\w)'
+        r'|\(\d{3}\) ?\d{3}[ .-]\d{4}\b'
+        r'|\b\d{3}[.-]\d{3}[.-]\d{4}\b'
+    )),
+    # Card numbers start with 2 to 6 (Mastercard, Visa, Amex, Discover): not timestamps in
+    # milliseconds, which start with 1.
+    ('card', re.compile(r'\b[2-6](?:[ -]?\d){12,18}\b')),
+)
+
+
+def _luhn(text: str) -> bool:
+    digits = [int(c) for c in text if c.isdigit()]
+    total = 0
+    for index, digit in enumerate(reversed(digits)):
+        if index % 2:
+            digit *= 2
+            if digit > 9:
+                digit -= 9
+        total += digit
+    return 13 <= len(digits) <= 19 and total % 10 == 0
+
+
+def _matches(label: str, pattern, text: str):
+    for found in pattern.finditer(text):
+        if label != 'card' or _luhn(found.group()):
+            yield found
+
+
+class TagError(Exception):
+    pass
+
+
+def definitions(repo_path: str) -> Dict[str, Dict[str, str]]:
+    """The tags a project knows: the built-in pii and those of datasets.yaml's tags."""
+    from mage_ai.data_preparation.datasets import _path
+
+    found = {name: dict(value) for name, value in BUILT_IN.items()}
+    try:
+        with open(_path(repo_path), encoding='utf-8') as file:
+            document = yaml.safe_load(file) or {}
+    except FileNotFoundError:
+        return found
+    except yaml.YAMLError as error:
+        raise TagError(f'datasets.yaml is not valid YAML: {error}')
+    declared = document.get('tags') if isinstance(document, dict) else None
+    if declared is None:
+        return found
+    if not isinstance(declared, dict):
+        raise TagError('datasets.yaml: tags is a mapping of tag names.')
+    for name, settings in declared.items():
+        if not TAG.match(str(name)):
+            raise TagError(f'Tag {name!r}: lowercase letters, digits and _.')
+        settings = settings or {}
+        if not isinstance(settings, dict):
+            raise TagError(f'Tag {name}: its settings are a mapping.')
+        readers = settings.get('readers', found.get(name, {}).get('readers', 'editor'))
+        if readers not in ROLES:
+            raise TagError(f'Tag {name}: readers is one of {", ".join(ROLES)}.')
+        found[str(name)] = dict(description=str(settings.get('description') or ''),
+                                readers=readers)
+    return found
+
+
+def check_columns(value: Any, known: Iterable[str]) -> Dict[str, List[str]]:
+    """A dataset's columns setting: column name to a list of known tags."""
+    if value in (None, {}):
+        return {}
+    if not isinstance(value, dict):
+        raise TagError('columns maps column names to lists of tags.')
+    known = set(known)
+    checked = {}
+    for column, tags in value.items():
+        if isinstance(tags, str):
+            tags = [tags]
+        if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+            raise TagError(f'Column {column}: its tags are a list of tag names.')
+        unknown = sorted(set(tags) - known)
+        if unknown:
+            raise TagError(f'Column {column}: unknown tags {", ".join(unknown)} '
+                           f'(known: {", ".join(sorted(known))}).')
+        if tags:
+            checked[str(column)] = sorted(set(tags))
+    return checked
+
+
+def tagged_columns(repo_path: str, pipeline_uuid: str, block_uuid: str) -> Dict[str, Set[str]]:
+    """Column name to tags, for the outputs of a block: its datasets' tags and those of the
+    datasets on the blocks upstream of it."""
+    from mage_ai.data_preparation import datasets
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+
+    entries = [e for e in datasets.load(repo_path)
+               if e.get('pipeline') == pipeline_uuid and e.get('columns')]
+    if not entries:
+        return {}
+    blocks = {block_uuid}
+    pipeline = Pipeline.get(pipeline_uuid, repo_path=repo_path, check_if_exists=True)
+    if pipeline is not None:
+        blocks.update(datasets._ancestors(pipeline, block_uuid))
+    found: Dict[str, Set[str]] = {}
+    for entry in entries:
+        if entry.get('block') not in blocks:
+            continue
+        for column, tags in (entry.get('columns') or {}).items():
+            if isinstance(tags, str):
+                tags = [tags]
+            found.setdefault(str(column), set()).update(tags or [])
+    return found
+
+
+def may_read(user, readers: str) -> bool:
+    from mage_ai.api.utils import (
+        has_at_least_admin_role,
+        has_at_least_editor_role,
+        has_at_least_viewer_role,
+        is_owner,
+    )
+    from mage_ai.data_preparation.repo_manager import get_project_uuid
+    from mage_ai.orchestration.constants import Entity
+
+    check = dict(viewer=has_at_least_viewer_role, editor=has_at_least_editor_role,
+                 admin=has_at_least_admin_role, owner=is_owner)[readers]
+    if readers == 'owner':
+        from mage_ai.settings import REQUIRE_USER_AUTHENTICATION
+        from mage_ai.shared.environments import is_test
+
+        if user is None or (not REQUIRE_USER_AUTHENTICATION and not is_test()):
+            return True
+    return bool(check(user, Entity.PROJECT, get_project_uuid()))
+
+
+def masked_columns(repo_path: str, pipeline_uuid: str, block_uuid: str, user) -> Set[str]:
+    """The columns of a block's outputs this user sees masked."""
+    tagged = tagged_columns(repo_path, pipeline_uuid, block_uuid)
+    if not tagged:
+        return set()
+    known = definitions(repo_path)
+    hidden_tags = {t for t, d in known.items() if not may_read(user, d['readers'])}
+    return {column for column, tags in tagged.items() if tags & hidden_tags}
+
+
+def masked_for_request(repo_path: str, pipeline_uuid: str, block_uuid: str, user) -> Set[str]:
+    """masked_columns for an API answer: settings that cannot be read refuse it (400), so
+    nothing is shown unmasked because datasets.yaml has an error."""
+    from mage_ai.api.errors import ApiError
+    from mage_ai.data_preparation.datasets import DatasetError
+
+    try:
+        return masked_columns(repo_path, pipeline_uuid, block_uuid, user)
+    except (TagError, DatasetError) as error:
+        raise ApiError(dict(code=400, type='record_invalid',
+                            message=f'Column tags: {error} Outputs are not shown until it '
+                                    'is fixed.'))
+
+
+def hidden_tags_in_pipeline(repo_path: str, pipeline_uuid: str, user) -> Set[str]:
+    """The tags on any column of a pipeline's datasets that this user may not read."""
+    from mage_ai.data_preparation import datasets
+
+    used = set()
+    for entry in datasets.load(repo_path):
+        if entry.get('pipeline') == pipeline_uuid:
+            for tags in (entry.get('columns') or {}).values():
+                used.update([tags] if isinstance(tags, str) else (tags or []))
+    if not used:
+        return set()
+    known = definitions(repo_path)
+    return {t for t in used if t in known and not may_read(user, known[t]['readers'])}
+
+
+def _missing(value: Any) -> bool:
+    if value is None:
+        return True
+    try:
+        return value != value  # NaN, pandas' NA and NaT
+    except (TypeError, ValueError):
+        return False
+
+
+def mask_value(value: Any) -> Any:
+    """*** for a value; missing stays missing, as None."""
+    return None if _missing(value) else MASK
+
+
+def mask_rows(columns: List[str], rows: List[List[Any]], masked: Set[str]) -> List[List[Any]]:
+    """Rows of a table (lists in the order of columns) with the masked columns' values
+    replaced."""
+    positions = [i for i, name in enumerate(columns) if str(name) in masked]
+    if not positions:
+        return rows
+    result = []
+    for row in rows:
+        row = list(row)
+        for i in positions:
+            if i < len(row):
+                row[i] = mask_value(row[i])
+        result.append(row)
+    return result
+
+
+def mask_frame(frame, masked: Set[str]):
+    """A pandas or polars DataFrame with the masked columns' values replaced (a copy)."""
+    names = [c for c in frame.columns if str(c) in masked]
+    if not names:
+        return frame
+    try:
+        import polars as pl
+
+        if isinstance(frame, pl.DataFrame):
+            return frame.with_columns([
+                pl.when(pl.col(c).is_null()).then(None).otherwise(pl.lit(MASK)).alias(c)
+                for c in names
+            ])
+    except ImportError:
+        pass
+    import pandas as pd
+
+    frame = frame.copy()
+    for column in names:
+        values = frame[column]
+        frame[column] = pd.Series([None if missing else MASK for missing in values.isna()],
+                                  index=values.index, dtype=object)
+    return frame
+
+
+def mask_csv_lines(lines: List[str], masked: Set[str]) -> List[str]:
+    """A table as CSV lines (header first), with the masked columns' values replaced."""
+    import csv
+    import io
+
+    if not lines or not masked:
+        return lines
+    rows = list(csv.reader(io.StringIO('\n'.join(lines))))
+    header, body = rows[0], rows[1:]
+    positions = [i for i, name in enumerate(header) if name in masked]
+    if not positions:
+        return lines
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator='\n')
+    writer.writerow(header)
+    for row in body:
+        row = list(row)
+        for i in positions:
+            if i < len(row) and row[i] != '':
+                row[i] = MASK
+        writer.writerow(row)
+    return out.getvalue().strip('\n').split('\n')
+
+
+def mask_outputs(outputs: Any, masked: Set[str]) -> Any:
+    """Block outputs as the API returns them (a list of outputs, or one), with the masked
+    columns of their tables replaced: sample_data (columns and rows) and CSV lines."""
+    if not masked or not outputs:
+        return outputs
+    if isinstance(outputs, list):
+        return [mask_outputs(o, masked) for o in outputs]
+    if not isinstance(outputs, dict):
+        return outputs
+    found = dict(outputs)
+    sample = found.get('sample_data')
+    if isinstance(sample, dict) and isinstance(sample.get('columns'), list):
+        found['sample_data'] = dict(sample, rows=mask_rows(
+            [str(c) for c in sample['columns']], sample.get('rows') or [], masked))
+    if isinstance(found.get('table'), list) and found['table'] and \
+            all(isinstance(line, str) for line in found['table']):
+        found['table'] = mask_csv_lines(found['table'], masked)
+    if isinstance(found.get('outputs'), list):
+        found['outputs'] = mask_outputs(found['outputs'], masked)
+    return found
+
+
+# The statistics of a column that hold no value of it.
+COUNT_STATISTICS = ('count', 'count_distinct', 'null_value_count', 'null_value_rate',
+                    'unique_value_rate', 'max_null_seq')
+
+
+def mask_analysis(analysis: Any, masked: Set[str]) -> Any:
+    """A block output's analysis (statistics, insights, sample) without the masked
+    columns' values: their statistics keep counts and rates, their insights are left out."""
+    if not masked or not isinstance(analysis, dict):
+        return analysis
+    found = dict(analysis)
+    statistics = found.get('statistics')
+    if isinstance(statistics, dict):
+        kept = {}
+        for key, value in statistics.items():
+            column, _, measure = str(key).rpartition('/')
+            if column in masked and measure not in COUNT_STATISTICS:
+                continue
+            kept[key] = value
+        found['statistics'] = kept
+
+    def about_masked(item) -> bool:
+        feature = item.get('feature') if isinstance(item, dict) else None
+        return isinstance(feature, dict) and str(feature.get('uuid')) in masked
+
+    def without(value):
+        # Per-column data is keyed by the column's name (scatter_plot_labels.email).
+        if isinstance(value, list):
+            return [without(v) for v in value if not about_masked(v)]
+        if isinstance(value, dict):
+            return {k: without(v) for k, v in value.items() if str(k) not in masked}
+        return value
+
+    if 'insights' in found:
+        found['insights'] = without(found['insights'])
+    return mask_outputs(found, masked)
+
+
+def redact_text(text: Optional[str]) -> Optional[str]:
+    if not text:
+        return text
+    for label, pattern in PATTERNS:
+        spans = [m.span() for m in _matches(label, pattern, text)]
+        for start, end in reversed(spans):
+            text = text[:start] + MASK + text[end:]
+    return text
+
+
+# ------------------------------------------------------------ suggestions
+
+def suggest(columns: List[str], rows: Optional[List[List[Any]]] = None) -> Dict[str, str]:
+    """Columns that look personal, with why: by name (data_samples.PERSONAL), or by most of
+    their sample values (emails, phone numbers, card numbers, national ids)."""
+    from mage_ai.data_samples import BARE_NAME, PERSONAL
+
+    found = {}
+    for index, column in enumerate(columns):
+        name = str(column)
+        if PERSONAL.search(name.lower()) or BARE_NAME.match(name):
+            found[name] = 'its name'
+            continue
+        values = [str(row[index]) for row in (rows or [])
+                  if index < len(row) and row[index] not in (None, '')]
+        if len(values) < 3:
+            continue
+        for label, pattern in PATTERNS:
+            matching = sum(1 for v in values if pattern.fullmatch(v.strip()) and
+                           (label != 'card' or _luhn(v)))
+            if matching / len(values) >= 0.8:
+                found[name] = f'its values look like {label}s'
+                break
+    return found

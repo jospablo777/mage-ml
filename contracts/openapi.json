@@ -1073,6 +1073,7 @@
      "block_run_id": {},
      "checks": {},
      "column_lineage": {},
+     "column_tags": {},
      "columns": {},
      "coverage": {},
      "data_through": {},
@@ -1090,6 +1091,7 @@
      "rows": {},
      "runs": {},
      "source": {},
+     "tag_definitions": {},
      "time_column": {}
     },
     "type": "object"

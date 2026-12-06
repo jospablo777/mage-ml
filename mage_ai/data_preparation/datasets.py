@@ -12,6 +12,8 @@ a description and how fresh their data must be, kept in datasets.yaml beside the
         output: output_0          # the default
         time_column: day          # optional: the data's own time, for freshness
         max_age: 1d               # optional: 30m, 6h, 1d, 7d
+        columns:                  # optional: tags of columns (column_tags.py)
+          email: [pii]
 
 Each dataset's status comes from what MageML records, read without scanning its rows: the
 latest completed run of its block (published), the stored output's footer (rows, columns,
@@ -41,7 +43,7 @@ ID = re.compile(r'^[a-z][a-z0-9_]{0,63}$')
 AGE = re.compile(r'^\s*(\d+)\s*([mhdw])\s*$')
 UNITS = dict(m='minutes', h='hours', d='days', w='weeks')
 FIELDS = ('id', 'name', 'description', 'owner', 'pipeline', 'block', 'output', 'time_column',
-          'max_age')
+          'max_age', 'columns')
 CHECK_EVERY_SECONDS = 300
 ALERTS_FILE = 'dataset_alerts.json'
 
@@ -151,8 +153,15 @@ def validate(repo_path: str, entry: Dict[str, Any]) -> Dict[str, Any]:
     if pipeline.get_block(entry['block']) is None:
         raise DatasetError(f"{entry['pipeline']} has no block {entry['block']}.")
     max_age(entry.get('max_age'))
+    from mage_ai.data_preparation import column_tags
+
+    try:
+        columns = column_tags.check_columns(entry.get('columns'),
+                                            column_tags.definitions(repo_path))
+    except column_tags.TagError as error:
+        raise DatasetError(str(error))
     return dict(entry, name=entry.get('name') or entry['id'], output=entry.get('output') or
-                'output_0')
+                'output_0', columns=columns or None)
 
 
 def register(repo_path: str, entry: Dict[str, Any]) -> Dict[str, Any]:
@@ -471,9 +480,43 @@ def published_by(entries: List[Dict[str, Any]], pipeline: str,
 
 
 def summary(repo_path: str, entry: Dict[str, Any]) -> Dict[str, Any]:
-    """A search result: the entry with its status, without its runs."""
+    """A search result: the entry with its status, without its runs. Its column tags are
+    column_tags: columns is the output's column list in a dataset's detail."""
     found = status(repo_path, entry)
-    return dict(entry, **{k: v for k, v in found.items() if k not in ('runs', 'columns')})
+    tags = entry.get('columns') or {}
+    return dict({k: v for k, v in entry.items() if k != 'columns'}, column_tags=tags,
+                **{k: v for k, v in found.items() if k not in ('runs', 'columns')})
+
+
+def sample_rows(repo_path: str, entry: Dict[str, Any], limit: int = 50):
+    """The first rows of the published output, as lists of values: for suggesting column
+    tags. None without a published output."""
+    import pyarrow.parquet as pq
+
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+
+    completed = next((r for r in _latest_runs(entry['pipeline'], entry['block'])
+                      if _status(r) == 'completed'), None)
+    if completed is None:
+        return None
+    try:
+        pipeline = Pipeline.get(entry['pipeline'], repo_path=repo_path, check_if_exists=True)
+        variable = pipeline.variable_manager.get_variable_object(
+            entry['pipeline'], entry['block'], entry['output'],
+            partition=completed.pipeline_run.execution_partition,
+        )
+        path = os.path.join(variable.variable_path, 'data.parquet')
+        if not os.path.isfile(path):
+            return None
+        reader = pq.ParquetFile(path)
+        batch = next(reader.iter_batches(batch_size=limit), None)
+        if batch is None:
+            return [], []
+        names = [n for n in batch.schema.names if not n.startswith('__index_level_')]
+        columns = [batch.column(batch.schema.get_field_index(n)).to_pylist() for n in names]
+        return names, [list(row) for row in zip(*columns)]
+    except Exception:
+        return None
 
 
 def describe_age(seconds: int) -> str:

@@ -526,6 +526,8 @@
               "guides/pipelines/run-records",
               "guides/pipelines/change-previews",
               "guides/pipelines/datasets",
+              "guides/pipelines/column-governance",
+              "guides/pipelines/mask-personal-data",
               "guides/pipelines/experiments",
               "guides/pipelines/model-releases",
               "guides/pipelines/model-inference",

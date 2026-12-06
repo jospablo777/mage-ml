@@ -638,13 +638,17 @@ function HeaderCell({
     >
       <button
         className="ca-head-main"
+        disabled={column.masked}
         onClick={event => onSort(event.shiftKey)}
-        title={`${column.name}: click to sort, shift-click to add a sort key`}
+        title={column.masked
+          ? `${column.name} is masked for your role: its values show as ***`
+          : `${column.name}: click to sort, shift-click to add a sort key`}
         type="button"
       >
         <span className="ca-head-name">
           <span className="ca-kind">{KIND_MARKS[column.kind]}</span>
           <span className="ca-head-text">{column.name}</span>
+          {column.masked && <span className="ca-masked-mark">masked</span>}
           {sorted && (
             <span className="ca-sort-mark">
               {descending ? '↓' : '↑'}
@@ -657,9 +661,11 @@ function HeaderCell({
       <div className="ca-head-profile" onClick={onSelect} role="presentation" title="Show the summary">
         <HeaderProfile state={summary} />
       </div>
-      <button aria-label={`Filter ${column.name}`} className="ca-head-filter" onClick={onFilter} type="button">
-        ⌕
-      </button>
+      {!column.masked && (
+        <button aria-label={`Filter ${column.name}`} className="ca-head-filter" onClick={onFilter} type="button">
+          ⌕
+        </button>
+      )}
       <span aria-hidden className="ca-resize" onMouseDown={onResizeStart} />
     </div>
   );

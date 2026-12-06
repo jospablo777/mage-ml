@@ -1,0 +1,82 @@
+---
+title: "Column tags and masking"
+sidebarTitle: "Column tags"
+description: "Tag personal columns of datasets, and show their values masked to roles that may not read them: ColumnAtlas, previews, downloads and logs."
+---
+
+A tag on a dataset's column says what the column holds, such as `pii` for personal data,
+and who may read it. People whose role is lower see its values as `***` wherever MageML
+shows stored data: ColumnAtlas, block output previews, run outputs, CSV downloads and the
+output's analysis. Logs of the pipeline lose what looks personal for them. Tags follow
+the column downstream through the pipeline.
+
+## Tag columns
+
+From the dataset on the **Datasets** page: each column shows its tags, and an untagged
+column that looks personal shows why (its name, or its values look like emails, phone
+numbers, card numbers or national ids) with **Tag pii**. Or in `datasets.yaml`:
+
+```yaml
+tags:
+  finance:
+    description: Salaries and payments
+    readers: admin              # who reads it; lower roles see ***
+datasets:
+  - id: customers
+    pipeline: crm_daily
+    block: load_customers
+    columns:
+      email: [pii]
+      phone: [pii]
+      salary: [finance]
+```
+
+| Tag | Readers | |
+| --- | --- | --- |
+| `pii` (built in) | `editor` | Viewers see personal data masked. Set `pii: {readers: admin}` under `tags` to hide it from editors too |
+| Your own | as set | `readers` is `viewer`, `editor`, `admin` or `owner` |
+
+A tag that is not defined is refused when the dataset is saved, and a `tags` section
+that cannot be read stops the outputs of its pipelines from showing (with the error)
+rather than showing them unmasked.
+
+## Which outputs
+
+A block's masked columns are the tagged columns of the datasets on it and on the blocks
+upstream of it in its pipeline, by name: `email` tagged on `load_customers` is masked in
+every later block that outputs a column named `email`. A column renamed downstream loses
+the tag; tag the dataset made from it too. With sign-in turned off, nothing is masked.
+
+## What is masked where
+
+| Where | For a reader without the tag |
+| --- | --- |
+| ColumnAtlas | Values show as `***`; the column's summary keeps its counts (rows, missing, distinct) without values; it cannot be used to filter or sort, since a filter on a guessed value would tell whether someone is in the data |
+| Block outputs and run outputs | The table preview shows `***` |
+| CSV download of an output | `***` in the column |
+| The output's analysis | The column's statistics keep counts and rates; its value counts, minimum, maximum and charts are left out |
+| Logs of the pipeline | Emails, phone numbers (with a country code or in a usual national form), card numbers (checked) and national ids (123-45-6789) are replaced by `***`. A pattern, not the tagged values: other personal data written to logs stays |
+
+Missing values stay missing.
+
+## What masking is not
+
+Masking is for people who read stored data without running code. Anyone who can run a
+block (editors, in the notebook or a pipeline) reads the data itself, and an app or a
+report shows what its code shows. To keep data from editors, keep it out of the project
+they work in: [development data](/guides/blocks/development-data) masks it at the source.
+
+## The API
+
+`GET /api/datasets/<id>` returns, with the dataset:
+
+- `columns`: each output column with its `tags`, `masked` (for the user asking), and for
+  an untagged column that looks personal, `suggested: {tag, reason}`;
+- `column_tags`: the dataset's `columns` setting, as in `datasets.yaml`;
+- `tag_definitions`: each tag with its `readers`.
+
+`POST /api/datasets` (editors) with `columns` sets a dataset's tags. ColumnAtlas metadata
+marks masked columns with `masked: true`.
+
+See [Mask personal data for viewers](/guides/pipelines/mask-personal-data) for a dataset
+tagged and read as a viewer, step by step.

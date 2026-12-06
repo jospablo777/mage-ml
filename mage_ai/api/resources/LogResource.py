@@ -45,6 +45,34 @@ def matching_lines(logs_item: Dict, text: str) -> Dict:
 server_logger = Logger().new_server_logger(__name__)
 
 
+def _redacted_for(logs, pipeline_uuid: str, user):
+    """Logs of a pipeline with column tags this user may not read: what looks personal in
+    their lines (emails, phones, card numbers, national ids) is redacted (column_tags.py)."""
+    from mage_ai.data_preparation import column_tags
+    from mage_ai.settings.repo import get_repo_path
+
+    if not pipeline_uuid or not logs:
+        return logs
+    try:
+        hidden = column_tags.hidden_tags_in_pipeline(get_repo_path(user=user), pipeline_uuid,
+                                                     user)
+    except Exception:
+        # Settings that cannot be read: redact rather than show.
+        hidden = {'unknown'}
+    if not hidden:
+        return logs
+
+    def walk(value):
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        if isinstance(value, dict):
+            return {k: column_tags.redact_text(v) if k == 'content' and isinstance(v, str)
+                    else walk(v) for k, v in value.items()}
+        return value
+
+    return walk(logs)
+
+
 class LogResource(GenericResource):
     @classmethod
     @safe_db_query
@@ -53,9 +81,17 @@ class LogResource(GenericResource):
 
         arr = []
         if type(parent_model) is BlockRun:
-            arr = parent_model.logs
+            # In the shape of a pipeline's logs: the block run's log was one mapping, which
+            # the result set read as a list of its keys (I-913).
+            arr = [dict(block_run_logs=[parent_model.logs], pipeline_run_logs=[],
+                        total_block_run_log_count=1, total_pipeline_run_log_count=0)]
+            pipeline_uuid = parent_model.pipeline_run.pipeline_uuid
         elif issubclass(parent_model.__class__, Pipeline):
             arr = await self.__pipeline_logs(parent_model, query, meta)
+            pipeline_uuid = parent_model.uuid
+        else:
+            pipeline_uuid = None
+        arr = _redacted_for(arr, pipeline_uuid, user)
 
         return self.build_result_set(
             arr,

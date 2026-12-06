@@ -209,6 +209,14 @@ export const AtlasRoot = styled.section<{ $mode: 'inline' | 'expanded' }>`
   }
   .ca-kind { color: var(--ca-accent); flex: none; font-family: ${MONO}; font-size: 10px; min-width: 14px; }
   .ca-sort-mark { color: var(--ca-accent); flex: none; font-family: ${MEDIUM}; }
+  .ca-masked-mark {
+    border: 1px solid var(--ca-border-strong);
+    border-radius: 3px;
+    color: var(--ca-muted);
+    flex: none;
+    font-size: 10px;
+    padding: 0 4px;
+  }
   .ca-head-profile { cursor: pointer; padding: 2px 10px 0; }
   .ca-head-filter {
     background: none;

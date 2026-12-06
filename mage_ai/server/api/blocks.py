@@ -21,5 +21,17 @@ class ApiPipelineBlockAnalysisHandler(SignedInMixin, BaseHandler):
         block = pipeline.get_block(block_uuid)
         if block is None:
             raise Exception(f'Block {block_uuid} does not exist in pipeline {pipeline_uuid}')
-        analyses = block.get_analyses()
+        from mage_ai.api.errors import ApiError
+        from mage_ai.data_preparation import column_tags
+
+        user = getattr(self.request, 'current_user', None)
+        try:
+            masked = column_tags.masked_for_request(
+                get_repo_path(user=user), pipeline_uuid, block.uuid, user,
+            )
+        except ApiError as error:
+            self.set_status(400)
+            self.write(dict(error=dict(code=400, message=error.message)))
+            return
+        analyses = [column_tags.mask_analysis(a, masked) for a in block.get_analyses()]
         self.write(dict(analyses=analyses))

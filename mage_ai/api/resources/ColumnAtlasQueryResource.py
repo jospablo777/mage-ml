@@ -18,14 +18,34 @@ class ColumnAtlasQueryResource(GenericResource):
     @classmethod
     @safe_db_query
     async def create(cls, payload: Dict, user, **kwargs) -> 'ColumnAtlasQueryResource':
+        from mage_ai.column_atlas import masking
         from mage_ai.column_atlas.service import get_service
         from mage_ai.column_atlas.sources import parse_source, resolve, source_dict
+        from mage_ai.data_preparation import column_tags
 
+        action = payload.get('action')
         try:
             service = get_service()
             source = parse_source(payload.get('source'))
-            resolved = resolve(source, get_repo_path(user=user))
-            result = await service.query(payload.get('action'), source, resolved, payload)
+            repo_path = get_repo_path(user=user)
+            resolved = resolve(source, repo_path)
+            # Columns tagged for roles above this user's: masked (column_tags.py).
+            masked = column_tags.masked_columns(
+                repo_path, source.pipeline_uuid, source.block_uuid, user,
+            )
+            ids = {}
+            if masked:
+                metadata = await service.query('metadata', source, resolved, {})
+                ids = masking.masked_ids(metadata, masked)
+                masking.check_view(payload, ids)
+            result = masking.apply(
+                action, await service.query(action, source, resolved, payload), ids,
+            )
+        except masking.MaskedColumnError as error:
+            raise ApiError(dict(ApiError.UNAUTHORIZED_ACCESS, message=str(error)))
+        except column_tags.TagError as error:
+            raise ApiError(dict(code=400, message=str(error), type='column_atlas_error',
+                                errors=[]))
         except AtlasError as error:
             raise ApiError(dict(
                 code=error.status,
@@ -33,5 +53,5 @@ class ColumnAtlasQueryResource(GenericResource):
                 type='column_atlas_error',
                 errors=[],
             ))
-        return cls(dict(action=payload.get('action'), result=result, source=source_dict(source)),
+        return cls(dict(action=action, result=result, source=source_dict(source)),
                    user, **kwargs)

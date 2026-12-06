@@ -11,6 +11,30 @@ def _first(query, key):
     return value[0] if isinstance(value, list) and value else value
 
 
+def _with_tags(repo_path: str, entry: Dict, found: Dict, user) -> Dict:
+    """A dataset's detail with its column tags (column_tags.py): column_tags as in
+    datasets.yaml, each output column with its tags, whether this user sees it masked, and
+    a suggested tag with why for untagged columns that look personal."""
+    from mage_ai.data_preparation import column_tags, datasets
+
+    tags = entry.get('columns') or {}
+    masked = column_tags.masked_columns(repo_path, entry['pipeline'], entry['block'], user)
+    columns = [dict(c) for c in (found.get('columns') or [])]
+    sample = datasets.sample_rows(repo_path, entry)
+    suggested = {}
+    if sample is not None:
+        names, rows = sample
+        suggested = column_tags.suggest(names, rows)
+    for column in columns:
+        name = column.get('name')
+        column['tags'] = tags.get(name) or []
+        column['masked'] = name in masked
+        if not column['tags'] and name in suggested:
+            column['suggested'] = dict(tag='pii', reason=suggested[name])
+    return dict(found, columns=columns, column_tags=tags,
+                tag_definitions=column_tags.definitions(repo_path))
+
+
 class DatasetResource(GenericResource):
     """
     Datasets (data_preparation/datasets.py, ADR-0046): GET /api/datasets?query= lists the
@@ -56,14 +80,17 @@ class DatasetResource(GenericResource):
             entry = next((e for e in entries if e.get('id') == pk), None)
             if entry is None:
                 return None
-            return dict(entry, **datasets.status(repo_path, entry),
-                        dependencies=datasets.dependencies(repo_path, entries, entry),
-                        coverage=datasets.coverage(repo_path, entry),
-                        column_lineage=datasets.column_lineage(repo_path, entry))
+            found = dict(entry, **datasets.status(repo_path, entry),
+                         dependencies=datasets.dependencies(repo_path, entries, entry),
+                         coverage=datasets.coverage(repo_path, entry),
+                         column_lineage=datasets.column_lineage(repo_path, entry))
+            return _with_tags(repo_path, entry, found, user)
+
+        from mage_ai.data_preparation import column_tags
 
         try:
             found = await asyncio.to_thread(detail)
-        except datasets.DatasetError as error:
+        except (datasets.DatasetError, column_tags.TagError) as error:
             raise ApiError(dict(code=400, message=str(error)))
         if found is None:
             raise ApiError(dict(code=404, message='Unknown dataset.'))
