@@ -27,6 +27,10 @@
 The destination connects with SQL Server logins; Azure AD modes need Microsoft's ODBC
 driver, which MageML does not use.
 
+A `driver` setting (the ODBC driver the Python program loaded, such as `ODBC Driver 18 for
+SQL Server`) is not needed and not read: the engine speaks SQL Server's protocol itself, so
+a config written for the Python program works as it is.
+
 ## How the destination writes
 
 The destination runs on the engine (`mage-service`), installed with

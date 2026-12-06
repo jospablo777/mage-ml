@@ -26,6 +26,10 @@ description: "Read SQL Server tables into MageML pipelines: full copies or rows 
 The source connects with SQL Server logins. Azure AD modes (`authentication`) need
 Microsoft's ODBC driver, which MageML does not use; set up a SQL login for MageML instead.
 
+A `driver` setting (the ODBC driver the Python program loaded, such as `ODBC Driver 18 for
+SQL Server`) is not needed and not read: the engine speaks SQL Server's protocol itself, so
+a config written for the Python program works as it is.
+
 <Note>
 The MSSQL source connects directly. It does not support SSH tunnels.
 </Note>
