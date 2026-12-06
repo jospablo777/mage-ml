@@ -27,6 +27,7 @@ from mage_ai.data_preparation.models.constants import (
     BlockType,
     PipelineType,
 )
+from mage_ai.data_preparation.models.errors import PipelineNotFoundError
 from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.data_preparation.repo_manager import get_repo_config
 from mage_ai.data_preparation.variable_manager import get_global_variables
@@ -214,8 +215,67 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
         return get_active_kernel_client()
 
     async def on_message(self, raw_message):
-        message = json.loads(raw_message)
+        """
+        A message this server cannot take is answered to its sender, in the block's output
+        or the pipeline's run log, and the connection stays open. An exception here closed
+        the connection without a word: a pipeline renamed or deleted in another tab, then
+        Run in its editor, did nothing at all.
+        """
+        try:
+            message = json.loads(raw_message)
+        except ValueError:
+            message = None
+        if not isinstance(message, dict):
+            logger.warning('WebSocketServer.on_message: a message that is not a JSON object.')
+            return
+        try:
+            await self.__on_message(message)
+        except PipelineNotFoundError as error:
+            self.__refuse(
+                message,
+                f'{error} It was renamed or deleted; open it again from the pipelines page.',
+            )
+        except Exception as error:
+            logger.exception('WebSocketServer.on_message failed')
+            self.__refuse(message, f'The server could not run this: {type(error).__name__}: '
+                                   f'{error}')
 
+    def __refuse(self, message: Dict, text: str) -> None:
+        """Tells this client why its message was not run, where its editor shows it."""
+        def text_of(key):
+            value = message.get(key)
+            return value if isinstance(value, str) else None
+
+        msg_id = str(uuid.uuid4())
+        pipeline_uuid = text_of('pipeline_uuid')
+        block_uuid = text_of('uuid')
+        if not block_uuid or any(message.get(key) for key in (
+            'cancel_pipeline', 'check_if_pipeline_running', 'execute_pipeline',
+        )):
+            if pipeline_uuid:
+                self.send_message(to=self, message=dict(
+                    data=text,
+                    execution_metadata=dict(pipeline_uuid=pipeline_uuid),
+                    execution_state='idle',
+                    msg_id=msg_id,
+                    msg_type='stream_pipeline',
+                    type=DataType.TEXT_PLAIN,
+                ))
+            return
+        metadata = dict(block_type=text_of('type'), block_uuid=block_uuid)
+        self.send_message(to=self, message=dict(
+            error=[text],
+            execution_metadata=metadata,
+            msg_id=msg_id,
+            type=DataType.TEXT_PLAIN,
+        ))
+        self.send_message(to=self, message=dict(
+            execution_metadata=metadata,
+            execution_state='idle',
+            msg_id=msg_id,
+        ))
+
+    async def __on_message(self, message: Dict):
         api_key = message.get('api_key')
         token = message.get('token')
 
