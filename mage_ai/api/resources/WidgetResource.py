@@ -4,6 +4,7 @@ from typing import Dict
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.GenericResource import GenericResource
 from mage_ai.api.resources.shared.parents import parent_of
+from mage_ai.data_preparation.models import pipeline_changes
 from mage_ai.data_preparation.models.constants import BlockType
 from mage_ai.data_preparation.models.widget import Widget
 from mage_ai.orchestration.db import safe_db_query
@@ -38,6 +39,14 @@ class WidgetResource(GenericResource):
     @safe_db_query
     async def create(self, payload: Dict, user, **kwargs) -> 'WidgetResource':
         pipeline = parent_of(kwargs, 'widgets', 'pipelines')
+        # Added to the pipeline as saved, one change at a time (I-933).
+        async with pipeline_changes.changing_async(pipeline.repo_path) as fresh:
+            if fresh:
+                pipeline._reload_if_saved_by_another()
+            return await self._create_widget(pipeline, payload, user, **kwargs)
+
+    @classmethod
+    async def _create_widget(self, pipeline, payload: Dict, user, **kwargs) -> 'WidgetResource':
         # Widgets are charts: no type is a chart, another one is refused (it failed inside
         # with 'NoneType' object is not callable).
         widget_type = payload.get('type') or BlockType.CHART
@@ -80,15 +89,37 @@ class WidgetResource(GenericResource):
 
         return self(widget, user, **kwargs)
 
+    def _repo_path(self) -> str:
+        pipeline = self.parent_model() or getattr(self.model, 'pipeline', None)
+        return pipeline.repo_path if pipeline is not None else get_repo_path()
+
+    def _use_saved_pipeline(self) -> None:
+        pipeline = self.parent_model()
+        if pipeline is None or not pipeline._reload_if_saved_by_another():
+            return
+        current = pipeline.current_block(self.model, widget=True)
+        if current is None:
+            error = ApiError.RESOURCE_NOT_FOUND.copy()
+            error.update(message=f'Widget {self.model.uuid} is no longer in pipeline '
+                                 f'{pipeline.uuid}: another change removed it.')
+            raise ApiError(error)
+        self.model = current
+
     @safe_db_query
-    def delete(self, **kwargs):
-        self.model.delete()
+    async def delete(self, **kwargs):
+        async with pipeline_changes.changing_async(self._repo_path()) as fresh:
+            if fresh:
+                self._use_saved_pipeline()
+            self.model.delete()
         return self
 
     @safe_db_query
-    def update(self, payload, **kwargs):
-        self.model.update(payload)
-        if payload.get('configuration'):
-            self.model.configuration = payload['configuration']
-            self.parent_model().save()
+    async def update(self, payload, **kwargs):
+        async with pipeline_changes.changing_async(self._repo_path()) as fresh:
+            if fresh:
+                self._use_saved_pipeline()
+            self.model.update(payload)
+            if payload.get('configuration'):
+                self.model.configuration = payload['configuration']
+                self.parent_model().save()
         return self

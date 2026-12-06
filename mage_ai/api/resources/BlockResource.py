@@ -12,6 +12,7 @@ from mage_ai.cache.block_action_object.constants import (
     OBJECT_TYPE_CUSTOM_BLOCK_TEMPLATE,
     OBJECT_TYPE_MAGE_TEMPLATE,
 )
+from mage_ai.data_preparation.models import pipeline_changes
 from mage_ai.data_preparation.models.block import Block
 from mage_ai.data_preparation.models.block.block_factory import BlockFactory
 from mage_ai.data_preparation.models.block.integration.records import (
@@ -118,6 +119,18 @@ class BlockResource(GenericResource):
     @classmethod
     @safe_db_query
     async def create(self, payload, user, **kwargs):
+        # One change at a time to the project's pipelines, without holding the event loop:
+        # the block is added to the pipeline as saved (I-933).
+        pipeline = kwargs.get('parent_model')
+        repo_path = pipeline.repo_path if pipeline else get_repo_path(user=user)
+        async with pipeline_changes.changing_async(repo_path) as fresh:
+            if fresh and pipeline is not None:
+                # The request's pipeline was read before the lock: start from the saved one.
+                pipeline._reload_if_saved_by_another()
+            return await self._create_block(payload, user, **kwargs)
+
+    @classmethod
+    async def _create_block(self, payload, user, **kwargs):
         pipeline = kwargs.get('parent_model')
         block = None
 
@@ -359,6 +372,27 @@ class BlockResource(GenericResource):
 
     @safe_db_query
     async def delete(self, **kwargs):
+        pipeline = kwargs.get('parent_model')
+        repo_path = pipeline.repo_path if pipeline else self.model.repo_path
+        async with pipeline_changes.changing_async(repo_path) as fresh:
+            if fresh:
+                self._use_saved_pipeline(pipeline)
+            return await self._delete_block(**kwargs)
+
+    def _use_saved_pipeline(self, pipeline) -> None:
+        """Under the pipelines lock: when another change saved the pipeline since this request
+        read it, reload it and use its own Block for this one (I-933)."""
+        if pipeline is None or not pipeline._reload_if_saved_by_another():
+            return
+        current = pipeline.current_block(self.model)
+        if current is None:
+            error = ApiError.RESOURCE_NOT_FOUND.copy()
+            error.update(message=f'Block {self.model.uuid} is no longer in pipeline '
+                                 f'{pipeline.uuid}: another change removed it.')
+            raise ApiError(error)
+        self.model = current
+
+    async def _delete_block(self, **kwargs):
         query = kwargs.get('query', {})
 
         force = query.get('force', [False])
@@ -383,6 +417,14 @@ class BlockResource(GenericResource):
 
     @safe_db_query
     async def update(self, payload, **kwargs):
+        pipeline = kwargs.get('parent_model')
+        repo_path = pipeline.repo_path if pipeline else self.model.repo_path
+        async with pipeline_changes.changing_async(repo_path) as fresh:
+            if fresh:
+                self._use_saved_pipeline(pipeline)
+            return await self._update_block(payload, **kwargs)
+
+    async def _update_block(self, payload, **kwargs):
         cache_block_action_object = await BlockActionObjectCache.initialize_cache()
         cache_block_action_object.update_block(self.model, remove=True)
 

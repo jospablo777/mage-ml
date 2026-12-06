@@ -5,6 +5,7 @@ import os
 import shutil
 import tempfile
 import zipfile
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from io import BytesIO
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -18,6 +19,7 @@ from mage_ai.cache.mem_lru import file_cache, read_yaml_file, read_yaml_file_asy
 from mage_ai.cache.pipeline import PipelineCache
 from mage_ai.data.constants import InputDataType
 from mage_ai.data.tabular.models import BatchSettings
+from mage_ai.data_preparation.models import pipeline_changes
 from mage_ai.data_preparation.models.block import Block, run_blocks, run_blocks_sync
 from mage_ai.data_preparation.models.block.block_factory import BlockFactory
 from mage_ai.data_preparation.models.block.data_integration.utils import (
@@ -721,6 +723,11 @@ class Pipeline:
         if not config_path or not os.path.exists(config_path):
             raise PipelineNotFoundError(f'Pipeline {uuid} does not exist.')
 
+        try:
+            stat = os.stat(config_path)
+            signature = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            signature = None
         config = await read_yaml_file_async(config_path, mode='r', encoding='utf-8')
 
         if PipelineType.INTEGRATION == config.get('type'):
@@ -759,6 +766,8 @@ class Pipeline:
                 repo_config=repo_config,
                 use_repo_path=use_repo_path,
             )
+        # Read before the content: a save between the two makes the next change reload.
+        pipeline._loaded_config_signature = signature
         return pipeline
 
     @classmethod
@@ -970,11 +979,22 @@ class Pipeline:
             ),
         )
 
+    def _config_file_signature(self) -> Optional[Tuple[int, int, int]]:
+        """Which version of metadata.yaml is on disk: each save renames a new file over it,
+        so the inode changes with every write."""
+        try:
+            stat = os.stat(self.config_path)
+        except OSError:
+            return None
+        return (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+
     def load_config_from_yaml(self):
         catalog = None
         if os.path.exists(self.catalog_config_path):
             catalog = self.get_catalog_from_json()
+        signature = self._config_file_signature()
         self.load_config(self.get_config_from_yaml(), catalog=catalog)
+        self._loaded_config_signature = signature
 
     def load_config(self, config, catalog=None):
         if not config:
@@ -1422,6 +1442,15 @@ class Pipeline:
             raise BlockContentConflictError(conflicts)
 
     async def update(self, data, update_content=False):
+        # Applied to the pipeline as saved, under the project's pipelines lock: an update
+        # saved the copy its request loaded, dropping blocks added meanwhile and bringing
+        # deleted ones back (I-933).
+        async with pipeline_changes.changing_async(self.repo_path) as fresh:
+            if fresh:
+                self._reload_if_saved_by_another()
+            return await self.__update(data, update_content=update_content)
+
+    async def __update(self, data, update_content=False):
         from mage_ai.orchestration.db.models.utils import (
             transfer_related_models_for_pipeline,
         )
@@ -2004,7 +2033,55 @@ class Pipeline:
 
         return mapping
 
+    def _reload_if_saved_by_another(self) -> bool:
+        """Starts a change from the pipeline as saved, when another writer saved it since this
+        object read or wrote it (I-933). Only then: a reload makes new Block objects, and
+        callers hold the ones they have."""
+        known = getattr(self, '_loaded_config_signature', None)
+        now = self._config_file_signature()
+        if known is None or now is None or now == known:
+            return False
+        self.load_config_from_yaml()
+        return True
+
+    def current_block(self, block: Block, widget: bool = False) -> Optional[Block]:
+        """The pipeline's own Block for block's uuid (after a reload, the object a caller held
+        is no longer the one linked to the other blocks), or None when it is gone."""
+        return self.get_block(
+            block.uuid,
+            block_type=block.type,
+            extension_uuid=getattr(block, 'extension_uuid', None),
+            widget=widget,
+        )
+
+    @contextmanager
+    def _structure_change(self):
+        """
+        A change to the pipeline's blocks (add, delete) as one read, change and write, under
+        the project's pipelines lock (pipeline_changes.py, I-933). Yields whether the pipeline
+        was reloaded; a change made inside another neither locks nor reloads again.
+        """
+        with pipeline_changes.changing(self.repo_path) as fresh:
+            yield self._reload_if_saved_by_another() if fresh else False
+
     def add_block(
+        self,
+        block: Block,
+        upstream_block_uuids: List[str] = None,
+        downstream_block_uuids: List[str] = None,
+        priority: int = None,
+        widget: bool = False,
+    ) -> Block:
+        with self._structure_change():
+            return self.__add_block(
+                block,
+                upstream_block_uuids=upstream_block_uuids,
+                downstream_block_uuids=downstream_block_uuids,
+                priority=priority,
+                widget=widget,
+            )
+
+    def __add_block(
         self,
         block: Block,
         upstream_block_uuids: List[str] = None,
@@ -2465,6 +2542,21 @@ class Pipeline:
         commit: bool = True,
         force: bool = False,
     ) -> None:
+        with self._structure_change() as reloaded:
+            if reloaded:
+                # The block as the pipeline holds it now: its links to other blocks.
+                current = self.current_block(block, widget=widget)
+                if current is not None:
+                    block = current
+            return self.__delete_block(block, widget=widget, commit=commit, force=force)
+
+    def __delete_block(
+        self,
+        block: Block,
+        widget: bool = False,
+        commit: bool = True,
+        force: bool = False,
+    ) -> None:
         is_callback = BlockType.CALLBACK == block.type
         is_conditional = BlockType.CONDITIONAL == block.type
         is_extension = BlockType.EXTENSION == block.type
@@ -2605,6 +2697,7 @@ class Pipeline:
         content = yaml.dump(self.without_run_state(pipeline_dict), allow_unicode=True)
 
         safe_write(self.config_path, content)
+        self._loaded_config_signature = self._config_file_signature()
         file_cache.pop(self.config_path, None)
 
         File.create(
@@ -2704,6 +2797,7 @@ class Pipeline:
                 raise Exception('Invalid pipeline metadata.yaml content, please try saving again.')
 
         await safe_write_async(self.config_path, content)
+        self._loaded_config_signature = self._config_file_signature()
         file_cache.pop(self.config_path, None)
 
         await File.create_async(
