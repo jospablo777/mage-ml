@@ -133,6 +133,9 @@ which it replaced. Measured with Elasticsearch 8.19 in Docker, Apple silicon:
   is a WARNING line. A request lost on the way, or answered 429 or 5xx, is sent again when
   every document has an `_id` (otherwise a second request could index them twice).
 - Each batch's `Export data completed.` log line has `records_inserted` and `write_ms`.
+- `stream_maps` (singer-sdk's inline mappings) stops the run with that reason: the engine
+  does not read it, and records would reach the destination unmapped. Transform them in a
+  transformer block before the destination.
 
 ---
 

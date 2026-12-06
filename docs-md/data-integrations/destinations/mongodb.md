@@ -64,6 +64,9 @@ Docker, Apple silicon):
   document of such a stream holds its version in `_sdc_table_version`.
 - A null in a field whose type leaves null out stops the run (the Python program stored
   the text `None`).
+- `stream_maps` (singer-sdk's inline mappings) stops the run with that reason: the engine
+  does not read it, and records would reach the destination unmapped. Transform them in a
+  transformer block before the destination.
 
 ---
 

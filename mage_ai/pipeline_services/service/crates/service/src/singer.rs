@@ -1575,6 +1575,9 @@ fn mongodb_destination(
     use mage_connector_mongodb::singer_destination::SingerMongo;
     use mage_singer::sdk::{SdkNames, SdkOptions, SdkRun};
 
+    if let Some(reason) = mage_singer::sdk::refused_setting(config) {
+        return Err(SingerError::Invalid(reason));
+    }
     let mut writer = SingerMongo::connect(handle, config)?;
     if args.test_connection {
         lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));
@@ -1625,6 +1628,9 @@ fn search_destination(
     } else {
         (Flavor::Elasticsearch, "Elasticsearch")
     };
+    if let Some(reason) = mage_singer::sdk::refused_setting(config) {
+        return Err(SingerError::Invalid(reason));
+    }
     let mut writer = SingerSearch::connect(handle, flavor, config)?;
     if args.test_connection {
         lines.log("INFO", "Testing connection...", PyValue::Dict(Vec::new()));

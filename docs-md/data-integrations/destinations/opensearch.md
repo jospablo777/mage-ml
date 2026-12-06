@@ -82,6 +82,10 @@ documents stopping the run unless `raise_on_error: false`.
 The Python program failed every run whose stream had `index_schema_fields` or
 `metadata_fields`, and did not read `bulk_kwargs`; the engine reads all three.
 
+- `stream_maps` (singer-sdk's inline mappings) stops the run with that reason: the engine
+  does not read it, and records would reach the destination unmapped. Transform them in a
+  transformer block before the destination.
+
 ---
 
 ## Related Resources

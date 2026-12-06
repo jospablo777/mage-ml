@@ -44,12 +44,8 @@ fn invalid(message: impl Into<String>) -> SingerError {
 
 /// Settings the engine refuses: why, or None.
 pub fn refused(config: &PyValue) -> Option<String> {
-    if config.get("stream_maps").is_some_and(PyValue::truthy) {
-        return Some(
-            "stream_maps (singer-sdk's inline mappings) are not supported: transform the \
-             records in a transformer block before the destination."
-                .into(),
-        );
+    if let Some(reason) = mage_singer::sdk::refused_setting(config) {
+        return Some(reason);
     }
     let url = config.get("sqlalchemy_url").and_then(PyValue::as_str)?;
     parse_url(url).err().map(|e| e.to_string())

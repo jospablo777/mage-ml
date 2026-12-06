@@ -358,6 +358,19 @@ pub trait SdkWriter {
 /// The column holding each record's version, in versioned streams.
 pub const VERSION_COLUMN: &str = "_sdc_table_version";
 
+/// singer-sdk settings the engine's sdk destinations do not read, with why: refused rather
+/// than ignored, since the records would reach the destination unmapped.
+pub fn refused_setting(config: &PyValue) -> Option<String> {
+    config
+        .get("stream_maps")
+        .is_some_and(PyValue::truthy)
+        .then(|| {
+            "stream_maps (singer-sdk's inline mappings) are not read by the engine: transform \
+             the records in a transformer block before the destination."
+                .to_string()
+        })
+}
+
 pub struct SdkOptions {
     pub table_name: Option<String>,
     /// `add_record_metadata`: each record gets the [`METADATA`] columns.

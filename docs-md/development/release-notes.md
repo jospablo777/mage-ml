@@ -71,6 +71,9 @@
 - Array values that come as Python's text of a list (`"['a', 'b']"`) take `\N{NAME}`
   escapes and dict keys that are numbers, `True` or `None`, as Python read them; the
   engine refused both (I-839).
+- `stream_maps` (singer-sdk's inline mappings) is refused by name in the MongoDB,
+  Elasticsearch and OpenSearch destinations, as it was in ClickHouse's: they ignored it, so
+  records reached the destination unmapped (I-847).
 - BATCH messages (singer-sdk's batch mode) are read in every engine destination: the
   records of the JSON lines files they name, gzip or not, a line at a time. The engine
   refused them and the Python destinations skipped them, losing the rows. CI replays
