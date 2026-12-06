@@ -82,6 +82,32 @@ class ColumnTagsTest(DBTestCase):
         # A block not downstream of the tagged one masks nothing.
         self.assertEqual(self.masked(self.viewer, self.other), set())
 
+    def test_tags_follow_renames_and_expressions_in_sql_blocks(self):
+        # By name only, `email AS contact` lost the tag and showed (I-935).
+        self.tag(dict(email=['pii']))
+        uuid = self.pipeline.uuid
+        sql = Block.create(f'{uuid}_select', 'transformer', self.repo_path,
+                           language='sql', pipeline=self.pipeline,
+                           upstream_block_uuids=[self.load],
+                           configuration=dict(data_provider='postgres'))
+        Path(sql.file_path).write_text(
+            'WITH people AS (SELECT email, country FROM {{ df_1 }})\n'
+            'SELECT email AS contact, lower(email) AS key, country,\n'
+            "       '{{ variables('region') }}' AS region\n"
+            'FROM people\n'
+            'UNION ALL SELECT email, email, country, NULL FROM {{ df_1 }}\n'
+        )
+        after = Block.create(f'{uuid}_after', 'transformer', self.repo_path,
+                             pipeline=Pipeline.get(uuid, repo_path=self.repo_path),
+                             upstream_block_uuids=[sql.uuid])
+        self.assertEqual(self.masked(self.viewer, sql.uuid), {'email', 'contact', 'key'})
+        # Carried on by name from the SQL block, as from any block.
+        self.assertEqual(self.masked(self.viewer, after.uuid), {'email', 'contact', 'key'})
+        self.assertEqual(self.masked(self.editor, sql.uuid), set())
+        # A query that does not parse keeps the tags carried by name.
+        Path(sql.file_path).write_text('SELECT email AS contact FROM {{ df_1 }} WHERE (')
+        self.assertIn('email', self.masked(self.viewer, sql.uuid))
+
     def test_a_tag_for_admins_hides_columns_from_editors_too(self):
         self.tag(dict(salary=['finance'], email=['pii']),
                  tags=dict(finance=dict(readers='admin')))

@@ -17,7 +17,9 @@ import re
 from typing import Any, Dict, List, Optional
 
 UPSTREAM = re.compile(r'\{\{\s*df_(\d+)\s*\}\}')
-TEMPLATE = re.compile(r'\{\{.*?\}\}|\{%.*?%\}', re.DOTALL)
+# A template in quotes ('{{ variables("day") }}') is one string: replaced inside its quotes,
+# it became ''__mageml_value'' and the query did not parse (I-935).
+TEMPLATE = re.compile(r"'\{\{.*?\}\}'|\{\{.*?\}\}|\{%.*?%\}", re.DOTALL)
 PLACEHOLDER = '__mageml_upstream_{}'
 DIALECTS = dict(bigquery='bigquery', clickhouse='clickhouse', duckdb='duckdb', mysql='mysql',
                 postgres='postgres', redshift='redshift', snowflake='snowflake', trino='trino',

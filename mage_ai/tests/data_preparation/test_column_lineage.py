@@ -97,3 +97,21 @@ class ColumnLineageTest(DBTestCase):
         self.assertEqual([c['column'] for c in found], ['id', 'double', 'shout', 'tag'])
         self.assertIsNone(datasets.column_lineage(
             self.repo_path, dict(entry, block='missing')))
+
+
+class QueryTemplatesTest(DBTestCase):
+    def test_a_variable_in_quotes_does_not_stop_the_query_from_parsing(self):
+        # '{{ variables("day") }}' became ''__mageml_value'' and the lineage was empty for
+        # any query with a quoted variable (I-935).
+        from types import SimpleNamespace
+
+        block = SimpleNamespace(
+            configuration=dict(data_provider='postgres'),
+            content=("SELECT email AS contact, id FROM {{ df_1 }} "
+                     "WHERE day = '{{ variables(\"day\") }}' {% if true %}{% endif %}"),
+        )
+        found = {c['column']: c for c in column_lineage._from_query(
+            SimpleNamespace(uuid='p'), block, ['contact', 'id'], [('load', None)])}
+        self.assertEqual(found['contact']['sources'], [dict(dataset='p.load', column='email')])
+        self.assertEqual(found['contact']['kind'], 'passed')
+        self.assertEqual(found['id']['sources'], [dict(dataset='p.load', column='id')])

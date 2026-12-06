@@ -18,8 +18,9 @@ in its pipeline, by column name: a column that keeps its name keeps its tags. Ma
 for people who read stored data without running code (viewers on run pages, ColumnAtlas,
 downloads, logs); whoever runs a block reads its data.
 """
+import functools
 import re
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import yaml
 
@@ -121,8 +122,12 @@ def check_columns(value: Any, known: Iterable[str]) -> Dict[str, List[str]]:
 
 
 def tagged_columns(repo_path: str, pipeline_uuid: str, block_uuid: str) -> Dict[str, Set[str]]:
-    """Column name to tags, for the outputs of a block: its datasets' tags and those of the
-    datasets on the blocks upstream of it."""
+    """
+    Column name to tags, for the outputs of a block: its datasets' tags, those carried from
+    the blocks upstream of it by column name, and, in a SQL block, those of the columns each
+    output column is made of (its query's column lineage): `SELECT email AS contact` keeps
+    contact masked. By name only, a renamed column lost its tags and showed (I-935).
+    """
     from mage_ai.data_preparation import datasets
     from mage_ai.data_preparation.models.pipeline import Pipeline
 
@@ -130,18 +135,100 @@ def tagged_columns(repo_path: str, pipeline_uuid: str, block_uuid: str) -> Dict[
                if e.get('pipeline') == pipeline_uuid and e.get('columns')]
     if not entries:
         return {}
-    blocks = {block_uuid}
-    pipeline = Pipeline.get(pipeline_uuid, repo_path=repo_path, check_if_exists=True)
-    if pipeline is not None:
-        blocks.update(datasets._ancestors(pipeline, block_uuid))
-    found: Dict[str, Set[str]] = {}
+    own: Dict[str, Dict[str, Set[str]]] = {}
     for entry in entries:
-        if entry.get('block') not in blocks:
-            continue
+        found = own.setdefault(entry.get('block'), {})
         for column, tags in (entry.get('columns') or {}).items():
             if isinstance(tags, str):
                 tags = [tags]
             found.setdefault(str(column), set()).update(tags or [])
+    pipeline = Pipeline.get(pipeline_uuid, repo_path=repo_path, check_if_exists=True)
+    if pipeline is None:
+        return {k: set(v) for k, v in (own.get(block_uuid) or {}).items()}
+
+    memo: Dict[str, Dict[str, Set[str]]] = {}
+
+    def tags_at(uuid: str, path: frozenset) -> Dict[str, Set[str]]:
+        if uuid in memo:
+            return memo[uuid]
+        found = {k: set(v) for k, v in (own.get(uuid) or {}).items()}
+        block = pipeline.get_block(uuid)
+        parents = [p for p in (block.upstream_blocks or [])] if block else []
+        parent_tags = []
+        for parent in parents:
+            if parent.uuid in path:
+                parent_tags.append({})
+                continue
+            carried = tags_at(parent.uuid, path | {parent.uuid})
+            parent_tags.append(carried)
+            for column, tags in carried.items():
+                found.setdefault(column, set()).update(tags)
+        if block is not None and any(parent_tags):
+            for column, sources in _query_sources(pipeline, block, parents).items():
+                for index, source_column in sources:
+                    tags = parent_tags[index].get(source_column) if index < len(parent_tags) \
+                        else None
+                    if tags:
+                        found.setdefault(column, set()).update(tags)
+        memo[uuid] = found
+        return found
+
+    return tags_at(block_uuid, frozenset([block_uuid]))
+
+
+def _query_sources(pipeline, block, parents) -> Dict[str, List[Tuple[int, str]]]:
+    """A SQL block's output columns and the upstream columns each is made of, as (index of
+    the upstream block, column); {} for other blocks or a query that does not parse."""
+    from mage_ai.data_preparation import column_lineage
+    from mage_ai.data_preparation.models.constants import BlockLanguage
+
+    if block.language != BlockLanguage.SQL or not block.content:
+        return {}
+    dialect = column_lineage.DIALECTS.get((block.configuration or {}).get('data_provider'))
+    schema = []
+    for index, parent in enumerate(parents, start=1):
+        path = column_lineage._parquet(pipeline, parent.uuid, 'output_0', None)
+        names = ()
+        if path:
+            try:
+                names = tuple(column_lineage._names(path))
+            except Exception:
+                names = ()
+        schema.append((column_lineage.PLACEHOLDER.format(index), names))
+    return _parsed_sources(block.content, dialect, tuple(schema))
+
+
+@functools.lru_cache(maxsize=256)
+def _parsed_sources(content: str, dialect: Optional[str],
+                    schema: Tuple[Tuple[str, Tuple[str, ...]], ...]):
+    """Cached per query and upstream columns: masking runs on each output request."""
+    import sqlglot
+    from sqlglot import exp
+    from sqlglot.lineage import lineage
+
+    from mage_ai.data_preparation import column_lineage
+
+    query = column_lineage.UPSTREAM.sub(
+        lambda m: column_lineage.PLACEHOLDER.format(m.group(1)), content)
+    query = column_lineage.TEMPLATE.sub("'__mageml_value'", query)
+    tables = {name: {c: 'TEXT' for c in names} for name, names in schema if names}
+    placeholders = {name: index for index, (name, _) in enumerate(schema)}
+    try:
+        names = [n for n in sqlglot.parse_one(query, read=dialect).named_selects if n != '*']
+    except Exception:
+        return {}
+    found: Dict[str, List[Tuple[int, str]]] = {}
+    for name in names[:column_lineage.MAX_COLUMNS]:
+        try:
+            node = lineage(name, query, schema=tables or None, dialect=dialect)
+        except Exception:
+            continue
+        for leaf in node.walk():
+            if leaf.downstream or not isinstance(leaf.source, exp.Table):
+                continue
+            index = placeholders.get(leaf.source.name)
+            if index is not None:
+                found.setdefault(name, []).append((index, leaf.name.split('.')[-1]))
     return found
 
 
