@@ -274,10 +274,54 @@ pub fn copy_text(value: Option<&str>, out: &mut Vec<u8>) {
     }
 }
 
+/// How Python compares dict keys: text by its characters, numbers by value whatever their
+/// type (1 == 1.0 == True), None by itself.
+#[derive(Debug, PartialEq)]
+enum KeyIdentity {
+    Text(String),
+    Integer(i128),
+    /// An integer past i128, by its digits.
+    Digits(String),
+    /// A float that is no integer, by its bits.
+    Float(u64),
+    None,
+}
+
+impl KeyIdentity {
+    /// None for keys json.dumps refuses (tuples) or Python cannot hash (lists, dicts).
+    fn of(key: &PyValue) -> Option<KeyIdentity> {
+        Some(match key {
+            PyValue::Str(text) => KeyIdentity::Text(text.clone()),
+            PyValue::Int(digits) => match digits.parse::<i128>() {
+                Ok(n) => KeyIdentity::Integer(n),
+                Err(_) => KeyIdentity::Digits(digits.clone()),
+            },
+            PyValue::Bool(b) => KeyIdentity::Integer(i128::from(*b)),
+            PyValue::Float(f) if f.is_finite() && f.fract() == 0.0 && f.abs() < 1e38 => {
+                KeyIdentity::Integer(*f as i128)
+            }
+            PyValue::Float(f) => KeyIdentity::Float(f.to_bits()),
+            PyValue::Null => KeyIdentity::None,
+            _ => return None,
+        })
+    }
+}
+
+/// A key as json.dumps writes it.
+fn key_text(key: &PyValue) -> String {
+    match key {
+        PyValue::Str(text) => text.clone(),
+        PyValue::Bool(true) => "true".into(),
+        PyValue::Bool(false) => "false".into(),
+        PyValue::Null => "null".into(),
+        other => other.py_str_any(),
+    }
+}
+
 /// Python's `ast.literal_eval` for the literals array values use: strings (with escapes and
 /// implicit concatenation), integers (with `_`, `0x`, `0o`, `0b`), floats, True, False, None,
-/// lists, tuples (as lists), dicts, and unary minus or plus. Sets, bytes and complex
-/// numbers are refused.
+/// lists, tuples (as lists), dicts (keys compared and written as Python and json.dumps do),
+/// `\N{NAME}` escapes, and unary minus or plus. Sets, bytes and complex numbers are refused.
 pub fn literal_eval(text: &str) -> Result<PyValue, SingerError> {
     let mut parser = Literal {
         chars: text.chars().collect(),
@@ -382,12 +426,18 @@ impl Literal {
             }
             Some('{') => {
                 self.at += 1;
-                let mut pairs: Vec<(String, PyValue)> = Vec::new();
+                // Each key as Python compares it, its text as json.dumps writes it, its value.
+                let mut pairs: Vec<(KeyIdentity, String, PyValue)> = Vec::new();
                 loop {
                     self.space();
                     if self.peek() == Some('}') {
                         self.at += 1;
-                        return Ok(PyValue::Dict(pairs));
+                        return Ok(PyValue::Dict(
+                            pairs
+                                .into_iter()
+                                .map(|(_, text, value)| (text, value))
+                                .collect(),
+                        ));
                     }
                     let key = self.value(depth + 1)?;
                     self.space();
@@ -396,15 +446,13 @@ impl Literal {
                     }
                     self.at += 1;
                     let value = self.value(depth + 1)?;
-                    // Python's dict keys may be any hashable; JSON's are text.
-                    // Text keys only: Python's other keys (1, 2.5, True) compare by value
-                    // across types, which an array's text has no use for.
-                    let PyValue::Str(key) = key else {
-                        return Err(self.error("a dict key that is not text"));
-                    };
-                    match pairs.iter_mut().find(|(k, _)| *k == key) {
-                        Some(pair) => pair.1 = value,
-                        None => pairs.push((key, value)),
+                    // Python's keys compare by value across types (1, 1.0 and True are one
+                    // key, which keeps its first form); json.dumps writes them as text.
+                    let identity = KeyIdentity::of(&key)
+                        .ok_or_else(|| self.error("a dict key json.dumps cannot write"))?;
+                    match pairs.iter_mut().find(|(k, _, _)| *k == identity) {
+                        Some(pair) => pair.2 = value,
+                        None => pairs.push((identity, key_text(&key), value)),
                     }
                     self.space();
                     match self.peek() {
@@ -658,7 +706,26 @@ impl Literal {
                         'x' => out.push(self.hex(2)?),
                         'u' => out.push(self.hex(4)?),
                         'U' => out.push(self.hex(8)?),
-                        'N' => return Err(self.error("a named escape (\\N{...})")),
+                        'N' => {
+                            // A character by its Unicode name or alias, case ignored.
+                            if self.peek() != Some('{') {
+                                return Err(self.error("a named escape without {"));
+                            }
+                            self.at += 1;
+                            let start = self.at;
+                            while self.peek().is_some_and(|c| c != '}' && c != quote) {
+                                self.at += 1;
+                            }
+                            if self.peek() != Some('}') {
+                                return Err(self.error("a named escape without }"));
+                            }
+                            let name: String = self.chars[start..self.at].iter().collect();
+                            self.at += 1;
+                            let found = unicode_names2::character(&name).ok_or_else(|| {
+                                self.error(&format!("an unknown character name {name:?}"))
+                            })?;
+                            out.push(found);
+                        }
                         '\n' => {}
                         // Python keeps an unknown escape as it is.
                         other => {
@@ -817,8 +884,33 @@ mod tests {
         );
         ok("[1e3, .5, 1., 1E-2]", "[1000.0, 0.5, 1.0, 0.01]");
         ok("  [ 1 , 2 , ]  ", "[1, 2]");
+        // Keys compare by value (True is 1, which keeps its first form) and are written as
+        // json.dumps writes them; named escapes by name or alias, case ignored (D3).
+        ok(
+            "{True: 'a', 1: 'b', 2.0: 'c', 2.5: 'd', None: 'e', 'True': 'f'}",
+            "{\"true\": \"b\", \"2.0\": \"c\", \"2.5\": \"d\", \"null\": \"e\", \"True\": \"f\"}",
+        );
+        ok(
+            "['\\N{BULLET}', '\\N{latin small letter e with acute}', '\\N{NBSP}']",
+            "[\"\\u2022\", \"\\u00e9\", \"\\u00a0\"]",
+        );
+        ok(r"r'\N{BULLET}'", r#""\\N{BULLET}""#);
         for bad in [
-            "{1, 2}", "b'x'", "1j", "[1, 2", "{1: 'x'}", "name", "01", "1__0", "[1 2]", "", "-'x'",
+            "{1, 2}",
+            "b'x'",
+            "1j",
+            "[1, 2",
+            "{[1]: 'x'}",
+            "{(1, 2): 'x'}",
+            "name",
+            "01",
+            "1__0",
+            "[1 2]",
+            "",
+            "-'x'",
+            "'\\N{NO SUCH NAME}'",
+            "'\\N{BULLET'",
+            "'\\NBULLET'",
         ] {
             assert!(literal_eval(bad).is_err(), "{bad:?}");
         }
@@ -826,8 +918,8 @@ mod tests {
 
     #[test]
     fn python_literals_match_ast_literal_eval() {
-        // Refused on purpose where Python reads them (malformed array text only).
-        let refused = ["['\\N{BULLET}']", "{1: 'one', 2.5: 'x', True: 't'}"];
+        // Refused on purpose where Python reads them: none since D3.
+        let refused: [&str; 0] = [];
         let cases: serde_json::Value =
             serde_json::from_str(include_str!("../tests/golden/literals.json")).unwrap();
         for case in cases.as_array().unwrap() {
