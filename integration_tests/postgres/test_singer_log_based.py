@@ -414,3 +414,55 @@ def test_a_lost_replication_connection_continues_after_the_last_change(
            if line.startswith('{"type": "RECORD"')]
     assert 'continues in' in result.stdout, 'the read was not cut'
     assert sorted(ids) == list(range(1, 300001))
+
+
+def run_engine(config, catalog, state, tmp_path):
+    """The engine's run whatever it ends with: its exit code, messages and errors."""
+    folder = tmp_path / f'rust_{uuid.uuid4().hex[:6]}'
+    folder.mkdir()
+    (folder / 'catalog.json').write_text(json.dumps(catalog))
+    (folder / 'state.json').write_text(json.dumps(state))
+    result = subprocess.run(
+        [str(singer_binary()), 'singer', 'source', 'postgresql', '--config_json',
+         json.dumps(config), '--catalog', str(folder / 'catalog.json'), '--state',
+         str(folder / 'state.json')], capture_output=True, text=True, timeout=300)
+    messages = [json.loads(line) for line in result.stdout.splitlines()
+                if line.startswith('{"type": "')]
+    return result.returncode, messages, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize('change', ['rename', 'drop'])
+def test_a_table_renamed_or_dropped_stops_its_stream_instead_of_skipping_it(
+        change, pg, schema, postgres_settings, replication, tmp_path):
+    """Changes were matched to the stream by the table's name: after a rename the stream
+    read nothing, without a word, and its bookmark went past the changes; after a drop it
+    read nothing again and again. The run stops and says why; nothing is skipped."""
+    with pg.cursor() as cursor:
+        cursor.execute(f'CREATE TABLE {schema}.items (id bigint PRIMARY KEY, name text)')
+        cursor.execute(f"INSERT INTO {schema}.items VALUES (1, 'first')")
+    pg.commit()
+    start(pg, schema, replication, ['items'])
+    config = connection_config(postgres_settings, schema, logical_poll_total_seconds=5,
+                               **replication)
+    catalog = discover(config, ['items'], tmp_path)
+    state = last_state(run('rust', config, catalog, None, tmp_path))
+    with pg.cursor() as cursor:
+        cursor.execute(f"INSERT INTO {schema}.items VALUES (10, 'before')")
+    pg.commit()
+    with pg.cursor() as cursor:
+        if change == 'rename':
+            cursor.execute(f'ALTER TABLE {schema}.items RENAME TO items_renamed')
+            cursor.execute(f"INSERT INTO {schema}.items_renamed VALUES (11, 'after')")
+        else:
+            cursor.execute(f'DROP TABLE {schema}.items')
+    pg.commit()
+    code, messages, output = run_engine(config, catalog, state, tmp_path)
+    assert code != 0, output[-3000:]
+    if change == 'rename':
+        assert f'renamed to {schema}.items_renamed' in output, output[-3000:]
+        # The change before the rename is written; the one after it is not skipped past:
+        # the bookmark stays before it, so the next run meets it again.
+        ids = [m['record']['id'] for m in messages if m['type'] == 'RECORD']
+        assert ids == [10], ids
+    else:
+        assert f'Table items is not in schema {schema}' in output, output[-3000:]

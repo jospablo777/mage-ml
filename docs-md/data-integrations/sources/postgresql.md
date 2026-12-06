@@ -220,6 +220,11 @@ replication method.
 - A sync whose replication connection is lost (a restart, a failover) connects again and
   continues after the last change it wrote, so each change is written once.
 - `TRUNCATE` is not replicated: the log says so when the stream's table is truncated.
+- A table renamed or dropped while it is a `LOG_BASED` stream stops the sync with an error
+  that says so, after writing its changes up to the rename or drop. Changes after a rename
+  are never skipped: discover the source again and select the table by its new name (a new
+  stream, copied in full), or take the stream out of the catalog. Until then the
+  replication slot keeps the server's write-ahead log, so act on the error soon.
 
 The [PostgreSQL changes tutorial](../../guides/postgres-log-based.md) copies a table, then its
 changes.

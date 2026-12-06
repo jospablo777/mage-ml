@@ -428,6 +428,18 @@ pub(crate) async fn read_changes(
         None
     };
     let end = current_position(client).await?;
+    // The stream's table, by its id: changes are matched by name, so after a rename the
+    // stream read nothing, without a word, and its slot kept the server's log from then on.
+    let mut table_id: Option<u32> = client
+        .query_opt(
+            "SELECT c.oid::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = \
+             c.relnamespace WHERE n.nspname = $1 AND c.relname = $2",
+            &[&schema, &stream.tap_stream_id],
+        )
+        .await
+        .map_err(|e| db_error("looking up the stream's table", e))?
+        .map(|row| row.get::<_, i64>(0) as u32);
+    let missing = table_id.is_none();
     log(
         "INFO",
         &format!(
@@ -512,6 +524,22 @@ pub(crate) async fn read_changes(
             let change = match kind {
                 b'R' => {
                     let (id, relation) = relation(body)?;
+                    let named =
+                        relation.namespace == schema && relation.name == stream.tap_stream_id;
+                    if named {
+                        table_id = Some(id);
+                    } else if table_id == Some(id) {
+                        // Written up to the rename; the next run meets it again.
+                        rows.write()?;
+                        return Err(SingerError::Invalid(format!(
+                            "Table {schema}.{} was renamed to {}.{} while its changes were \
+                             read; the changes before the rename are written, none after it. \
+                             Discover the source again and select the table by its new name \
+                             (a new stream, copied in full), or rename it back. Until then the \
+                             replication slot {slot} keeps the server's log.",
+                            stream.tap_stream_id, relation.namespace, relation.name
+                        )));
+                    }
                     relations.insert(id, relation);
                     continue;
                 }
@@ -597,7 +625,18 @@ pub(crate) async fn read_changes(
     }
     .await;
     replication.close().await;
-    result
+    result?;
+    if missing {
+        rows.write()?;
+        return Err(SingerError::Invalid(format!(
+            "Table {} is not in schema {schema}: it was renamed or dropped. Its changes up to \
+             then are written. Take the stream out of the catalog, or discover the source again \
+             and select the table by its new name; until then the replication slot {slot} keeps \
+             the server's log.",
+            stream.tap_stream_id
+        )));
+    }
+    Ok(())
 }
 
 /// `__payloads`: the rows a change writes, and whether each is a deletion.
