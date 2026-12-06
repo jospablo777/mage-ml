@@ -98,3 +98,23 @@ def test_the_audit_log_table_upgrades_and_downgrades(database):
     with engine.connect() as connection:
         assert connection.execute(text("SELECT to_regclass('audit_event')")).scalar() is None
     _alembic(database, 'upgrade', 'head')
+
+
+def test_every_migration_steps_down_and_up(database):
+    """A downgrade that left its enum types behind failed the next upgrade (I-903)."""
+    from mage_ai.tests.orchestration.db.migration_fixtures import (
+        alembic_config,
+        step_every_migration,
+    )
+
+    step_every_migration(alembic_config(database))
+
+
+def test_the_schema_at_the_head_matches_the_models(database):
+    from mage_ai.tests.orchestration.db.migration_fixtures import (
+        differences_at_head,
+        save_long_statuses,
+    )
+
+    assert differences_at_head(database) == []
+    save_long_statuses(database)

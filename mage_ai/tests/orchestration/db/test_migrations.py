@@ -1,0 +1,34 @@
+"""
+MageML's migrations on SQLite: each steps down and up from the head, the schema at the head
+matches the models, and the longest statuses are saved. The same checks run on PostgreSQL and
+SQL Server in integration_tests (I-903).
+"""
+import tempfile
+import unittest
+from pathlib import Path
+
+from mage_ai.tests.orchestration.db.migration_fixtures import (
+    alembic_config,
+    differences_at_head,
+    save_long_statuses,
+    step_every_migration,
+)
+
+
+class MigrationsTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.url = f'sqlite:///{Path(self.folder.name) / "mage.db"}'
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_every_migration_steps_down_and_up(self):
+        step_every_migration(alembic_config(self.url))
+
+    def test_the_schema_at_the_head_matches_the_models(self):
+        self.assertEqual(differences_at_head(self.url), [])
+
+    def test_the_longest_statuses_are_saved(self):
+        differences_at_head(self.url)
+        save_long_statuses(self.url)

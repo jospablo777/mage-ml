@@ -28,5 +28,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_bind().dialect.name == 'mssql':
+        # SQL Server names the column's default as a constraint, which must go first (5074).
+        op.execute(
+            'DECLARE @name sysname = (SELECT d.name FROM sys.default_constraints d '
+            "JOIN sys.columns c ON c.default_object_id = d.object_id "
+            "WHERE d.parent_object_id = OBJECT_ID('block_run') AND c.name = 'attempt'); "
+            "IF @name IS NOT NULL EXEC('ALTER TABLE block_run DROP CONSTRAINT ' + @name)"
+        )
     with op.batch_alter_table('block_run') as batch_op:
         batch_op.drop_column('attempt')

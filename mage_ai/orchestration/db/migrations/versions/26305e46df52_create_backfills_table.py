@@ -53,4 +53,7 @@ def downgrade() -> None:
         batch_op.drop_column('backfill_id')
 
     op.drop_table('backfill')
+    # The enum types the upgrade made (PostgreSQL): left behind, they failed the next upgrade.
+    sa.Enum(name='intervaltype').drop(op.get_bind(), checkfirst=True)
+    sa.Enum(name='status').drop(op.get_bind(), checkfirst=True)
     # ### end Alembic commands ###

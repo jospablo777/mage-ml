@@ -54,4 +54,6 @@ def downgrade() -> None:
     op.drop_table('user_role')
     op.drop_table('permission')
     op.drop_table('role')
+    # The enum types the upgrade made (PostgreSQL): left behind, they failed the next upgrade.
+    sa.Enum(name='entity').drop(op.get_bind(), checkfirst=True)
     # ### end Alembic commands ###

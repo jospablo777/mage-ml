@@ -33,6 +33,11 @@ To use a specific `schema_name` in PostgreSQL:
 #### MSSQL
 `export MAGE_DATABASE_CONNECTION_URL="mssql+pymssql://user:password@host:1433/dbname"`
 
+MageML makes its tables at the first start. On SQL Server the access token column has no
+index (SQL Server indexes no `VARCHAR(max)` column, and a sign-in provider's token can be
+longer than it indexes); sign-ins look tokens up without it. Migrations are tested on
+SQLite, PostgreSQL and SQL Server, each one down and up again.
+
 ### ulimit
 
 ulimit is a built-in Linux command that allows viewing or limiting system resource used in processes.

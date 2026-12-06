@@ -44,4 +44,7 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f('ix_generic_job_job_type'))
 
     op.drop_table('generic_job')
+    # The enum types the upgrade made (PostgreSQL): left behind, they failed the next upgrade.
+    sa.Enum(name='jobstatus').drop(op.get_bind(), checkfirst=True)
+    sa.Enum(name='jobtype').drop(op.get_bind(), checkfirst=True)
     # ### end Alembic commands ###

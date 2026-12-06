@@ -59,4 +59,9 @@ def downgrade() -> None:
     op.drop_table('block_run')
     op.drop_table('pipeline_run')
     op.drop_table('pipeline_schedule')
+    # The enum types the upgrade made (PostgreSQL): left behind, they failed the next upgrade.
+    sa.Enum(name='blockrunstatus').drop(op.get_bind(), checkfirst=True)
+    sa.Enum(name='pipelinerunstatus').drop(op.get_bind(), checkfirst=True)
+    sa.Enum(name='schedulestatus').drop(op.get_bind(), checkfirst=True)
+    sa.Enum(name='scheduletype').drop(op.get_bind(), checkfirst=True)
     # ### end Alembic commands ###

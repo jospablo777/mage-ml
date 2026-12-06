@@ -66,4 +66,7 @@ def downgrade() -> None:
     op.drop_table('oauth2_access_token')
     op.drop_table('oauth2_application')
     op.drop_table('user')
+    # The enum types the upgrade made (PostgreSQL): left behind, they failed the next upgrade.
+    sa.Enum(name='authorizationgranttype').drop(op.get_bind(), checkfirst=True)
+    sa.Enum(name='clienttype').drop(op.get_bind(), checkfirst=True)
     # ### end Alembic commands ###
