@@ -902,6 +902,9 @@ def start_server(
     cluster_type: ClusterType = None,
     project_uuid: str = None,
 ):
+    from mage_ai.shared.open_files import raise_open_files_limit
+
+    raise_open_files_limit()
     host = host if host else None
     port = port if port else DATA_PREP_SERVER_PORT
     project = project if project else None
