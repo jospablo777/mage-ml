@@ -753,6 +753,12 @@ db_connection.start_session()
 
             WebSocketServer.remember_execution(msg_id, value)
             WebSocketServer.sent_runs[msg_id] = value
+            # Which runs went to the kernel, and which were still waiting there: a run that
+            # never answered (CI, after an interrupt) left no trace to tell where it stopped.
+            logger.info(
+                f'[{block_uuid}] Sent to the kernel as {msg_id}; runs not idle yet: '
+                f'{len(WebSocketServer.sent_runs)}',
+            )
 
             block_output_process_code = get_block_output_process_code(
                 pipeline_uuid,
