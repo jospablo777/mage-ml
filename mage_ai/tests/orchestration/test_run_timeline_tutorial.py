@@ -66,8 +66,10 @@ class RunTimelineTutorialTest(DBTestCase):
         run = trigger_pipeline(name)
         step(run)
         waiting = next(b for b in run.block_runs if b.block_uuid == publish.uuid)
-        # Longer than the blocks run, with room for a slow runner.
-        time.sleep(3)
+        # Longer than the blocks run: the loader's measured time (1 s, three times that on
+        # a slow runner) twice, and 3 s for the publisher, which runs after the approval.
+        loaded = {b['block_uuid']: b for b in timeline(run, pipeline)['blocks']}[load.uuid]
+        time.sleep(3 + 2 * loaded['running_seconds'])
         approvals.decide(waiting, 'approve', 'ana')
         step(run)
         self.assertEqual(run.status, PipelineRun.PipelineRunStatus.COMPLETED)
