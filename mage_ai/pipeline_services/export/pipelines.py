@@ -2,6 +2,7 @@
 Pipelines as manifest entries: batch and stream pipelines, their event time and delivery,
 and their triggers.
 """
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -223,6 +224,37 @@ def _integration_pipeline_entry(pipeline, project: Path, repo_config, capture_: 
     )
 
 
+# A transformer that acknowledges, rejects or requeues RabbitMQ messages itself, with the
+# channel MageML's Python source hands it in kwargs.
+RABBITMQ_SETTLING = re.compile(
+    r"""kwargs\s*\[\s*['"]channel['"]\s*\]|kwargs\.get\(\s*['"]channel['"]"""
+    r"""|\.basic_(?:ack|nack|reject)\s*\("""
+)
+
+
+def _rabbitmq_settling(transformers, prefix: str, problems: List[str]) -> None:
+    """
+    MageML's RabbitMQ source hands Python transformers the channel (kwargs['channel']) to
+    ack, nack or reject their messages; a service acknowledges each message once every sink
+    took it and has no channel to hand over. Such a stream runs on MageML's Python
+    executor (MAGE_STREAM_RUNTIME auto), and its export is refused with the reason.
+    """
+    for block in transformers:
+        if str(getattr(block.language, 'value', block.language)) != 'python':
+            continue
+        try:
+            code = Path(block.file_path).read_text()
+        except OSError:
+            continue
+        if RABBITMQ_SETTLING.search(code):
+            problems.append(
+                f"{prefix}, block {block.uuid} acknowledges or rejects RabbitMQ messages "
+                "itself with kwargs['channel']; the engine acknowledges each message once "
+                'every sink took it and hands no channel. Remove those calls to run the '
+                'stream on the engine.'
+            )
+
+
 def _stream_pipeline_entry(pipeline, project: Path, repo_config, capture_: Capture,
                            problems: List[str]) -> Optional[Dict]:
     """
@@ -258,6 +290,8 @@ def _stream_pipeline_entry(pipeline, project: Path, repo_config, capture_: Captu
     source_block = sources[0]
     source = _stream_connector(source_block, STREAM_SOURCES, 'source', pipeline, capture_,
                                problems)
+    if source is not None and source.get('kind') == 'rabbitmq':
+        _rabbitmq_settling(transformers, prefix, problems)
     blocks = []
     for block in transformers:
         language = str(getattr(block.language, 'value', block.language))

@@ -21,6 +21,12 @@ the channel in `kwargs['channel']`. The message is acked when the transformer re
 unless the transformer acked, nacked or rejected it with the channel. When the
 transformer raises, the message is not acked and RabbitMQ delivers it again.
 
+The engine, which runs streams by default, acknowledges each message once every sink took
+it and has no channel to hand over. A stream whose Python transformer uses
+`kwargs['channel']` (or calls `basic_ack`, `basic_nack` or `basic_reject`) runs on
+MageML's Python executor instead, and the run's log says why; an exported service refuses
+it with the same reason.
+
 To process messages in batches, set `batch_size`. The transformer then gets a list of up
 to `batch_size` messages, or of those that arrived within `batch_timeout` seconds, and
 sinks write each batch at once:

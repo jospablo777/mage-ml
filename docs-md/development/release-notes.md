@@ -20,6 +20,13 @@
   started in the project's folder, where the relative paths of its script and the blocks
   named nothing. The service's folders are made absolute when it starts (I-845).
 
+### Streams
+
+- A RabbitMQ stream whose Python transformer acknowledges or rejects messages itself with
+  `kwargs['channel']` runs on MageML's Python executor, which hands that channel over; the
+  engine acknowledges after its sinks and dropped those calls. Its export is refused with
+  the reason (I-848).
+
 ### Sources: changes from the database's log, and more values
 
 - The MySQL source reads `LOG_BASED` streams: the first sync reads the table, each later

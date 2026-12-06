@@ -1212,6 +1212,30 @@ class RabbitmqExportTest(StreamExportTestCase):
         self.assertTrue(password['secret'])
         self.assertEqual(password['used_by'], [])
 
+    def test_a_transformer_that_settles_messages_itself_stays_on_python(self):
+        """MageML's RabbitMQ source hands transformers the channel to ack, nack or reject;
+        the engine acknowledges after its sinks, so such a stream is refused with the reason
+        (and runs on the Python executor in MAGE_STREAM_RUNTIME auto)."""
+        self.stream(source=self.SOURCE, sink=self.SINK, transformer=textwrap.dedent("""
+            @transformer
+            def clean(messages, *args, **kwargs):
+                channel = kwargs['channel']
+                for message in messages:
+                    if not message.body:
+                        channel.basic_reject(message.method.delivery_tag, requeue=False)
+                return messages
+        """))
+        self.assertIn("acknowledges or rejects RabbitMQ messages itself with "
+                      "kwargs['channel']", self.problems())
+
+    def test_a_channel_column_is_not_a_channel(self):
+        self.stream(source=self.SOURCE, sink=self.SINK, transformer=textwrap.dedent("""
+            @transformer
+            def clean(messages, *args, **kwargs):
+                return [m for m in messages if m.get('channel') != 'test']
+        """))
+        export.capture(self.repo_path, [self.pipeline.uuid])
+
     def test_auto_ack_and_written_passwords_are_refused(self):
         self.stream(source=textwrap.dedent(self.SOURCE).replace(
             "\"{{ env_var('RABBIT_PASSWORD') }}\"", 'hunter2',  # pragma: allowlist secret
