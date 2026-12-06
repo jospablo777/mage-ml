@@ -291,7 +291,8 @@ test project.
   unknown type or status broke every later scheduling pass on SQLite (I-894); two approval
   decisions at once both applied (I-905); a recorded `mage run` stored its outputs where
   the datasets page could not find them (I-909).
-- **Editor and pages.** "Run now" clicked twice started the pipeline twice (I-886); Run@once
+- **Editor and pages.** "Run now" clicked twice started the pipeline twice (I-886), and
+  every form now sends a write once while the same one is still on its way (I-941); Run@once
   opened before the page loaded never got its variables (I-914); pipelines added on disk (a
   git pull) were on no page of the list (I-902); the block runtime chart never plotted
   (I-862); buttons failed with "updateAsync is not a function" (I-907); project settings

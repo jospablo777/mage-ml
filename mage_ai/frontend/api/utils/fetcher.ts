@@ -4,6 +4,7 @@ import { AxiosErrorType } from '../interfaces';
 import AuthToken from '@api/utils/AuthToken';
 import { OAUTH2_APPLICATION_CLIENT_ID, ResponseTypeEnum } from '@api/constants';
 import { queryFromUrl } from '@utils/url';
+import { onceInFlight, writeKey } from './inFlight';
 
 export const API_KEY = process.env.NEXT_PUBLIC_API_KEY || OAUTH2_APPLICATION_CLIENT_ID;
 
@@ -110,9 +111,15 @@ export function buildFetch(urlArg: string, opts: FetcherOptionsType = {}) {
   const { data, queryString, url } = preprocess(urlArg, opts);
 
   const finalUrl = queryString ? `${url}?${queryString}` : url;
+  const key = writeKey(data.method, finalUrl, data.body);
 
   try {
-    return fetch(finalUrl, data);
+    if (!key) {
+      return fetch(finalUrl, data);
+    }
+
+    // Each caller reads its own copy: a response's body can be read once.
+    return onceInFlight(key, () => fetch(finalUrl, data)).then(response => response.clone());
   } catch (error) {
     return Promise.reject(error);
   }
@@ -126,8 +133,11 @@ export function buildFetchV2(urlArg: string, opts: FetcherOptionsType = {}) {
   const responseType = opts?.responseType || ResponseTypeEnum.JSON;
 
   const finalUrl = queryString ? `${url}?${queryString}` : url;
+  const key = opts?.onUploadProgress || opts?.onDownloadProgress
+    ? null
+    : writeKey(method, finalUrl, data.body);
 
-  return new Promise((resolve, reject) => {
+  return onceInFlight(key, () => new Promise((resolve, reject) => {
     axios
       .request({
         data: data.body,
@@ -159,7 +169,7 @@ export function buildFetchV2(urlArg: string, opts: FetcherOptionsType = {}) {
           ...(error?.response || error),
         });
       });
-  });
+  }));
 }
 
 export function fetcher(url: string, opts: FetcherOptionsType = {}) {
