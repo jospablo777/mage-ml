@@ -218,6 +218,10 @@ replication method.
   deleted. With `REPLICA IDENTITY FULL`, the key is still the stream's key properties: an
   update that keeps it is an update (the Python source wrote it as a delete and an
   insert).
+- Without unique constraints (a table without a key, and no unique columns in the
+  catalog) each change is a row of its own: an update adds the new values as a row, and a delete adds a row with
+  `_mage_deleted_at` set; no earlier row is changed. The destination table is then a log of
+  changes: its latest row per key, with `_mage_deleted_at` empty, is the table's state.
 - Values an update leaves unchanged and PostgreSQL stores out of line (TOAST), such as
   long text, are not in the log; the source reads them from the table by primary key,
   also when the update changes the key (the Python source wrote null over them then).
