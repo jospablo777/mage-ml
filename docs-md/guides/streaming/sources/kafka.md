@@ -55,7 +55,7 @@ offset:  # Optional
 
 #### Other Parameters
 
-- **`auto_offset_reset`** (default: `latest`): What to do when there is no initial offset or the offset is out of range. Options: `earliest`, `latest`, `none`
+- **`auto_offset_reset`** (default: `latest`): What to do when there is no initial offset or the offset is out of range. Options: `earliest`, `latest`, `none`. A topic deleted and created again leaves the group's offsets past its end: with `earliest` the stream reads the new topic from its start (checked: every message written before the restart is read); with `latest` it starts at the end, so messages written to the new topic before the stream starts again are not read, and the log does not say so. Use `earliest` where a recreated topic must be read whole.
 - **`include_metadata`**: If `true`, includes Kafka metadata (key, partition, offset, timestamp, topic) with each message
 - **`api_version`** (default: detected): Kafka API version. MageML detects the broker's version; set it only for brokers that cannot report it. `0.10.2`, the old default, fails against Kafka 4
 
