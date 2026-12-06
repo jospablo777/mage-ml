@@ -1,6 +1,7 @@
 import collections
 import uuid
 from datetime import datetime
+from typing import List
 
 import pytz
 from sqlalchemy import case, or_
@@ -66,6 +67,17 @@ def _typed_variables(pipeline, schedule_type, variables):
 
 class PipelineScheduleResource(DatabaseResource):
     create_parents = ('pipelines',)
+    payload_types = dict(
+        description=str,
+        name=str,
+        schedule_interval=str,
+        schedule_type=str,
+        settings=dict,
+        status=str,
+        tags=List[str],
+        token=str,
+        variables=dict,
+    )
 
     datetime_keys = ['start_time']
     model_class = PipelineSchedule

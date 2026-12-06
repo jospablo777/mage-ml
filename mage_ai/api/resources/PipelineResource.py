@@ -98,7 +98,7 @@ def query_pipeline_schedules(
 
 class PipelineResource(BaseResource):
     create_requires = (('name', 'clone_pipeline_uuid'),)
-    payload_nonempty = ('name',)
+    payload_nonempty = ('name', 'tags', 'type')
     payload_types = dict(
         blocks=List[dict],
         callbacks=List[dict],

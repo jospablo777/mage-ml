@@ -1,3 +1,4 @@
+import datetime
 import errno
 import functools
 import importlib
@@ -51,7 +52,11 @@ from mage_ai.data_preparation.models.project import Project
 from mage_ai.data_preparation.models.project.constants import FeatureUUID
 from mage_ai.errors.constants import ErrorCode
 from mage_ai.orchestration.db import db_connection
-from mage_ai.orchestration.db.errors import DoesNotExistError
+from mage_ai.orchestration.db.errors import (
+    DoesNotExistError,
+    InvalidValueError,
+    ValidationError,
+)
 from mage_ai.settings import REQUIRE_USER_PERMISSIONS
 from mage_ai.shared.array import flatten
 from mage_ai.shared.environments import is_debug
@@ -113,6 +118,23 @@ def _field_of_wrong_type(member: Dict, text: str) -> Union[str, None]:
         ):
             return key
     return None
+
+
+def _is_enum_lookup(error: Exception) -> bool:
+    """A value not among an enum column's values, raised by SQLAlchemy itself or wrapped."""
+    cause = getattr(error, 'orig', None) or error
+    return isinstance(cause, LookupError) and 'is not among the defined enum values' in str(cause)
+
+
+def _statement_error_cause(error: Exception) -> Union[Exception, None]:
+    """The driver's or SQLAlchemy's own error under a statement that could not bind a value."""
+    try:
+        from sqlalchemy.exc import IntegrityError, StatementError
+    except ImportError:
+        return None
+    if not isinstance(error, StatementError) or isinstance(error, IntegrityError):
+        return None
+    return error.orig
 
 
 def _is_unique_violation(error: Exception) -> bool:
@@ -223,10 +245,12 @@ class BaseOperation:
         types = resource_class.payload_types
         member = self.payload.get(self.__resource_name_singular()) or {}
         for key in resource_class.payload_nonempty:
-            value = member.get(key)
-            if key in member and (value is None or (isinstance(value, str) and not value.strip())):
+            if key not in member:
+                continue
+            value = member[key]
+            if value is None or (isinstance(value, str) and not value.strip()):
                 error = ApiError(dict(ApiError.RESOURCE_INVALID))
-                error.message = f'{key} cannot be empty.'
+                error.message = f'{key} cannot be {"null" if value is None else "blank"}.'
                 raise error
         for key, expected in types.items():
             value = member.get(key)
@@ -234,10 +258,14 @@ class BaseOperation:
                 continue
             outer = typing.get_origin(expected) or expected
             inner = (typing.get_args(expected) or (None,))[0]
+            if outer is dict and value == []:
+                # An empty map, as some clients write it.
+                member[key] = {}
+                continue
             if not isinstance(value, outer) or (
                 inner is not None and not all(isinstance(item, inner) for item in value)
             ):
-                shape = {dict: 'an object', list: 'a list'}[outer]
+                shape = {dict: 'an object', list: 'a list', str: 'text', int: 'a number'}[outer]
                 if inner is not None:
                     shape = f'a list of {"objects" if inner is dict else "text"}'
                 error = ApiError(dict(ApiError.RESOURCE_INVALID))
@@ -335,6 +363,21 @@ class BaseOperation:
         elif _is_unique_violation(error):
             code = 400
             message = 'A record with these values already exists.'
+        elif isinstance(error, InvalidValueError):
+            code = 400
+            message = str(error)
+        elif isinstance(error, ValidationError):
+            code = 400
+            message = str(getattr(error, 'error', None) or error)
+        elif _is_enum_lookup(error):
+            code = 400
+            message = str(getattr(error, 'orig', None) or error)
+        elif _statement_error_cause(error) is not None:
+            cause = str(_statement_error_cause(error))
+            field = _field_of_wrong_type(member, cause)
+            if field:
+                code = 400
+                message = f'{field} has the wrong type ({_json_kind(member[field])}): {cause}'
         else:
             git_error = _git_command_error()
             if git_error and isinstance(error, git_error):
@@ -384,6 +427,10 @@ class BaseOperation:
             self.__check_payload_types()
             try:
                 result = await self.__executed_result()
+                if self.action in (CREATE, DELETE, UPDATE):
+                    # Writes the resource left pending now: an error in them (a value not
+                    # among an enum's) surfaced later, while presenting, as a 500.
+                    db_connection.session.flush()
             except ApiError:
                 raise
             except PipelineNotFoundError as error:
@@ -1214,9 +1261,19 @@ class BaseOperation:
             payload.update(payload_prev)
 
         for key in self.__resource_class().datetime_keys:
+            value = payload.get(key)
+            if value is not None and not isinstance(value, (str, datetime.date)):
+                refused = ApiError(dict(ApiError.RESOURCE_INVALID))
+                refused.message = f'{key} is a date as text, not {_json_kind(value)}.'
+                raise refused
             if payload.get(key) is not None:
                 if type(payload[key]) is str:
-                    payload[key] = dateutil.parser.parse(payload[key])
+                    try:
+                        payload[key] = dateutil.parser.parse(payload[key])
+                    except (OverflowError, ValueError) as error:
+                        refused = ApiError(dict(ApiError.RESOURCE_INVALID))
+                        refused.message = f'{key} is not a date: {payload[key][:40]!r} ({error}).'
+                        raise refused
 
         # Inject any cookies declared by the resource into the payload
         # - expecting a list of cookie names

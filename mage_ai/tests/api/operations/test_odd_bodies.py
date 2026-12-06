@@ -67,7 +67,7 @@ class OddBodiesTest(BaseApiTestCase):
             ('pipelines', {'pipeline': {'blocks': 'x'}}, 'blocks is a list of objects, not text.'),
             ('pipelines', {'pipeline': {'blocks': [1]}},
              'blocks is a list of objects, not a list of numbers.'),
-            ('pipelines', {'pipeline': {'settings': []}}, 'settings is an object, not a list.'),
+            ('pipelines', {'pipeline': {'settings': 'x'}}, 'settings is an object, not text.'),
             ('blocks', {'block': {'configuration': 'x'}}, 'configuration is an object, not text.'),
             ('blocks', {'block': {'upstream_blocks': [{}]}},
              'upstream_blocks is a list of text, not a list of objects.'),
@@ -80,16 +80,20 @@ class OddBodiesTest(BaseApiTestCase):
                 self.assertEqual(response['error']['message'], message)
 
     async def test_a_blank_name_is_a_400(self):
-        for resource, payload in (
-            ('pipelines', {'pipeline': {'name': ''}}),
-            ('pipelines', {'pipeline': {'name': None}}),
-            ('blocks', {'block': {'name': '  '}}),
+        for resource, payload, message in (
+            ('pipelines', {'pipeline': {'name': ''}}, 'name cannot be blank.'),
+            ('pipelines', {'pipeline': {'name': None}}, 'name cannot be null.'),
+            ('pipelines', {'pipeline': {'tags': None}}, 'tags cannot be null.'),
+            ('pipelines', {'pipeline': {'type': None}}, 'type cannot be null.'),
+            ('blocks', {'block': {'name': '  '}}, 'name cannot be blank.'),
+            ('blocks', {'block': {'configuration': None}}, 'configuration cannot be null.'),
+            ('blocks', {'block': {'upstream_blocks': None}}, 'upstream_blocks cannot be null.'),
         ):
             with self.subTest(resource=resource, payload=payload):
                 code, response = await self.answer(
                     action=constants.UPDATE, resource=resource, payload=payload, pk='p')
                 self.assertEqual(code, 400, response)
-                self.assertEqual(response['error']['message'], 'name cannot be empty.')
+                self.assertEqual(response['error']['message'], message)
 
     async def test_a_name_already_taken_is_a_409(self):
         for _ in range(2):
@@ -112,6 +116,36 @@ class OddBodiesTest(BaseApiTestCase):
                 action=constants.CREATE, resource='blocks', payload={'block': dict(block)})
         self.assertEqual(code, 409, response)
         self.assertTrue(response['error']['exception'].startswith('[ERR_BLOCK_EXISTS]'))
+
+    async def test_a_trigger_with_odd_values_is_a_400(self):
+        pipeline = self.pipeline if hasattr(self, 'pipeline') else None
+        uuid = pipeline.uuid if pipeline else 'odd_values'
+        if not pipeline:
+            await self.answer(action=constants.CREATE, resource='pipelines',
+                              payload={'pipeline': {'name': uuid}})
+        cases = [
+            ({'schedule_interval': 'x'}, 'Cron expression is invalid'),
+            ({'schedule_interval': []}, 'schedule_interval is text, not a list.'),
+            ({'schedule_type': 'x'}, "'x' is not among the defined enum values"),
+            ({'status': 'paused'}, "'paused' is not among the defined enum values"),
+            ({'start_time': 'x'}, "start_time is not a date: 'x'"),
+            ({'start_time': '2026-13-45'}, 'start_time is not a date'),
+            ({'start_time': 7}, 'start_time is a date as text, not a number.'),
+            ({'tags': 'x'}, 'tags is a list of text, not text.'),
+            ({'variables': 'x'}, 'variables is an object, not text.'),
+            ({'sla': []}, 'sla has the wrong type (a list)'),
+        ]
+        for fields, message in cases:
+            with self.subTest(fields=fields):
+                code, response = await self.answer(
+                    action=constants.CREATE,
+                    resource='pipeline_schedules',
+                    resource_parent='pipelines',
+                    resource_parent_id=uuid,
+                    payload={'pipeline_schedule': dict(name='t', **fields)},
+                )
+                self.assertEqual(code, 400, response)
+                self.assertIn(message, response['error']['message'])
 
     async def test_a_resource_without_a_create_is_a_405(self):
         code, response = await self.answer(

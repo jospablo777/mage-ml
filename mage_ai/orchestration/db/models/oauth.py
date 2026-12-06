@@ -646,7 +646,7 @@ class Permission(BaseModel):
         DISABLE_UNLESS_CONDITIONS = PermissionAccess.DISABLE_UNLESS_CONDITIONS.value
 
     entity_id = Column(String(255))
-    entity = Column(Enum(Entity), default=Entity.GLOBAL)
+    entity = Column(Enum(Entity, validate_strings=True), default=Entity.GLOBAL)
     # 1 = owner
     # 2 = admin
     # 4 = edit
@@ -904,11 +904,11 @@ class Oauth2Application(BaseModel):
         PUBLIC = 'public'
 
     authorization_grant_type = Column(
-        Enum(AuthorizationGrantType),
+        Enum(AuthorizationGrantType, validate_strings=True),
         default=AuthorizationGrantType.AUTHORIZATION_CODE,
     )
     client_id = Column(String(255), index=True, unique=True)
-    client_type = Column(Enum(ClientType), default=ClientType.PRIVATE)
+    client_type = Column(Enum(ClientType, validate_strings=True), default=ClientType.PRIVATE)
     name = Column(String(255))
     redirect_uris = Column(String(255), default=None)
     user = relationship(User, back_populates='oauth2_applications')

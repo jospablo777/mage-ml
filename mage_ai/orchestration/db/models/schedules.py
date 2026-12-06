@@ -60,7 +60,7 @@ from mage_ai.data_preparation.models.triggers import (
 from mage_ai.data_preparation.variable_manager import get_global_variables
 from mage_ai.orchestration import trigger_rules
 from mage_ai.orchestration.db import db_connection, safe_db_query
-from mage_ai.orchestration.db.errors import ValidationError
+from mage_ai.orchestration.db.errors import InvalidValueError, ValidationError
 from mage_ai.orchestration.db.models.base import Base, BaseModel, classproperty
 from mage_ai.orchestration.db.models.dynamic.controller import is_ready_to_process_data
 from mage_ai.orchestration.db.models.schedules_project_platform import (
@@ -105,10 +105,12 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
     name = Column(String(255))
     description = Column(Text)
     pipeline_uuid = Column(String(255), index=True)
-    schedule_type = Column(Enum(ScheduleType))
+    # validate_strings: a value not among the enum's is refused when written. SQLite stored
+    # any text, and one such row failed every later read of the triggers (I-894).
+    schedule_type = Column(Enum(ScheduleType, validate_strings=True))
     start_time = Column(DateTime(timezone=True), default=None)
     schedule_interval = Column(String(50))
-    status = Column(Enum(ScheduleStatus), default=ScheduleStatus.INACTIVE)
+    status = Column(Enum(ScheduleStatus, validate_strings=True), default=ScheduleStatus.INACTIVE)
     last_enabled_at = Column(DateTime(timezone=True), default=None)
     variables = Column(JSON)
     sla = Column(Integer, default=None)  # in seconds
@@ -264,7 +266,7 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
         if schedule_interval and schedule_interval not in [e.value for e in ScheduleInterval]:
             if not croniter.is_valid(schedule_interval):
                 names = ', '.join(e.value for e in ScheduleInterval)
-                raise ValueError(
+                raise InvalidValueError(
                     f'Cron expression is invalid: {schedule_interval!r}. Use five fields '
                     '(minute hour day month weekday), such as "0 6 * * *" for 6:00 every day '
                     f'or "*/15 * * * *" for every 15 minutes, or one of {names}.'
@@ -833,7 +835,11 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
     pipeline_schedule_id = Column(Integer, ForeignKey('pipeline_schedule.id'), index=True)
     pipeline_uuid = Column(String(255), index=True)
     execution_date = Column(DateTime(timezone=True), index=True)
-    status = Column(Enum(PipelineRunStatus), default=PipelineRunStatus.INITIAL, index=True)
+    status = Column(
+        Enum(PipelineRunStatus, validate_strings=True),
+        default=PipelineRunStatus.INITIAL,
+        index=True,
+    )
     started_at = Column(DateTime(timezone=True))
     completed_at = Column(DateTime(timezone=True))
     variables = Column(JSON)
@@ -841,7 +847,10 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
     event_variables = Column(JSON)
     metrics = Column(JSON)
     backfill_id = Column(Integer, ForeignKey('backfill.id'), index=True)
-    executor_type = Column(Enum(ExecutorType), default=ExecutorType.LOCAL_PYTHON)
+    executor_type = Column(
+        Enum(ExecutorType, validate_strings=True),
+        default=ExecutorType.LOCAL_PYTHON,
+    )
     # The partition the run is of (orchestration/partitions.py); None for other runs.
     partition = Column(String(255), default=None)
 
@@ -1786,7 +1795,7 @@ class BlockRun(BlockRunProjectPlatformMixin, BaseModel):
 
     pipeline_run_id = Column(Integer, ForeignKey('pipeline_run.id'), index=True)
     block_uuid = Column(String(255))
-    status = Column(Enum(BlockRunStatus), default=BlockRunStatus.INITIAL)
+    status = Column(Enum(BlockRunStatus, validate_strings=True), default=BlockRunStatus.INITIAL)
     # When the scheduler handed it to a worker (run_timeline.py); None for block runs a
     # fused stage claimed, which start without a queue.
     queued_at = Column(DateTime(timezone=True))
@@ -1987,8 +1996,8 @@ class GenericJob(BaseModel):
     class JobType(StrEnum):
         CANCEL_PIPELINE_RUN = 'cancel_pipeline_run'
 
-    job_type = Column(Enum(JobType), nullable=False, index=True)
-    status = Column(Enum(JobStatus), default=JobStatus.INITIAL, index=True)
+    job_type = Column(Enum(JobType, validate_strings=True), nullable=False, index=True)
+    status = Column(Enum(JobStatus, validate_strings=True), default=JobStatus.INITIAL, index=True)
     payload = Column(JSON)  # Job-specific data (e.g., pipeline_run_id)
     extra_metadata = Column(JSON)  # Additional metadata for the job
     started_at = Column(DateTime(timezone=True))
@@ -2085,7 +2094,7 @@ class EventMatcher(BaseModel):
     class EventType(StrEnum):
         AWS_EVENT = 'aws_event'
 
-    event_type = Column(Enum(EventType), default=EventType.AWS_EVENT)
+    event_type = Column(Enum(EventType, validate_strings=True), default=EventType.AWS_EVENT)
     name = Column(String(255))
     pattern = Column(JSON)
 
@@ -2205,7 +2214,7 @@ class Backfill(BaseModel):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     end_datetime = Column(DateTime(timezone=True), default=None)
     failed_at = Column(DateTime(timezone=True), default=None)
-    interval_type = Column(Enum(IntervalType), default=None)
+    interval_type = Column(Enum(IntervalType, validate_strings=True), default=None)
     interval_units = Column(Integer, default=None)
     metrics = Column(JSON)
     name = Column(String(255))
@@ -2215,7 +2224,7 @@ class Backfill(BaseModel):
     settings = Column(JSON, default=None)
     start_datetime = Column(DateTime(timezone=True), default=None)
     started_at = Column(DateTime(timezone=True), default=None)
-    status = Column(Enum(Status), default=None)
+    status = Column(Enum(Status, validate_strings=True), default=None)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     variables = Column(JSON, default=None)
 
