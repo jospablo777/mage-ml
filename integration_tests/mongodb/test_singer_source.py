@@ -108,3 +108,38 @@ def test_the_connection_test(mongodb_url, mongo, tmp_path):
                                       direct_connection='true')))
     failed = run(['--config', broken, '--test_connection'])
     assert failed.returncode != 0
+
+
+def test_uuid_and_binary_replication_keys(mongodb_url, mongo, tmp_path):
+    """INCREMENTAL on a UUID key (BSON binary subtype 4) bookmarks the UUID's text as
+    singer-io's tap-mongodb did (`replication_key_type: UUID`), and on a binary key its
+    base64 (`bytes`); the next sync reads from the bookmark. Both failed in Python, whose
+    pymongo read them as Binary, not a replication key type (SINGER_GAPS D2)."""
+    import base64
+    import uuid
+
+    from bson import Binary
+
+    def keyed(name, key_of):
+        mongo[name].insert_many([{'n': i, 'key': key_of(i)} for i in range(1, 4)])
+        config, catalog = discover(mongodb_url, mongo.name, tmp_path)
+        catalog['streams'] = [s for s in catalog['streams'] if s['tap_stream_id'] == name]
+        for stream in catalog['streams']:
+            stream['replication_key'] = 'key'
+        path = select(catalog, tmp_path, 'INCREMENTAL', replication_key='key')
+        first = messages(run(['--config', config, '--catalog', path]))
+        assert [m['record']['n'] for m in first if m['type'] == 'RECORD'] == [1, 2, 3]
+        state = [m for m in first if m['type'] == 'STATE'][-1]['value']
+        mongo[name].insert_many([{'n': i, 'key': key_of(i)} for i in range(4, 6)])
+        second = messages(run(['--config', config, '--catalog', path, '--state_json',
+                               json.dumps(state)]))
+        # From the bookmark ($gte): the last row again, then the new ones.
+        assert [m['record']['n'] for m in second if m['type'] == 'RECORD'] == [3, 4, 5]
+        return state['bookmarks'][name]
+
+    bookmark = keyed('by_uuid', lambda i: Binary.from_uuid(uuid.UUID(int=i)))
+    assert bookmark['replication_key_type'] == 'UUID'
+    assert bookmark['replication_key_value'] == str(uuid.UUID(int=3))
+    bookmark = keyed('by_bytes', lambda i: Binary(bytes([0, i])))
+    assert bookmark['replication_key_type'] == 'bytes'
+    assert bookmark['replication_key_value'] == base64.b64encode(bytes([0, 3])).decode()

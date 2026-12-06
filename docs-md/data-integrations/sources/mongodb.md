@@ -58,7 +58,10 @@ wrote, which it replaced.
   version, and `ACTIVATE_VERSION` messages let a destination remove the documents of older
   versions (the MongoDB destination does).
 - `INCREMENTAL` reads the documents whose replication key is at or after the bookmark, in
-  that key's order; the key can be a date, a number, text, an ObjectId or a timestamp.
+  that key's order; the key can be a date, a number, text, an ObjectId, a timestamp, a
+  UUID (BSON binary subtype 4, bookmarked as its text with `replication_key_type: UUID`, as
+  singer-io's tap-mongodb wrote it) or binary data (bookmarked as base64, `bytes`). The
+  Python source failed on UUID and binary keys.
 - A STATE line follows every 1,000 documents.
 - Values: ObjectIds as their hex text, dates as `2026-01-02T03:04:05.123000Z`, binary data
   as base64, Decimal128 as its exact decimal, regular expressions, code and DBRefs as

@@ -25,6 +25,9 @@
   the UI offered it for PostgreSQL only; it now offers it for MySQL and MongoDB too
   (I-835). ([guide](/data-integrations/sources/mysql#log-based-replication),
   [tutorial](/guides/mysql-log-based))
+- The MongoDB source takes a UUID or binary replication key for `INCREMENTAL` streams,
+  bookmarked as singer-io's tap-mongodb did (`UUID`, `bytes`); the Python source failed on
+  both (I-836).
 
 ### Output of Singer taps into the engine's destinations
 

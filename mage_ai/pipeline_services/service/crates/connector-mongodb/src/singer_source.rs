@@ -1086,6 +1086,18 @@ fn bson_to_string(value: &Bson) -> Result<(String, &'static str), SingerError> {
             "datetime",
         ),
         Bson::Timestamp(ts) => (format!("{}.{}", ts.time, ts.increment), "Timestamp"),
+        // singer-io tap-mongodb's UUID and bytes keys; MageML's pymongo read both as Binary,
+        // which failed (SINGER_GAPS D2).
+        Bson::Binary(binary) if binary.subtype == BinarySubtype::Uuid => {
+            let uuid = <[u8; 16]>::try_from(binary.bytes.as_slice())
+                .map(mongodb::bson::Uuid::from_bytes)
+                .map_err(|_| invalid("A UUID key is not 16 bytes.".into()))?;
+            (uuid.to_string(), "UUID")
+        }
+        Bson::Binary(binary) if binary.subtype == BinarySubtype::Generic => (
+            base64::engine::general_purpose::STANDARD.encode(&binary.bytes),
+            "bytes",
+        ),
         other => {
             return Err(invalid(format!(
                 "{} is not a supported replication key type",
@@ -1160,6 +1172,13 @@ fn string_to_bson(text: &str, kind: &str) -> Result<Bson, SingerError> {
                 .map_err(|e| bad(e.to_string()))?,
         }),
         "str" => Bson::String(text.to_string()),
+        "UUID" => Bson::Binary(Binary {
+            subtype: BinarySubtype::Uuid,
+            bytes: mongodb::bson::Uuid::parse_str(text.trim())
+                .map_err(|e| bad(e.to_string()))?
+                .bytes()
+                .to_vec(),
+        }),
         _ => return Err(refuse()),
     })
 }
@@ -1552,6 +1571,34 @@ mod tests {
         ] {
             assert_eq!(fixed(text), want, "{text}");
         }
+    }
+
+    #[test]
+    fn uuid_and_binary_keys_bookmark_and_read_back() {
+        let uuid = Bson::Binary(Binary {
+            subtype: BinarySubtype::Uuid,
+            bytes: (1..=16).collect(),
+        });
+        let (text, kind) = bson_to_string(&uuid).unwrap();
+        assert_eq!(
+            (text.as_str(), kind),
+            ("01020304-0506-0708-090a-0b0c0d0e0f10", "UUID")
+        );
+        assert_eq!(string_to_bson(&text, kind).unwrap(), uuid);
+        let bytes = Bson::Binary(Binary {
+            subtype: BinarySubtype::Generic,
+            bytes: vec![0, 3],
+        });
+        let (text, kind) = bson_to_string(&bytes).unwrap();
+        assert_eq!((text.as_str(), kind), ("AAM=", "bytes"));
+        assert_eq!(string_to_bson(&text, kind).unwrap(), bytes);
+        // Other binary subtypes (a legacy UUID's byte order is the driver's) stay refused.
+        let legacy = Bson::Binary(Binary {
+            subtype: BinarySubtype::UuidOld,
+            bytes: vec![0; 16],
+        });
+        assert!(bson_to_string(&legacy).is_err());
+        assert!(string_to_bson("not a uuid", "UUID").is_err());
     }
 
     #[test]
