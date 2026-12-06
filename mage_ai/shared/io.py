@@ -68,6 +68,18 @@ def _prepare_temporary(filepath: str, write_mode: str):
     return target, temporary
 
 
+def _about(error: OSError, target: str, temporary: Optional[str] = None) -> OSError:
+    """The error about the file being saved, not the temporary one beside it: a full disk
+    said '.metadata.yaml.yl5t3y9j.writing' (I-938)."""
+    if error.filename in (None, temporary) or (
+        error.filename and is_partial_write(str(error.filename))
+    ):
+        found = OSError(error.errno, error.strerror, target)
+        found.__cause__ = error
+        return found
+    return error
+
+
 def _encoding(write_mode: str) -> Optional[str]:
     return None if 'b' in write_mode else 'utf-8'
 
@@ -82,7 +94,10 @@ def safe_write(
     {} ("Invalid pipeline config", I-927), and writers at once shared one backup path.
     A symlink is written through to its target.
     """
-    target, temporary = _prepare_temporary(filepath, write_mode)
+    try:
+        target, temporary = _prepare_temporary(filepath, write_mode)
+    except OSError as error:
+        raise _about(error, filepath)
     try:
         with open(temporary, write_mode, encoding=_encoding(write_mode)) as fp:
             if write_func is not None:
@@ -90,6 +105,8 @@ def safe_write(
             else:
                 fp.write(content)
         os.replace(temporary, target)
+    except OSError as error:
+        raise _about(error, target, temporary)
     finally:
         if os.path.exists(temporary):
             os.remove(temporary)
@@ -99,7 +116,10 @@ async def safe_write_async(
     filepath: str, content: str, write_func: Optional[Callable] = None, write_mode: str = 'w'
 ):
     """safe_write, with the writing awaited (aiofiles)."""
-    target, temporary = _prepare_temporary(filepath, write_mode)
+    try:
+        target, temporary = _prepare_temporary(filepath, write_mode)
+    except OSError as error:
+        raise _about(error, filepath)
     try:
         async with aiofiles.open(
             temporary, mode=write_mode, encoding=_encoding(write_mode),
@@ -109,6 +129,8 @@ async def safe_write_async(
             else:
                 await fp.write(content)
         os.replace(temporary, target)
+    except OSError as error:
+        raise _about(error, target, temporary)
     finally:
         if os.path.exists(temporary):
             os.remove(temporary)

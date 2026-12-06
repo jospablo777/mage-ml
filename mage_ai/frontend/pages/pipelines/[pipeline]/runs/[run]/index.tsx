@@ -309,6 +309,10 @@ function PipelineBlockRuns({
     ],
   );
 
+  // The detail's basic format carries the run's own error (one that stopped it before any
+  // block ran), not its metrics.
+  const runStartError: string = (pipelineRun as { error?: string })?.error;
+
   return (
     <PipelineDetailPage
       breadcrumbs={[
@@ -388,6 +392,13 @@ function PipelineBlockRuns({
       title={({ name }) => `${name} runs`}
       uuid={`pipelines/detail/${PageNameEnum.RUNS}`}
     >
+      {runStartError && (
+        // A run that could not start has no block runs or logs to tell why (I-938).
+        <Spacing mt={PADDING_UNITS} px={PADDING_UNITS}>
+          <Text danger monospace preWrap>{runStartError}</Text>
+        </Spacing>
+      )}
+
       <Spacing mt={PADDING_UNITS} px={PADDING_UNITS}>
         <FlexContainer alignItems="center" justifyContent="space-between">
           <Headline level={5}>Block runs</Headline>

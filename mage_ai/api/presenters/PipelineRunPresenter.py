@@ -79,7 +79,12 @@ class PipelineRunPresenter(BasePresenter):
         elif 'with_basic_details' == display_format:
             data = data_to_display.to_dict()
 
+            error = (data.get('metrics') or {}).get('error') \
+                if isinstance(data.get('metrics'), dict) else None
             return dict(
+                # Why the run failed before any block ran (it could not start, I-938): the
+                # run page shows it, since such a run has no block runs or logs to tell.
+                error=error.get('message') if isinstance(error, dict) else None,
                 execution_date=data.get('execution_date'),
                 id=data.get('id'),
                 status=data.get('status'),
@@ -146,6 +151,7 @@ PipelineRunPresenter.register_formats(
         'with_basic_details',
     ],
     [
+        'error',
         'execution_date',
         'id',
         'status',

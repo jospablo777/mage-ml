@@ -39,6 +39,8 @@ PipelineRunPolicy.allow_actions([
 
 PipelineRunPolicy.allow_read(PipelineRunPresenter.default_attributes + [
     'block_runs',
+    # Why a run failed before any block ran (with_basic_details, the run page).
+    'error',
     'llm_usage',
     'trace_url',
 ], scopes=[

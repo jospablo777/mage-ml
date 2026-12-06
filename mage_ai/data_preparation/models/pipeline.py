@@ -2779,26 +2779,12 @@ class Pipeline:
 
         content = yaml.dump(self.without_run_state(pipeline_dict), allow_unicode=True)
 
-        test_path = f'{self.config_path}.test'
-        async with aiofiles.open(test_path, mode='w', encoding='utf-8') as fp:
-            await fp.write(content)
-
-        if os.path.isfile(test_path):
-            success = True
-            with open(test_path, mode='r', encoding='utf-8') as fp:
-                try:
-                    load_yaml(fp)
-                except yaml.scanner.ScannerError:
-                    success = False
-
-            try:
-                os.remove(test_path)
-            except Exception as err:
-                print('pipeline.save_async')
-                print(err)
-
-            if not success:
-                raise Exception('Invalid pipeline metadata.yaml content, please try saving again.')
+        # Checked in memory. It was written to metadata.yaml.test and read back: a write
+        # more, a file left on a full disk, and one shared file for saves at once (I-938).
+        try:
+            load_yaml(content)
+        except yaml.scanner.ScannerError:
+            raise Exception('Invalid pipeline metadata.yaml content, please try saving again.')
 
         await safe_write_async(self.config_path, content)
         self._loaded_config_signature = self._config_file_signature()

@@ -44,7 +44,13 @@ type HealthType = {
   }[];
   sample_seconds: number;
   storage?: {
-    [name: string]: { bytes?: number; free_bytes?: number; path?: string; total_bytes?: number };
+    [name: string]: {
+      bytes?: number;
+      free_bytes?: number;
+      low?: boolean;
+      path?: string;
+      total_bytes?: number;
+    };
   } & { measured_at?: string };
 };
 
@@ -89,11 +95,16 @@ function megabytes(value?: number): string {
   return value === null || value === undefined ? '-' : bytes(value * 1024 * 1024);
 }
 
-function Tile({ label, note, value }: { label: string; note?: string; value: string }) {
+function Tile({ label, note, value, warning }: {
+  label: string;
+  note?: string;
+  value: string;
+  warning?: boolean;
+}) {
   return (
     <TileStyle>
       <Text muted small>{label}</Text>
-      <Text bold large>{value}</Text>
+      <Text bold large warning={warning}>{value}</Text>
       {note && <Text muted xsmall>{note}</Text>}
     </TileStyle>
   );
@@ -160,6 +171,9 @@ function ServerHealthPage() {
   const { machine, processes, storage } = health;
   const mageMemory = processes.reduce((sum, p) => sum + (p.memory_mb || 0), 0);
   const disk = storage?.disk;
+  const projectDisk = storage?.project_disk;
+  // A full disk fails saves and runs: the page leads with it before it happens.
+  const lowDisk = [disk, projectDisk].find(d => d?.low);
 
   return (
     <SettingsDashboard
@@ -168,6 +182,18 @@ function ServerHealthPage() {
       uuidWorkspaceSelected={SECTION_UUID_WORKSPACE}
     >
       <Spacing p={PADDING_UNITS}>
+        {lowDisk && (
+          <Spacing mb={1}>
+            <Text bold large warning>
+              The disk is almost full: {bytes(lowDisk.free_bytes)} free of{' '}
+              {bytes(lowDisk.total_bytes)}
+            </Text>
+            <Text muted>
+              When it is full, saves fail without changing anything and runs do not start.
+              Free space in {lowDisk.path}.
+            </Text>
+          </Spacing>
+        )}
         <Text bold large>
           MageML uses {megabytes(mageMemory)} in {processes.length} process
           {processes.length === 1 ? '' : 'es'}; the load is {machine.load_1} on{' '}
@@ -192,6 +218,15 @@ function ServerHealthPage() {
                 label="Disk free"
                 note={`of ${bytes(disk.total_bytes)}`}
                 value={bytes(disk.free_bytes)}
+                warning={disk.low}
+              />
+            )}
+            {projectDisk && (
+              <Tile
+                label="Project's disk free"
+                note={`of ${bytes(projectDisk.total_bytes)}`}
+                value={bytes(projectDisk.free_bytes)}
+                warning={projectDisk.low}
               />
             )}
           </FlexContainer>

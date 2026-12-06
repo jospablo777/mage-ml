@@ -351,6 +351,13 @@ class BaseOperation:
                     message = (
                         f'{field} has the wrong type ({_json_kind(member[field])}): {text}'
                     )
+        elif isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EDQUOT):
+            # A full disk is not a fault of the server's code: say so, without a traceback.
+            # Saves write a new file and rename it, so nothing was changed (I-938).
+            code = 507
+            where = f' ({error.filename})' if error.filename else ''
+            message = ('The disk is full' + where + ': nothing was saved. Free some space '
+                       'and try again.')
         elif isinstance(error, OSError) and not isinstance(error, (ConnectionError, TimeoutError)):
             if isinstance(error, FileNotFoundError):
                 code = 404
@@ -409,8 +416,8 @@ class BaseOperation:
         refused = ApiError(dict(
             ApiError.RESOURCE_NOT_FOUND if code == 404 else ApiError.RESOURCE_INVALID,
         ))
-        if code == 409:
-            refused.code = 409
+        if code in (409, 507):
+            refused.code = code
         refused.message = message
         return refused
 

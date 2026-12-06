@@ -193,11 +193,44 @@ def start() -> None:
     threading.Thread(target=_loop, name='mageml-health', daemon=True).start()
 
 
+# Low: under 1 GiB or 5% free. On a full disk saves fail (507, nothing saved) and runs fail
+# to start, their logs unwritable (I-938): the page says so before it happens.
+LOW_DISK_BYTES = 1024 ** 3
+LOW_DISK_SHARE = 0.05
+
+
+def disk_status(path: Optional[str]) -> Optional[Dict]:
+    """Free space where path is, measured now (cheap, unlike the folder sizes)."""
+    if not path or not os.path.isdir(path):
+        return None
+    try:
+        usage = psutil.disk_usage(path)
+    except OSError:
+        return None
+    low = usage.free < LOW_DISK_BYTES or usage.free < usage.total * LOW_DISK_SHARE
+    return dict(path=path, bytes=usage.used, total_bytes=usage.total,
+                free_bytes=usage.free, low=low)
+
+
 def report() -> Dict:
+    from mage_ai.settings.repo import get_repo_path
+
     start()
     with _lock:
         history = list(_history)
         sizes = dict(_sizes)
+    variables = storage_paths().get('variables')
+    disk = disk_status(variables)
+    if disk:
+        sizes['disk'] = disk
+    try:
+        project = get_repo_path()
+        project_disk = disk_status(project)
+        if project_disk and (not disk or os.stat(project).st_dev != os.stat(variables).st_dev):
+            # The project's code is on another disk than its outputs and logs.
+            sizes['project_disk'] = project_disk
+    except Exception:
+        pass
     return dict(
         machine=machine(),
         processes=processes(),

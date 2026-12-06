@@ -2664,10 +2664,16 @@ def _schedule_all():
         for r in quota_filtered_runs:
             try:
                 PipelineScheduler(r).start()
-            except Exception:
+            except Exception as error:
                 logger.exception(f'Failed to start {r}')
                 traceback.print_exc()
-                r.update(status=PipelineRun.PipelineRunStatus.FAILED)
+                # Why, on the run: a run that could not start has no logs to tell (a full
+                # disk could not take its log folder, I-938).
+                message = f'The run did not start: {type(error).__name__}: {error}'
+                r.update(
+                    metrics=dict(r.metrics or {}, error=dict(error=message, message=message)),
+                    status=PipelineRun.PipelineRunStatus.FAILED,
+                )
                 continue
 
         # If on_pipeline_run_limit_reached is set as SKIP, cancel the pipeline runs that
