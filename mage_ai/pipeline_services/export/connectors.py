@@ -1536,7 +1536,7 @@ def _localized(config, block_uuid: str, capture_: Capture, where: str,
         elif key in LOCAL_FILE_CONTENTS and isinstance(value, str) and value \
                 and os.path.isfile(value):
             variable = _local_variable(block_uuid, here)
-            with open(value) as file:
+            with open(value, encoding='utf-8') as file:
                 capture_.local_env[variable] = file.read()
             found[key] = {'$parts': [{'env': variable}]}
         elif SECRET_SETTING.search(str(key)) and isinstance(value, (str, int)) \

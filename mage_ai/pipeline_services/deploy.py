@@ -191,7 +191,7 @@ class DockerTarget:
         }
         descriptor, env_file = tempfile.mkstemp(prefix='mage-deploy-', suffix='.env')
         try:
-            with os.fdopen(descriptor, 'w') as file:
+            with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
                 for key, value in env.items():
                     file.write(f'{key}={value}\n')
             arguments = [

@@ -279,7 +279,7 @@ def _bigquery_project(io_config: str, profile: Optional[str]) -> Tuple[Optional[
     key = config[ConfigKey.GOOGLE_SERVICE_ACC_KEY]
     if not key and config[ConfigKey.GOOGLE_SERVICE_ACC_KEY_FILEPATH]:
         try:
-            with open(config[ConfigKey.GOOGLE_SERVICE_ACC_KEY_FILEPATH]) as file:
+            with open(config[ConfigKey.GOOGLE_SERVICE_ACC_KEY_FILEPATH], encoding='utf-8') as file:
                 key = json.load(file)
         except (OSError, ValueError):
             key = None

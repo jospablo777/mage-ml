@@ -223,7 +223,7 @@ def write_output(value: Any, directory: str, index: int) -> Dict:
         return dict(kind='numpy', path=path)
     if _json_safe(value):
         path = base + '.json'
-        with open(path, 'w') as file:
+        with open(path, 'w', encoding='utf-8') as file:
             json.dump(value, file)
         return dict(kind='json', path=path)
     path = base + '.pickle'
@@ -325,7 +325,7 @@ def read_input(record: Dict) -> Any:
         return [read_input(item) for item in record.get('items', [])]
     path = record['path']
     if kind == 'json':
-        with open(path) as file:
+        with open(path, encoding='utf-8') as file:
             return json.load(file)
     if kind == 'numpy':
         import numpy as np
@@ -728,7 +728,7 @@ def failed_condition(request: Dict, block: Dict, inputs: List) -> Optional[str]:
             'condition': _decorator(functions),
         }
         try:
-            with open(conditional['file']) as file:
+            with open(conditional['file'], encoding='utf-8') as file:
                 exec(compile(file.read(), conditional['file'], 'exec'), namespace)
             if not functions:
                 raise ValueError(f'{conditional["file"]} has no function decorated with '
@@ -883,7 +883,7 @@ def _integration_transform(request: Dict) -> Dict:
         'test': _decorator(tests),
     }
     try:
-        with open(block['file']) as file:
+        with open(block['file'], encoding='utf-8') as file:
             code = compile(file.read(), block['file'], 'exec')
         exec(code, namespace)
     except Exception as error:
@@ -940,7 +940,7 @@ def execute_block(request: Dict, block: Dict, inputs: List) -> Tuple[List, List,
         'preprocesser': _decorator(preprocessors),
     }
     try:
-        with open(block['file']) as file:
+        with open(block['file'], encoding='utf-8') as file:
             code = compile(file.read(), block['file'], 'exec')
         exec(code, namespace)
     except Exception as error:
@@ -1021,7 +1021,7 @@ def _stream_function(block: Dict) -> Callable:
         'preprocesser': _decorator([]),
     }
     try:
-        with open(block['file']) as file:
+        with open(block['file'], encoding='utf-8') as file:
             exec(compile(file.read(), block['file'], 'exec'), namespace)
     except Exception as error:
         raise BlockError('load', f'{type(error).__name__}: {error}', traceback.format_exc(),

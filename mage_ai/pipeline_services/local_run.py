@@ -152,7 +152,7 @@ def service_token(token_file: Path, token: Optional[str] = None) -> str:
         return token
     token_file.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, 'w') as file:
+    with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
         file.write(token)
     return token
 

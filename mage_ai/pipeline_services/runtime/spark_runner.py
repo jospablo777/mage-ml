@@ -285,7 +285,7 @@ def chain_runner(plan: Dict[str, Any], worker_source: str) -> Callable:
             if key not in files:
                 folder = tempfile.mkdtemp(prefix='mageml-block-')
                 path = f"{folder}/{block['uuid']}.py"
-                with open(path, 'w') as file:
+                with open(path, 'w', encoding='utf-8') as file:
                     file.write(block['code'])
                 files[key] = path
             request_chain.append(dict(
