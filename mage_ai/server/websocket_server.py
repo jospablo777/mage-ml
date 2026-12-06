@@ -173,6 +173,9 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
     # A client that reconnects asks for them (running_blocks): the idle message of a run
     # that ended while it was away never reaches it, and its block showed running forever.
     running_blocks = dict()
+    # Block runs sent to the kernel and not idle yet, busy or still queued in the kernel: a
+    # kernel that stops loses both (kernel_watch.py).
+    sent_runs = dict()
 
     def open(self):
         # Every client gets the kernel's outputs, so with authentication on a client joins
@@ -340,6 +343,8 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
             msg_id = client.execute(code)
             value = dict(block_uuid=message.get('uuid'))
             WebSocketServer.running_executions_mapping[msg_id] = value
+            if value['block_uuid']:
+                WebSocketServer.sent_runs[msg_id] = value
         elif execute_pipeline and pipeline.type == PipelineType.STREAMING and \
                 self.__unconfirmed_sinks(pipeline, message):
             unconfirmed = self.__unconfirmed_sinks(pipeline, message)
@@ -402,6 +407,22 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
         msg_id = message.get('msg_id')
         if msg_id is None:
             return
+        if message.get('msg_type') == 'execute_input' and msg_id in cls.sent_runs:
+            cls.sent_runs[msg_id] = dict(cls.sent_runs[msg_id], started=True)
+        if message.get('execution_state') == 'idle':
+            run = cls.sent_runs.pop(msg_id, None)
+            if run is not None and not run.get('started'):
+                # Busy then idle without running: the kernel dropped the run, queued behind
+                # one that stopped with an error or an interrupt (as Jupyter does). Its block
+                # showed a green check without having run.
+                cls.send_message(dict(
+                    error=[
+                        'Not run: the kernel dropped this run because the block run before '
+                        'it stopped with an error or was interrupted. Run it again.',
+                    ],
+                    msg_id=msg_id,
+                    type=DataType.TEXT_PLAIN,
+                ))
         if (
             message.get('data') is None
             and message.get('error') is None
@@ -478,6 +499,36 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
     def clear_running(cls) -> None:
         """After a kernel restart: its executions end without an idle message."""
         cls.running_blocks.clear()
+        cls.sent_runs.clear()
+
+    @classmethod
+    def end_lost_runs(cls, lost: Dict) -> None:
+        """
+        Ends the block runs of a kernel that stopped under them (kernel_watch.py): each gets
+        an error saying why, then its idle state, so the editor stops showing it running and
+        runs the blocks queued after it.
+        """
+        for msg_id in lost.get('msg_ids') or []:
+            if msg_id not in cls.running_blocks and msg_id not in cls.sent_runs:
+                continue
+            block = cls.running_executions_mapping.get(msg_id) or {}
+            name = block.get('block_uuid') or 'the block'
+            started = msg_id in cls.running_blocks or (cls.sent_runs.get(msg_id) or {}).get(
+                'started')
+            when = f'while {name} ran' if started else f'before {name} ran'
+            cls.sent_runs.pop(msg_id, None)
+            cls.send_message(dict(
+                error=[
+                    f'The kernel stopped {when}: {lost.get("cause")}. MageML started a new '
+                    'kernel; run the block again (and the blocks before it, if it reads what '
+                    'they left in memory).',
+                ],
+                msg_id=msg_id,
+                type=DataType.TEXT_PLAIN,
+            ))
+            cls.send_message(dict(execution_state='idle', msg_id=msg_id))
+            cls.running_blocks.pop(msg_id, None)
+            cls.sent_runs.pop(msg_id, None)
 
     async def __execute_block(
         self,
@@ -612,6 +663,7 @@ db_connection.start_session()
             )
 
             WebSocketServer.running_executions_mapping[msg_id] = value
+            WebSocketServer.sent_runs[msg_id] = value
 
             block_output_process_code = get_block_output_process_code(
                 pipeline_uuid,

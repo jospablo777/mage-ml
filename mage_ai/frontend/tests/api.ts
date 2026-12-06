@@ -114,6 +114,25 @@ export class MageApi {
     await this.call('DELETE', `pipelines/${pipelineUUID}`);
   }
 
+  // Deletes the pipeline and its blocks' files, which a deleted pipeline keeps: specs that
+  // left them filled the project's file tree run after run.
+  async deletePipelineAndFiles(pipelineUUID: string) {
+    const body = await this.call('GET', `pipelines/${pipelineUUID}`);
+    const folders = {
+      custom: 'custom', data_exporter: 'data_exporters', data_loader: 'data_loaders',
+      markdown: 'markdowns', scratchpad: 'scratchpads', sensor: 'sensors',
+      transformer: 'transformers',
+    };
+    const extensions = { markdown: 'md', python: 'py', r: 'r', rust: 'rs', sql: 'sql', yaml: 'yaml' };
+    const paths = (body.pipeline?.blocks || [])
+      .filter(block => folders[block.type] && extensions[block.language || 'python'])
+      .map(block => `${folders[block.type]}/${block.uuid}.${extensions[block.language || 'python']}`);
+    await this.deletePipeline(pipelineUUID);
+    for (const path of paths) {
+      await this.call('DELETE', `files/${encodeURIComponent(path)}`).catch(() => null);
+    }
+  }
+
   // Creates an active @once trigger that starts in the past and waits for its pipeline run.
   async runOnce(pipelineUUID: string, triggerName: string): Promise<{ id: number; status: string }> {
     const startTime = new Date(Date.now() - 60000)

@@ -90,6 +90,8 @@ test('a block file dragged onto the graph joins the pipeline', async ({ page }) 
   await page.goto(`/pipelines/${targetUUID}/edit`);
   await openFolder(page, 'transformers');
   const file = page.getByText(`${DRAGGED}.py`, { exact: true }).first();
+  // In a project with many files the file is below the tree's fold.
+  await file.scrollIntoViewIfNeeded();
   const box = await file.boundingBox();
 
   // A file starts dragging after the button is held for 300 ms.

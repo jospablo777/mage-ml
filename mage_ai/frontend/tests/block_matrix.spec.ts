@@ -152,7 +152,7 @@ test.beforeAll(async ({ playwright }, testInfo) => {
 
 test.afterAll(async () => {
   for (const uuid of Object.values(pipelines)) {
-    await api.deletePipeline(uuid);
+    await api.deletePipelineAndFiles(uuid);
   }
   await apiContext.dispose();
 });
@@ -188,6 +188,6 @@ test('a markdown block renders its text', async ({ page }) => {
     await expect(page.getByText('Rows checked against the contract.', { exact: true }))
       .toBeVisible();
   } finally {
-    await api.deletePipeline(uuid);
+    await api.deletePipelineAndFiles(uuid);
   }
 });

@@ -27,14 +27,14 @@ async function pipelineWithTwoBlocks(name: string): Promise<string> {
   const uuid = await api.createPipeline(`${name}_${SUFFIX}`);
   await api.addBlock(uuid, {
     content: '# first\nx = 1\n',
-    name: `first_${SUFFIX}`,
+    name: `first_${name}_${SUFFIX}`,
     type: 'data_loader',
   });
   await api.addBlock(uuid, {
     content: '# second\ny = 1\n',
-    name: `second_${SUFFIX}`,
+    name: `second_${name}_${SUFFIX}`,
     type: 'transformer',
-    upstream_blocks: [`first_${SUFFIX}`],
+    upstream_blocks: [`first_${name}_${SUFFIX}`],
   });
 
   return uuid;
@@ -94,7 +94,7 @@ test('a save keeps the change another editor made to a block it did not edit', a
     expect(second).toContain('y_b = 3');
   } finally {
     await other.context().close();
-    await api.deletePipeline(uuid);
+    await api.deletePipelineAndFiles(uuid);
   }
 });
 
@@ -121,6 +121,6 @@ test('a save over another editor\'s change to the same block is refused', async 
     expect((await codeOf(uuid))[0]).toContain('x_c = 4');
   } finally {
     await other.context().close();
-    await api.deletePipeline(uuid);
+    await api.deletePipelineAndFiles(uuid);
   }
 });

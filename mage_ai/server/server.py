@@ -79,6 +79,7 @@ from mage_ai.server.docs_server import run_docs_server
 from mage_ai.server.events.stream import EventStreamHandler
 from mage_ai.server.file_observer import MetadataEventHandler
 from mage_ai.server.kernel_output_parser import parse_output_message
+from mage_ai.server.kernel_watch import KernelWatch
 from mage_ai.server.logger import Logger
 from mage_ai.server.scheduler_manager import (
     SCHEDULER_AUTO_RESTART_INTERVAL,
@@ -864,6 +865,11 @@ async def main(
         lambda content: WebSocketServer.send_message(
             parse_output_message(content),
         ),
+        watch=KernelWatch(
+            lambda: list(dict.fromkeys([*WebSocketServer.running_blocks,
+                                        *WebSocketServer.sent_runs])),
+        ),
+        on_lost=WebSocketServer.end_lost_runs,
     )
 
 
