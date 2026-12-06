@@ -52,6 +52,22 @@ const PROTOCOL: Protocol = Protocol {
         "ServiceUnavailable",
     ],
 };
+/// DynamoDB Streams: the changes of a table (LOG_BASED streams).
+const STREAMS_PROTOCOL: Protocol = Protocol {
+    name: "DynamoDB Streams",
+    signing_name: "dynamodb",
+    target: "DynamoDBStreams_20120810",
+    json_version: "1.0",
+    retryable: &[
+        "LimitExceededException",
+        "ThrottlingException",
+        "ProvisionedThroughputExceededException",
+        "ExpiredTokenException",
+        "InternalServerError",
+        "InternalFailure",
+        "ServiceUnavailable",
+    ],
+};
 /// Tries per call, as the Python source configured botocore (standard mode).
 const ATTEMPTS: u32 = 10;
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -170,6 +186,8 @@ fn page_of(answer: &PyValue) -> (&[PyValue], Option<PyValue>) {
 pub struct DynamoSource {
     handle: Handle,
     api: Arc<JsonApi>,
+    /// DynamoDB Streams, for LOG_BASED streams.
+    streams: Arc<JsonApi>,
     sample_size: u64,
     /// Tries per call.
     attempts: u32,
@@ -218,6 +236,18 @@ impl DynamoSource {
             mage_aws::provider(credentials, &region).map_err(invalid)?
         };
         let timeout = mage_singer::aws_names::request_timeout(config).unwrap_or(TIMEOUT);
+        // DynamoDB Local and most endpoints serve both APIs; AWS has a host for streams.
+        let streams_endpoint = mage_aws::endpoint(text(config, "aws_endpoint"), "DYNAMODB_STREAMS")
+            .or_else(|| endpoint.clone())
+            .unwrap_or_else(|| format!("https://streams.dynamodb.{region}.amazonaws.com"));
+        let streams = JsonApi::new(
+            STREAMS_PROTOCOL,
+            Some(streams_endpoint),
+            &region,
+            provider.clone(),
+            timeout,
+        )
+        .map_err(invalid)?;
         let api = JsonApi::new(PROTOCOL, endpoint, &region, provider, timeout).map_err(invalid)?;
         let sample_size = text(config, "discover_sample_size")
             .and_then(|s| s.trim().parse::<u64>().ok())
@@ -225,6 +255,7 @@ impl DynamoSource {
         Ok(DynamoSource {
             handle,
             api: Arc::new(api),
+            streams: Arc::new(streams),
             sample_size,
             attempts: ATTEMPTS,
             retry: mage_singer::RetryPolicy::from_env(),
@@ -241,6 +272,21 @@ impl DynamoSource {
     fn call(&self, action: &'static str, body: &PyValue) -> Result<PyValue, SingerError> {
         let text = self.handle.block_on(call_text(
             self.api.clone(),
+            self.attempts,
+            action,
+            body.dumps(),
+        ))?;
+        PyValue::parse(&text)
+    }
+
+    /// A DynamoDB Streams call.
+    pub(crate) fn call_streams(
+        &self,
+        action: &'static str,
+        body: &PyValue,
+    ) -> Result<PyValue, SingerError> {
+        let text = self.handle.block_on(call_text(
+            self.streams.clone(),
             self.attempts,
             action,
             body.dumps(),
@@ -477,7 +523,9 @@ impl DynamoSource {
         Ok(samples)
     }
 
-    /// Syncs the catalog's selected streams.
+    /// Syncs the catalog's selected streams, in the catalog's order. A LOG_BASED stream
+    /// scans its table the first time, then reads the table's DynamoDB stream
+    /// ([`crate::log_based`]).
     pub fn sync(
         &self,
         catalog: &PyValue,
@@ -486,29 +534,78 @@ impl DynamoSource {
         out: &mut dyn std::io::Write,
         log: Log<'_>,
     ) -> Result<Counts, SingerError> {
-        let mut plans = mage_singer::source::plan(
-            catalog,
-            state,
-            &PyValue::Dict(Vec::new()),
-            selected,
-            &mage_singer::source::SqlDialect::Postgres {
-                schema: String::new(),
-            },
-            mage_singer::source::Batch::default(),
-        )?;
-        for plan in &mut plans {
+        let empty = PyValue::Dict(Vec::new());
+        let state_value = state.unwrap_or(&empty);
+        let entries = catalog
+            .get("streams")
+            .and_then(PyValue::as_list)
+            .unwrap_or_default();
+        let mut counts = Counts::new();
+        for entry in entries {
+            let log_based =
+                entry.get("replication_method").and_then(PyValue::as_str) == Some("LOG_BASED");
+            let mut entry = entry.clone();
+            if log_based {
+                // The table is read as a scan reads it; the SCHEMA says LOG_BASED.
+                entry.set("replication_method", str_("FULL_TABLE"));
+            }
+            let one = PyValue::Dict(vec![("streams".into(), PyValue::List(vec![entry]))]);
+            let mut plans = mage_singer::source::plan(
+                &one,
+                state,
+                &PyValue::Dict(Vec::new()),
+                selected,
+                &mage_singer::source::SqlDialect::Postgres {
+                    schema: String::new(),
+                },
+                mage_singer::source::Batch::default(),
+            )?;
+            let Some(plan) = plans.first_mut() else {
+                continue;
+            };
             // Nothing is queried: the log names no query.
             plan.query.clear();
             // A scan from a page's key reads the same items again: a read cut short
             // continues after its last row.
             plan.total_order = true;
+            if !log_based {
+                counts.extend(self.scan_streams(&plans, out, log)?);
+                continue;
+            }
+            let id = plan.tap_stream_id.clone();
+            let table = self
+                .call(
+                    "DescribeTable",
+                    &PyValue::Dict(vec![("TableName".into(), str_(&id))]),
+                )?
+                .take("Table")
+                .unwrap_or(PyValue::Dict(Vec::new()));
+            if crate::log_based::reads_changes(state_value, &id, &table) {
+                let written = self.changes(plan, &table, state_value, out, log)?;
+                counts.push((id, written));
+                continue;
+            }
+            // Refused before the scan when the table has no stream to read next time.
+            self.scanned_check(&id, &table)?;
+            plan.schema_line = crate::log_based::schema_line(plan)?;
+            counts.extend(self.scan_streams(&plans, out, log)?);
+            self.scanned(&id, &table, out)?;
         }
+        Ok(counts)
+    }
+
+    fn scan_streams(
+        &self,
+        plans: &[StreamPlan],
+        out: &mut dyn std::io::Write,
+        log: Log<'_>,
+    ) -> Result<Counts, SingerError> {
         let mut session = Session {
             source: self,
             checkpoints: Vec::new(),
         };
         mage_singer::source::sync(
-            &plans,
+            plans,
             &mut session,
             out,
             log,

@@ -10,8 +10,8 @@ export enum ReplicationMethodEnum {
 }
 
 // Sources whose streams read a change log: PostgreSQL's write-ahead log, MySQL's binary
-// log, MongoDB's change streams.
-export const LOG_BASED_SOURCES: string[] = ['mongodb', 'mysql', 'postgresql'];
+// log, MongoDB's change streams, DynamoDB's streams.
+export const LOG_BASED_SOURCES: string[] = ['dynamodb', 'mongodb', 'mysql', 'postgresql'];
 
 export const REPLICATION_METHODS_BATCH_PIPELINE = [
   ReplicationMethodEnum.FULL_TABLE,

@@ -273,6 +273,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Load a JSON API into PostgreSQL](guides/api-json-to-postgres.md)
 - [Load a PostgreSQL table into Trino](guides/postgres-to-trino.md)
 - [Copy a DynamoDB table into PostgreSQL](guides/dynamodb-to-postgres.md)
+- [Copy a DynamoDB table, then its changes](guides/dynamodb-log-based.md)
 - [Copy a SQL Server table into PostgreSQL](guides/sqlserver-to-postgres.md)
 - [Load a PostgreSQL table into SQL Server](guides/postgres-to-sqlserver.md)
 - [SQL Server in Rust blocks and Polars](guides/sqlserver-rust-blocks.md)

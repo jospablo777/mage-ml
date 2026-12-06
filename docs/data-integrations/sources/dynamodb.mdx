@@ -47,6 +47,8 @@ The IAM user or role needs:
 - `dynamodb:ListTables`, to list the tables and test the connection
 - `dynamodb:DescribeTable`, to discover a table's key
 - `dynamodb:Scan`, to read the items
+- for `LOG_BASED` streams, `dynamodb:DescribeStream`, `dynamodb:GetShardIterator` and
+  `dynamodb:GetRecords` on the table's stream
 
 
 ## How the source reads
@@ -54,7 +56,8 @@ The IAM user or role needs:
 The source runs on the engine (`mage-service`), installed with
 `uv pip install "mage-ml[integrations]"`. It replaced MageML's Python program.
 
-- A stream per table, `FULL_TABLE`, keyed by the table's key.
+- A stream per table, `FULL_TABLE` or `LOG_BASED` ([below](#log-based-replication)),
+  keyed by the table's key.
 - Discovery types the attributes of the table's definitions (the key not null, an index's
   key nullable), then every attribute of the first `discover_sample_size` items, each
   allowing null: text (`S`, and `B` as base64), number (`N`), boolean, array (sets and
@@ -76,3 +79,29 @@ The source runs on the engine (`mage-service`), installed with
 
 The [DynamoDB to PostgreSQL tutorial](/guides/dynamodb-to-postgres) copies a table and
 updates its changed rows.
+
+## Log-based replication
+
+A `LOG_BASED` stream reads the table's changes from its DynamoDB stream, as singer-io's
+tap-dynamodb does. The [DynamoDB changes tutorial](/guides/dynamodb-log-based) runs one.
+
+- **The first sync** scans the table and bookmarks its stream (`initial_full_table_complete`,
+  `stream_arn`).
+- **Each later sync** reads every shard of the stream, a parent shard before its children,
+  so an item's changes come in order. A shard is read from after its last sequence number
+  read (`shard_seq_numbers`), and a shard not read before from its oldest change. A closed
+  shard read to its end goes into `finished_shards`; an open one is read until it has
+  nothing more, or past a change made after the sync began.
+- **The first read of the stream** starts at its oldest change, so items written before the
+  first scan come again. The stream's SCHEMA sets the table's key as its unique constraint
+  (unless the catalog names one) with `UPDATE`, so the destination updates them in place.
+- **Records:** an insert or a modify is the new item. A remove is the old item (or its key,
+  with the `NEW_IMAGE` view), with `_mage_deleted_at` set to when it was read.
+
+These stop the sync with the reason:
+
+- A table without a stream, or with a view that holds no new item (`KEYS_ONLY`,
+  `OLD_IMAGE`). Turn the stream on with `NEW_AND_OLD_IMAGES` or `NEW_IMAGE`.
+- A bookmark the stream no longer has: the stream keeps 24 hours of changes, and a stream
+  turned off and on again is a new one. Delete the stream's state to scan the table
+  again. A table whose stream changed since the last sync is scanned again by itself.

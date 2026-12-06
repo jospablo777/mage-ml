@@ -22,9 +22,14 @@
   began, deletes marked with `_mage_deleted_at`. Every value is what a full read of the row
   gives. A purged or foreign bookmark, a missing `binlog_row_metadata=FULL` or replication
   privilege stops the sync with what to do. The Python source refused `LOG_BASED`, and
-  the UI offered it for PostgreSQL only; it now offers it for MySQL and MongoDB too
+  the UI offered it for PostgreSQL only; it now offers it for MySQL, MongoDB and DynamoDB too
   (I-835). ([guide](../data-integrations/sources/mysql.md#log-based-replication),
   [tutorial](../guides/mysql-log-based.md))
+- The DynamoDB source reads `LOG_BASED` streams from the table's DynamoDB stream, as
+  tap-dynamodb does: the first sync scans the table, the next ones read each shard after
+  its bookmark, deletes marked with `_mage_deleted_at`. The Python source read FULL_TABLE
+  only (I-840). ([guide](../data-integrations/sources/dynamodb.md#log-based-replication),
+  [tutorial](../guides/dynamodb-log-based.md))
 - The MongoDB source takes a UUID or binary replication key for `INCREMENTAL` streams,
   bookmarked as singer-io's tap-mongodb did (`UUID`, `bytes`); the Python source failed on
   both (I-836).
