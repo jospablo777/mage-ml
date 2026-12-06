@@ -496,7 +496,7 @@ struct Run {
 }
 
 /// The matching of one partition.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Patterns {
     /// Events the watermark has not passed yet.
     waiting: Vec<Waiting>,
@@ -508,9 +508,135 @@ pub struct Patterns {
     /// Matches in progress dropped for MAX_RUNS_PER_KEY.
     #[serde(default)]
     pub dropped: u64,
+    /// (earliest start of its matches, key) per key: ending the matches whose limit the
+    /// watermark passed looks at those keys only (it looked at every key, on every batch).
+    /// Built at the first advance after a load, with `first`, each key's entry.
+    #[serde(skip)]
+    expiring: BTreeSet<(i64, String)>,
+    #[serde(skip)]
+    first: BTreeMap<String, i64>,
+    #[serde(skip)]
+    indexed: bool,
+    /// With `track_changes`: the keys whose matches changed since the last `take_changes`.
+    #[serde(skip)]
+    changed: Option<BTreeSet<String>>,
+}
+
+impl PartialEq for Patterns {
+    fn eq(&self, other: &Patterns) -> bool {
+        let by_seq = |waiting: &[Waiting]| {
+            let mut sorted: Vec<&Waiting> = waiting.iter().collect();
+            sorted.sort_by_key(|w| w.seq);
+            sorted.into_iter().cloned().collect::<Vec<_>>()
+        };
+        by_seq(&self.waiting) == by_seq(&other.waiting)
+            && self.seq == other.seq
+            && self.done == other.done
+            && self.runs == other.runs
+            && self.dropped == other.dropped
+    }
+}
+
+/// What changed in a partition's matching: the matches of each changed key (None when it
+/// has none left), and the small parts whole. The events still waiting are whole too: they
+/// are those within the lateness allowed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PatternChanges {
+    runs: Vec<(String, Option<Vec<Run>>)>,
+    waiting: Vec<Waiting>,
+    seq: u64,
+    done: Option<i64>,
+    dropped: u64,
 }
 
 impl Patterns {
+    /// Records which keys' matches change from now on, for `take_changes`.
+    pub fn track_changes(&mut self) {
+        self.changed.get_or_insert_with(BTreeSet::new);
+    }
+
+    /// What changed since the last call.
+    pub fn take_changes(&mut self) -> PatternChanges {
+        let keys = self
+            .changed
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default();
+        PatternChanges {
+            runs: keys
+                .into_iter()
+                .map(|key| {
+                    let runs = self.runs.get(&key).cloned();
+                    (key, runs)
+                })
+                .collect(),
+            waiting: self.waiting.clone(),
+            seq: self.seq,
+            done: self.done,
+            dropped: self.dropped,
+        }
+    }
+
+    /// Applies changes taken from another copy; not recorded as changes.
+    pub fn apply_changes(&mut self, changes: PatternChanges) {
+        for (key, runs) in changes.runs {
+            match runs {
+                Some(runs) if !runs.is_empty() => {
+                    self.runs.insert(key.clone(), runs);
+                }
+                _ => {
+                    self.runs.remove(&key);
+                }
+            }
+            if self.indexed {
+                self.reindex(&key);
+            }
+        }
+        self.waiting = changes.waiting;
+        self.seq = changes.seq;
+        self.done = changes.done;
+        self.dropped = changes.dropped;
+    }
+
+    /// Fills the steps of matches saved before steps took more, and builds the index; once.
+    fn prepare(&mut self, spec: &PatternSpec) {
+        if self.indexed {
+            return;
+        }
+        let slots = spec.slots();
+        for run in self.runs.values_mut().flatten() {
+            if run.steps.len() < run.events.len() {
+                run.steps = slots[..run.events.len().min(slots.len())].to_vec();
+            }
+        }
+        self.indexed = true;
+        let keys: Vec<String> = self.runs.keys().cloned().collect();
+        for key in keys {
+            self.reindex(&key);
+        }
+    }
+
+    /// The key's entry in the index, after its matches changed.
+    fn reindex(&mut self, key: &str) {
+        if let Some(old) = self.first.remove(key) {
+            self.expiring.remove(&(old, key.to_string()));
+        }
+        if let Some(earliest) = self
+            .runs
+            .get(key)
+            .and_then(|runs| runs.iter().map(|run| run.start).min())
+        {
+            self.first.insert(key.to_string(), earliest);
+            self.expiring.insert((earliest, key.to_string()));
+        }
+    }
+
+    fn changed(&mut self, key: &str) {
+        if let Some(changed) = self.changed.as_mut() {
+            changed.insert(key.to_string());
+        }
+    }
+
     /// Matches in progress, over the keys.
     pub fn in_progress(&self) -> usize {
         self.runs.values().map(Vec::len).sum()
@@ -535,29 +661,30 @@ impl Patterns {
     /// the same time), and ends the matches whose limit it passed. Results in end order.
     pub fn advance(&mut self, spec: &PatternSpec, watermark: i64) -> Vec<Matched> {
         let watermark = self.done.map_or(watermark, |done| done.max(watermark));
+        self.prepare(spec);
         let (mut ready, waiting): (Vec<Waiting>, Vec<Waiting>) = std::mem::take(&mut self.waiting)
             .into_iter()
             .partition(|w| w.time <= watermark);
         self.waiting = waiting;
         ready.sort_by_key(|w| (w.time, w.seq));
-        let slots = spec.slots();
-        for run in self.runs.values_mut().flatten() {
-            if run.steps.len() < run.events.len() {
-                run.steps = slots[..run.events.len().min(slots.len())].to_vec();
-            }
-        }
         let mut out = Vec::new();
         for event in ready {
             self.step(spec, event, &mut out);
         }
         self.done = Some(watermark);
-        let keys: Vec<String> = self.runs.keys().cloned().collect();
-        for key in keys {
-            let runs = self.runs.get_mut(&key).expect("present");
+        // Keys with a match whose limit the watermark passed (expire keeps one at the limit).
+        while let Some((earliest, _)) = self.expiring.first()
+            && earliest.saturating_add(spec.within_ms) < watermark
+        {
+            let (_, key) = self.expiring.pop_first().expect("first");
+            self.first.remove(&key);
+            let runs = self.runs.get_mut(&key).expect("indexed key");
             expire(spec, &key, runs, watermark, &mut out);
             if runs.is_empty() {
                 self.runs.remove(&key);
             }
+            self.reindex(&key);
+            self.changed(&key);
         }
         out.sort_by(|a, b| (a.end, &a.key, a.start).cmp(&(b.end, &b.key, b.start)));
         out
@@ -632,6 +759,10 @@ impl Patterns {
         if runs.is_empty() {
             self.runs.remove(&key);
         }
+        if self.indexed {
+            self.reindex(&key);
+        }
+        self.changed(&key);
     }
 }
 
@@ -1473,6 +1604,43 @@ mod tests {
         let found = patterns.advance(&spec, 50);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].fields["small"]["amount"], 0.5);
+    }
+
+    proptest! {
+        /// Matches whose limit the watermark passed are ended for every key (as looking at
+        /// every key did), and a copy kept in step by the recorded changes stays equal.
+        #[test]
+        fn changes_keep_a_copy_equal_and_expiry_misses_no_key(
+            batches in proptest::collection::vec(
+                proptest::collection::vec((0usize..5, 0i64..40_000, 0usize..3), 0..15),
+                1..12,
+            ),
+        ) {
+            let mut spec = small_then_large();
+            spec.within_ms = 5_000;
+            let mut patterns = Patterns::default();
+            patterns.track_changes();
+            let mut copy = Patterns::default();
+            let mut latest = 0i64;
+            for batch in batches {
+                for (card, time, kind) in batch {
+                    let amount = [0.5, 20.0, 900.0][kind];
+                    let event = json!({"card": format!("c{card}"), "amount": amount});
+                    patterns.add(&format!("c{card}"), time, &event);
+                    latest = latest.max(time);
+                }
+                let watermark = latest - 2_000;
+                patterns.advance(&spec, watermark);
+                let done = patterns.done.unwrap();
+                for (key, runs) in &patterns.runs {
+                    for run in runs {
+                        prop_assert!(run.start + spec.within_ms >= done, "{key} kept a match past its limit");
+                    }
+                }
+                copy.apply_changes(patterns.take_changes());
+                prop_assert_eq!(&copy, &patterns);
+            }
+        }
     }
 
     proptest! {

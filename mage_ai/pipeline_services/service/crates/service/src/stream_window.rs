@@ -10,8 +10,9 @@
 //! (`partition-<n>.changes/`) folded into the whole file as keyed state's is
 //! (keyed_state.rs), so a restart resumes windows and positions from the same point. A
 //! snapshot of every window after each batch, and the whole file at each commit, cost 800 ms
-//! a batch and 2.7 s a commit with a million open windows. Patterns, and exactly-once
-//! delivery, keep a snapshot after each batch and write the whole file. With offsets (Kafka, change capture) a restarted stream
+//! a batch and 2.7 s a commit with a million open windows; patterns (stream_pattern.rs)
+//! are kept the same way. Exactly-once delivery keeps a snapshot after each batch and
+//! writes the whole file. With offsets (Kafka, change capture) a restarted stream
 //! skips the messages its saved windows already hold, which the source may read again when
 //! it stopped between saving and committing; queues redeliver only what they did not
 //! acknowledge. A partition that moves to another reader drops its windows here; the state
