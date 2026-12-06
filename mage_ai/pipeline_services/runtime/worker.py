@@ -863,6 +863,51 @@ def run_chain(request: Dict) -> Dict:
                 seconds=round(sum(t['seconds'] for t in timings), 6))
 
 
+def _integration_transform(request: Dict) -> Dict:
+    """
+    A data integration pipeline's transformer over one stream's Singer lines, as MageML's
+    server runs it (mage_integrations.transformers.records, one implementation): the
+    service passes the source's output file, which is transformed in place before the
+    destination reads it.
+    """
+    block = request['block']
+    try:
+        from mage_integrations.transformers.records import transform_file
+    except ImportError as error:
+        raise BlockError('load', f'The transformer needs mage_integrations and pandas: {error}')
+    functions, tests = [], []
+    namespace = {
+        '__name__': f"mage_block_{block['uuid']}",
+        '__file__': block['file'],
+        'transformer': _decorator(functions),
+        'test': _decorator(tests),
+    }
+    try:
+        with open(block['file']) as file:
+            code = compile(file.read(), block['file'], 'exec')
+        exec(code, namespace)
+    except Exception as error:
+        raise BlockError('load', f'{type(error).__name__}: {error}', traceback.format_exc())
+    kwargs = _kwargs(request, block)
+    kwargs.update(index=0, query={}, stream=request['stream'])
+
+    def call(frame):
+        if not functions:
+            return None
+        return _call(functions[0], [frame], kwargs)
+
+    try:
+        read, written = transform_file(
+            request['path'], call, int(request.get('per_call') or 10_000),
+            request.get('catalog_properties') or {}, request['stream'], _note,
+        )
+    except Exception as error:
+        raise BlockError('run', f'{type(error).__name__}: {error}', _user_traceback())
+    _note(f"Transformed {read} total records for stream {request['stream']} into {written} "
+          f"records, {request.get('per_call') or 10_000} records per call.")
+    return dict(records_read=read, records_written=written)
+
+
 def execute_block(request: Dict, block: Dict, inputs: List) -> Tuple[List, List, float]:
     """Runs one block on its inputs; returns its outputs, test results and time."""
     # What an audit record of a prediction in this block names (models.predict). A worker
@@ -1717,6 +1762,8 @@ def serve(requests=None, channel=None) -> None:
                 result = stream.stream_command(os.environ.get('MAGE_REPO_PATH') or os.getcwd(),
                                                supervised=False,
                                                environment=request.get('r_environment'))
+            elif request.get('op') == 'integration_transform':
+                result = _integration_transform(request)
             elif request.get('op') == 'stream_sink':
                 result = _stream_sink(request)
             elif request.get('op') == 'stream_source':

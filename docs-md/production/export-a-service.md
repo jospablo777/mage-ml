@@ -275,8 +275,12 @@ COMPLETED pg_copy  run 01a2488d-d321-732e-84d6-faca290195a2  100 ms
   reads from where the last one ended. Keep the data folder on a volume.
 - **One run at a time**, so two runs never read the same bookmark. A FULL_TABLE stream's
   table is emptied first when the destination has `truncate_before_full_table_sync`.
-- **Not yet:** transformer blocks between the source and the destination are refused by
-  name.
+- **Transformers.** Python transformer blocks between the source and the destination run
+  in the service's Python worker, on each stream's records in turn, with the same code
+  MageML's server runs them with: up to `records_per_call` records a call as a DataFrame
+  (10,000 by default), the stream's schema following the columns they return. The image
+  then carries Python, pandas and MageML's transformer runner. Transformers in other
+  languages, and ones with conditions, are refused by name.
 
 The tutorial [Copy a table in a service](../guides/integration-service.md) exports one and runs it.
 

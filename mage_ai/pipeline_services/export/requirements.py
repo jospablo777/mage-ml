@@ -145,6 +145,9 @@ def _requirements(capture_: Capture) -> Dict[str, str]:
                 for p in capture_.manifest['pipelines'])
     if batch:
         candidates += ['pyarrow', 'pandas']
+    # A data integration pipeline's transformers run in pandas, through MageML's runner.
+    if capture_.integration_transformers:
+        candidates += ['pandas', 'mage_integrations.transformers.records']
     # Data integration connectors run as their Python programs (runtime python).
     for role, connector in capture_.integration_connectors:
         if connector.get('runtime') == 'python':

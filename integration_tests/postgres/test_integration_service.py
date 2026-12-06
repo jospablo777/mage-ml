@@ -3,7 +3,9 @@ A data integration pipeline exported as a service (executor/integration.rs): Pos
 PostgreSQL, its password an env_var() reference the service fills in. The service copies
 the stream on the engine, keeps its state, and a second run reads only the rows after the
 bookmark and updates by key. With `singer_runtime: python` on the destination, the same run
-writes with MageML's Python program; the run says which ran.
+writes with MageML's Python program; the run says which ran. A Python transformer between
+the two runs in the service's Python worker with the server's code: both write the same
+table.
 """
 import json
 import textwrap
@@ -15,7 +17,8 @@ from integration_tests.exported_services import RUST_BUILD_TIMEOUT, RunningServi
 from integration_tests.postgres.test_integrations import discover, select, singer_binary
 
 
-def build(project, postgres_settings, schema, tmp_path, destination_extra=''):
+def build(project, postgres_settings, schema, tmp_path, destination_extra='',
+          transformer=None, records_per_call=None):
     from mage_ai.data_preparation.models.block import Block
     from mage_ai.data_preparation.models.constants import PipelineType
     from mage_ai.data_preparation.models.pipeline import Pipeline
@@ -49,7 +52,18 @@ def build(project, postgres_settings, schema, tmp_path, destination_extra=''):
     with open(destination.file_path, 'w') as file:
         file.write(f'destination: postgresql\nconfig:\n{connection(schema)}{destination_extra}')
     pipeline.add_block(source)
-    pipeline.add_block(destination, upstream_block_uuids=[source.uuid])
+    last = source
+    if transformer is not None:
+        shape = Block.create(f'{name}_shape', 'transformer', project, language='python')
+        with open(shape.file_path, 'w') as file:
+            file.write(textwrap.dedent(transformer))
+        pipeline.add_block(shape, upstream_block_uuids=[source.uuid])
+        if records_per_call:
+            pipeline.blocks_by_uuid[shape.uuid].configuration = dict(
+                records_per_call=records_per_call)
+            pipeline.save()
+        last = shape
+    pipeline.add_block(destination, upstream_block_uuids=[last.uuid])
     return pipeline.uuid
 
 
@@ -79,15 +93,18 @@ def serve(mage_project, tmp_path, pipeline, postgres_settings):
     captured = export.capture(mage_project, [pipeline], name='copy')
     directory = export.write(captured, str(tmp_path / 'service'), force=True)
     manifest = json.loads((directory / 'service.json').read_text())
-    # The image: Python and mage-integrations only when a connector runs as its program.
-    python = any(manifest['pipelines'][0]['integration'][role]['runtime'] == 'python'
-                 for role in ('source', 'destination'))
+    # The image: Python and mage-integrations only when a connector runs as its program or
+    # a transformer runs.
+    integration = manifest['pipelines'][0]['integration']
+    programs = any(integration[role]['runtime'] == 'python'
+                   for role in ('source', 'destination'))
+    python = programs or bool(integration.get('transformers'))
     assert captured.needs_python == python
     # The connectors' programs are copied as MageML's own code is, with their packages.
     assert (directory / 'python/mage_integrations/destinations/postgresql/__init__.py'
             ).is_file() == python
     assert ('psycopg2-binary' in captured.requirements or 'psycopg2' in captured.requirements
-            ) == python, captured.requirements
+            ) == programs, captured.requirements
     service = RunningService(singer_binary(), directory, tmp_path / 'data',
                              COPY_PASSWORD=postgres_settings['password'])
     service.start()
@@ -161,19 +178,77 @@ def test_a_connector_can_run_as_its_python_program(mage_project, postgres_settin
         service.stop()
 
 
-def test_transformer_blocks_are_refused_by_name(mage_project, postgres_settings, schema,
-                                               tmp_path):
-    from mage_ai.data_preparation.models.block import Block
-    from mage_ai.data_preparation.models.pipeline import Pipeline
-    from mage_ai.pipeline_services import export
-    from mage_ai.pipeline_services.export import ExportError
+SHAPE = """
+    @transformer
+    def shape(df, *args, **kwargs):
+        df = df[df['id'] % 2 == 0].copy()
+        df['label'] = df['item'].str.upper()
+        df['stream_name'] = kwargs.get('stream')
+        return df
+"""
 
-    pipeline = build(mage_project, postgres_settings, schema, tmp_path)
-    loaded = Pipeline.get(pipeline, repo_path=mage_project)
-    transformer = Block.create(f'{pipeline}_shape', 'transformer', mage_project,
-                               language='python')
-    loaded.add_block(transformer, upstream_block_uuids=[loaded.data_loader.uuid])
-    with pytest.raises(ExportError) as raised:
-        export.capture(mage_project, [pipeline], name='copy')
-    text = str(raised.value)
-    assert f'transforms its records in {transformer.uuid}' in text
+
+def table(pg, schema):
+    """The copied table's columns and rows, without the write times."""
+    with pg.cursor() as cursor:
+        cursor.execute(
+            'SELECT column_name, data_type FROM information_schema.columns '
+            "WHERE table_schema = %s AND table_name = 'copied' "
+            "AND column_name NOT LIKE '_mage_%%' ORDER BY column_name", (schema,))
+        columns = cursor.fetchall()
+        names = ', '.join(f'"{name}"' for name, _ in columns)
+        cursor.execute(f'SELECT {names} FROM "{schema}".copied ORDER BY id')
+        rows = cursor.fetchall()
+    pg.rollback()
+    return columns, rows
+
+
+@pytest.mark.timeout(RUST_BUILD_TIMEOUT)
+def test_a_transformer_runs_in_the_service_as_on_the_server(
+        mage_project, postgres_settings, pg, schema, tmp_path, monkeypatch):
+    """A Python transformer between the source and the destination: the service runs it in
+    its Python worker with the server's code, so both write the same table (the export
+    refused transformers before)."""
+    from integration_tests.mage_runner import run_integration_pipeline
+
+    source_table(pg, schema, 1, 50)
+    pipeline = build(mage_project, postgres_settings, schema, tmp_path, transformer=SHAPE,
+                     records_per_call=7)
+    monkeypatch.setenv('COPY_PASSWORD', postgres_settings['password'])
+    monkeypatch.setenv('MAGE_ENGINE_PATH', str(singer_binary()))
+    run_integration_pipeline(pipeline)
+    on_server = table(pg, schema)
+    assert len(on_server[1]) == 25
+    assert ('label', 'text') in on_server[0] and ('stream_name', 'text') in on_server[0]
+    with pg.cursor() as cursor:
+        cursor.execute(f'DROP TABLE "{schema}".copied')
+    pg.commit()
+
+    service, manifest = serve(mage_project, tmp_path, pipeline, postgres_settings)
+    try:
+        [transformer] = manifest['pipelines'][0]['integration']['transformers']
+        assert transformer['per_call'] == 7
+        result = run(service, pipeline)
+        assert result['status'] == 'completed', (result, service.log.read_text()[-4000:])
+        assert table(pg, schema) == on_server
+        log = service.log.read_text()
+        assert f"Transformer {transformer['uuid']} read 50 records and wrote 25." in log
+    finally:
+        service.stop()
+
+
+def test_a_transformer_that_fails_fails_the_stream_with_its_error(
+        mage_project, postgres_settings, pg, schema, tmp_path):
+    source_table(pg, schema, 1, 5)
+    pipeline = build(mage_project, postgres_settings, schema, tmp_path, transformer="""
+        @transformer
+        def shape(df, *args, **kwargs):
+            raise ValueError('no shape today')
+    """)
+    service, _ = serve(mage_project, tmp_path, pipeline, postgres_settings)
+    try:
+        result = run(service, pipeline)
+        assert result['status'] == 'failed', result
+        assert 'no shape today' in json.dumps(result) + service.log.read_text()
+    finally:
+        service.stop()

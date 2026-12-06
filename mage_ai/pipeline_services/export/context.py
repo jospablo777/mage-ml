@@ -89,8 +89,10 @@ def write(capture_: Capture, out: str, force: bool = False) -> Path:
 
     if capture_.needs_python:
         _copy_mage_python(out_dir / 'python' / 'mage_ai')
-        if any(c.get('runtime') == 'python' for _, c in capture_.integration_connectors):
-            # The connectors' Python programs, the same code as this MageML's.
+        if capture_.integration_transformers or any(
+                c.get('runtime') == 'python' for _, c in capture_.integration_connectors):
+            # The connectors' Python programs and the transformers' runner, the same code as
+            # this MageML's.
             _copy_mage_integrations(out_dir / 'python' / 'mage_integrations')
         dependencies = [f'{name}=={version}' for name, version in capture_.requirements.items()]
         dependencies += model_requirements

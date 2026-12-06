@@ -134,3 +134,47 @@ class IntegrationExportTest(ExportTestCase):
         [(name, value)] = captured.local_env.items()
         self.assertEqual(password, {'$parts': [{'env': name}]})
         self.assertEqual(value, 'written-here')
+
+    def transformed(self, configuration=None):
+        """The pipeline's source, a Python transformer, then its destination."""
+        with open(self.pipeline.catalog_config_path, 'w') as file:
+            json.dump(dict(catalog=dict(streams=[stream('shop-orders')])), file)
+        blocks = []
+        for name, kind, language, code in (
+            ('source', 'data_loader', 'yaml', MYSQL),
+            ('clean', 'transformer', 'python', """
+                @transformer
+                def clean(df, *args, **kwargs):
+                    return df[df['amount'] > 0]
+            """),
+            ('destination', 'data_exporter', 'yaml', CLICKHOUSE),
+        ):
+            block = Block.create(f'{self.pipeline.uuid}_{name}', kind, self.repo_path,
+                                 language=language)
+            Path(block.file_path).write_text(textwrap.dedent(code))
+            self.pipeline.add_block(block, upstream_block_uuids=[b.uuid for b in blocks[-1:]])
+            blocks.append(block)
+        if configuration:
+            # A block's configuration lives in its pipeline's file.
+            self.pipeline.blocks_by_uuid[blocks[1].uuid].configuration = configuration
+            self.pipeline.save()
+        return blocks[1]
+
+    def test_a_python_transformer_runs_between_the_source_and_the_destination(self):
+        transformer = self.transformed(configuration=dict(records_per_call=500))
+        captured = self.capture()
+        [entry] = captured.manifest['pipelines'][0]['integration']['transformers']
+        self.assertEqual(entry['uuid'], transformer.uuid)
+        self.assertEqual(entry['per_call'], 500)
+        self.assertTrue(entry['file'].endswith(f'{transformer.uuid}.py'))
+        self.assertEqual(len(entry['sha256']), 64)
+        # Its worker: Python, MageML's runner of transformers, pandas.
+        self.assertTrue(captured.needs_python)
+        self.assertIn('pandas', captured.requirements)
+
+    def test_a_transformer_a_service_cannot_run_is_refused_by_name(self):
+        self.transformed(configuration=dict(records_per_call='lots'))
+        with self.assertRaises(ExportError) as raised:
+            self.capture()
+        self.assertIn('records_per_call must be a positive whole number',
+                      '\n'.join(raised.exception.problems))

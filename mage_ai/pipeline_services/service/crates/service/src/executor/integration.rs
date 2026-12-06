@@ -8,16 +8,20 @@
 //! stream keeps the destination's state in the service's data folder; an INCREMENTAL or
 //! LOG_BASED stream's next run reads from it (`update_source_state_from_destination_state`).
 //! A FULL_TABLE stream's table is emptied first when the destination's config has
-//! `truncate_before_full_table_sync`. A stream that fails fails the run; the streams after
-//! it do not start.
+//! `truncate_before_full_table_sync`. Transformer blocks run between the two, each on the
+//! stream's lines in the Python worker, as MageML's server runs them (the same code,
+//! `mage_integrations.transformers.records`). A stream that fails fails the run; the streams
+//! after it do not start.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use mage_service_core::io_config;
-use mage_service_core::manifest::{Integration, Pipeline, SingerConnector, SingerRuntime};
+use mage_service_core::manifest::{
+    Integration, IntegrationTransformer, Pipeline, SingerConnector, SingerRuntime,
+};
 use mage_service_core::protocol::{BlockStatus, RunStatus};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
@@ -172,13 +176,93 @@ async fn run_command(
 
 /// One stream of the run: source, then destination.
 #[allow(clippy::too_many_arguments)]
+/// One transformer on a stream's lines, in place, in the Python worker.
+async fn transform(
+    service: &Service,
+    pipeline_uuid: &str,
+    transformer: &IntegrationTransformer,
+    stream: &Value,
+    id: &str,
+    lines: &Path,
+    run: (&Map<String, Value>, &RunLog),
+    cancel: &CancellationToken,
+) -> Result<(), String> {
+    let (kwargs, log) = run;
+    let pool = service.python.as_ref().ok_or_else(|| {
+        format!(
+            "Transformer {} needs the image's Python, which this service has not.",
+            transformer.uuid
+        )
+    })?;
+    log.info(
+        Some(id),
+        &format!(
+            "Transforming stream {id} with {} ({} records per call).",
+            transformer.uuid, transformer.per_call
+        ),
+    );
+    let request = json!({
+        "op": "integration_transform",
+        "path": lines,
+        "stream": id,
+        "per_call": transformer.per_call,
+        "catalog_properties": stream
+            .get("schema")
+            .and_then(|s| s.get("properties"))
+            .cloned()
+            .unwrap_or_else(|| json!({})),
+        "block": {
+            "uuid": transformer.uuid,
+            "type": "transformer",
+            "file": service.project_dir().join(&transformer.file),
+            "configuration": transformer.configuration,
+            "pipeline_uuid": pipeline_uuid,
+            "sha256": transformer.sha256,
+        },
+        "kwargs": kwargs,
+    });
+    let reply = pool
+        .run(request, log.clone(), &transformer.uuid, None, cancel)
+        .await
+        .map_err(|e| format!("Transformer {}: {e}", transformer.uuid))?;
+    if reply.get("ok").and_then(Value::as_bool) != Some(true) {
+        let error = reply.get("error");
+        let message = error
+            .and_then(|e| e.get("message"))
+            .and_then(Value::as_str)
+            .unwrap_or("it failed");
+        if let Some(details) = error
+            .and_then(|e| e.get("details"))
+            .and_then(Value::as_str)
+            .filter(|d| !d.is_empty())
+        {
+            log.error(Some(id), details);
+        }
+        return Err(format!("Transformer {}: {message}", transformer.uuid));
+    }
+    let count = |key: &str| reply.get(key).and_then(Value::as_u64).unwrap_or(0);
+    log.info(
+        Some(id),
+        &format!(
+            "Transformer {} read {} records and wrote {}.",
+            transformer.uuid,
+            count("records_read"),
+            count("records_written")
+        ),
+    );
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn run_stream(
     service: &Service,
+    pipeline_uuid: &str,
     integration: &Integration,
     stream: &Value,
     id: &str,
     state_dir: &Path,
     run_dir: &Path,
+    kwargs: &Map<String, Value>,
     log: &RunLog,
     cancel: &CancellationToken,
 ) -> Result<(), String> {
@@ -246,6 +330,23 @@ async fn run_stream(
         cancel,
     )
     .await?;
+
+    for transformer in &integration.transformers {
+        if cancel.is_cancelled() {
+            return Err("The run was cancelled.".into());
+        }
+        transform(
+            service,
+            pipeline_uuid,
+            transformer,
+            stream,
+            id,
+            &lines,
+            (kwargs, log),
+            cancel,
+        )
+        .await?;
+    }
 
     let mut destination_settings = settings(service, &integration.destination);
     if let (Some(table), Value::Object(map)) = (
@@ -316,12 +417,14 @@ fn runtime_name(runtime: SingerRuntime) -> &'static str {
 }
 
 /// The run's streams, one after another.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_streams(
     service: &Arc<Service>,
     pipeline: &Pipeline,
     integration: &Integration,
     run_id: &str,
     run_dir: &Path,
+    kwargs: &Map<String, Value>,
     log: &RunLog,
     cancel: &CancellationToken,
 ) -> Result<(), (RunStatus, String)> {
@@ -339,11 +442,13 @@ pub(crate) async fn run_streams(
         let _ = service.ledger.start_block(run_id, id, 1);
         let result = run_stream(
             service,
+            &pipeline.uuid,
             integration,
             stream,
             id,
             &states.join(slug(id)),
             run_dir,
+            kwargs,
             log,
             cancel,
         )

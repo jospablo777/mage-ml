@@ -81,6 +81,7 @@ pub async fn execute_run(service: Arc<Service>, run_id: String, cancel: Cancella
                     integration,
                     &run_id,
                     &run_dir,
+                    &kwargs,
                     &log,
                     &cancel,
                 )

@@ -216,6 +216,21 @@ pub(crate) struct Common {
     pub(crate) ledger_migrate: Switch,
 }
 
+impl Common {
+    /// The service's folders and the worker as absolute paths. Python workers start in the
+    /// project's folder, where a relative `--dir ./orders-service` named nothing: their
+    /// script and the blocks' files were not found (I-845).
+    pub(crate) fn absolutize(&mut self) {
+        self.dir = absolute(&self.dir);
+        self.data = self.data.as_ref().map(absolute);
+        self.worker = self.worker.as_ref().map(absolute);
+    }
+}
+
+fn absolute(path: &PathBuf) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.clone())
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 pub(crate) enum LogFormat {
     Text,
@@ -279,4 +294,33 @@ pub(crate) struct RunArgs {
     /// Print the run as JSON instead of a table.
     #[arg(long)]
     pub(crate) json: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_folders_become_absolute() {
+        let mut cli = Cli::parse_from([
+            "mage-service",
+            "--dir",
+            "./orders-service",
+            "--data",
+            "orders-data",
+            "--worker",
+            "w.py",
+        ]);
+        cli.common.absolutize();
+        let here = std::env::current_dir().unwrap();
+        assert!(cli.common.dir.is_absolute());
+        assert!(cli.common.dir.starts_with(&here));
+        assert!(cli.common.dir.ends_with("orders-service"));
+        assert_eq!(cli.common.data, Some(here.join("orders-data")));
+        assert_eq!(cli.common.worker, Some(here.join("w.py")));
+        // An absolute folder stays as it is.
+        let mut cli = Cli::parse_from(["mage-service", "--dir", "/srv/svc"]);
+        cli.common.absolutize();
+        assert_eq!(cli.common.dir, PathBuf::from("/srv/svc"));
+    }
 }

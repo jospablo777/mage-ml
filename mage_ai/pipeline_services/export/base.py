@@ -127,6 +127,15 @@ class Capture:
         ]
 
     @property
+    def integration_transformers(self) -> List[Dict]:
+        """Each data integration pipeline's Python transformers."""
+        return [
+            transformer
+            for p in self.manifest['pipelines'] if p.get('integration')
+            for transformer in p['integration'].get('transformers') or []
+        ]
+
+    @property
     def connector_kinds(self) -> Set[str]:
         kinds = set()
         for stream in self.streams:
@@ -201,7 +210,7 @@ class Capture:
         # The Python worker runs R blocks too, with Mage's R runner, and SQL blocks; a
         # stream's SQL blocks run in the engine.
         # Stream sinks the engine has no connector for run MageML's sink classes there too.
-        return any(
+        return bool(self.integration_transformers) or any(
             c.get('runtime') == 'python' for _, c in self.integration_connectors
         ) or any(
             b['language'] in ('python', 'r')

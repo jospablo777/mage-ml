@@ -25,7 +25,7 @@ def _pipeline_entry(pipeline, project: Path, repo_config, capture_: Capture,
     if str(pipeline.type) in ('streaming', 'PipelineType.STREAMING'):
         return _stream_pipeline_entry(pipeline, project, repo_config, capture_, problems)
     if str(pipeline.type) in ('integration', 'PipelineType.INTEGRATION'):
-        return _integration_pipeline_entry(pipeline, capture_, problems)
+        return _integration_pipeline_entry(pipeline, project, repo_config, capture_, problems)
     if str(pipeline.type) not in ('python', 'PipelineType.PYTHON'):
         problems.append(
             f'{prefix} is a {pipeline.type} pipeline; services run batch and streaming pipelines.'
@@ -126,24 +126,65 @@ def _flat_settings(config: Dict, prefix: str = ''):
             yield dotted, value
 
 
-def _integration_pipeline_entry(pipeline, capture_: Capture,
+def _integration_transformers(pipeline, project: Path, repo_config, capture_: Capture,
+                               problems: List[str]) -> Optional[List[Dict]]:
+    """
+    The pipeline's Python transformer blocks, in order: the service runs each on a stream's
+    lines in its Python worker, as MageML's server does (records_per_call records a call).
+    """
+    from mage_ai.data_preparation.models.block.integration.records import (
+        records_per_call,
+    )
+
+    prefix = f'Pipeline {pipeline.uuid}'
+    transformers = []
+    failed = False
+    for block in pipeline.blocks:
+        if str(getattr(block.type, 'value', block.type)) != 'transformer':
+            continue
+        where = f'{prefix}, block {block.uuid}'
+        language = str(getattr(block.language, 'value', block.language))
+        if language != 'python':
+            problems.append(f'{where} is written in {language}; services run the Python '
+                            'transformers of data integration pipelines.')
+            failed = True
+            continue
+        entry = _block_entry(pipeline, block, project, repo_config, capture_, problems, {},
+                             stream=True)
+        if entry is None:
+            failed = True
+            continue
+        if entry.get('conditions'):
+            problems.append(f'{where} has conditions, which data integration transformers '
+                            'do not run.')
+            failed = True
+            continue
+        try:
+            per_call = records_per_call(block.configuration)
+        except ValueError as error:
+            problems.append(f'{where}: {error}')
+            failed = True
+            continue
+        transformers.append(dict(
+            uuid=entry['uuid'], file=entry['file'], sha256=entry['sha256'],
+            per_call=per_call, configuration=entry['configuration'],
+        ))
+    return None if failed else transformers
+
+
+def _integration_pipeline_entry(pipeline, project: Path, repo_config, capture_: Capture,
                                 problems: List[str]) -> Optional[Dict]:
     """
     A data integration pipeline: its source's streams copied into its destination by the
-    service, one stream after another (executor/integration.rs). Each stream as the
-    pipeline's catalog has it; a stream whose selection is off is left out. Transformer
-    blocks between the source and the destination are not run by services yet.
+    service, one stream after another (executor/integration.rs), through its Python
+    transformer blocks. Each stream as the pipeline's catalog has it; a stream whose
+    selection is off is left out.
     """
     import json
 
     prefix = f'Pipeline {pipeline.uuid}'
-    transformers = [b.uuid for b in pipeline.blocks
-                    if str(getattr(b.type, 'value', b.type)) == 'transformer']
-    if transformers:
-        problems.append(
-            f'{prefix} transforms its records in {", ".join(transformers)}; services copy a '
-            'source into a destination as it is, without transformer blocks, for now.')
-        return None
+    transformers = _integration_transformers(pipeline, project, repo_config, capture_,
+                                             problems)
     source = _integration_connector(pipeline.data_loader, 'source', pipeline, capture_,
                                     problems)
     destination = _integration_connector(pipeline.data_exporter, 'destination', pipeline,
@@ -164,8 +205,11 @@ def _integration_pipeline_entry(pipeline, capture_: Capture,
         streams.append(_json_safe(stream))
     if not streams:
         problems.append(f'{prefix} has no selected stream.')
-    if source is None or destination is None or not streams:
+    if source is None or destination is None or not streams or transformers is None:
         return None
+    integration = dict(source=source, destination=destination, streams=streams)
+    if transformers:
+        integration['transformers'] = transformers
     return dict(
         uuid=pipeline.uuid,
         name=pipeline.name or pipeline.uuid,
@@ -175,7 +219,7 @@ def _integration_pipeline_entry(pipeline, capture_: Capture,
         variables=_json_safe(getattr(pipeline, 'variables', None) or {}),
         blocks=[],
         triggers=_triggers(pipeline, capture_.notes, problems),
-        integration=dict(source=source, destination=destination, streams=streams),
+        integration=integration,
     )
 
 

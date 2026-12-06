@@ -19,9 +19,11 @@ def report(capture_: Capture) -> str:
         if integration:
             source, destination = integration['source'], integration['destination']
             streams = [s.get('tap_stream_id') or s.get('stream') for s in integration['streams']]
+            transformers = [t['uuid'] for t in integration.get('transformers') or []]
+            through = f" through {', '.join(transformers)}" if transformers else ''
             lines.append(f"{pipeline['uuid']}: data integration, {source['name']} "
                          f"({source['runtime']}) to {destination['name']} "
-                         f"({destination['runtime']}), {len(streams)} stream(s): "
+                         f"({destination['runtime']}){through}, {len(streams)} stream(s): "
                          f"{', '.join(streams)}")
         else:
             lines.append(f"{pipeline['uuid']}: {len(pipeline['blocks'])} blocks, "

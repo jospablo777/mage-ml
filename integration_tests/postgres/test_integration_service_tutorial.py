@@ -70,8 +70,10 @@ def test_the_tutorial_runs_as_written(postgres_settings, pg, tmp_path):
             'shop_project/pipelines/copy_orders/metadata.yaml',
             'shop_project/data_loaders/orders_source.yaml',
             'shop_project/data_exporters/orders_destination.yaml',
+            # The transformer step's pipeline.
+            'shop_project/pipelines/copy_orders/metadata.yaml',
         ]
-        for name, code in files:
+        for name, code in files[:3]:
             path = tmp_path / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(localized(code, postgres_settings, shop, warehouse) + '\n')
@@ -110,6 +112,26 @@ def test_the_tutorial_runs_as_written(postgres_settings, pg, tmp_path):
             assert cursor.fetchone() == (120, 120)
         pg.rollback()
 
+        # The page's transformer step: its file, the pipeline with it, the export and a run.
+        [(transformer_name, transformer_code)] = blocks(text, 'python')
+        assert transformer_name == 'shop_project/transformers/label_orders.py'
+        (tmp_path / transformer_name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / transformer_name).write_text(transformer_code + '\n')
+        (tmp_path / files[3][0]).write_text(files[3][1] + '\n')
+        step = next(c for c in bash if c.startswith('mage export service') and '--force' in c)
+        transformed_export, transformed_run = step.splitlines()
+        printed = subprocess.run(
+            [*MAGE, *shlex.split(transformed_export)[1:]], cwd=tmp_path, env=env,
+            capture_output=True, text=True, timeout=600)
+        assert printed.returncode == 0, printed.stdout[-3000:] + printed.stderr[-3000:]
+        assert shown[3] in printed.stdout, printed.stdout
+        third = shell(transformed_run.replace('mage-service', engine))
+        assert 'COMPLETED copy_orders' in third, third
+        with pg.cursor() as cursor:
+            cursor.execute(f'SELECT label FROM {warehouse}.orders WHERE id = 120')
+            assert cursor.fetchone() == ('ITEM 120',)
+        pg.rollback()
+
         # The page's Python variant: the line the export prints for it.
         destination = tmp_path / 'shop_project/data_exporters/orders_destination.yaml'
         destination.write_text(destination.read_text() + '  singer_runtime: python\n')
@@ -117,7 +139,7 @@ def test_the_tutorial_runs_as_written(postgres_settings, pg, tmp_path):
             [*MAGE, *shlex.split(export)[1:], '--force'], cwd=tmp_path, env=env,
             capture_output=True, text=True, timeout=600)
         assert python_export.returncode == 0, python_export.stdout[-3000:]
-        assert shown[3] in python_export.stdout, python_export.stdout
+        assert shown[4] in python_export.stdout, python_export.stdout
         assert json.loads((tmp_path / 'orders-service/service.json').read_text())[
             'pipelines'][0]['integration']['destination']['runtime'] == 'python'
     finally:

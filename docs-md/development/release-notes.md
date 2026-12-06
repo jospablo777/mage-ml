@@ -10,12 +10,17 @@
   connectors (I-832). `singer_runtime: python` on a source or destination runs MageML's
   Python program instead, and the image then carries Python and the connector's
   libraries; a connector the engine does not have runs as its Python program by itself.
-  Secrets stay environment references. Transformer blocks between the source and the
-  destination are refused by name for now.
+  Secrets stay environment references. Python transformer blocks between the source and
+  the destination run in the service's Python worker with the server's code
+  (`mage_integrations.transformers.records`, shared by both), so a pipeline writes the same
+  table in MageML and in its service.
   ([guide](../production/export-a-service.md#data-integration-pipelines),
   [tutorial](../guides/integration-service.md))
+- `mage-service --dir ./folder`, a relative folder, failed every Python block: the worker
+  started in the project's folder, where the relative paths of its script and the blocks
+  named nothing. The service's folders are made absolute when it starts (I-845).
 
-### MySQL changes from the binary log
+### Sources: changes from the database's log, and more values
 
 - The MySQL source reads `LOG_BASED` streams: the first sync reads the table, each later
   one reads the table's changes from the binary log up to where it ended when the sync

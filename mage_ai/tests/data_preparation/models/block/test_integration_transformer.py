@@ -4,12 +4,10 @@ import textwrap
 from unittest.mock import MagicMock, PropertyMock, patch
 
 from mage_ai.data_preparation.models.block.integration import TransformerBlock
-from mage_ai.data_preparation.models.block.integration.records import (
-    records_frame,
-    records_per_call,
-)
+from mage_ai.data_preparation.models.block.integration.records import records_per_call
 from mage_ai.data_preparation.models.constants import BlockType
 from mage_ai.tests.base_test import TestCase
+from mage_integrations.transformers.records import records_frame
 
 SCHEMA = dict(
     type='SCHEMA',

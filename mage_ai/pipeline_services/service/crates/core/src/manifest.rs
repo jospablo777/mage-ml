@@ -260,6 +260,30 @@ pub struct Integration {
     /// Each selected stream's catalog entry, as MageML's catalog has it (`tap_stream_id`,
     /// `schema`, `metadata`, `replication_method`, `destination_table`, ...).
     pub streams: Vec<Value>,
+    /// Python transformer blocks between the source and the destination, in order: each
+    /// runs on a stream's lines in the Python worker, as MageML's server runs it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transformers: Vec<IntegrationTransformer>,
+}
+
+/// A data integration pipeline's transformer block.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct IntegrationTransformer {
+    pub uuid: String,
+    /// The block's file, from the project's folder.
+    pub file: String,
+    #[serde(default)]
+    pub sha256: Option<String>,
+    /// Records of a stream one call of the transformer gets (`records_per_call`).
+    #[serde(default = "default_records_per_call")]
+    pub per_call: u32,
+    #[serde(default)]
+    pub configuration: Value,
+}
+
+fn default_records_per_call() -> u32 {
+    10_000
 }
 
 /// A Singer connector as MageML names it (`postgresql`) with its settings.
@@ -1213,11 +1237,12 @@ impl Pipeline {
                 .chain(std::iter::once(&stream.source))
                 .any(|connector| connector.kind == ConnectorKind::Python)
         });
-        // A data integration connector run as its Python program.
+        // A data integration connector run as its Python program, or a transformer.
         let integration = self.integration.as_ref().is_some_and(|i| {
-            [&i.source, &i.destination]
-                .iter()
-                .any(|c| c.runtime == SingerRuntime::Python)
+            !i.transformers.is_empty()
+                || [&i.source, &i.destination]
+                    .iter()
+                    .any(|c| c.runtime == SingerRuntime::Python)
         });
         blocks || sinks || integration
     }
@@ -1447,6 +1472,19 @@ impl Pipeline {
                     problems.push(format!("Pipeline {name}: the {role} has no name."));
                 }
             }
+            for transformer in &integration.transformers {
+                if transformer.uuid.is_empty() || transformer.file.is_empty() {
+                    problems.push(format!(
+                        "Pipeline {name}: a transformer has no uuid or no file."
+                    ));
+                }
+                if transformer.per_call == 0 {
+                    problems.push(format!(
+                        "Pipeline {name}: transformer {} takes 0 records per call.",
+                        transformer.uuid
+                    ));
+                }
+            }
         }
         if let Some(stream) = &self.stream {
             problems.extend(self.validate_stream(stream));
@@ -1645,6 +1683,23 @@ mod tests {
             "streams": []
         }));
         assert!(empty.validate(None).join("\n").contains("copies no stream"));
+        // Transformers run in the Python worker; each needs a file and a positive batch.
+        let transformed = integration_manifest(json!({
+            "source": connector("mysql"), "destination": connector("postgresql"),
+            "streams": [{"tap_stream_id": "a"}],
+            "transformers": [{"uuid": "clean", "file": "transformers/clean.py"},
+                             {"uuid": "", "file": "x.py", "per_call": 0}]
+        }));
+        let pipeline = &transformed.pipelines[0];
+        assert!(pipeline.needs_python());
+        let transformers = &pipeline.integration.as_ref().unwrap().transformers;
+        assert_eq!(transformers[0].per_call, 10_000);
+        let problems = transformed.validate(None).join("\n");
+        assert!(
+            problems.contains("a transformer has no uuid or no file"),
+            "{problems}"
+        );
+        assert!(problems.contains("takes 0 records per call"), "{problems}");
     }
 
     #[test]

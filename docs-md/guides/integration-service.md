@@ -145,6 +145,58 @@ mage-service --dir ./orders-service --data ./orders-data run copy_orders
 The second run reads from the bookmark the first saved in `./orders-data`: the last row
 again, updated by `id`, and the 20 new rows. `warehouse.orders` has 120 rows, none twice.
 
+## Transform the records on the way
+
+A Python transformer between the source and the destination runs in the service's Python
+worker, with the same code MageML's server runs it with: up to `records_per_call` records
+(10,000 by default) a call, as a DataFrame. Add one that labels each order:
+
+```python
+@transformer
+def label(df, *args, **kwargs):
+    df['label'] = df['item'].str.upper()
+    return df
+```
+
+Put it between the two blocks:
+
+```yaml
+blocks:
+- uuid: orders_source
+  type: data_loader
+  language: yaml
+  upstream_blocks: []
+  downstream_blocks: [label_orders]
+- uuid: label_orders
+  type: transformer
+  language: python
+  upstream_blocks: [orders_source]
+  downstream_blocks: [orders_destination]
+- uuid: orders_destination
+  type: data_exporter
+  language: yaml
+  upstream_blocks: [label_orders]
+  downstream_blocks: []
+name: copy_orders
+type: integration
+uuid: copy_orders
+```
+
+Export again over the same folder; the line names the transformer, and the image now
+carries Python and pandas:
+
+```bash
+mage export service shop_project copy_orders --out ./orders-service --force
+mage-service --dir ./orders-service --data ./orders-data run copy_orders
+```
+
+```text
+copy_orders: data integration, postgresql (engine) to postgresql (engine) through label_orders, 1 stream(s): orders
+```
+
+The run reads from the bookmark, so the rows it reads carry the new `label` column: order
+120 again, as `ITEM 120`, and every row added from now on.
+
 ## Run a connector as its Python program
 
 Add `singer_runtime: python` to a source's or destination's `config` and export again: the
@@ -152,7 +204,7 @@ service runs MageML's earlier Python program for that connector, and the image c
 Python and the connector's libraries. The export's line says so:
 
 ```text
-copy_orders: data integration, postgresql (engine) to postgresql (python), 1 stream(s): orders
+copy_orders: data integration, postgresql (engine) to postgresql (python) through label_orders, 1 stream(s): orders
 ```
 
 ## Clean up
