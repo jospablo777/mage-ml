@@ -1,0 +1,120 @@
+"""
+Checks to run before pushing to main: what CI found most often after a push were files
+generated from the code and not generated again (API contracts, the CLI command list, the
+frontend builds, docs-md), pins and locks left behind, and integration tests of changed code
+not run. This runs the fast checks every time and names the integration test folders the
+changed files touch.
+
+    uv run --no-sync python scripts/dev/prepush.py            # changes since origin/main
+    uv run --no-sync python scripts/dev/prepush.py --base HEAD~3
+
+Exit 1 when a check fails; the folders it names are advice (run them before pushing).
+"""
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Each guards files generated from the code, or pins that must agree; all run in seconds.
+FAST_TESTS = [
+    'mage_ai/tests/api/contracts',
+    'mage_ai/tests/test_dependency_contracts.py::CliContractTest',
+    'mage_ai/tests/test_docs_markdown.py',
+    'mage_ai/tests/release/test_package_pins.py',
+    'mage_ai/tests/test_integration_service_locks.py',
+    'mage_ai/tests/pipeline_services/test_gateway_columns.py',
+    'mage_ai/tests/data_integrations/test_singer_runtime.py::ConnectorExtrasTest',
+]
+FRONTEND_TEST = 'mage_ai/tests/server/test_frontend_builds.py'
+
+# Changed path prefix -> integration test folders whose tests cover it.
+INTEGRATION = [
+    ('mage_ai/pipeline_services/service/crates/connector-postgres', ['postgres']),
+    ('mage_ai/pipeline_services/service/crates/connector-mysql', ['mysql']),
+    ('mage_ai/pipeline_services/service/crates/connector-mssql', ['mssql']),
+    ('mage_ai/pipeline_services/service/crates/connector-mongodb', ['mongodb']),
+    ('mage_ai/pipeline_services/service/crates/connector-search', ['search']),
+    ('mage_ai/pipeline_services/service/crates/connector-dynamodb', ['dynamodb']),
+    ('mage_ai/pipeline_services/service/crates/connector-clickhouse', ['clickhouse']),
+    ('mage_ai/pipeline_services/service/crates/connector-kafka', ['kafka', 'streaming']),
+    ('mage_ai/pipeline_services/service/crates/connector-objectstore', ['s3']),
+    ('mage_ai/pipeline_services/service/crates/connector-delta', ['delta']),
+    ('mage_ai/pipeline_services/service/crates/connector-iceberg', ['iceberg']),
+    ('mage_ai/pipeline_services/service/crates/singer', ['postgres', 'mysql']),
+    ('mage_ai/pipeline_services/service/crates/ledger', ['postgres']),
+    ('mage_ai/pipeline_services/service/crates/service/src/rollout', ['models']),
+    ('mage_ai/pipeline_services/service/crates/service/src/gateway', ['gateway']),
+    ('mage_ai/pipeline_services/service/crates/service/src/stream', ['streaming', 'kafka']),
+    ('mage_ai/pipeline_services/models.py', ['models']),
+    ('mage_ai/pipeline_services/export', ['postgres', 'streaming']),
+    ('mage_ai/data_integrations', ['postgres', 'mysql']),
+    ('mage_integrations/', ['postgres', 'mysql']),
+    ('mage_ai/streaming', ['streaming', 'kafka']),
+    ('integration_tests/', []),
+]
+
+
+def changed(base: str) -> list:
+    output = subprocess.run(
+        ['git', 'diff', '--name-only', f'{base}...HEAD'], cwd=ROOT, capture_output=True,
+        text=True, check=True,
+    ).stdout.split()
+    staged = subprocess.run(['git', 'diff', '--name-only', 'HEAD'], cwd=ROOT,
+                            capture_output=True, text=True, check=True).stdout.split()
+    return sorted(set(output) | set(staged))
+
+
+def run(title: str, command: list) -> bool:
+    print(f'== {title}', flush=True)
+    done = subprocess.run(command, cwd=ROOT)
+    if done.returncode:
+        print(f'FAILED: {title}', flush=True)
+    return done.returncode == 0
+
+
+def folders(paths: list) -> list:
+    found = []
+    for path in paths:
+        for prefix, names in INTEGRATION:
+            if path.startswith(prefix):
+                if prefix == 'integration_tests/':
+                    parts = path.split('/')
+                    names = [parts[1]] if len(parts) > 2 else []
+                found += [n for n in names if n not in found]
+    # Only folders with tests of their own (integration_tests/services holds images).
+    return [n for n in found if any((ROOT / 'integration_tests' / n).glob('test_*.py'))]
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--base', default='origin/main')
+    args = parser.parse_args(argv)
+    paths = changed(args.base)
+    print(f'{len(paths)} changed file(s) since {args.base}')
+    ok = True
+    python = [p for p in paths if p.endswith('.py') and (ROOT / p).exists()]
+    if python:
+        ok &= run('ruff', ['uv', 'run', '--no-sync', 'ruff', 'check', *python])
+    if any(p.endswith('.rs') for p in paths):
+        ok &= run('cargo fmt', ['cargo', 'fmt', '--all', '--check',
+                                '--manifest-path',
+                                'mage_ai/pipeline_services/service/Cargo.toml'])
+    tests = list(FAST_TESTS)
+    if any(p.startswith('mage_ai/frontend/') for p in paths):
+        tests.append(FRONTEND_TEST)
+    ok &= run('generated files, pins and locks',
+              [sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider',
+               '-p', 'no:warnings', *tests])
+    names = folders(paths)
+    if names:
+        print('Integration tests the changes touch (run before pushing):')
+        for name in names:
+            print(f'  make -C integration_tests test TESTS=integration_tests/{name}')
+    print('OK' if ok else 'Some checks failed.')
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
