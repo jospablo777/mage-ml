@@ -1127,7 +1127,7 @@ async fn read_log(
 }
 
 /// A replica id for this connection: one the server's other replicas are unlikely to use.
-fn random_server_id() -> u32 {
+pub(crate) fn random_server_id() -> u32 {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.subsec_nanos())

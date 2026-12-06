@@ -12,7 +12,8 @@
 //! when its batch is the last (no `_limit`), ends with a STATE of the log position to read
 //! from ([`SourceSession::log_position`]); with one, the changes after it are read from the
 //! log ([`SourceSession::read_changes`]). Both write the `_mage_deleted_at` and `lsn`
-//! columns.
+//! columns. MySQL's LOG_BASED streams read its binary log the same way; their `lsn` is a
+//! position in it (the file's number times 2^32, plus the offset).
 
 use crate::{PyValue, SingerError};
 
@@ -573,16 +574,11 @@ fn plan_stream(
         .and_then(|b| b.get(&tap_stream_id));
     // `_replication_method`: a LOG_BASED stream without a log position reads its table.
     let log = if method == "LOG_BASED" {
-        if matches!(dialect, SqlDialect::MySql) {
-            return Err(invalid(format!(
-                "Stream {tap_stream_id}: LOG_BASED streams read PostgreSQL's write-ahead log; \
-                 the MySQL source reads FULL_TABLE and INCREMENTAL streams."
-            )));
-        }
         if matches!(dialect, SqlDialect::MsSql { .. }) {
             return Err(invalid(format!(
-                "Stream {tap_stream_id}: LOG_BASED streams read PostgreSQL's write-ahead log; \
-                 the SQL Server source reads FULL_TABLE and INCREMENTAL streams."
+                "Stream {tap_stream_id}: LOG_BASED streams read PostgreSQL's write-ahead log \
+                 or MySQL's binary log; the SQL Server source reads FULL_TABLE and INCREMENTAL \
+                 streams."
             )));
         }
         Some(match stream_bookmarks.and_then(|b| b.get(LSN_COLUMN)) {
@@ -925,6 +921,17 @@ impl RowLines<'_> {
                 )))
             }
         }
+    }
+
+    /// LOG_BASED: a STATE line of the stream's log position, after the lines buffered. A
+    /// read that found no change of the stream still moves its bookmark past the log it
+    /// read, so the next sync does not read that log again.
+    pub fn bookmark(&mut self, position: u64) {
+        let render = self.stream.render.get_or_init(|| Render::new(self.stream));
+        self.lines.push_str(&render.state);
+        self.lines
+            .push_str(&format!("\"{LSN_COLUMN}\": {position}}}}}}}}}\n"));
+        self.buffered_lsn = Some(position);
     }
 
     /// Writes the buffered lines.
@@ -1412,12 +1419,53 @@ mod tests {
             &postgres,
         );
         assert!(text.unwrap_err().to_string().contains("not a log position"));
-        let mysql = one(&catalog(""), None, &SqlDialect::MySql);
+        // MySQL reads its binary log the same way (I-835); SQL Server has no log read.
+        let mysql = one(
+            &catalog(""),
+            Some(r#"{"bookmarks": {"t": {"lsn": 51539607556}}}"#),
+            &SqlDialect::MySql,
+        )
+        .unwrap();
+        assert_eq!(
+            mysql.log,
+            Some(LogMode::Changes {
+                after: (12 << 32) + 4
+            })
+        );
+        let mssql = one(
+            &catalog(""),
+            None,
+            &SqlDialect::MsSql {
+                schema: "dbo".into(),
+            },
+        );
         assert!(
-            mysql
+            mssql
                 .unwrap_err()
                 .to_string()
-                .contains("the MySQL source reads FULL_TABLE")
+                .contains("the SQL Server source reads FULL_TABLE")
         );
+        // A bookmark line moves the stream past the log read, with no change written.
+        let plan = changes;
+        let mut out: Vec<u8> = Vec::new();
+        let mut rows = RowLines {
+            stream: &plan,
+            out: &mut out,
+            read: 0,
+            buffered: 0,
+            lines: String::new(),
+            written_lsn: None,
+            buffered_lsn: None,
+        };
+        rows.bookmark(8192);
+        rows.write().unwrap();
+        assert_eq!(rows.written_lsn(), Some(8192));
+        assert_eq!(rows.read(), 0);
+        let line = String::from_utf8(out).unwrap();
+        assert_eq!(
+            line,
+            "{\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"t\": {\"lsn\": 8192}}}}\n"
+        );
+        PyValue::parse(line.trim()).unwrap();
     }
 }

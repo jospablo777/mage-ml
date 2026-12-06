@@ -37,6 +37,7 @@ mod ddl;
 mod gtid;
 pub mod singer;
 pub mod singer_destination;
+mod singer_log;
 pub mod singer_source;
 pub mod sink;
 mod values;

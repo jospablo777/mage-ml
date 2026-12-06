@@ -29,6 +29,7 @@ import {
   ColumnTypeEnum,
   IntegrationDestinationEnum,
   IntegrationSourceEnum,
+  LOG_BASED_SOURCES,
   MetadataKeyEnum,
   PropertyMetadataType,
   ReplicationMethodEnum,
@@ -686,12 +687,12 @@ function SchemaTable({
                     only new records (<Text bold inline monospace>
                       {ReplicationMethodEnum.INCREMENTAL}
                     </Text>)?
-                    {source === IntegrationSourceEnum.POSTGRESQL &&
+                    {LOG_BASED_SOURCES.includes(source) &&
                       <Text>
                         Log-based incremental replication (<Text bold inline monospace>
                           {ReplicationMethodEnum.LOG_BASED}
                         </Text>)
-                        is also available for PostgreSQL sources.
+                        is also available: it reads the changes from the database&apos;s log.
                       </Text>
                     }
                   </Text>
@@ -711,9 +712,8 @@ function SchemaTable({
               >
                 <option value="" />
                 {Object.values(ReplicationMethodEnum)
-                  .filter(method => (source === IntegrationSourceEnum.POSTGRESQL
-                    ? true
-                    : method !== ReplicationMethodEnum.LOG_BASED))
+                  .filter(method => (LOG_BASED_SOURCES.includes(source)
+                    || method !== ReplicationMethodEnum.LOG_BASED))
                   .map(method => (
                     <option key={method} value={method}>
                       {method}

@@ -15,6 +15,17 @@
   ([guide](../production/export-a-service.md#data-integration-pipelines),
   [tutorial](../guides/integration-service.md))
 
+### MySQL changes from the binary log
+
+- The MySQL source reads `LOG_BASED` streams: the first sync reads the table, each later
+  one reads the table's changes from the binary log up to where it ended when the sync
+  began, deletes marked with `_mage_deleted_at`. Every value is what a full read of the row
+  gives. A purged or foreign bookmark, a missing `binlog_row_metadata=FULL` or replication
+  privilege stops the sync with what to do. The Python source refused `LOG_BASED`, and
+  the UI offered it for PostgreSQL only; it now offers it for MySQL and MongoDB too
+  (I-835). ([guide](../data-integrations/sources/mysql.md#log-based-replication),
+  [tutorial](../guides/mysql-log-based.md))
+
 ### Output of Singer taps into the engine's destinations
 
 - The PostgreSQL, MySQL, SQL Server and Trino destinations take what standard Singer taps

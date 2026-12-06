@@ -6,6 +6,8 @@
 //! mysql-connector converts its type ([`mage_singer::mysqltext`]), in the session the
 //! Python connection sets: time zone `+00:00`, UTF-8 (utf8mb4).
 //!
+//! LOG_BASED streams read the table, then the binary log ([`crate::singer_log`]).
+//!
 //! `connection_method: ssh_tunnel` opens a tunnel through the bastion ([`mage_ssh_tunnel`]);
 //! `conn_kwargs` takes mysql-connector's TLS, timeout and time zone arguments
 //! ([`crate::singer`]).
@@ -13,7 +15,9 @@
 use std::io::Write;
 
 use mage_singer::mysqltext::{Caster, caster, decode};
-use mage_singer::source::{Batch, Log, RowLines, SourceSession, SqlDialect, StreamPlan, plan};
+use mage_singer::source::{
+    Batch, Log, LogMode, RowLines, SourceSession, SqlDialect, StreamPlan, plan,
+};
 use mage_singer::{PyValue, RetryPolicy, SingerError};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Value};
@@ -54,6 +58,7 @@ pub fn sync(
         handle,
         settings,
         conn: None,
+        log_starts: Default::default(),
     };
     let counts = mage_singer::source::sync(
         &plans,
@@ -71,6 +76,9 @@ struct Session<'a> {
     handle: &'a Handle,
     settings: Settings,
     conn: Option<Conn>,
+    /// LOG_BASED streams read whole: where the binary log ended before the table's read,
+    /// which the next sync reads the log from.
+    log_starts: std::collections::HashMap<String, u64>,
 }
 
 impl Session<'_> {
@@ -91,7 +99,51 @@ impl SourceSession for Session<'_> {
             .conn
             .as_mut()
             .ok_or_else(|| SingerError::Retryable("No connection.".into()))?;
+        if stream.log == Some(LogMode::Initial)
+            && !self.log_starts.contains_key(&stream.tap_stream_id)
+        {
+            // Before the table's rows: a change made while they are read comes again from
+            // the log, which the destination's upserts on the key make harmless.
+            let start = self.handle.block_on(async {
+                crate::singer_log::check(conn, &stream.tap_stream_id).await?;
+                crate::singer_log::log_end(conn).await
+            })?;
+            self.log_starts.insert(stream.tap_stream_id.clone(), start);
+        }
         self.handle.block_on(read_rows(conn, stream, rows))
+    }
+
+    fn log_position(&mut self, stream: &StreamPlan) -> Result<u64, SingerError> {
+        self.log_starts
+            .get(&stream.tap_stream_id)
+            .copied()
+            .ok_or_else(|| {
+                SingerError::Invalid(format!(
+                    "Stream {}: no binary log position was read before its table.",
+                    stream.tap_stream_id
+                ))
+            })
+    }
+
+    fn read_changes(
+        &mut self,
+        stream: &StreamPlan,
+        after: u64,
+        rows: &mut RowLines<'_>,
+        log: Log<'_>,
+    ) -> Result<(), SingerError> {
+        let conn = self
+            .conn
+            .as_mut()
+            .ok_or_else(|| SingerError::Retryable("No connection.".into()))?;
+        self.handle.block_on(crate::singer_log::read_changes(
+            conn,
+            &self.settings,
+            stream,
+            after,
+            rows,
+            log,
+        ))
     }
 }
 
@@ -252,6 +304,7 @@ pub fn sample(
         handle,
         settings,
         conn: None,
+        log_starts: Default::default(),
     };
     let samples = mage_singer::source::sample(
         &plans,

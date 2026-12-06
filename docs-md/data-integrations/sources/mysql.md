@@ -93,12 +93,52 @@ replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 colum
   server is noticed by TCP keepalive within a minute and the batch is retried), and the
   like. `raw`, `converter_class`, `dsn`, Kerberos, OCI, OpenID, WebAuthn and FIDO sign-ins
   and multi-factor passwords stop the run with the reason.
-- The MySQL source reads `FULL_TABLE` and `INCREMENTAL` streams; a `LOG_BASED` stream
-  stops the sync with that reason (the Python source failed on it too). A stream pipeline's
-  MySQL source reads the binary log for changes.
+- The MySQL source reads `FULL_TABLE`, `INCREMENTAL` and `LOG_BASED` streams. The Python
+  source failed on `LOG_BASED`: with `MAGE_SINGER_RUNTIME=python` it still does.
 
 The [Rust MySQL sync tutorial](../../guides/mysql-rust-sync.md) compares the two on your
 machine.
+
+## Log-based replication
+
+A `LOG_BASED` stream reads the table's changes from MySQL's binary log. The
+[MySQL changes tutorial](../../guides/mysql-log-based.md) runs one.
+
+- **The first sync** reads the table, then saves where the binary log ended before the
+  read began. A change made while the table was read comes again in the next sync; the
+  destination's upsert on the key makes that harmless.
+- **Each later sync** reads the binary log from the bookmark up to where the log ended when
+  the sync started, then stops: it does not wait for new changes. An insert or an update is
+  the new row. A delete is the old row with `_mage_deleted_at` set. An update that changes
+  the key is a delete of the old key, then the new row. Changes of other tables, and of a
+  table with the same name in another database, are not read.
+- **Values** are what a full sync reads for the same row: every type, `TIMESTAMP` in the
+  session's `time_zone`, latin1 text as UTF-8, `BINARY(n)` with its trailing zero bytes.
+- **The bookmark** is the stream's `lsn`, an integer: the binary log file's number times
+  2^32, plus the offset. Each record's `lsn` is where its transaction starts, so a sync cut
+  short reads that transaction again. The sync ends with a STATE of where it stopped, which
+  also moves past other tables' changes.
+- **TRUNCATE, DROP TABLE and RENAME TABLE** of the stream's table are not copied: the
+  source block's log says so, and what to do.
+
+The server needs `binlog_format=ROW`, `binlog_row_image=FULL` and
+`binlog_row_metadata=FULL` (MySQL 8 has the first two by default), and the user the
+`REPLICATION SLAVE` and `REPLICATION CLIENT` privileges. A missing setting stops the sync
+with what to set.
+
+These stop the sync with the reason:
+
+- A bookmark the server no longer has: its file was purged (MySQL keeps
+  `binlog_expire_logs_seconds` of the log), the log was reset, or the bookmark is another
+  server's. Delete the stream's state to read the table again.
+- A `TIMESTAMP` column with a named session `time_zone` (such as `Europe/Madrid`): the log
+  has UTC times, and a named zone's offset changes through the year. Use `UTC` or an
+  offset such as `+02:00`.
+- Text columns in character sets other than utf8mb4, utf8mb3, ascii, latin1 and binary.
+- `binlog_row_value_options=PARTIAL_JSON`, whose JSON updates hold only the change.
+
+The source reads by file and offset, so after a failover to another server, delete the
+stream's state.
 
 ## Through an SSH bastion
 

@@ -259,6 +259,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Copy a PostgreSQL table into another](guides/postgres-rust-destination.md)
 - [Copy a MySQL table into another database](guides/mysql-rust-sync.md)
 - [Sync MySQL through an SSH bastion](guides/mysql-ssh-tunnel.md)
+- [Copy a MySQL table, then its changes](guides/mysql-log-based.md)
 - [Copy a PostgreSQL table, then its changes](guides/postgres-log-based.md)
 - [Export a MySQL table to Kafka](guides/kafka-rust-destination.md)
 - [Load a MySQL table into ClickHouse](guides/clickhouse-rust-destination.md)

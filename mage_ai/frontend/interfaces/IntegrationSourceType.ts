@@ -9,6 +9,10 @@ export enum ReplicationMethodEnum {
   LOG_BASED = 'LOG_BASED',
 }
 
+// Sources whose streams read a change log: PostgreSQL's write-ahead log, MySQL's binary
+// log, MongoDB's change streams.
+export const LOG_BASED_SOURCES: string[] = ['mongodb', 'mysql', 'postgresql'];
+
 export const REPLICATION_METHODS_BATCH_PIPELINE = [
   ReplicationMethodEnum.FULL_TABLE,
   ReplicationMethodEnum.INCREMENTAL,
