@@ -99,6 +99,32 @@ class CliRunsTest(DBTestCase):
             b.status == BlockRun.BlockRunStatus.COMPLETED for b in run.block_runs
         ))
 
+    def test_a_recorded_runs_outputs_and_logs_are_read_where_it_wrote_them(self):
+        # Its partition was made from the trigger and date, a folder nothing was written
+        # to: the dataset, the Datasets page and the run's logs found nothing (I-909).
+        self.flow(fail=False)
+        self.assertIsNone(self.run_cli())
+        run = self.recorded()
+        self.assertIsNone(run.execution_partition)
+        load = f'{self.pipeline.uuid}_load'
+        stored = self.pipeline.variable_manager.get_variable(
+            self.pipeline.uuid, load, 'output_0', partition=run.execution_partition,
+        )
+        self.assertEqual(stored, {'value': 1})
+
+    def test_a_recorded_run_with_a_partition_keeps_it(self):
+        self.flow(fail=False)
+        PipelineExecutor(self.pipeline, execution_partition='nightly/2026').execute(
+            global_vars={}, record_run=True, update_status=False,
+        )
+        run = self.recorded()
+        self.assertEqual(run.execution_partition, 'nightly/2026')
+        stored = self.pipeline.variable_manager.get_variable(
+            self.pipeline.uuid, f'{self.pipeline.uuid}_load', 'output_0',
+            partition=run.execution_partition,
+        )
+        self.assertEqual(stored, {'value': 1})
+
 
 class InactiveTriggerTest(DBTestCase):
     def setUp(self):
@@ -107,7 +133,10 @@ class InactiveTriggerTest(DBTestCase):
         self.addCleanup(self.pipeline.delete)
 
     def test_one_inactive_trigger_per_name_in_this_project(self):
-        from mage_ai.data_preparation.models.triggers import ScheduleStatus, ScheduleType
+        from mage_ai.data_preparation.models.triggers import (
+            ScheduleStatus,
+            ScheduleType,
+        )
         from mage_ai.orchestration.db.models.schedules import PipelineSchedule
 
         # Another project's trigger of the same pipeline name is not this one.

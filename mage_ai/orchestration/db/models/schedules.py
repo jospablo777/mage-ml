@@ -883,7 +883,13 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
         return len(self.completed_block_runs)
 
     @property
-    def execution_partition(self) -> str:
+    def execution_partition(self) -> Optional[str]:
+        metrics = self.metrics if isinstance(self.metrics, dict) else None
+        if metrics and 'command_line' in metrics:
+            # A recorded `mage run` (cli_runs.py) stored its outputs and logs in the partition
+            # its command named, none by default; the one made from its trigger and date
+            # below named a folder nothing was written to (I-909).
+            return metrics.get('execution_partition')
         if (
             self.variables
             and isinstance(self.variables, dict)
