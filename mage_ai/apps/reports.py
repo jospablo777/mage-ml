@@ -433,12 +433,38 @@ def render_in_background(repo_path: str, name: str, trigger: str) -> bool:
     return True
 
 
+ORPHAN_DAYS = 7
+
+
+def prune_orphans(repo_path: str, now: Optional[float] = None) -> List[str]:
+    """The renders of reports whose folder is gone, once their newest render is
+    ORPHAN_DAYS old: kept that long (a branch switched and back), not forever."""
+    folder = Path(repo_path) / RENDERS_DIR
+    if not folder.is_dir():
+        return []
+    now = now or time.time()
+    removed = []
+    for entry in folder.iterdir():
+        if not entry.is_dir() or (Path(repo_path) / REPORTS_FOLDER / entry.name).is_dir():
+            continue
+        newest = max((p.stat().st_mtime for p in entry.iterdir()), default=entry.stat().st_mtime)
+        if now - newest > ORPHAN_DAYS * 86400:
+            shutil.rmtree(entry, ignore_errors=True)
+            removed.append(entry.name)
+    return removed
+
+
 def check(repo_path: str) -> List[str]:
-    """The scheduler's tick: starts the scheduled reports due now."""
+    """The scheduler's tick: starts the scheduled reports due now, and drops the old renders
+    of reports that are gone."""
     started = []
     for name in due(repo_path):
         if render_in_background(repo_path, name, 'schedule'):
             started.append(name)
+    try:
+        prune_orphans(repo_path)
+    except OSError:
+        pass
     return started
 
 

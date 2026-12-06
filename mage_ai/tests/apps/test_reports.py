@@ -184,6 +184,21 @@ class ReportsTest(unittest.TestCase):
                 with self.assertRaisesRegex(ReportError, 'No render'):
                     reports.render_file(self.repo, 'daily', render_id)
 
+    def test_the_renders_of_a_report_gone_a_week_are_dropped(self):
+        self.report('kept', source=notebook('1'))
+        for name in ('kept', 'gone_recently', 'gone_long_ago'):
+            Path(self.repo, reports.RENDERS_DIR, name, '20261101T000000Z-aaaa').mkdir(
+                parents=True)
+        old = time.time() - 8 * 86400
+        for path in (Path(self.repo, reports.RENDERS_DIR, 'gone_long_ago'),
+                     Path(self.repo, reports.RENDERS_DIR, 'gone_long_ago',
+                          '20261101T000000Z-aaaa')):
+            os.utime(path, (old, old))
+        Path(self.repo, reports.RENDERS_DIR, reports.SCHEDULE_FILE).write_text('{}')
+        self.assertEqual(reports.prune_orphans(self.repo), ['gone_long_ago'])
+        left = sorted(p.name for p in Path(self.repo, reports.RENDERS_DIR).iterdir())
+        self.assertEqual(left, ['gone_recently', 'kept', reports.SCHEDULE_FILE])
+
     def test_old_renders_are_pruned(self):
         self.report(source=notebook('1'))
         folder = Path(self.repo, reports.RENDERS_DIR, 'daily')
