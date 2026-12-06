@@ -915,10 +915,12 @@ class BaseOperation:
         if CREATE == self.action:
 
             def _build_authorize_attributes(parsed_value: Any, policy=policy) -> Callable:
+                # The payload's fields are not keyword arguments of the check: one named
+                # action (or operation, message) collided with its parameters, a TypeError
+                # (500) for every user but the owner (I-911).
                 return policy.authorize_attributes(
                     WRITE,
                     parsed_value.keys(),
-                    **parsed_value,
                 )
 
             if parser:
@@ -1083,10 +1085,12 @@ class BaseOperation:
         elif UPDATE == self.action:
 
             def _build_authorize_attributes(parsed_value: Any, policy=policy) -> Callable:
+                # The payload's fields are not keyword arguments of the check: one named
+                # action (or operation, message) collided with its parameters, a TypeError
+                # (500) for every user but the owner (I-911).
                 return policy.authorize_attributes(
                     WRITE,
                     parsed_value.keys(),
-                    **parsed_value,
                 )
 
             if parser:
