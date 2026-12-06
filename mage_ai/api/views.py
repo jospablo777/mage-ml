@@ -5,7 +5,7 @@ from typing import Dict, List, Optional, Tuple, Union
 import simplejson
 
 from mage_ai.api.file_executor import run_file_work
-from mage_ai.api.logging import debug, error, info
+from mage_ai.api.logging import debug, error, info, warning
 from mage_ai.api.operations.base import BaseOperation
 from mage_ai.api.operations.constants import CREATE, DELETE, DETAIL, LIST, UPDATE
 from mage_ai.services.tracking.metrics import increment, timing
@@ -282,9 +282,13 @@ def __log_error(
     resource: str = None,
     user_id: str = None,
 ):
-    if request.current_user is not None:
-        error(f'Current user: {request.current_user.id}')
     debug(f'Access token: {request.oauth_token}')
+    # A refusal (4xx) is the request's fault and answered as it should be: one warning line.
+    # Every 404 and 403 was two ERROR lines, which buried the server's real errors.
+    code = err.get('code') if isinstance(err, dict) else None
+    server_fault = not isinstance(code, int) or code >= 500
+    if server_fault and request.current_user is not None:
+        error(f'Current user: {request.current_user.id}')
 
     endpoint = resource
     if pk:
@@ -294,9 +298,10 @@ def __log_error(
             if child_pk:
                 endpoint += '/{}'.format(child_pk)
 
-    error(
-        '[{}] [ERROR] {} /{} [user: {}]: {}'.format(
+    (error if server_fault else warning)(
+        '[{}] [{}] {} /{} [user: {}]: {}'.format(
             utc_now(),
+            'ERROR' if server_fault else 'REFUSED',
             request.method,
             endpoint,
             user_id,

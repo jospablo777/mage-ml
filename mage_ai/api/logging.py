@@ -18,6 +18,12 @@ def error(text):
         LOGGER.error(f'[{now}][api.views] {text}')
 
 
+def warning(text):
+    if not os.getenv('DISABLE_API_TERMINAL_OUTPUT'):
+        now = utc_now().isoformat()
+        LOGGER.warning(f'[{now}][api.views] {text}')
+
+
 def info(text):
     if not os.getenv('DISABLE_API_TERMINAL_OUTPUT'):
         now = utc_now().isoformat()
