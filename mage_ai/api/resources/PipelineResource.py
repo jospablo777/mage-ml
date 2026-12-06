@@ -307,6 +307,12 @@ class PipelineResource(BaseResource):
             ])
 
         pipelines = [p for p in pipelines if p is not None]
+        if not sorts:
+            # In the order of their names: pipelines the cache did not have were loaded last
+            # and put at the end, where the one fetched past the page (to tell whether there is
+            # a next page) is dropped. A pipeline added on disk (a git pull, a copied folder)
+            # was on no page, and the next page repeated another (I-902).
+            pipelines = sorted(pipelines, key=lambda p: p.uuid, reverse=reverse_sort)
 
         mapping = {}
         if include_schedules:
