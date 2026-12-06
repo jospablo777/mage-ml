@@ -1,7 +1,5 @@
 from unittest.mock import patch
 
-from faker import Faker
-
 from mage_ai.authentication.permissions.constants import EntityName
 from mage_ai.data_preparation.models.global_hooks.models import (
     GlobalHooks,
@@ -21,8 +19,6 @@ from mage_ai.tests.shared.mixins import build_hooks
 
 class BlockExecutorTest(BaseApiTestCase):
     def setUp(self):
-        self.faker = Faker()
-
         self.pipeline1 = create_pipeline_with_blocks(
             self.faker.unique.name(),
             self.repo_path,

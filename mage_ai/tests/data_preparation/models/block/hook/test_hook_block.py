@@ -1,19 +1,18 @@
 from unittest.mock import patch
 
-from faker import Faker
-
 from mage_ai.data_preparation.models.block.hook.block import HookBlock
 from mage_ai.data_preparation.models.constants import BlockType
 from mage_ai.data_preparation.models.global_hooks.models import HookStatus, HookStrategy
 from mage_ai.shared.constants import ENV_TEST_MAGE
 from mage_ai.tests.api.operations.test_base import BaseApiTestCase
+from mage_ai.tests.base_test import FAKER
 from mage_ai.tests.factory import create_pipeline_with_blocks
 from mage_ai.tests.shared.mixins import build_hooks
 
 
 class HookBlockTest(BaseApiTestCase):
     def setUp(self):
-        self.faker = Faker()
+        self.faker = FAKER
 
         self.pipeline1 = create_pipeline_with_blocks(
             self.faker.unique.name(),

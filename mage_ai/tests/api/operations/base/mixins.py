@@ -1,8 +1,6 @@
 from typing import Dict
 from unittest.mock import MagicMock, call, patch
 
-from faker import Faker
-
 from mage_ai.api.oauth_scope import OauthScopeType
 from mage_ai.api.operations.base import BaseOperation
 from mage_ai.api.operations.constants import OperationType
@@ -19,7 +17,7 @@ from mage_ai.orchestration.db.models.oauth import (
 )
 from mage_ai.shared.array import find
 from mage_ai.shared.hash import ignore_keys, merge_dict
-from mage_ai.tests.base_test import AsyncDBTestCase
+from mage_ai.tests.base_test import FAKER, AsyncDBTestCase
 
 
 class BaseOperationMixin:
@@ -402,4 +400,4 @@ class BaseOperationMixin:
 class Base(AsyncDBTestCase, BaseOperationMixin):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.faker = Faker()
+        self.faker = FAKER

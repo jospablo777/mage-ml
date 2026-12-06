@@ -3,8 +3,6 @@ from datetime import datetime, timedelta
 from random import randint
 from typing import Dict, Optional, Union
 
-from faker import Faker
-
 from mage_ai.authentication.passwords import create_bcrypt_hash, generate_salt
 from mage_ai.data_preparation.models.block import Block
 from mage_ai.data_preparation.models.constants import BlockType, PipelineType
@@ -17,8 +15,12 @@ from mage_ai.orchestration.db.models.schedules import (
     PipelineSchedule,
 )
 from mage_ai.shared.hash import extract, ignore_keys, merge_dict
+from mage_ai.tests.base_test import FAKER
 
-faker = Faker()
+# The process's one Faker (base_test.FAKER): its unique names hold across every test, which
+# share a test repository. A Faker of its own here drew a block name another test had
+# already used (I-855).
+faker = FAKER
 
 
 def create_pipeline(name: str, repo_path: str, pipeline_type: Optional[PipelineType] = None):

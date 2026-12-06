@@ -1,13 +1,12 @@
 from typing import Dict, List, Union
 
 import inflection
-from faker import Faker
 
 from mage_ai.api.operations import constants
 from mage_ai.api.operations.base import BaseOperation
 from mage_ai.orchestration.db.models.oauth import User
 from mage_ai.shared.array import find
-from mage_ai.tests.base_test import AsyncDBTestCase
+from mage_ai.tests.base_test import FAKER, AsyncDBTestCase
 
 
 class BaseApiTestCase(AsyncDBTestCase):
@@ -15,7 +14,7 @@ class BaseApiTestCase(AsyncDBTestCase):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.faker = Faker()
+        self.faker = FAKER
 
     @property
     def model_class_name(self) -> str:

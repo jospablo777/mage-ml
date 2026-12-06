@@ -2,8 +2,6 @@ import os
 from unittest.mock import call, patch
 from uuid import uuid4
 
-from faker import Faker
-
 from mage_ai.api.operations.constants import (
     META_KEY_LIMIT,
     META_KEY_OFFSET,
@@ -15,6 +13,7 @@ from mage_ai.data_preparation.models.constants import PipelineStatus, PipelineTy
 from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.orchestration.db.models.schedules import PipelineSchedule
 from mage_ai.tests.api.operations.test_base import BaseApiTestCase
+from mage_ai.tests.base_test import FAKER
 from mage_ai.tests.factory import create_pipeline_with_blocks
 
 
@@ -22,7 +21,7 @@ class PipelineResourceTest(BaseApiTestCase):
     def setUp(self):
         super().setUp()
 
-        self.faker = Faker()
+        self.faker = FAKER
         self.uuid_hash = uuid4().hex
 
         self.pipeline1 = create_pipeline_with_blocks(

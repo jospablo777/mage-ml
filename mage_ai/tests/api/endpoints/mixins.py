@@ -5,7 +5,6 @@ from typing import Any, Callable, Dict, List, Tuple, Union
 from unittest.mock import patch
 
 import inflection
-from faker import Faker
 
 from mage_ai.api.operations.base import BaseOperation
 from mage_ai.api.operations.constants import OperationType
@@ -25,7 +24,7 @@ from mage_ai.orchestration.db.models.schedules import (
     PipelineSchedule,
 )
 from mage_ai.shared.strings import classify, singularize
-from mage_ai.tests.base_test import AsyncDBTestCase
+from mage_ai.tests.base_test import FAKER, AsyncDBTestCase
 from mage_ai.tests.factory import create_pipeline_with_blocks
 
 
@@ -618,7 +617,7 @@ def build_delete_endpoint_tests(
 class BaseAPIEndpointTest(AsyncDBTestCase):
     def setUp(self):
         super().setUp()
-        self.faker = Faker()
+        self.faker = FAKER
         self.pipeline, self.blocks = create_pipeline_with_blocks(
             'test pipeline',
             self.repo_path,

@@ -1,7 +1,5 @@
 from datetime import timedelta
 
-from faker import Faker
-
 from mage_ai.authentication.oauth2 import generate_access_token
 from mage_ai.authentication.oauth.constants import ProviderName
 from mage_ai.data_preparation.git.api import (
@@ -9,14 +7,14 @@ from mage_ai.data_preparation.git.api import (
     get_oauth_client_id,
 )
 from mage_ai.orchestration.db.models.oauth import Oauth2Application
-from mage_ai.tests.base_test import DBTestCase
+from mage_ai.tests.base_test import FAKER, DBTestCase
 from mage_ai.tests.factory import create_user
 
 
 class GitApiTest(DBTestCase):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.faker = Faker()
+        self.faker = FAKER
 
     def test_get_access_token_for_user(self):
         email = self.faker.email()

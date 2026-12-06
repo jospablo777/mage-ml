@@ -3,8 +3,6 @@ from typing import Dict
 from unittest.mock import ANY, MagicMock, patch
 from uuid import uuid4
 
-from faker import Faker
-
 from mage_ai.data_preparation.executors.block_executor import BlockExecutor
 from mage_ai.data_preparation.models.block import Block
 from mage_ai.data_preparation.models.block.dynamic.child import DynamicChildController
@@ -15,6 +13,7 @@ from mage_ai.orchestration.db.models.schedules import BlockRun, PipelineRun
 from mage_ai.shared.dates import utc_now
 from mage_ai.shared.hash import merge_dict
 from mage_ai.tests.api.operations.test_base import BaseApiTestCase
+from mage_ai.tests.base_test import FAKER
 from mage_ai.tests.factory import create_pipeline_with_blocks
 from mage_ai.tests.shared.mixins import build_hooks
 
@@ -56,7 +55,7 @@ class BlockExecutorTest(BaseApiTestCase):
         self.block_executor.logger = self.logger
         self.block_executor.block = self.block
 
-        self.faker = Faker()
+        self.faker = FAKER
 
         arr = create_pipeline_with_blocks(
             self.faker.unique.name(),
