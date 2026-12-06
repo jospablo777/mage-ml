@@ -361,8 +361,6 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Roll out a new model version](guides/pipelines/model-rollout.md)
 - [Train a model on a Ray cluster](guides/pipelines/train-on-ray.md)
 - [Run a heavy block as a Kubernetes Job](guides/pipelines/heavy-block-on-kubernetes.md)
-- [LLM gateway](guides/pipelines/llm-gateway.md)
-- [Summarize reviews with an LLM](guides/pipelines/summarize-reviews-with-an-llm.md)
 - [Community Examples](guides/community-examples.md)
 - [Pipeline documentation](guides/pipelines/documentation.md)
 - [Pipeline dependencies](guides/pipelines/dependencies.md)

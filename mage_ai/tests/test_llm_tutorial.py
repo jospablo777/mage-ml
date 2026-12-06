@@ -1,7 +1,7 @@
 """
-docs/guides/pipelines/summarize-reviews-with-an-llm.mdx as written: the page's llm.yaml (its
-two routes pointed at fake providers, the local one down), its blocks run in a run's
-partition, and the usage it shows, from the real gateway (`mage-service llm`).
+docs-unreleased/guides/pipelines/summarize-reviews-with-an-llm.mdx as written: the page's
+llm.yaml (its two routes pointed at fake providers, the local one down), its blocks run in a
+run's partition, and the usage it shows, from the real gateway (`mage-service llm`).
 """
 import ast
 import json
@@ -18,7 +18,7 @@ from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.tests.base_test import DBTestCase
 from mage_ai.tests.pipeline_services.test_export import SERVICE_BINARY
 
-PAGE = (Path(__file__).resolve().parents[2] / 'docs' / 'guides' / 'pipelines'
+PAGE = (Path(__file__).resolve().parents[2] / 'docs-unreleased' / 'guides' / 'pipelines'
         / 'summarize-reviews-with-an-llm.mdx')
 LOCAL = 'http://localhost:11434/v1'
 HOSTED = 'https://api.openai.com/v1'

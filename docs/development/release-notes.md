@@ -113,23 +113,6 @@
   refused. Kafka takes `api_version`; Amplitude its README's `event_types` and
   `user_property_streams`; SFTP `decryption_config`.
 
-### An LLM gateway for blocks
-
-- A project with `llm.yaml` gets an LLM gateway (`mage-service llm`, in Rust), which MageML
-  starts beside the server. Blocks call it from Python (`mage_ai.llm`), Rust (`mage::llm`)
-  or any OpenAI client. It tries a model's routes in order (the next on a refused key, a
-  missing model, 429, 5xx or a timeout), replaces emails, card numbers and your patterns
-  with placeholders before a request leaves, caches deterministic requests, refuses calls
-  past a run's or a pipeline's budget, and records each call's tokens and cost with its
-  run, pipeline and block. It is restarted when it stops, and an `llm.yaml` it rejects
-  leaves it on the previous settings. Reference: [LLM gateway](/guides/pipelines/llm-gateway),
-  tutorial: [Summarize reviews with an LLM](/guides/pipelines/summarize-reviews-with-an-llm).
-  A project without `llm.yaml` calls no LLM service.
-- A run's page shows its LLM calls, tokens and cost, per block on hover; the gateway serves
-  Prometheus counters at `/metrics`.
-- Fixed: the run page's "Trace of this run" link never showed, since the API left
-  `trace_url` out of a run's detail (I-795).
-
 ### Streams on the engine without a Python fallback for local settings
 
 - A triggered or editor stream whose settings write a secret (a password, a token, an API
@@ -198,6 +181,9 @@
   start (`rollout_states`, `rollout_tallies`).
 
 ### A sturdier engine
+
+- The run page's "Trace of this run" link shows again: the API left `trace_url` out of a
+  run's detail (I-795).
 
 - A bug that panics in a stream's sink, source or block no longer leaves the stream waiting
   forever: a sink or source stops the stream with the panic as its error, a block's batch

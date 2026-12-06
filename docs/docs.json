@@ -539,8 +539,6 @@
               "guides/pipelines/model-rollout",
               "guides/pipelines/train-on-ray",
               "guides/pipelines/heavy-block-on-kubernetes",
-              "guides/pipelines/llm-gateway",
-              "guides/pipelines/summarize-reviews-with-an-llm",
               "guides/community-examples",
               "guides/pipelines/documentation",
               "guides/pipelines/dependencies",
