@@ -36,7 +36,14 @@ pub struct SingerClickHouse {
     /// `hard_delete` (default true): ACTIVATE_VERSION deletes older versions' rows; false
     /// sets their `_sdc_deleted_at`.
     hard_delete: bool,
+    /// This run's id and the batches it wrote: each insert's deduplication token, the same
+    /// when a batch is sent again after its answer was lost, so ClickHouse keeps it once.
+    run_id: String,
+    batches: u64,
 }
+
+/// The deduplication window a table needs for insert tokens: blocks remembered per table.
+const DEDUPLICATION_WINDOW: u32 = 100;
 
 fn invalid(message: impl Into<String>) -> SingerError {
     SingerError::Invalid(message.into())
@@ -465,10 +472,15 @@ impl SingerClickHouse {
                 )));
             }
         };
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
         Ok(SingerClickHouse {
             agent: agent(&url)?,
             url,
             hard_delete,
+            run_id: format!("mage-{:x}-{started:x}", std::process::id()),
+            batches: 0,
         })
     }
 
@@ -488,6 +500,16 @@ impl SingerClickHouse {
     }
 
     fn run(&self, query: &str, body: Option<&[u8]>) -> Result<String, SingerError> {
+        self.run_with(query, body, &[])
+    }
+
+    /// A query with ClickHouse settings of its own besides the URL's.
+    fn run_with(
+        &self,
+        query: &str,
+        body: Option<&[u8]>,
+        extra: &[(&str, &str)],
+    ) -> Result<String, SingerError> {
         let url = &self.url;
         let mut request = self
             .agent
@@ -495,6 +517,9 @@ impl SingerClickHouse {
             .header("X-ClickHouse-User", &url.user)
             .header("X-ClickHouse-Database", &url.database)
             .query("query", query);
+        for (name, value) in extra {
+            request = request.query(*name, *value);
+        }
         if let Some(password) = &url.password {
             request = request.header("X-ClickHouse-Key", password);
         }
@@ -551,6 +576,33 @@ impl SingerClickHouse {
             .map(|(name, kind)| (name.to_string(), kind.replace("\\'", "'")))
             .collect())
     }
+
+    /// A plain MergeTree table made before (by an earlier version, or Python) remembers no
+    /// inserts, so a batch sent again after a lost answer was kept twice (I-869): it gets a
+    /// deduplication window. Replicated tables have one; one the user cannot alter is left.
+    fn deduplicating(&self, table: &str, full: &str) {
+        let escape = |s: &str| s.replace('\\', "\\\\").replace('\'', "\\'");
+        let engine = self.run(
+            &format!(
+                "SELECT engine, engine_full FROM system.tables WHERE database = '{}' \
+                 AND name = '{}' FORMAT TabSeparated",
+                escape(&self.url.database),
+                escape(table)
+            ),
+            None,
+        );
+        let Ok(engine) = engine else { return };
+        let (name, full_engine) = engine.trim().split_once('\t').unwrap_or(("", ""));
+        if name == "MergeTree" && !full_engine.contains("non_replicated_deduplication_window") {
+            let _ = self.run(
+                &format!(
+                    "ALTER TABLE {full} MODIFY SETTING \
+                     non_replicated_deduplication_window = {DEDUPLICATION_WINDOW}"
+                ),
+                None,
+            );
+        }
+    }
 }
 
 impl SdkWriter for SingerClickHouse {
@@ -581,11 +633,14 @@ impl SdkWriter for SingerClickHouse {
             self.run(
                 &format!(
                     "CREATE TABLE IF NOT EXISTS {full} ({}) ENGINE = MergeTree ORDER BY {keys} \
-                     PRIMARY KEY {keys} SETTINGS allow_nullable_key = 1",
+                     PRIMARY KEY {keys} SETTINGS allow_nullable_key = 1, \
+                     non_replicated_deduplication_window = {DEDUPLICATION_WINDOW}",
                     columns.join(", ")
                 ),
                 None,
             )?;
+        } else {
+            self.deduplicating(&sink.table, &full);
         }
         // Made now or before (by this program, Python or a person): add what it lacks,
         // refuse a column of another type, as Python's prepare_column does.
@@ -632,14 +687,24 @@ impl SdkWriter for SingerClickHouse {
             }
             body.push(')');
         }
-        self.run(
+        // The same token when the driver sends this batch again (it calls write again with
+        // the same records after a retryable failure); the next batch gets the next number.
+        let token = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            body.hash(&mut hasher);
+            format!("{}-{}-{:x}", self.run_id, self.batches, hasher.finish())
+        };
+        self.run_with(
             &format!(
                 "INSERT INTO {} ({}) FORMAT Values",
                 self.full_name(&sink.table),
                 names.join(", ")
             ),
             Some(body.as_bytes()),
+            &[("insert_deduplication_token", token.as_str())],
         )?;
+        self.batches += 1;
         Ok(records.len() as u64)
     }
 

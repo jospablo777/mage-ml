@@ -182,6 +182,12 @@
 
 ### A sturdier engine
 
+- The ClickHouse destination kept a batch twice when ClickHouse wrote it but the answer was
+  lost (a network cut): each insert now carries a deduplication token, and its tables a
+  deduplication window (I-869). The MongoDB source continues a read after a dropped
+  connection instead of failing the sync (I-868). CI cuts the network under the MongoDB,
+  ClickHouse, SQL Server, Elasticsearch and OpenSearch connectors.
+
 - The run page's "Trace of this run" link shows again: the API left `trace_url` out of a
   run's detail (I-795).
 

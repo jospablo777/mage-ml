@@ -62,6 +62,11 @@ wrote, which it replaced.
   UUID (BSON binary subtype 4, bookmarked as its text with `replication_key_type: UUID`, as
   singer-io's tap-mongodb wrote it) or binary data (bookmarked as base64, `bytes`). The
   Python source failed on UUID and binary keys.
+- A connection that drops during a read (a failover, a network cut, a server that
+  restarts) does not end the sync: the read continues on a new connection after the last
+  document written, after 1, 2, 4, 8 and 16 seconds (`MAGE_SINGER_RETRIES`,
+  `MAGE_SINGER_RETRY_SECONDS`), every document once. An `INCREMENTAL` read continues from
+  the last replication key value without the documents of that value already written.
 - A STATE line follows every 1,000 documents.
 - Values: ObjectIds as their hex text, dates as `2026-01-02T03:04:05.123000Z`, binary data
   as base64, Decimal128 as its exact decimal, regular expressions, code and DBRefs as

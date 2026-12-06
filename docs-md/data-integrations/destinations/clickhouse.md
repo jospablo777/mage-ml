@@ -142,6 +142,12 @@ taken as it is.
   (TOO_MANY_PARTS, memory, timeouts) is sent again after 1, 2, 4, 8 and 16 seconds
   (`MAGE_SINGER_RETRIES`, `MAGE_SINGER_RETRY_SECONDS`). A value ClickHouse refuses stops
   the sync at once.
+- A batch sent again is kept once, even when ClickHouse wrote it and only its answer was
+  lost: each insert carries an `insert_deduplication_token` of its run and batch. Tables
+  the destination makes have `non_replicated_deduplication_window = 100`, which ClickHouse
+  needs to honor the token; a plain `MergeTree` table made before gets the setting at the
+  next sync (an `ALTER TABLE ... MODIFY SETTING`; a user without the right to alter it keeps
+  the table as it is). Replicated tables deduplicate already.
 - Names are quoted, so a column or table named like a keyword works; a table another
   writer makes at the same time is taken as it is.
 - `stream_maps` (singer-sdk's inline mappings) are not read: transform the records in a

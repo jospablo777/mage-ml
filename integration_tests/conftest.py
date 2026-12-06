@@ -1012,6 +1012,9 @@ def pytest_collection_modifyitems(config, items):
     from integration_tests.exported_services import RUST_BUILD_TIMEOUT
 
     for item in items:
+        # Tests that cut the network share Toxiproxy's ports: one at a time.
+        if 'toxiproxy_url' in getattr(item, 'fixturenames', ()):
+            item.add_marker(pytest.mark.xdist_group('toxiproxy'))
         if item.nodeid.startswith(RUST_BUILD_TESTS):
             item.add_marker(pytest.mark.xdist_group('rust_builds'))
         elif item.nodeid.startswith(IMAGE_BUILD_TESTS):

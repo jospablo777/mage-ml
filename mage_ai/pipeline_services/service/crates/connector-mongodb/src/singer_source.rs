@@ -52,6 +52,45 @@ fn driver(doing: &str, e: mongodb::error::Error) -> SingerError {
     SingerError::Invalid(format!("MongoDB, {doing}: {e}"))
 }
 
+/// A read that failed on the way, not on the query: a connection that dropped, a pool the
+/// driver cleared, a server it could not reach. The read continues on a new cursor after
+/// the last document written (I-868); before, a dropped connection failed the whole sync.
+fn retryable(e: &mongodb::error::Error) -> bool {
+    use mongodb::error::ErrorKind;
+    matches!(
+        e.kind.as_ref(),
+        ErrorKind::Io(_)
+            | ErrorKind::ConnectionPoolCleared { .. }
+            | ErrorKind::ServerSelection { .. }
+    ) || e.contains_label(mongodb::error::RETRYABLE_ERROR)
+        || e.contains_label("RetryableReadError")
+}
+
+/// Whether to try a failed read again (and after how long); logs why it waits.
+fn again(
+    policy: &mage_singer::RetryPolicy,
+    failures: u32,
+    error: &mongodb::error::Error,
+    id: &str,
+    log: &mut Log<'_>,
+) -> Option<std::time::Duration> {
+    if !retryable(error) || failures > policy.retries {
+        return None;
+    }
+    let wait = policy.wait(failures);
+    log(
+        "WARNING",
+        &format!(
+            "MongoDB, reading {id}: {error}; the read continues in {:.1} s after the last \
+             document read (retry {failures} of {})",
+            wait.as_secs_f64(),
+            policy.retries
+        ),
+        PyValue::Dict(Vec::new()),
+    );
+    Some(wait)
+}
+
 fn text(config: &PyValue, key: &str) -> Option<String> {
     match config.get(key)? {
         PyValue::Null => None,
@@ -500,37 +539,80 @@ impl MongoSource {
             write_bookmark(state, id, "max_id_value", PyValue::Str(text));
             write_bookmark(state, id, "max_id_type", PyValue::Str(kind.into()));
         }
-        let mut range = doc! {"$lte": max_id.clone().unwrap_or(Bson::Null)};
-        if let Some(last) = last_fetched {
-            range.insert("$gte", last);
-        }
+        let upper = max_id.clone().unwrap_or(Bson::Null);
         let time_extracted = now_text();
         let mut written = 0u64;
+        let policy = mage_singer::RetryPolicy::from_env();
+        // The last _id written in this run: a read that failed on the way continues after it.
+        let mut after: Option<Bson> = None;
+        let mut failures = 0u32;
+        let mut log = log;
         self.handle.block_on(async {
-            let mut find = collection.find(doc! {"_id": range}).sort(doc! {"_id": 1});
-            if let Some(projection) = projection {
-                find = find.projection(projection);
-            }
-            let mut cursor = find
-                .await
-                .map_err(|e| driver(&format!("reading {id}"), e))?;
-            while let Some(document) = cursor.next().await {
-                let document = document.map_err(|e| driver(&format!("reading {id}"), e))?;
-                written += 1;
-                write_line(
-                    out,
-                    &self.record_message(stream, &document, version, &time_extracted)?,
-                )?;
-                if let Some(key) = document.get("_id") {
-                    let (text, kind) = bson_to_string(key)?;
-                    write_bookmark(state, id, "last_id_fetched", PyValue::Str(text));
-                    write_bookmark(state, id, "last_id_fetched_type", PyValue::Str(kind.into()));
+            loop {
+                let mut range = doc! {"$lte": upper.clone()};
+                match (&after, &last_fetched) {
+                    (Some(after), _) => {
+                        range.insert("$gt", after.clone());
+                    }
+                    (None, Some(last)) => {
+                        range.insert("$gte", last.clone());
+                    }
+                    (None, None) => {}
                 }
-                if written.is_multiple_of(STATE_EVERY) {
-                    write_line(out, &state_message(state))?;
+                let mut find = collection.find(doc! {"_id": range}).sort(doc! {"_id": 1});
+                if let Some(projection) = &projection {
+                    find = find.projection(projection.clone());
+                }
+                let failure = match find.await {
+                    Err(error) => error,
+                    Ok(mut cursor) => {
+                        let mut failed = None;
+                        while let Some(next) = cursor.next().await {
+                            let document = match next {
+                                Ok(document) => document,
+                                Err(error) => {
+                                    failed = Some(error);
+                                    break;
+                                }
+                            };
+                            failures = 0;
+                            written += 1;
+                            write_line(
+                                out,
+                                &self.record_message(
+                                    stream,
+                                    &document,
+                                    version,
+                                    &time_extracted,
+                                )?,
+                            )?;
+                            if let Some(key) = document.get("_id") {
+                                let (text, kind) = bson_to_string(key)?;
+                                write_bookmark(state, id, "last_id_fetched", PyValue::Str(text));
+                                write_bookmark(
+                                    state,
+                                    id,
+                                    "last_id_fetched_type",
+                                    PyValue::Str(kind.into()),
+                                );
+                                after = Some(key.clone());
+                            }
+                            if written.is_multiple_of(STATE_EVERY) {
+                                write_line(out, &state_message(state))?;
+                            }
+                        }
+                        match failed {
+                            None => return Ok::<_, SingerError>(()),
+                            Some(error) => error,
+                        }
+                    }
+                };
+                failures += 1;
+                match again(&policy, failures, &failure, id, &mut log) {
+                    Some(wait) => tokio::time::sleep(wait).await,
+                    None => return Err(driver(&format!("reading {id}"), failure)),
                 }
             }
-            Ok::<_, SingerError>(())
         })?;
         for key in [
             "max_id_value",
@@ -590,33 +672,100 @@ impl MongoSource {
         let filter = find_filter(stream, state)?;
         let time_extracted = now_text();
         let mut written = 0u64;
+        let policy = mage_singer::RetryPolicy::from_env();
+        // The last replication key value written in this run, and the _ids written with it:
+        // a read that failed on the way continues from that value, without those documents.
+        let mut resume: Option<(Bson, std::collections::HashSet<String>)> = None;
+        let mut failures = 0u32;
+        let mut log = log;
         self.handle.block_on(async {
-            let mut find = collection.find(filter).sort(doc! {key.as_str(): 1});
-            if let Some(projection) = projection {
-                find = find.projection(projection);
-            }
-            let mut cursor = find
-                .await
-                .map_err(|e| driver(&format!("reading {id}"), e))?;
-            while let Some(document) = cursor.next().await {
-                let document = document.map_err(|e| driver(&format!("reading {id}"), e))?;
-                write_line(
-                    out,
-                    &self.record_message(stream, &document, version, &time_extracted)?,
-                )?;
-                written += 1;
-                if let Some(value) = document.get(&key)
-                    && bson_truthy(value)
-                {
-                    let (text, kind) = bson_to_string(value)?;
-                    write_bookmark(state, id, "replication_key_value", PyValue::Str(text));
-                    write_bookmark(state, id, "replication_key_type", PyValue::Str(kind.into()));
+            loop {
+                let query = match &resume {
+                    Some((value, _)) => doc! {key.as_str(): {"$gte": value.clone()}},
+                    None => filter.clone(),
+                };
+                let mut find = collection.find(query).sort(doc! {key.as_str(): 1});
+                if let Some(projection) = &projection {
+                    find = find.projection(projection.clone());
                 }
-                if written.is_multiple_of(STATE_EVERY) {
-                    write_line(out, &state_message(state))?;
+                let failure = match find.await {
+                    Err(error) => error,
+                    Ok(mut cursor) => {
+                        let mut failed = None;
+                        while let Some(next) = cursor.next().await {
+                            let document = match next {
+                                Ok(document) => document,
+                                Err(error) => {
+                                    failed = Some(error);
+                                    break;
+                                }
+                            };
+                            failures = 0;
+                            let value = document.get(&key).cloned();
+                            let document_id = document
+                                .get("_id")
+                                .map(|v| v.to_string())
+                                .unwrap_or_default();
+                            if let (Some((last, seen)), Some(value)) = (&resume, &value)
+                                && last == value
+                                && seen.contains(&document_id)
+                            {
+                                continue;
+                            }
+                            write_line(
+                                out,
+                                &self.record_message(
+                                    stream,
+                                    &document,
+                                    version,
+                                    &time_extracted,
+                                )?,
+                            )?;
+                            written += 1;
+                            if let Some(value) = value {
+                                match &mut resume {
+                                    Some((last, seen)) if *last == value => {
+                                        seen.insert(document_id);
+                                    }
+                                    _ => {
+                                        resume = Some((
+                                            value.clone(),
+                                            std::collections::HashSet::from([document_id]),
+                                        ));
+                                    }
+                                }
+                                if bson_truthy(&value) {
+                                    let (text, kind) = bson_to_string(&value)?;
+                                    write_bookmark(
+                                        state,
+                                        id,
+                                        "replication_key_value",
+                                        PyValue::Str(text),
+                                    );
+                                    write_bookmark(
+                                        state,
+                                        id,
+                                        "replication_key_type",
+                                        PyValue::Str(kind.into()),
+                                    );
+                                }
+                            }
+                            if written.is_multiple_of(STATE_EVERY) {
+                                write_line(out, &state_message(state))?;
+                            }
+                        }
+                        match failed {
+                            None => return Ok::<_, SingerError>(()),
+                            Some(error) => error,
+                        }
+                    }
+                };
+                failures += 1;
+                match again(&policy, failures, &failure, id, &mut log) {
+                    Some(wait) => tokio::time::sleep(wait).await,
+                    None => return Err(driver(&format!("reading {id}"), failure)),
                 }
             }
-            Ok::<_, SingerError>(())
         })?;
         write_line(out, &activate)?;
         log(

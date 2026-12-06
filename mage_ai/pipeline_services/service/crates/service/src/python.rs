@@ -159,9 +159,9 @@ impl PythonPool {
             .current_dir(&self.config.project_dir)
             .env("MAGE_REPO_PATH", &self.config.project_dir)
             .env("PYTHONUNBUFFERED", "1")
-            // UTF-8 for every file the block's code opens, whatever the locale (I-863); the
-            // worker's own `env` can still set it otherwise.
-            .env("PYTHONUTF8", "1")
+            // No PYTHONUTF8: with the environment cleared the locale is C, and Python runs in
+            // UTF-8 mode by itself (PEP 540; workers_open_files_as_utf8_whatever_the_locale).
+            // Setting it cost Python stream blocks 3 to 5 % of their throughput (I-867).
             .env("MAGE_WORKER_REQUEST_FD", "4")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
