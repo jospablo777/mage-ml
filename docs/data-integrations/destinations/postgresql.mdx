@@ -60,6 +60,11 @@ Apple silicon):
   table). Two columns of a stream that become the same column, cut or cleaned (`Name` and
   `name` with `lower_case`, `a-b` and `a_b`), stop the sync with an error that names both:
   rename one before the destination, in a transformer.
+- A column whose type the stream changes after the table was made is written when the
+  table's type holds its values as they are (whole numbers into `double precision`, any
+  value into `text`). Numbers into a whole-number column, which would be rounded (the
+  Python program wrote 9.5 as 10), and text into a numeric column stop the sync before it
+  writes a row, with the `ALTER TABLE` that changes the column (it rewrites the table).
 - Each batch (up to `maximum_batch_size_mb`, 100 MB of lines by default) is one
   transaction: it is written whole or not at all, and the state moves on only after it
   commits. A run stopped in the middle of a batch leaves none of its rows; the next run

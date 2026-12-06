@@ -403,8 +403,11 @@ async fn prepare_table(
     if exists {
         let rows = transaction
             .query(
-                "SELECT column_name::text FROM information_schema.columns \
-                 WHERE table_name = $1 AND table_schema = $2",
+                "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod) \
+                 FROM pg_attribute a JOIN pg_class c ON a.attrelid = c.oid \
+                 JOIN pg_namespace n ON c.relnamespace = n.oid \
+                 WHERE n.nspname = $2 AND c.relname = $1 AND a.attnum > 0 \
+                 AND NOT a.attisdropped",
                 &[&table, &schema],
             )
             .await
@@ -413,6 +416,13 @@ async fn prepare_table(
             .iter()
             .map(|r| naming.clean(&r.get::<_, String>(0)))
             .collect();
+        let table_types: HashMap<String, String> = rows
+            .iter()
+            .map(|r| (naming.clean(&r.get::<_, String>(0)), r.get::<_, String>(1)))
+            .collect();
+        if let Some(message) = type_clash(&full, columns, &table_types, naming) {
+            return Err(SingerError::Invalid(message));
+        }
         let new_columns: Vec<&Column> = columns
             .iter()
             .filter(|c| !current.contains(&naming.clean(&c.name)))
@@ -443,6 +453,45 @@ async fn prepare_table(
 }
 
 /// The table's column types, whether it has rules, and the mapped types' own names.
+/// A stream column the table holds in a type that would change its values: numbers into a
+/// whole-number column were rounded without a word (9.5 written as 10), and text into a
+/// numeric column failed with PostgreSQL's cast error. Checked before any row is written.
+fn type_clash(
+    full_name: &str,
+    columns: &[Column],
+    table_types: &HashMap<String, String>,
+    naming: Naming,
+) -> Option<String> {
+    const WHOLE: [&str; 3] = ["smallint", "integer", "bigint"];
+    for column in columns.iter().filter(|c| !c.is_array()) {
+        let name = naming.clean(&column.name);
+        let Some(held) = table_types.get(&name) else {
+            continue;
+        };
+        let sent = column.type_converted.to_lowercase();
+        let numeric = WHOLE.contains(&held.as_str())
+            || held == "double precision"
+            || held == "real"
+            || held.starts_with("numeric");
+        let problem = if WHOLE.contains(&held.as_str())
+            && (sent == "double precision" || sent == "numeric")
+        {
+            "its values would be rounded to whole numbers"
+        } else if numeric && sent == "text" {
+            "PostgreSQL does not write text into it"
+        } else {
+            continue;
+        };
+        return Some(format!(
+            "Column {name:?} of {full_name} is {held}, and the stream now sends it as {sent}: \
+             {problem}. Nothing was written. Change the column first (ALTER TABLE {full_name} \
+             ALTER COLUMN \"{name}\" TYPE {sent} USING \"{name}\"::{sent}; it rewrites the \
+             table), or keep the source's type."
+        ));
+    }
+    None
+}
+
 async fn table_shape(
     client: &Client,
     schema: &str,
