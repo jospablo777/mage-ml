@@ -105,6 +105,12 @@ cos = "mage_ai.services.ibm.mlflow_cos:COSArtifactRepository"
 airtable = [
   "pyairtable>=2.3.3",
 ]
+# Data apps (mage_ai/apps/data_apps.py): the frameworks an app in apps/<name>/ runs on.
+apps = [
+  "dash>=3.0",
+  "shiny>=1.2",
+  "streamlit>=1.40",
+]
 azure = [
   "azure-eventhub>=5.15",
   "azure-identity>=1.16.1,<2",

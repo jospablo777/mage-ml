@@ -17,5 +17,6 @@ secrets/
 .mage/build/
 services/*/.env*
 
-# Scheduled reports: rendered HTML and the schedule state
+# Scheduled reports (rendered HTML, the schedule state) and data apps (output, pids)
 .mage/reports/
+.mage/apps/

@@ -43,6 +43,7 @@ a field. A pipeline's own permissions (roles on one pipeline) narrow these furth
 | `configuration_options` | Viewer | No one | No one | No one | No one |
 | `custom_designs` | Anyone, Viewer, Editor, Admin, Owner | Anyone, Viewer, Editor, Admin, Owner | No one | No one | No one |
 | `custom_templates` | Viewer | Viewer | Editor | Editor | Editor |
+| `data_apps` | Viewer | Viewer | No one | Editor | No one |
 | `data_contracts` | Viewer | Viewer | Editor | No one | No one |
 | `data_providers` | Viewer | No one | No one | No one | No one |
 | `data_reports` | Viewer | Viewer | Editor | No one | No one |

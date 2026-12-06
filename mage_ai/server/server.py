@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import atexit
 import json
 import os
 import re
@@ -53,6 +54,7 @@ from mage_ai.orchestration.db import db_connection, safe_db_query, set_db_schema
 from mage_ai.orchestration.db.database_manager import database_manager
 from mage_ai.orchestration.db.models.oauth import Oauth2Application, Role, User
 from mage_ai.orchestration.utils.distributed_lock import DistributedLock
+from mage_ai.server.api.apps import AppProxyHandler
 from mage_ai.server.api.base import BaseHandler
 from mage_ai.server.api.blocks import ApiPipelineBlockAnalysisHandler
 from mage_ai.server.api.downloads import ApiDownloadHandler, ApiResourceDownloadHandler
@@ -307,6 +309,7 @@ def make_app(
         (r'/incidents', MainPageHandler),
         (r'/promotions', MainPageHandler),
         (r'/reports', MainPageHandler),
+        (r'/apps/(?P<name>[a-z][a-z0-9_]{0,63})(?P<rest>/.*)?', AppProxyHandler),
         (
             r'/reports/(?P<name>[a-z][a-z0-9_]{0,63})/(?P<render_id>[\w\-]+)',
             ReportPageHandler,
@@ -853,6 +856,19 @@ async def main(
             SCHEDULER_AUTO_RESTART_INTERVAL,
         )
         periodic_callback.start()
+
+    # Data apps (mage_ai/apps/data_apps.py): idle ones stop; all stop with the server.
+    from mage_ai.apps.data_apps import manager as data_app_manager
+    from mage_ai.apps.data_apps import stop_leftovers
+    from mage_ai.settings.repo import get_repo_path
+
+    try:
+        stop_leftovers(get_repo_path())
+    except Exception as error:
+        print(f'[WARNING] Stopping the data apps a previous server left running failed: '
+              f'{error}')
+    PeriodicCallback(data_app_manager.stop_idle, 60_000).start()
+    atexit.register(data_app_manager.stop_all)
 
     # Creates the singleton here, in the main thread.
     get_memory_manager_controller()

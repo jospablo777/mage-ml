@@ -1002,6 +1002,25 @@
     },
     "type": "object"
    },
+   "DataApp": {
+    "properties": {
+     "datasets": {},
+     "error": {},
+     "framework": {},
+     "idle_minutes": {},
+     "installed": {},
+     "last_used": {},
+     "name": {},
+     "path": {},
+     "role": {},
+     "sessions": {},
+     "source": {},
+     "started_at": {},
+     "state": {},
+     "title": {}
+    },
+    "type": "object"
+   },
    "DataContract": {
     "properties": {
      "columns": {},
@@ -8829,6 +8848,112 @@
     "summary": "update custom_templates",
     "tags": [
      "custom_templates"
+    ]
+   }
+  },
+  "/api/data_apps": {
+   "get": {
+    "operationId": "list_data_apps",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "data_apps": {
+           "items": {
+            "$ref": "#/components/schemas/DataApp"
+           },
+           "type": "array"
+          },
+          "metadata": {
+           "type": "object"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "list data_apps",
+    "tags": [
+     "data_apps"
+    ]
+   }
+  },
+  "/api/data_apps/{id}": {
+   "get": {
+    "operationId": "detail_data_apps",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "data_app": {
+           "$ref": "#/components/schemas/DataApp"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "detail data_apps",
+    "tags": [
+     "data_apps"
+    ]
+   },
+   "parameters": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "operationId": "update_data_apps",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "data_app": {
+          "type": "object"
+         }
+        },
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "data_app": {
+           "$ref": "#/components/schemas/DataApp"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "update data_apps",
+    "tags": [
+     "data_apps"
     ]
    }
   },
@@ -22827,6 +22952,14 @@
    ],
    "schema": "CustomTemplate"
   },
+  "data_apps": {
+   "operations": [
+    "list",
+    "detail",
+    "update"
+   ],
+   "schema": "DataApp"
+  },
   "data_contracts": {
    "operations": [
     "list",
@@ -23657,6 +23790,7 @@
   "configuration_options": "no list or detail reached",
   "custom_designs": "no list or detail reached",
   "custom_templates": "no list or detail reached",
+  "data_apps": "no list or detail reached",
   "data_contracts": "no list or detail reached",
   "data_reports": "no list or detail reached",
   "datasets": "no list or detail reached",

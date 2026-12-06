@@ -19,7 +19,7 @@ from unittest import mock
 import nbformat
 import yaml
 
-from mage_ai.apps import DatasetNotReady, dataset, reports
+from mage_ai.apps import DatasetNotReady, dataset, environment, reports
 from mage_ai.apps.reports import ReportError
 from mage_ai.data_preparation import datasets
 from mage_ai.data_preparation.models.block import Block
@@ -594,7 +594,7 @@ class RenderEnvironmentTest(unittest.TestCase):
             ]
             for env, expected in cases:
                 with self.subTest(env=env), mock.patch.dict(os.environ, env):
-                    found = reports._data_dir(repo)
+                    found = environment.data_dir(repo)
                     self.assertEqual(found, expected)
                     # The child resolves the same folder from it.
                     with mock.patch.dict(os.environ, {'MAGE_DATA_DIR': found}):
@@ -606,13 +606,13 @@ class RenderEnvironmentTest(unittest.TestCase):
                 f'variables_dir: {os.path.join(folder, "vars")}\n')
             with mock.patch.dict(os.environ, {}, clear=False):
                 os.environ.pop('MAGE_DATA_DIR', None)
-                self.assertEqual(reports._data_dir(repo), os.path.join(folder, 'vars'))
+                self.assertEqual(environment.data_dir(repo), os.path.join(folder, 'vars'))
             with mock.patch('mage_ai.settings.repo.get_variables_dir',
                             return_value='s3://bucket/vars/shop'):
-                self.assertIsNone(reports._data_dir(repo))
+                self.assertIsNone(environment.data_dir(repo))
 
     def test_the_render_uses_this_processs_database(self):
-        env = reports._environment('/tmp/x')
+        env = environment.child_environment('/tmp/x')
         self.assertTrue(env['MAGE_DATABASE_CONNECTION_URL'].startswith('sqlite:////'))
         self.assertNotEqual(env.get('ENV'), 'test_mage')
         self.assertEqual(env['MAGE_REPO_PATH'], os.path.abspath('/tmp/x'))

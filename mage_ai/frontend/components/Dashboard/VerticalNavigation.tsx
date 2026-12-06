@@ -177,7 +177,7 @@ const DEFAULT_NAV_ITEMS = ({
         {
           Icon: Charts,
           id: 'reports',
-          label: () => 'Reports',
+          label: () => 'Apps and reports',
           linkProps: {
             href: '/reports',
           },

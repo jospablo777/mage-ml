@@ -15,6 +15,7 @@ from mage_ai.tests.factory import create_user
 RESOURCES = (
     'column_atlas_queries', 'compute_connections', 'feature_stores', 'ingestion_setups',
     'model_releases', 'pipeline_partitions', 'project_archives', 'stream_dead_letters',
+    'data_apps',
 )
 
 

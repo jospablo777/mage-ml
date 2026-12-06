@@ -433,6 +433,18 @@ mage reports <project_path> <report_name>
 mage reports <project_path> <report_name> --render
 ```
 
+## Data apps
+
+#### `apps`
+
+List a project's data apps, or run one on its own at `http://127.0.0.1:<port>/` until
+Ctrl+C, with `dataset()` reading the project's data. See [Data apps](../guides/pipelines/data-apps.md).
+
+```bash
+mage apps <project_path>
+mage apps <project_path> <app_name> [--port 8600]
+```
+
 ## Run timelines
 
 #### `run-timeline`

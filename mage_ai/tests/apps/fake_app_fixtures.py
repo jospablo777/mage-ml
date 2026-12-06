@@ -1,0 +1,62 @@
+"""
+A stand-in for a Streamlit, Dash or Shiny process in the data apps tests: it answers every
+path with what it received, as JSON, and echoes websocket messages.
+
+    python fake_app_fixtures.py PORT [--exit-at-once]
+"""
+import json
+import sys
+
+import tornado.ioloop
+import tornado.web
+import tornado.websocket
+
+
+class Echo(tornado.web.RequestHandler):
+    def _answer(self):
+        if self.request.path.endswith('/redirect'):
+            port = self.request.host.split(':')[-1]
+            return self.redirect(f'http://127.0.0.1:{port}{self.request.path[:-9]}/landed')
+        self.add_header('Set-Cookie', 'app_a=1; Path=/')
+        self.add_header('Set-Cookie', 'app_b=2; Path=/')
+        self.write(dict(
+            method=self.request.method, path=self.request.path, query=self.request.query,
+            body=self.request.body.decode(), cookie=self.request.headers.get('Cookie'),
+            forwarded_host=self.request.headers.get('X-Forwarded-Host'),
+            forwarded_prefix=self.request.headers.get('X-Forwarded-Prefix'),
+            authorization=self.request.headers.get('Authorization'),
+        ))
+
+    get = post = put = patch = delete = _answer
+
+
+class Socket(tornado.websocket.WebSocketHandler):
+    def check_origin(self, origin):
+        return True
+
+    def select_subprotocol(self, subprotocols):
+        return subprotocols[0] if subprotocols else None
+
+    def open(self, *args):
+        self.write_message(json.dumps(dict(
+            opened=self.request.path, protocol=self.selected_subprotocol,
+            cookie=self.request.headers.get('Cookie'),
+        )))
+
+    def on_message(self, message):
+        self.write_message(message, binary=isinstance(message, bytes))
+
+
+def main():
+    port = int(sys.argv[1])
+    if '--exit-at-once' in sys.argv:
+        print('the app failed: ModuleNotFoundError: no module named sales', flush=True)
+        sys.exit(1)
+    application = tornado.web.Application([(r'.*/socket', Socket), (r'.*', Echo)])
+    application.listen(port, address='127.0.0.1')
+    print(f'listening on {port}', flush=True)
+    tornado.ioloop.IOLoop.current().start()
+
+
+if __name__ == '__main__':
+    main()
