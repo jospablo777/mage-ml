@@ -12,6 +12,8 @@ in its own process; MAGE_REPO_PATH, which MageML sets for them, names the projec
 import os
 from typing import Any, Optional
 
+from mage_ai.apps.environment import CHILD_PROCESS_ENV_VAR
+
 
 class DatasetNotReady(LookupError):
     """No such dataset, or no completed run of its block yet."""
@@ -33,8 +35,18 @@ def dataset(dataset_id: str, as_polars: bool = False, repo_path: Optional[str] =
         names = ', '.join(sorted(entries)) or 'none'
         raise DatasetNotReady(f'No dataset {dataset_id} in datasets.yaml (datasets: {names}).')
     db_connection.start_session()
-    done = next((run for run in datasets._latest_runs(entry['pipeline'], entry['block'], 50)
-                 if datasets._status(run) == 'completed'), None)
+    try:
+        done = next((run for run in datasets._latest_runs(entry['pipeline'], entry['block'],
+                                                          50)
+                     if datasets._status(run) == 'completed'), None)
+        partition = done.pipeline_run.execution_partition if done else None
+        run_id = done.pipeline_run_id if done else None
+    finally:
+        # In a report or an app (Streamlit runs each script run on a thread of its own),
+        # the thread's session held a database connection until it was collected: give it
+        # back after each read.
+        if os.getenv(CHILD_PROCESS_ENV_VAR):
+            db_connection.session.remove()
     if done is None:
         raise DatasetNotReady(
             f'Dataset {dataset_id} has no completed run of {entry["pipeline"]} / '
@@ -42,19 +54,17 @@ def dataset(dataset_id: str, as_polars: bool = False, repo_path: Optional[str] =
         )
     pipeline = Pipeline.get(entry['pipeline'], repo_path=repo)
     stored = pipeline.variable_manager.get_variable_object(
-        entry['pipeline'], entry['block'], entry['output'],
-        partition=done.pipeline_run.execution_partition,
+        entry['pipeline'], entry['block'], entry['output'], partition=partition,
     )
     path = stored.variable_path
     # A missing output read as {}: the report then failed on a dict, far from the cause.
     if not str(path).startswith(('s3', 'gs')) and not os.path.exists(path):
         raise DatasetNotReady(
-            f'Dataset {dataset_id}: the output of run {done.pipeline_run_id} is not stored '
+            f'Dataset {dataset_id}: the output of run {run_id} is not stored '
             f'at {path} (removed, or written to another variables folder).'
         )
     value = pipeline.variable_manager.get_variable(
-        entry['pipeline'], entry['block'], entry['output'],
-        partition=done.pipeline_run.execution_partition,
+        entry['pipeline'], entry['block'], entry['output'], partition=partition,
     )
     if as_polars:
         import polars as pl

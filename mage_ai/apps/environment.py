@@ -6,6 +6,8 @@ mage_ai.apps.dataset() in them reads what this server's pipelines wrote.
 import os
 from typing import Dict, Optional
 
+CHILD_PROCESS_ENV_VAR = 'MAGE_APP_PROCESS'
+
 
 def database_url() -> str:
     """The server's own database, with a relative SQLite path made absolute: the render
@@ -26,6 +28,8 @@ def child_environment(repo_path: str) -> Dict[str, str]:
     env = dict(os.environ, MAGE_REPO_PATH=repo, PYTHONPATH=os.pathsep.join(
         p for p in (repo, os.environ.get('PYTHONPATH')) if p))
     env[DATABASE_CONNECTION_URL_ENV_VAR] = database_url()
+    # dataset() in a report or an app gives its database session back after each read.
+    env[CHILD_PROCESS_ENV_VAR] = '1'
     folder = data_dir(repo)
     if folder:
         env['MAGE_DATA_DIR'] = folder

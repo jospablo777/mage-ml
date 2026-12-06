@@ -454,6 +454,33 @@ class ReportDatasetTest(DBTestCase):
         with self.assertRaisesRegex(DatasetNotReady, 'is not stored at'):
             dataset('store_sales', repo_path=self.repo_path)
 
+    def test_threads_of_an_app_give_their_database_session_back(self):
+        # Streamlit runs each script run on a thread of its own: each thread's session held
+        # a connection until it was collected, and a busy app could empty the pool.
+        import threading
+
+        from mage_ai.orchestration.db import db_connection
+
+        self.run_once()
+        held, errors = [], []
+
+        def read():
+            try:
+                frame = dataset('store_sales', repo_path=self.repo_path)
+                self.assertEqual(frame['sales'].sum(), 42)
+                held.append(db_connection.session.registry.has())
+            except Exception as error:
+                errors.append(error)
+
+        with mock.patch.dict(os.environ, MAGE_APP_PROCESS='1'):
+            threads = [threading.Thread(target=read) for _ in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(held, [False] * 8)
+
     def test_a_report_reads_the_latest_output_of_a_dataset(self):
         self.run_once()
         frame = dataset('store_sales', repo_path=self.repo_path)
