@@ -23,6 +23,7 @@ from mage_ai.data_preparation.git.utils import (
     get_provider_from_remote_url,
     poll_process_with_timeout,
     requirements_install_command,
+    ssh_command,
     validate_authentication_for_remote_url,
 )
 from mage_ai.data_preparation.preferences import get_preferences
@@ -138,7 +139,7 @@ class Git:
             remote_repo_link = self.remote_repo_link
             if self.auth_type == AuthType.SSH:
                 private_key_file = self.__create_ssh_keys()
-                env = {'GIT_SSH_COMMAND': f'ssh -i {private_key_file}'}
+                env = {'GIT_SSH_COMMAND': ssh_command(self.git_config, private_key_file)}
                 if not self.__add_host_to_known_hosts():
                     raise Exception('Could not add host to known_hosts')
             if self.auth_type == AuthType.HTTPS:
@@ -247,7 +248,7 @@ class Git:
                 hostname = urlparse(url).hostname
 
                 private_key_file = self.__create_ssh_keys()
-                git_ssh_cmd = f'ssh -i {private_key_file}'
+                git_ssh_cmd = ssh_command(self.git_config, private_key_file)
                 with self.repo.git.custom_environment(GIT_SSH_COMMAND=git_ssh_cmd):
                     if not os.path.exists(DEFAULT_KNOWN_HOSTS_FILE):
                         self.__add_host_to_known_hosts()
@@ -424,7 +425,7 @@ class Git:
                     env = {}
                     if self.auth_type == AuthType.SSH:
                         private_key_file = self.__create_ssh_keys()
-                        env = {'GIT_SSH_COMMAND': f'ssh -i {private_key_file}'}
+                        env = {'GIT_SSH_COMMAND': ssh_command(self.git_config, private_key_file)}
 
                     repo.git.submodule('sync', '--', path)
 
@@ -763,7 +764,7 @@ class Git:
             env = {}
             if self.auth_type == AuthType.SSH:
                 private_key_file = self.__create_ssh_keys()
-                env = {'GIT_SSH_COMMAND': f'ssh -i {private_key_file}'}
+                env = {'GIT_SSH_COMMAND': ssh_command(self.git_config, private_key_file)}
             Repo.clone_from(
                 self.remote_repo_link,
                 to_path=tmp_path,

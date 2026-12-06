@@ -141,13 +141,16 @@ def create_ssh_keys(
             url = f'ssh://{url}'
         hostname = urlparse(url).hostname
 
-        # Codecommit requires additional configuration for SSH connection
+        # Codecommit requires additional configuration for SSH connection. MageML's own git
+        # commands get the user from ssh_command; ~/.ssh/config is written only when there
+        # is none (a new container): it was overwritten whole at every setup, the user's
+        # own SSH settings with it (I-924).
         config_file = os.path.join(DEFAULT_SSH_KEY_DIRECTORY, 'config')
         if hostname and hostname.startswith('git-codecommit'):
             # Defense in depth: reject hostnames containing shell/newline
             # metacharacters before interpolating them into the SSH config file.
             _validate_hostname(hostname)
-            if not os.path.exists(config_file) or overwrite:
+            if not os.path.exists(config_file):
                 config = f'''Host {hostname}
 User {git_config.username}
 IdentityFile {private_key_file}
@@ -158,6 +161,22 @@ IdentityFile {private_key_file}
                     f.write(config)
 
     return private_key_file
+
+
+def ssh_command(git_config: GitConfig, private_key_file: str) -> str:
+    """GIT_SSH_COMMAND for MageML's git commands: the key, and for CodeCommit the user
+    (the SSH key id), quoted for the shell git runs it in."""
+    import shlex
+
+    parts = ['ssh', '-i', shlex.quote(private_key_file)]
+    url = getattr(git_config, 'remote_repo_link', None)
+    username = getattr(git_config, 'username', None)
+    if url and username:
+        hostname = urlparse(url if url.startswith('ssh://') else f'ssh://{url}').hostname
+        if hostname and hostname.startswith('git-codecommit'):
+            _validate_hostname(hostname)
+            parts += ['-o', shlex.quote(f'User={username}')]
+    return ' '.join(parts)
 
 
 def requirements_install_command(requirements_file: str) -> List[str]:
@@ -316,7 +335,7 @@ def execute_on_remote_branch(func: Callable, branch) -> None:
             hostname = urlparse(url).hostname
 
             private_key_file = create_ssh_keys(git_config, repo_path)
-            git_ssh_cmd = f'ssh -i {private_key_file}'
+            git_ssh_cmd = ssh_command(git_config, private_key_file)
 
             with git.custom_environment(GIT_SSH_COMMAND=git_ssh_cmd):
                 if not os.path.exists(DEFAULT_KNOWN_HOSTS_FILE):
