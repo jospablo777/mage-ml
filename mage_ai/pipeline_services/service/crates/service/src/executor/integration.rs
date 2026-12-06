@@ -29,7 +29,14 @@ use tokio_util::sync::CancellationToken;
 use crate::log::RunLog;
 use crate::service::Service;
 
-/// A file or folder name from a stream id.
+/// A file or folder name from a stream id: its readable part, then 8 hex digits of its
+/// hash, so ids that read the same (`a.b`, `a_b`) keep their states and files apart.
+fn stream_name(id: &str) -> String {
+    let hash = crate::audit::sha2_lite::sha256_hex(id.as_bytes());
+    format!("{}-{}", slug(id), &hash[..8])
+}
+
+/// The readable part of a file or folder name.
 fn slug(id: &str) -> String {
     id.chars()
         .map(|c| {
@@ -54,6 +61,41 @@ fn settings(service: &Service, connector: &SingerConnector) -> Value {
             .or_else(|| std::env::var(name).ok())
     };
     io_config::render(&Value::Object(connector.config.clone()), &lookup)
+}
+
+/// A connector's config in a file of the run only its owner reads, removed when dropped:
+/// on the command line (`--config_json`) its secrets showed in every process listing.
+struct ConfigFile(std::path::PathBuf);
+
+impl ConfigFile {
+    fn write(path: std::path::PathBuf, config: &Value) -> Result<ConfigFile, String> {
+        use std::io::Write;
+
+        let _ = std::fs::remove_file(&path);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = ConfigFile(path);
+        options
+            .open(&file.0)
+            .and_then(|mut handle| handle.write_all(config.to_string().as_bytes()))
+            .map_err(|e| format!("writing {}: {e}", file.0.display()))?;
+        Ok(file)
+    }
+
+    fn arg(&self) -> String {
+        self.0.display().to_string()
+    }
+}
+
+impl Drop for ConfigFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// The program that runs a connector: the engine's, or its Python program.
@@ -125,9 +167,20 @@ async fn run_command(
     for reader in lines {
         let sender = sender.clone();
         readers.spawn(async move {
-            let mut lines = BufReader::new(reader).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let _ = sender.send(line);
+            // Bytes to the end of each line, decoded leniently: a line that is not UTF-8 (a
+            // driver's message in Latin-1) ended `lines()`, whose closed pipe then failed the
+            // connector at its next write.
+            let mut reader = BufReader::new(reader);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                match reader.read_until(b'\n', &mut line).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let text = String::from_utf8_lossy(&line);
+                        let _ = sender.send(text.trim_end_matches(['\n', '\r']).to_string());
+                    }
+                }
             }
         });
     }
@@ -174,9 +227,8 @@ async fn run_command(
     }
 }
 
-/// One stream of the run: source, then destination.
-#[allow(clippy::too_many_arguments)]
 /// One transformer on a stream's lines, in place, in the Python worker.
+#[allow(clippy::too_many_arguments)]
 async fn transform(
     service: &Service,
     pipeline_uuid: &str,
@@ -253,6 +305,7 @@ async fn transform(
     Ok(())
 }
 
+/// One stream of the run: source, then destination.
 #[allow(clippy::too_many_arguments)]
 async fn run_stream(
     service: &Service,
@@ -268,7 +321,7 @@ async fn run_stream(
 ) -> Result<(), String> {
     std::fs::create_dir_all(state_dir)
         .map_err(|e| format!("creating {}: {e}", state_dir.display()))?;
-    let name = slug(id);
+    let name = stream_name(id);
     let destination_state = state_dir.join("destination_state.jsonl");
     let source_state = run_dir.join(format!("{name}.source_state.json"));
     let catalog = run_dir.join(format!("{name}.catalog.json"));
@@ -295,11 +348,14 @@ async fn run_stream(
     std::fs::write(&catalog, json!({"streams": [stream]}).to_string())
         .map_err(|e| format!("writing {}: {e}", catalog.display()))?;
 
-    let source_config = settings(service, &integration.source).to_string();
+    let source_config = ConfigFile::write(
+        run_dir.join(format!("{name}.source_config.json")),
+        &settings(service, &integration.source),
+    )?;
     let mut source = program(service, "source", &integration.source)?;
     source.args([
-        "--config_json",
-        &source_config,
+        "--config",
+        &source_config.arg(),
         "--catalog",
         &catalog.display().to_string(),
         "--state",
@@ -359,11 +415,14 @@ async fn run_stream(
         && destination_settings
             .get("truncate_before_full_table_sync")
             .is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_str() == Some("true"));
-    let destination_config = destination_settings.to_string();
+    let destination_config = ConfigFile::write(
+        run_dir.join(format!("{name}.destination_config.json")),
+        &destination_settings,
+    )?;
     let destination_args = |command: &mut Command| {
         command.args([
-            "--config_json",
-            &destination_config,
+            "--config",
+            &destination_config.arg(),
             "--state",
             &destination_state.display().to_string(),
             "--log_to_stdout",
@@ -446,7 +505,7 @@ pub(crate) async fn run_streams(
             integration,
             stream,
             id,
-            &states.join(slug(id)),
+            &states.join(stream_name(id)),
             run_dir,
             kwargs,
             log,
@@ -492,5 +551,58 @@ mod tests {
     fn stream_names_are_safe_file_names() {
         assert_eq!(slug("public-orders"), "public-orders");
         assert_eq!(slug("db.sch/ema orders"), "db_sch_ema_orders");
+        let name = stream_name("public-orders");
+        assert!(name.starts_with("public-orders-") && name.len() == "public-orders-".len() + 8);
+        // Ids that read the same keep their states apart.
+        assert_ne!(stream_name("a.b"), stream_name("a_b"));
+        assert_eq!(stream_name("a.b"), stream_name("a.b"));
+    }
+
+    #[test]
+    fn configs_go_to_an_owner_only_file_that_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.source_config.json");
+        let config = json!({"password": "secret"});
+        {
+            let file = ConfigFile::write(path.clone(), &config).unwrap();
+            assert_eq!(file.arg(), path.display().to_string());
+            let read: Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(read, config);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600);
+            }
+            // Written again over a file a failed run left behind.
+            ConfigFile::write(path.clone(), &config)
+                .map(std::mem::forget)
+                .unwrap();
+        }
+        assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn output_that_is_not_utf8_is_logged_and_the_command_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("run.log");
+        let log = crate::log::RunLog::create(&path, "r1").unwrap();
+        let mut command = Command::new("sh");
+        command.args([
+            "-c",
+            "printf 'caf\\351\\n'; for i in 1 2 3; do echo line $i; done",
+        ]);
+        let cancel = CancellationToken::new();
+        run_command(command, None, &log, "s", "The test", &cancel)
+            .await
+            .unwrap();
+        drop(log);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("caf\u{fffd}") || text.contains("caf\\ufffd"),
+            "{text}"
+        );
+        assert!(text.contains("line 3"), "{text}");
     }
 }

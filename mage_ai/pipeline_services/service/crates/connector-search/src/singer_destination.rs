@@ -481,18 +481,29 @@ impl SingerSearch {
             let mut refused = Vec::new();
             let mut again = Vec::new();
             if answer.get("errors") == Some(&Value::Bool(true)) {
+                // An answer with errors names each document's result: one that does not
+                // cannot say which documents were written, and none is taken as written.
                 let items = answer.get("items").and_then(Value::as_array);
+                if items.map_or(0, Vec::len) != documents.len() {
+                    return Err(invalid(format!(
+                        "{label}: the bulk answer reports errors but has results for {} of the \
+                         {} documents sent",
+                        items.map_or(0, Vec::len),
+                        documents.len()
+                    )));
+                }
                 for (position, item) in items.into_iter().flatten().enumerate() {
+                    let document = documents[position];
                     let Some(result) = item.as_object().and_then(|o| o.values().next()) else {
-                        continue;
-                    };
-                    let Some(document) = documents.get(position).copied() else {
+                        refused.push((document, format!("an unreadable result: {item}")));
                         continue;
                     };
                     let status = result.get("status").and_then(Value::as_u64).unwrap_or(0);
+                    // A result with an error and no status is refused, not written.
+                    let failed = status >= 300 || (status == 0 && result.get("error").is_some());
                     if status == 429 && attempt < self.bulk.max_retries {
                         again.push(document);
-                    } else if status >= 300 {
+                    } else if failed {
                         refused.push((
                             document,
                             format!(
@@ -1240,16 +1251,19 @@ mod tests {
                             let statuses = answers.lock().unwrap().next().unwrap();
                             let items: Vec<String> = statuses
                                 .iter()
-                                .map(|status| {
-                                    format!(
+                                .map(|status| match status {
+                                    // 0: a result with an error and no status.
+                                    0 => r#"{"index": {"_index": "items", "error": {"type": "x"}}}"#
+                                        .to_string(),
+                                    _ => format!(
                                         r#"{{"index": {{"_index": "items", "status": {status}, "error": {}}}}}"#,
                                         if *status >= 300 { r#"{"type": "es_rejected_execution_exception"}"# } else { "null" }
-                                    )
+                                    ),
                                 })
                                 .collect();
                             format!(
                                 r#"{{"errors": {}, "items": [{}]}}"#,
-                                statuses.iter().any(|s| *s >= 300),
+                                statuses.iter().any(|s| *s >= 300 || *s == 0),
                                 items.join(", ")
                             )
                         } else {
@@ -1334,6 +1348,23 @@ mod tests {
         let (result, _) = write_three(port, "{}");
         let error = result.unwrap_err().to_string();
         assert!(error.contains("1 document(s) failed to index") && error.contains("(429)"));
+    }
+
+    #[test]
+    fn an_answer_without_each_documents_result_is_not_taken_as_written() {
+        // Errors, and results for two of the three documents: which were written is unknown.
+        let (port, _) = fake_cluster(vec![vec![201, 500]]);
+        let (result, _) = write_three(port, "{}");
+        let error = result.unwrap_err().to_string();
+        assert!(
+            error.contains("results for 2 of the 3 documents"),
+            "{error}"
+        );
+        // A result with an error and no status is a failed document.
+        let (port, _) = fake_cluster(vec![vec![201, 0, 201]]);
+        let (result, _) = write_three(port, "{}");
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("1 document(s) failed to index"), "{error}");
     }
 
     #[test]

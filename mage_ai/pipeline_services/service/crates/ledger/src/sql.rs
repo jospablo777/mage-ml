@@ -403,6 +403,14 @@ impl Postgres {
 }
 
 impl PostgresConnection {
+    /// The open client. A statement cached for a connection that is gone, or any other path
+    /// to here without one, is an error the caller sees, never a panic of the service.
+    fn client(&self) -> Result<&tokio_postgres::Client> {
+        self.client
+            .as_ref()
+            .ok_or_else(|| LedgerError::Postgres("not connected to the run history".into()))
+    }
+
     /// Connects when there is no connection or it closed.
     fn connected(&mut self) -> Result<()> {
         if self.client.as_ref().is_none_or(|c| c.is_closed()) {
@@ -425,7 +433,7 @@ impl PostgresConnection {
             return Ok(statement.clone());
         }
         self.connected()?;
-        let client = self.client.as_ref().expect("connected");
+        let client = self.client()?;
         let statement = self.runtime.block_on(client.prepare(sql))?;
         self.statements.insert(sql.to_string(), statement.clone());
         Ok(statement)
@@ -485,7 +493,7 @@ impl PostgresConnection {
         let statement = self.statement(&sql)?;
         let values: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
             params.iter().map(|c| c as _).collect();
-        let client = self.client.as_ref().expect("connected");
+        let client = self.client()?;
         let rows = self
             .runtime
             .block_on(client.query(&statement, &values))
@@ -498,7 +506,7 @@ impl PostgresConnection {
         let statement = self.statement(&sql)?;
         let values: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
             params.iter().map(|c| c as _).collect();
-        let client = self.client.as_ref().expect("connected");
+        let client = self.client()?;
         Ok(self
             .runtime
             .block_on(client.execute(&statement, &values))
@@ -508,7 +516,7 @@ impl PostgresConnection {
     fn run_batch(&mut self, sql: &str) -> Result<()> {
         let run = |connection: &mut Self| -> Result<()> {
             connection.connected()?;
-            let client = connection.client.as_ref().expect("connected");
+            let client = connection.client()?;
             Ok(connection.runtime.block_on(client.batch_execute(sql))?)
         };
         match run(self) {

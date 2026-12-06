@@ -194,9 +194,14 @@ impl Output for Lines {
         let text = format!("{}\n", state.dumps());
         match &self.state_path {
             Some(path) => {
-                // Written whole: a reader finds the old state or the new one.
+                // Written whole and synced before the rename: a reader, or a restart after a
+                // power loss, finds the old state or the new one, never an empty file.
                 let temporary = path.with_extension("singer.tmp");
-                std::fs::write(&temporary, &text)
+                std::fs::File::create(&temporary)
+                    .and_then(|mut file| {
+                        file.write_all(text.as_bytes())?;
+                        file.sync_all()
+                    })
                     .and_then(|_| std::fs::rename(&temporary, path))
                     .map_err(|e| {
                         SingerError::Invalid(format!("writing the state {}: {e}", path.display()))

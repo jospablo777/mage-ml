@@ -587,7 +587,13 @@ pub fn write_state(data_dir: &Path, model: &str, state: &State) -> Result<(), St
     std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let temporary = folder.join(format!(".{model}.json.tmp"));
     let text = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
-    std::fs::write(&temporary, text + "\n")
+    // Synced before the rename, so a power loss leaves the old state or the new one.
+    std::fs::File::create(&temporary)
+        .and_then(|mut file| {
+            use std::io::Write;
+            file.write_all((text + "\n").as_bytes())?;
+            file.sync_all()
+        })
         .and_then(|()| std::fs::rename(&temporary, &path))
         .map_err(|e| format!("{}: {e}", path.display()))
 }

@@ -269,10 +269,13 @@ COMPLETED pg_copy  run 01a2488d-d321-732e-84d6-faca290195a2  100 ms
   service runs what its blocks' files say, so write the setting in the block.
 - **Secrets stay in the environment.** Settings read with `env_var()` or
   `mage_secret_var()` are filled in from the service's environment; a password written in
-  the block's file is refused, as for stream connectors.
+  the block's file is refused, as for stream connectors. The source and destination get
+  their settings in a file of the run only the service's user can read, removed when the
+  stream ends, never on their command line.
 - **State.** Each stream keeps the destination's state in the service's data folder
-  (`integration/<pipeline>/<stream>`), so an INCREMENTAL or LOG_BASED stream's next run
-  reads from where the last one ended. Keep the data folder on a volume.
+  (`integration/<pipeline>/<stream>-<8 hex digits of the stream id's hash>`, so ids such
+  as `a.b` and `a_b` keep apart), and an INCREMENTAL or LOG_BASED stream's next run reads
+  from where the last one ended. Keep the data folder on a volume.
 - **One run at a time**, so two runs never read the same bookmark. A FULL_TABLE stream's
   table is emptied first when the destination has `truncate_before_full_table_sync`.
 - **Transformers.** Python transformer blocks between the source and the destination run
