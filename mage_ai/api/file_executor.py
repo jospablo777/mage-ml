@@ -2,10 +2,12 @@
 
 import asyncio
 import contextvars
-from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
-_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix='mage-files')
+from mage_ai.orchestration.db.threads import ReleasingExecutor
+
+# Its threads give back a database connection they used (I-919).
+_executor = ReleasingExecutor(max_workers=2, thread_name_prefix='mage-files')
 
 
 async def run_file_work(func, *args, **kwargs):

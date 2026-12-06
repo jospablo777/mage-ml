@@ -651,8 +651,12 @@ async def main(
 ):
     stop_main_task_on_terminate()
 
+    from mage_ai.orchestration.db import threads as db_threads
     from mage_ai.server import loop_watch
 
+    # Threads the server hands work to give their database connection back after each
+    # task: they kept one each, and the pool ran out (I-919).
+    db_threads.install(asyncio.get_running_loop())
     loop_watch.start_if_enabled(asyncio.get_running_loop())
 
     if not status_only:
