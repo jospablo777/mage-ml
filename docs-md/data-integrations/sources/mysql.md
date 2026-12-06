@@ -127,7 +127,8 @@ A `LOG_BASED` stream reads the table's changes from MySQL's binary log. The
 
 The server needs `binlog_format=ROW`, `binlog_row_image=FULL` and
 `binlog_row_metadata=FULL` (MySQL 8 has the first two by default), and the user the
-`REPLICATION SLAVE` and `REPLICATION CLIENT` privileges. A missing setting stops the sync
+`REPLICATION SLAVE` and `REPLICATION CLIENT` privileges. Compressed transactions
+(`binlog_transaction_compression`) are read whole. A missing setting stops the sync
 with what to set.
 
 These stop the sync with the reason:

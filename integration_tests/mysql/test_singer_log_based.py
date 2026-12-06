@@ -304,3 +304,154 @@ def test_the_tutorial_pipeline_copies_the_table_then_its_changes(
     finally:
         with my.cursor() as cursor:
             cursor.execute(f'DROP DATABASE IF EXISTS `{target}`')
+
+
+@pytest.mark.timeout(3600)
+def test_an_exported_service_reads_the_binary_log_between_its_runs(
+        mage_project, mysql_settings, my, mysql_database, tmp_path):
+    """A LOG_BASED stream in an exported service: the first run reads the table, the
+    service keeps the destination's state (the log position) in its data folder, and the
+    next runs read only the changes after it."""
+    import textwrap
+    import time
+
+    from integration_tests.exported_services import RunningService
+    from integration_tests.mysql.test_integrations import singer_binary
+    from mage_ai.data_preparation.models.block import Block
+    from mage_ai.data_preparation.models.constants import PipelineType
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+    from mage_ai.pipeline_services import export
+
+    target = f'{mysql_database}_copy'
+    with my.cursor() as cursor:
+        cursor.execute('CREATE TABLE orders (id INT PRIMARY KEY, note VARCHAR(40))')
+        cursor.execute("INSERT INTO orders VALUES (1, 'one'), (2, 'two'), (3, 'three')")
+        cursor.execute(f'CREATE DATABASE `{target}`')
+    service = None
+    try:
+        _, catalog = discover(mysql_settings, mysql_database, tmp_path)
+        catalog['streams'] = [s for s in catalog['streams'] if s['tap_stream_id'] == 'orders']
+        for stream in catalog['streams']:
+            stream['replication_method'] = 'LOG_BASED'
+            for metadata in stream['metadata']:
+                metadata['metadata']['selected'] = True
+        name = f'binlog_{uuid.uuid4().hex[:8]}'
+        pipeline = Pipeline.create(name, pipeline_type=PipelineType.INTEGRATION,
+                                   repo_path=mage_project)
+        with open(pipeline.catalog_config_path, 'w') as file:
+            json.dump(dict(catalog=catalog), file)
+
+        def connection(database, extra=''):
+            return textwrap.indent(textwrap.dedent(f'''\
+                host: {mysql_settings['host']}
+                port: {mysql_settings['port']}
+                database: {database}
+                username: {mysql_settings['user']}
+                password: "{{{{ env_var('MYSQL_PASSWORD') }}}}"
+            ''') + extra, '  ')
+
+        source = Block.create(f'{name}_source', 'data_loader', mage_project, language='yaml')
+        with open(source.file_path, 'w') as file:
+            file.write(f'source: mysql\nconfig:\n{connection(mysql_database)}')
+        destination = Block.create(f'{name}_destination', 'data_exporter', mage_project,
+                                   language='yaml')
+        with open(destination.file_path, 'w') as file:
+            file.write(f'destination: mysql\nconfig:\n{connection(target, "table: orders")}\n')
+        pipeline.add_block(source)
+        pipeline.add_block(destination, upstream_block_uuids=[source.uuid])
+
+        captured = export.capture(mage_project, [name], name='binlog')
+        directory = export.write(captured, str(tmp_path / 'service'), force=True)
+        service = RunningService(singer_binary(), directory, tmp_path / 'data',
+                                 MYSQL_PASSWORD=mysql_settings['password'])
+        service.start()
+
+        def run():
+            deadline = time.time() + 120
+            while True:
+                try:
+                    result = service.post(f'/v1/pipelines/{name}/runs?wait=300', {},
+                                          timeout=320)
+                    assert result['status'] == 'completed', (
+                        result, service.log.read_text()[-4000:])
+                    return result
+                except OSError:
+                    if time.time() > deadline:
+                        raise AssertionError(service.log.read_text()[-4000:])
+                    time.sleep(0.5)
+
+        def copied():
+            with my.cursor() as cursor:
+                cursor.execute(f'SELECT id, note, _mage_deleted_at IS NOT NULL '
+                               f'FROM `{target}`.orders ORDER BY id')
+                return {row[0]: (row[1], bool(row[2])) for row in cursor.fetchall()}
+
+        run()
+        assert copied() == {1: ('one', False), 2: ('two', False), 3: ('three', False)}
+        state = next((tmp_path / 'data' / 'integration').rglob('destination_state.jsonl'))
+        assert '"lsn"' in state.read_text()
+
+        with my.cursor() as cursor:
+            cursor.execute("UPDATE orders SET note = 'changed' WHERE id = 1")
+            cursor.execute('DELETE FROM orders WHERE id = 2')
+            cursor.execute("INSERT INTO orders VALUES (4, 'four')")
+        run()
+        assert copied() == {1: ('changed', False), 2: ('two', True), 3: ('three', False),
+                            4: ('four', False)}
+        assert 'Reading the binary log of orders from binlog.' in service.log.read_text()
+
+        # Nothing changed: the third run reads nothing and keeps the table.
+        run()
+        assert copied()[4] == ('four', False)
+    finally:
+        if service is not None:
+            service.stop()
+        with my.cursor() as cursor:
+            cursor.execute(f'DROP DATABASE IF EXISTS `{target}`')
+
+
+def test_compressed_transactions_are_read_whole(mysql_settings, my, mysql_database,
+                                                tmp_path):
+    """binlog_transaction_compression: each transaction comes as one payload event, then
+    its events, whose ends are not log positions. The read stopped at the payload that
+    ended the log, before its changes, and lost them (I-850)."""
+    with my.cursor() as cursor:
+        cursor.execute('CREATE TABLE items (id INT PRIMARY KEY, v VARCHAR(20))')
+    config, catalog = discover(mysql_settings, mysql_database, tmp_path)
+    catalog_path = select(catalog, tmp_path, stream='items', replication_method='LOG_BASED')
+    first = log_sync(config, catalog_path, None, tmp_path)
+    with my.cursor() as cursor:
+        cursor.execute('SET SESSION binlog_transaction_compression = ON')
+        cursor.execute("INSERT INTO items VALUES (1, 'a'), (2, 'b')")
+        cursor.execute("UPDATE items SET v = 'c' WHERE id = 1")
+        cursor.execute('DELETE FROM items WHERE id = 2')
+    changes = log_sync(config, catalog_path, states(first)[-1], tmp_path)
+    assert [(r['id'], r['v'], r['_mage_deleted_at'] is not None)
+            for r in records(changes)] == [
+        (1, 'a', False), (2, 'b', False), (1, 'c', False), (2, 'b', True)]
+    # Positions of transactions, in order, and the bookmark past the last one.
+    positions = [r['lsn'] for r in records(changes)]
+    assert positions[0] < positions[2] < positions[3]
+    after = states(changes)[-1]['bookmarks']['items']['lsn']
+    assert after > positions[3]
+    assert records(log_sync(config, catalog_path, states(changes)[-1], tmp_path)) == []
+
+
+def test_a_read_goes_on_into_the_next_log_file(mysql_settings, my, mysql_database, tmp_path):
+    """Changes on both sides of a new binary log file (FLUSH BINARY LOGS) are read in one
+    sync, in order, and the bookmark is in the new file."""
+    with my.cursor() as cursor:
+        cursor.execute('CREATE TABLE items (id INT PRIMARY KEY, v VARCHAR(20))')
+    config, catalog = discover(mysql_settings, mysql_database, tmp_path)
+    catalog_path = select(catalog, tmp_path, stream='items', replication_method='LOG_BASED')
+    first = log_sync(config, catalog_path, None, tmp_path)
+    before = states(first)[-1]['bookmarks']['items']['lsn']
+    with my.cursor() as cursor:
+        cursor.execute("INSERT INTO items VALUES (1, 'old file')")
+        cursor.execute('FLUSH BINARY LOGS')
+        cursor.execute("INSERT INTO items VALUES (2, 'new file')")
+    changes = log_sync(config, catalog_path, states(first)[-1], tmp_path)
+    assert [r['v'] for r in records(changes)] == ['old file', 'new file']
+    after = states(changes)[-1]['bookmarks']['items']['lsn']
+    # The file's number is the bookmark's high part.
+    assert after >> 32 == (before >> 32) + 1

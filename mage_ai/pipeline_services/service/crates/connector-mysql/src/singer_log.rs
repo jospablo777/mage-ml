@@ -566,7 +566,12 @@ pub(crate) async fn read_changes(
     // Where the transaction being read starts: a read from there reads it whole.
     let mut start = after;
     let mut known: HashMap<u64, Table> = HashMap::new();
+    // Where the last transaction read ends: the read stops at the log's end it read first.
     let mut read_to = after;
+    // A compressed transaction (binlog_transaction_compression) comes as a payload event
+    // that ends where the transaction ends, then the transaction's events, whose own ends
+    // are not positions of the log (I-850).
+    let mut payload_end: Option<u64> = None;
     while read_to < end {
         let event = match tokio::time::timeout(EVENT_TIMEOUT, events.next()).await {
             Err(_) => {
@@ -583,9 +588,23 @@ pub(crate) async fn read_changes(
         let data = event
             .read_data()
             .map_err(|e| invalid(format!("MySQL: a binary log event: {e}")))?;
+        // Where the transaction this event ends would end: a compressed one's payload end.
+        let transaction_end = |payload_end: &mut Option<u64>| -> Result<Option<u64>, SingerError> {
+            match payload_end.take() {
+                Some(end) => Ok(Some(end)),
+                None if header_end > 0 => position(&current, header_end).map(Some),
+                None => Ok(None),
+            }
+        };
         match data {
             Some(EventData::RotateEvent(rotate)) => {
                 current = rotate.name().into_owned();
+                continue;
+            }
+            Some(EventData::TransactionPayloadEvent(_)) => {
+                if header_end > 0 {
+                    payload_end = Some(position(&current, header_end)?);
+                }
                 continue;
             }
             Some(EventData::QueryEvent(query)) => {
@@ -612,12 +631,18 @@ pub(crate) async fn read_changes(
                         );
                     }
                 }
-                if !query.query_raw().eq_ignore_ascii_case(b"BEGIN") && header_end > 0 {
-                    start = position(&current, header_end)?;
+                if !query.query_raw().eq_ignore_ascii_case(b"BEGIN")
+                    && let Some(ended) = transaction_end(&mut payload_end)?
+                {
+                    start = ended;
+                    read_to = read_to.max(ended);
                 }
             }
-            Some(EventData::XidEvent(_)) if header_end > 0 => {
-                start = position(&current, header_end)?;
+            Some(EventData::XidEvent(_)) => {
+                if let Some(ended) = transaction_end(&mut payload_end)? {
+                    start = ended;
+                    read_to = read_to.max(ended);
+                }
             }
             Some(EventData::TableMapEvent(map)) => {
                 let db = map.database_name().into_owned();
@@ -667,9 +692,6 @@ pub(crate) async fn read_changes(
                     .get(&changed.table_id())
                     .filter(|t| t.db == database && t.name == table)
                 else {
-                    if header_end > 0 {
-                        read_to = read_to.max(position(&current, header_end)?);
-                    }
                     continue;
                 };
                 if matches!(changed, RowsEventData::PartialUpdateRowsEvent(_)) {
@@ -737,9 +759,6 @@ pub(crate) async fn read_changes(
                 }
             }
             _ => {}
-        }
-        if header_end > 0 {
-            read_to = read_to.max(position(&current, header_end)?);
         }
     }
     // Transactions end where the log ended when the read began; the next read starts there.
