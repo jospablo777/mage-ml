@@ -15,6 +15,15 @@
 //! MAGE_SERVICE_STATE_URL (state_files.rs). A restart loads it and, with offsets, skips the
 //! messages it already holds.
 //!
+//! After a partition's first save, a save writes only what the committed batches changed,
+//! as one file of a change log
+//! (`partition-<n>.changes/<seq>.json`); the whole state is written again (and the log
+//! emptied) once the log is half the state's size or [`MAX_CHANGE_FILES`] files. Rewriting
+//! the whole state at every commit made a commit's cost grow with the number of keys: with
+//! a million keys, 46 MB and 105 ms per batch. A load reads the state, then the log after
+//! the state's `through`. Exactly-once saves the whole state each time (its recovery picks
+//! among whole saved states).
+//!
 //! With exactly-once delivery (Kafka transactions) a message the saved state holds is not
 //! done: the transaction that wrote its outputs may not have committed, and skipped, its
 //! outputs would be lost. So the file also keeps the state as of the last committed
@@ -31,10 +40,19 @@ use mage_stream_ports::{Commit, Envelope, Position, RowError, decode_error, is_t
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+/// Change files at most before the whole state is written again: each is a read at a load.
+const MAX_CHANGE_FILES: usize = 256;
+/// The change log is folded into the state once it is half the state's size, and not before
+/// it is this large.
+const MIN_CHANGE_LOG_BYTES: usize = 1 << 20;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Saved {
     /// The last position whose message the values hold.
     applied: Option<i64>,
+    /// The last change file the values hold; later ones are applied at a load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    through: Option<u64>,
     values: BTreeMap<String, Value>,
     /// Per key, when its timer fires.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -47,6 +65,16 @@ struct Saved {
     /// committed position may be any of theirs (I-766).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     unconfirmed: Vec<Saved>,
+}
+
+/// One save's changes, a file of the change log: a value or timer, or null when removed.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Change {
+    applied: Option<i64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    values: Changes,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    timers: TimerChanges,
 }
 
 impl Saved {
@@ -93,6 +121,26 @@ pub struct Partition {
     /// (a full disk) left them merged, the next save found nothing pending and wrote
     /// nothing, and the commit went ahead; a restart lost them (I-792).
     unwritten: bool,
+    /// The last change file number given out.
+    seq: u64,
+    /// Change files written since the whole state (or left from before it), and their bytes.
+    change_files: Vec<u64>,
+    change_bytes: usize,
+    /// The size of the whole state when it was last written or read; 0 before it is.
+    state_bytes: usize,
+}
+
+/// What a save writes: a change file, or the whole state and the change files it folds in.
+enum Write {
+    Change(u64, Vec<u8>),
+    Whole(Vec<u8>, Vec<u64>),
+}
+
+/// What a save wrote: a change file and its size, or the whole state's size and the change
+/// files it could not remove.
+enum Written {
+    Change(u64, usize),
+    Whole(usize, Vec<u64>),
 }
 
 pub struct KeyedState {
@@ -186,6 +234,14 @@ impl KeyedState {
         format!("partition-{partition}.json")
     }
 
+    fn change_folder(partition: u32) -> String {
+        format!("partition-{partition}.changes")
+    }
+
+    fn change_file(seq: u64) -> String {
+        format!("{seq:020}.json")
+    }
+
     /// Runs `f` on the partition's state, loaded from its file the first time.
     fn with<T>(&self, partition: u32, f: impl FnOnce(&mut Partition) -> T) -> Result<T, String> {
         let file = Self::file(partition);
@@ -193,15 +249,52 @@ impl KeyedState {
         let state = match partitions.entry(partition) {
             std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::btree_map::Entry::Vacant(entry) => {
-                let saved: Saved = match self.files.read(&file)? {
-                    Some(bytes) => serde_json::from_slice(&bytes).map_err(|e| {
-                        format!(
-                            "the saved state in {} is unreadable: {e}",
-                            self.files.describe(&file)
-                        )
-                    })?,
-                    None => Saved::default(),
+                let (mut saved, state_bytes): (Saved, usize) = match self.files.read(&file)? {
+                    Some(bytes) => (
+                        serde_json::from_slice(&bytes).map_err(|e| {
+                            format!(
+                                "the saved state in {} is unreadable: {e}",
+                                self.files.describe(&file)
+                            )
+                        })?,
+                        bytes.len(),
+                    ),
+                    None => (Saved::default(), 0),
                 };
+                let log = self.files.child(&Self::change_folder(partition));
+                let mut seq = saved.through.unwrap_or(0);
+                let mut change_files = Vec::new();
+                let mut change_bytes = 0;
+                for name in log.list()? {
+                    let Some(number) = name
+                        .strip_suffix(".json")
+                        .and_then(|n| n.parse::<u64>().ok())
+                    else {
+                        continue;
+                    };
+                    change_files.push(number);
+                    seq = seq.max(number);
+                    // At or before `through`: folded in already (a compaction that stopped
+                    // before removing it).
+                    if saved.through.is_some_and(|through| number <= through) {
+                        continue;
+                    }
+                    let Some(bytes) = log.read(&name)? else {
+                        continue;
+                    };
+                    let change: Change = serde_json::from_slice(&bytes).map_err(|e| {
+                        format!(
+                            "the saved state change {} is unreadable: {e}",
+                            log.describe(&name)
+                        )
+                    })?;
+                    change_bytes += bytes.len();
+                    merge(&mut saved.values, change.values);
+                    merge(&mut saved.timers, change.timers);
+                    if let Some(at) = change.applied {
+                        saved.applied = Some(saved.applied.map_or(at, |a| a.max(at)));
+                    }
+                }
                 entry.insert(Partition {
                     current: saved.values.clone(),
                     timers: saved.timers.clone(),
@@ -212,6 +305,10 @@ impl KeyedState {
                     saved_since: Vec::new(),
                     reconciled: false,
                     unwritten: false,
+                    seq,
+                    change_files,
+                    change_bytes,
+                    state_bytes,
                 })
             }
         };
@@ -348,7 +445,7 @@ impl KeyedState {
         for commit in commits {
             let partition = commit.partition.0;
             // The file is written outside the lock; the API keeps reading meanwhile.
-            let saved = {
+            let write = {
                 let mut partitions = self.partitions.write().unwrap_or_else(|p| p.into_inner());
                 let Some(state) = partitions.get_mut(&partition) else {
                     continue;
@@ -366,28 +463,73 @@ impl KeyedState {
                 if through == 0 && !state.unwritten {
                     continue;
                 }
+                // A write that failed left its changes merged and in no file: the whole
+                // state is written next.
+                let failed_before = state.unwritten;
                 state.unwritten = true;
+                let mut change = Change::default();
                 for (at, update) in state.pending.drain(..through) {
-                    merge(&mut state.saved.values, update.values);
-                    merge(&mut state.saved.timers, update.timers);
+                    change.values.extend(update.values);
+                    change.timers.extend(update.timers);
                     if let Some(at) = at {
                         state.saved.applied = Some(state.saved.applied.map_or(at, |a| a.max(at)));
                     }
                 }
-                if self.exactly_once {
-                    // Written with the new state, the committed one and those between: the
-                    // transactions of the last ones may not commit.
-                    state.saved.committed = state.committed.clone().map(Box::new);
-                    state.saved.unconfirmed =
-                        state.saved_since.iter().map(|(_, s)| s.clone()).collect();
-                    // A save tried again after a failed write is not counted twice.
-                    if state.saved_since.last().map(|(at, _)| *at) != Some(committed) {
-                        state.saved_since.push((committed, state.saved.alone()));
+                merge(&mut state.saved.values, change.values.clone());
+                merge(&mut state.saved.timers, change.timers.clone());
+                change.applied = state.saved.applied;
+
+                let mut logged = None;
+                // A partition's first save writes the whole state (small then), so its
+                // `partition-<n>.json` is there from the start.
+                if !self.exactly_once && !failed_before && state.state_bytes > 0 {
+                    let bytes = serde_json::to_vec(&change).map_err(|e| e.to_string())?;
+                    if state.change_files.len() < MAX_CHANGE_FILES
+                        && state.change_bytes + bytes.len()
+                            <= MIN_CHANGE_LOG_BYTES.max(state.state_bytes / 2)
+                    {
+                        state.seq += 1;
+                        logged = Some(Write::Change(state.seq, bytes));
                     }
                 }
-                serde_json::to_vec(&state.saved).map_err(|e| e.to_string())?
+                match logged {
+                    Some(write) => write,
+                    None => {
+                        if self.exactly_once {
+                            // Written with the new state, the committed one and those between:
+                            // the transactions of the last ones may not commit.
+                            state.saved.committed = state.committed.clone().map(Box::new);
+                            state.saved.unconfirmed =
+                                state.saved_since.iter().map(|(_, s)| s.clone()).collect();
+                            // A save tried again after a failed write is not counted twice.
+                            if state.saved_since.last().map(|(at, _)| *at) != Some(committed) {
+                                state.saved_since.push((committed, state.saved.alone()));
+                            }
+                        }
+                        state.saved.through = Some(state.seq);
+                        let bytes = serde_json::to_vec(&state.saved).map_err(|e| e.to_string())?;
+                        Write::Whole(bytes, state.change_files.clone())
+                    }
+                }
             };
-            self.files.write(&Self::file(partition), &saved)?;
+            let log = self.files.child(&Self::change_folder(partition));
+            let written = match write {
+                Write::Change(seq, bytes) => {
+                    log.write(&Self::change_file(seq), &bytes)?;
+                    Written::Change(seq, bytes.len())
+                }
+                Write::Whole(bytes, folded) => {
+                    self.files.write(&Self::file(partition), &bytes)?;
+                    // The state holds them now (`through`): one not removed is skipped at a
+                    // load, and removed after the next whole write.
+                    let kept = folded
+                        .into_iter()
+                        .filter(|seq| log.remove(&Self::change_file(*seq)).is_err())
+                        .collect();
+                    Written::Whole(bytes.len(), kept)
+                }
+            };
+            // Saves run one at a time: nothing changed these fields meanwhile.
             if let Some(state) = self
                 .partitions
                 .write()
@@ -395,6 +537,17 @@ impl KeyedState {
                 .get_mut(&partition)
             {
                 state.unwritten = false;
+                match written {
+                    Written::Change(seq, bytes) => {
+                        state.change_files.push(seq);
+                        state.change_bytes += bytes;
+                    }
+                    Written::Whole(bytes, kept) => {
+                        state.state_bytes = bytes;
+                        state.change_bytes = 0;
+                        state.change_files = kept;
+                    }
+                }
             }
         }
         Ok(())
@@ -759,6 +912,159 @@ mod tests {
         }
     }
 
+    fn change_files(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.join("partition-0.changes"))
+            .map(|entries| {
+                entries
+                    .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_save_writes_only_what_changed_and_a_restart_reads_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = KeyedState::new(dir.path().to_path_buf());
+        let many: Changes = (0..1000)
+            .map(|i| (format!("k{i}"), Some(json!(i))))
+            .collect();
+        state
+            .apply(
+                0,
+                Some(1),
+                Update {
+                    values: many,
+                    timers: TimerChanges::new(),
+                },
+            )
+            .unwrap();
+        state.save(&[commit(1)]).unwrap();
+        let whole = std::fs::read(dir.path().join("partition-0.json"));
+        state
+            .apply(
+                0,
+                Some(2),
+                values(&[("k1", Some(json!("one"))), ("k2", None)]),
+            )
+            .unwrap();
+        state
+            .apply(
+                0,
+                Some(3),
+                Update {
+                    values: Changes::new(),
+                    timers: [("k3".to_string(), Some(99))].into_iter().collect(),
+                },
+            )
+            .unwrap();
+        state.save(&[commit(2)]).unwrap();
+        state.save(&[commit(3)]).unwrap();
+        // The first save wrote the whole state; the next two only their small changes.
+        assert_eq!(
+            std::fs::read(dir.path().join("partition-0.json")).ok(),
+            whole.ok()
+        );
+        let logged = change_files(dir.path());
+        assert_eq!(logged.len(), 2, "{logged:?}");
+        for name in &logged {
+            let bytes = std::fs::read(dir.path().join("partition-0.changes").join(name));
+            assert!(bytes.unwrap().len() < 100);
+        }
+
+        let mut restarted = KeyedState::new(dir.path().to_path_buf());
+        assert_eq!(restarted.applied(0).unwrap(), Some(3));
+        let keys: Vec<String> = ["k0", "k1", "k2", "k999"].map(String::from).to_vec();
+        assert_eq!(
+            Value::Object(restarted.slice(0, &keys).unwrap()),
+            json!({"k0": 0, "k1": "one", "k999": 999})
+        );
+        assert_eq!(
+            Value::Object(restarted.timers(0, &["k3".to_string()]).unwrap()),
+            json!({"k3": 99})
+        );
+    }
+
+    #[test]
+    fn the_change_log_is_folded_into_the_whole_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = KeyedState::new(dir.path().to_path_buf());
+        for at in 1..=(MAX_CHANGE_FILES as i64 + 5) {
+            state
+                .apply(0, Some(at), values(&[("n", Some(json!(at)))]))
+                .unwrap();
+            state.save(&[commit(at)]).unwrap();
+        }
+        // Folded at the limit: the log starts again.
+        let logged = change_files(dir.path());
+        assert!(logged.len() < 10, "{} change files", logged.len());
+        let saved: Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("partition-0.json")).unwrap())
+                .unwrap();
+        assert!(saved["through"].as_u64().unwrap() >= MAX_CHANGE_FILES as u64);
+
+        let mut restarted = KeyedState::new(dir.path().to_path_buf());
+        let last = MAX_CHANGE_FILES as i64 + 5;
+        assert_eq!(restarted.applied(0).unwrap(), Some(last));
+        assert_eq!(
+            Value::Object(restarted.slice(0, &["n".to_string()]).unwrap()),
+            json!({ "n": last })
+        );
+        // Going on from the restart: the numbers continue past the ones on disk.
+        restarted
+            .apply(0, Some(last + 1), values(&[("n", Some(json!("after")))]))
+            .unwrap();
+        restarted.save(&[commit(last + 1)]).unwrap();
+        let mut again = KeyedState::new(dir.path().to_path_buf());
+        assert_eq!(
+            Value::Object(again.slice(0, &["n".to_string()]).unwrap()),
+            json!({"n": "after"})
+        );
+    }
+
+    #[test]
+    fn a_change_file_the_whole_state_holds_already_is_skipped() {
+        // A fold that wrote the whole state and stopped before removing the change files.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("partition-0.json"),
+            br#"{"applied": 7, "through": 2, "values": {"a": "new"}}"#,
+        )
+        .unwrap();
+        let log = dir.path().join("partition-0.changes");
+        std::fs::create_dir_all(&log).unwrap();
+        std::fs::write(
+            log.join(KeyedState::change_file(1)),
+            br#"{"applied": 3, "values": {"a": "old", "b": 1}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            log.join(KeyedState::change_file(2)),
+            br#"{"applied": 7, "values": {"b": null}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            log.join(KeyedState::change_file(3)),
+            br#"{"applied": 9, "values": {"c": 3}}"#,
+        )
+        .unwrap();
+        let mut state = KeyedState::new(dir.path().to_path_buf());
+        assert_eq!(state.applied(0).unwrap(), Some(9));
+        let keys: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        assert_eq!(
+            Value::Object(state.slice(0, &keys).unwrap()),
+            json!({"a": "new", "c": 3})
+        );
+        // The next save numbers after the files there.
+        state
+            .apply(0, Some(10), values(&[("d", Some(json!(4)))]))
+            .unwrap();
+        state.save(&[commit(10)]).unwrap();
+        assert!(log.join(KeyedState::change_file(4)).exists());
+    }
+
     #[test]
     fn the_saved_state_is_the_committed_one() {
         let dir = tempfile::tempdir().unwrap();
@@ -807,9 +1113,18 @@ mod tests {
             .apply(0, Some(2), values(&[("a", Some(json!(2)))]))
             .unwrap();
         // The disk refuses the write (full): the save fails and the commit waits.
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let log = dir.path().join("partition-0.changes");
+        let folders: Vec<&std::path::Path> = [dir.path(), log.as_path()]
+            .into_iter()
+            .filter(|folder| folder.exists())
+            .collect();
+        for folder in &folders {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        }
         let refused = state.save(&[commit(2)]);
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        for folder in &folders {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         assert!(refused.is_err());
         // Tried again with nothing new: the change is written all the same.
         state.save(&[commit(2)]).unwrap();
@@ -1074,5 +1389,80 @@ mod tests {
         assert_eq!(admitted.rows, vec![1]);
         let outgoing = admitted.outgoing.expect("keyed state");
         assert_eq!(outgoing.state, json!({"count": {"a": 1}}));
+    }
+}
+
+/// The cost of a commit by the number of keys (`cargo test --release -- --ignored
+/// save_cost --nocapture`). Measured 2026-12-06 on a laptop SSD, a 100-key batch: whole
+/// state at every save, 6 / 15 / 105 ms at 10k / 100k / 1M keys; with the change log, 5 ms
+/// at each (the file's flush).
+#[cfg(test)]
+mod save_cost {
+    use super::*;
+    use mage_stream_ports::{AssignmentEpoch, PartitionId};
+    use serde_json::json;
+
+    #[test]
+    #[ignore]
+    fn a_commit_costs_the_same_with_more_keys() {
+        for keys in [10_000usize, 100_000, 1_000_000] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut state = KeyedState::new(dir.path().to_path_buf());
+            let all: Changes = (0..keys)
+                .map(|i| {
+                    (
+                        format!("user-{i:08}"),
+                        Some(json!({"count": i, "sum": i * 2})),
+                    )
+                })
+                .collect();
+            state
+                .apply(
+                    0,
+                    Some(1),
+                    Update {
+                        values: all,
+                        timers: TimerChanges::new(),
+                    },
+                )
+                .unwrap();
+            let c = |p| Commit {
+                partition: PartitionId(0),
+                epoch: AssignmentEpoch(1),
+                position: Position::Offset(p),
+            };
+            state.save(&[c(1)]).unwrap();
+            let mut times = Vec::new();
+            for b in 2..7i64 {
+                let few: Changes = (0..100)
+                    .map(|i| (format!("user-{i:08}"), Some(json!({"count": b, "sum": b}))))
+                    .collect();
+                state
+                    .apply(
+                        0,
+                        Some(b),
+                        Update {
+                            values: few,
+                            timers: TimerChanges::new(),
+                        },
+                    )
+                    .unwrap();
+                let t = std::time::Instant::now();
+                state.save(&[c(b)]).unwrap();
+                times.push(t.elapsed().as_secs_f64() * 1000.0);
+            }
+            let size = std::fs::metadata(dir.path().join("partition-0.json"))
+                .map(|m| m.len())
+                .unwrap_or(0);
+            let t = std::time::Instant::now();
+            let mut again = KeyedState::new(dir.path().to_path_buf());
+            again.applied(0).unwrap();
+            println!(
+                "keys {keys}: file {} MB, save of a 100-key batch {:?} ms, load {:.0} ms",
+                size / 1_000_000,
+                times.iter().map(|t| t.round()).collect::<Vec<_>>(),
+                t.elapsed().as_secs_f64() * 1000.0
+            );
+        }
     }
 }
