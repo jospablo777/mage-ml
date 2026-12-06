@@ -27,10 +27,51 @@ SCHEDULER_STOP_TIMEOUT_SECONDS = 15
 logger = Logger().new_server_logger(__name__)
 
 
+def hold_scheduler_lock(path: str = None):
+    """
+    One scheduler per project without Redis (I-889). Two servers on one project and
+    database (a second `mage start`, two containers on one volume) each saw the other's
+    running block as interrupted and ran it again, every tick: the block never finished.
+    Several schedulers need Redis (REDIS_URL), which coordinates them; without it a second
+    scheduler waits here, says why once, and takes over when the first one stops. Returns
+    the open lock file, held for the life of the process; None with Redis.
+    """
+    import fcntl
+    import os
+
+    from mage_ai.settings.repo import get_variables_dir
+    from mage_ai.settings.server import HOSTNAME, REDIS_URL
+
+    if REDIS_URL:
+        return None
+    path = path or os.path.join(get_variables_dir(), '.scheduler.lock')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    handle = open(path, 'a+', encoding='utf-8')
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.seek(0)
+        holder = handle.read().strip() or 'another process'
+        logger.error(
+            f'Another MageML scheduler runs on this project ({holder}). This one waits and '
+            'schedules nothing until it stops: two schedulers without Redis run each block '
+            'over and over. Stop the other server, or set REDIS_URL to run several.'
+        )
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        logger.info('The other scheduler stopped; this one schedules now.')
+    handle.seek(0)
+    handle.truncate()
+    handle.write(f'pid {os.getpid()} on {HOSTNAME or "this host"}\n')
+    handle.flush()
+    return handle
+
+
 def run_scheduler():
     from mage_ai.orchestration.job_manager import get_job_manager
     from mage_ai.orchestration.triggers.loop_time_trigger import LoopTimeTrigger
 
+    # Held until the process ends; the kernel releases it if the process dies.
+    scheduler_lock = hold_scheduler_lock()  # noqa: F841
     job_manager = get_job_manager()
 
     def stop_jobs():

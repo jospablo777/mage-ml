@@ -52,4 +52,10 @@ To separate the web server and scheduler, you can override the container command
 
 To run multiple schedulers simultaneously, you will need to specify the `REDIS_URL` environment variable in your container. The Redis storage is used to coordinate the job scheduling between multiple containers to resolve race conditions. Here is an example Redis URL format: `redis://redis:6379/0`
 
-While `REDIS_URL` is set and Redis does not respond, schedulers stop creating runs. They retry the connection every 10 seconds, which `REDIS_LOCK_RECONNECT_INTERVAL` overrides. Without `REDIS_URL` there is no coordination, so run a single scheduler.
+While `REDIS_URL` is set and Redis does not respond, schedulers stop creating runs. They retry the connection every 10 seconds, which `REDIS_LOCK_RECONNECT_INTERVAL` overrides. Without `REDIS_URL` there is no coordination, so run a single scheduler. A second scheduler
+started on the same project anyway (a second `mage start`, two containers on one data
+volume) says so in its log and waits: it schedules nothing until the first one stops, then
+takes over. Two schedulers that both ran without Redis each took the other's running block
+for an interrupted one and ran it again, and it never finished. The wait goes by a lock file
+in the project's data folder, so it covers schedulers that share that folder; schedulers on
+separate machines need `REDIS_URL`.
