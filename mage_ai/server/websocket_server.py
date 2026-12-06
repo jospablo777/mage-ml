@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import logging
 import multiprocessing
 import os
 import re
@@ -474,10 +475,21 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
             if to is None and block_uuid and message.get('msg_type') != 'stream_pipeline':
                 cls.track_running(msg_id, message.get('execution_state'), output_dict)
 
+            # What a block printed stays out of the server's log at INFO: each line of it was
+            # copied there (300,000 printed lines made 20 MB), with whatever data it showed.
+            data = message_final.get('data')
+            summary = [
+                str(message_final.get('msg_type') or message_final.get('type')),
+                message_final.get('execution_state'),
+                'error' if message_final.get('error') else None,
+                f'{len(data) if isinstance(data, (list, str)) else 0} items',
+            ]
             logger.info(
-                f'[{block_uuid}] Sending message for {msg_id} to '
-                f'{len(cls.clients)} client(s):\n{json.dumps(message_final, indent=2)}'
+                f'[{block_uuid}] Sending message for {msg_id} to {len(cls.clients)} '
+                f'client(s): {", ".join(part for part in summary if part)}'
             )
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.debug(json.dumps(message_final, indent=2))
 
             text = json.dumps(message_final)
             for client in [to] if to is not None else list(cls.clients):

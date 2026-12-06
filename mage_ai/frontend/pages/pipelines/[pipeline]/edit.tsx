@@ -24,6 +24,7 @@ import BlockType, {
 } from '@interfaces/BlockType';
 import BlocksInPipeline from '@components/PipelineDetail/BlocksInPipeline';
 import BrowseTemplates from '@components/CustomTemplates/BrowseTemplates';
+import { MAX_OUTPUT_LINES_SHOWN } from '@components/CodeBlock/CodeOutput/lines';
 import Browser from '@components/BlockBrowser';
 import Button from '@oracle/elements/Button';
 import ButtonTabs, { TabType } from '@oracle/components/Tabs/ButtonTabs';
@@ -1346,7 +1347,10 @@ function PipelineDetailPage({
              * for a few extra lines that indicate passed tests, truncated output message, or
              * misc empty string. Otherwise, the print output may not be saved as intended.
              */
-            if (!maxPrintOutputLines || plainTextLineCount < maxPrintOutputLines + 5) {
+            // Without a server limit, as many as the output shows: a block that printed
+            // 300,000 lines sent them all with each save.
+            const savedLines = maxPrintOutputLines || MAX_OUTPUT_LINES_SHOWN;
+            if (plainTextLineCount < savedLines + 5) {
               arr2.push(d);
             }
           }

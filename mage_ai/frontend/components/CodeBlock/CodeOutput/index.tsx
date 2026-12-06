@@ -49,6 +49,7 @@ import {
   INTERNAL_TEST_REGEX,
   INTERNAL_TEST_STRING,
 } from '@utils/models/output';
+import { MAX_OUTPUT_LINES_SHOWN, appendLines, lastLinesShown } from './lines';
 import { OutputDisplayTypeEnum } from './constants';
 import { PADDING_UNITS, UNIT } from '@oracle/styles/units/spacing';
 import { ResponseTypeEnum } from '@api/constants';
@@ -403,7 +404,12 @@ function CodeOutput(
             last.data.concat(currentData);
           } else if (typeof last.data === 'string') {
             const currentText = combineTextData(currentData) || '';
-            last.data = [last.data, currentText].join('\n');
+            // Joined once after the loop: a join per message copied the growing text
+            // each time (100,000 printed lines took 12 s).
+            // eslint-disable-next-line no-underscore-dangle
+            last.__chunks = last.__chunks || [last.data];
+            // eslint-disable-next-line no-underscore-dangle
+            last.__chunks.push(currentText);
           }
         } else if (
           DATA_TYPE_TEXTLIKE.includes(curr?.type) &&
@@ -419,8 +425,18 @@ function CodeOutput(
         }
       });
     } else {
-      arr.push(...(messagesAll || []));
+      (messagesAll || []).forEach(message => arr.push(message));
     }
+
+    arr.forEach((item) => {
+      // eslint-disable-next-line no-underscore-dangle
+      if (item?.__chunks) {
+        // eslint-disable-next-line no-underscore-dangle
+        item.data = item.__chunks.join('\n');
+        // eslint-disable-next-line no-underscore-dangle
+        delete item.__chunks;
+      }
+    });
 
     const combined = arr
       .concat(arrRender)
@@ -739,13 +755,18 @@ function CodeOutput(
           if (dataType === DataTypeEnum.TEXT_HTML) {
             dataArray.push(data);
           } else if (data && typeof data === 'string') {
-            const lines = data.split('\n');
-            dataArray.push(...lines);
+            appendLines(dataArray, data);
           } else if (typeof dataArray === 'object') {
             dataArray.push(data);
           }
         },
       );
+
+      if (dataType !== DataTypeEnum.TEXT_HTML && dataArray.length > MAX_OUTPUT_LINES_SHOWN) {
+        const shown = lastLinesShown(dataArray);
+        dataArray.length = 0;
+        shown.forEach(line => dataArray.push(line));
+      }
 
       const dataArrayLength = dataArray.length;
 
