@@ -110,6 +110,8 @@ finds none and says so. The user reads the change tables (`db_owner`, or the gat
 
 These stop the sync with the reason:
 
+- A table renamed or dropped: take the stream out of the catalog, or discover the source
+  again and select the table by its new name (a new stream, copied in full).
 - A table without CDC.
 - A selected column the capture instance does not capture: leave it out, or capture it
   in a new capture instance (`@captured_column_list`).

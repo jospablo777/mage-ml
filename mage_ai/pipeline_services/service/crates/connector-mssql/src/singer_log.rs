@@ -168,6 +168,26 @@ async fn capture_instance(
     id: &str,
 ) -> Result<(String, Vec<String>), SingerError> {
     let object = literal(&format!("{}.{}", bracketed(schema), bracketed(table)));
+    // Whether the table is there: a renamed or dropped table has no capture instance
+    // either, and was told to turn change data capture on.
+    let exists = conn
+        .simple_query(format!(
+            "SELECT CASE WHEN OBJECT_ID({object}) IS NULL THEN 0 ELSE 1 END"
+        ))
+        .await
+        .map_err(|e| error("looking up the stream's table", e))?
+        .into_row()
+        .await
+        .map_err(|e| error("looking up the stream's table", e))?
+        .and_then(|r| r.try_get::<i32, usize>(0).ok().flatten())
+        == Some(1);
+    if !exists {
+        return Err(invalid(format!(
+            "Stream {id}: table {schema}.{table} is not in the database: it was renamed or \
+             dropped. Take the stream out of the catalog, or discover the source again and \
+             select the table by its new name (a new stream, copied in full)."
+        )));
+    }
     let query = format!(
         "SELECT TOP 1 ct.capture_instance FROM cdc.change_tables AS ct \
          WHERE ct.source_object_id = OBJECT_ID({object}) ORDER BY ct.create_date DESC"
