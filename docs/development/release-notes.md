@@ -25,6 +25,37 @@
   now and a switch; each block's log says where it ran. The notebook keeps each worker
   apart. Off with `worker_merge: false` per pipeline, `combine = false` per worker or
   `MAGE_WORKER_MERGE=off`. Tutorial: [Run Python workers as one](/guides/pipelines/workers-as-one).
+- Workers whose packages break each other once installed together, even at the same
+  versions (a plugin, an optional dependency a library looks for), stay apart: the merged
+  environment imports all its packages after it is built, and a package that fails there
+  but imports in its own worker keeps them apart, named in the settings and the block's
+  log (I-992).
+
+### A real terminal
+
+- The Terminal page and the editor's terminal are a terminal emulator (xterm.js): Python
+  3.13 and 3.14's REPL, `vim`, `less`, `top`, progress bars and the shell's line editing
+  work, and the shell knows the pane's size. Ctrl+C stops the running command, also on a
+  server started in the background, whose shells used to ignore it (I-985). Find
+  (Cmd+F or Ctrl+Shift+F), zoom (Cmd or Ctrl with `=`, `-`, `0`), tabs you can rename,
+  colors in light and dark themes, and project files in the output that open in the file
+  editor. The page connects again after `exit` or a server restart (I-986); a closed tab
+  ends its shell (I-990); the shell starts in the project's folder (I-996). Page:
+  [Terminal](/guides/developer-ux/terminal).
+
+### Smaller fixes
+
+- Output previews show decimals and integers past 2**53 exactly: a Decimal(38, 9) showed as
+  1.2345678901234567e+19, and Int128 or large Int64 IDs were rounded by the browser (I-993).
+- Python stream blocks: messages go to the worker without being parsed again, 93 ns per
+  message instead of about 210 (part of the 0.8.0 serde_json regression, I-970); a
+  pretty-printed JSON message reaches a block that takes a DataFrame as one message (I-994).
+- The first R block run after a start no longer asks the package repository when the
+  library matches `rv.lock`: 87 s to under a second with a slow repository (I-995).
+- Reading an HDF5 file prints a warning: PyTables runs code from crafted files and has no
+  fixed release (GHSA-3r7g-mq96-7hhc).
+- Linux browsers are no longer taken for macOS, which showed and expected Mac shortcuts
+  (I-991).
 
 ## MageML 0.8.0 (2026-12-07)
 
