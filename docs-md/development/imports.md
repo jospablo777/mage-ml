@@ -8,11 +8,11 @@ After 0.7.0 they are imported where they are used, and a test keeps it that way.
 Measured on one project, 45 s after `mage start`, physical footprint (vmmap), two runs each
 within 2 MB:
 
-| | 0.7.0 | After |
-| --- | --- | --- |
-| Scheduler process | 213 MB | 146 MB |
-| Server process | 232 MB | 170 MB |
-| Importing the scheduler's entry | 0.87 to 1.00 s | 0.51 to 0.63 s |
+| | 0.7.0 | Data libraries out | Monitoring out too |
+| --- | --- | --- | --- |
+| Scheduler process | 213 MB | 146 MB | 132.5 MB |
+| Server process | 232 MB | 170 MB | 153 MB |
+| Importing the scheduler's entry | 0.87 to 1.00 s | 0.51 to 0.63 s | |
 
 ## In a module the scheduler imports
 
