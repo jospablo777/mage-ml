@@ -33,6 +33,8 @@ pub struct StreamStatus {
     pub messages_in: u64,
     pub messages_out: u64,
     pub retries: u64,
+    /// Times the stream started again by itself after its exactly-once transaction was lost.
+    pub restarts: u64,
     pub dead_lettered_batches: u64,
     /// Messages that failed on their own and went to the dead-letter sink.
     pub dead_lettered_messages: u64,
@@ -538,7 +540,23 @@ fn show_watermarks(status: &SharedStatus, lateness: &crate::stream_time::Latenes
     });
 }
 
-pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: CancellationToken) {
+/// How a stream's run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunEnd {
+    /// Finished, stopped with the service, or stopped by an error that needs a person.
+    Stopped,
+    /// Its exactly-once transaction was aborted by a failure that may pass on its own (a lost
+    /// connection to the database or the broker, a revoke): nothing past the last commit is
+    /// visible, so starting again from there loses and repeats nothing (I-946).
+    TransactionLost,
+}
+
+pub async fn run(
+    mut parts: StreamParts,
+    status: SharedStatus,
+    shutdown: CancellationToken,
+) -> RunEnd {
+    let mut end = RunEnd::Stopped;
     let tapping = parts.tap;
     count(&status, |s| s.tap_enabled = tapping);
     let (tx, mut rx) = mpsc::unbounded_channel::<Internal>();
@@ -1177,8 +1195,8 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
                                             seq: 0,
                                         },
                                         sink: mage_stream_core::SinkId(0),
-                                        retryable: false,
-                                        error: format!("the commit failed: {error}"),
+                                        retryable: error.retryable,
+                                        error: format!("the commit failed: {}", error.message),
                                     }));
                                     continue;
                                 }
@@ -1281,10 +1299,16 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
                             StopReason::SinkRejected { id, sink, error } => {
                                 format!("stopped: sink {} rejected {id}: {error}", sink.0)
                             }
-                            StopReason::TransactionAborted { error } => format!(
-                                "stopped: the transaction was aborted, so nothing since the \
-                                 last commit is visible; a restart reads it again: {error}"
-                            ),
+                            StopReason::TransactionAborted { error, retryable } => {
+                                if retryable {
+                                    end = RunEnd::TransactionLost;
+                                }
+                                format!(
+                                    "stopped: the transaction was aborted, so nothing since \
+                                     the last commit is visible; a restart reads it again: \
+                                     {error}"
+                                )
+                            }
                         };
                         if let Some(transaction) = &parts.transaction {
                             transaction.abort().await;
@@ -1329,6 +1353,7 @@ pub async fn run(mut parts: StreamParts, status: SharedStatus, shutdown: Cancell
         let _ = unwinding(async { sink.close().await }).await;
     }
     let _ = unwinding(async { parts.source.close().await }).await;
+    end
 }
 
 /// Tests only (MAGE_SERVICE_FAULT_STATE_SAVES=n): the process ends at once after the n-th

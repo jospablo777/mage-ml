@@ -57,13 +57,7 @@ pub fn start(service: &Arc<Service>) -> Vec<JoinHandle<()>> {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .insert(pipeline.uuid.clone(), status.clone());
-        let log_path = service
-            .data_dir
-            .join("streams")
-            .join(crate::executor::sanitize(&pipeline.uuid))
-            .join("stream.log");
-        let (max_bytes, keep) = crate::log::stream_log_limits();
-        let log = match RunLog::rotating(&log_path, &pipeline.uuid, max_bytes, keep) {
+        let log = match stream_log(service, &pipeline.uuid) {
             Ok(log) => log,
             Err(error) => {
                 fail(
@@ -97,13 +91,113 @@ pub fn start(service: &Arc<Service>) -> Vec<JoinHandle<()>> {
                         service.stream_stop.clone(),
                     )));
                 }
-                let stop = service.stream_stop.clone();
-                handles.push(tokio::spawn(stream::run(parts, status, stop)));
+                handles.push(tokio::spawn(run_and_restart(
+                    service.clone(),
+                    pipeline.uuid.clone(),
+                    parts,
+                    status,
+                )));
             }
             Err(reason) => fail(&status, &pipeline.uuid, &reason),
         }
     }
     handles
+}
+
+/// The log a stream writes, rotated by size.
+fn stream_log(service: &Service, pipeline: &str) -> std::io::Result<RunLog> {
+    let path = service
+        .data_dir
+        .join("streams")
+        .join(crate::executor::sanitize(pipeline))
+        .join("stream.log");
+    let (max_bytes, keep) = crate::log::stream_log_limits();
+    RunLog::rotating(&path, pipeline, max_bytes, keep)
+}
+
+/// A run that lasted this long made progress: the next lost transaction waits 1 s again.
+const RESTART_RESET_AFTER: Duration = Duration::from_secs(60);
+
+/// Runs a stream until the service stops. An exactly-once stream whose transaction was lost
+/// (a lost connection to its database or broker) starts again by itself from its last
+/// commit, after 1 s, doubling up to 60 s while it keeps failing (I-946): the abort made
+/// nothing past that commit visible, so nothing is lost or written twice, and a run without
+/// an orchestrator (`mage start`, a dev run) carries on when the connection comes back. While
+/// it waits the stream reads as failed, with the reason and when it starts again, so /healthz
+/// still tells an orchestrator. Every other stop needs a person and stays stopped.
+async fn run_and_restart(
+    service: Arc<Service>,
+    pipeline: String,
+    mut parts: StreamParts,
+    status: SharedStatus,
+) {
+    let stop = service.stream_stop.clone();
+    let mut restarts = 0u32;
+    loop {
+        let started = std::time::Instant::now();
+        let end = stream::run(parts, status.clone(), stop.clone()).await;
+        if end != stream::RunEnd::TransactionLost || stop.is_cancelled() {
+            return;
+        }
+        if started.elapsed() >= RESTART_RESET_AFTER {
+            restarts = 0;
+        }
+        parts = loop {
+            restarts += 1;
+            let wait = crate::supervise::restart_wait(restarts);
+            let reason = status
+                .lock()
+                .ok()
+                .and_then(|s| s.last_error.clone())
+                .unwrap_or_default();
+            let note = format!(
+                "{reason} (it starts again from its last commit in {} s, restart {restarts})",
+                wait.as_secs()
+            );
+            log::warn(&format!("Stream {pipeline}: {note}"));
+            if let Ok(mut s) = status.lock() {
+                s.last_error = Some(note);
+            }
+            tokio::select! {
+                _ = stop.cancelled() => return,
+                _ = tokio::time::sleep(wait) => {}
+            }
+            match restart_parts(&service, &pipeline) {
+                Ok(parts) => break parts,
+                Err(reason) => {
+                    log::error(&format!("Stream {pipeline} cannot start again: {reason}"));
+                    if let Ok(mut s) = status.lock() {
+                        s.last_error = Some(format!("cannot start again: {reason}"));
+                    }
+                }
+            }
+        };
+        if let Ok(mut s) = status.lock() {
+            s.restarts += 1;
+        }
+        log::info(&format!(
+            "Stream {pipeline} starts again (restart {restarts})."
+        ));
+    }
+}
+
+/// A stream's parts built again for a restart, on the pause switch it had.
+fn restart_parts(service: &Arc<Service>, uuid: &str) -> Result<StreamParts, String> {
+    let pipeline = service
+        .manifest
+        .pipelines
+        .iter()
+        .find(|p| p.uuid == uuid)
+        .ok_or_else(|| format!("{uuid} is not in the manifest"))?;
+    let log = stream_log(service, uuid).map_err(|e| format!("cannot write its log: {e}"))?;
+    let mut parts = parts(service, pipeline, log)?;
+    parts.pause = service
+        .stream_pause
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(uuid)
+        .map(|switch| switch.subscribe());
+    Ok(parts)
 }
 
 /// Reads a stream's broadcast values again every second, so a value set through another

@@ -54,6 +54,11 @@ pub(crate) async fn metrics(State(state): State<AppState>) -> ApiResult<Response
                 "Retried transforms and writes since the service started.",
             ),
             (
+                "restarts",
+                "Times a stream started again by itself after its exactly-once transaction \
+                 was lost.",
+            ),
+            (
                 "dead_lettered_batches",
                 "Batches sent to the dead-letter sink.",
             ),
@@ -78,6 +83,7 @@ pub(crate) async fn metrics(State(state): State<AppState>) -> ApiResult<Response
                     "messages_out" => s.messages_out,
                     "batches" => s.batches,
                     "retries" => s.retries,
+                    "restarts" => s.restarts,
                     "dead_lettered_batches" => s.dead_lettered_batches,
                     "late" => s.late,
                     "untimed" => s.untimed,

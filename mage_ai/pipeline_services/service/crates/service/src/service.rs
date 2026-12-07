@@ -903,6 +903,7 @@ impl Service {
             messages_in: status.messages_in,
             messages_out: status.messages_out,
             retries: status.retries,
+            restarts: status.restarts,
             dead_lettered_batches: status.dead_lettered_batches,
             alerts: status.alerts,
             last_error: status.last_error.clone(),

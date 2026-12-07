@@ -10,7 +10,7 @@ use std::time::Duration;
 use crate::log;
 
 /// The wait before the n-th restart: 1 s, doubling, at most 60 s.
-fn restart_wait(restarts: u32) -> Duration {
+pub(crate) fn restart_wait(restarts: u32) -> Duration {
     Duration::from_secs((1u64 << restarts.saturating_sub(1).min(6)).min(60))
 }
 

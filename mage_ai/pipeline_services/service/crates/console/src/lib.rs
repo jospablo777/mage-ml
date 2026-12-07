@@ -394,6 +394,7 @@ pub fn demo_snapshot() -> Snapshot {
                     messages_in: 1_840_200,
                     messages_out: 1_796_730,
                     retries: 3,
+                    restarts: 0,
                     dead_lettered_batches: 0,
                     alerts: 0,
                     last_error: None,

@@ -235,6 +235,9 @@ pub struct StreamSnapshot {
     pub messages_in: u64,
     pub messages_out: u64,
     pub retries: u64,
+    /// Times the stream started again by itself after its exactly-once transaction was lost.
+    #[serde(default)]
+    pub restarts: u64,
     pub dead_lettered_batches: u64,
     pub alerts: u64,
     pub last_error: Option<String>,

@@ -156,8 +156,9 @@ pub enum StopReason {
     },
     /// Exactly-once: a write failed, or a revoke dropped a written batch, so the open
     /// transaction cannot commit; the driver aborts it and a restart reads from the last
-    /// committed positions.
-    TransactionAborted { error: String },
+    /// committed positions. `retryable` when the failure may pass on its own (a lost
+    /// connection, a revoke): the service then starts the stream again by itself.
+    TransactionAborted { error: String, retryable: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -395,12 +396,13 @@ impl RunnerMachine {
             Event::SinkFailed {
                 id,
                 sink,
-                retryable: _,
+                retryable,
                 error,
             } if self.config.exactly_once => {
                 if self.tracker.epoch(id.partition) == Some(id.epoch) {
                     self.abort(
                         format!("sink {} failed on {id}: {error}", sink.0),
+                        retryable,
                         &mut effects,
                     );
                 }
@@ -468,6 +470,8 @@ impl RunnerMachine {
                 if self.tracker.epoch(id.partition) == Some(id.epoch) {
                     self.abort(
                         format!("the dead-letter sink failed on {id}: {error}"),
+                        // The dead-letter sink takes any message: a failure is its connection.
+                        true,
                         &mut effects,
                     );
                 }
@@ -626,6 +630,7 @@ impl RunnerMachine {
                          committed",
                         partition.0
                     ),
+                    true,
                     effects,
                 );
             }
@@ -713,11 +718,14 @@ impl RunnerMachine {
         effects.push(Effect::Commit(commits));
     }
 
-    fn abort(&mut self, error: String, effects: &mut Vec<Effect>) {
+    fn abort(&mut self, error: String, retryable: bool, effects: &mut Vec<Effect>) {
         if !self.stopped {
             self.stopped = true;
             effects.push(Effect::StopReading);
-            effects.push(Effect::Stop(StopReason::TransactionAborted { error }));
+            effects.push(Effect::Stop(StopReason::TransactionAborted {
+                error,
+                retryable,
+            }));
         }
     }
 
@@ -1501,9 +1509,32 @@ mod tests {
             });
             assert!(effects.iter().any(|e| matches!(
                 e,
-                Effect::Stop(StopReason::TransactionAborted { error }) if error.contains("broker down")
+                Effect::Stop(StopReason::TransactionAborted { error, retryable: true }) if error.contains("broker down")
             )));
             assert!(commits(&effects).is_empty());
+        }
+
+        #[test]
+        fn an_invalid_write_aborts_without_a_restart() {
+            // A sink that rejects the data fails the same way at every restart: it needs a
+            // person, so the abort says the failure does not pass on its own (I-946).
+            let mut m = eos();
+            let first = on(P, 0);
+            m.step(Event::BatchRead(first.clone()));
+            m.step(Event::TransformDone(first.id));
+            let effects = m.step(Event::SinkFailed {
+                id: first.id,
+                sink: REQUIRED,
+                retryable: false,
+                error: "value too long".into(),
+            });
+            assert!(effects.iter().any(|e| matches!(
+                e,
+                Effect::Stop(StopReason::TransactionAborted {
+                    retryable: false,
+                    ..
+                })
+            )));
         }
 
         #[test]

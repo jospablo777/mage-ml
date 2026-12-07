@@ -98,7 +98,8 @@ impl PgTransaction {
             // A closed connection lost what it had written; the commit that follows the
             // writes fails on it and the stream starts again from the kept positions.
             if guard.as_ref().is_some_and(|o| o.begun) {
-                return Err(ConnectorError::fatal(
+                // A lost connection: it may pass, so the stream starts again (I-946).
+                return Err(ConnectorError::retryable(
                     "PostgreSQL: the connection of the open transaction closed, and with it \
                      the rows written since the last commit",
                 ));
@@ -434,6 +435,59 @@ mod tests {
         // A restart starts where the commit left off.
         let restarted = PgTransaction::new(&config, &table).unwrap();
         assert_eq!(restarted.claim(&["t/0".into()]).unwrap(), vec![Some(10)]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lost_connection_loses_the_rows_and_may_pass() {
+        // A failover or an administrator ends the open transaction's connection: its rows
+        // are gone, and the error is retryable so the stream starts again from the last
+        // commit (I-946); it was fatal, which left the stream stopped.
+        let table = stream("eo_lost");
+        let Some(config) = settings(&table) else {
+            eprintln!("MAGE_TEST_POSTGRES_URL is not set: skipped");
+            return;
+        };
+        let transaction = PgTransaction::new(&config, &table).unwrap();
+        transaction.name_positions_with(Arc::new(Names::default()));
+        transaction.claim(&["t/0".into()]).unwrap();
+        let (rows_a, meta) = batch(&[1, 2, 3]);
+        transaction
+            .sink(&config)
+            .unwrap()
+            .write(&rows_a, &meta)
+            .await
+            .unwrap();
+        let pid: i32 = {
+            let guard = transaction.data.lock().await;
+            let open = guard.as_ref().unwrap();
+            assert!(open.begun);
+            open.client
+                .query_one("SELECT pg_backend_pid()", &[])
+                .await
+                .unwrap()
+                .get(0)
+        };
+        let admin = connect(&Settings::new(&config).unwrap()).await.unwrap();
+        admin
+            .execute("SELECT pg_terminate_backend($1)", &[&pid])
+            .await
+            .unwrap();
+        for _ in 0..50 {
+            if transaction
+                .data
+                .lock()
+                .await
+                .as_ref()
+                .is_some_and(|o| o.client.is_closed())
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+
+        let error = transaction.commit(&commit(2)).await.unwrap_err();
+        assert!(error.retryable, "{error:?}");
+        assert_eq!(rows(&config, &table).await, 0);
     }
 
     #[tokio::test(flavor = "multi_thread")]
