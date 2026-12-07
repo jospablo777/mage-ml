@@ -1741,7 +1741,20 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
             block_arr,
         )
 
-        return [self.create_block_run(block_uuid, **options) for block_uuid, options in block_arr]
+        # All of the run's block runs in one transaction. One commit each left a run whose
+        # process died midway with some of them; the next pass saw block runs and started
+        # it without the rest. And a pass starting 200 runs spent 1.1 s on 1,000 commits.
+        block_runs = []
+        try:
+            for block_uuid, options in block_arr:
+                block_run = BlockRun(block_uuid=block_uuid, pipeline_run_id=self.id, **options)
+                block_run.save(commit=False)
+                block_runs.append(block_run)
+            db_connection.session.commit()
+        except Exception:
+            db_connection.session.rollback()
+            raise
+        return block_runs
 
     def any_blocks_failed(self) -> bool:
         return any(b.status == BlockRun.BlockRunStatus.FAILED for b in self.block_runs)

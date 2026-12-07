@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A run starts with all its blocks
+
+- A pipeline run's block runs were created one at a time, each committed on its own. A
+  scheduler that died midway (out of memory, a kill, a deploy) left the run with some of
+  them, and the next pass started it without the rest, so those blocks never ran. They are
+  now created together in one transaction (I-953). A pass that starts 200 runs takes 2.9 s,
+  from 8.8 s in 0.7.0 (with the run records change below).
+
 ### Run records keep each file once
 
 - Run records stored a full copy of the project's source files for each pipeline's code

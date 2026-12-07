@@ -149,6 +149,18 @@ def _project_files_once(repo_path: str) -> List[str]:
     )
 
 
+def _resolve(path: str) -> Optional[Tuple[str, int]]:
+    """The file's real path and size; None when it is gone."""
+    # Folders are walked from their real paths (os.walk does not enter linked ones) and
+    # block files come resolved, so only a linked file needs resolving; real paths are
+    # normalized, so being in the project is starting with its folder.
+    try:
+        real = os.path.realpath(path) if os.path.islink(path) else path
+        return real, os.path.getsize(real)
+    except OSError:
+        return None
+
+
 def source_files(pipeline) -> Tuple[Dict[str, str], bool]:
     """{path relative to the project: absolute path}, and whether the caps cut it short."""
     repo_path = os.path.realpath(pipeline.repo_path)
@@ -156,19 +168,19 @@ def source_files(pipeline) -> Tuple[Dict[str, str], bool]:
     found: Dict[str, str] = {}
     total = 0
     truncated = False
+    from mage_ai.shared import read_cache
+
     for path in list(_pipeline_files(pipeline)) + _project_files_once(repo_path):
-        # Folders are walked from their real paths (os.walk does not enter linked ones) and
-        # block files come resolved, so only a linked file needs resolving; real paths are
-        # normalized, so being in the project is starting with its folder.
-        real = os.path.realpath(path) if os.path.islink(path) else path
+        # Resolved and sized once per scheduler pass: the project's files are the same for
+        # every run a pass starts.
+        resolved = read_cache.cached(('run_records.resolved', path), lambda p=path: _resolve(p))
+        if resolved is None:
+            continue
+        real, size = resolved
         if not real.startswith(prefix):
             continue
         relative = real[len(prefix):]
         if relative in found:
-            continue
-        try:
-            size = os.path.getsize(real)
-        except OSError:
             continue
         if size > MAX_FILE_BYTES or len(found) >= MAX_FILES or total + size > MAX_TOTAL_BYTES:
             truncated = True
