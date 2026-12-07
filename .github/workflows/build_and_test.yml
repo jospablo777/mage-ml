@@ -391,7 +391,7 @@ jobs:
           - id: documents
             name: "Integration: document stores, caches and Pinot"
             services: mongodb redis pinot elasticsearch opensearch dynamodb postgres toxiproxy
-            tests: integration_tests/mongodb integration_tests/redis integration_tests/pinot integration_tests/search integration_tests/dynamodb
+            tests: integration_tests/mongodb integration_tests/redis integration_tests/pinot integration_tests/search integration_tests/dynamodb integration_tests/outputs
             r: false
             # Rust blocks build Polars, and mage::mongodb its driver: warmed first.
             warm: "'integration_tests/mongodb/test_rust_mongodb.py::test_exact_decimals_read_from_documents'"
