@@ -6,15 +6,12 @@ from dataclasses import dataclass
 from multiprocessing.managers import SyncManager
 from typing import Any, Callable, Dict, List, Optional
 
-import newrelic.agent
 import psutil
-import sentry_sdk
-from sentry_sdk import capture_exception
 
 from mage_ai.orchestration.db.process import start_session_and_run
 from mage_ai.orchestration.queue.config import QueueConfig
 from mage_ai.orchestration.queue.queue import Queue
-from mage_ai.services.newrelic import initialize_new_relic
+from mage_ai.services.newrelic import background_task, initialize_new_relic
 from mage_ai.services.redis.redis import init_redis_client, redis_namespace
 from mage_ai.settings import (
     HOSTNAME,
@@ -478,6 +475,8 @@ class Worker(PROCESS_CONTEXT.Process):
         or log format.
         """
         if self.dsn:
+            import sentry_sdk
+
             sentry_sdk.init(
                 self.dsn,
                 traces_sample_rate=SENTRY_TRACES_SAMPLE_RATE,
@@ -504,7 +503,7 @@ class Worker(PROCESS_CONTEXT.Process):
         self._set_up_process()
         self._run_job()
 
-    @newrelic.agent.background_task(name='worker-run', group='Task')
+    @background_task(name='worker-run', group='Task')
     def _run_job(self):
         global _current_job
         job_id, target, args, kwargs = self.job
@@ -535,6 +534,8 @@ class Worker(PROCESS_CONTEXT.Process):
             start_session_and_run(target, *args, **kwargs)
         except Exception as e:
             if self.dsn:
+                from sentry_sdk import capture_exception
+
                 capture_exception(e)
             raise
         finally:

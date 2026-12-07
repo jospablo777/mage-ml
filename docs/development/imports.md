@@ -32,6 +32,10 @@ within 2 MB:
   `frozenset([None, np.nan])`, no `Union[pd.DataFrame, ...]` alias. Build them on first use
   (`functools.lru_cache`, a module `__getattr__`), or write the type as a string.
 - `import joblib` imports NumPy too.
+- Monitoring is imported only when it is on: `import sentry_sdk` inside `if SENTRY_DSN:`,
+  New Relic through `mage_ai.services.newrelic` (`background_task` wraps only when
+  `ENABLE_NEW_RELIC` is set). Imported always, they added about 30 MB (New Relic brings
+  grpc). The same test checks them.
 
 ## Checking
 

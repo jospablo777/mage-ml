@@ -3,9 +3,6 @@ import time
 import traceback
 from contextlib import nullcontext
 
-import newrelic.agent
-import sentry_sdk
-
 from mage_ai.orchestration.db.database_manager import database_manager
 from mage_ai.orchestration.db.process import create_process
 from mage_ai.server.logger import Logger
@@ -85,6 +82,8 @@ def run_scheduler():
 
     sentry_dsn = SENTRY_DSN
     if sentry_dsn:
+        import sentry_sdk
+
         sentry_sdk.init(
             sentry_dsn,
             traces_sample_rate=SENTRY_TRACES_SAMPLE_RATE,
@@ -93,12 +92,15 @@ def run_scheduler():
             include_local_variables=False,
         )
     (enable_new_relic, application) = initialize_new_relic()
+    migration_task = nullcontext()
+    if enable_new_relic:
+        import newrelic.agent
+
+        migration_task = newrelic.agent.BackgroundTask(
+            application, name='db-migration', group='Task',
+        )
     try:
-        with (
-            newrelic.agent.BackgroundTask(application, name='db-migration', group='Task')
-            if enable_new_relic
-            else nullcontext()
-        ):
+        with migration_task:
             database_manager.run_migrations()
     except Exception:
         traceback.print_exc()

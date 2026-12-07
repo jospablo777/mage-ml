@@ -11,13 +11,16 @@ import unittest
 from mage_ai.shared import loaded
 
 DATA_LIBRARIES = ('pandas', 'polars', 'numpy', 'pyarrow', 'scipy', 'joblib', 'sklearn')
+# Monitoring imported when it is off cost about 30 MB more (New Relic brings grpc).
+MONITORING = ('newrelic', 'sentry_sdk', 'grpc')
 
 
 def modules_after(code: str) -> list:
     script = '\n'.join([
         'import json, sys',
         code,
-        f'print(json.dumps(sorted(m for m in {DATA_LIBRARIES!r} if m in sys.modules)))',
+        f'print(json.dumps(sorted(m for m in {DATA_LIBRARIES + MONITORING!r} '
+        'if m in sys.modules)))',
     ])
     output = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True,
                             timeout=300, check=True).stdout
@@ -29,7 +32,8 @@ class ImportsTest(unittest.TestCase):
         self.assertEqual(modules_after(
             'import mage_ai.server.scheduler_manager\n'
             'from mage_ai.orchestration.job_manager import get_job_manager\n'
-            'from mage_ai.orchestration.triggers.loop_time_trigger import LoopTimeTrigger'
+            'from mage_ai.orchestration.triggers.loop_time_trigger import LoopTimeTrigger\n'
+            'import mage_ai.orchestration.queue.process_queue'
         ), [])
 
     def test_the_block_model_and_the_encoder_import_no_data_library(self):
@@ -37,6 +41,24 @@ class ImportsTest(unittest.TestCase):
             'import mage_ai.data_preparation.models.block\n'
             'import mage_ai.shared.parsers'
         ), [])
+
+
+class MonitoringOffTest(unittest.TestCase):
+    def test_a_background_task_is_wrapped_only_with_new_relic_on(self):
+        from unittest import mock
+
+        from mage_ai.services import newrelic as monitoring
+
+        def job():
+            return 'ran'
+
+        with mock.patch.object(monitoring, 'ENABLE_NEW_RELIC', False):
+            self.assertIs(monitoring.background_task('worker-run', 'Task')(job), job)
+        with mock.patch.object(monitoring, 'ENABLE_NEW_RELIC', True):
+            wrapped = monitoring.background_task('worker-run', 'Task')(job)
+        self.assertIsNot(wrapped, job)
+        self.assertEqual(wrapped(), 'ran')
+        self.assertEqual(wrapped.__name__, 'job')
 
 
 class LoadedTest(unittest.TestCase):

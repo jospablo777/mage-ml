@@ -264,9 +264,6 @@ def run(
 
     from contextlib import nullcontext
 
-    import newrelic.agent
-    import sentry_sdk
-
     from mage_ai.data_preparation.contracts import ContractViolation
     from mage_ai.data_preparation.executors.executor_factory import ExecutorFactory
     from mage_ai.data_preparation.models.block.r.runtime import REnvironmentError
@@ -288,6 +285,9 @@ def run(
 
     sentry_dsn = SENTRY_DSN
     if sentry_dsn:
+        # Sentry and New Relic are imported only when they are on (about 30 MB otherwise).
+        import sentry_sdk
+
         sentry_sdk.init(
             sentry_dsn,
             traces_sample_rate=SENTRY_TRACES_SAMPLE_RATE,
@@ -298,12 +298,13 @@ def run(
         import atexit
         atexit.register(lambda: sentry_sdk.flush(timeout=5))
     (enable_new_relic, application) = initialize_new_relic()
+    run_task = nullcontext()
+    if enable_new_relic:
+        import newrelic.agent
 
-    with (
-        newrelic.agent.BackgroundTask(application, name='mage-run', group='Task')
-        if enable_new_relic
-        else nullcontext()
-    ):
+        run_task = newrelic.agent.BackgroundTask(application, name='mage-run', group='Task')
+
+    with run_task:
         sync_config = get_sync_config()
         if sync_config and sync_config.sync_on_executor_start:
             result = run_git_sync(sync_config=sync_config, setup_repo=True)
