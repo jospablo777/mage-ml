@@ -132,6 +132,7 @@ def save_long_statuses(url: str) -> None:
 # rows, migrates to today's head.
 RELEASE_HEADS = {
     '0.6.0': 'e5b9c3a1f6d8',
+    '0.7.0': 'f2a7c4d9b1e3',
 }
 
 

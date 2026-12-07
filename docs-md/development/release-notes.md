@@ -1,6 +1,6 @@
 # Release notes
 
-## MageML 0.7.0 (unreleased)
+## MageML 0.7.0 (2026-12-07)
 
 ### Data integration pipelines in services
 
@@ -181,6 +181,16 @@
 
 ### A sturdier engine
 
+- An exactly-once stream that loses its database or broker connection (a failover, a
+  restart) starts again by itself from its last commit, after 1 s, doubling up to 60 s
+  while it keeps failing: nothing is lost or written twice, and runs nothing supervises
+  (`mage start`, dev runs) carry on when the connection comes back. While it waits it reads
+  as failed with the reason, so `/healthz` still tells an orchestrator; data a sink rejects
+  still stops it. `restarts` in the stream's status and
+  `mage_service_stream_restarts_total` count them (I-946).
+- The engine's PostgreSQL connections take their `application_name` from `PGAPPNAME`, as
+  libpq does, else `mage-stream` (I-948).
+
 - An exported service's API closes connections that stall inside their headers (30 s) or
   body (30 s, answered 408), and refuses a body declared past its route's limit from its
   headers (413), so slow or stuck clients cannot hold its connections; it answered about
@@ -306,6 +316,11 @@ test project.
 - **Connectors.** PostgreSQL LOG_BASED after a table rename, names past 63 bytes, and type
   changes that would change values (I-882, I-883, I-887); MySQL names past 64 characters
   (I-901); SQL Server CDC of a renamed table (I-884); DynamoDB throttling logged (I-872).
+- **DuckDB files are in the project.** A relative `DUCKDB_DATABASE` was opened by Python and
+  SQL blocks from the server's working directory, and by R and Rust blocks from the
+  project's folder: `mage start project` run from the project's parent gave them two
+  databases. Every language now opens it in the project; a file found only in the working
+  directory is still used, with a message to move it (I-949).
 
 ## MageML 0.6.0 (2026-12-05)
 
