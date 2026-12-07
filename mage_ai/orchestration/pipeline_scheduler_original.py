@@ -17,7 +17,11 @@ from mage_ai.data_integrations.utils.scheduler import (
 from mage_ai.data_preparation.executors.executor_factory import ExecutorFactory
 from mage_ai.data_preparation.logging.logger import DictLogger
 from mage_ai.data_preparation.logging.logger_manager_factory import LoggerManagerFactory
-from mage_ai.data_preparation.models.constants import ExecutorType, PipelineType
+from mage_ai.data_preparation.models.constants import (
+    PIPELINES_FOLDER,
+    ExecutorType,
+    PipelineType,
+)
 from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.data_preparation.models.triggers import (
     ScheduleInterval,
@@ -2388,6 +2392,25 @@ def schedule_all():
         return _schedule_all()
 
 
+def _loaded_pipelines(uuids) -> List[Pipeline]:
+    """
+    Each pipeline loaded on its own: one deleted during the pass (its files gone between the
+    listing and the read) or one with a broken metadata.yaml is left out, and the others are
+    still queued. Loaded together, one stopped the partitions of every pipeline that pass.
+    """
+    pipelines = []
+    for uuid in uuids:
+        try:
+            pipeline = Pipeline.get(uuid, check_if_exists=True)
+        except Exception as error:
+            if os.path.exists(os.path.join(get_repo_path(), PIPELINES_FOLDER, uuid)):
+                logger.warning(f'Pipeline {uuid} is left out of this pass: {error}')
+            continue
+        if pipeline is not None:
+            pipelines.append(pipeline)
+    return pipelines
+
+
 def _schedule_all():
     """
     This method manages the scheduling and execution of pipeline runs based on specified
@@ -2421,11 +2444,7 @@ def _schedule_all():
     try:
         from mage_ai.orchestration import partition_schedule
 
-        partition_schedule.tick(
-            pipeline for pipeline in (
-                Pipeline.get(uuid, check_if_exists=True) for uuid in repo_pipelines
-            ) if pipeline is not None
-        )
+        partition_schedule.tick(_loaded_pipelines(repo_pipelines))
     except Exception as error:
         logger.warning(f'Queuing partitions failed: {error}')
 

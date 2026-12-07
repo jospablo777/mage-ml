@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from mage_ai.cache.mem_lru import (
     MemorySizeLRUCache,
+    cache_file_read,
     file_cache,
     read_yaml_file,
     read_yaml_file_async,
@@ -97,6 +98,33 @@ class FileCacheTest(unittest.TestCase):
                 self.path.unlink()
                 self.assertIsNone(read(self.path))
                 self.assertNotIn(self.path, file_cache)
+
+    def test_a_file_deleted_while_it_is_read_reads_as_missing_without_a_traceback(self):
+        # A pipeline deleted during a scheduler pass printed a traceback and stopped the
+        # pass's partitions (write soak on PostgreSQL, 2026-12-07).
+        import contextlib
+        import io
+
+        cache = MemorySizeLRUCache()
+
+        @cache_file_read(cache)
+        def read_then_deleted(file_path):
+            text = Path(file_path).read_text()
+            os.remove(file_path)
+            return text
+
+        @cache_file_read(cache)
+        def deleted_before_open(file_path):
+            os.remove(file_path)
+            return Path(file_path).read_text()
+
+        for read in (read_then_deleted, deleted_before_open):
+            self.path.write_text('content')
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertIsNone(read(self.path))
+            self.assertEqual(errors.getvalue(), '')
+            self.assertNotIn(self.path, cache)
 
     def test_cached_values_are_not_shared_with_callers(self):
         self.path.write_text('blocks: [loader]\n')

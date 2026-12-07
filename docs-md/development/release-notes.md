@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Pipelines deleted during a scheduler pass
+
+- A pipeline deleted while the scheduler read it printed a traceback, and partitions of
+  every pipeline were skipped for that pass. The deleted pipeline is now left out quietly,
+  a broken one is named in a warning, and the others are queued (I-954). Found by a soak of
+  two servers writing to one project on PostgreSQL.
+
 ### A missing library names the MageML extra that has it
 
 - A block that needs a library of one of MageML's extras (DuckDB without `mage-ml[duckdb]`,

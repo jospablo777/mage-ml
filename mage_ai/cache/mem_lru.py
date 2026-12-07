@@ -83,6 +83,11 @@ def cache_file_read(cache):
                 if file_version(file_path) == version and _settled(version):
                     cache[file_path] = {'content': content, 'version': version}
                 return copy.deepcopy(content)
+            except FileNotFoundError:
+                # Deleted while it was read (a pipeline deleted during a scheduler pass): it
+                # reads as missing, as it would a moment later, without a traceback.
+                cache.pop(file_path, None)
+                return None
             except Exception:
                 traceback.print_exc()
                 return None
@@ -110,6 +115,9 @@ def async_cache_file_read(cache):
                 if file_version(file_path) == version and _settled(version):
                     cache[file_path] = {'content': content, 'version': version}
                 return copy.deepcopy(content)
+            except FileNotFoundError:
+                cache.pop(file_path, None)
+                return None
             except Exception:
                 traceback.print_exc()
                 return None
