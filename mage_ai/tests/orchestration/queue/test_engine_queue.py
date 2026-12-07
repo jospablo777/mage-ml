@@ -86,6 +86,16 @@ def wait_until(condition, seconds=30):
     return False
 
 
+def gone(pid: int) -> bool:
+    """Whether pid ended. Checking pid_exists and then status() races with the exit."""
+    import psutil
+
+    try:
+        return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+
+
 class EngineWorkerTests(unittest.TestCase):
     def test_a_job_cannot_leave_variables_cwd_or_path_behind(self):
         state = ProcessState()
@@ -137,6 +147,38 @@ class EngineWorkerTests(unittest.TestCase):
         finally:
             stop.set()
             thread.join()
+
+    def test_a_worker_whose_engine_is_gone_exits_without_a_traceback(self):
+        import subprocess
+
+        # The engine was killed while this worker started: the read end of its replies is
+        # closed, so the ready message fails with a broken pipe.
+        replies_read, replies_write = os.pipe()
+        requests_read, requests_write = os.pipe()
+        os.close(replies_read)
+        script = (
+            'import os, runpy\n'
+            f'os.dup2({replies_write}, 3); os.dup2({requests_read}, 4)\n'
+            "runpy.run_module('mage_ai.orchestration.queue.engine_worker', run_name='__main__')\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            env = {k: v for k, v in os.environ.items() if k != 'ENV'}
+            env.update(
+                MAGE_DATA_DIR=directory,
+                MAGE_DATABASE_CONNECTION_URL=f'sqlite:///{directory}/mage.db',
+            )
+            try:
+                result = subprocess.run(
+                    [sys.executable, '-c', script],
+                    pass_fds=(replies_write, requests_read),
+                    capture_output=True, text=True, timeout=120, env=env, cwd=directory,
+                )
+            finally:
+                for fd in (replies_write, requests_read, requests_write):
+                    os.close(fd)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('the run engine is gone; exiting', result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
 
 
 class QueueFactoryTests(unittest.TestCase):
@@ -302,7 +344,6 @@ class EngineQueueTests(TestCase):
         import signal
         import subprocess
 
-        import psutil
 
         script = (
             'import sys, time\n'
@@ -330,12 +371,6 @@ class EngineQueueTests(TestCase):
         scheduler.send_signal(signal.SIGKILL)
         scheduler.wait()
 
-        def gone(pid):
-            try:
-                return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
-            except psutil.NoSuchProcess:
-                return True
-
         self.assertTrue(wait_until(lambda: gone(engine_pid) and gone(worker_pid), 15))
         self.assertFalse(os.path.exists(self.path('never')))
 
@@ -359,7 +394,6 @@ class EngineQueueTests(TestCase):
         self.assertTrue(wait_until(lambda: workers() == 1, seconds=20))
 
     def test_jobs_of_an_engine_that_died_are_gone(self):
-        import psutil
 
         self.queue.enqueue('block_run_11', sleep_then_touch, 30, self.path('never'))
         self.assertTrue(wait_until(lambda: self.queue.running_jobs() == ['block_run_11']))
@@ -367,9 +401,7 @@ class EngineQueueTests(TestCase):
         self.queue.process.kill()
         self.assertTrue(wait_until(lambda: not self.queue.has_job('block_run_11')))
         # Its worker ends too, so the block run does not run twice at once.
-        self.assertTrue(wait_until(lambda: not psutil.pid_exists(worker)
-                                   or psutil.Process(worker).status() == psutil.STATUS_ZOMBIE,
-                                   15))
+        self.assertTrue(wait_until(lambda: gone(worker), 15))
         # The next job starts a new engine.
         self.queue.enqueue('block_run_12', touch, self.path('again'))
         self.assertTrue(wait_until(lambda: os.path.exists(self.path('again'))))

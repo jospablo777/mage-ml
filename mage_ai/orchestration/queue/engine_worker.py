@@ -183,6 +183,21 @@ def main() -> None:
     from mage_ai.shared.processes import freeze_imports
 
     freeze_imports()
+    try:
+        _serve(replies)
+    except BrokenPipeError:
+        # The engine closed its end: it was killed or stopped while this worker started
+        # or ran a job. exit_with_parent ends this worker soon too; here it ends at once,
+        # without a traceback, and without a flush of the closed pipe at exit.
+        from mage_ai.shared.processes import terminate_descendants
+
+        print(f'[engine worker {os.getpid()}] the run engine is gone; exiting.',
+              file=sys.stderr, flush=True)
+        terminate_descendants()
+        os._exit(1)
+
+
+def _serve(replies: _Replies) -> None:
     replies.send(dict(ready=True, pid=os.getpid()))
     requests = os.fdopen(REQUEST_FD, 'r')
     for line in requests:

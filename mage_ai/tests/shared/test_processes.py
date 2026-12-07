@@ -347,8 +347,7 @@ class RunPrintingTest(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 30)
         grandchild = int(lines[0])
         time.sleep(0.5)
-        self.assertFalse(psutil.pid_exists(grandchild) and
-                         psutil.Process(grandchild).status() != psutil.STATUS_ZOMBIE)
+        self.assertFalse(_alive(grandchild))
 
     def test_an_interrupted_caller_leaves_nothing_running(self):
         from mage_ai.shared.processes import run_printing
@@ -362,5 +361,4 @@ class RunPrintingTest(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             run_printing([sys.executable, '-c', 'import os, time; print(os.getpid(), flush=True); '
                                                 'time.sleep(60)'], interrupt)
-        self.assertFalse(psutil.pid_exists(pids[0]) and
-                         psutil.Process(pids[0]).status() != psutil.STATUS_ZOMBIE)
+        self.assertFalse(_alive(pids[0]))
