@@ -33,7 +33,9 @@ as running and nothing comes back. When the kernel had nothing else to run and s
 nothing for 30 seconds after a block is run, the block stops with `The kernel stopped
 before load_orders ran: it did not take the run...`, and MageML starts a new kernel. A
 block run while the new kernel starts waits for it. `MAGE_KERNEL_UNANSWERED_SECONDS` sets
-the wait; a block queued behind a long one never counts, since the kernel is busy.
+the wait; a block queued behind a long one never counts, since the kernel is busy. Only
+what the kernel sends about block runs counts: its answers to the editor's memory and CPU
+requests every few seconds do not, as a kernel that stopped taking runs still sends them.
 
 The same holds for a kernel that does not recover from an interrupt: after you interrupt a
 block, if the kernel stays busy with it and sends nothing for 30 seconds while another block

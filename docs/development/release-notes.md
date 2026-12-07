@@ -17,6 +17,10 @@
   kernels that stop taking runs counted only idle kernels; it now also replaces a kernel
   that stays busy and silent for 30 seconds after an interrupt while another block waits
   (I-939, seen in CI's logs).
+- The guard never fired while the editor was open: the kernel answers the editor's memory
+  and CPU request every 5 seconds, and those answers counted as the kernel sending
+  something, so 30 quiet seconds never came. Only messages about block runs count now
+  (I-965, seen in CI: the run after an interrupt waited 90 seconds).
 
 ### A full disk no longer stops the server
 

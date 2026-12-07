@@ -43,6 +43,10 @@ INTERRUPT_CAUSE = (
     'nothing for {seconds:.0f} seconds, so the runs after it could not start'
 )
 
+# The requests whose messages tell about block runs; the others (usage, kernel info,
+# comms) are answered even by a kernel that no longer takes runs.
+RUN_REQUESTS = frozenset({'execute_request'})
+
 # When the editor last interrupted the kernel (time.monotonic), from interrupted().
 _interrupted_at: Optional[float] = None
 
@@ -78,6 +82,13 @@ class KernelWatch:
 
     def seen(self, message: dict) -> None:
         """On the reader's thread, for each message of the kernel."""
+        parent = (message.get('parent_header') or {}).get('msg_type')
+        if parent and parent not in RUN_REQUESTS:
+            # The editor asks the kernel for its CPU and memory use every 5 seconds (control
+            # channel), and the kernel says busy, then idle, for each. Those said nothing
+            # about the runs: the quiet a run that was not taken leaves never reached
+            # UNANSWERED_SECONDS, and an idle after a usage request hid a busy block (I-965).
+            return
         self.last_message = time.monotonic()
         if message.get('msg_type') == 'status':
             state = (message.get('content') or {}).get('execution_state')

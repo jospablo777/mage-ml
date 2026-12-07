@@ -137,6 +137,40 @@ class RealKernelGuardTest(unittest.TestCase):
             client.stop_channels()
         self.assertEqual(reply['content']['status'], 'ok')
 
+    def test_a_kernel_that_answers_usage_requests_but_takes_no_run_is_reported(self):
+        # CI (754c8f0a1, I-965): idle after the interrupt, the kernel answered the editor's
+        # usage request every 5 seconds on its control thread but never took the next run.
+        # Here its main loop is blocked after the run ends: idle, control alive, shell not.
+        first = self.execute(
+            'import asyncio, time\n'
+            'asyncio.get_running_loop().call_later(0.3, time.sleep, 3600)\n'
+        )
+        self.assertTrue(self.wait_for(lambda: first not in self.running_ids()))
+        self.assertTrue(self.wait_for(lambda: self.watch.state == 'idle'))
+        time.sleep(0.6)
+        polling = threading.Event()
+
+        def poll():
+            control = self.manager.blocking_client()
+            control.start_channels(shell=False, iopub=False, stdin=False, hb=False)
+            try:
+                while not polling.is_set():
+                    control.control_channel.send(control.session.msg('usage_request', {}))
+                    control.control_channel.get_msg(timeout=5)
+                    polling.wait(QUIET / 4)
+            finally:
+                control.stop_channels()
+
+        poller = threading.Thread(target=poll, daemon=True)
+        poller.start()
+        self.addCleanup(poller.join, 10)
+        self.addCleanup(polling.set)
+        second = self.execute('1 + 1')
+        lost = self.wait_for(self.watch.check, timeout=QUIET * 5)
+        self.assertIsNotNone(lost)
+        self.assertEqual(lost['msg_ids'], [second])
+        self.assertIn('did not take the run', lost['cause'])
+
     def test_a_kernel_stuck_after_an_interrupt_is_reported(self):
         stubborn = self.execute(
             'import time\n'

@@ -154,6 +154,36 @@ class UnansweredRunTest(unittest.TestCase):
         # Reported once, not every second after.
         self.assertIsNone(self.watch.check())
 
+    def usage_poll(self):
+        # The editor's usage request every 5 seconds: busy, then idle, on the control channel.
+        for state in ('busy', 'idle'):
+            self.watch.seen(dict(msg_type='status', content=dict(execution_state=state),
+                                 parent_header=dict(msg_type='usage_request')))
+
+    def test_the_editors_usage_requests_do_not_hide_a_run_that_was_not_taken(self):
+        # CI (754c8f0a1, 3 of 3 attempts): after the interrupt the kernel went idle, the next
+        # run got nothing back for 90 s, and the usage answers every 5 s kept the watch quiet.
+        self.watch.seen(dict(msg_type='status', content=dict(execution_state='idle'),
+                             parent_header=dict(msg_type='execute_request')))
+        self.waiting.append(('next', self.now[0]))
+        for _ in range(5):
+            self.now[0] += 5
+            self.usage_poll()
+            self.assertIsNone(self.watch.check())
+        self.now[0] += 6
+        self.usage_poll()
+        lost = self.watch.check()
+        self.assertEqual(lost['msg_ids'], ['next'])
+        self.assertIn('did not take the run', lost['cause'])
+
+    def test_a_usage_request_during_a_long_block_does_not_make_the_kernel_idle(self):
+        self.watch.seen(dict(msg_type='status', content=dict(execution_state='busy'),
+                             parent_header=dict(msg_type='execute_request')))
+        self.waiting.append(('queued', self.now[0]))
+        self.usage_poll()
+        self.now[0] += 600
+        self.assertIsNone(self.watch.check())
+
     def test_a_run_queued_behind_a_busy_kernel_is_not_reported(self):
         # A long block, or a whole pipeline run in the kernel: busy, quiet for minutes.
         self.status('busy')
