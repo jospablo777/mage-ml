@@ -104,6 +104,8 @@ def main(argv=None) -> int:
         ok &= run('cargo fmt', ['cargo', 'fmt', '--all', '--check',
                                 '--manifest-path',
                                 'mage_ai/pipeline_services/service/Cargo.toml'])
+    if any(p.startswith('docs/') for p in paths):
+        ok &= docs_links()
     tests = list(FAST_TESTS)
     if any(p.startswith('mage_ai/frontend/') for p in paths):
         tests.append(FRONTEND_TEST)
@@ -119,6 +121,28 @@ def main(argv=None) -> int:
                   f'TESTS=integration_tests/{name}')
     print('OK' if ok else 'Some checks failed.')
     return 0 if ok else 1
+
+
+def docs_links() -> bool:
+    """
+    The Docs workflow's link check, at the version it pins: a relative link that the docs
+    site does not resolve (imports.md for /development/imports) failed CI after a push.
+    """
+    import shutil
+
+    workflow = (ROOT / '.github' / 'workflows' / 'docs.yml').read_text()
+    found = re.search(r'mint@([0-9][0-9.]*)', workflow)
+    if not found or not shutil.which('npx'):
+        print('== docs links: skipped (no npx, or no mint version in docs.yml)')
+        return True
+    print('== docs links', flush=True)
+    done = subprocess.run(['npx', '--yes', f'mint@{found.group(1)}', 'broken-links'],
+                          cwd=ROOT / 'docs', capture_output=True, text=True)
+    lines = [line for line in done.stdout.splitlines() if 'checking for broken links' not in line]
+    if done.returncode:
+        print('\n'.join(lines[-20:]))
+        print('FAILED: docs links', flush=True)
+    return done.returncode == 0
 
 
 def services_of(folder: str) -> str:

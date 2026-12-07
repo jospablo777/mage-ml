@@ -58,7 +58,7 @@
   SciPy or joblib at start: on one project, the scheduler process went from 213 to
   146 MB and the server from 232 to 170 MB, and the scheduler starts in 0.5 s instead
   of 0.9 s. Blocks import them as before. Contributors:
-  [imports](imports.md) has the rules and the test that keeps it so.
+  [imports](/development/imports) has the rules and the test that keeps it so.
 
 ## MageML 0.7.0 (2026-12-07)
 
