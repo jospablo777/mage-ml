@@ -5272,7 +5272,7 @@ dev = [
 
 [[package]]
 name = "mageml-engine"
-version = "0.2.4"
+version = "0.2.5"
 source = { editable = "packages/mageml-engine" }
 
 [[package]]

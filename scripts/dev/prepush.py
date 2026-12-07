@@ -106,6 +106,7 @@ def main(argv=None) -> int:
                                 'mage_ai/pipeline_services/service/Cargo.toml'])
     if any(p.startswith('docs/') for p in paths):
         ok &= docs_links()
+    ok &= published_unchanged()
     tests = list(FAST_TESTS)
     if any(p.startswith('mage_ai/frontend/') for p in paths):
         tests.append(FRONTEND_TEST)
@@ -121,6 +122,27 @@ def main(argv=None) -> int:
                   f'TESTS=integration_tests/{name}')
     print('OK' if ok else 'Some checks failed.')
     return 0 if ok else 1
+
+
+def published_unchanged() -> bool:
+    """
+    The Packaging job's check: a package published under its current version must not have
+    changed since, or its version must be bumped. Its failure came after a push (I-960).
+    """
+    import tempfile
+    import urllib.request
+
+    url = 'https://jospablo777.github.io/mage-ml/release-manifest.json'
+    with tempfile.TemporaryDirectory() as folder:
+        manifest = Path(folder) / 'previous-manifest.json'
+        try:
+            with urllib.request.urlopen(url, timeout=20) as response:
+                manifest.write_bytes(response.read())
+        except Exception as error:
+            print(f'== published packages unchanged: skipped ({error})')
+            return True
+        return run('published packages unchanged',
+                   [sys.executable, 'scripts/release/unchanged_sources.py', str(manifest)])
 
 
 def docs_links() -> bool:
