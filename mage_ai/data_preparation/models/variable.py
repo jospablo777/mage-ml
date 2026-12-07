@@ -941,6 +941,28 @@ class Variable:
         self.__write_json(data)
         return data
 
+    def __pickle_instead_of_json(self, original: Any, error: Exception) -> Any:
+        """
+        A value JSON cannot hold, pickled whole (Q0). Only a real pickle counts: when the
+        value cannot be pickled either (a lock, an open connection), the block fails here,
+        with why, instead of the next block receiving a description of it.
+        """
+        reason = str(error.__cause__ or error).splitlines()[0][:200]
+        data, full_path = save_custom_object(
+            original, self.variable_path, variable_type=VariableType.CUSTOM_OBJECT,
+        )
+        if full_path is None:
+            raise ValueError(
+                f'Output {self.uuid} cannot be stored: JSON cannot hold it ({reason}) and it '
+                'cannot be pickled. Return a table (pandas or Polars), JSON values (dicts, '
+                'lists, numbers, strings) or a file path instead.'
+            ) from error
+        print(f'[WARNING] Output {self.uuid} cannot be stored as JSON ({reason}); it is stored '
+              'with pickle, so the next blocks receive it as it is, but SQL and other '
+              'languages cannot read it.')
+        self.variable_type = VariableType.CUSTOM_OBJECT
+        return data
+
     def __write_by_type(self, data: Any) -> Any:
         """Write the data files of the variable's type and return the data as written."""
         if isinstance(data, Iterator):
@@ -965,15 +987,25 @@ class Variable:
             if not self.__write_series_pandas(data):
                 self.__write_json(data)
         else:
-            if (
-                VariableType.DICTIONARY_COMPLEX == self.variable_type
-                or VariableType.LIST_COMPLEX == self.variable_type
-            ):
-                data = self.__save_complex_object(data)
-            else:
-                data = self.__should_save_object(data)
+            original = data
+            try:
+                if (
+                    VariableType.DICTIONARY_COMPLEX == self.variable_type
+                    or VariableType.LIST_COMPLEX == self.variable_type
+                ):
+                    data = self.__save_complex_object(data)
+                else:
+                    data = self.__should_save_object(data)
 
-            self.__write_json(data)
+                self.__write_json(data)
+            except ValueError as error:
+                if 'not JSON serializable' not in str(error) or \
+                        self.variable_type == VariableType.CUSTOM_OBJECT:
+                    raise
+                # A list of frames with Periods or bytes (a dynamic block's items), or a
+                # dict holding such values, failed the block (Q0): pickled whole instead.
+                data = self.__pickle_instead_of_json(original, error)
+                self.__write_json(data)
         return data
 
     def __write_shared_files(self, data: Any) -> None:
@@ -1072,14 +1104,22 @@ class Variable:
                 if not self.__write_series_pandas(data):
                     await self.__write_json_async(data)
             else:
-                if (
-                    VariableType.DICTIONARY_COMPLEX == self.variable_type
-                    or VariableType.LIST_COMPLEX == self.variable_type
-                ):
-                    data = await self.__save_complex_object_async(data)
-                else:
-                    data = self.__should_save_object(data)
-                await self.__write_json_async(data)
+                original = data
+                try:
+                    if (
+                        VariableType.DICTIONARY_COMPLEX == self.variable_type
+                        or VariableType.LIST_COMPLEX == self.variable_type
+                    ):
+                        data = await self.__save_complex_object_async(data)
+                    else:
+                        data = self.__should_save_object(data)
+                    await self.__write_json_async(data)
+                except ValueError as error:
+                    if 'not JSON serializable' not in str(error) or \
+                            self.variable_type == VariableType.CUSTOM_OBJECT:
+                        raise
+                    data = self.__pickle_instead_of_json(original, error)
+                    await self.__write_json_async(data)
 
         if self.variable_type != VariableType.SPARK_DATAFRAME:
             # Not write json file in spark data directory to avoid read error

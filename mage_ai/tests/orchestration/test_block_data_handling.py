@@ -356,14 +356,15 @@ class BlockDataHandlingTest(DBTestCase):
     def test_output_that_cannot_be_stored_fails_at_the_producing_block(self):
         """
         A value that is neither a dataframe nor serializable used to leave an empty
-        variable file behind and fail later, while reading it.
+        variable file behind and fail later, while reading it. A frame object cannot be
+        pickled either, so it still fails here (an object of a class defined in the block is
+        pickled since Q0 and reaches the next block).
         """
         producer = self.block('producer', 'data_loader', '''
-            class Handle:
-                pass
+            import sys
             @data_loader
             def load(**kwargs):
-                return Handle()
+                return sys._getframe()
         ''')
         self.block('sink', 'data_exporter', '''
             @data_exporter
@@ -387,3 +388,35 @@ class BlockDataHandlingTest(DBTestCase):
         statuses = {b.block_uuid.split('_')[-1]: b.status.value for b in run.block_runs}
         self.assertEqual(statuses.get('producer'), 'failed')
         self.assertNotEqual(statuses.get('sink'), 'completed')
+
+    def test_an_object_of_a_class_defined_in_the_block_reaches_the_next_block(self):
+        """Q0: it failed the block; it is pickled with its class and arrives as it was."""
+        producer = self.block('producer', 'data_loader', '''
+            class Handle:
+                def __init__(self, value):
+                    self.value = value
+            @data_loader
+            def load(**kwargs):
+                return Handle(7)
+        ''')
+        self.block('sink', 'data_exporter', '''
+            @data_exporter
+            def export(value, **kwargs):
+                assert value.value == 7, value
+        ''', upstream=[producer])
+
+        run = trigger_pipeline(self.pipeline.uuid, variables={})
+        scheduler = PipelineScheduler(run)
+        scheduler.start(should_schedule=False)
+        PipelineExecutor(
+            self.pipeline, execution_partition=run.execution_partition,
+        ).execute(
+            pipeline_run_id=run.id,
+            global_vars=run.get_variables(),
+            allow_blocks_to_fail=True,
+        )
+        scheduler.schedule()
+        run.refresh()
+
+        statuses = {b.block_uuid.split('_')[-1]: b.status.value for b in run.block_runs}
+        self.assertEqual(statuses, {'producer': 'completed', 'sink': 'completed'})

@@ -18,6 +18,7 @@ returned.
 | A set or frozenset | Pickle | The same set |
 | An object of your own class (including one defined in the block's file) | Pickle (with the class itself when needed) | The same object |
 | A list | One output per element: `output_0`, `output_1`, ... | Its first element as the first argument, the others after it |
+| A dict or list holding values JSON cannot (frames with a `Period`, bytes; a dynamic block's items) | Pickle, with a warning | The same value |
 | `None` | Nothing | An empty dict, `{}` |
 | A generator or iterator | Its type name, with a warning: it can be read only once | Its type name. Return `list(...)` of it instead |
 

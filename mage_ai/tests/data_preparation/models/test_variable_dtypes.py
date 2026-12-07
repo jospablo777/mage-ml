@@ -448,3 +448,15 @@ class LazyFrameOutputTest(DBTestCase):
             self.write_and_read('gen', (i for i in range(3)))
         said = ' '.join(str(c.args[0]) for c in printed.call_args_list if c.args)
         self.assertIn('Return list(...) of it', said)
+
+    def test_a_list_of_frames_json_cannot_hold_is_pickled(self):
+        """Q0: a dynamic block's items, frames with a Period or bytes, failed the block."""
+        frames = [pd.DataFrame({'p': pd.period_range('2026-01', periods=2, freq='M')}),
+                  pd.DataFrame({'b': [b'\xff', b'a']})]
+        with patch('builtins.print') as printed:
+            back = self.write_and_read('frames', frames)
+        self.assertEqual(len(back), 2)
+        for original, read in zip(frames, back):
+            assert_frame_equal(read, original)
+        said = ' '.join(str(c.args[0]) for c in printed.call_args_list if c.args)
+        self.assertIn('stored with pickle', said)
