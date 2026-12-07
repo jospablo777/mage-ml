@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Run records keep each file once
+
+- Run records stored a full copy of the project's source files for each pipeline's code
+  set, so every pipeline kept its own copy of the shared files, and a change to one shared
+  file made a new copy for every pipeline. Code is now stored once per file content, with
+  each code set naming its files: on a project of 200 pipelines, one copy of 844 KB plus a
+  small map per pipeline, and a scheduler pass that starts 200 runs takes 4.1 s instead
+  of 8.8 s. Records written by earlier versions still compare and restore (I-952).
+
 ### Each trigger occurrence runs once
 
 - A trigger's run was created after a read found none for its execution date, so two

@@ -21,7 +21,8 @@ Each completed block run records the SHA-256 and size of its stored outputs
 Records live with the pipeline variables:
 
     <variables dir>/.run_records/runs/<pipeline uuid>/<run id>/<n>.json   manifests
-    <variables dir>/.run_records/code/<digest>.json                      file contents
+    <variables dir>/.run_records/code/<digest>.json                      a code set's files
+    <variables dir>/.run_records/blobs/<2 hex>/<sha256>.json             one file's content
     <variables dir>/.run_records/environments/<digest>.json              packages
 
 A run started again (a retry of the whole run) gets a new manifest, numbered after the
@@ -137,6 +138,16 @@ def _project_files(repo_path: str) -> Iterable[str]:
                 yield os.path.join(root, name)
 
 
+def _project_files_once(repo_path: str) -> List[str]:
+    # One walk of the project per scheduler pass (read_cache.one_pass), not one per run:
+    # 200 runs started in a pass walked 1,070 files each, 1.5 s (SCHEDULER_RUST.md 7a).
+    from mage_ai.shared import read_cache
+
+    return read_cache.cached(
+        ('run_records.project_files', repo_path), lambda: list(_project_files(repo_path)),
+    )
+
+
 def source_files(pipeline) -> Tuple[Dict[str, str], bool]:
     """{path relative to the project: absolute path}, and whether the caps cut it short."""
     repo_path = os.path.realpath(pipeline.repo_path)
@@ -144,7 +155,7 @@ def source_files(pipeline) -> Tuple[Dict[str, str], bool]:
     found: Dict[str, str] = {}
     total = 0
     truncated = False
-    for path in list(_pipeline_files(pipeline)) + list(_project_files(repo_path)):
+    for path in list(_pipeline_files(pipeline)) + _project_files_once(repo_path):
         # Folders are walked from their real paths (os.walk does not enter linked ones) and
         # block files come resolved, so only a linked file needs resolving; real paths are
         # normalized, so being in the project is starting with its folder.
@@ -166,18 +177,66 @@ def source_files(pipeline) -> Tuple[Dict[str, str], bool]:
     return dict(sorted(found.items())), truncated
 
 
+def _entry(content: bytes) -> Dict[str, str]:
+    try:
+        return dict(encoding='utf-8', content=content.decode('utf-8'))
+    except UnicodeDecodeError:
+        return dict(encoding='base64', content=base64.b64encode(content).decode())
+
+
 def _snapshot(files: Dict[str, str]) -> Dict[str, Dict[str, str]]:
     snapshot = {}
     for relative, path in files.items():
         with open(path, 'rb') as file:
-            content = file.read()
-        try:
-            snapshot[relative] = dict(encoding='utf-8', content=content.decode('utf-8'))
-        except UnicodeDecodeError:
-            snapshot[relative] = dict(
-                encoding='base64', content=base64.b64encode(content).decode(),
-            )
+            snapshot[relative] = _entry(file.read())
     return snapshot
+
+
+# Code is stored by file (format 2): each file's content once, by its SHA-256, and a code
+# set as {path: sha256}. Stored whole per set (format 1), every pipeline kept its own copy
+# of the project's shared files, and a change to one of them made a new copy for every
+# pipeline (200 pipelines: 200 copies, 3.5 s of a scheduler pass; SCHEDULER_RUST.md 7b).
+CODE_FORMAT = 2
+BLOBS_FOLDER = 'blobs'
+# Blobs this process wrote or found, by records folder: a pass of unchanged code then
+# checks no file. A blob deleted by hand while the process runs is not written again;
+# restoring that run then names the missing file.
+_known_blobs: Dict[str, set] = {}
+_known_blobs_lock = threading.Lock()
+
+
+def _blob_path(root: str, digest: str) -> str:
+    return os.path.join(root, BLOBS_FOLDER, digest[:2], f'{digest}.json')
+
+
+def _save_code(pipeline, root: str, digest: str, code: Dict[str, str],
+               files: Dict[str, str]) -> None:
+    """
+    The code set `digest` ({path: sha256} in `code`) with each file's content stored
+    once. Blobs first, the set's file last, so a set that exists has all its files. A
+    file that changed since it was hashed is not stored under the old digest: the set is
+    then not saved, as a set over the caps is not.
+    """
+    storage = _storage(pipeline)
+    set_path = os.path.join(root, 'code', f'{digest}.json')
+    if storage.path_exists(set_path):
+        return
+    with _known_blobs_lock:
+        known = _known_blobs.setdefault(os.path.realpath(root), set())
+    for relative, file_digest in code.items():
+        if file_digest in known:
+            continue
+        blob = _blob_path(root, file_digest)
+        if not storage.path_exists(blob):
+            with open(files[relative], 'rb') as file:
+                content = file.read()
+            if hashlib.sha256(content).hexdigest() != file_digest:
+                return
+            storage.write_json_file(blob, _entry(content))
+        with _known_blobs_lock:
+            known.add(file_digest)
+    storage.makedirs(os.path.dirname(set_path), exist_ok=True)
+    storage.write_json_file(set_path, dict(format=CODE_FORMAT, files=code))
 
 
 def _content(entry: Dict[str, str]) -> bytes:
@@ -365,15 +424,20 @@ def prepare(pipeline, variables: Dict[str, Any]) -> Dict[str, Any]:
     hashed, and their contents saved, now, so the record shows what the run started with.
     A command line run gets its pipeline run when it ends (cli_runs.py).
     """
+    from mage_ai.shared import read_cache
+
     files, truncated = source_files(pipeline)
-    code = {relative: _file_digest(path) for relative, path in files.items()}
+    # Within one scheduler pass a file is hashed (or stat'ed for its cached digest) once.
+    code = {
+        relative: read_cache.cached(('run_records.digest', path), lambda p=path: _file_digest(p))
+        for relative, path in files.items()
+    }
     code_digest = _digest(code)
     env = environment(pipeline)
     env_digest = _digest(env)
     root = _root(pipeline)
     if not truncated:
-        _write_once(pipeline, os.path.join(root, 'code', f'{code_digest}.json'),
-                    lambda: _snapshot(files))
+        _save_code(pipeline, root, code_digest, code, files)
     _write_once(pipeline, os.path.join(root, 'environments', f'{env_digest}.json'), env)
     return dict(
         version=MANIFEST_VERSION,
@@ -446,13 +510,28 @@ def manifest(pipeline, run_id: int) -> Dict[str, Any]:
 
 
 def code_snapshot(pipeline, digest: str) -> Dict[str, Dict[str, str]]:
-    path = os.path.join(_root(pipeline), 'code', f'{digest}.json')
-    if not _storage(pipeline).path_exists(path):
+    """{path: {encoding, content}} of a code set, stored whole (format 1) or by file."""
+    root = _root(pipeline)
+    storage = _storage(pipeline)
+    path = os.path.join(root, 'code', f'{digest}.json')
+    if not storage.path_exists(path):
         raise RunRecordError(
             'The code of this run was not saved (the project had more files than run '
             'records keep, or the record was deleted).'
         )
-    return _storage(pipeline).read_json_file(path)
+    stored = storage.read_json_file(path)
+    if not (isinstance(stored, dict) and stored.get('format') == CODE_FORMAT):
+        return stored
+    snapshot = {}
+    for relative, file_digest in sorted(stored['files'].items()):
+        blob = _blob_path(root, file_digest)
+        if not storage.path_exists(blob):
+            raise RunRecordError(
+                f'The code of this run is missing {relative} (its stored copy, '
+                f'{os.path.relpath(blob, root)} in the run records, was deleted).'
+            )
+        snapshot[relative] = storage.read_json_file(blob)
+    return snapshot
 
 
 def environment_document(pipeline, digest: str) -> Dict[str, Any]:

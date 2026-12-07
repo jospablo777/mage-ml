@@ -195,20 +195,28 @@ class RunRecordCostTest(RunRecordsCase):
         self.assertEqual(hashed.call_count, 2)
         self.assertEqual(changed, hashlib.sha256(b'FACTOR = 11\n').hexdigest())
 
-    def test_the_code_is_read_whole_only_when_it_is_new_and_git_once_a_moment(self):
+    def test_each_file_is_stored_once_and_git_read_once_a_moment(self):
+        # Code is stored by file: the first record stores each file, an unchanged run
+        # stores nothing, and a change to one file stores that file only (SCHEDULER_RUST.md
+        # 7b; stored whole, every new set copied every file).
         from unittest.mock import patch
 
         run_records._git_cache.clear()
-        with patch.object(run_records, '_snapshot', wraps=run_records._snapshot) as snapshot, \
+        run_records._known_blobs.clear()
+        with patch.object(run_records, '_entry', wraps=run_records._entry) as stored, \
                 patch.object(run_records, '_git_state', return_value=None) as git:
             first = run_records.prepare(self.pipeline, {})
+            # Files with the same content (empty __init__.py files) share one copy.
+            files = len(set(first['code']['files'].values()))
+            self.assertEqual(stored.call_count, files)
             again = run_records.prepare(self.pipeline, {})
             self.assertEqual(first['code'], again['code'])
-            self.assertEqual(snapshot.call_count, 1)
+            self.assertEqual(stored.call_count, files)
             self.assertEqual(git.call_count, 1)
             self.set_multiplier(3)
-            run_records.prepare(self.pipeline, {})
-        self.assertEqual(snapshot.call_count, 2)
+            changed = run_records.prepare(self.pipeline, {})
+        self.assertNotEqual(changed['code']['digest'], first['code']['digest'])
+        self.assertEqual(stored.call_count, files + 1)
 
     def test_linked_files_are_recorded_where_they_point_inside_the_project_only(self):
         import os
@@ -227,3 +235,76 @@ class RunRecordCostTest(RunRecordsCase):
         self.assertNotIn('linked_out.py', files)
         self.assertNotIn('linked_in.py', files)
         self.assertFalse(any('secret' in path for path in files.values()))
+
+
+class RunRecordStorageTest(RunRecordsCase):
+    """Code stored by file (format 2) and records stored whole before it (format 1)."""
+
+    def setUp(self):
+        super().setUp()
+        run_records._known_blobs.clear()
+
+    def test_a_record_stored_whole_still_reads(self):
+        import os
+
+        prepared = run_records.prepare(self.pipeline, {})
+        digest = prepared['code']['digest']
+        by_file = run_records.code_snapshot(self.pipeline, digest)
+        files, _ = run_records.source_files(self.pipeline)
+        root = run_records._root(self.pipeline)
+        # As 0.7.0 and earlier wrote it: the whole snapshot in the code set's file.
+        run_records._storage(self.pipeline).write_json_file(
+            os.path.join(root, 'code', f'{digest}.json'), run_records._snapshot(files),
+        )
+        self.assertEqual(run_records.code_snapshot(self.pipeline, digest), by_file)
+        self.assertEqual(sorted(by_file), sorted(files))
+
+    def test_a_missing_file_copy_is_named(self):
+        import os
+
+        prepared = run_records.prepare(self.pipeline, {})
+        relative, file_digest = sorted(prepared['code']['files'].items())[0]
+        root = run_records._root(self.pipeline)
+        os.remove(run_records._blob_path(root, file_digest))
+        with self.assertRaisesRegex(run_records.RunRecordError, f'missing {relative}'):
+            run_records.code_snapshot(self.pipeline, prepared['code']['digest'])
+
+    def test_a_file_changed_while_it_is_stored_is_not_kept_under_its_old_digest(self):
+        import os
+        from unittest.mock import patch
+
+        files, _ = run_records.source_files(self.pipeline)
+        target = files[sorted(files)[0]]
+        real_open = open
+
+        def changed_first(path, *args, **kwargs):
+            # The file is rewritten between its digest and its copy.
+            if path == target:
+                with real_open(target, 'a') as file:
+                    file.write('\n# changed\n')
+            return real_open(path, *args, **kwargs)
+
+        with patch('builtins.open', changed_first):
+            prepared = run_records.prepare(self.pipeline, {})
+        root = run_records._root(self.pipeline)
+        self.assertFalse(os.path.exists(
+            os.path.join(root, 'code', f"{prepared['code']['digest']}.json")))
+        with self.assertRaises(run_records.RunRecordError):
+            run_records.code_snapshot(self.pipeline, prepared['code']['digest'])
+        # The next run records the file as it is now.
+        again = run_records.prepare(self.pipeline, {})
+        self.assertEqual(
+            sorted(run_records.code_snapshot(self.pipeline, again['code']['digest'])),
+            sorted(files),
+        )
+
+    def test_a_code_set_names_its_files_stored_once_each(self):
+        import os
+
+        prepared = run_records.prepare(self.pipeline, {})
+        root = run_records._root(self.pipeline)
+        for file_digest in prepared['code']['files'].values():
+            self.assertTrue(os.path.isfile(run_records._blob_path(root, file_digest)))
+        stored = run_records._storage(self.pipeline).read_json_file(
+            os.path.join(root, 'code', f"{prepared['code']['digest']}.json"))
+        self.assertEqual(stored, dict(format=2, files=prepared['code']['files']))

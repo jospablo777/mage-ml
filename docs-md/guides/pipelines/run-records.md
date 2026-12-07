@@ -8,8 +8,9 @@ Every pipeline run records what it ran with:
 
 - **Code**: every source file the run could read, with its SHA-256. That covers the
   pipeline's folder, its block files, and the project's shared code and settings (Python,
-  SQL, R and Rust files, YAML, TOML and lock files). Mage keeps a copy of each distinct
-  set of files, so the run's exact code can be restored later.
+  SQL, R and Rust files, YAML, TOML and lock files). Mage keeps one copy of each file's
+  content and, per distinct set of files, which files it had, so the run's exact code can
+  be restored later.
 - **Environment**: Python, Mage, the platform, every installed package with its version,
   and the pipeline environment when the pipeline has one.
 - **Variables**: the names of the run's variables. The values stay with the run in the
@@ -170,9 +171,12 @@ results is intended.
 
 ## Storage and settings
 
-Records are stored with the pipeline variables, in `.run_records/`. The code copies and
-environments are stored once per distinct set of files or packages, so runs that share
-code share one copy. A project with more than 5,000 source files, or a file over 1 MiB,
+Records are stored with the pipeline variables, in `.run_records/`. Each file's content
+is stored once (`blobs/`), whichever pipelines and runs read it; each distinct set of files
+is a list of the files with their SHA-256 (`code/`); environments are stored once per
+distinct set of packages. A change to a shared file adds that file once, not a copy of the
+project per pipeline. Records written by 0.7.0 and earlier, which kept a whole copy per
+set, still compare and restore. A project with more than 5,000 source files, or a file over 1 MiB,
 records the digests but keeps no copy; such runs compare but can't be reproduced.
 
 Set `MAGE_RUN_RECORDS=0` to stop recording.

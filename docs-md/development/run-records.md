@@ -41,7 +41,12 @@ the old one.
   run. Files are found by walking the pipeline folder, the block files and the project
   (code suffixes only, skipping dot folders, `pipelines/`, virtualenvs and build
   folders), capped at 5,000 files, 1 MiB each and 64 MiB in total.
-- **Storage**: `<variables dir>/.run_records/{runs,code,environments}` through the
+- **Code by file** (I-952): `blobs/<2 hex>/<sha256>.json` holds one file's content
+  (`{encoding, content}`), written once and atomically; `code/<digest>.json` is
+  `{"format": 2, "files": {path: sha256}}`, written after its blobs. A file that changed
+  between its digest and its copy is not stored under the old digest, and that set is not
+  saved. `code_snapshot()` reads this and the whole-copy format of 0.7.0 and before.
+- **Storage**: `<variables dir>/.run_records/{runs,code,blobs,environments}` through the
   variable manager's storage (tested on local disk; S3 and GCS go through the same
   storage interface, untested). Code and
   environment documents are written once per digest. `pipeline_run.metrics.run_record`
