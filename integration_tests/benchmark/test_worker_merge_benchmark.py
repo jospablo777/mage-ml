@@ -67,7 +67,7 @@ def project(mage_project, tmp_path_factory):
 
     previous = os.environ.get(environments.ENVIRONMENTS_DIR_ENV)
     os.environ[environments.ENVIRONMENTS_DIR_ENV] = str(tmp_path_factory.mktemp('prepared'))
-    for name in ('bench_a', 'bench_b'):
+    for name in ('bench-a', 'bench-b'):
         folder = Path(mage_project, environments.WORKERS_DIR, name)
         write_worker(folder, name, '>=3.12,<3.13', DEPENDENCIES)
         environments.prepare(environments.named_workers(mage_project)[name], log=lambda _: None)
@@ -134,26 +134,34 @@ def _run(pipeline):
 def test_worker_setups(project, tmp_path):
     from mage_ai.data_preparation import warm_workers
 
+    from mage_ai.data_preparation.environments import merges
+
+    alternating = ['bench-a', 'bench-b', 'bench-a', 'bench-b']
     setups = {
-        'mage_python': [None, None, None, None],
-        'one_worker': ['bench_a'] * 4,
-        'two_workers_same_versions': ['bench_a', 'bench_b', 'bench_a', 'bench_b'],
+        'mage_python': ([None, None, None, None], 'off'),
+        'one_worker': (['bench-a'] * 4, 'off'),
+        'two_workers_apart': (alternating, 'off'),
+        'two_workers_merged': (alternating, 'on'),
     }
     results = dict(rows=ROWS)
-    for name, workers in setups.items():
+    for name, (workers, merge) in setups.items():
         warm_workers.stop_all()
+        os.environ[merges.MERGE_ENV] = merge
         pipeline = pipeline_of(project, [
             ('load', 'data_loader', workers[0], LOAD),
             ('clean', 'transformer', workers[1], CLEAN),
             ('enrich', 'transformer', workers[2], ENRICH),
             ('summary', 'transformer', workers[3], SUMMARY),
         ])
+        if merge == 'on':
+            merges.refresh(pipeline, wait=True)
         try:
             with _Peak() as peak:
                 first = _run(pipeline)
                 second = _run(pipeline)
         finally:
             pipeline.delete()
+        os.environ.pop(merges.MERGE_ENV, None)
         results[name] = dict(first_seconds=round(first, 2), second_seconds=round(second, 2),
                              peak_worker_processes=peak.processes,
                              peak_worker_rss_mb=round(peak.rss / 1e6))

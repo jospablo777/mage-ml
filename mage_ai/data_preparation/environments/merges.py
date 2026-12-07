@@ -285,7 +285,9 @@ def _check(repo_path: str, group: List[NamedWorker]) -> Dict:
         if answer.get('state') == 'same' and answer.get('resolved'):
             status['pins'] = _pins(answer['resolved'])
             try:
-                ensure(_merged(members, status, None), log=lambda line: None)
+                merged = _merged(members, status, None)
+                python = ensure(merged, log=lambda line: None)
+                _import_once(python, status['pins'])
                 status['state'] = 'ready'
             except Exception as error:
                 status.update(state='failed', reason=(
@@ -312,6 +314,26 @@ def _check(repo_path: str, group: List[NamedWorker]) -> Dict:
             groups.append([worker])
     top['groups'] = [statuses[tuple(w.alias for w in g)] for g in groups if len(g) >= 2]
     return top
+
+
+def _import_once(python, pins: List[str]) -> None:
+    """
+    Imports the merged environment's packages once after it is built, as a worker's prepare
+    does (builds._import_once): the first load of new native libraries took 11.7 s on macOS
+    (13.4 s for the first merged run), 0.2 s after. Best effort: a package that does not
+    import here (a GPU, credentials) is left to the run.
+    """
+    import subprocess
+
+    from .base import _requirement_name
+    from .builds import _IMPORT_ONCE
+
+    names = [n for n in (_requirement_name(pin) for pin in pins) if n]
+    try:
+        subprocess.run([str(python), '-c', _IMPORT_ONCE, json.dumps(names)],
+                       capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def _reason(answer: Dict, members: List[NamedWorker]) -> str:
