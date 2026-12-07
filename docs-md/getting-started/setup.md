@@ -363,7 +363,7 @@ uv sync --locked --no-default-groups --extra postgres --extra s3 --extra dbt
 | `geo` | GeoPandas |
 | `google-cloud-storage` | Google Cloud Storage and Google Sheets |
 | `great-expectations` | Great Expectations for block tests |
-| `hdf5` | HDF5 files |
+| `hdf5` | HDF5 files (PyTables: read only files you trust, GHSA-3r7g-mq96-7hhc has no fixed release; each read says so in the block's output) |
 | `ibm` | IBM Cloud's native drivers: `db2` and `ibm-mq` (Object Storage, Event Streams, Cloud Databases and Secrets Manager need no extra) |
 | `ibm-mq` | IBM MQ |
 | `k8s` | the Kubernetes client, for blocks run as Kubernetes Jobs |

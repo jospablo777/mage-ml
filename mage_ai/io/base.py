@@ -186,6 +186,22 @@ class DataSource(StrEnum):
     WEAVIATE = 'weaviate'
 
 
+# PyTables unpickles values stored in an HDF5 file, so a crafted file runs code when it is
+# read, and no fixed release exists (GHSA-3r7g-mq96-7hhc; tables 3.11.1 the latest,
+# checked 2026-12-07). Remove the warning once a fixed tables ships (the daily audit shows
+# it). G4, I-624.
+HDF5_WARNING = (
+    'Warning: reading an HDF5 file runs code stored in it if the file was crafted to '
+    '(PyTables, GHSA-3r7g-mq96-7hhc, no fixed release). Read HDF5 only from sources you '
+    'trust; Parquet keeps the same data without that risk.'
+)
+
+
+def _read_hdf_with_warning(*args, **kwargs):
+    print(HDF5_WARNING)
+    return pd.read_hdf(*args, **kwargs)
+
+
 class FileFormat(StrEnum):
     CSV = 'csv'
     JSON = 'json'
@@ -315,7 +331,7 @@ class BaseFile(BaseIO):
         elif format == FileFormat.PARQUET:
             return pd.read_parquet
         elif format == FileFormat.HDF5:
-            return pd.read_hdf
+            return _read_hdf_with_warning
         elif format == FileFormat.XML:
             return pd.read_xml
         elif format == FileFormat.EXCEL:
