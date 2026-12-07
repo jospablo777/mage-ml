@@ -43,6 +43,7 @@ from mage_ai.shared.parsers import (
     has_to_dict,
 )
 from mage_ai.shared.strings import is_json
+from mage_ai.shared.table_sample import sample_rows
 from mage_ai.shared.xgboost import render_tree_visualization
 
 pd = lazy_module('pandas')
@@ -106,7 +107,28 @@ def _polars_preview_rows(frame: pl.DataFrame) -> List[List[Any]]:
     ]
 
 
-def format_output_data(
+def format_output_data(block, data: Any, variable_uuid: str, *args, **kwargs) -> Tuple[Dict, bool]:
+    """
+    One output formatted for the frontend; when formatting it fails, a text output that
+    says so, instead of an error for the whole request: a sample pandas could not write
+    failed the pipeline's page and the editor hid the block (I-973).
+    """
+    try:
+        return _format_output_data(block, data, variable_uuid, *args, **kwargs)
+    except Exception as error:
+        print(f'[ERROR] Block output {variable_uuid} of {getattr(block, "uuid", "?")} '
+              f'could not be shown: {type(error).__name__}: {error}')
+        return dict(
+            text_data=(
+                f'This output could not be shown: {type(error).__name__}: {error}. It is '
+                'stored: the next blocks receive it, and get_variable reads it.'
+            ),
+            type=DataType.TEXT,
+            variable_uuid=variable_uuid,
+        ), False
+
+
+def _format_output_data(
     block,
     data: Any,
     variable_uuid: str,
@@ -327,11 +349,7 @@ def format_output_data(
             data = dict(
                 sample_data=dict(
                     columns=columns_to_display,
-                    rows=json.loads(
-                        _bytes_as_hex(data[columns_to_display]).to_json(
-                            orient='split', date_format='iso', date_unit='us',
-                        ),
-                    )['data'],
+                    rows=sample_rows(_bytes_as_hex(data[columns_to_display])),
                 ),
                 shape=[row_count, column_count],
                 type=DataType.TABLE,
@@ -488,11 +506,7 @@ df = get_variable('{block.pipeline.uuid}', '{block.uuid}', 'df')
         data = dict(
             sample_data=dict(
                 columns=columns_to_display,
-                rows=json.loads(
-                    df[columns_to_display].to_json(
-                        orient='split', date_format='iso', date_unit='us',
-                    ),
-                )['data'],
+                rows=sample_rows(df[columns_to_display]),
             ),
             type=DataType.TABLE,
             variable_uuid=variable_uuid,

@@ -100,6 +100,10 @@
 
 ### Smaller fixes
 
+- A block whose output had a column pandas cannot write as JSON (a `Period`, for example)
+  could not be shown, the editor's request failed, and the block disappeared from the
+  editor. Such columns now show as text, and an output that still cannot be shown says so
+  in its place; the output is stored either way (I-973).
 - MageML 0.7.0 said it was 0.6.0: in the header, in archives and exported services, and
   to the update check, which then offered 0.7.0 to people on it. The version now comes from
   the package itself.

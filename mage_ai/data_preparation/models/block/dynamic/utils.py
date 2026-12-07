@@ -1,4 +1,3 @@
-import json
 import os
 from dataclasses import dataclass, field
 from itertools import product
@@ -41,6 +40,7 @@ from mage_ai.shared.enum import StrEnum
 from mage_ai.shared.hash import ignore_keys_with_blank_values
 from mage_ai.shared.loaded import is_csr_matrix, lazy_module
 from mage_ai.shared.models import BaseDataClass
+from mage_ai.shared.table_sample import sample_rows
 
 pd = lazy_module('pandas')
 pl = lazy_module('polars')
@@ -247,7 +247,7 @@ def transform_dataframe_for_display(
 
         data = dict(
             columns=columns_to_display,
-            rows=json.loads(df.to_json(orient='split', date_format='iso', date_unit='us'))['data'],
+            rows=sample_rows(df),
             shape=[row_count, column_count],
         )
     else:

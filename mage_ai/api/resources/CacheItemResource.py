@@ -1,4 +1,3 @@
-import json
 import logging
 from io import StringIO
 
@@ -10,6 +9,7 @@ from mage_ai.data_preparation.models.block.dbt.block import DBTBlock
 from mage_ai.data_preparation.models.block.dbt.constants import LogLevel
 from mage_ai.data_preparation.models.constants import BlockLanguage, BlockType
 from mage_ai.server.kernel_output_parser import DataType
+from mage_ai.shared.table_sample import sample_rows
 
 
 class CacheItemResource(AsyncBaseResource):
@@ -96,11 +96,7 @@ class CacheItemResource(AsyncBaseResource):
                     self.model.item['data'] = dict(
                         sample_data=dict(
                             columns=columns,
-                            rows=json.loads(
-                                df[columns].to_json(
-                                    orient='split', date_format='iso', date_unit='us',
-                                ),
-                            )['data']
+                            rows=sample_rows(df[columns])
                         ),
                         shape=[len(df.index), len(columns)],
                         type=DataType.TABLE,

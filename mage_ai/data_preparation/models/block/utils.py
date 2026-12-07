@@ -42,6 +42,7 @@ from mage_ai.data_preparation.models.constants import (
 from mage_ai.server.kernel_output_parser import DataType
 from mage_ai.shared.custom_logger import DX_PRINTER
 from mage_ai.shared.loaded import lazy_module
+from mage_ai.shared.table_sample import sample_rows
 from mage_ai.shared.utils import clean_name as clean_name_orig
 
 pd = lazy_module('pandas')
@@ -885,9 +886,7 @@ def serialize_output(
             data = dict(
                 sample_data=dict(
                     columns=columns_to_display,
-                    rows=json.loads(data[columns_to_display].to_json(
-                        orient='split', date_format='iso', date_unit='us',
-                    ))['data'],
+                    rows=sample_rows(data[columns_to_display]),
                 ),
                 shape=[row_count, column_count],
                 type=DataType.TABLE,
@@ -925,9 +924,7 @@ df = get_variable('{block.pipeline.uuid}', '{block.uuid}', 'df')
         data = dict(
             sample_data=dict(
                 columns=columns_to_display,
-                rows=json.loads(df[columns_to_display].to_json(
-                    orient='split', date_format='iso', date_unit='us',
-                ))['data'],
+                rows=sample_rows(df[columns_to_display]),
             ),
             type=DataType.TABLE,
             variable_uuid=variable_uuid,
