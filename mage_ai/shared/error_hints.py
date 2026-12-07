@@ -5,12 +5,14 @@ A block's exception keeps its type; MageML adds notes to it (PEP 678), which Pyt
 after the error message in the notebook, in run logs and in the CLI.
 """
 import errno
+import functools
 import importlib.util
 import linecache
 import os
+import re
 import shlex
 import sys
-from typing import Optional
+from typing import Dict, List, Optional
 
 # Modules whose package has another name on PyPI.
 PACKAGE_NAMES = {
@@ -26,16 +28,71 @@ PACKAGE_NAMES = {
     'skimage': 'scikit-image',
     'sklearn': 'scikit-learn',
     'yaml': 'pyyaml',
+    # Libraries of MageML's extras whose import name is not their package's.
+    'azure.eventhub': 'azure-eventhub',
+    'azure.identity': 'azure-identity',
+    'azure.keyvault.secrets': 'azure-keyvault-secrets',
+    'azure.storage.blob': 'azure-storage-blob',
+    'google.cloud.aiplatform': 'google-cloud-aiplatform',
+    'google.cloud.pubsub': 'google-cloud-pubsub',
+    'google.cloud.storage': 'google-cloud-storage',
+    'googleapiclient': 'google-api-python-client',
+    'kafka': 'kafka-python',
+    'mysql.connector': 'mysql-connector-python',
+    'nats': 'nats-py',
+    'opensearchpy': 'opensearch-py',
+    'snowflake.connector': 'snowflake-connector-python',
+    'stomp': 'stomp.py',
 }
 
 _ANNOTATED = '_mage_annotated'
 
 
 def package_for(module: str) -> str:
-    for name in (module, module.split('.')[0]):
+    parts = module.split('.')
+    # The longest known prefix: snowflake.connector.pandas_tools is snowflake.connector's.
+    for end in range(len(parts), 0, -1):
+        name = '.'.join(parts[:end])
         if name in PACKAGE_NAMES:
             return PACKAGE_NAMES[name]
-    return module.split('.')[0].replace('_', '-')
+    return parts[0].replace('_', '-')
+
+
+def _normalized(name: str) -> str:
+    return name.lower().replace('_', '-').replace('.', '-')
+
+
+@functools.lru_cache(maxsize=None)
+def _extras_by_package() -> Dict[str, List[str]]:
+    """MageML's extras that install each package, smallest extra first, `all` left out."""
+    from importlib.metadata import PackageNotFoundError, requires
+
+    try:
+        requirements = requires('mage-ml') or []
+    except PackageNotFoundError:
+        return {}
+    by_package: Dict[str, set] = {}
+    sizes: Dict[str, int] = {}
+    for requirement in requirements:
+        found = re.match(r'\s*([A-Za-z0-9_.\-]+).*;.*extra\s*==\s*["\']([^"\']+)["\']',
+                         requirement)
+        if not found:
+            continue
+        package, extra = found.groups()
+        sizes[extra] = sizes.get(extra, 0) + 1
+        if _normalized(package) == 'mage-ml' or extra == 'all':
+            continue
+        by_package.setdefault(_normalized(package), set()).add(extra)
+    return {
+        package: sorted(extras, key=lambda e: (e != package, sizes.get(e, 0), e))
+        for package, extras in by_package.items()
+    }
+
+
+def mageml_extra(package: str) -> Optional[str]:
+    """The extra of MageML that installs the package (duckdb: duckdb), or None."""
+    extras = _extras_by_package().get(_normalized(package))
+    return extras[0] if extras else None
 
 
 def _module_location(name: str) -> Optional[str]:
@@ -136,6 +193,9 @@ def hint_for(error: BaseException, repo_path: Optional[str] = None) -> Optional[
         if hint:
             return hint
         package = package_for(error.name)
+        extra = mageml_extra(package)
+        if extra:
+            return _extra_hint(package, extra)
         return (
             f'{package} is not installed in the Python environment MageML runs in '
             f'({sys.executable}). If {package} is the PyPI package you mean (check the name: '
@@ -184,6 +244,24 @@ def hint_for(error: BaseException, repo_path: Optional[str] = None) -> Optional[
             'reachable from where MageML runs.'
         )
     return None
+
+
+def _extra_hint(package: str, extra: str) -> str:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        pinned = f'=={version("mage-ml")}'
+    except PackageNotFoundError:
+        pinned = ''
+    requirement = shlex.quote(f'mage-ml[{extra}]{pinned}')
+    return (
+        f'{package} comes with MageML\'s "{extra}" extra, which is not installed in the Python '
+        f'environment MageML runs in ({sys.executable}). Install it with `uv pip install '
+        f'--python {shlex.quote(sys.executable)} {requirement}` (the same MageML version, '
+        f'with the extra), and declare mage-ml[{extra}] where MageML is installed from '
+        '(pyproject.toml, requirements.txt or the Dockerfile), so deployments have it too. '
+        'The Workers page shows how MageML is installed here.'
+    )
 
 
 def annotate_block_error(error: BaseException, block) -> BaseException:

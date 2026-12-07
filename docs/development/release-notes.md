@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A missing library names the MageML extra that has it
+
+- A block that needs a library of one of MageML's extras (DuckDB without `mage-ml[duckdb]`,
+  psycopg2 without `[postgres]`, Snowflake's connector without `[snowflake]`) said to
+  install the library alone, which skips MageML's version constraints. Its error now names
+  the extra and the command that installs it at the same MageML version. Found running the
+  end-to-end suite against MageML installed with pip in a plain Python image.
+
 ### A trigger's run starts at its time
 
 - The scheduler ran every 10 seconds, so a time trigger's run started up to 10 seconds

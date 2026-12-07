@@ -18,6 +18,7 @@ project's requirements.txt, so deployments get it too.
 | Message | What to do |
 | --- | --- |
 | `... is not installed in the Python environment MageML runs in` | Install the package with the command shown and add it to `requirements.txt` |
+| `duckdb comes with MageML's "duckdb" extra, which is not installed ...` | Install MageML's extra with the command shown (it keeps MageML's version), and declare `mage-ml[duckdb]` where MageML is installed from, so deployments have it |
 | `Profile 'prod' is not in .../io_config.yaml. Its profiles: ...` | Add the profile, or use one of those listed in the block |
 | `Warning: POSTGRES_HOST in profile 'default' ... is None because env_var('...') is not set` | Set the variable in the environment MageML runs in, or the secret |
 | `... is not in the project's R environment. Add it with rv add ...` | Run the `rv add` shown in the project's `r` folder; see [R packages](../guides/blocks/r-packages.md) |

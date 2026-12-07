@@ -19,6 +19,33 @@ class HintTest(TestCase):
         self.assertIn('uv pip install --python', hint)
         self.assertIn('requirements.txt', hint)
 
+    def test_a_library_of_a_mageml_extra_names_the_extra_with_mageml_pinned(self):
+        # duckdb without mage-ml[duckdb] (a plain `pip install mage-ml` in a container):
+        # installing duckdb alone skips MageML's constraints, and an unpinned
+        # mage-ml[duckdb] could change MageML's version.
+        from importlib.metadata import version
+
+        hint = error_hints.hint_for(ModuleNotFoundError("No module named 'duckdb'",
+                                                        name='duckdb'))
+        self.assertIn('comes with MageML\'s "duckdb" extra', hint)
+        self.assertIn(f"'mage-ml[duckdb]=={version('mage-ml')}'", hint)
+        self.assertIn(sys.executable, hint)
+
+    def test_the_extra_is_found_from_the_import_name(self):
+        for module, extra in (
+            ('psycopg2', 'postgres'),
+            ('snowflake.connector.pandas_tools', 'snowflake'),
+            ('google.cloud.bigquery', 'bigquery'),
+            ('clickhouse_connect', 'clickhouse'),
+        ):
+            with self.subTest(module=module):
+                self.assertEqual(
+                    error_hints.mageml_extra(error_hints.package_for(module)), extra)
+        # Not from an extra: the general install hint, and never the `all` extra.
+        self.assertIsNone(error_hints.mageml_extra('nosuchlib'))
+        self.assertNotIn('all', {
+            e for extras in error_hints._extras_by_package().values() for e in extras})
+
     def test_the_install_command_quotes_an_interpreter_path_with_spaces(self):
         executable = sys.executable
         sys.executable = '/opt/My Env/bin/python'
