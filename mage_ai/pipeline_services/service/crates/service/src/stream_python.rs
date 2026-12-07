@@ -8,6 +8,7 @@
 //! Output messages are written as the worker wrote them, byte for byte, in the input batch's
 //! partition; output rows do not map one to one to input rows, so they have no position.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -186,18 +187,25 @@ impl PythonStreamSession {
     }
 }
 
-/// The message's value as JSON for the worker, unparsed.
-fn message_value(envelope: &Envelope) -> Result<Box<RawValue>, TransformError> {
+/// A message for the worker: JSON text, valid and UTF-8 (serde_json checks both).
+type Message<'a> = Cow<'a, [u8]>;
+
+/// The message's value as JSON for the worker: a message that is JSON already is checked
+/// once and sent as it is, without a copy. It used to be parsed as a `RawValue`, which
+/// serde_json 1.0.157 made twice as slow as checking it (222 against 113 ns, I-970, P1).
+fn message_value(envelope: &Envelope) -> Result<Message<'_>, TransformError> {
     let position = || {
         envelope
             .position
             .map_or_else(|| "?".to_string(), |p| p.to_string())
     };
-    if let Ok(raw) = serde_json::from_slice::<&RawValue>(&envelope.value) {
-        return Ok(raw.to_owned());
+    if serde_json::from_slice::<serde::de::IgnoredAny>(&envelope.value).is_ok() {
+        // The value without the whitespace around it, as RawValue kept it.
+        return Ok(Cow::Borrowed(envelope.value.trim_ascii()));
     }
     match std::str::from_utf8(&envelope.value) {
-        Ok(text) => serde_json::value::to_raw_value(text)
+        Ok(text) => serde_json::to_vec(text)
+            .map(Cow::Owned)
             .map_err(|e| TransformError::Protocol(e.to_string())),
         Err(_) => Err(TransformError::User(format!(
             "the message at position {} of partition {} is neither JSON nor UTF-8 text; \
@@ -210,7 +218,7 @@ fn message_value(envelope: &Envelope) -> Result<Box<RawValue>, TransformError> {
 
 /// A RabbitMQ delivery for the worker, which makes Mage's `Payload` of it: the body as text
 /// (or base64 when it is not UTF-8), with its headers, routing key and delivery tag.
-fn rabbitmq_message(envelope: &Envelope) -> Result<Box<RawValue>, TransformError> {
+fn rabbitmq_message(envelope: &Envelope) -> Result<Message<'static>, TransformError> {
     use base64::Engine as _;
 
     let headers: serde_json::Map<String, Value> = envelope
@@ -235,23 +243,66 @@ fn rabbitmq_message(envelope: &Envelope) -> Result<Box<RawValue>, TransformError
                 Value::String(base64::engine::general_purpose::STANDARD.encode(&envelope.value))
         }
     }
-    serde_json::value::to_raw_value(&message).map_err(|e| TransformError::Protocol(e.to_string()))
+    serde_json::to_vec(&message)
+        .map(Cow::Owned)
+        .map_err(|e| TransformError::Protocol(e.to_string()))
 }
 
 /// A message's body as text, unparsed (Mage's Event Hubs source hands blocks the text).
-fn text_message(envelope: &Envelope) -> Result<Box<RawValue>, TransformError> {
-    serde_json::value::to_raw_value(&String::from_utf8_lossy(&envelope.value))
+fn text_message(envelope: &Envelope) -> Result<Message<'static>, TransformError> {
+    serde_json::to_vec(&String::from_utf8_lossy(&envelope.value))
+        .map(Cow::Owned)
         .map_err(|e| TransformError::Protocol(e.to_string()))
 }
 
 /// A message's bytes as base64 text, which the worker turns back into bytes.
-fn raw_message(envelope: &Envelope) -> Result<Box<RawValue>, TransformError> {
+fn raw_message(envelope: &Envelope) -> Result<Message<'static>, TransformError> {
     use base64::Engine as _;
 
-    serde_json::value::to_raw_value(
-        &base64::engine::general_purpose::STANDARD.encode(&envelope.value),
-    )
-    .map_err(|e| TransformError::Protocol(e.to_string()))
+    serde_json::to_vec(&base64::engine::general_purpose::STANDARD.encode(&envelope.value))
+        .map(Cow::Owned)
+        .map_err(|e| TransformError::Protocol(e.to_string()))
+}
+
+/// A JSON message on one line, for the JSON lines file. A raw line break in valid JSON is
+/// whitespace between tokens (in a string it must be escaped), so leaving it out keeps the
+/// value. A pretty-printed message used to span several lines of the file, which then did
+/// not read as one message per line.
+fn one_line(message: &[u8]) -> Cow<'_, [u8]> {
+    if message.iter().any(|b| *b == b'\n' || *b == b'\r') {
+        Cow::Owned(
+            message
+                .iter()
+                .copied()
+                .filter(|b| *b != b'\n' && *b != b'\r')
+                .collect(),
+        )
+    } else {
+        Cow::Borrowed(message)
+    }
+}
+
+/// The worker's request line: the request, then the messages spliced in as they are, since
+/// they are JSON text already (no RawValue to build and check again).
+fn request_line(
+    request: &StreamRequest<'_>,
+    messages: &[Message<'_>],
+) -> serde_json::Result<String> {
+    let mut line = serde_json::to_vec(request)?;
+    // A struct serializes as an object, so the line ends with its closing brace.
+    debug_assert_eq!(line.last(), Some(&b'}'));
+    line.pop();
+    line.reserve(messages.iter().map(|m| m.len() + 1).sum::<usize>() + 16);
+    line.extend_from_slice(b",\"messages\":[");
+    for (index, message) in messages.iter().enumerate() {
+        if index > 0 {
+            line.push(b',');
+        }
+        line.extend_from_slice(message);
+    }
+    line.extend_from_slice(b"]}");
+    String::from_utf8(line)
+        .map_err(|e| serde::ser::Error::custom(format!("a message is not UTF-8 text: {e}")))
 }
 
 fn to_batch(messages: &[Box<RawValue>], partition: u32) -> Result<RecordBatch, TransformError> {
@@ -273,7 +324,7 @@ struct StreamRequest<'a> {
     id: &'a str,
     op: &'static str,
     chain: &'a [Value],
-    messages: &'a [Box<RawValue>],
+    // `messages` is spliced in by request_line.
     #[serde(skip_serializing_if = "Option::is_none")]
     messages_file: Option<&'a std::path::Path>,
     count: usize,
@@ -402,10 +453,9 @@ impl TransformSession for PythonStreamSession {
                 self.frames = Some(self.learn_frames().await);
             }
             let file = if self.frames == Some(true) {
-                let mut lines =
-                    Vec::with_capacity(messages.iter().map(|m| m.get().len() + 1).sum());
+                let mut lines = Vec::with_capacity(messages.iter().map(|m| m.len() + 1).sum());
                 for message in &messages {
-                    lines.extend_from_slice(message.get().as_bytes());
+                    lines.extend_from_slice(&one_line(message));
                     lines.push(b'\n');
                 }
                 std::fs::write(&self.file, lines).map_err(|e| {
@@ -416,7 +466,7 @@ impl TransformSession for PythonStreamSession {
                 None
             };
             let count = messages.len();
-            let sent: &[Box<RawValue>] = if file.is_some() { &[] } else { &messages };
+            let sent: &[Message<'_>] = if file.is_some() { &[] } else { &messages };
             let shape = self.shape;
             let (chain, outputs, kwargs, isolate) =
                 (&self.chain, &self.outputs, &self.kwargs, self.isolate);
@@ -424,30 +474,32 @@ impl TransformSession for PythonStreamSession {
             let snapshot = self.broadcast.current();
             let broadcast = (!snapshot.versions.is_empty()).then_some(&snapshot);
             let line = |id: &str| {
-                serde_json::to_string(&StreamRequest {
-                    id,
-                    op: "stream",
-                    chain,
-                    messages: sent,
-                    messages_file: file,
-                    count,
-                    outputs,
-                    kwargs,
-                    isolate,
-                    state: state_sent.map(|o| &o.state),
-                    timers: state_sent.map(|o| &o.timers),
-                    fired: state_sent.map(|o| &o.fired),
-                    watermark: state_sent.and_then(|o| o.watermark),
-                    message_shape: match shape {
-                        MessageShape::Values => None,
-                        MessageShape::RabbitmqPayload => Some("rabbitmq"),
-                        MessageShape::RawBytes => Some("raw"),
-                        MessageShape::EventHubsData => Some("event_hub"),
-                        MessageShape::RawText => Some("text"),
+                request_line(
+                    &StreamRequest {
+                        id,
+                        op: "stream",
+                        chain,
+                        messages_file: file,
+                        count,
+                        outputs,
+                        kwargs,
+                        isolate,
+                        state: state_sent.map(|o| &o.state),
+                        timers: state_sent.map(|o| &o.timers),
+                        fired: state_sent.map(|o| &o.fired),
+                        watermark: state_sent.and_then(|o| o.watermark),
+                        message_shape: match shape {
+                            MessageShape::Values => None,
+                            MessageShape::RabbitmqPayload => Some("rabbitmq"),
+                            MessageShape::RawBytes => Some("raw"),
+                            MessageShape::EventHubsData => Some("event_hub"),
+                            MessageShape::RawText => Some("text"),
+                        },
+                        broadcast: broadcast.map(|s| s.values.as_ref()),
+                        broadcast_versions: broadcast.map(|s| &s.versions),
                     },
-                    broadcast: broadcast.map(|s| s.values.as_ref()),
-                    broadcast_versions: broadcast.map(|s| &s.versions),
-                })
+                    sent,
+                )
             };
             let (reply, replaced) = self
                 .pool
@@ -543,5 +595,168 @@ impl TransformSession for PythonStreamSession {
         Box::pin(async move {
             let _ = std::fs::remove_file(&self.file);
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn envelope(value: &[u8]) -> Envelope {
+        Envelope {
+            value: value.to_vec(),
+            position: Some(7),
+            ..Envelope::default()
+        }
+    }
+
+    fn request<'a>(
+        chain: &'a [Value],
+        outputs: &'a [String],
+        kwargs: &'a Value,
+    ) -> StreamRequest<'a> {
+        StreamRequest {
+            id: "r1",
+            op: "stream",
+            chain,
+            messages_file: None,
+            count: 3,
+            outputs,
+            kwargs,
+            isolate: true,
+            state: None,
+            timers: None,
+            fired: None,
+            watermark: None,
+            message_shape: None,
+            broadcast: None,
+            broadcast_versions: None,
+        }
+    }
+
+    #[test]
+    fn json_messages_go_as_they_are_and_text_as_a_json_string() {
+        let json = envelope(b" {\"a\": 1, \"b\": [1.5e300, \"\\u00e9\"]}\n");
+        assert_eq!(
+            &*message_value(&json).unwrap(),
+            b"{\"a\": 1, \"b\": [1.5e300, \"\\u00e9\"]}"
+        );
+        // Borrowed: no copy of a message that is JSON already.
+        assert!(matches!(message_value(&json).unwrap(), Cow::Borrowed(_)));
+        assert_eq!(
+            &*message_value(&envelope(b"plain text")).unwrap(),
+            b"\"plain text\""
+        );
+        assert_eq!(
+            &*message_value(&envelope(b"{\"a\": ")).unwrap(),
+            b"\"{\\\"a\\\": \""
+        );
+        let error = message_value(&envelope(&[0xff, 0xfe])).unwrap_err();
+        assert!(error.to_string().contains("position 7"), "{error}");
+    }
+
+    #[test]
+    fn the_request_is_the_one_the_raw_value_path_wrote() {
+        let chain = vec![json!({"uuid": "b", "messages": []})];
+        let outputs = vec!["default".to_string()];
+        let kwargs = json!({"x": 1});
+        let texts = ["{\"n\":1}", "\"text\"", "[1, 2.50, 18446744073709551616]"];
+        let messages: Vec<Message<'_>> =
+            texts.iter().map(|t| Cow::Borrowed(t.as_bytes())).collect();
+        let line = request_line(&request(&chain, &outputs, &kwargs), &messages).unwrap();
+
+        #[derive(Serialize)]
+        struct Before<'a> {
+            #[serde(flatten)]
+            request: &'a StreamRequest<'a>,
+            messages: Vec<Box<RawValue>>,
+        }
+        let raw: Vec<Box<RawValue>> = texts
+            .iter()
+            .map(|t| RawValue::from_string(t.to_string()).unwrap())
+            .collect();
+        let expected = serde_json::to_string(&Before {
+            request: &request(&chain, &outputs, &kwargs),
+            messages: raw,
+        })
+        .unwrap();
+        assert_eq!(line, expected);
+        let parsed: Value = serde_json::from_str(&line).unwrap();
+        // Numbers stay as they were written (Value would round this one).
+        assert!(line.contains("[1, 2.50, 18446744073709551616]"), "{line}");
+        assert_eq!(parsed["chain"][0]["messages"], json!([]));
+
+        let empty = request_line(&request(&chain, &outputs, &kwargs), &[]).unwrap();
+        assert!(empty.ends_with(",\"messages\":[]}"), "{empty}");
+    }
+
+    /// cargo test --release -p mage-service --bins request_speed -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn request_speed() {
+        let chain = vec![json!({"uuid": "b"})];
+        let outputs = vec!["default".to_string()];
+        let kwargs = json!({});
+        let envelopes: Vec<Envelope> = (0..500)
+            .map(|i| {
+                envelope(
+                    format!(
+                        r#"{{"id": {i}, "user": "u{i}", "amount": {}.25, "tags": ["a", "b"]}}"#,
+                        i * 3
+                    )
+                    .as_bytes(),
+                )
+            })
+            .collect();
+        let rounds = 400;
+        let started = std::time::Instant::now();
+        for _ in 0..rounds {
+            let raw: Vec<Box<RawValue>> = envelopes
+                .iter()
+                .map(|e| {
+                    serde_json::from_slice::<&RawValue>(&e.value)
+                        .unwrap()
+                        .to_owned()
+                })
+                .collect();
+            #[derive(Serialize)]
+            struct Before<'a> {
+                #[serde(flatten)]
+                request: &'a StreamRequest<'a>,
+                messages: &'a [Box<RawValue>],
+            }
+            std::hint::black_box(
+                serde_json::to_string(&Before {
+                    request: &request(&chain, &outputs, &kwargs),
+                    messages: &raw,
+                })
+                .unwrap(),
+            );
+        }
+        let before = started.elapsed().as_nanos() as f64 / (rounds * 500) as f64;
+        let started = std::time::Instant::now();
+        for _ in 0..rounds {
+            let messages: Vec<Message<'_>> = envelopes
+                .iter()
+                .map(|e| message_value(e).unwrap())
+                .collect();
+            std::hint::black_box(
+                request_line(&request(&chain, &outputs, &kwargs), &messages).unwrap(),
+            );
+        }
+        let after = started.elapsed().as_nanos() as f64 / (rounds * 500) as f64;
+        println!("per message: RawValue path {before:.0} ns, checked bytes {after:.0} ns");
+    }
+
+    #[test]
+    fn a_pretty_printed_message_is_one_line_with_the_same_value() {
+        let pretty = b"{\n  \"a\": \"x\\ny\",\r\n  \"b\": [1,\n 2]\n}";
+        let line = one_line(pretty);
+        assert!(!line.contains(&b'\n') && !line.contains(&b'\r'));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&line).unwrap(),
+            serde_json::from_slice::<Value>(pretty).unwrap()
+        );
+        assert!(matches!(one_line(b"{\"a\":1}"), Cow::Borrowed(_)));
     }
 }
