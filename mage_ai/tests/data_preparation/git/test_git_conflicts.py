@@ -30,6 +30,10 @@ def write(folder, name, text):
 
 class GitConflictTest(unittest.TestCase):
     def setUp(self):
+        # The merges MageML makes need an identity; CI's runner has none of its own.
+        identity = patch.dict(os.environ, {k: v for k, v in ENV.items() if k.startswith('GIT_')})
+        identity.start()
+        self.addCleanup(identity.stop)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.project = os.path.join(folder.name, 'project')
