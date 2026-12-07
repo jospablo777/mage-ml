@@ -126,3 +126,59 @@ def save_long_statuses(url: str) -> None:
         assert sorted(statuses) == ['CONDITION_FAILED', 'UPSTREAM_FAILED'], statuses
     finally:
         engine.dispose()
+
+
+# The head revision of each release, for upgrade checks: a database a release made, with its
+# rows, migrates to today's head.
+RELEASE_HEADS = {
+    '0.6.0': 'e5b9c3a1f6d8',
+}
+
+
+def upgrade_with_rows(url: str, from_revision: str) -> None:
+    """A database at from_revision, with a user, a trigger, a run and its block run, upgrades
+    to the head with every row as it was."""
+    from alembic import command
+    from sqlalchemy import create_engine, text
+
+    config = alembic_config(url)
+    command.upgrade(config, from_revision)
+    engine = create_engine(url)
+    rows = {
+        'user': "SELECT username, email FROM \"user\"",
+        'pipeline_schedule': 'SELECT name, pipeline_uuid, schedule_type, status '
+                             'FROM pipeline_schedule',
+        'pipeline_run': 'SELECT pipeline_uuid, status, metrics FROM pipeline_run',
+        'block_run': 'SELECT block_uuid, status FROM block_run',
+    }
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO \"user\" (username, email, password_hash) "
+                "VALUES ('kept', 'kept@example.com', 'x')"
+            ))
+            connection.execute(text(
+                "INSERT INTO pipeline_schedule (name, pipeline_uuid, schedule_type, status) "
+                "VALUES ('daily', 'orders', 'TIME', 'ACTIVE')"
+            ))
+            connection.execute(text(
+                "INSERT INTO pipeline_run (pipeline_uuid, status, metrics) "
+                "VALUES ('orders', 'FAILED', '{\"error\": {\"message\": \"did not start\"}}')"
+            ))
+            run_id = connection.execute(text('SELECT max(id) FROM pipeline_run')).scalar()
+            connection.execute(text(
+                'INSERT INTO block_run (pipeline_run_id, block_uuid, status) '
+                f"VALUES ({run_id}, 'load', 'COMPLETED')"
+            ))
+        with engine.connect() as connection:
+            before = {name: [tuple(r) for r in connection.execute(text(query))]
+                      for name, query in rows.items()}
+        engine.dispose()
+
+        command.upgrade(config, 'head')
+        with engine.connect() as connection:
+            after = {name: [tuple(r) for r in connection.execute(text(query))]
+                     for name, query in rows.items()}
+        assert after == before, (before, after)
+    finally:
+        engine.dispose()

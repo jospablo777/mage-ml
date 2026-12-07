@@ -142,3 +142,17 @@ def test_a_schema_named_in_the_search_path_holds_every_table(database):
     engine.dispose()
     assert schemas.get('public') is None, schemas
     assert schemas['mage_app'] >= 20, schemas
+
+
+def test_a_database_of_each_release_upgrades_with_its_rows(database):
+    """A user upgrading from a release keeps users, triggers and runs, on PostgreSQL's enum
+    types and foreign keys too; the schema at the head then matches the models."""
+    from mage_ai.tests.orchestration.db.migration_fixtures import (
+        RELEASE_HEADS,
+        differences_at_head,
+        upgrade_with_rows,
+    )
+
+    for revision in RELEASE_HEADS.values():
+        upgrade_with_rows(database, revision)
+        assert differences_at_head(database) == []

@@ -43,7 +43,10 @@ how to reproduce each check locally.
    `MAGE_TEST_KAFKA_BOOTSTRAP` set) and the pipeline benchmark
    (`python -m integration_tests.benchmark.pipelines`), against the previous release's
    numbers; 0.3.0 shipped a stream slowdown of four times that only a measurement shows.
-3. Check locally: the unit tests, then build and qualify the wheels on this machine:
+3. Add the release's database head to `RELEASE_HEADS` in
+   `mage_ai/tests/orchestration/db/migration_fixtures.py` (`alembic heads` names it), so
+   later versions are tested to upgrade a database this release made, with its rows.
+4. Check locally: the unit tests, then build and qualify the wheels on this machine:
 
    ```bash
    (cd mage_ai/frontend && yarn export_prod && yarn export_prod_base_path)
@@ -55,14 +58,14 @@ how to reproduce each check locally.
      --report q314.json
    ```
 
-4. Commit, push, then tag that commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-5. Run **Release** from the Actions tab with the tag and `publish` off. Choose the tag in
+5. Commit, push, then tag that commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+6. Run **Release** from the Actions tab with the tag and `publish` off. Choose the tag in
    "Use workflow from" as well (`gh workflow run release.yml --ref vX.Y.Z`): the
    `github-pages` environment takes deployments from `main` and `v*` tags only, so a run
    from another branch publishes everything but the index. It builds every
    wheel from the tag and qualifies the install on Linux x86-64, Linux ARM64 and macOS
    Apple Silicon. Read the qualification reports in the run's artifacts.
-6. Run it again with `publish` on. After approval in the `release` environment it attests
+7. Run it again with `publish` on. After approval in the `release` environment it attests
    the build provenance of each new wheel, the index archive and the SBOMs, attests each
    new wheel's SBOM (GitHub artifact attestations, signed with Sigstore), then drafts the
    release, uploads and verifies the assets, publishes it and deploys the index. A failed
@@ -70,7 +73,7 @@ how to reproduce each check locally.
    materials job: `uv export --format cyclonedx1.5` of `uv.lock` for mage-ml, base and with
    every extra, and `cargo cyclonedx` for the engine and ColumnAtlas with the features
    their wheels build with, one per platform target, since the crates differ by target.
-7. Install from the public index in a fresh environment to confirm, then mark the release
+8. Install from the public index in a fresh environment to confirm, then mark the release
    as latest.
 
 ## Supported platforms

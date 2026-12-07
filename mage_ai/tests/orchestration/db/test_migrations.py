@@ -8,10 +8,12 @@ import unittest
 from pathlib import Path
 
 from mage_ai.tests.orchestration.db.migration_fixtures import (
+    RELEASE_HEADS,
     alembic_config,
     differences_at_head,
     save_long_statuses,
     step_every_migration,
+    upgrade_with_rows,
 )
 
 
@@ -32,3 +34,12 @@ class MigrationsTest(unittest.TestCase):
     def test_the_longest_statuses_are_saved(self):
         differences_at_head(self.url)
         save_long_statuses(self.url)
+
+    def test_a_database_of_each_release_upgrades_with_its_rows(self):
+        # A user upgrading from a release keeps users, triggers and runs; the schema at the
+        # head then matches the models as on a new install.
+        for release, revision in RELEASE_HEADS.items():
+            with self.subTest(release=release):
+                url = f'sqlite:///{Path(self.folder.name) / f"mage-{release}.db"}'
+                upgrade_with_rows(url, revision)
+                self.assertEqual(differences_at_head(url), [])
