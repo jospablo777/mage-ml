@@ -97,12 +97,17 @@ pub(crate) fn read_pipeline_config(path: &std::path::Path) -> PipelineConfig {
     }
 }
 
+/// PipelineRun.pipeline_tags: the config's tags (null without the key), and an empty list
+/// for a pipeline whose metadata.yaml is gone, as Pipeline.get_config gives None and the
+/// property []. Null there made the runs list differ for runs of deleted pipelines.
+pub(crate) fn tags_of(config: Option<&PipelineConfig>) -> Value {
+    config.map_or_else(|| Value::Array(Vec::new()), |c| c.tags.clone())
+}
+
 /// The tags alone, as the tests read them.
 #[cfg(test)]
 pub(crate) fn pipeline_tags(repo_path: &std::path::Path, uuid: &str) -> Value {
-    pipeline_config(repo_path, uuid)
-        .map(|c| c.tags)
-        .unwrap_or(Value::Null)
+    tags_of(pipeline_config(repo_path, uuid).as_ref())
 }
 
 pub(crate) fn yaml_value(yaml: &yaml_rust2::Yaml) -> Value {

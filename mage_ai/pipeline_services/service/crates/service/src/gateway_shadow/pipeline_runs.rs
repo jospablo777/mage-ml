@@ -303,7 +303,13 @@ pub(crate) async fn pipeline_runs(
             (Some(Some(config)), true) => get(config),
             _ => Value::Null,
         };
-        run.insert("pipeline_tags".into(), pick(tags, |c| c.tags.clone()));
+        run.insert(
+            "pipeline_tags".into(),
+            match &config {
+                Some(found) if tags => super::pipelines::tags_of(found.as_ref()),
+                _ => Value::Null,
+            },
+        );
         run.insert("pipeline_type".into(), pick(types, |c| c.kind.clone()));
         runs.push(Value::Object(run));
     }

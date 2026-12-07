@@ -311,7 +311,9 @@ mod tests {
         );
         assert_eq!(pipeline_tags(folder.path(), "inline"), json!(["one", 2]));
         assert_eq!(pipeline_tags(folder.path(), "none"), Value::Null);
-        assert_eq!(pipeline_tags(folder.path(), "missing"), Value::Null);
+        // A deleted pipeline's runs: [] as the server answers, not null (e2e through the
+        // gateway, 2026-12-07: 4 of 175 runs lists differed).
+        assert_eq!(pipeline_tags(folder.path(), "missing"), json!([]));
         let kind = |uuid: &str| pipeline_config(folder.path(), uuid).map(|c| c.kind);
         assert_eq!(kind("block"), Some(json!("python")));
         assert_eq!(kind("none"), Some(json!("streaming")));
