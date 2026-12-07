@@ -24,6 +24,26 @@ from integration_tests.kafka.test_stream_conformance import (  # noqa: F401 (fix
 TOTAL = 3000
 
 
+def engine_name():
+    """A PGAPPNAME of the test's own: every engine's connections are named mage-stream, and
+    tests run in parallel, so ending them all stopped another test's exactly-once stream in
+    CI (I-945). Matching the engine's local ports failed in CI: Docker's port forwarding
+    gives the server other client ports (I-948)."""
+    return f'mage-stream-it-{uuid.uuid4().hex[:10]}'
+
+
+def end_engine_connections(pg, name):
+    """Ends the connections of the engine named `name`, as a failover would; returns how
+    many."""
+    with pg.cursor() as cursor:
+        cursor.execute(
+            'SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity '
+            'WHERE application_name = %s AND pid <> pg_backend_pid()', (name,))
+        ended = cursor.fetchone()[0]
+    pg.commit()
+    return ended
+
+
 def make_pipeline(project, topic, group, schema):
     from mage_ai.data_preparation.models.block import Block
     from mage_ai.data_preparation.models.constants import PipelineType
@@ -70,37 +90,13 @@ def test_a_sink_whose_connections_are_ended_writes_every_message(
     pipeline = make_pipeline(mage_project, topics[0], f'g_{uuid.uuid4().hex[:8]}', schema)
     stop = threading.Event()
     ended = []
-
-    def engine_ports():
-        # The local ports of this test's engine's connections. Every engine names its
-        # connections mage-stream, and tests run in parallel: ending them all stopped another
-        # test's exactly-once stream in CI (I-945).
-        import psutil
-
-        process = psutil.Process(service.process.pid)
-        found = []
-        for each in [process] + process.children(recursive=True):
-            try:
-                found += [c.laddr.port for c in each.net_connections(kind='tcp')
-                          if c.raddr and c.raddr.port == int(pg.info.port)]
-            except psutil.Error:
-                continue
-        return found
+    name = engine_name()
 
     def end_connections():
         while not stop.is_set():
             time.sleep(0.7)
             try:
-                ports = engine_ports()
-                if not ports:
-                    continue
-                with pg.cursor() as cursor:
-                    cursor.execute(
-                        "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity "
-                        "WHERE application_name = 'mage-stream' AND pid <> pg_backend_pid() "
-                        'AND client_port = ANY(%s)', (ports,))
-                    ended.append(cursor.fetchone()[0])
-                pg.commit()
+                ended.append(end_engine_connections(pg, name))
             except Exception:  # noqa: BLE001 - the test's own connection is not ended
                 pg.rollback()
 
@@ -115,7 +111,7 @@ def test_a_sink_whose_connections_are_ended_writes_every_message(
     try:
         directory = export_service(mage_project, pipeline.uuid, tmp_path)
         service = RunningService(stream_service_binary(), directory, tmp_path / 'data',
-                                 KAFKA_BOOTSTRAP=kafka_bootstrap,
+                                 KAFKA_BOOTSTRAP=kafka_bootstrap, PGAPPNAME=name,
                                  **{k: v for k, v in os.environ.items()
                                     if k.startswith('MAGE_TEST_POSTGRES_')})
         service.start()

@@ -149,11 +149,12 @@ impl Replication {
     async fn start_up(&mut self, target: &Target<'_>) -> Result<(), ConnectorError> {
         // The server writes values with the walsender's settings: ISO dates in UTC and floats
         // with every digit.
+        let application = crate::application_name();
         let parameters = [
             ("user", target.user),
             ("database", target.database),
             ("replication", "database"),
-            ("application_name", "mage-stream"),
+            ("application_name", application.as_str()),
             ("client_encoding", "UTF8"),
             ("DateStyle", "ISO"),
             ("TimeZone", "UTC"),

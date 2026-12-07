@@ -289,6 +289,15 @@ impl PgSink {
     }
 }
 
+/// The name the engine's connections show in `pg_stat_activity`: `PGAPPNAME`, as libpq
+/// reads it, else `mage-stream`.
+pub(crate) fn application_name() -> String {
+    std::env::var("PGAPPNAME")
+        .ok()
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| "mage-stream".to_string())
+}
+
 /// A connection with the settings' database and credentials.
 async fn connect(settings: &Settings) -> Result<Client, ConnectorError> {
     let mut config = Config::new();
@@ -297,7 +306,7 @@ async fn connect(settings: &Settings) -> Result<Client, ConnectorError> {
         .port(settings.port)
         .dbname(&settings.database)
         .user(&settings.user)
-        .application_name("mage-stream");
+        .application_name(application_name());
     if let Some(password) = &settings.password {
         config.password(password);
     }

@@ -10,7 +10,7 @@ pub(crate) async fn plain_client(s: &Settings, label: &str) -> Result<Client, Co
         .port(s.port)
         .dbname(&s.database)
         .user(&s.user)
-        .application_name("mage-stream")
+        .application_name(crate::application_name())
         .connect_timeout(s.connect_timeout);
     if let Some(password) = &s.password {
         config.password(password);
