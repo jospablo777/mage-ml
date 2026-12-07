@@ -254,3 +254,55 @@ class MergesTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+BUILD_IN_A_PROCESS = r'''
+import json, os, sys, time
+from mage_ai.data_preparation.environments import builds
+from mage_ai.data_preparation.environments.base import MARKER
+
+log = sys.argv[1]
+
+def slow_build(environment, log_line):
+    with open(log, 'a') as file:
+        file.write(json.dumps(['start', os.getpid(), time.time()]) + '\n')
+    time.sleep(1.5)
+    environment.directory.mkdir(parents=True, exist_ok=True)
+    (environment.directory / MARKER).write_text('{}')
+    with open(log, 'a') as file:
+        file.write(json.dumps(['end', os.getpid(), time.time()]) + '\n')
+
+builds._build = slow_build
+environment = builds.environment_for(['pandas==2.3.3'], python='3.12')
+builds.ensure(environment, log=lambda line: None)
+print('ready', environment.directory)
+'''
+
+
+@unittest.skipIf(os.name == 'nt', 'file locks between processes are POSIX here')
+class TwoProcessesBuildOnceTest(unittest.TestCase):
+    """Two schedulers (two processes) asking for the same merged environment at once: the
+    file lock makes one build it and the other wait and use it (FAILURE_MODES, W1)."""
+
+    def test_the_same_environment_is_built_once(self):
+        import json
+        import subprocess
+        import sys
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        log = os.path.join(folder.name, 'builds.log')
+        env = dict(os.environ, **{ENVIRONMENTS_DIR_ENV: os.path.join(folder.name, 'envs')})
+        processes = [
+            subprocess.Popen([sys.executable, '-c', BUILD_IN_A_PROCESS, log], env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            for _ in range(2)
+        ]
+        outputs = [p.communicate(timeout=120) for p in processes]
+        for process, (out, err) in zip(processes, outputs):
+            self.assertEqual(process.returncode, 0, err)
+            self.assertIn('ready', out)
+        # Both name the same folder, built by one of them.
+        self.assertEqual(outputs[0][0], outputs[1][0])
+        events = [json.loads(line) for line in open(log)]
+        self.assertEqual([e[0] for e in events], ['start', 'end'], events)
