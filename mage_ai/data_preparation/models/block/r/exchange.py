@@ -248,19 +248,45 @@ def to_arrow_table(value: Any) -> Optional[pa.Table]:
     return None
 
 
+def _unique_names(names: List[str]) -> List[str]:
+    """R's make.unique(): the second "a" is "a.1", the third "a.2", skipping names taken."""
+    taken = set(names)
+    seen: dict = {}
+    result = []
+    for name in names:
+        if name not in seen:
+            seen[name] = 0
+            result.append(name)
+            continue
+        while True:
+            seen[name] += 1
+            candidate = f'{name}.{seen[name]}'
+            if candidate not in taken:
+                break
+        taken.add(candidate)
+        result.append(candidate)
+    return result
+
+
 def write_frame(table: pa.Table, path: str) -> Tuple[List[str], List[str]]:
     """
     Write table for R and return the columns that are JSON text and the warnings about
     values R reads approximately.
     """
     names = table.column_names
-    duplicates = sorted({name for name in names if names.count(name) > 1})
-    if duplicates:
-        raise ValueError(
-            f'R blocks need unique column names; {", ".join(duplicates)} appear more than once.',
-        )
     json_columns = []
     warnings = []
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        # R's data frames (tibbles) need unique names; the R block after a frame with
+        # repeated names failed (Q0). They get R's own make.unique() names instead.
+        unique = _unique_names(names)
+        renamed = [f'{old} as {new}' for old, new in zip(names, unique) if old != new]
+        names = unique
+        warnings.append(
+            f'Columns {", ".join(duplicates)} appear more than once; R reads '
+            f'{", ".join(renamed)}.'
+        )
     columns = []
     for field, column in zip(table.schema, table.columns):
         name = field.name

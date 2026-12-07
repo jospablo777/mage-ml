@@ -33,6 +33,8 @@ dependencies = [
   "aiohttp>=3.14.3",
   "alembic>=1.7.5",
   "bcrypt>=5.0,<6",
+  # Block outputs of the block's own classes are stored with it (shared/outputs.py).
+  "cloudpickle>=3",
   "cryptography>=50.0.0",
   "datadog>=0.55",
   "freezegun>=1.5.5",

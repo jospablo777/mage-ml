@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Block outputs that store, show and reach the next block as they were
+
+- A sweep of 43 hard Python values, 23 R values and 23 DuckDB types through every path an
+  output takes (the editor's run, its preview, CSV download, the next block in Python and
+  R, a scheduled run) found these, now fixed: a pandas DataFrame with a column of your own
+  objects, repeated column names, or names equal as text failed the block (it is stored
+  with pickle now, with a warning); a dict nested 2,000 deep failed the block; an object of
+  a class defined in the block's file reached the next block as a description; a set reached
+  it as its first item; a generator was dropped without a word; an R complex column failed
+  the R block, and repeated names failed the R block after them. A list of records still
+  reaches the next block as separate outputs, as in Mage, and the log now says so. New
+  page: [Block outputs](../guides/blocks/block-outputs.md) (I-974 to I-981).
+
 ### Python workers that run as one
 
 - Pipeline runs use Python workers whose packages resolve at the same versions as one

@@ -263,11 +263,37 @@ class VariableDtypeTest(DBTestCase):
                     check_exact=True,
                 )
 
-    def test_columns_that_collide_as_text_raise(self):
-        frame = pd.DataFrame([[1, 2]], columns=[1, '1'])
+    def test_frames_parquet_cannot_hold_are_stored_with_pickle(self):
+        """
+        Q0: these failed the block run. Columns that collide as text, repeated names, and a
+        column of the block's own objects are stored with pickle and read back as they were.
+        """
+        class Thing:
+            def __eq__(self, other):
+                return isinstance(other, Thing)
 
-        with self.assertRaisesRegex(Exception, 'distinct as text'):
-            self.write_and_read('collide', frame)
+            def __hash__(self):
+                return 1
+
+        frames = {
+            'collide': pd.DataFrame([[1, 2]], columns=[1, '1']),
+            'repeated': pd.DataFrame([[1, 2], [3, 4]], columns=['a', 'a']),
+            'objects': pd.DataFrame({'o': [Thing(), Thing()], 'n': [1, 2]}),
+        }
+        for name, frame in frames.items():
+            with self.subTest(name), patch('builtins.print') as printed:
+                back = self.write_and_read(name, frame)
+                assert_frame_equal(back, frame)
+                warning = ' '.join(str(c.args[0]) for c in printed.call_args_list if c.args)
+                self.assertIn('stored with pickle', warning)
+
+    def test_a_dict_nested_deeper_than_the_sample_still_stores(self):
+        """Q0: a dict nested 2,000 deep failed the block run with RecursionError."""
+        import functools
+
+        deep = functools.reduce(lambda inner, _: {'x': inner}, range(2000), {})
+        back = self.write_and_read('deep', deep)
+        self.assertEqual(back, deep)
 
     def test_series_output_keeps_values_name_and_index(self):
         """
@@ -409,3 +435,16 @@ class LazyFrameOutputTest(DBTestCase):
 
         self.assertIsInstance(back, pl.DataFrame)
         self.assertEqual(back['id'].to_list(), [2])
+
+    def test_sets_reach_the_next_block_as_sets(self):
+        """Q0: a set was stored as a JSON list and the next block received its first item."""
+        for name, value in (('set', {1, 2, 3}), ('frozen', frozenset(['a']))):
+            with self.subTest(name):
+                self.assertEqual(self.write_and_read(name, value), value)
+                self.assertIs(type(self.write_and_read(name, value)), type(value))
+
+    def test_a_generator_is_said_to_be_left_out(self):
+        with patch('builtins.print') as printed:
+            self.write_and_read('gen', (i for i in range(3)))
+        said = ' '.join(str(c.args[0]) for c in printed.call_args_list if c.args)
+        self.assertIn('Return list(...) of it', said)

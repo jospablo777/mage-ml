@@ -4,6 +4,7 @@ import json
 import math
 import os
 import tempfile
+import unittest
 import uuid
 from unittest.mock import patch
 
@@ -183,11 +184,15 @@ class WriteInputsTest(ExchangeTestCase):
         self.assertEqual(self.write(pd.Series([1, 2], name='x'))[1].column_names, ['x'])
         self.assertEqual(self.write(pd.Series([1, 2]))[1].column_names, ['value'])
 
-    def test_duplicate_column_names_raise(self):
+    def test_duplicate_column_names_reach_r_unique_with_a_warning(self):
+        """Q0: the R block after such a frame failed; it gets R's make.unique() names."""
         frame = pd.DataFrame([[1, 2]], columns=['a', 'a'])
 
-        with self.assertRaisesRegex(ValueError, 'a appear more than once'):
-            self.write(frame)
+        _, table, warnings = self.write(frame)
+
+        self.assertEqual(table.column_names, ['a', 'a.1'])
+        self.assertEqual(table.column('a.1').to_pylist(), [2])
+        self.assertIn('a appear more than once; R reads a as a.1', ' '.join(warnings))
 
     def test_other_values_cross_as_json(self):
         entry, value, _ = self.write(
@@ -356,3 +361,30 @@ class DatabaseSettingsTest(TestCase):
             REDSHIFT_HOST='cluster.example.com',
             REDSHIFT_TEMP_CRED_USER='analyst',
         ))
+
+
+class RepeatedNamesForRTest(unittest.TestCase):
+    """Q0: an R block after a frame with repeated column names failed; R gets unique names."""
+
+    def test_names_are_made_unique_as_r_does(self):
+        from mage_ai.data_preparation.models.block.r.exchange import _unique_names
+
+        self.assertEqual(_unique_names(['a', 'a', 'a', 'a.1', 'b']),
+                         ['a', 'a.2', 'a.3', 'a.1', 'b'])
+        self.assertEqual(_unique_names(['x.y', 'x.y']), ['x.y', 'x.y.1'])
+
+    def test_a_frame_with_repeated_names_is_written_with_a_warning(self):
+        import tempfile
+
+        import pyarrow as pa
+        import pyarrow.feather as feather
+
+        from mage_ai.data_preparation.models.block.r.exchange import write_frame
+
+        table = pa.Table.from_arrays([pa.array([1]), pa.array([2])], names=['a', 'a'])
+        with tempfile.TemporaryDirectory() as directory:
+            path = f'{directory}/data.arrow'
+            _, warnings = write_frame(table, path)
+            written = feather.read_table(path)
+        self.assertEqual(written.column_names, ['a', 'a.1'])
+        self.assertIn('a as a.1', ' '.join(warnings))

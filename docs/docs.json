@@ -392,6 +392,7 @@
               "guides/blocks/polars",
               "guides/blocks/replicate-blocks",
               "guides/blocks/transformer-blocks",
+              "guides/blocks/block-outputs",
               "guides/blocks/data-contracts",
               "guides/blocks/contracts-quarantine",
               "guides/blocks/development-data",

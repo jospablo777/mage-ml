@@ -218,12 +218,19 @@ def extract_json_objects(text, decoder=None):
             pos = match + 1
 
 
-def sample_output(obj):
+# Levels of lists and dicts a sample keeps: a block that returned a dict nested 2,000 deep
+# failed with RecursionError while its sample was made, and the block run failed (Q0).
+MAX_DEPTH_IN_SAMPLE_OUTPUT = 20
+
+
+def sample_output(obj, depth: int = 0):
+    if isinstance(obj, (list, dict)) and depth >= MAX_DEPTH_IN_SAMPLE_OUTPUT:
+        return ('[...]' if isinstance(obj, list) else '{...}'), True
     if isinstance(obj, list):
         sampled = len(obj) > MAX_ITEMS_IN_SAMPLE_OUTPUT
         sampled_list = []
         for item in obj[:MAX_ITEMS_IN_SAMPLE_OUTPUT]:
-            item, item_sampled = sample_output(item)
+            item, item_sampled = sample_output(item, depth + 1)
             if item_sampled:
                 sampled = True
             sampled_list.append(item)
@@ -232,7 +239,7 @@ def sample_output(obj):
         sampled = False
         output = dict()
         for k, v in obj.items():
-            v, v_sampled = sample_output(v)
+            v, v_sampled = sample_output(v, depth + 1)
             if v_sampled:
                 sampled = True
             output[k] = v

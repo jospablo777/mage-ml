@@ -353,6 +353,22 @@ def run_blocks_sync(
                 blocks.put(downstream_block)
 
 
+
+_PLAIN = (dict, str, int, float, bool, type(None))
+
+
+def _warn_plain_list_outputs(outputs: List) -> None:
+    """
+    A block's returned list is one output per element (output_0, output_1, ...), as Mage
+    always did, so the next block's argument is the first element. For a list of records or
+    numbers that is rarely what was meant, and nothing said so (Q0): the log says it now.
+    """
+    if len(outputs) >= 2 and all(isinstance(item, _PLAIN) for item in outputs):
+        print(f'[WARNING] The block returned a list of {len(outputs)} plain values: each is '
+              'a separate output (output_0, output_1, ...), so the next block receives the '
+              'first as its argument. To pass the whole list as one value, return it as a '
+              'DataFrame or inside a dict, such as {"records": [...]}.')
+
 class Block(
     DataIntegrationMixin,
     SparkBlock,
@@ -2145,6 +2161,9 @@ class Block(
 
         if not isinstance(outputs, list):
             outputs = [outputs]
+        elif not self.is_dynamic_v2 and not (self.configuration or {}).get('dynamic'):
+            # Dynamic blocks return a list on purpose: each item starts a child block.
+            _warn_plain_list_outputs(outputs)
 
         return outputs
 

@@ -239,6 +239,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Native support for Polars](guides/blocks/polars.md)
 - [Replicating blocks](guides/blocks/replicate-blocks.md)
 - [Transformer blocks](guides/blocks/transformer-blocks.md)
+- [Block outputs](guides/blocks/block-outputs.md)
 - [Data contracts](guides/blocks/data-contracts.md)
 - [Quarantine bad rows with a data contract](guides/blocks/contracts-quarantine.md)
 - [Development data](guides/blocks/development-data.md)

@@ -5,6 +5,7 @@ import decimal
 import errno
 import io
 import os
+from collections.abc import Iterator
 import shutil
 import traceback
 import uuid
@@ -94,6 +95,13 @@ scipy = lazy_module('scipy')
 # Renames tried when other writers of the same variable keep replacing its directory.
 SWAP_ATTEMPTS = 5
 
+
+
+def _is_arrow_conversion_error(error: BaseException) -> bool:
+    """Whether Arrow refused a value's type (not a disk or permission error)."""
+    import pyarrow as pa
+
+    return isinstance(error, (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError))
 
 class Variable:
     def __init__(
@@ -898,10 +906,53 @@ class Variable:
 
         self.__write_shared_files(data)
 
+    def __write_dataframe_or_pickle(self, data: Any) -> Any:
+        """
+        A pandas DataFrame as Parquet; one Parquet cannot hold (a column of the block's own
+        objects, repeated column names) with pickle instead, as any other object: such a
+        frame failed the block run (Q0). The next blocks receive it as it was; the log says
+        why it is not Parquet.
+        """
+        columns = getattr(data, 'columns', None)
+        # Compared as text, as Parquet names them: 1 and '1' collide too.
+        names = pd.Index([str(column) for column in columns]) if columns is not None else None
+        duplicated = names[names.duplicated()].unique().tolist() if names is not None else []
+        if duplicated:
+            reason = (f'two or more columns are named {", ".join(map(repr, duplicated[:5]))} '
+                      'as text, which Parquet does not allow')
+        else:
+            try:
+                self.__write_parquet(data)
+                return data
+            except Exception as error:
+                if not _is_arrow_conversion_error(error):
+                    raise
+                reason = ('a column cannot be stored as Parquet '
+                          f'({str(error).splitlines()[0][:200]})')
+        print(f'[WARNING] Output {self.uuid}: {reason}; it is stored with pickle, so the next '
+              'blocks receive it as it is, but SQL and other languages cannot read it.')
+        for name in (DATAFRAME_PARQUET_FILE, DATAFRAME_PARQUET_SAMPLE_FILE,
+                     DATAFRAME_COLUMN_TYPES_FILE, DATAFRAME_PANDAS_METADATA_FILE):
+            path = os.path.join(self.variable_path, name)
+            if self.storage.path_exists(path):
+                self.storage.remove(path)
+        self.variable_type = VariableType.CUSTOM_OBJECT
+        data = self.__should_save_object(data)
+        self.__write_json(data)
+        return data
+
     def __write_by_type(self, data: Any) -> Any:
         """Write the data files of the variable's type and return the data as written."""
+        if isinstance(data, Iterator):
+            print(f'[WARNING] Output {self.uuid} is a {type(data).__name__}, which can be read '
+                  'only once and is not stored: the next blocks receive its type name. Return '
+                  'list(...) of it to pass its items on.')
+        if isinstance(data, (set, frozenset)):
+            # JSON stored a set as a list, which the next block then read as one output per
+            # element (it received 1 for {1, 2, 3}). Pickled, it gets the set (Q0).
+            self.variable_type = VariableType.CUSTOM_OBJECT
         if self.variable_type == VariableType.DATAFRAME:
-            self.__write_parquet(data)
+            data = self.__write_dataframe_or_pickle(data)
         elif self.variable_type == VariableType.POLARS_DATAFRAME:
             self.__write_polars_dataframe(data)
         elif self.variable_type == VariableType.SPARK_DATAFRAME:
@@ -1008,7 +1059,7 @@ class Variable:
                 return
 
             if self.variable_type == VariableType.DATAFRAME:
-                self.__write_parquet(data)
+                data = self.__write_dataframe_or_pickle(data)
             elif self.variable_type == VariableType.POLARS_DATAFRAME:
                 self.__write_polars_dataframe(data)
             elif self.variable_type == VariableType.SPARK_DATAFRAME:
@@ -1480,7 +1531,11 @@ class Variable:
         df_output = data.copy(deep=False)
         if df_output.columns.duplicated().any():
             duplicated = df_output.columns[df_output.columns.duplicated()].tolist()
-            raise Exception(f'Please do not use duplicate column name: "{duplicated[0]}"')
+            raise Exception(
+            f'The output has two columns named "{duplicated[0]}", which it cannot be stored '
+            'with. Rename one before returning it, or keep the first of each name with '
+            'df = df.loc[:, ~df.columns.duplicated()].'
+        )
         # Parquet needs string column names. Column types are keyed by those names, and the
         # original labels are restored on read from DATAFRAME_PANDAS_METADATA_FILE.
         df_output.columns = [str(c) for c in df_output.columns]

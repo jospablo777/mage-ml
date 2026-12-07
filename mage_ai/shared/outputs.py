@@ -59,11 +59,21 @@ def save_custom_object(
             try:
                 joblib.dump(data, full_path)
             except Exception as error:
-                print(f'[WARNING] {type(data).__name__} cannot be pickled and is stored as '
-                      f'its description only: {error}')
-                if os.path.exists(full_path):
-                    os.remove(full_path)
-                full_path = None
+                # Objects of a class defined in the block's own file (or inside a function)
+                # cannot be pickled by reference; cloudpickle stores the class with them, and
+                # joblib.load reads it back. Without it the next block received a dict
+                # describing the object instead of the object (Q0).
+                try:
+                    import cloudpickle
+
+                    with open(full_path, 'wb') as file:
+                        cloudpickle.dump(data, file)
+                except Exception as fallback_error:
+                    print(f'[WARNING] {type(data).__name__} cannot be pickled and is stored '
+                          f'as its description only: {error}; {fallback_error}')
+                    if os.path.exists(full_path):
+                        os.remove(full_path)
+                    full_path = None
     elif VariableType.DICTIONARY_COMPLEX == variable_type:
         is_object = True
         pass

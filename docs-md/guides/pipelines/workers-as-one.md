@@ -64,7 +64,7 @@ Open the pipeline's **Settings**, **Size and speed**. MageML checks the two work
 prepares their shared environment in the background; a moment later the line reads:
 
 ```text
-Pipeline runs use Loading worker and Features worker as one environment: same package versions.
+Pipeline runs use Features worker and Loading worker as one environment: same package versions.
 ```
 
 ## 4. Run it and read the log
@@ -72,7 +72,7 @@ Pipeline runs use Loading worker and Features worker as one environment: same pa
 Run the pipeline from a trigger (or **Run@once**). In the run, open `add_tax`'s log:
 
 ```text
-Python workers Loading worker and Features worker run as one: same package versions.
+Python workers Features worker and Loading worker run as one: same package versions.
 ```
 
 The notebook still runs each block in its own worker, so `add_tax` there sees only the
@@ -85,7 +85,7 @@ now need different pandas versions, so pipeline runs use each worker apart, and 
 settings and the block's log say why, with uv's explanation after the colon:
 
 ```text
-Pipeline runs keep Loading worker and Features worker apart: Because you require pandas==2.3.3 and pandas==2.2.3, we can conclude that your requirements are unsatisfiable.
+Pipeline runs keep Features worker and Loading worker apart: Because you require pandas==2.2.3 and pandas==2.3.3, we can conclude that your requirements are unsatisfiable.
 ```
 
 To keep workers apart on purpose: the switch under **Size and speed** for this pipeline,
