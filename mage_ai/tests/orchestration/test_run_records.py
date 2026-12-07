@@ -336,3 +336,52 @@ class RunRecordStorageTest(RunRecordsCase):
                                f"{stored['code']['digest']}.json"))
         with self.assertRaisesRegex(run_records.RunRecordError, 'was not kept'):
             run_records.manifest(self.pipeline, run.id)
+
+    def test_a_file_deleted_as_the_run_starts_does_not_fail_its_record(self):
+        # CI: "Recording the run record of pipeline run 20 failed: No such file or
+        # directory" when a block file went between the listing and its digest.
+        import os
+        from unittest.mock import patch
+
+        extra = self.project / 'run_records_gone.py'
+        extra.write_text('GONE = 1\n')
+        real_digest = run_records._file_digest
+
+        def deleted_first(path):
+            if path.endswith('run_records_gone.py') and os.path.exists(path):
+                os.remove(path)
+            return real_digest(path)
+
+        with patch.object(run_records, '_file_digest', deleted_first):
+            prepared = run_records.prepare(self.pipeline, {})
+        self.assertNotIn('run_records_gone.py', prepared['code']['files'])
+        self.assertIn('run_records_shared.py', prepared['code']['files'])
+        self.assertEqual(
+            sorted(run_records.code_snapshot(self.pipeline, prepared['code']['digest'])),
+            sorted(prepared['code']['files']),
+        )
+
+    def test_a_file_deleted_before_its_copy_leaves_the_set_unsaved(self):
+        import os
+        from unittest.mock import patch
+
+        extra = self.project / 'run_records_late.py'
+        extra.write_text('LATE = 1\n')
+        self.addCleanup(lambda: extra.exists() and extra.unlink())
+        real_open = open
+        opens = []
+
+        def deleted_at_copy(path, *args, **kwargs):
+            # The first read is its digest, the second its copy.
+            if str(path).endswith('run_records_late.py') and 'rb' in args:
+                opens.append(path)
+                if len(opens) == 2:
+                    os.remove(path)
+            return real_open(path, *args, **kwargs)
+
+        with patch('builtins.open', deleted_at_copy):
+            prepared = run_records.prepare(self.pipeline, {})
+        self.assertIn('run_records_late.py', prepared['code']['files'])
+        self.assertEqual(len(opens), 2)
+        self.assertFalse(os.path.exists(os.path.join(
+            run_records._root(self.pipeline), 'code', f"{prepared['code']['digest']}.json")))

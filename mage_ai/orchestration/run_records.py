@@ -227,8 +227,8 @@ def _save_code(pipeline, root: str, digest: str, code: Dict[str, str],
     """
     The code set `digest` ({path: sha256} in `code`) with each file's content stored
     once. Blobs first, the set's file last, so a set that exists has all its files. A
-    file that changed since it was hashed is not stored under the old digest: the set is
-    then not saved, as a set over the caps is not.
+    file that changed or was deleted since it was hashed is not stored under the old digest:
+    the set is then not saved, as a set over the caps is not.
     """
     storage = _storage(pipeline)
     set_path = os.path.join(root, 'code', f'{digest}.json')
@@ -241,8 +241,11 @@ def _save_code(pipeline, root: str, digest: str, code: Dict[str, str],
             continue
         blob = _blob_path(root, file_digest)
         if not storage.path_exists(blob):
-            with open(files[relative], 'rb') as file:
-                content = file.read()
+            try:
+                with open(files[relative], 'rb') as file:
+                    content = file.read()
+            except FileNotFoundError:
+                return
             if hashlib.sha256(content).hexdigest() != file_digest:
                 return
             storage.write_json_file(blob, _entry(content))
@@ -441,10 +444,15 @@ def prepare(pipeline, variables: Dict[str, Any]) -> Dict[str, Any]:
 
     files, truncated = source_files(pipeline)
     # Within one scheduler pass a file is hashed (or stat'ed for its cached digest) once.
-    code = {
-        relative: read_cache.cached(('run_records.digest', path), lambda p=path: _file_digest(p))
-        for relative, path in files.items()
-    }
+    code = {}
+    for relative, path in list(files.items()):
+        try:
+            code[relative] = read_cache.cached(
+                ('run_records.digest', path), lambda p=path: _file_digest(p))
+        except FileNotFoundError:
+            # Deleted between the listing and its digest (a pipeline deleted as a run
+            # starts): it is not part of the code the run can read. The record failed whole.
+            del files[relative]
     code_digest = _digest(code)
     env = environment(pipeline)
     env_digest = _digest(env)
