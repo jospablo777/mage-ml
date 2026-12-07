@@ -26,5 +26,9 @@ export default defineConfig({
     reuseExistingServer: false,
     url: baseURL,
     timeout: 120000,
+    // SIGTERM, as a deployment stops it: the server stops its kernels, which run in
+    // sessions of their own. The default SIGKILL of the process group left them running
+    // until the runner ended them as orphans.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 30000 },
   },
 });
