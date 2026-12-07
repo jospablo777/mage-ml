@@ -144,15 +144,22 @@ def test_a_schema_named_in_the_search_path_holds_every_table(database):
     assert schemas['mage_app'] >= 20, schemas
 
 
-def test_a_database_of_each_release_upgrades_with_its_rows(database):
+def _release_heads():
+    from mage_ai.tests.orchestration.db.migration_fixtures import RELEASE_HEADS
+
+    return RELEASE_HEADS
+
+
+@pytest.mark.parametrize('release', sorted(_release_heads()))
+def test_a_database_of_each_release_upgrades_with_its_rows(database, release):
     """A user upgrading from a release keeps users, triggers and runs, on PostgreSQL's enum
-    types and foreign keys too; the schema at the head then matches the models."""
+    types and foreign keys too; the schema at the head then matches the models. A database
+    of its own per release, as a user has: one shared by the releases got the second
+    release's rows on top of the first's (a duplicate user, I-951)."""
     from mage_ai.tests.orchestration.db.migration_fixtures import (
-        RELEASE_HEADS,
         differences_at_head,
         upgrade_with_rows,
     )
 
-    for revision in RELEASE_HEADS.values():
-        upgrade_with_rows(database, revision)
-        assert differences_at_head(database) == []
+    upgrade_with_rows(database, _release_heads()[release])
+    assert differences_at_head(database) == []
