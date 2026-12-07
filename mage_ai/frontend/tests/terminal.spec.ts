@@ -171,6 +171,35 @@ test('zoom changes the font size and the shell gets the new size', async ({ page
   await expect(page.getByTestId('terminal-zoom')).toContainText('13 px');
 });
 
+test('a tab can be renamed, and keeps its name and its shell after a reload', async ({
+  page,
+}) => {
+  const rows = await openTerminal(page);
+  const t = token();
+  await type(page, `export KEPT_${t}=$((5*5))`);
+  await page.getByText('Main MageML').first().click({ button: 'right' });
+  await page.getByText('Rename tab').click();
+  const field = page.getByLabel('Tab name');
+  await expect(field).toBeFocused();
+  await field.fill(`builds ${t}`);
+  await field.press('Enter');
+  await expect(page.getByText(`builds ${t}`)).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText(`builds ${t}`)).toBeVisible({ timeout: 60_000 });
+  await page.locator('.xterm').first().click();
+  // The same shell: the variable set before the rename is still there.
+  await type(page, `echo kept-$KEPT_${t}-${t}`);
+  await expect(rows).toContainText(`kept-25-${t}`);
+
+  // Escape leaves the name as it was.
+  await page.getByText(`builds ${t}`).click({ button: 'right' });
+  await page.getByText('Rename tab').click();
+  await page.getByLabel('Tab name').fill('not kept');
+  await page.getByLabel('Tab name').press('Escape');
+  await expect(page.getByText(`builds ${t}`)).toBeVisible();
+});
+
 test('a shell that ended says so, and Enter starts a new one', async ({ page }) => {
   const rows = await openTerminal(page);
   await type(page, 'exit');

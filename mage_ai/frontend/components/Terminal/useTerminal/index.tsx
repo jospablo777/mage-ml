@@ -58,6 +58,8 @@ export default function useTerminal({
   ]);
 
   const [items, setItemsState] = useState<CachedItemType[]>([]);
+  // The tab whose name is being edited.
+  const [renaming, setRenaming] = useState<string>(null);
   // Closing a tab ends its shell on the server; it used to run until the server stopped.
   const refSendMessage = useRef<(message: string) => void>(null);
   const closeShells = useCallback((uuids: string[]) => {
@@ -422,6 +424,14 @@ export default function useTerminal({
       },
     ];
 
+    menuItems.unshift({
+      uuid: 'Rename tab',
+      onClick: () => {
+        setRenaming(uuid);
+        hideContextMenu();
+      },
+    });
+
     if (DEFAULT_ITEM?.uuid !== uuid) {
       menuItems.unshift({
         uuid: 'Close tab',
@@ -475,8 +485,50 @@ export default function useTerminal({
         success={uuid === selectedItem?.uuid}
       />
     ),
+    // @ts-ignore: a title may be the field that renames the tab.
     renderTabTitle: (uuid: string) => {
-      return uuid === UUID_MAIN ? 'Main MageML' : uuid?.replace('_', ' ');
+      const item = items?.find(i => i?.uuid === uuid);
+      const title = item?.name || (uuid === UUID_MAIN ? 'Main MageML' : uuid?.replace('_', ' '));
+      if (renaming !== uuid) {
+        return title;
+      }
+      const finish = (value: string | null) => {
+        setRenaming(null);
+        if (value === null) {
+          return;
+        }
+        const name = value.trim().slice(0, 40);
+        updateItems(items?.map(i => (i?.uuid === uuid ? { ...i, name: name || undefined } : i)),
+          true);
+      };
+
+      return (
+        <input
+          aria-label="Tab name"
+          autoFocus
+          defaultValue={title}
+          maxLength={40}
+          onBlur={e => finish(e.target.value)}
+          onClick={e => e.stopPropagation()}
+          onFocus={e => e.target.select()}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') {
+              finish((e.target as HTMLInputElement).value);
+            } else if (e.key === 'Escape') {
+              finish(null);
+            }
+          }}
+          style={{
+            background: 'transparent',
+            border: 'none',
+            color: 'inherit',
+            font: 'inherit',
+            outline: '1px solid currentColor',
+            width: `${Math.max(8, title.length + 2)}ch`,
+          }}
+        />
+      );
     },
     selectedFilePath: selectedItem?.uuid,
     shouldDisableClose: (uuid: string) => uuid === UUID_MAIN,
