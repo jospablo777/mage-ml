@@ -317,6 +317,7 @@ def make_app(
         ),
         (r'/ingestion', MainPageHandler),
         (r'/datasets', MainPageHandler),
+        (r'/shares', MainPageHandler),
         (r'/feature-stores', MainPageHandler),
         (r'/block-layout', MainPageHandler),
         (r'/services', MainPageHandler),

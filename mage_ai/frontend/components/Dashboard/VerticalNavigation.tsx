@@ -25,6 +25,7 @@ import {
   Insights,
   DocumentIcon,
   Lightning,
+  MultiShare,
   NavDashboard,
   PipelineV3,
   Schedule,
@@ -140,6 +141,14 @@ const DEFAULT_NAV_ITEMS = ({
           label: () => 'Datasets',
           linkProps: {
             href: '/datasets',
+          },
+        },
+        {
+          Icon: MultiShare,
+          id: 'shares',
+          label: () => 'Shares',
+          linkProps: {
+            href: '/shares',
           },
         },
         {

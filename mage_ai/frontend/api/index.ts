@@ -129,6 +129,7 @@ export const PROMOTIONS: 'promotions' = 'promotions';
 export const PROMOTION_REQUESTS: 'promotion_requests' = 'promotion_requests';
 export const DATA_REPORTS: 'data_reports' = 'data_reports';
 export const DATA_APPS: 'data_apps' = 'data_apps';
+export const DATA_SHARES: 'data_shares' = 'data_shares';
 export const RUN_RECORDS: 'run_records' = 'run_records';
 export const SEARCH_RESULTS: 'search_results' = 'search_results';
 export const SECRETS: 'secrets' = 'secrets';
@@ -225,6 +226,7 @@ const RESOURCES_PAIRS_ARRAY: any[][] = [
   [PROMOTION_REQUESTS],
   [DATA_REPORTS],
   [DATA_APPS],
+  [DATA_SHARES],
   [PYTHON_WORKERS],
   [PYTHON_WORKER_COMBINATIONS],
   [PYTHON_WORKER_AUDITS],

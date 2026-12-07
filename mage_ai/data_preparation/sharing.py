@@ -187,6 +187,38 @@ def issue_token(repo_path: str, share_name: str, recipient: str,
     )
 
 
+def overview(repo_path: str) -> List[Dict[str, Any]]:
+    """
+    Each share with its tables (the dataset each is, the version recipients read, or why it
+    has none) and its recipients (how many tokens, until when): what `mage shares` prints and
+    the Shares page shows. Never a token or its hash.
+    """
+    tokens = _tokens(repo_path)
+    found = []
+    for listed in load(repo_path):
+        tables = []
+        for entry in listed['tables']:
+            table = dict(schema=entry['schema'], name=entry['name'], dataset=entry['dataset'],
+                         version=None, problem=None)
+            try:
+                _dataset, version, _path = published(repo_path, entry)
+                table['version'] = version
+            except SharingError as error:
+                table['problem'] = str(error)
+            tables.append(table)
+        recipients = []
+        for name in listed['recipients']:
+            held = [t for t in tokens.values()
+                    if t.get('share') == listed['name'] and t.get('recipient') == name]
+            recipients.append(dict(
+                name=name,
+                tokens=len(held),
+                expires=max((t['expires'] for t in held), default=None),
+            ))
+        found.append(dict(name=listed['name'], tables=tables, recipients=recipients))
+    return found
+
+
 def revoke(repo_path: str, share_name: str, recipient: str) -> int:
     with _tokens_locked(repo_path):
         tokens = _tokens(repo_path)

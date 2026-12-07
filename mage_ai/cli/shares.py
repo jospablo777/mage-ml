@@ -30,27 +30,21 @@ def shares_command(
     project_path = _project(project_path)
     try:
         if action is None:
-            found = sharing.load(project_path)
+            found = sharing.overview(project_path)
             if not found:
                 typer.echo('No shares: add shares.yaml (see the Delta Sharing docs).')
-            tokens = sharing._tokens(project_path)
             for listed in found:
                 typer.echo(f'{listed["name"]}')
-                for entry in listed['tables']:
-                    try:
-                        _dataset, version, _path = sharing.published(project_path, entry)
-                        state = f'version {version}'
-                    except sharing.SharingError as error:
-                        state = str(error)
-                    typer.echo(f'  {entry["schema"]}.{entry["name"]}  dataset '
-                               f'{entry["dataset"]}  {state}')
-                for name in listed['recipients']:
-                    held = [t for t in tokens.values()
-                            if t.get('share') == listed['name'] and t.get('recipient') == name]
-                    expiry = max((t['expires'] for t in held), default=None)
-                    typer.echo(f'  recipient {name}: '
-                               + (f'{len(held)} token(s), until {expiry}' if held
-                                  else 'no token'))
+                for table in listed['tables']:
+                    state = (f'version {table["version"]}' if table['problem'] is None
+                             else table['problem'])
+                    typer.echo(f'  {table["schema"]}.{table["name"]}  dataset '
+                               f'{table["dataset"]}  {state}')
+                for recipient_entry in listed['recipients']:
+                    typer.echo(f'  recipient {recipient_entry["name"]}: '
+                               + (f'{recipient_entry["tokens"]} token(s), until '
+                                  f'{recipient_entry["expires"]}'
+                                  if recipient_entry['tokens'] else 'no token'))
             return
         if action not in ('token', 'revoke') or not share or not recipient:
             print('[red]Use: mage shares <project> token|revoke <share> <recipient>[/red]')

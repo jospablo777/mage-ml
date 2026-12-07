@@ -246,7 +246,8 @@
   tutorial [Mask personal data](/guides/pipelines/mask-personal-data).
 - **Delta Sharing**: share a dataset with people outside MageML through the open Delta
   Sharing protocol, read with any Delta Sharing client; tokens as profile files, file links
-  signed and short-lived, tagged columns left out unless included. `mage shares`.
+  signed and short-lived, tagged columns left out unless included. `mage shares` and the
+  Shares page (tokens made, shown once, and revoked there; admins and owners).
   [Delta Sharing](/guides/pipelines/delta-sharing), tutorial
   [Share a dataset](/guides/pipelines/share-a-dataset).
 

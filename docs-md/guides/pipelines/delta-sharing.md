@@ -67,6 +67,17 @@ mage shares my_project revoke partners acme  # removes acme's tokens on partners
 A token stops working when it expires, when it is revoked, and when its recipient is
 removed from the share in `shares.yaml`.
 
+### The Shares page
+
+**Shares** in the navigation lists each share with its tables (the dataset, and the version
+recipients read or why there is none) and its recipients (how many tokens, until when).
+**New token** makes a recipient's token and shows its profile file once, to copy or
+download as `<recipient>.share`; the address it carries is the one in the box above the
+shares (the address you use, by default: change it to the one recipients reach).
+**Revoke** removes the recipient's tokens. Admins and owners manage shares, since a token
+grants its recipient the share's data; the API is `GET /api/data_shares` and `PUT
+/api/data_shares/<share>` with `action` `token` or `revoke`.
+
 ## Reading a share
 
 With the Python client (`pip install delta-sharing`):

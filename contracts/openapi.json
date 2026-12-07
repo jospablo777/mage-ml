@@ -1067,6 +1067,15 @@
     },
     "type": "object"
    },
+   "DataShare": {
+    "properties": {
+     "name": {},
+     "recipients": {},
+     "result": {},
+     "tables": {}
+    },
+    "type": "object"
+   },
    "Dataset": {
     "properties": {
      "block": {},
@@ -9203,6 +9212,112 @@
      }
     }
    ]
+  },
+  "/api/data_shares": {
+   "get": {
+    "operationId": "list_data_shares",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "data_shares": {
+           "items": {
+            "$ref": "#/components/schemas/DataShare"
+           },
+           "type": "array"
+          },
+          "metadata": {
+           "type": "object"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "list data_shares",
+    "tags": [
+     "data_shares"
+    ]
+   }
+  },
+  "/api/data_shares/{id}": {
+   "get": {
+    "operationId": "detail_data_shares",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "data_share": {
+           "$ref": "#/components/schemas/DataShare"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "detail data_shares",
+    "tags": [
+     "data_shares"
+    ]
+   },
+   "parameters": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "operationId": "update_data_shares",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "data_share": {
+          "type": "object"
+         }
+        },
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "data_share": {
+           "$ref": "#/components/schemas/DataShare"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "OK; an error is {\"error\": {\"code\", \"message\", \"type\"}} with 200."
+     }
+    },
+    "summary": "update data_shares",
+    "tags": [
+     "data_shares"
+    ]
+   }
   },
   "/api/datasets": {
    "get": {
@@ -22985,6 +23100,14 @@
    ],
    "schema": "DataReport"
   },
+  "data_shares": {
+   "operations": [
+    "list",
+    "detail",
+    "update"
+   ],
+   "schema": "DataShare"
+  },
   "datasets": {
    "operations": [
     "list",
@@ -23796,6 +23919,7 @@
   "data_apps": "no list or detail reached",
   "data_contracts": "no list or detail reached",
   "data_reports": "no list or detail reached",
+  "data_shares": "no list or detail reached",
   "datasets": "no list or detail reached",
   "downloads": "no list or detail reached",
   "event_rules": "no list or detail reached",
