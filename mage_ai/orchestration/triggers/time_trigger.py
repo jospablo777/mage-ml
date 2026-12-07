@@ -13,6 +13,11 @@ class TimeTrigger(ABC):
         self.trigger_interval = trigger_interval
 
     def run(self) -> None:
+        from mage_ai.orchestration import scheduler_lease
+
+        # Another host's scheduler runs this project: wait (scheduler_lease.py).
+        if not scheduler_lease.may_schedule():
+            return
         schedule_all()
         check_sla()
         check_datasets()

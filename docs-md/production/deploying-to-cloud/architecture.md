@@ -57,8 +57,13 @@ started on the same project anyway (a second `mage start`, two containers on one
 volume) says so in its log and waits: it schedules nothing until the first one stops, then
 takes over. Two schedulers that both ran without Redis each took the other's running block
 for an interrupted one and ran it again, and it never finished. The wait goes by a lock file
-in the project's data folder, so it covers schedulers that share that folder; schedulers on
-separate machines need `REDIS_URL`.
+in the project's data folder, so it covers schedulers that share that folder. Schedulers on
+separate machines that share the database wait the same way, by a lease in the database
+(`scheduler_lease`): the running scheduler renews it every 5 seconds; another one takes over
+when it has not been renewed for 30 seconds (`MAGE_SCHEDULER_LEASE_TTL_SECONDS`), or at once
+when the running one stops cleanly. A scheduler that finds its lease taken stops scheduling.
+To run several schedulers at once, set `REDIS_URL`; `MAGE_SCHEDULER_LEASE=off` turns the
+lease off.
 
 Whatever the locks, a trigger's occurrence (its execution date) runs once: the scheduler that
 creates its run claims it in the database, in the run's transaction, and a second scheduler's

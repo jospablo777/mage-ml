@@ -859,6 +859,19 @@ class PipelineScheduleOccurrence(BaseModel):
     )
 
 
+class SchedulerLease(BaseModel):
+    """
+    Which scheduler of a project runs, across hosts without Redis (scheduler_lease.py,
+    SCHEDULER_RUST.md 7f): one row per project, its holder and a version the holder bumps.
+    """
+
+    project = Column(String(255), nullable=False)
+    holder = Column(String(255), nullable=False)
+    version = Column(Integer, nullable=False, default=1)
+
+    __table_args__ = (UniqueConstraint('project', name='uq_scheduler_lease_project'),)
+
+
 def _claimant() -> str:
     import socket
 

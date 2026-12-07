@@ -70,10 +70,14 @@ def run_scheduler():
     # Held until the process ends; the kernel releases it if the process dies.
     scheduler_lock = hold_scheduler_lock()  # noqa: F841
     job_manager = get_job_manager()
+    lease = None
 
     def stop_jobs():
         if job_manager is not None:
             job_manager.stop()
+        # A waiting scheduler on another host takes over at its next check.
+        if lease is not None:
+            lease.release()
 
     # The scheduler stops its block runs and exits with the web server: one left behind
     # kept running pipelines next to the scheduler of the next server.
@@ -109,6 +113,12 @@ def run_scheduler():
         logging_format=SERVER_LOGGING_FORMAT,
         level=SERVER_VERBOSITY,
     )
+
+    # One scheduler per project across hosts without Redis, after the migrations made its
+    # table (scheduler_lease.py); the file lock above covers this host.
+    from mage_ai.orchestration import scheduler_lease
+
+    lease = scheduler_lease.start()
 
     try:
         if job_manager is not None:

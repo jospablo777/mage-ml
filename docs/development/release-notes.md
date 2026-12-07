@@ -59,6 +59,14 @@
   (800 KB instead of 20 MB for those 200 runs). Records written by earlier versions still
   compare and restore (I-952).
 
+### One scheduler per project across machines without Redis
+
+- Two schedulers on one database without `REDIS_URL` (two replicas of a deployment) each
+  took the other's running blocks for lost ones and ran them again; the lock file only
+  covered one machine. A scheduler now holds a lease in the database: a second one waits
+  and says who runs, and takes over within 30 seconds when the first stops answering, or at
+  once when it stops cleanly (I-961).
+
 ### Each trigger occurrence runs once
 
 - A trigger's run was created after a read found none for its execution date, so two
