@@ -5274,7 +5274,7 @@ dev = [
 
 [[package]]
 name = "mageml-engine"
-version = "0.2.5"
+version = "0.2.6"
 source = { editable = "packages/mageml-engine" }
 
 [[package]]
