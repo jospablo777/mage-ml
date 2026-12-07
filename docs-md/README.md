@@ -631,6 +631,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Output analysis](development/output-analysis.md)
 - [Pipeline environments](development/pipeline-environments.md)
 - [PostgreSQL data integrity with pandas and Polars](development/postgres-data-integrity.md)
+- [Project files: writing them safely](development/project-files.md)
 - [R blocks](development/r-blocks.md)
 - [Release notes](development/release-notes.md)
 - [v0.1.0](development/releases/v0.1.0.md)
