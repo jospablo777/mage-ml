@@ -86,6 +86,26 @@ class SchedulerLeaseTest(DBTestCase):
             self.assertFalse(second.renew())
         self.assertEqual(Row.query.filter(Row.project == self.project).count(), 1)
 
+    def test_a_holder_killed_on_this_host_is_taken_over_at_once(self):
+        # Restarted after an out-of-memory kill: no 30 s wait for its own old lease.
+        import os
+        import socket
+        import subprocess
+        import sys
+
+        dead = subprocess.Popen([sys.executable, '-c', 'pass'])
+        dead.wait()
+        Row.create(project=self.project, holder=f'{socket.gethostname()}:{dead.pid}:abcd1234',
+                   version=7)
+        with self.assertLogs(scheduler_lease.logger, level='INFO') as logs:
+            self.assertTrue(self.lease().renew())
+        self.assertTrue(any('process on this host is gone' in line for line in logs.output))
+        # A live holder on this host is still waited for.
+        Row.query.delete()
+        alive = f'{socket.gethostname()}:{os.getpid()}:x'
+        Row.create(project=self.project, holder=alive, version=1)
+        self.assertFalse(self.lease().renew())
+
     def test_passes_wait_without_the_lease(self):
         from mage_ai.orchestration.triggers.time_trigger import TimeTrigger
 

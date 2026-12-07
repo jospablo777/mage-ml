@@ -111,6 +111,11 @@ class SchedulerLease:
                 self.held = True
                 return True
             now = self.clock()
+            if _gone_from_this_host(holder):
+                # Killed on this host (out of memory, kill -9) and restarted: no need to wait
+                # for its lease to lapse.
+                return self._take_over(session, table, holder, version,
+                                       'its process on this host is gone')
             if self._seen != (holder, version):
                 self._seen, self._seen_at = (holder, version), now
                 if not self._said_waiting:
@@ -122,20 +127,25 @@ class SchedulerLease:
                 return False
             if now - self._seen_at < TTL_SECONDS:
                 return False
-            taken = session.execute(
-                update(table)
-                .where(table.c.project == self.project, table.c.holder == holder,
-                       table.c.version == version)
-                .values(holder=self.me, version=table.c.version + 1)
-            ).rowcount
-            session.commit()
-            if taken != 1:
-                return False
-            return self._took(f'{holder} stopped answering for {TTL_SECONDS:.0f} s')
+            return self._take_over(session, table, holder, version,
+                                   f'{holder} stopped answering for {TTL_SECONDS:.0f} s')
         except Exception:
             session.rollback()
             logger.exception('The scheduler lease could not be read or renewed.')
             return self.held
+
+    def _take_over(self, session, table, holder: str, version: int, why: str) -> bool:
+        # Names the (holder, version) seen: of two contenders, one updates the row.
+        taken = session.execute(
+            update(table)
+            .where(table.c.project == self.project, table.c.holder == holder,
+                   table.c.version == version)
+            .values(holder=self.me, version=table.c.version + 1)
+        ).rowcount
+        session.commit()
+        if taken != 1:
+            return False
+        return self._took(why)
 
     def _took(self, why: str) -> bool:
         self.held = True
@@ -177,6 +187,21 @@ class SchedulerLease:
         self.renew()
         self._thread = threading.Thread(target=beat, name='mage-scheduler-lease', daemon=True)
         self._thread.start()
+
+
+def _gone_from_this_host(holder: str) -> bool:
+    """A holder on this host whose process no longer exists. A reused pid reads as alive,
+    so the lease is then waited out: the safe way."""
+    try:
+        host, pid, _ = holder.rsplit(':', 2)
+        if host != socket.gethostname():
+            return False
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return True
+    except (ValueError, PermissionError, OSError):
+        return False
+    return False
 
 
 _lease: Optional[SchedulerLease] = None
