@@ -74,11 +74,14 @@ class OccurrenceTests(DBTestCase):
         date = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
         barrier = threading.Barrier(2)
         results, errors = [], []
+        # Made here: reading self.schedule.id in a thread refreshed the expired object through
+        # this thread's session, from both threads at once (a flake under load).
+        payload = self.payload(date)
 
         def scheduler():
             try:
                 barrier.wait(timeout=10)
-                results.append(PipelineRun.create(**self.payload(date)))
+                results.append(PipelineRun.create(**payload))
             except Exception as error:  # noqa: BLE001 - reported below
                 errors.append(error)
             finally:
