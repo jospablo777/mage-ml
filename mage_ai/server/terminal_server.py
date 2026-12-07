@@ -3,6 +3,7 @@ import codecs
 import json
 import os
 import re
+import signal
 import struct
 import sys
 from collections import deque
@@ -51,6 +52,14 @@ except OSError as error:
 '''
 
 
+_RESET_SIGNALS = tuple(
+    getattr(signal, name) for name in (
+        'SIGINT', 'SIGQUIT', 'SIGTERM', 'SIGHUP', 'SIGPIPE', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU',
+        'SIGCHLD', 'SIGXFSZ', 'SIGUSR1', 'SIGUSR2', 'SIGALRM', 'SIGWINCH',
+    ) if hasattr(signal, name)
+)
+
+
 def spawn_pty(argv, env=None, cwd=None, dimensions=(24, 80)):
     """
     Starts a shell on a new pty without forking the server. ptyprocess forks it and runs
@@ -74,6 +83,11 @@ def spawn_pty(argv, env=None, cwd=None, dimensions=(24, 80)):
             dict(env or os.environ),
             file_actions=[(os.POSIX_SPAWN_DUP2, replica, fd) for fd in (0, 1, 2)],
             setsid=True,
+            # The shell starts with every signal at its default and none blocked. A server
+            # started in the background from a script (`mage start ... &`) ignores SIGINT
+            # and SIGQUIT, and its shells inherited that: Ctrl-C stopped nothing (T1).
+            setsigdef=_RESET_SIGNALS,
+            setsigmask=(),
         )
     except BaseException:
         os.close(primary)
@@ -109,8 +123,20 @@ class SpawnedShellMixin:
         options['shell_command'] = self.shell_command
         options.update(kwargs)
         return SpawnedPty(
-            options['shell_command'], self.make_term_env(**options), options.get('cwd'),
+            options['shell_command'], terminal_env(self.make_term_env(**options)),
+            options.get('cwd'),
         )
+
+
+def terminal_env(env: dict) -> dict:
+    """The browser terminal is xterm.js: 256 colors and true color, so programs use them."""
+    env = dict(env)
+    if env.get('TERM') in (None, '', 'xterm', 'dumb'):
+        env['TERM'] = 'xterm-256color'
+    env.setdefault('COLORTERM', 'truecolor')
+    # macOS bash otherwise opens every terminal with a notice to switch to zsh.
+    env.setdefault('BASH_SILENCE_DEPRECATION_WARNING', '1')
+    return env
 
 
 def _alive(term) -> bool:
@@ -188,6 +214,16 @@ class MageUniqueTermManager(SpawnedShellMixin, AsyncSpawnMixin, terminado.Unique
         return term
 
 
+def may_close_terminal(own: str, name: str) -> bool:
+    """A tab closes its own terminal, or a terminal of the same user and page."""
+    if not own or not name:
+        return False
+    if name == own:
+        return True
+    prefix = own.rsplit('--', 1)[0]
+    return '--' in own and name.startswith(prefix + '--')
+
+
 class TerminalWebsocketServer(terminado.TermSocket):
     @property
     def term_command(self):
@@ -235,6 +271,7 @@ class TerminalWebsocketServer(terminado.TermSocket):
 
         term_name = self.get_argument('term_name', None, True)
         term_name = term_name if term_name else 'tty'
+        self._term_name = term_name
         self._logger.info("TermSocket.open: %s", term_name)
 
         # A terminal's clients get all its output, its recent output first. With
@@ -315,10 +352,33 @@ class TerminalWebsocketServer(terminado.TermSocket):
                 return self.send_json_message(
                     ['stdout', f'{command[1]}\nUnauthorized access to the terminal.'])
 
+        if command and command[0] == 'close':
+            return await self.__close(command[1] if len(command) > 1 else None)
+
         await self.__attach()
         if getattr(self, 'terminal', None) is None:
             return
         return terminado.TermSocket.on_message(self, json.dumps(command))
+
+    async def __close(self, term_name: str = None):
+        """Ends a terminal's shell when its tab closes; it used to run until the server stopped.
+
+        Only this connection's terminal or another tab of the same page (names share the
+        `user--page--` prefix) can be closed.
+        """
+        own = getattr(self, '_term_name', None)
+        name = term_name or own
+        if not may_close_terminal(own, name):
+            self._logger.warning('Terminal %s may not close terminal %s.', own, name)
+            return
+        if name not in getattr(self.term_manager, 'terminals', {}):
+            return
+        self._logger.info('Terminal %s closed by its tab.', name)
+        try:
+            await self.term_manager.terminate(name, force=True)
+        except Exception as error:
+            self._logger.warning('Terminal %s did not stop: %s', name, error)
+        self.term_manager.terminals.pop(name, None)
 
     async def __initialize_terminal(self, term_name: str, cwd: str = None):
         self.terminal = await self.term_manager.get_terminal_async(term_name, cwd=cwd)
@@ -337,15 +397,17 @@ class TerminalWebsocketServer(terminado.TermSocket):
         if buffered:
             self.on_pty_read(buffered)
 
-        # Turn enable-bracketed-paste off since it can mess up the output.
-        if self.term_command == 'bash':
-            try:
-                self.terminal.ptyproc.write(
-                    "bind 'set enable-bracketed-paste off' # Mage terminal settings command\r")
-            except (OSError, ValueError) as error:
-                # The shell exited as it started; the connection used to drop with no word.
-                self._logger.error('Terminal %s: its shell exited at start: %s', term_name, error)
-                self.send_json_message(['stdout', (
-                    f'The terminal\'s shell ({self.term_command}) exited as it started. '
-                    'Reload the page to start another; the server log has the details.\r\n'
-                )])
+        # The editor's terminal is a terminal emulator (xterm.js), which handles bracketed
+        # paste; bash's was turned off here for the line editor it replaced (T1).
+        try:
+            alive = self.terminal.ptyproc.isalive()
+            error = None
+        except (OSError, ValueError, AttributeError) as failed:
+            alive, error = False, failed
+        if not alive:
+            # The shell exited as it started; the connection used to drop with no word.
+            self._logger.error('Terminal %s: its shell exited at start: %s', term_name, error)
+            self.send_json_message(['stdout', (
+                f'The terminal\'s shell ({self.term_command}) exited as it started. '
+                'Reload the page to start another; the server log has the details.\r\n'
+            )])

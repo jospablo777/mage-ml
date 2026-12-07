@@ -117,12 +117,9 @@ class WebSocketAuthTest(AsyncHTTPTestCase):
 
     @gen_test
     async def test_a_shell_that_exits_as_it_starts_is_reported(self):
-        def write(_):
-            raise OSError(5, 'Input/output error')
-
         dead = SimpleNamespace(
             clients=[], read_buffer=deque(),
-            ptyproc=SimpleNamespace(write=write), kill=lambda: None,
+            ptyproc=SimpleNamespace(isalive=lambda: False), kill=lambda: None,
         )
 
         async def get_terminal_async(name, **kwargs):

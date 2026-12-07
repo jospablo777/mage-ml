@@ -1,53 +1,40 @@
-import Ansi from 'ansi-to-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import styled from 'styled-components';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { ThemeContext } from 'styled-components';
 
 import AuthToken from '@api/utils/AuthToken';
-import ClickOutside from '@oracle/components/ClickOutside';
-import KernelOutputType, {
-  DataTypeEnum,
-  DATA_TYPE_TEXTLIKE,
-} from '@interfaces/KernelOutputType';
-import Text from '@oracle/elements/Text';
+import KernelOutputType from '@interfaces/KernelOutputType';
+import dark from '@oracle/styles/themes/dark';
+import { ChevronDown, ChevronUp, Close } from '@oracle/icons';
 import {
-  CharacterStyle,
-  ContainerStyle,
-  InnerStyle,
-  InputStyle,
-  LineStyle,
-} from './index.style';
-import {
-  KEY_CODE_ARROW_DOWN,
-  KEY_CODE_ARROW_LEFT,
-  KEY_CODE_ARROW_RIGHT,
-  KEY_CODE_ARROW_UP,
-  KEY_CODE_BACKSPACE,
-  KEY_CODE_C,
-  KEY_CODE_CONTROL,
-  KEY_CODE_ENTER,
-  KEY_CODE_META,
-  KEY_CODE_V,
-} from '@utils/hooks/keyboardShortcuts/constants';
+  FONT_SIZE_STORAGE_KEY,
+  nextFontSize,
+  storedFontSize,
+  terminalShortcut,
+} from './keys';
+import { MONO_FONT_FAMILY_REGULAR } from '@oracle/styles/fonts/primary';
 import { OAUTH2_APPLICATION_CLIENT_ID } from '@api/constants';
-import { keysPresentAndKeysRecent, onlyKeysPresent } from '@utils/hooks/keyboardShortcuts/utils';
-import { pauseEvent } from '@utils/events';
+import { UNIT } from '@oracle/styles/units/spacing';
+import { get, set } from '@storage/localStorage';
 import { useKeyboardContext } from '@context/Keyboard';
 
+/*
+ * The editor's terminal: a terminal emulator (xterm.js) on the server's pty (terminado
+ * through terminal_server.py). Every key goes to the shell as typed, its output is applied
+ * as a terminal applies it (carriage returns, cursor moves, screen clears), and the pty
+ * knows the pane's size. The line editor this replaced printed each redraw of Python 3.13's
+ * REPL as a new line, and programs like vim and less did not work (T1).
+ */
+
 export const DEFAULT_TERMINAL_UUID = 'terminal';
-// Limit the number of lines for the terminal output; otherwise, typing in the terminal can become laggy.
-const TERMINAL_OUTPUT_LIMIT = 2500;
 
 type TerminalProps = {
+  // Kept for the callers that still pass them; the emulator handles editing itself.
   command?: string;
   commandHistory?: string[];
   commandIndex?: number;
   cursorIndex?: number;
-  externalKeyboardShortcuts?: (
-    event: any,
-    keyMapping: {
-      [key: string]: boolean;
-    },
-    keyHistory: number[],
-  ) => boolean;
+  externalKeyboardShortcuts?: (event: any, keyMapping: any, keyHistory: number[]) => boolean;
   focus?: boolean;
   lastMessage: WebSocketEventMap['message'] | null;
   oauthWebsocketData?: {
@@ -56,6 +43,8 @@ type TerminalProps = {
   };
   onFocus?: () => void;
   outputs?: KernelOutputType[];
+  // The terminal's output so far, written when the pane opens (switching tabs).
+  replay?: string;
   sendMessage: (message: string, keep?: boolean) => void;
   setCommand?: (prev: (value: string) => string) => void;
   setCommandHistory?: (prev: (value: string[]) => string[]) => void;
@@ -68,479 +57,521 @@ type TerminalProps = {
   width?: number;
 };
 
+const WrapperStyle = styled.div<{ background: string; width?: number }>`
+  height: 100%;
+  position: relative;
+  ${props => `
+    background-color: ${props.background};
+    ${props.width ? `width: ${props.width}px;` : 'width: 100%;'}
+  `}
+`;
+
+const ContainerStyle = styled.div`
+  height: 100%;
+  overflow: hidden;
+  padding: ${UNIT}px;
+  width: 100%;
+
+  .xterm {
+    height: 100%;
+  }
+
+  .xterm-viewport {
+    scrollbar-width: thin;
+  }
+`;
+
+// Find in the output: top right, over the terminal, as in an editor.
+const SearchStyle = styled.div<{ colors: { background: string; border: string; text: string } }>`
+  align-items: center;
+  font-family: ${MONO_FONT_FAMILY_REGULAR};
+  border-radius: ${UNIT / 2}px;
+  display: flex;
+  gap: ${UNIT / 2}px;
+  padding: ${UNIT / 2}px ${UNIT}px;
+  position: absolute;
+  right: ${UNIT * 3}px;
+  top: ${UNIT}px;
+  z-index: 3;
+  ${props => `
+    background-color: ${props.colors.background};
+    border: 1px solid ${props.colors.border};
+    color: ${props.colors.text};
+  `}
+
+  input {
+    background: transparent;
+    border: none;
+    color: inherit;
+    font-family: ${MONO_FONT_FAMILY_REGULAR};
+    font-size: 13px;
+    outline: none;
+    width: ${UNIT * 22}px;
+  }
+
+  button {
+    align-items: center;
+    background: transparent;
+    border: none;
+    border-radius: ${UNIT / 2}px;
+    color: inherit;
+    cursor: pointer;
+    display: flex;
+    padding: ${UNIT / 2}px;
+  }
+
+  button:hover {
+    ${props => `background-color: ${props.colors.border};`}
+  }
+`;
+
+const CountStyle = styled.span`
+  font-size: 12px;
+  min-width: ${UNIT * 8}px;
+  opacity: 0.75;
+  text-align: right;
+  white-space: nowrap;
+`;
+
+// The font size for a moment after a zoom, bottom right.
+const ZoomStyle = styled.div<{ colors: { background: string; border: string; text: string } }>`
+  font-family: ${MONO_FONT_FAMILY_REGULAR};
+  border-radius: ${UNIT / 2}px;
+  bottom: ${UNIT * 2}px;
+  font-size: 12px;
+  padding: ${UNIT / 2}px ${UNIT}px;
+  pointer-events: none;
+  position: absolute;
+  right: ${UNIT * 3}px;
+  z-index: 3;
+  ${props => `
+    background-color: ${props.colors.background};
+    border: 1px solid ${props.colors.border};
+    color: ${props.colors.text};
+  `}
+`;
+
+function isLight(color: string): boolean {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color || '');
+  if (!hex) {
+    return false;
+  }
+  const value = parseInt(hex[1], 16);
+  const [r, g, b] = [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.5;
+}
+
+// Opaque colors with 4.5:1 or more against the dark code background (black aside, which
+// programs use as a background). The palette's own "light" accents are translucent and
+// would draw faded text.
+const DARK_ANSI = {
+  black: '#5A5D68',
+  blue: '#7AA2FF',
+  brightBlack: '#8B8E99',
+  brightBlue: '#9DBBFF',
+  brightCyan: '#96ECFF',
+  brightGreen: '#5EE394',
+  brightMagenta: '#F59BD8',
+  brightRed: '#FF8A9B',
+  brightWhite: '#FFFFFF',
+  brightYellow: '#FFE385',
+  cyan: '#65E3FF',
+  green: '#3FD07A',
+  magenta: '#F07ACB',
+  red: '#FF6B81',
+  white: '#C9CBD1',
+  yellow: '#FFCC19',
+};
+
+// On a light background the bright ANSI colors (white, yellow, cyan) would vanish: these
+// are darker steps that keep 4.5:1 or more against it.
+const LIGHT_ANSI = {
+  black: '#24292F',
+  blue: '#0550AE',
+  brightBlack: '#57606A',
+  brightBlue: '#0969DA',
+  brightCyan: '#1B7C83',
+  brightGreen: '#1A7F37',
+  brightMagenta: '#7C5BC4',
+  brightRed: '#CF222E',
+  brightWhite: '#656D76',
+  brightYellow: '#7D4E00',
+  cyan: '#1B7C83',
+  green: '#116329',
+  magenta: '#8250DF',
+  red: '#A40E26',
+  white: '#57606A',
+  yellow: '#7D4E00',
+};
+
+function chromeColors(theme) {
+  const t = theme?.accent ? theme : dark;
+  return {
+    background: t.background?.popup || '#27292E',
+    border: t.borders?.light || '#2F3034',
+    text: t.content?.default || '#FFFFFF',
+  };
+}
+
+// The 16 ANSI colors from the editor's palette, so commands' colors match the editor.
+export function terminalTheme(theme) {
+  const t = theme?.accent ? theme : dark;
+  const background = t.background?.codeArea || '#1E1F24';
+  const foreground = t.content?.default || '#FFFFFF';
+
+  if (isLight(background)) {
+    return {
+      ...LIGHT_ANSI,
+      background,
+      cursor: '#0969DA',
+      cursorAccent: background,
+      foreground,
+      selectionBackground: 'rgba(9, 105, 218, 0.25)',
+    };
+  }
+
+  return {
+    ...DARK_ANSI,
+    background,
+    cursor: t.accent?.cyan || '#65E3FF',
+    cursorAccent: background,
+    foreground,
+    selectionBackground: 'rgba(101, 227, 255, 0.3)',
+  };
+}
+
+// What the server takes: a terminado command with the user's token.
+export function terminalMessage(oauth, command: (string | number)[]): string {
+  return JSON.stringify({ ...oauth, command });
+}
+
 function Terminal({
-  command: commandProp,
-  commandHistory: commandHistoryProp,
-  commandIndex: commandIndexProp,
-  cursorIndex: cursorIndexProp,
-  externalKeyboardShortcuts,
-  focus: focusProp,
   lastMessage,
   oauthWebsocketData: oauthWebsocketDataProp,
   onFocus,
-  outputs,
+  replay,
   sendMessage,
-  setCommand: setCommandProp,
-  setCommandHistory: setCommandHistoryProp,
-  setCommandIndex: setCommandIndexProp,
-  setCursorIndex: setCursorIndexProp,
-  setFocus: setFocusProp,
-  setStdout: setStdoutProp,
-  stdout: stdoutProp,
   uuid: terminalUUID = DEFAULT_TERMINAL_UUID,
   width,
 }: TerminalProps) {
-  const refContainer = useRef(null);
-  const refInner = useRef(null);
-
-  const [commandState, setCommandState] = useState<string>('');
-  const setCommand = useCallback((prev) => {
-    if (setCommandProp) {
-      return setCommandProp?.(prev);
-    }
-
-    return setCommandState(prev);
-  }, [setCommandProp]);
-  const command = useMemo(() => typeof commandProp !== 'undefined'
-    ? commandProp
-    : commandState
-  , [commandProp, commandState]);
-  const [commandHistoryState, setCommandHistoryState] = useState<string[]>([]);
-  const setCommandHistory = useCallback((prev) => {
-    if (setCommandHistoryProp) {
-      return setCommandHistoryProp?.(prev);
-    }
-
-    return setCommandHistoryState(prev);
-  }, [setCommandHistoryProp]);
-  const commandHistory = useMemo(() => typeof commandHistoryProp !== 'undefined'
-    ? commandHistoryProp
-    : commandHistoryState
-  , [commandHistoryProp, commandHistoryState]);
-  const [commandIndexState, setCommandIndexState] = useState<number>(0);
-  const setCommandIndex = useCallback((prev) => {
-    if (setCommandIndexProp) {
-      return setCommandIndexProp?.(prev);
-    }
-
-    return setCommandIndexState(prev);
-  }, [setCommandIndexProp]);
-  const commandIndex = useMemo(() => typeof commandIndexProp !== 'undefined'
-    ? commandIndexProp
-    : commandIndexState
-  , [commandIndexProp, commandIndexState]);
-  const [cursorIndexState, setCursorIndexState] = useState<number>(0);
-  const setCursorIndex = useCallback((prev) => {
-    if (setCursorIndexProp) {
-      return setCursorIndexProp?.(prev);
-    }
-
-    return setCursorIndexState(prev);
-  }, [setCursorIndexProp]);
-  const cursorIndex = useMemo(() => typeof cursorIndexProp !== 'undefined'
-    ? cursorIndexProp
-    : cursorIndexState
-  , [cursorIndexProp, cursorIndexState]);
-  const [focusState, setFocusState] = useState<boolean>(false);
-  const setFocus = useCallback((prev) => {
-    if (setFocusProp) {
-      return setFocusProp?.(prev);
-    }
-
-    return setFocusState(prev);
-  }, [setFocusProp]);
-  const focus = useMemo(() => typeof focusProp !== 'undefined'
-    ? focusProp
-    : focusState
-  , [focusProp, focusState]);
-  const [stdoutState, setStdoutState] = useState<string>();
-  const setStdout = useCallback((prev) => {
-    if (setStdoutProp) {
-      return setStdoutProp?.(prev);
-    }
-
-    return setStdoutState(prev);
-  }, [setStdoutProp]);
-  const stdout = useMemo(() => typeof stdoutProp !== 'undefined'
-    ? stdoutProp
-    : stdoutState
-  , [stdoutProp, stdoutState]);
+  const theme = useContext(ThemeContext);
+  const refContainer = useRef<HTMLDivElement>(null);
+  const refTerminal = useRef<any>(null);
+  const refFit = useRef<any>(null);
+  const refEnded = useRef<boolean>(false);
+  const refSearch = useRef<any>(null);
+  const refSearchInput = useRef<HTMLInputElement>(null);
+  const refResize = useRef<() => void>(null);
+  const [searching, setSearching] = useState<boolean>(false);
+  // Counts find shortcuts, so pressing it again with the bar open selects its text again.
+  const [searchRequests, setSearchRequests] = useState<number>(0);
+  const [query, setQuery] = useState<string>('');
+  const [results, setResults] = useState<{ count: number; index: number }>(null);
+  const [fontSize, setFontSize] = useState<number>(
+    () => storedFontSize(get(FONT_SIZE_STORAGE_KEY)),
+  );
+  const refFontSize = useRef(fontSize);
+  refFontSize.current = fontSize;
+  const [zoomShown, setZoomShown] = useState<boolean>(false);
+  const refSend = useRef(sendMessage);
+  refSend.current = sendMessage;
 
   const token = useMemo(() => new AuthToken(), []);
-  const oauthWebsocketData = useMemo(() => oauthWebsocketDataProp || ({
+  const oauth = useMemo(() => oauthWebsocketDataProp || ({
     api_key: OAUTH2_APPLICATION_CLIENT_ID,
     token: token.decodedToken.token,
-  }), [
-    oauthWebsocketDataProp,
-    token,
-  ]);
+  }), [oauthWebsocketDataProp, token]);
+  const refOauth = useRef(oauth);
+  refOauth.current = oauth;
 
+  const { setDisableGlobalKeyboardShortcuts } = useKeyboardContext();
+
+  const send = useCallback((command: (string | number)[]) => {
+    refSend.current?.(terminalMessage(refOauth.current, command));
+  }, []);
+
+  // One emulator per terminal (a tab), created in the browser only.
   useEffect(() => {
-    if (lastMessage) {
-      const msg = JSON.parse(lastMessage.data);
+    let disposed = false;
+    let observer: ResizeObserver;
+    let cleanup = () => null;
 
-      setStdout(prev => {
-        const p = prev || '';
-        if (msg[0] === 'stdout') {
-          const out = msg[1];
-          return p + out;
-        }
-        return p;
-      });
-    }
-  }, [
-    lastMessage,
-    setStdout,
-  ]);
-
-  const kernelOutputsUpdated: KernelOutputType[] = useMemo(() => {
-    if (typeof outputs !== 'undefined') {
-      return (outputs || []).slice(-TERMINAL_OUTPUT_LIMIT);
-    }
-
-    if (!stdout) {
-      return [];
-    }
-
-    // Filter out commands to configure settings
-    const splitStdout =
-      stdout
-        .split('\n')
-        .slice(-TERMINAL_OUTPUT_LIMIT)
-        .filter(d => !d.includes('# Mage terminal settings command'));
-
-    return splitStdout.map(d => ({
-      data: d,
-      execution_state: null,
-      type: DataTypeEnum.TEXT,
-    }));
-  }, [outputs, stdout]);
-
-  useEffect(() => {
-    if (refContainer.current && refInner.current) {
-      const height = refInner.current.getBoundingClientRect().height;
-      refContainer.current.scrollTo(0, height);
-    }
-  }, [
-    command,
-    kernelOutputsUpdated,
-    refContainer,
-    refInner,
-  ]);
-
-  const {
-    registerOnKeyDown,
-    setDisableGlobalKeyboardShortcuts,
-    unregisterOnKeyDown,
-  } = useKeyboardContext();
-
-  useEffect(() => () => {
-    unregisterOnKeyDown(terminalUUID);
-  }, [unregisterOnKeyDown, terminalUUID]);
-
-  function decreaseCursorIndex() {
-    return setCursorIndex(currIdx => currIdx > 0 ? currIdx - 1 : currIdx);
-  }
-  const increaseCursorIndex = useCallback(() => {
-    setCursorIndex(currIdx => (currIdx < command.length) ? currIdx + 1 : currIdx);
-  }, [command, setCursorIndex]);
-
-  const sendCommand = useCallback((cmd) => {
-    sendMessage(JSON.stringify({
-      ...oauthWebsocketData,
-      command: ['stdin', cmd],
-    }));
-    sendMessage(JSON.stringify({
-      ...oauthWebsocketData,
-      command: ['stdin', '\r'],
-    }));
-    if (cmd?.length >= 2) {
-      setCommandIndex(commandHistory.length + 1);
-      setCommandHistory(prev => prev.concat(cmd));
-      setCursorIndex(0);
-    }
-    setCommand('');
-  }, [
-    commandHistory,
-    sendMessage,
-    setCommand,
-    oauthWebsocketData,
-    setCommandHistory,
-    setCommandIndex,
-    setCursorIndex,
-  ]);
-
-  const handleCopiedText = useCallback((clipText) => {
-    const lines = clipText?.split(/\n/) || [];
-    if (lines.length > 1) {
-      const enteredLines = lines.slice(0, -1);
-      sendCommand(command + enteredLines.join('\n'));
-      const currentCommand = (lines.slice(-1)[0] || '').trim();
-      setCommand(currentCommand);
-      setCursorIndex(currentCommand.length);
-    } else {
-      setCommand(prev => prev + clipText);
-      setCursorIndex(command.length + clipText.length);
-    }
-  }, [
-    command,
-    sendCommand,
-    setCommand,
-    setCursorIndex,
-  ]);
-
-  registerOnKeyDown(
-    terminalUUID,
-    (event, keyMapping, keyHistory) => {
-      const {
-        code,
-        key,
-      } = event;
-
-      if (focus) {
-        if (externalKeyboardShortcuts && externalKeyboardShortcuts(event, keyMapping, keyHistory)) {
-          return;
-        } else {
-          pauseEvent(event);
-        }
-
-        if (onlyKeysPresent([KEY_CODE_CONTROL, KEY_CODE_C], keyMapping)) {
-          if (command?.length >= 0) {
-            sendMessage(JSON.stringify({
-              ...oauthWebsocketData,
-              command: ['stdin', command],
-            }));
-            sendMessage(JSON.stringify({
-              ...oauthWebsocketData,
-              command: ['stdin', '\x03'],
-            }));
-            setCursorIndex(0);
-          }
-          setCommand('');
-        } else {
-          if (KEY_CODE_BACKSPACE === code && !keyMapping[KEY_CODE_META]) {
-            const minIdx = Math.max(0, cursorIndex - 1);
-            setCommand(prev => prev.slice(0, minIdx) + prev.slice(cursorIndex));
-            setCursorIndex(currIdx => Math.max(0, currIdx - 1));
-          } else if (onlyKeysPresent([KEY_CODE_ARROW_LEFT], keyMapping)) {
-            decreaseCursorIndex();
-          } else if (onlyKeysPresent([KEY_CODE_ARROW_RIGHT], keyMapping)) {
-            increaseCursorIndex();
-          } else if (keysPresentAndKeysRecent([KEY_CODE_ARROW_UP], [KEY_CODE_ARROW_UP], keyMapping, keyHistory)) {
-            if (commandHistory.length >= 1) {
-              const idx = Math.max(0, commandIndex - 1);
-              setCommand(commandHistory[idx]);
-              setCommandIndex(idx);
-              setCursorIndex(commandHistory[idx]?.length || 0);
-            }
-          } else if (keysPresentAndKeysRecent([KEY_CODE_ARROW_DOWN], [KEY_CODE_ARROW_DOWN], keyMapping, keyHistory)) {
-            if (commandHistory.length >= 1) {
-              const idx = Math.min(commandHistory.length, commandIndex + 1);
-              const nextCommand = commandHistory[idx] || '';
-              setCommand(nextCommand);
-              setCommandIndex(idx);
-              setCursorIndex(nextCommand.length);
-            }
-          } else if (onlyKeysPresent([KEY_CODE_ENTER], keyMapping)) {
-            sendCommand(command);
-          } else if (onlyKeysPresent([KEY_CODE_META, KEY_CODE_C], keyMapping)) {
-            navigator.clipboard.writeText(window.getSelection().toString());
-          } else if (onlyKeysPresent([KEY_CODE_META, KEY_CODE_V], keyMapping)
-            || onlyKeysPresent([KEY_CODE_CONTROL, KEY_CODE_V], keyMapping)) {
-            if (typeof navigator?.clipboard === 'undefined') {
-              alert('Clipboard pasting is not allowed in insecure contexts. If your MageML '
-                + 'deployment is not secure but you still want to use clipboard paste, you '
-                + 'can override this setting (which should only be done temporarily) '
-                + 'on Chrome browsers by going to '
-                + '"chrome://flags/#unsafely-treat-insecure-origin-as-secure", '
-                + 'adding your origin to "Insecure origins treated as secure", '
-                + 'and enabling that setting.');
-            } else if (navigator?.clipboard?.readText) {
-              navigator.clipboard.readText()
-                .then(handleCopiedText)
-                .catch(err => alert(`${err}
-    For Chrome, users need to allow clipboard permissions for this site under \
-"Privacy and security" -> "Site settings".
-    For Safari, users need to allow the clipboard paste by clicking "Paste" \
-in the context menu that appears.`),
-                );
-            } else if (navigator?.clipboard?.read) {
-              navigator.clipboard.read()
-                .then(clipboardItems => {
-                  for (const clipboardItem of clipboardItems) {
-                    for (const type of clipboardItem.types) {
-                      if (type === 'text/plain') {
-                        return clipboardItem.getType(type);
-                      }
-                    }
-                  }
-                }).then(blob => blob.text())
-                .then(handleCopiedText)
-                .catch(err => alert(`${err}
-    For Firefox, users need to allow clipboard paste by setting the "dom.events.asyncClipboard.read" \
-preference in "about:config" to "true" and clicking "Paste" in the context menu that appears.`),
-                );
-            } else {
-              alert(`If pasting is not working properly, you may need to adjust some settings in your browser.
-
-    For Firefox, users need to allow clipboard paste by setting both the "dom.events.asyncClipboard.clipboardItem" \
-and "dom.events.asyncClipboard.read" preferences in "about:config" to "true" and clicking "Paste" in the context \
-menu that appears.
-    For Chrome, users need to allow clipboard permissions for this site under \
-"Privacy and security" -> "Site settings".
-    For Safari, users need to allow the clipboard paste by clicking "Paste" \
-in the context menu that appears.
-`);
-            }
-          } else if (!keyMapping[KEY_CODE_META] && !keyMapping[KEY_CODE_CONTROL] && key.length === 1) {
-            setCommand(prev => prev?.slice(0, cursorIndex) + key + prev?.slice(cursorIndex));
-            setCursorIndex(currIdx => currIdx + 1);
-          }
-        }
+    (async () => {
+      const [{ Terminal: XTerm }, { FitAddon }, { WebLinksAddon }, { SearchAddon },
+        { Unicode11Addon }] = await Promise.all([
+        import('@xterm/xterm'),
+        import('@xterm/addon-fit'),
+        import('@xterm/addon-web-links'),
+        import('@xterm/addon-search'),
+        import('@xterm/addon-unicode11'),
+      ]);
+      if (disposed || !refContainer.current) {
+        return;
       }
-    },
-    [
-      command,
-      commandHistory,
-      commandIndex,
-      externalKeyboardShortcuts,
-      focus,
-      kernelOutputsUpdated,
-      setCommand,
-      setCommandHistory,
-      setCommandIndex,
-      terminalUUID,
-    ],
-  );
+      const term = new XTerm({
+        allowProposedApi: true,
+        cursorBlink: true,
+        cursorStyle: 'bar',
+        fontFamily: MONO_FONT_FAMILY_REGULAR,
+        fontSize: refFontSize.current,
+        lineHeight: 1.2,
+        scrollback: 10000,
+        theme: terminalTheme(theme),
+      });
+      const fit = new FitAddon();
+      term.loadAddon(fit);
+      term.loadAddon(new WebLinksAddon((_event, uri) => window.open(uri, '_blank', 'noopener')));
+      const search = new SearchAddon();
+      term.loadAddon(search);
+      refSearch.current = search;
+      const searchResults = search.onDidChangeResults(({ resultCount, resultIndex }) => {
+        setResults({ count: resultCount, index: resultIndex });
+      });
+      term.loadAddon(new Unicode11Addon());
+      term.unicode.activeVersion = '11';
+      term.open(refContainer.current);
+      // The emulator, for tests that read its whole buffer (the page shows only a screen).
+      // @ts-ignore
+      refContainer.current.xterm = term;
+      refTerminal.current = term;
+      refFit.current = fit;
 
-  const lastCommand = useMemo(
-    () => kernelOutputsUpdated[kernelOutputsUpdated.length - 1]?.data,
-    [kernelOutputsUpdated],
-  );
+      const resize = () => {
+        try {
+          fit.fit();
+        } catch {
+          return;
+        }
+        send(['set_size', term.rows, term.cols]);
+      };
+      refResize.current = resize;
+      resize();
+      if (replay) {
+        term.write(replay);
+      }
+
+      // Copy with a selection; Ctrl-C without one goes to the shell (an interrupt).
+      // Find and zoom are the terminal's own keys (keys.ts); all else goes to the shell.
+      term.attachCustomKeyEventHandler((event: KeyboardEvent) => {
+        const copy = (event.metaKey || event.ctrlKey) && event.key === 'c';
+        if (event.type === 'keydown' && copy && term.hasSelection()) {
+          navigator.clipboard?.writeText(term.getSelection());
+          term.clearSelection();
+          return false;
+        }
+        const action = terminalShortcut(event);
+        if (action) {
+          if (event.type === 'keydown') {
+            event.preventDefault();
+            if (action === 'search') {
+              setSearching(true);
+              setSearchRequests(count => count + 1);
+            } else {
+              setFontSize(size => nextFontSize(size, action));
+            }
+          }
+          return false;
+        }
+        return true;
+      });
+      const data = term.onData((text: string) => {
+        if (refEnded.current) {
+          // Enter after the shell ended starts a new one.
+          refEnded.current = false;
+          term.reset();
+        }
+        send(['stdin', text]);
+      });
+      const textarea = term.textarea;
+      const focus = () => {
+        onFocus?.();
+        setDisableGlobalKeyboardShortcuts(true);
+      };
+      const blur = () => setDisableGlobalKeyboardShortcuts(false);
+      textarea?.addEventListener('focus', focus);
+      textarea?.addEventListener('blur', blur);
+
+      let timer;
+      observer = new ResizeObserver(() => {
+        clearTimeout(timer);
+        timer = setTimeout(resize, 50);
+      });
+      observer.observe(refContainer.current);
+
+      cleanup = () => {
+        clearTimeout(timer);
+        data.dispose();
+        searchResults.dispose();
+        textarea?.removeEventListener('focus', focus);
+        textarea?.removeEventListener('blur', blur);
+        setDisableGlobalKeyboardShortcuts(false);
+        term.dispose();
+        return null;
+      };
+    })();
+
+    return () => {
+      disposed = true;
+      observer?.disconnect();
+      cleanup();
+      refTerminal.current = null;
+      refSearch.current = null;
+      refResize.current = null;
+    };
+    // A new emulator per terminal; the theme updates below without one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [terminalUUID]);
+
+  useEffect(() => {
+    if (refTerminal.current) {
+      refTerminal.current.options.theme = terminalTheme(theme);
+    }
+  }, [theme]);
+
+  // Zoom: the new size, kept for this browser, and the rows and columns that now fit.
+  useEffect(() => {
+    set(FONT_SIZE_STORAGE_KEY, fontSize);
+    const term = refTerminal.current;
+    if (!term || term.options.fontSize === fontSize) {
+      return;
+    }
+    term.options.fontSize = fontSize;
+    refResize.current?.();
+    setZoomShown(true);
+    const timer = setTimeout(() => setZoomShown(false), 1200);
+    return () => clearTimeout(timer);
+  }, [fontSize]);
+
+  // Focus the find box once it is on the page; before that the keys would go to the shell.
+  useEffect(() => {
+    if (searching) {
+      refSearchInput.current?.focus();
+      refSearchInput.current?.select();
+    }
+  }, [searching, searchRequests]);
+
+  const decorations = useMemo(() => {
+    const light = isLight(terminalTheme(theme).background);
+    return {
+      activeMatchBackground: light ? '#FFB000' : '#FFCC19',
+      activeMatchColorOverviewRuler: light ? '#FFB000' : '#FFCC19',
+      matchBackground: light ? '#FFE9A8' : '#6B5A1A',
+      matchOverviewRuler: light ? '#D4A72C' : '#B39200',
+    };
+  }, [theme]);
+
+  const find = useCallback((text: string, backwards = false) => {
+    const search = refSearch.current;
+    if (!search) {
+      return;
+    }
+    if (!text) {
+      search.clearDecorations();
+      setResults(null);
+      return;
+    }
+    const options = { decorations, incremental: !backwards };
+    if (backwards) {
+      search.findPrevious(text, options);
+    } else {
+      search.findNext(text, options);
+    }
+  }, [decorations]);
+
+  const closeSearch = useCallback(() => {
+    refSearch.current?.clearDecorations();
+    setSearching(false);
+    setResults(null);
+    refTerminal.current?.focus();
+  }, []);
+
+  // The shell's output, applied as it arrives.
+  useEffect(() => {
+    if (!lastMessage || !refTerminal.current) {
+      return;
+    }
+    let message;
+    try {
+      message = JSON.parse(lastMessage.data);
+    } catch {
+      return;
+    }
+    if (message?.[0] === 'stdout') {
+      refTerminal.current.write(message[1]);
+    } else if (message?.[0] === 'disconnect') {
+      refEnded.current = true;
+      refTerminal.current.write(
+        '\r\n\x1b[2mThe shell ended. Press Enter to start a new one.\x1b[0m\r\n',
+      );
+    }
+  }, [lastMessage]);
+
+  const colors = chromeColors(theme);
+  let count = '';
+  if (query && results) {
+    count = results.count === 0
+      ? 'No results'
+      : `${results.index + 1} of ${results.count}${results.count >= 1000 ? '+' : ''}`;
+  }
 
   return (
-    <ContainerStyle
-      ref={refContainer}
-      width={width}
-    >
-      <ClickOutside
-        isOpen
-        onClick={() => {
-          onFocus?.();
-          setFocus(true);
-          setDisableGlobalKeyboardShortcuts(true);
-        }}
-        onClickOutside={() => {
-          setFocus(false);
-          setDisableGlobalKeyboardShortcuts(false);
-        }}
-        style={{
-          minHeight: '100%',
-        }}
-      >
-        <InnerStyle
-          ref={refInner}
-          width={width}
-        >
-          {kernelOutputsUpdated?.reduce((acc, kernelOutput: {
-            command?: string;
-            data: string;
-            type: DataTypeEnum;
-          }, idx: number) => {
-            if (idx == kernelOutputsUpdated.length - 1) {
-              return acc;
-            }
-            const {
-              command,
-              data: dataInit,
-              type: dataType,
-            } = kernelOutput || {};
-
-            let dataArray: string[] = [];
-            if (Array.isArray(dataInit)) {
-              dataArray = dataInit;
-            } else {
-              dataArray = [dataInit];
-            }
-            dataArray = dataArray.filter(d => d);
-
-            const arr = [];
-
-            dataArray.forEach((data: string, idxInner: number) => {
-              let displayElement;
-              if (DATA_TYPE_TEXTLIKE.includes(dataType)) {
-                // Replace difficult-to-read blue font with cyan font
-                const dataReplacedBlueFont = (data || '').replaceAll('[34;', '[36;');
-                displayElement = (
-                  <Text
-                    monospace
-                    preWrap
-                    // This used to be a no wrap Text component, but changing it
-                    // to no wrap for now. Please change it back if you see any issues.
-                  >
-                    {data && (
-                      <Ansi>
-                        {dataReplacedBlueFont}
-                      </Ansi>
-                    )}
-                  </Text>
-                );
+    <WrapperStyle background={terminalTheme(theme).background} width={width}>
+      <ContainerStyle data-testid="terminal" ref={refContainer} />
+      {searching && (
+        <SearchStyle colors={colors} data-testid="terminal-search" role="search">
+          <input
+            aria-label="Find in the terminal"
+            onChange={(event) => {
+              setQuery(event.target.value);
+              find(event.target.value);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                closeSearch();
+              } else if (event.key === 'Enter') {
+                event.preventDefault();
+                find(query, event.shiftKey);
               }
-
-              if (displayElement) {
-                const key = `command-${idx}-${idxInner}-${data}`;
-
-                if (!command) {
-                  arr.push(
-                    // <LineStyle key={key}>
-                    <div key={key}>
-                      {displayElement}
-                    </div>,
-                    // </LineStyle>,
-                  );
-                }
-              }
-            });
-
-            return acc.concat(arr);
-          }, [])}
-
-          {(
-            <InputStyle
-              focused={focus
-                && (command?.length === 0)}
-            >
-              <Text monospace>
-                <Text inline monospace>
-                  {lastCommand
-                    && ((Array.isArray(lastCommand) && lastCommand?.length >= 1 && typeof lastCommand?.[0] === 'string') || typeof lastCommand === 'string')
-                    && (
-                    <Ansi>
-                      {Array.isArray(lastCommand) ? lastCommand.join('\n') : lastCommand}
-                    </Ansi>
-                  )}
-                </Text>
-                {command?.split('').map(((char: string, idx: number, arr: string[]) => (
-                  <CharacterStyle
-                    focusBeginning={focus && cursorIndex === 0 && idx === 0}
-                    focused={
-                      focus &&
-                        (cursorIndex === idx + 1 ||
-                          cursorIndex >= arr.length && idx === arr.length - 1)
-                    }
-                    key={`command-${idx}-${char}`}
-                  >
-                    {char === ' ' && <>&nbsp;</>}
-                    {char === '\n' && <br />}
-                    {char !== ' ' && char}
-                  </CharacterStyle>
-                )))}
-              </Text>
-            </InputStyle>
-          )}
-        </InnerStyle>
-      </ClickOutside>
-    </ContainerStyle>
+              event.stopPropagation();
+            }}
+            placeholder="Find"
+            ref={refSearchInput}
+            value={query}
+          />
+          <CountStyle aria-live="polite">{count}</CountStyle>
+          <button
+            aria-label="Previous match"
+            onClick={() => find(query, true)}
+            title="Previous (Shift+Enter)"
+            type="button"
+          >
+            <ChevronUp size={UNIT * 1.5} />
+          </button>
+          <button
+            aria-label="Next match"
+            onClick={() => find(query)}
+            title="Next (Enter)"
+            type="button"
+          >
+            <ChevronDown size={UNIT * 1.5} />
+          </button>
+          <button
+            aria-label="Close find"
+            onClick={closeSearch}
+            title="Close (Escape)"
+            type="button"
+          >
+            <Close size={UNIT * 1.5} />
+          </button>
+        </SearchStyle>
+      )}
+      {zoomShown && (
+        <ZoomStyle colors={colors} data-testid="terminal-zoom">
+          {fontSize} px
+        </ZoomStyle>
+      )}
+    </WrapperStyle>
   );
 }
 

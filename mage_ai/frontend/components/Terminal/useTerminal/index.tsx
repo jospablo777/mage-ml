@@ -1,5 +1,5 @@
 import useWebSocket from 'react-use-websocket';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import AuthToken from '@api/utils/AuthToken';
 import Divider from '@oracle/elements/Divider';
@@ -58,6 +58,16 @@ export default function useTerminal({
   ]);
 
   const [items, setItemsState] = useState<CachedItemType[]>([]);
+  // Closing a tab ends its shell on the server; it used to run until the server stopped.
+  const refSendMessage = useRef<(message: string) => void>(null);
+  const closeShells = useCallback((uuids: string[]) => {
+    uuids.filter(uuid => uuid && uuid !== UUID_MAIN).forEach((uuid) => {
+      refSendMessage.current?.(JSON.stringify({
+        ...oauthWebsocketData,
+        command: ['close', `${user?.id}--${uuidTerminalController}--${uuid}`],
+      }));
+    });
+  }, [oauthWebsocketData, user?.id, uuidTerminalController]);
   const selectedItem: CachedItemType =
     useMemo(() => items?.find(item => item?.selected) || items?.[0], [items]);
 
@@ -173,6 +183,7 @@ export default function useTerminal({
 
     const index = items?.findIndex(({ uuid }) => uuid === uuidSelected);
     const values = items?.filter(({ uuid }) => uuid !== uuidSelected);
+    closeShells([uuidSelected]);
 
     if (values?.length === 0) {
       values.push(DEFAULT_ITEM);
@@ -182,7 +193,7 @@ export default function useTerminal({
 
     setItems(values, true);
     setItemsState(() => values);
-  }, [items]);
+  }, [closeShells, items]);
 
   // Run this only once on mount.
   useEffect(() => {
@@ -241,12 +252,13 @@ export default function useTerminal({
     queryParams: {
       term_name: `${user?.id}--${uuidTerminalController}--${selectedItem?.uuid}`,
     },
-    // shouldReconnect: (data) => {
-    //   return false;
-    // },
-    // onOpen
-    // onMessage
+    // The server closes the socket when the shell exits or the server restarts. Coming
+    // back starts a new shell; keys typed meanwhile are sent once it is open.
+    reconnectAttempts: 1000,
+    reconnectInterval: (attempt: number) => Math.min(500 * (2 ** attempt), 10_000),
+    shouldReconnect: () => true,
   }, !!selectedItem);
+  refSendMessage.current = sendMessage;
 
   useEffect(() => {
     if (lastMessage) {
@@ -320,9 +332,12 @@ export default function useTerminal({
         cursorIndex={cursorIndex?.[selectedItem?.uuid] || 0}
         externalKeyboardShortcuts={externalKeyboardShortcuts}
         focus={focus?.[selectedItem?.uuid] || false}
+        // One emulator per tab, which replays the tab's output when it opens.
+        key={selectedItem?.uuid}
         lastMessage={lastMessage}
         oauthWebsocketData={oauthWebsocketData}
         outputs={outputs}
+        replay={stdoutSelected}
         sendMessage={sendMessage}
         setCommand={prev => setCommand(selectedItem, prev)}
         setCommandHistory={prev => setCommandHistory(selectedItem, prev)}
@@ -350,6 +365,7 @@ export default function useTerminal({
     setCommandIndex,
     setCursorIndex,
     setFocus,
+    stdoutSelected,
     uuidTerminalController,
   ]);
 
@@ -399,6 +415,7 @@ export default function useTerminal({
       {
         uuid: 'Close all tabs',
         onClick: () => {
+          closeShells(items?.map(item => item?.uuid) || []);
           updateItems([DEFAULT_ITEM], true);
           hideContextMenu();
         },
@@ -431,6 +448,7 @@ export default function useTerminal({
     });
   }, [
     addItem,
+    closeShells,
     hideContextMenu,
     items,
     removeItem,

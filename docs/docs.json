@@ -363,6 +363,7 @@
             "group": "Developer experience",
             "pages": [
               "guides/developer-ux/code-editor",
+              "guides/developer-ux/terminal",
               "guides/developer-ux/block-dependency-tree",
               "guides/developer-ux/file-browser",
               "guides/developer-ux/sidekick",

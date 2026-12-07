@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from mage_ai.server.terminal_server import MageTermManager, spawn_pty
+from mage_ai.server.terminal_server import MageTermManager, spawn_pty, terminal_env
 
 
 class TerminalSpawnTest(unittest.TestCase):
@@ -65,6 +65,21 @@ class TerminalSpawnTest(unittest.TestCase):
             self.assertIs(manager.get_terminal('tty'), fresh)
         new_terminal.assert_not_called()
 
+    def test_a_terminal_says_it_shows_colors(self):
+        env = terminal_env({'TERM': 'xterm', 'PATH': '/bin'})
+        self.assertEqual(env['TERM'], 'xterm-256color')
+        self.assertEqual(env['COLORTERM'], 'truecolor')
+        self.assertEqual(env['BASH_SILENCE_DEPRECATION_WARNING'], '1')
+        # A TERM or COLORTERM the user chose stays.
+        env = terminal_env({'TERM': 'screen-256color', 'COLORTERM': '24bit'})
+        self.assertEqual((env['TERM'], env['COLORTERM']), ('screen-256color', '24bit'))
+
+    def test_new_terminals_get_the_color_environment(self):
+        manager = MageTermManager(shell_command=['bash'], max_terminals=2)
+        with patch('mage_ai.server.terminal_server.SpawnedPty') as spawned:
+            manager.new_terminal()
+        self.assertEqual(spawned.call_args.args[1]['TERM'], 'xterm-256color')
+
 
 @unittest.skipUnless(hasattr(os, 'posix_spawn'), 'POSIX terminals')
 class SpawnedShellTest(unittest.TestCase):
@@ -109,3 +124,74 @@ class SpawnedShellTest(unittest.TestCase):
     def test_a_shell_that_is_not_there_says_so(self):
         process = spawn_pty(['no-such-shell-mageml'], dict(os.environ))
         self.assertIn('could not start no-such-shell-mageml', self.output(process))
+
+    def test_a_server_that_ignores_ctrl_c_still_gives_its_shells_ctrl_c(self):
+        # `mage start ... &` from a script starts the server ignoring SIGINT. Its shells
+        # inherited that, and Ctrl-C in the browser terminal stopped nothing.
+        import signal
+        import sys
+
+        check = (
+            'import signal; '
+            'print("sigint=" + ("ignored" if signal.getsignal(signal.SIGINT) is '
+            'signal.SIG_IGN else "default"))'
+        )
+        before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        self.addCleanup(signal.signal, signal.SIGINT, before)
+        process = spawn_pty([sys.executable, '-c', check], dict(os.environ))
+        text = self.output(process)
+        self.assertIn('sigint=default', text)
+
+
+class ClosingATabTest(unittest.TestCase):
+    """A closed tab's shell used to run until the server stopped."""
+
+    def test_which_terminals_a_tab_may_close(self):
+        from mage_ai.server.terminal_server import may_close_terminal
+
+        own = '1--PortalTerminal--Main Mage'
+        self.assertTrue(may_close_terminal(own, own))
+        self.assertTrue(may_close_terminal(own, '1--PortalTerminal--brave_otter'))
+        self.assertFalse(may_close_terminal(own, '2--PortalTerminal--brave_otter'))
+        self.assertFalse(may_close_terminal(own, '1--OtherPage--brave_otter'))
+        self.assertFalse(may_close_terminal(own, '1--PortalTerminalX--a'))
+        self.assertFalse(may_close_terminal('tty', 'other'))
+        self.assertTrue(may_close_terminal('tty', 'tty'))
+        self.assertFalse(may_close_terminal(None, 'tty'))
+
+    @unittest.skipUnless(hasattr(os, 'posix_spawn'), 'POSIX terminals')
+    def test_closing_a_tab_ends_its_shell(self):
+        from mage_ai.server.terminal_server import TerminalWebsocketServer
+
+        manager = MageTermManager(shell_command=['bash'], max_terminals=4)
+        socket = object.__new__(TerminalWebsocketServer)
+        socket.term_manager = manager
+        socket._term_name = '1--Page--main'
+        socket._logger = SimpleNamespace(info=lambda *a: None, warning=lambda *a: None)
+
+        async def scenario():
+            kept = await manager.get_terminal_async('1--Page--main')
+            closed = await manager.get_terminal_async('1--Page--other')
+            foreign = await manager.get_terminal_async('2--Page--other')
+            pid = closed.ptyproc.pid
+            with patch('mage_ai.server.terminal_server.REQUIRE_USER_AUTHENTICATION', False), \
+                    patch('mage_ai.server.terminal_server.is_disable_pipeline_edit_access',
+                          return_value=False):
+                await socket.on_message('{"command": ["close", "1--Page--other"]}')
+                await socket.on_message('{"command": ["close", "2--Page--other"]}')
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                await asyncio.sleep(0.05)
+            names = sorted(manager.terminals)
+            alive = closed.ptyproc.isalive()
+            for term in (kept, foreign):
+                await term.terminate(force=True)
+            return names, alive
+
+        names, alive = asyncio.run(scenario())
+        self.assertEqual(names, ['1--Page--main', '2--Page--other'])
+        self.assertFalse(alive)

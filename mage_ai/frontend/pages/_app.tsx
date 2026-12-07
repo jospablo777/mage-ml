@@ -9,6 +9,8 @@ import { createRoot } from 'react-dom/client';
 
 import 'react-toastify/dist/ReactToastify.min.css';
 import '@styles/globals.css';
+// The editor's terminal (components/Terminal).
+import '@xterm/xterm/css/xterm.css';
 import '@components/Brand/brand.css';
 import '@styles/scss/main.scss';
 import '@styles/scss/themes/dark.scss';

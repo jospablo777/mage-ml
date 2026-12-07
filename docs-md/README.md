@@ -215,6 +215,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 ### Developer experience
 
 - [Writing data pipeline code](guides/developer-ux/code-editor.md)
+- [Terminal](guides/developer-ux/terminal.md)
 - [Block dependency tree](guides/developer-ux/block-dependency-tree.md)
 - [Browse all files](guides/developer-ux/file-browser.md)
 - [Pipeline sidekick](guides/developer-ux/sidekick.md)
