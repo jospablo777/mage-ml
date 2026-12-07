@@ -42,6 +42,54 @@ LOCK_TIMEOUT_SECONDS = float(os.getenv('MAGE_DUCKDB_LOCK_TIMEOUT', '300'))
 NEW_FILE_SECONDS = 5.0
 
 
+def project_database(database: str, repo_path: str = None) -> str:
+    """
+    DUCKDB_DATABASE as a path: a relative file is in the project, as Rust and R blocks (which
+    run in the project's folder) open it. Python opened it from the server's working
+    directory, so `mage start project` run from the project's parent wrote another file
+    there (I-949). A file that exists only there is still used, with a warning, so an
+    upgraded project keeps its data until it is moved.
+    """
+    if (
+        not database
+        or database.startswith((':memory:', 'md:', 'motherduck:'))
+        or '://' in database
+        or os.path.isabs(database)
+    ):
+        return database
+    if repo_path is None:
+        try:
+            from mage_ai.settings.repo import get_repo_path
+
+            repo_path = get_repo_path()
+        except Exception:
+            return database
+    if not repo_path:
+        return database
+    in_project = os.path.join(repo_path, database)
+    in_working_directory = os.path.abspath(database)
+    if (
+        os.path.exists(in_project)
+        or not os.path.exists(in_working_directory)
+        or os.path.abspath(in_project) == in_working_directory
+    ):
+        return in_project
+    if in_working_directory not in _warned:
+        _warned.add(in_working_directory)
+        print(
+            f'[DuckDB] DUCKDB_DATABASE {database} is a file relative to the project, '
+            f'{in_project}, and only {in_working_directory} exists: MageML before 0.7.0 '
+            'opened it from the working directory. That file is used now; move it into the '
+            'project (or give DUCKDB_DATABASE as an absolute path) so every block language '
+            'opens the same database.',
+            flush=True,
+        )
+    return in_working_directory
+
+
+_warned = set()
+
+
 def connect_waiting_for_lock(database: str, timeout: float = None, **kwargs):
     """
     duckdb.connect, waiting while another process holds the database file's write lock.
@@ -125,7 +173,7 @@ class DuckDB(BaseSQL):
             conn_kwargs = dict(
                 read_only=False,
             )
-            database_url = self.settings['database']
+            database_url = project_database(self.settings['database'])
             if database_url and database_url.startswith('md:'):
                 config = dict(
                     autoload_known_extensions=False,

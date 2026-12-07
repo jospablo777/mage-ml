@@ -78,7 +78,9 @@ def _namespace(provider: str, loader) -> Optional[Tuple[str, Dict]]:
         database = _setting(loader, 'DUCKDB_DATABASE')
         if not database:
             return None
-        return f'duckdb://{os.path.abspath(database)}', dict(schema='main')
+        from mage_ai.io.duckdb import project_database
+
+        return f'duckdb://{os.path.abspath(project_database(database))}', dict(schema='main')
     return None
 
 

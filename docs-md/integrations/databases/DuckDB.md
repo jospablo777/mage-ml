@@ -15,6 +15,12 @@ default:
   DUCKDB_SCHEMA: main
 ```
 
+`DUCKDB_DATABASE` is a file relative to the project (here `database` in the project's
+folder), an absolute path, `:memory:`, or `md:<name>` for MotherDuck. Python, SQL, R and
+Rust blocks open the same file wherever `mage start` runs from. Before 0.7.0, Python and
+SQL blocks opened a relative file from the server's working directory; a file found only
+there is still used, with a message to move it into the project.
+
 ## How to use
 
 1. Create a new pipeline or edit an existing pipeline.

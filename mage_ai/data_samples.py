@@ -359,7 +359,9 @@ def _reader(repo_path: str, profile: str, kind: str = 'postgres'):
         def read_duckdb(sql: str, params: List):
             import duckdb
 
-            path = config[ConfigKey.DUCKDB_DATABASE]
+            from mage_ai.io.duckdb import project_database
+
+            path = project_database(config[ConfigKey.DUCKDB_DATABASE])
             with duckdb.connect(path, read_only=True) as connection:
                 return frame(connection.execute(sql, params or []))
 
