@@ -416,6 +416,7 @@ transform <- function(messages, ...) {
 | `MAGE_RV` | `rv` on `PATH` | The rv executable |
 | `MAGE_RIG` | `rig` on `PATH` | The rig executable |
 | `MAGE_R_SYNC` | `check` | `check` fails a block when the library does not match `rv.lock`; `auto` runs `rv sync` first; `off` skips the check |
+| `MAGE_R_PLAN_TIMEOUT` | `600` | Seconds `rv plan` may take to ask the package repository, when the files alone do not show the library matches `rv.lock` |
 | `MAGE_R_TIMEOUT` | none | Seconds after which an R block is stopped |
 | `MAGE_R_CACHE_DIR` | `~/.cache/mage-ml/r` | Where Mage installs the `mageml` package |
 | `MAGE_R_TZ` | `UTC` | The time zone of R sessions |

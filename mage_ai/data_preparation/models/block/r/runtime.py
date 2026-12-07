@@ -447,12 +447,63 @@ def missing_packages(config: RConfig, names: List[str]) -> List[str]:
 
 
 def plan(config: RConfig) -> Dict:
-    """What `rv sync` would install and remove."""
-    output = _run(
-        [_executable(config.rv, 'rv'), 'plan', '--json'], cwd=config.project_dir,
-        env=tool_env(config),
-    )
+    """What `rv sync` would install and remove. It asks the package repository."""
+    timeout = float(os.getenv('MAGE_R_PLAN_TIMEOUT') or 600)
+    try:
+        output = _run(
+            [_executable(config.rv, 'rv'), 'plan', '--json'], cwd=config.project_dir,
+            env=tool_env(config), timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise REnvironmentError(
+            f'Checking the R library in {config.project_dir} against rv.lock (rv plan) did '
+            f'not finish in {timeout:.0f} s: it asks the package repository, which did not '
+            'answer. Check the network or the repository in rproject.toml, or set '
+            'MAGE_R_SYNC=off to run with the library as it is.',
+        )
     return json.loads(output)
+
+
+def _description_version(path: Path) -> Optional[str]:
+    try:
+        with open(path, encoding='utf-8', errors='replace') as file:
+            for line in file:
+                if line.startswith('Version:'):
+                    return line.split(':', 1)[1].strip()
+    except OSError:
+        return None
+    return None
+
+
+def library_matches_lock(config: RConfig, library: Path) -> bool:
+    """
+    Whether the library holds exactly the repository packages rv.lock pins, at their
+    versions, read from the files (no network). rv plan asks the package repository: it
+    took 86 s against Posit's repository for a library that matched (G12), on the first R
+    run after every start. A lock with a git, URL or local package, whose version does not
+    pin its content, is left to rv plan, as is any difference.
+    """
+    try:
+        with open(config.project_dir / 'rv.lock', 'rb') as file:
+            packages = tomllib.load(file).get('packages') or []
+    except (OSError, tomllib.TOMLDecodeError):
+        return False
+    wanted = {}
+    for package in packages:
+        source = package.get('source') or {}
+        if source.get('builtin'):
+            continue  # R's own library, which rv does not install.
+        if 'repository' not in source or not package.get('name'):
+            return False
+        wanted[package['name']] = str(package.get('version') or '')
+    if not wanted or not library.is_dir():
+        return False
+    installed = {
+        entry.name: _description_version(entry / 'DESCRIPTION')
+        for entry in library.iterdir()
+        if (entry / 'DESCRIPTION').is_file()
+    }
+    return installed == wanted
 
 
 def sync(config: RConfig) -> Dict:
@@ -582,7 +633,11 @@ def _prepare(config: RConfig) -> RLibraries:
                 'Rscript, or change r_version in rproject.toml and run `mage r sync`.',
             )
 
-        if config.sync != 'off' and not _checked_before(config):
+        if (
+            config.sync != 'off'
+            and not _checked_before(config)
+            and not library_matches_lock(config, library_path(config))
+        ):
             pending = plan(config)
             changes = (pending.get('installed') or []) + (pending.get('removed') or [])
             if changes:

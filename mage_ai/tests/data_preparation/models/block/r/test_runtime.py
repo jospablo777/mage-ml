@@ -289,6 +289,75 @@ class PrepareTest(RuntimeTestCase):
 
         self.assertEqual(self.prepare().rv, self.library)
 
+    def lock_the_library(self, extra=''):
+        """An rv.lock pinning exactly the library's packages, from a repository."""
+        entries = []
+        for name in runtime.EXCHANGE_PACKAGES:
+            (self.library / name / 'DESCRIPTION').write_text(
+                f'Package: {name}\nVersion: 1.2-3\nTitle: x\n')
+            entries.append(
+                f'[[packages]]\nname = "{name}"\nversion = "1.2-3"\n'
+                'source = { repository = "https://packagemanager.posit.co/cran/latest" }\n')
+        entries.append('[[packages]]\nname = "MASS"\nversion = "7.3-65"\n'
+                       'source = { builtin = true }\n')
+        (self.project / 'rv.lock').write_text(
+            'version = 2\nr_version = "4.6"\n\n' + '\n'.join(entries) + extra)
+
+    def test_a_library_that_matches_its_lock_needs_no_network(self):
+        # rv plan asks the repository: 86 s for a library that matched (G12).
+        self.lock_the_library()
+        self.pending = {'installed': [{'name': 'would-not-be-asked'}], 'removed': []}
+        self.assertEqual(self.prepare().rv, self.library)
+        self.assertNotIn('plan', self.calls)
+
+    def test_any_difference_from_the_lock_is_left_to_rv_plan(self):
+        cases = {
+            'version': lambda: (self.library / 'arrow' / 'DESCRIPTION').write_text(
+                'Package: arrow\nVersion: 9.9.9\n'),
+            'extra package': lambda: (
+                (self.library / 'stray').mkdir(),
+                (self.library / 'stray' / 'DESCRIPTION').write_text('Version: 1\n')),
+            'missing package': lambda: __import__('shutil').rmtree(self.library / 'arrow'),
+        }
+        for case, change in cases.items():
+            with self.subTest(case):
+                runtime._prepared.clear()
+                for path in self.cache.glob('checks/*'):
+                    path.unlink()
+                self.calls.clear()
+                self.lock_the_library()
+                if (self.library / 'stray').exists():
+                    __import__('shutil').rmtree(self.library / 'stray')
+                if not (self.library / 'arrow').exists():
+                    (self.library / 'arrow').mkdir()
+                    self.lock_the_library()
+                change()
+                try:
+                    self.prepare()
+                except runtime.REnvironmentError:
+                    pass
+                self.assertIn('plan', self.calls)
+
+    def test_a_git_package_in_the_lock_is_left_to_rv_plan(self):
+        self.lock_the_library(extra=(
+            '\n[[packages]]\nname = "tool"\nversion = "0.1"\n'
+            'source = { git = "https://example.com/tool", sha = "abc" }\n'))
+        self.prepare()
+        self.assertIn('plan', self.calls)
+
+    def test_a_plan_that_does_not_answer_says_what_to_do(self):
+        def slow(args, cwd=None, timeout=600, env=None):
+            if args[1] == 'plan':
+                raise subprocess.TimeoutExpired(args, timeout)
+            return self.fake_run(args, cwd=cwd, timeout=timeout, env=env)
+
+        os.environ['MAGE_R_PLAN_TIMEOUT'] = '30'
+        with patch.object(runtime, '_run', side_effect=slow), \
+                self.assertRaisesRegex(runtime.REnvironmentError,
+                                       r'did not finish in 30 s.*MAGE_R_SYNC=off'):
+            runtime.prepare(runtime.r_config(str(self.repo)))
+        os.environ.pop('MAGE_R_PLAN_TIMEOUT')
+
     def test_missing_library(self):
         import shutil
 

@@ -209,6 +209,13 @@ Run `mage r sync` or `rv sync` there, or set MAGE_R_SYNC=auto.
 
 With `MAGE_R_SYNC=auto`, MageML runs `rv sync` before the first R block instead.
 
+The check reads the files first: when every package of `rv.lock` comes from a repository
+and the library holds exactly those packages at those versions, R blocks start without
+asking the repository (under a second). Otherwise MageML runs `rv plan`, which asks the
+repository and can take a minute on a slow one; a lock with git or URL packages always
+does. If the repository does not answer within `MAGE_R_PLAN_TIMEOUT` seconds (600), the
+block stops and says so; `MAGE_R_SYNC=off` runs with the library as it is.
+
 ## System libraries on Linux
 
 Some packages build against system libraries: `sf` needs GDAL, GEOS, PROJ and udunits, for

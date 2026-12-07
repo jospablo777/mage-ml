@@ -195,6 +195,7 @@ See [R and Rust environments](../pipelines/python-workers.md#r-and-rust-environm
 | `MAGE_RV` | `rv` on `PATH` | The rv executable |
 | `MAGE_R_PROJECT_DIR` | `<project>/r`, then `<project>` | The folder with `rproject.toml` of the default environment |
 | `MAGE_R_SYNC` | `check` | `check` stops R blocks when the library does not match `rv.lock`; `auto` runs `rv sync` first; `off` skips the check |
+| `MAGE_R_PLAN_TIMEOUT` | `600` | Seconds `rv plan` may take to ask the package repository, when the files alone do not show the library matches `rv.lock` |
 
 ## Troubleshooting
 
