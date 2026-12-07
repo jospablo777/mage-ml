@@ -69,6 +69,11 @@ class RolloutTest(unittest.TestCase):
         os.utime(path, ns=(stamp, stamp))
 
     def records(self, label, kind=None):
+        # The challengers' records are written by a background thread: a read while it
+        # appends saw half a line in CI (I-947). The engine's readers skip such a line and
+        # read it whole the next time.
+        if models._shadow_queue is not None:
+            models._shadow_queue.join()
         lines = []
         for path in sorted((self.shadow / 'churn' / label).glob('*.jsonl')):
             lines += [json.loads(line) for line in path.read_text().splitlines()]
