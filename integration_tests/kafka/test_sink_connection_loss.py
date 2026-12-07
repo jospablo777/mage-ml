@@ -71,15 +71,34 @@ def test_a_sink_whose_connections_are_ended_writes_every_message(
     stop = threading.Event()
     ended = []
 
+    def engine_ports():
+        # The local ports of this test's engine's connections. Every engine names its
+        # connections mage-stream, and tests run in parallel: ending them all stopped another
+        # test's exactly-once stream in CI (I-945).
+        import psutil
+
+        process = psutil.Process(service.process.pid)
+        found = []
+        for each in [process] + process.children(recursive=True):
+            try:
+                found += [c.laddr.port for c in each.net_connections(kind='tcp')
+                          if c.raddr and c.raddr.port == int(pg.info.port)]
+            except psutil.Error:
+                continue
+        return found
+
     def end_connections():
-        # The sink's connections, not the test's: the engine names them mage-stream.
         while not stop.is_set():
             time.sleep(0.7)
             try:
+                ports = engine_ports()
+                if not ports:
+                    continue
                 with pg.cursor() as cursor:
                     cursor.execute(
                         "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity "
-                        "WHERE application_name = 'mage-stream' AND pid <> pg_backend_pid()")
+                        "WHERE application_name = 'mage-stream' AND pid <> pg_backend_pid() "
+                        'AND client_port = ANY(%s)', (ports,))
                     ended.append(cursor.fetchone()[0])
                 pg.commit()
             except Exception:  # noqa: BLE001 - the test's own connection is not ended
