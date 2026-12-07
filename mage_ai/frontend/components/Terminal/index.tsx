@@ -5,7 +5,10 @@ import { ThemeContext } from 'styled-components';
 import AuthToken from '@api/utils/AuthToken';
 import KernelOutputType from '@interfaces/KernelOutputType';
 import dark from '@oracle/styles/themes/dark';
+import useStatus from '@utils/models/status/useStatus';
 import { ChevronDown, ChevronUp, Close } from '@oracle/icons';
+import { fileHref, fileLinks } from './links';
+import { useRouter } from 'next/router';
 import {
   FONT_SIZE_STORAGE_KEY,
   nextFontSize,
@@ -255,6 +258,13 @@ function Terminal({
   width,
 }: TerminalProps) {
   const theme = useContext(ThemeContext);
+  const router = useRouter();
+  const { status } = useStatus({ delay: 0 });
+  // Read by the link provider, which the emulator keeps from when it was made.
+  const refRepoPath = useRef<string>(null);
+  refRepoPath.current = status?.repo_path || null;
+  const refBasePath = useRef<string>('');
+  refBasePath.current = router?.basePath || '';
   const refContainer = useRef<HTMLDivElement>(null);
   const refTerminal = useRef<any>(null);
   const refFit = useRef<any>(null);
@@ -328,6 +338,20 @@ function Terminal({
         setResults({ count: resultCount, index: resultIndex });
       });
       term.loadAddon(new Unicode11Addon());
+      // Paths of the project's files open them in the file editor, in a new tab (links.ts).
+      const files = term.registerLinkProvider({
+        provideLinks(y: number, callback) {
+          const text = term.buffer.active.getLine(y - 1)?.translateToString(true) || '';
+          const links = refRepoPath.current ? fileLinks(text, refRepoPath.current) : [];
+          callback(links.length ? links.map(link => ({
+            activate: () => window.open(fileHref(refBasePath.current, link), '_blank',
+              'noopener'),
+            decorations: { pointerCursor: true, underline: true },
+            range: { end: { x: link.end, y }, start: { x: link.start + 1, y } },
+            text: text.slice(link.start, link.end),
+          })) : undefined);
+        },
+      });
       term.unicode.activeVersion = '11';
       term.open(refContainer.current);
       // The emulator, for tests that read its whole buffer (the page shows only a screen).
@@ -402,6 +426,7 @@ function Terminal({
         clearTimeout(timer);
         data.dispose();
         searchResults.dispose();
+        files.dispose();
         textarea?.removeEventListener('focus', focus);
         textarea?.removeEventListener('blur', blur);
         setDisableGlobalKeyboardShortcuts(false);

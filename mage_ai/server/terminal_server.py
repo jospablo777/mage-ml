@@ -122,10 +122,12 @@ class SpawnedShellMixin:
         options = self.term_settings.copy()
         options['shell_command'] = self.shell_command
         options.update(kwargs)
-        return SpawnedPty(
-            options['shell_command'], terminal_env(self.make_term_env(**options)),
-            options.get('cwd'),
-        )
+        env = terminal_env(self.make_term_env(**options))
+        if options.get('cwd'):
+            # The shell's $PWD in the form the server names the project, not the resolved
+            # one (macOS /var is /private/var), so the paths it prints match the project's.
+            env['PWD'] = str(options['cwd'])
+        return SpawnedPty(options['shell_command'], env, options.get('cwd'))
 
 
 def terminal_env(env: dict) -> dict:
@@ -214,6 +216,21 @@ class MageUniqueTermManager(SpawnedShellMixin, AsyncSpawnMixin, terminado.Unique
         return term
 
 
+def project_folder():
+    """
+    Where a terminal's shell starts when the page names no folder: the project's. It used
+    to be the server's working directory, so `mage start proj` from the folder above
+    opened the shell there, and the project's paths in tracebacks did not match.
+    """
+    from mage_ai.settings.repo import get_repo_path
+
+    try:
+        folder = get_repo_path()
+    except Exception:
+        return None
+    return folder if folder and os.path.isdir(folder) else None
+
+
 def may_close_terminal(own: str, name: str) -> bool:
     """A tab closes its own terminal, or a terminal of the same user and page."""
     if not own or not name:
@@ -268,6 +285,7 @@ class TerminalWebsocketServer(terminado.TermSocket):
                 cwd = None
             if cwd is None:
                 self._logger.warning('Using default path for terminal cwd...')
+        cwd = cwd or project_folder()
 
         term_name = self.get_argument('term_name', None, True)
         term_name = term_name if term_name else 'tty'

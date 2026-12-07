@@ -195,3 +195,16 @@ class ClosingATabTest(unittest.TestCase):
         names, alive = asyncio.run(scenario())
         self.assertEqual(names, ['1--Page--main', '2--Page--other'])
         self.assertFalse(alive)
+
+
+class ShellFolderTest(unittest.TestCase):
+    def test_a_shell_starts_in_the_project_folder(self):
+        from mage_ai.server import terminal_server
+
+        folder = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, folder)
+        with patch('mage_ai.settings.repo.get_repo_path', return_value=folder):
+            self.assertEqual(terminal_server.project_folder(), folder)
+        # A project folder that is not there leaves the default.
+        with patch('mage_ai.settings.repo.get_repo_path', return_value=folder + '-gone'):
+            self.assertIsNone(terminal_server.project_folder())

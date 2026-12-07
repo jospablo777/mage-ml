@@ -21,7 +21,12 @@ redraw the screen work as in your own terminal, so you can use Python's REPL, `v
   Enter goes to the next, Shift+Enter to the previous, Escape returns to the shell.
 - **Zoom:** Cmd or Ctrl with `=` and `-` changes the font size, `0` restores
   13 px. The size is kept in this browser, and the shell is told the new rows and columns.
-- **Links:** URLs that commands print open in a new tab when clicked.
+- **Links:** URLs that commands print open in a new tab when clicked, and so do the
+  project's files: a path in a traceback (`File "/.../transformers/clean.py", line 12`),
+  from `ls`, `grep -n` or a compiler (`rust/src/blocks/sum.rs:7:5`) opens in the file
+  editor. Paths outside the project stay text.
+- **Where it starts:** the shell starts in the project's folder, whatever folder the server
+  was started from.
 - **Size:** the shell knows the pane's size and is told when it changes, so wide output and
   full-screen programs fit the pane.
 - **Several shells:** the Terminal page has a tab per shell; switching tabs shows that shell's

@@ -171,6 +171,28 @@ test('zoom changes the font size and the shell gets the new size', async ({ page
   await expect(page.getByTestId('terminal-zoom')).toContainText('13 px');
 });
 
+test('a project file in the output opens in the file editor', async ({ page }) => {
+  const rows = await openTerminal(page);
+  const t = token();
+  // As a traceback prints it: the absolute path under the project, with the line.
+  await type(page, `echo "  File \\"$PWD/io_config.yaml\\", line $((1+1)), in probe_${t}"`);
+  const printed = rows.getByText(new RegExp(`line 2, in probe_${t}`));
+  await expect(printed).toBeVisible();
+  const box = await printed.boundingBox();
+  const cols = await page.getByTestId('terminal').first()
+    // @ts-ignore
+    .evaluate(element => element.xterm.cols);
+  const width = (await rows.boundingBox()).width / cols;
+  const popup = page.waitForEvent('popup');
+  // The path starts after `  File "`, 8 columns in.
+  await page.mouse.move(box.x + width * 12, box.y + box.height / 2);
+  await page.mouse.click(box.x + width * 12, box.y + box.height / 2);
+  const editor = await popup;
+  await editor.waitForLoadState();
+  expect(editor.url()).toContain('/files?file_path=io_config.yaml');
+  await editor.close();
+});
+
 test('a tab can be renamed, and keeps its name and its shell after a reload', async ({
   page,
 }) => {
