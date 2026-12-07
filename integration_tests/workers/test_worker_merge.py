@@ -1,8 +1,10 @@
 """
 Python workers that run as one in MageML runs (environments/merges.py): two workers whose
 packages resolve at the same versions run in one merged environment, with the outputs they
-have apart; a worker on another pandas runs apart, and the block's log says why. Real uv,
-real environments, the scheduler's job path (fusion_verify.run_in_process).
+have apart; a worker on another pandas runs apart, and the block's log says why; workers
+whose packages resolve at the same versions but break each other when installed together
+run apart too. Real uv, real environments, the scheduler's job path
+(fusion_verify.run_in_process).
 """
 import os
 import shutil
@@ -10,7 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from integration_tests.workers.test_worker_pipelines import pipeline_of, run, write_worker
+from integration_tests.workers.test_worker_pipelines import (
+    pipeline_of,
+    run,
+    write_worker,
+)
 
 SAME = ['pandas==2.3.3', 'pyarrow==22.0.0']
 OTHER = ['pandas==2.2.3', 'pyarrow==22.0.0']
@@ -31,6 +37,27 @@ def double(frame, *args, **kwargs):
 '''
 
 
+def _package(root: Path, name: str, body: str) -> str:
+    """A one-module package built from source by uv; its file URL as a requirement."""
+    folder = root / name
+    (folder / 'src' / name).mkdir(parents=True)
+    (folder / 'src' / name / '__init__.py').write_text(body)
+    (folder / 'pyproject.toml').write_text(
+        f'[project]\nname = "{name}"\nversion = "1.0"\nrequires-python = ">=3.12"\n\n'
+        '[build-system]\nrequires = ["uv_build>=0.8,<0.12"]\n'
+        'build-backend = "uv_build"\n'
+    )
+    return f'{name} @ {folder.as_uri()}'
+
+
+# A package that refuses to load next to another, as a library can with a sibling's plugin
+# or a pandas it was not written for (pandas 3 and feast).
+CLASHY = """import importlib.util
+if importlib.util.find_spec('spoiler') is not None:
+    raise ImportError('clashy does not work next to spoiler')
+"""
+
+
 @pytest.fixture(scope='module')
 def project(mage_project, tmp_path_factory):
     from mage_ai.data_preparation import environments
@@ -38,7 +65,12 @@ def project(mage_project, tmp_path_factory):
     previous = os.environ.get(environments.ENVIRONMENTS_DIR_ENV)
     os.environ[environments.ENVIRONMENTS_DIR_ENV] = str(tmp_path_factory.mktemp('prepared'))
     folders = []
-    for name, dependencies in (('merge-a', SAME), ('merge-b', SAME), ('merge-old', OTHER)):
+    packages = tmp_path_factory.mktemp('packages')
+    clashy = _package(packages, 'clashy', CLASHY)
+    spoiler = _package(packages, 'spoiler', '')
+    for name, dependencies in (('merge-a', SAME), ('merge-b', SAME), ('merge-old', OTHER),
+                               ('merge-clashy', SAME + [clashy]),
+                               ('merge-spoiler', SAME + [spoiler])):
         folder = Path(mage_project, environments.WORKERS_DIR, name)
         folders.append(folder)
         write_worker(folder, name, '>=3.12,<3.13', dependencies)
@@ -113,5 +145,30 @@ def test_a_worker_on_other_versions_runs_apart_and_says_why(project):
         log = _log(pipeline_run, 'double')
         assert 'run apart' in log, log
         assert 'pandas' in log, log
+    finally:
+        pipeline.delete()
+
+
+def test_workers_whose_packages_break_each_other_run_apart_and_say_why(project):
+    from mage_ai.data_preparation.environments import merges
+    from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+    pipeline = pipeline_of(project, [
+        ('load', 'data_loader', 'merge-spoiler', LOAD),
+        ('double', 'transformer', 'merge-clashy', DOUBLE.replace(
+            "    import sys", "    import clashy  # noqa: F401\n    import sys")),
+    ])
+    try:
+        merges.refresh(pipeline, wait=True)
+        status = merges.read_status(merges.group_key(
+            merges.candidate_groups(merges.pipeline_workers(pipeline))[0]))
+        assert status['state'] == 'conflict', status
+        assert 'clashy does not work next to spoiler' in status['reason'], status
+
+        pipeline_run = run(pipeline)
+        assert pipeline_run.status == PipelineRun.PipelineRunStatus.COMPLETED
+        log = _log(pipeline_run, 'double')
+        assert 'run apart' in log, log
+        assert 'do not work together' in log, log
     finally:
         pipeline.delete()

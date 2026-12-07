@@ -479,6 +479,17 @@ tried again an hour later, or when a worker's lock changes; a run never fails be
 it. Workers on different Python versions, or whose versions would have to change to go
 together, stay apart.
 
+Same versions are not enough on their own: one worker's packages can break another's when
+both are installed (a plugin, an optional dependency a library looks for, or a library and
+a pandas it was not written for, as Feast and pandas 3). So after building the merged
+environment MageML imports all of its packages. A package that fails there but imports in
+its own worker keeps the workers apart, and the settings line and the block's log name it:
+"... run apart: their packages do not work together: with all of them installed, clashy:
+ImportError: ...". A package that fails in its own worker too (it needs a GPU or
+credentials) is not the merge's doing and does not stop it. With three or more workers,
+the ones that do go together still run as one. When you know two workers must stay apart,
+set `combine = false` in one of them.
+
 One environment also means one process for those workers' blocks: they share its memory,
 and a crash in one stops the blocks after it in the same process, as blocks of one worker
 do.

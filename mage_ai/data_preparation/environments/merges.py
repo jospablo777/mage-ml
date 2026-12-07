@@ -15,6 +15,11 @@ the environments folder. A run only reads it (merged_for): a ready merged enviro
 used, anything else runs the workers apart, as before, and the block's log says which and
 why. A merge can make a run faster; it can never fail one that would pass apart.
 
+Same versions are not enough: one worker's extra packages can break another's (plugins,
+entry points, optional dependencies a library looks for, as pandas 3 and feast). So a built
+merge imports all its packages; one that fails there and imports in its own worker's
+environment means the ecosystems clash, and the workers stay apart (state "conflict").
+
 Off: MAGE_WORKER_MERGE=off for the server, worker_merge: false in a pipeline's
 metadata.yaml, combine = false under a worker's [tool.mageml.worker].
 """
@@ -287,8 +292,11 @@ def _check(repo_path: str, group: List[NamedWorker]) -> Dict:
             try:
                 merged = _merged(members, status, None)
                 python = ensure(merged, log=lambda line: None)
-                _import_once(python, status['pins'])
-                status['state'] = 'ready'
+                clashes = _clashes(python, status['pins'], members)
+                if clashes:
+                    status.update(state='conflict', reason=_clash_reason(clashes))
+                else:
+                    status['state'] = 'ready'
             except Exception as error:
                 status.update(state='failed', reason=(
                     f'building their environment failed ({type(error).__name__}: {error}).'))
@@ -316,12 +324,12 @@ def _check(repo_path: str, group: List[NamedWorker]) -> Dict:
     return top
 
 
-def _import_once(python, pins: List[str]) -> None:
+def _import_failures(python, pins: List[str]) -> Optional[Dict[str, str]]:
     """
-    Imports the merged environment's packages once after it is built, as a worker's prepare
-    does (builds._import_once): the first load of new native libraries took 11.7 s on macOS
-    (13.4 s for the first merged run), 0.2 s after. Best effort: a package that does not
-    import here (a GPU, credentials) is left to the run.
+    Imports the packages of pins installed in an environment, in one process, as a worker's
+    prepare does (builds._import_once); returns module: error for those that fail, None when
+    it could not tell (a timeout). It is also the warm-up: the first load of new native
+    libraries took 11.7 s on macOS (13.4 s for the first merged run), 0.2 s after.
     """
     import subprocess
 
@@ -330,10 +338,46 @@ def _import_once(python, pins: List[str]) -> None:
 
     names = [n for n in (_requirement_name(pin) for pin in pins) if n]
     try:
-        subprocess.run([str(python), '-c', _IMPORT_ONCE, json.dumps(names)],
-                       capture_output=True, text=True, timeout=600)
+        result = subprocess.run([str(python), '-c', _IMPORT_ONCE, json.dumps(names)],
+                                capture_output=True, text=True, timeout=600)
     except (OSError, subprocess.SubprocessError):
-        pass
+        return None
+    failures = {}
+    for line in result.stdout.splitlines():
+        module, _, error = line.partition(': ')
+        if module and error:
+            failures[module.strip()] = error.strip()
+    return failures
+
+
+def _clashes(python, pins: List[str], members: List[NamedWorker]) -> Dict[str, str]:
+    """
+    The modules that import in their own worker's environment and fail in the merged one,
+    with the merged error. A module that fails apart too (it needs a GPU or credentials) is
+    not the merge's doing. Building the members' own environments costs time only when
+    something failed, and it happens in this background check, never in a run.
+    """
+    from .builds import ensure
+
+    merged = _import_failures(python, pins)
+    if not merged:
+        return {}
+    apart: set = set()
+    for member in members:
+        own = _import_failures(ensure(member, log=lambda line: None), pins)
+        if own is None:
+            # Not known apart: count every merged failure as the merge's, to stay safe.
+            return merged
+        apart.update(own)
+    return {module: error for module, error in merged.items() if module not in apart}
+
+
+def _clash_reason(clashes: Dict[str, str]) -> str:
+    shown = '; '.join(f'{module}: {error}'[:200] for module, error in
+                      sorted(clashes.items())[:3])
+    more = f' and {len(clashes) - 3} more' if len(clashes) > 3 else ''
+    return ('their packages do not work together: with all of them installed, '
+            f'{shown}{more}, which import in their own workers. They run apart.')
 
 
 def _reason(answer: Dict, members: List[NamedWorker]) -> str:

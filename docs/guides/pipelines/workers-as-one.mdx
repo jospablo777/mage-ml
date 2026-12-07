@@ -91,6 +91,13 @@ settings and the block's log say why, with uv's explanation after the colon:
 Pipeline runs keep Features worker and Loading worker apart: Because you require pandas==2.2.3 and pandas==2.3.3, we can conclude that your requirements are unsatisfiable.
 ```
 
+Workers can also stay apart with the same versions: after building their merged
+environment MageML imports every package in it, and a package that fails there but
+imports in its own worker means the two do not work together (as Feast and pandas 3). The
+line then reads "... apart: their packages do not work together: with all of them
+installed, ..." with the package and its error. See
+[Workers that run as one](/guides/pipelines/python-workers#workers-that-run-as-one).
+
 To keep workers apart on purpose: the switch under **Size and speed** for this pipeline,
 `combine = false` under `[tool.mageml.worker]` for one worker, or `MAGE_WORKER_MERGE=off`
 for the server.

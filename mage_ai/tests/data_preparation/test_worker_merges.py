@@ -155,6 +155,82 @@ class MergesTest(unittest.TestCase):
         self.assertEqual(status['state'], 'conflict')
         self.assertEqual([g['members'] for g in status['groups']], [['a', 'b']])
 
+    def check_with_imports(self, merged_failures, own_failures):
+        """_check with every group resolving, where importing the packages fails as given:
+        merged_failures in a merged environment, own_failures[alias] in a worker's own."""
+        def ensure(env, log):
+            if isinstance(env, merges.MergedWorker):
+                return '/merged/' + '+'.join(env.members)
+            return '/own/' + env.alias
+
+        def failures(python, pins):
+            if python.startswith('/merged/'):
+                if callable(merged_failures):
+                    return merged_failures(python[len('/merged/'):].split('+'))
+                return dict(merged_failures)
+            return own_failures.get(python.rsplit('/', 1)[1], {})
+
+        answer = dict(state='same', resolved=RESOLVED)
+        with patch('mage_ai.data_preparation.environments.manage.combine_check',
+                   return_value=answer), \
+                patch('mage_ai.data_preparation.environments.builds.ensure',
+                      side_effect=ensure), \
+                patch.object(merges, '_import_failures', side_effect=failures):
+            return merges._check('/p', list(self.workers.values()))
+
+    def test_packages_that_break_each_other_keep_the_workers_apart(self):
+        # Same versions resolve, but with all packages installed one does not import (as
+        # pandas 3 with feast); in its own worker it does.
+        status = self.check_with_imports(
+            {'feast': 'ImportError: cannot import name "x" from pandas'}, {})
+        self.assertEqual(status['state'], 'conflict')
+        self.assertIn('feast: ImportError', status['reason'])
+        self.assertIn('They run apart', status['reason'])
+        # Every pair clashes too, so no subgroup runs as one.
+        self.assertEqual(status['groups'], [])
+
+    def test_the_workers_that_do_not_clash_still_run_as_one(self):
+        # c's packages break the others'; a and b merge without it.
+        status = self.check_with_imports(
+            lambda members: {'feast': 'ImportError: x'} if 'c' in members else {}, {})
+        self.assertEqual(status['state'], 'conflict')
+        self.assertEqual([(g['members'], g['state']) for g in status['groups']],
+                         [(['a', 'b'], 'ready')])
+
+    def test_a_package_that_fails_apart_too_does_not_block_a_merge(self):
+        # It needs a GPU or credentials; the merge did not break it.
+        status = self.check_with_imports(
+            {'gpu_only': 'RuntimeError: no CUDA device'},
+            {'b': {'gpu_only': 'RuntimeError: no CUDA device'}})
+        self.assertEqual(status['state'], 'ready')
+
+    def test_when_a_workers_own_imports_are_unknown_the_failure_counts(self):
+        status = self.check_with_imports({'feast': 'ImportError: x'}, {'a': None})
+        self.assertEqual(status['state'], 'conflict')
+
+    def test_a_run_never_uses_a_group_whose_packages_clash(self):
+        status = self.check_with_imports({'feast': 'ImportError: x'}, {})
+        merges._write_status(merges.group_key(list(self.workers.values())), status)
+        self.assertEqual(merges.merged_for(self.pipeline, self.workers['a'])[0], None)
+
+    def test_import_failures_are_read_from_the_import_script(self):
+        import sys
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, folder)
+        with open(os.path.join(folder, 'brokenpkg.py'), 'w') as f:
+            f.write('raise ImportError("needs pandas<3")\n')
+        site = os.path.join(folder, 'brokenpkg-1.0.dist-info')
+        os.mkdir(site)
+        with open(os.path.join(site, 'METADATA'), 'w') as f:
+            f.write('Metadata-Version: 2.1\nName: brokenpkg\nVersion: 1.0\n')
+        with open(os.path.join(site, 'top_level.txt'), 'w') as f:
+            f.write('brokenpkg\n')
+        with open(os.path.join(site, 'RECORD'), 'w') as f:
+            f.write('brokenpkg.py,,\n')
+        with patch.dict(os.environ, {'PYTHONPATH': folder}):
+            failures = merges._import_failures(sys.executable, ['brokenpkg==1.0'])
+        self.assertEqual(failures, {'brokenpkg': 'ImportError: needs pandas<3'})
+
     def test_refresh_checks_once_and_not_again_until_due(self):
         calls = []
         with patch.object(merges, '_check',
