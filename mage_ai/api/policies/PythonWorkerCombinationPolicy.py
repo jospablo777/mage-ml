@@ -25,7 +25,7 @@ PythonWorkerCombinationPolicy.allow_read(
 )
 
 PythonWorkerCombinationPolicy.allow_write(
-    ['workers'],
+    ['pipeline_uuid', 'refresh', 'workers'],
     scopes=[OauthScope.CLIENT_PRIVATE],
     on_action=[constants.CREATE],
     condition=lambda policy: policy.has_at_least_editor_role(),

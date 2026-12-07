@@ -1,5 +1,18 @@
 # Release notes
 
+## Unreleased
+
+### Python workers that run as one
+
+- Pipeline runs use Python workers whose packages resolve at the same versions as one
+  environment: one process and one cold start for their blocks instead of one per worker.
+  MageML checks and builds it in the background, never while a run waits; until it is
+  ready, and whenever it cannot be built, runs use each worker as before. The pipeline's
+  settings (Size and speed) say which workers run as one and why others do not, with Check
+  now and a switch; each block's log says where it ran. The notebook keeps each worker
+  apart. Off with `worker_merge: false` per pipeline, `combine = false` per worker or
+  `MAGE_WORKER_MERGE=off`. Tutorial: [Run Python workers as one](../guides/pipelines/workers-as-one.md).
+
 ## MageML 0.8.0 (2026-12-07)
 
 ### Renamed columns keep their tags

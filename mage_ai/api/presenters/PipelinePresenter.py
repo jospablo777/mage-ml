@@ -38,6 +38,7 @@ class PipelinePresenter(BasePresenter):
         'variables',
         'variables_dir',
         'widgets',
+        'worker_merge',
     ]
 
     async def present(self, **kwargs):

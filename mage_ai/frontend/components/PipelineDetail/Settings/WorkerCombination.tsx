@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation } from 'react-query';
 
 import Button from '@oracle/elements/Button';
+import Checkbox from '@oracle/elements/Checkbox';
 import FlexContainer from '@oracle/components/FlexContainer';
 import Link from '@oracle/elements/Link';
 import Spacing from '@oracle/elements/Spacing';
@@ -24,7 +25,44 @@ type CombinationType = {
   sizes?: { [worker: string]: number };
   state: 'changes' | 'conflict' | 'kept_apart' | 'same' | 'unchecked';
   workers: string[];
+  // Whether this pipeline's runs use the workers as one environment (environments/merges.py).
+  merge?: MergeType;
 };
+
+type MergeGroupType = {
+  members: string[];
+  names: string[];
+  reason?: string;
+  ready_members?: string[];
+  saved_bytes?: number;
+  state: 'ready' | 'preparing' | 'failed' | 'changes' | 'conflict' | 'kept_apart' | 'unchecked';
+};
+
+type MergeType = {
+  groups: MergeGroupType[];
+  pipeline: boolean;
+  server: boolean;
+};
+
+// One line per group of workers: whether pipeline runs use them as one environment, and why
+// not. The headline states the point; the reason follows it.
+export function mergeLine(group: MergeGroupType): string {
+  const names = list(group.names);
+  if (group.state === 'ready') {
+    const ready = group.members
+      .filter(m => group.ready_members?.includes(m))
+      .map(m => group.names[group.members.indexOf(m)]);
+    return ready.length === group.members.length
+      ? `Pipeline runs use ${names} as one environment: same package versions.`
+      : `Pipeline runs use ${list(ready)} as one environment; the others run apart: `
+        + `${group.reason || 'other package versions.'}`;
+  }
+  if (group.state === 'preparing') {
+    return `MageML is preparing one environment for ${names}; until it is ready, runs use`
+      + ' each worker.';
+  }
+  return `Pipeline runs keep ${names} apart: ${group.reason || group.state}`;
+}
 
 const BarStyle = styled.div`
   border-radius: ${BORDER_RADIUS_SMALL}px;
@@ -55,8 +93,10 @@ function list(names: string[]): string {
 
 // Whether the Python workers a pipeline uses can run as one, said in one line; opened, what
 // each installs, what combining changes, its trade-off, and Combine into one worker.
-function WorkerCombination({ labels, pipelineUUID, workers }: {
+function WorkerCombination({ labels, mergeOn, onMergeChange, pipelineUUID, workers }: {
   labels?: { [worker: string]: string };
+  mergeOn?: boolean;
+  onMergeChange?: (on: boolean) => void;
   pipelineUUID: string;
   workers: string[];
 }) {
@@ -86,14 +126,34 @@ function WorkerCombination({ labels, pipelineUUID, workers }: {
     },
   );
 
+  const ask = (refresh?: boolean) => {
+    setError(null);
+    // @ts-ignore
+    check({ python_worker_combination: {
+      pipeline_uuid: pipelineUUID,
+      refresh: !!refresh,
+      workers,
+    } });
+  };
+
   useEffect(() => {
     if (workers.length >= 2) {
       setResult(null);
-      // @ts-ignore
-      check({ python_worker_combination: { workers } });
+      ask();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+
+  // While MageML prepares the shared environment, look again every 5 seconds.
+  const preparing = !!result?.merge?.groups?.some(g => g.state === 'preparing');
+  useEffect(() => {
+    if (!preparing) {
+      return;
+    }
+    const timer = setTimeout(() => ask(), 5000);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preparing, result]);
 
   if (workers.length < 2) {
     return null;
@@ -123,10 +183,44 @@ function WorkerCombination({ labels, pipelineUUID, workers }: {
         <>
           <Text small warning={result.state === 'conflict'}>{headline}</Text>
           {result.state === 'unchecked' && (
-            // @ts-ignore
-            <Link onClick={() => check({ python_worker_combination: { workers } })} small>
+            <Link onClick={() => ask(true)} small>
               Check again
             </Link>
+          )}
+          {result.merge && (
+            <Spacing mb={1} mt={1}>
+              {!result.merge.server ? (
+                <Text muted small>
+                  Pipeline runs use each worker apart: merging is off on this server
+                  (MAGE_WORKER_MERGE=off).
+                </Text>
+              ) : (
+                <>
+                  <Checkbox
+                    checked={mergeOn !== false}
+                    label="Run workers with the same package versions as one in pipeline runs"
+                    onClick={() => onMergeChange?.(mergeOn === false)}
+                  />
+                  <Text muted xsmall>
+                    One process and one environment instead of one per worker: faster
+                    starts, less memory. The notebook still runs each block in its own
+                    worker.
+                  </Text>
+                  {mergeOn !== false && result.merge.groups.map(group => (
+                    <Text
+                      key={group.members.join('+')}
+                      small
+                      warning={group.state === 'failed'}
+                    >
+                      {mergeLine(group)}
+                    </Text>
+                  ))}
+                  {mergeOn !== false && (
+                    <Link onClick={() => ask(true)} small>Check now</Link>
+                  )}
+                </>
+              )}
+            </Spacing>
           )}
           {!open && (
             <Link onClick={() => setOpen(true)} small>Show what each worker installs</Link>

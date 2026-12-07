@@ -1,0 +1,117 @@
+"""
+Python workers that run as one in MageML runs (environments/merges.py): two workers whose
+packages resolve at the same versions run in one merged environment, with the outputs they
+have apart; a worker on another pandas runs apart, and the block's log says why. Real uv,
+real environments, the scheduler's job path (fusion_verify.run_in_process).
+"""
+import os
+import shutil
+from pathlib import Path
+
+import pytest
+
+from integration_tests.workers.test_worker_pipelines import pipeline_of, run, write_worker
+
+SAME = ['pandas==2.3.3', 'pyarrow==22.0.0']
+OTHER = ['pandas==2.2.3', 'pyarrow==22.0.0']
+
+LOAD = '''
+import pandas as pd
+
+@data_loader
+def load(*args, **kwargs):
+    return pd.DataFrame({'x': range(1000), 'y': [i * 2 for i in range(1000)]})
+'''
+DOUBLE = '''
+@transformer
+def double(frame, *args, **kwargs):
+    import sys
+    print('python', sys.executable, flush=True)
+    return frame.assign(z=frame['x'] + frame['y'])
+'''
+
+
+@pytest.fixture(scope='module')
+def project(mage_project, tmp_path_factory):
+    from mage_ai.data_preparation import environments
+
+    previous = os.environ.get(environments.ENVIRONMENTS_DIR_ENV)
+    os.environ[environments.ENVIRONMENTS_DIR_ENV] = str(tmp_path_factory.mktemp('prepared'))
+    folders = []
+    for name, dependencies in (('merge-a', SAME), ('merge-b', SAME), ('merge-old', OTHER)):
+        folder = Path(mage_project, environments.WORKERS_DIR, name)
+        folders.append(folder)
+        write_worker(folder, name, '>=3.12,<3.13', dependencies)
+        environments.prepare(environments.named_workers(mage_project)[name], log=lambda _: None)
+    yield mage_project
+    for folder in folders:
+        shutil.rmtree(folder, ignore_errors=True)
+    if previous is None:
+        os.environ.pop(environments.ENVIRONMENTS_DIR_ENV, None)
+    else:
+        os.environ[environments.ENVIRONMENTS_DIR_ENV] = previous
+
+
+def _log(pipeline_run, name):
+    for block_run in pipeline_run.block_runs:
+        if block_run.block_uuid.startswith(name):
+            return block_run.logs.get('content') or ''
+    return ''
+
+
+def _frame(pipeline, pipeline_run, name):
+    block = next(b for u, b in pipeline.blocks_by_uuid.items() if u.startswith(name))
+    return block.get_outputs(execution_partition=pipeline_run.execution_partition)
+
+
+def test_same_version_workers_run_as_one_with_the_same_outputs(project):
+    from mage_ai.data_preparation.environments import merges
+    from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+    pipeline = pipeline_of(project, [
+        ('load', 'data_loader', 'merge-a', LOAD),
+        ('double', 'transformer', 'merge-b', DOUBLE),
+    ])
+    try:
+        assert merges.refresh(pipeline, wait=True)
+        status = merges.read_status(merges.group_key(
+            merges.candidate_groups(merges.pipeline_workers(pipeline))[0]))
+        assert status['state'] == 'ready', status
+
+        merged = run(pipeline)
+        assert merged.status == PipelineRun.PipelineRunStatus.COMPLETED
+        log = _log(merged, 'double')
+        assert 'run as one' in log, log
+
+        os.environ[merges.MERGE_ENV] = 'off'
+        try:
+            apart = run(pipeline)
+        finally:
+            os.environ.pop(merges.MERGE_ENV, None)
+        assert apart.status == PipelineRun.PipelineRunStatus.COMPLETED
+        assert 'run as one' not in _log(apart, 'double')
+
+        # The two runs ran in different interpreters and stored the same output.
+        assert _log(merged, 'double') != _log(apart, 'double')
+        assert str(_frame(pipeline, merged, 'double')) == str(_frame(pipeline, apart, 'double'))
+    finally:
+        pipeline.delete()
+
+
+def test_a_worker_on_other_versions_runs_apart_and_says_why(project):
+    from mage_ai.data_preparation.environments import merges
+    from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+    pipeline = pipeline_of(project, [
+        ('load', 'data_loader', 'merge-a', LOAD),
+        ('double', 'transformer', 'merge-old', DOUBLE),
+    ])
+    try:
+        merges.refresh(pipeline, wait=True)
+        pipeline_run = run(pipeline)
+        assert pipeline_run.status == PipelineRun.PipelineRunStatus.COMPLETED
+        log = _log(pipeline_run, 'double')
+        assert 'run apart' in log, log
+        assert 'pandas' in log, log
+    finally:
+        pipeline.delete()

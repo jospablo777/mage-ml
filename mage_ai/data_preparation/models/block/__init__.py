@@ -2068,6 +2068,8 @@ class Block(
 
         environment = self._pipeline_environment()
         if environment is not None:
+            if not from_notebook:
+                environment = self._merged_environment(environment)
             return self._execute_in_environment(environment, custom_code, input_vars, global_vars)
 
         decorated_functions = []
@@ -3375,6 +3377,29 @@ class Block(
                     environments.dynamic_block_problem(self.uuid, environment)
                 )
         return environment
+
+    def _merged_environment(self, environment):
+        """
+        In a pipeline run, the environment its Python workers share when they resolve at the
+        same versions and it is ready (environments/merges.py); else the block's own. The
+        block's log says which, and why not. The notebook never calls this.
+        """
+        from mage_ai.data_preparation import environments
+
+        if not isinstance(environment, environments.NamedWorker) or self.pipeline is None:
+            return environment
+        try:
+            from mage_ai.data_preparation.environments import merges
+
+            merged, note = merges.merged_for(self.pipeline, environment)
+        except Exception as error:
+            merged, note = None, (
+                f'Python worker {environment.display_name} runs apart: looking for a shared '
+                f'environment failed ({type(error).__name__}: {error}).'
+            )
+        if note:
+            print(note, flush=True)
+        return merged or environment
 
     def _execute_in_environment(self, environment, custom_code, input_vars, global_vars) -> List:
         from mage_ai.data_preparation import environments

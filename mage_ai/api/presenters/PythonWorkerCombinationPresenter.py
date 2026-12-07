@@ -6,6 +6,7 @@ class PythonWorkerCombinationPresenter(BasePresenter):
         'changes',
         'combined_size',
         'id',
+        'merge',
         'names',
         'reason',
         'saved_bytes',

@@ -434,6 +434,12 @@ function PipelineSettings({
                 ))}
               <WorkerCombination
                 labels={Object.fromEntries(workers.map(worker => [worker.name, worker.label]))}
+                mergeOn={(pipelineAttributes && 'worker_merge' in pipelineAttributes
+                  ? pipelineAttributes.worker_merge : pipeline?.worker_merge) !== false}
+                onMergeChange={on => setPipelineAttributes(prev => ({
+                  ...prev,
+                  worker_merge: on ? null : false,
+                }))}
                 pipelineUUID={pipelineUUID}
                 workers={usedWorkers}
               />
@@ -893,6 +899,8 @@ function PipelineSettings({
               name: pipelineAttributes?.name,
               retry_config: pipelineAttributes?.retry_config,
               block_fusion: pipelineAttributes?.block_fusion || null,
+              ...(pipelineAttributes && 'worker_merge' in pipelineAttributes
+                ? { worker_merge: pipelineAttributes.worker_merge } : {}),
               // Only the blocks whose worker changed. null, not a missing key: an empty
               // configuration would not be saved.
               blocks: blocks

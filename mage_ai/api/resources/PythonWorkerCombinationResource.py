@@ -11,6 +11,10 @@ class PythonWorkerCombinationResource(GenericResource):
     workers can run as one environment (environments.combine_check): same, changes,
     conflict, kept_apart or unchecked, with each worker's size and the bytes combining
     saves. Answers are kept by the workers' locks; a new question resolves with uv.
+
+    With pipeline_uuid, also merge: whether that pipeline's runs use the workers as one
+    environment (environments/merges.py describe), starting the check and build of any
+    group not checked yet; refresh: true checks again now (the "Check now" action).
     """
 
     @classmethod
@@ -29,4 +33,25 @@ class PythonWorkerCombinationResource(GenericResource):
             )
         except environments.PipelineEnvironmentError as error:
             raise ApiError(dict(code=400, message=str(error)))
+        pipeline_uuid = payload.get('pipeline_uuid')
+        if pipeline_uuid:
+            result['merge'] = await asyncio.to_thread(
+                cls._merge_state, get_repo_path(user=user), pipeline_uuid,
+                bool(payload.get('refresh')),
+            )
         return cls(dict(result, id='+'.join(result['workers'])), user, **kwargs)
+
+    @staticmethod
+    def _merge_state(repo_path: str, pipeline_uuid: str, refresh: bool) -> Dict:
+        from mage_ai.data_preparation.environments import merges
+        from mage_ai.data_preparation.models.pipeline import Pipeline
+
+        pipeline = Pipeline.get(pipeline_uuid, repo_path=repo_path)
+        if refresh:
+            for key in [merges.group_key(g) for g in
+                        merges.candidate_groups(merges.pipeline_workers(pipeline))]:
+                merges.forget(key)
+        # Not checked yet (or asked to check again): checked and built in the server's
+        # background, so the state below says "preparing" truthfully.
+        merges.refresh(pipeline)
+        return merges.describe(pipeline)

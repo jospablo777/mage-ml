@@ -345,6 +345,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Importing pipelines](guides/pipelines/importing-pipelines.md)
 - [Pipeline environments](guides/pipelines/pipeline-environments.md)
 - [Python workers](guides/pipelines/python-workers.md)
+- [Run Python workers as one](guides/pipelines/workers-as-one.md)
 - [Run records and reproducing runs](guides/pipelines/run-records.md)
 - [Change previews](guides/pipelines/change-previews.md)
 - [Datasets](guides/pipelines/datasets.md)

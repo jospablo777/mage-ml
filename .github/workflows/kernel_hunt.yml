@@ -1,0 +1,51 @@
+name: Kernel hunt
+
+# The kernel that stops taking runs after an interrupt (I-939), looked for on GitHub's
+# runner, where it happens, with jupyter_client and ipykernel alone (scripts/ci/kernel_hunt.py).
+# Run by hand; each mode in its own job, so one hang does not hide the other's answer.
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Interrupts per mode
+        default: "200"
+
+permissions:
+  contents: read
+
+jobs:
+  hunt:
+    name: Kernel hunt (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [signal, message]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # The versions MageML ships (uv.lock), so an answer here holds for MageML.
+      - name: Install the kernel packages MageML pins
+        run: |
+          python -m pip install uv==0.11.29
+          for name in ipykernel jupyter-client pyzmq; do
+            version=$(python3 -c "import re,sys; t=open('uv.lock').read(); print(re.search(r'name = \"$name\"\nversion = \"([^\"]+)\"', t).group(1))")
+            echo "$name==$version" >> kernel-packages.txt
+          done
+          cat kernel-packages.txt
+          uv pip install --system -r kernel-packages.txt py-spy
+      - name: Interrupt and run again, ${{ inputs.rounds }} times
+        # py-spy reads another process's memory: the runner allows it with sudo.
+        run: |
+          sudo -E env "PATH=$PATH" python scripts/ci/kernel_hunt.py --rounds "${{ inputs.rounds }}" \
+            --mode ${{ matrix.mode }} --out kernel-hunt
+      - name: Keep what the hunt found
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: kernel-hunt-${{ matrix.mode }}
+          path: kernel-hunt/
+          retention-days: 14

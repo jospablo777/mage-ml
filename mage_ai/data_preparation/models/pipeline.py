@@ -131,6 +131,8 @@ class Pipeline:
         # 'chains' runs each chain of blocks as one stage, 'off' runs blocks one by one;
         # unset means the default, chains (orchestration/fusion.py, block-fusion.md).
         self.block_fusion = None
+        # False keeps the pipeline's Python workers apart in its runs (environments/merges.py).
+        self.worker_merge = None
         # Store every block's output in production runs, for debugging: compiled chains of
         # Rust and R blocks then compute each block's output (block/plans.py).
         self.keep_block_outputs = False
@@ -1014,6 +1016,7 @@ class Pipeline:
 
         self.block_configs = config.get('blocks') or []
         self.block_fusion = config.get('block_fusion')
+        self.worker_merge = config.get('worker_merge')
         self.keep_block_outputs = bool(config.get('keep_block_outputs', False))
         self.environment = config.get('environment')
         self.cache_block_output_in_memory = config.get('cache_block_output_in_memory', False)
@@ -1214,6 +1217,8 @@ class Pipeline:
         # Saved only when set, so pipelines without it keep their metadata.yaml as is.
         if self.block_fusion:
             base['block_fusion'] = self.block_fusion
+        if self.worker_merge is False:
+            base['worker_merge'] = False
         if self.keep_block_outputs:
             base['keep_block_outputs'] = True
         if self.environment:
@@ -1539,8 +1544,13 @@ class Pipeline:
         if 'environment' in data:
             data = {**data, 'environment': normalized_environment(data.get('environment'))}
 
+        if 'worker_merge' in data:
+            # Only false is kept: on is the default.
+            data = {**data, 'worker_merge': False if data.get('worker_merge') is False else None}
+
         for key in [
             'block_fusion',
+            'worker_merge',
             'cache_block_output_in_memory',
             'environment',
             'keep_block_outputs',

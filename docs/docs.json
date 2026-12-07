@@ -523,6 +523,7 @@
               "guides/pipelines/importing-pipelines",
               "guides/pipelines/pipeline-environments",
               "guides/pipelines/python-workers",
+              "guides/pipelines/workers-as-one",
               "guides/pipelines/run-records",
               "guides/pipelines/change-previews",
               "guides/pipelines/datasets",

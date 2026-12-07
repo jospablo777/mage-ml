@@ -141,6 +141,8 @@ export default interface PipelineType {
   concurrency_config?: ConcurrencyConfigType;
   block_fusion?: string;
   block_fusion_default?: string;
+  // false keeps the pipeline's Python workers apart in its runs (environments/merges.py).
+  worker_merge?: boolean | null;
   keep_block_outputs?: boolean;
   // When the pipeline last compiled; null when it has no Python, R or Rust blocks.
   last_compiled?: LastCompiledType;

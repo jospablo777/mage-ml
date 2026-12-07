@@ -455,5 +455,33 @@ image holds their packages once, and the service runs their blocks in one proces
 chain of blocks no longer stops between them. Their blocks run with the versions they
 would have apart. The export's notes say which workers it combined and how much smaller
 the image is. A worker with `combine = false` stays apart, and `MAGE_EXPORT_MERGE_WORKERS=0`
-keeps every worker apart. In MageML runs each worker keeps its own environment; the
-pipeline's settings say which of its workers could run as one.
+keeps every worker apart. Pipeline runs in MageML do the same (next section).
+
+## Workers that run as one
+
+In pipeline runs (triggers, schedules, the API), workers whose packages resolve together at
+the versions their own `uv.lock` files hold run as one environment: one process and one
+cold start instead of one per worker, and one environment on disk. Each block runs with the
+same package versions it has in its own worker. The notebook always runs a block in its own
+worker, so what you test by hand is what that worker declares.
+
+| What | Where |
+|---|---|
+| Whether a pipeline's workers run as one, and why not | Pipeline settings, **Size and speed**: one line per group, for example "Pipeline runs use Feast worker and Model worker as one environment: same package versions." |
+| Check again now (after changing a worker's packages, for example) | **Check now** under that line |
+| Which environment a block ran in | The block's log in the run: "Python workers Feast worker, Model worker run as one: same package versions." or "... run apart: pandas 3.0.1 to 2.2.3 in feast." |
+| Turn it off for one pipeline | The switch under **Size and speed**, or `worker_merge: false` in the pipeline's `metadata.yaml` |
+| Turn it off for one worker | `combine = false` under `[tool.mageml.worker]` in its `pyproject.toml` |
+| Turn it off for the server | `MAGE_WORKER_MERGE=off` |
+
+MageML checks whether workers can run as one, and builds their environment, in the
+background of the scheduler when a run starts (and of the server when you open the
+settings or press **Check now**), never while a run waits: until the environment is ready,
+runs use each worker as before. A check or build that fails is shown with its reason and
+tried again an hour later, or when a worker's lock changes; a run never fails because of
+it. Workers on different Python versions, or whose versions would have to change to go
+together, stay apart.
+
+One environment also means one process for those workers' blocks: they share its memory,
+and a crash in one stops the blocks after it in the same process, as blocks of one worker
+do.

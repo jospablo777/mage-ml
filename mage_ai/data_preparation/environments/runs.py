@@ -69,6 +69,8 @@ def _missing_module_hint(environment, message: str, details: str) -> Optional[st
     MageML's modules (a connector from a block template) that needs it."""
     import re
 
+    # A merged environment (merges.py): the package goes into the block's own worker.
+    environment = getattr(environment, 'worker', None) or environment
     match = re.search(r"No module named '([^']+)'", message)
     if not match or not isinstance(environment, NamedWorker):
         return None
@@ -139,8 +141,13 @@ def _exit_message(environment, code: int) -> str:
     """Why a worker's process ended before the block's result, said for people."""
     import signal
 
+    merged = getattr(environment, 'members', None)
+    environment = getattr(environment, 'worker', None) or environment
     who = (f'Python worker "{environment.alias}"' if isinstance(environment, NamedWorker)
            else "The pipeline environment's Python")
+    if merged:
+        others = ', '.join(m for m in merged if m != getattr(environment, 'alias', None))
+        who += f' (in the environment it shares with {others})'
     number = None
     if code is not None and code < 0:
         number = -code

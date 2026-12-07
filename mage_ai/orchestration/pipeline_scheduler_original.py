@@ -230,9 +230,26 @@ class PipelineScheduler:
             status=PipelineRun.PipelineRunStatus.RUNNING,
         )
         self.__record_run()
+        self.__prepare_worker_merges()
         if should_schedule:
             self.schedule()
         return True
+
+    def __prepare_worker_merges(self) -> None:
+        """
+        Checks, in the background of this long-lived process, whether the pipeline's Python
+        workers can run as one environment, and builds it (environments/merges.py); runs use
+        it once ready. Never blocks or fails the run.
+        """
+        try:
+            from mage_ai.data_preparation.environments import merges
+
+            merges.refresh(self.pipeline)
+        except Exception as error:
+            self.logger.warning(
+                f'Checking whether the Python workers can run as one failed: {error}',
+                **self.build_tags(),
+            )
 
     def __check_variables(self) -> Optional[str]:
         """
