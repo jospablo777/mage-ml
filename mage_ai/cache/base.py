@@ -1,3 +1,4 @@
+import logging
 import os
 from typing import Any, Dict, List, Union
 
@@ -8,6 +9,11 @@ from mage_ai.cache.constants import (
 from mage_ai.data_preparation.repo_manager import RepoConfig, get_repo_config
 from mage_ai.data_preparation.storage.local_storage import LocalStorage
 from mage_ai.settings.repo import get_repo_path, get_variables_dir
+
+logger = logging.getLogger(__name__)
+
+# Cache files that could not be written, each said once.
+_UNWRITABLE = set()
 
 
 class BaseCache():
@@ -56,7 +62,17 @@ class BaseCache():
         return self.get(self.cache_key)
 
     def set(self, key: str, value: Any) -> None:
-        self.storage.write_json_file(self.build_path(key), value)
+        path = self.build_path(key)
+        try:
+            self.storage.write_json_file(path, value)
+        except OSError as error:
+            # A cache is never needed to be right: when the disk refuses it (full, read-only),
+            # it stays in memory. Raising here made the pipelines list fail on a full disk.
+            if key == self.cache_key:
+                self._temp_data = value
+            if path not in _UNWRITABLE:
+                _UNWRITABLE.add(path)
+                logger.warning(f'A cache could not be saved ({error}); it is kept in memory.')
 
     def get_set(self, key: str, value: Any) -> Union[Dict, List]:
         value_fetched = self.get(key)

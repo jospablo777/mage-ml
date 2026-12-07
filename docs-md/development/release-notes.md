@@ -18,6 +18,13 @@
   that stays busy and silent for 30 seconds after an interrupt while another block waits
   (I-939, seen in CI's logs).
 
+### A full disk no longer stops the server
+
+- With the disk under `MAGE_DATA_DIR` full, the server did not start (a cache it builds at
+  start could not be written), listing pipelines failed, and the scheduler stopped with a
+  traceback. The server now starts and serves with its caches in memory, and the scheduler
+  says the disk is full and starts once there is space (I-962).
+
 ### Pipelines deleted during a scheduler pass
 
 - A pipeline deleted while the scheduler read it printed a traceback, and partitions of

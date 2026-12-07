@@ -33,6 +33,7 @@ def hold_scheduler_lock(path: str = None):
     scheduler waits here, says why once, and takes over when the first one stops. Returns
     the open lock file, held for the life of the process; None with Redis.
     """
+    import errno
     import fcntl
     import os
 
@@ -42,8 +43,23 @@ def hold_scheduler_lock(path: str = None):
     if REDIS_URL:
         return None
     path = path or os.path.join(get_variables_dir(), '.scheduler.lock')
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    handle = open(path, 'a+', encoding='utf-8')
+    handle = None
+    said = False
+    while handle is None:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            handle = open(path, 'a+', encoding='utf-8')
+        except OSError as error:
+            # A full disk under MAGE_DATA_DIR stopped the scheduler with a traceback; it
+            # waits for space instead, and says so once.
+            if error.errno != errno.ENOSPC:
+                raise
+            if not said:
+                said = True
+                logger.error(
+                    f'The scheduler cannot start: the disk is full ({path}). It tries again '
+                    'every 30 seconds; free space under MAGE_DATA_DIR.')
+            time.sleep(30)
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:

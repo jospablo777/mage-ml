@@ -642,6 +642,27 @@ def initialize_user_authentication(project_type: ProjectType) -> Oauth2Applicati
     return oauth_client
 
 
+async def _initialize_cache(name: str, building) -> None:
+    """
+    A cache built at start, which the server can run without: one that could not be written
+    (a full disk under MAGE_DATA_DIR) stopped the server from starting at all.
+    """
+    import errno
+
+    try:
+        await building
+    except Exception as error:
+        if isinstance(error, OSError) and error.errno == errno.ENOSPC:
+            logger.error(
+                f'The {name} was not saved: the disk is full ({error.filename}). MageML starts '
+                'without it; free space under MAGE_DATA_DIR (Settings > Server health shows '
+                'what uses it).')
+        else:
+            logger.exception(f'Building the {name} failed; MageML starts without it.')
+        if is_debug():
+            raise
+
+
 async def main(
     host: Union[str, None] = None,
     port: Union[str, None] = None,
@@ -789,11 +810,14 @@ async def main(
                 raise err
 
         logger.info('Initializing tag cache.')
-        await TagCache.initialize_cache(replace=True)
+        await _initialize_cache('tag cache', TagCache.initialize_cache(replace=True))
 
         project_model = Project(root_project=True)
         logger.info('Initializing block action object cache.')
-        await BlockActionObjectCache.initialize_cache(project=project_model, replace=True)
+        await _initialize_cache(
+            'block action object cache',
+            BlockActionObjectCache.initialize_cache(project=project_model, replace=True),
+        )
 
         try:
             from mage_ai.orchestration import compilation
