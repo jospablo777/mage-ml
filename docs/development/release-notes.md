@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## MageML 0.8.0 (2026-12-07)
 
 ### Renamed columns keep their tags
 
@@ -31,7 +31,12 @@
 
 ### Dependencies and quieter worker exits
 
-- serde_json 1.0.157 in every Rust lockfile, for RUSTSEC-2026-0649 (I-964).
+- serde_json 1.0.157 in every Rust lockfile, for RUSTSEC-2026-0649 (I-964). It validates
+  raw JSON values twice as long as before, and Python stream blocks pass each message
+  through that twice: they move about 9% fewer messages a second than in 0.7.0 (about
+  530,000 against 580,000 for a block that returns its input, on the same laptop). Rust
+  stream blocks are not affected. A later release removes that cost from the exchange with
+  the Python worker (I-970).
 - A run engine worker whose engine was killed exits with one line, "the run engine is gone",
   instead of a broken-pipe traceback (I-963).
 
@@ -92,6 +97,19 @@
   claim of the occurrence in the same transaction, and the database's unique key on
   (trigger, execution date) refuses a second claim (I-950). A new table,
   `pipeline_schedule_occurrence`, comes with the upgrade's migration.
+
+### Smaller fixes
+
+- MageML 0.7.0 said it was 0.6.0: in the header, in archives and exported services, and
+  to the update check, which then offered 0.7.0 to people on it. The version now comes from
+  the package itself.
+- A run whose project file was deleted while the run started kept its run record; the
+  deleted file is left out of the record instead of failing it (I-958).
+- The Workers page inside a container that is not the MageML image named "the MageML image"
+  and gave a uv command the image may lack; it now names the image MageML runs in, and pip
+  when uv is absent.
+- The Rust gateway's runs list gave runs of a deleted pipeline an error for their tags; they
+  get none, as the server answers (I-955).
 
 ### Smaller scheduler and server
 

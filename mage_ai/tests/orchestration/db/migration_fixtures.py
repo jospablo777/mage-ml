@@ -133,6 +133,7 @@ def save_long_statuses(url: str) -> None:
 RELEASE_HEADS = {
     '0.6.0': 'e5b9c3a1f6d8',
     '0.7.0': 'f2a7c4d9b1e3',
+    '0.8.0': 'f880c4624026',
 }
 
 
