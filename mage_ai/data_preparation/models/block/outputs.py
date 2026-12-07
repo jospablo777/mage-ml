@@ -43,7 +43,7 @@ from mage_ai.shared.parsers import (
     has_to_dict,
 )
 from mage_ai.shared.strings import is_json
-from mage_ai.shared.table_sample import sample_rows
+from mage_ai.shared.table_sample import browser_exact, sample_rows
 from mage_ai.shared.xgboost import render_tree_visualization
 
 pd = lazy_module('pandas')
@@ -99,10 +99,13 @@ def _polars_preview_rows(frame: pl.DataFrame) -> List[List[Any]]:
             rendered.append(pl.col(name).dt.to_string().alias(name))
     if rendered:
         frame = frame.with_columns(rendered)
+    # Decimals and big integers as exact text (browser_exact): json.loads read the decimals
+    # back as floats, and the browser rounds integers past 2**53.
     return [
         list(row.values())
         for row in json.loads(
-            simplejson.dumps(frame.to_dicts(), default=_preview_value, ignore_nan=True),
+            simplejson.dumps(browser_exact(frame.to_dicts()), default=_preview_value,
+                             ignore_nan=True),
         )
     ]
 

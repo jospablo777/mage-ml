@@ -42,7 +42,9 @@ class PolarsOutputPreviewTest(OutputPreviewTestCase):
         self.assertEqual(output['shape'], [2, 6])
         self.assertEqual(output['sample_data']['columns'], frame.columns)
         self.assertEqual(output['sample_data']['rows'], [
-            ['PT1.5S', 1.10, 2**100, '2024-01-01 00:00:00.000000+00:00', ['a'], '\\xff'],
+            # A decimal and an integer past 2**53 as exact text: the browser would round
+            # them as numbers (I-993).
+            ['PT1.5S', '1.10', str(2**100), '2024-01-01 00:00:00.000000+00:00', ['a'], '\\xff'],
             [None, None, None, None, None, None],
         ])
 

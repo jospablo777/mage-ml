@@ -33,3 +33,53 @@ class SampleRowsTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class BrowserExactTest(unittest.TestCase):
+    """The browser reads JSON numbers as doubles; values it would round go as text."""
+
+    def test_big_integers_and_decimals_are_text_small_numbers_stay(self):
+        from decimal import Decimal
+
+        from mage_ai.shared.table_sample import MAX_SAFE_INTEGER, browser_exact
+
+        self.assertEqual(browser_exact(MAX_SAFE_INTEGER), MAX_SAFE_INTEGER)
+        self.assertEqual(browser_exact(-MAX_SAFE_INTEGER), -MAX_SAFE_INTEGER)
+        self.assertEqual(browser_exact(MAX_SAFE_INTEGER + 2), '9007199254740993')
+        self.assertEqual(browser_exact(2**127 - 1), str(2**127 - 1))
+        self.assertEqual(browser_exact(Decimal('12345678901234567890.123456789')),
+                         '12345678901234567890.123456789')
+        self.assertEqual(browser_exact([1.5, True, None, 'x']), [1.5, True, None, 'x'])
+        self.assertEqual(browser_exact({'a': [2**60], 'b': {'c': Decimal('1.10')}}),
+                         {'a': [str(2**60)], 'b': {'c': '1.10'}})
+
+    def test_a_pandas_sample_keeps_big_ids_and_decimals_exact(self):
+        from decimal import Decimal
+
+        frame = pd.DataFrame({
+            'id': pd.array([9007199254740993, 1], dtype='Int64'),
+            'amount': [Decimal('12345678901234567890.123456789'), None],
+            'small': [1, 2],
+        })
+        self.assertEqual(sample_rows(frame), [
+            ['9007199254740993', '12345678901234567890.123456789', 1],
+            [1, None, 2],
+        ])
+
+    def test_a_polars_sample_keeps_decimals_int128_and_nested_values_exact(self):
+        from decimal import Decimal
+
+        import polars as pl
+
+        from mage_ai.data_preparation.models.block.outputs import _polars_preview_rows
+
+        frame = pl.DataFrame({
+            'amount': pl.Series([Decimal('12345678901234567890.123456789'), None],
+                                dtype=pl.Decimal(38, 9)),
+            'big': pl.Series([2**127 - 1, 3], dtype=pl.Int128),
+            'nested': [{'id': 2**62}, {'id': 1}],
+        })
+        self.assertEqual(_polars_preview_rows(frame), [
+            ['12345678901234567890.123456789', str(2**127 - 1), {'id': str(2**62)}],
+            [None, 3, {'id': 1}],
+        ])
