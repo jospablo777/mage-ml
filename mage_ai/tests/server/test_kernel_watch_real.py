@@ -121,17 +121,20 @@ class RealKernelGuardTest(unittest.TestCase):
         self.assertEqual(lost['msg_ids'], [second])
         self.assertTrue(lost['restart'])
         self.assertIn('did not take the run', lost['cause'])
-        # A new kernel runs blocks again.
+        # A new kernel runs blocks again, through a client of its own: the reader stops
+        # first, as a zmq socket must not be read from two threads (a garbled message under
+        # load otherwise).
+        self.stop.set()
+        self.reader.join(timeout=10)
         os.kill(self.manager.provisioner.pid, signal.SIGCONT)
         self.manager.restart_kernel(now=True)
-        self.client.wait_for_ready(timeout=60)
-        # The reply comes on the shell channel; iopub is the reader's.
-        msg_id = self.client.execute('assert 1 + 1 == 2')
-        deadline = time.monotonic() + 60
-        while True:
-            reply = self.client.get_shell_msg(timeout=max(1, deadline - time.monotonic()))
-            if reply['parent_header'].get('msg_id') == msg_id:
-                break
+        client = self.manager.blocking_client()
+        client.start_channels()
+        try:
+            client.wait_for_ready(timeout=60)
+            reply = client.execute_interactive('assert 1 + 1 == 2', timeout=30)
+        finally:
+            client.stop_channels()
         self.assertEqual(reply['content']['status'], 'ok')
 
     def test_a_kernel_stuck_after_an_interrupt_is_reported(self):
