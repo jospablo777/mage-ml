@@ -49,6 +49,30 @@ const ROUTES: &[&str] = &[
 /// DatabaseResource.DEFAULT_LIMIT.
 const DEFAULT_LIMIT: i64 = 40;
 #[cfg(test)]
+mod basic_details_tests {
+    use serde_json::json;
+
+    #[test]
+    fn a_run_that_did_not_start_says_why_and_others_have_no_error() {
+        let failed = json!({"id": 7, "status": "failed", "execution_date": "d",
+            "metrics": {"error": {"error": "x", "message": "The run did not start: disk full"}}});
+        assert_eq!(
+            super::shadow::run_basic_details(&failed),
+            json!({"pipeline_run": {"error": "The run did not start: disk full",
+                "execution_date": "d", "id": 7, "status": "failed"}, "metadata": null})
+        );
+        for metrics in [json!(null), json!({}), json!({"error": "text"})] {
+            let run = json!({"id": 8, "status": "completed", "execution_date": "d",
+                "metrics": metrics});
+            assert_eq!(
+                super::shadow::run_basic_details(&run)["pipeline_run"]["error"],
+                json!(null)
+            );
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

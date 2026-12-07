@@ -681,19 +681,25 @@ impl Shadow {
                     .ok_or_else(|| format!("{path} names no run"))?;
                 let found = pipeline_run(&self.metadata, id).await?;
                 if Query::parse(query).get("_format") == Some("with_basic_details") {
-                    // The run page's poll: PipelineRunPresenter's with_basic_details.
-                    let run = &found["pipeline_run"];
-                    return Ok(json!({"pipeline_run": {
-                        "execution_date": run["execution_date"],
-                        "id": run["id"],
-                        "status": run["status"],
-                    }, "metadata": null}));
+                    return Ok(run_basic_details(&found["pipeline_run"]));
                 }
                 Ok(found)
             }
             _ => Err(format!("No shadow read for {route}.")),
         }
     }
+}
+
+/// The run page's poll: PipelineRunPresenter's with_basic_details. `error` is why the run
+/// failed before any block ran (I-938): its metrics' error message, null without one, as the
+/// server answers.
+pub(crate) fn run_basic_details(run: &Value) -> Value {
+    json!({"pipeline_run": {
+        "error": run["metrics"]["error"]["message"].clone(),
+        "execution_date": run["execution_date"],
+        "id": run["id"],
+        "status": run["status"],
+    }, "metadata": null})
 }
 
 /// Whether the server's answer and the gateway's are the same. Monitor stats' means can
