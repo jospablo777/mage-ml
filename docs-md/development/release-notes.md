@@ -25,6 +25,12 @@
   traceback. The server now starts and serves with its caches in memory, and the scheduler
   says the disk is full and starts once there is space (I-962).
 
+### Dependencies and quieter worker exits
+
+- serde_json 1.0.157 in every Rust lockfile, for RUSTSEC-2026-0649 (I-964).
+- A run engine worker whose engine was killed exits with one line, "the run engine is gone",
+  instead of a broken-pipe traceback (I-963).
+
 ### Pipelines deleted during a scheduler pass
 
 - A pipeline deleted while the scheduler read it printed a traceback, and partitions of
