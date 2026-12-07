@@ -372,8 +372,11 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     # A cold Rust blocks cache (evicted, or a new key) costs about 77 minutes of the limit
-    # (2026-12-03): the groups that restore it then still finish.
-    timeout-minutes: 150
+    # (2026-12-03): the groups that restore it then still finish. A serde_json update in the
+    # SDK's Cargo.lock rebuilt Polars in 75 minutes on top of a 27-minute engine build, and
+    # the compiled pipelines group passed its tests but was cut at 150 minutes before its
+    # e2e specs, engine unit tests and soaks ran (754c8f0a1, I-966).
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
