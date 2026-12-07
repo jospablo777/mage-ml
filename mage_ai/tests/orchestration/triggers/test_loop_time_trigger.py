@@ -1,8 +1,11 @@
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
+
+from freezegun import freeze_time
 
 from mage_ai.orchestration.triggers import loop_time_trigger
 from mage_ai.orchestration.triggers.loop_time_trigger import LoopTimeTrigger
-from mage_ai.tests.base_test import TestCase
+from mage_ai.tests.base_test import DBTestCase, TestCase
 
 
 class FakeClock:
@@ -25,8 +28,11 @@ class LoopTimeTriggerTests(TestCase):
         mock_schedule_all.assert_called_once()
         mock_check_sla.assert_called_once()
 
-    def wait(self, finished_at=None):
-        """Waits from a run at 100 s; a job finishes at finished_at. Returns the end."""
+    def wait(self, finished_at=None, due=None, wakeups='on'):
+        """
+        Waits from a run at 100 s; a job finishes at finished_at; a trigger is due in `due`
+        seconds. Returns the end.
+        """
         clock = FakeClock()
         job_manager = MagicMock()
         job_manager.jobs_finished.side_effect = lambda: (
@@ -37,7 +43,9 @@ class LoopTimeTriggerTests(TestCase):
         with patch.object(loop_time_trigger.time, 'monotonic', clock.monotonic), \
                 patch.object(loop_time_trigger.time, 'sleep', clock.sleep), \
                 patch('mage_ai.orchestration.job_manager.get_job_manager',
-                      return_value=job_manager):
+                      return_value=job_manager), \
+                patch.object(loop_time_trigger, 'seconds_to_next_due', return_value=due), \
+                patch.dict('os.environ', {'MAGE_SCHEDULER_WAKEUPS': wakeups}):
             trigger.wait()
         return clock.now
 
@@ -49,3 +57,68 @@ class LoopTimeTriggerTests(TestCase):
 
     def test_runs_are_at_least_a_second_apart(self):
         self.assertEqual(self.wait(finished_at=100), 101)
+
+    def test_a_trigger_due_before_the_interval_ends_the_wait_at_its_time(self):
+        # It started up to 10 s late (SCHEDULER_RUST.md step D).
+        self.assertAlmostEqual(self.wait(due=3.0), 103.05, delta=0.01)
+
+    def test_a_trigger_due_wakes_no_sooner_than_a_second_after_the_last_run(self):
+        self.assertEqual(self.wait(due=0.2), 101)
+
+    def test_a_trigger_due_after_the_interval_does_not_lengthen_the_wait(self):
+        self.assertEqual(self.wait(due=25.0), 110)
+
+    def test_wakeups_turned_off_wait_the_interval(self):
+        self.assertEqual(self.wait(due=3.0, wakeups='off'), 110)
+
+
+class NextDueTests(DBTestCase):
+    def setUp(self):
+        super().setUp()
+        from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+        for schedule in PipelineSchedule.query.all():
+            schedule.delete()
+
+    def schedule(self, **kwargs):
+        from mage_ai.data_preparation.models.triggers import (
+            ScheduleStatus,
+            ScheduleType,
+        )
+        from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+        options = dict(
+            name=f'due {PipelineSchedule.query.count()}',
+            pipeline_uuid='p',
+            schedule_type=ScheduleType.TIME,
+            start_time=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            status=ScheduleStatus.ACTIVE,
+        )
+        options.update(kwargs)
+        return PipelineSchedule.create(**options)
+
+    def test_the_earliest_occurrence_of_the_active_time_triggers(self):
+        from mage_ai.data_preparation.models.triggers import (
+            ScheduleStatus,
+            ScheduleType,
+        )
+
+        with freeze_time('2026-12-07 10:59:57'):
+            self.assertIsNone(loop_time_trigger.seconds_to_next_due())
+            self.schedule(schedule_interval='@hourly')
+            self.schedule(schedule_interval='*/5 * * * *')
+            # Left out: inactive, API, and landing-time triggers.
+            self.schedule(schedule_interval='* * * * *', status=ScheduleStatus.INACTIVE)
+            self.schedule(schedule_interval='* * * * *', schedule_type=ScheduleType.API)
+            self.schedule(schedule_interval='@hourly', settings=dict(landing_time_enabled=True),
+                          start_time=datetime(2026, 1, 1, 0, 59, 58, tzinfo=timezone.utc))
+            self.assertAlmostEqual(loop_time_trigger.seconds_to_next_due(), 3.0, delta=0.01)
+
+    def test_a_broken_trigger_is_skipped(self):
+        from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+        with freeze_time('2026-12-07 10:59:57'):
+            self.schedule(schedule_interval='@hourly')
+            with patch.object(PipelineSchedule, 'next_execution_date',
+                              side_effect=[ValueError('bad cron')]):
+                self.assertIsNone(loop_time_trigger.seconds_to_next_due())

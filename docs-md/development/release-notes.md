@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A trigger's run starts at its time
+
+- The scheduler ran every 10 seconds, so a time trigger's run started up to 10 seconds
+  after its occurrence. It now also wakes when the next occurrence of an active time trigger
+  is due, never sooner than a second after its last pass and never later than before.
+  `MAGE_SCHEDULER_WAKEUPS=off` turns it off.
+
 ### A run starts with all its blocks
 
 - A pipeline run's block runs were created one at a time, each committed on its own. A
