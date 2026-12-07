@@ -83,3 +83,53 @@ test('show the output of a block run started by a trigger', async ({ page }) => 
   const dtypes = page.getByRole('gridcell', { name: /^id=int64,ni=Int64,cat=category,/ }).first();
   await expect(dtypes).toBeVisible();
 });
+
+// I-973 and Q0 (owner, 2026-12-07): a Period column made the preview fail, the editor's
+// request failed, and the block disappeared from the editor.
+const HARD_LOADER = `import pandas as pd
+import pyarrow as pa
+
+
+class Tag:
+    def __init__(self, name):
+        self.name = name
+
+    def __repr__(self):
+        return f'Tag({self.name})'
+
+
+@data_loader
+def load(*args, **kwargs):
+    return pd.DataFrame({
+        'billing_period': pd.Series(pd.period_range('2026-01', periods=3, freq='M')),
+        'amount_exact': pd.Series(
+            pa.array(['1.10', '2.25', '3.00']).cast(pa.decimal128(12, 2)),
+            dtype=pd.ArrowDtype(pa.decimal128(12, 2)),
+        ),
+        'tag': [Tag('a'), Tag('b'), Tag('c')],
+    })
+`;
+
+test('a block whose output pandas cannot write as JSON shows it and stays in the editor', async ({ page }) => {
+  const uuid = await api.createPipeline(`ui_hard_outputs_${SUFFIX}`);
+  await api.addBlock(uuid, { content: HARD_LOADER, name: `hard_load_${SUFFIX}`, type: 'data_loader' });
+  try {
+    await page.goto(`/pipelines/${uuid}/edit`);
+    const editor = page.locator('.monaco-editor .view-lines').first();
+    await expect(editor).toBeVisible();
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(page.getByRole('columnheader', { exact: true, name: 'billing_period' }))
+      .toBeVisible({ timeout: 90000 });
+    await expect(page.getByRole('cell', { exact: true, name: '2026-01' })).toBeVisible();
+    await expect(page.getByText(/stored with pickle, so the next blocks receive it as it is/)).toBeVisible();
+
+    // Loaded again, as the page loads a pipeline: the block and its output are there.
+    await page.reload();
+    await expect(page.locator('.monaco-editor .view-lines').first()).toBeVisible({ timeout: 60000 });
+    await expect(page.getByRole('columnheader', { exact: true, name: 'billing_period' }))
+      .toBeVisible({ timeout: 60000 });
+  } finally {
+    await api.deletePipeline(uuid);
+  }
+});
