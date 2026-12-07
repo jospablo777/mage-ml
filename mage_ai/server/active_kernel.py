@@ -182,22 +182,36 @@ kernel_ready = threading.Event()
 kernel_ready.set()
 
 
-def restart_kernel() -> None:
+def restart_kernel(now: bool = False) -> None:
+    """A new kernel. now: kill the old one at once, for one that died or stopped answering
+    (a graceful shutdown waits for a kernel that will not answer)."""
     kernel_ready.clear()
+    started = time.monotonic()
+    logger.info(f'Restarting the kernel{" (killing the old one)" if now else ""}')
     try:
-        active_kernel.kernel.restart_kernel()
+        active_kernel.kernel.restart_kernel(now=now)
+        logger.info(f'Kernel restarted in {time.monotonic() - started:.1f} s; '
+                    'replacing its client')
         _replace_client(active_kernel.kernel.client())
+        logger.info(f'Kernel ready in {time.monotonic() - started:.1f} s')
     finally:
         kernel_ready.set()
 
 
 async def wait_until_kernel_ready(timeout: float = 120) -> bool:
     """Waits, without holding the event loop, while the kernel is being replaced."""
-    deadline = time.monotonic() + timeout
+    if kernel_ready.is_set():
+        return True
+    logger.info('A run waits for the kernel being replaced')
+    started = time.monotonic()
+    deadline = started + timeout
     while not kernel_ready.is_set():
         if time.monotonic() > deadline:
+            logger.warning(f'The kernel was still being replaced after {timeout:.0f} s; '
+                           'the run is sent anyway')
             return False
         await asyncio.sleep(0.1)
+    logger.info(f'The run waited {time.monotonic() - started:.1f} s for the new kernel')
     return True
 
 

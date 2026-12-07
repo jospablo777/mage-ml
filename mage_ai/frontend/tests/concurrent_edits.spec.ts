@@ -69,7 +69,10 @@ async function editAndSave(page: Page, uuid: string, index: number, line: string
   const editor = page.locator('.monaco-editor .view-lines').nth(index);
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
-  await page.keyboard.type(`\n${line}`);
+  await page.keyboard.press('Enter');
+  // Inserted whole: typed a key at a time, Monaco's suggestions took a key on a slow CI
+  // runner ("y = 1" then "_b = 3": the y was lost).
+  await page.keyboard.insertText(line);
   const saved = page.waitForResponse(response => response.request().method() === 'PUT'
     && response.url().includes(`/api/pipelines/${uuid}`));
   await page.keyboard.press('ControlOrMeta+s');

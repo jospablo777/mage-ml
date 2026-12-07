@@ -250,7 +250,7 @@ class KernelReadyTest(unittest.IsolatedAsyncioTestCase):
         replaced = threading.Event()
         order = []
 
-        def slow_restart():
+        def slow_restart(**kwargs):
             order.append('restart started')
             replaced.wait(5)
             order.append('restart done')
@@ -260,8 +260,11 @@ class KernelReadyTest(unittest.IsolatedAsyncioTestCase):
                 patch.object(active_kernel, '_replace_client'), \
                 patch.object(active_kernel.active_kernel.kernel, 'client'):
             restarting = asyncio.create_task(asyncio.to_thread(active_kernel.restart_kernel))
-            while not order:
+            for _ in range(500):
+                if order:
+                    break
                 await asyncio.sleep(0.01)
+            self.assertEqual(order, ['restart started'])
             waiting = asyncio.create_task(active_kernel.wait_until_kernel_ready(timeout=5))
             await asyncio.sleep(0.2)
             self.assertFalse(waiting.done())
