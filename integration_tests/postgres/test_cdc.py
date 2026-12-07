@@ -53,7 +53,21 @@ def cdc(postgres_settings, pg, schema):
         )
     pg.commit()
     yield dict(slot=slot, publication=publication)
+    pg.rollback()
     with pg.cursor() as cursor:
+        # The reader's connection can still be closing when the test ends (CI: "replication
+        # slot ... is active for PID"): wait for it, then end it if it holds on.
+        for _ in range(150):
+            cursor.execute(
+                'SELECT active_pid FROM pg_replication_slots WHERE slot_name = %s', (slot,),
+            )
+            found = cursor.fetchone()
+            if not found or found[0] is None:
+                break
+            time.sleep(0.1)
+        else:
+            cursor.execute('SELECT pg_terminate_backend(%s)', (found[0],))
+            time.sleep(0.5)
         cursor.execute('SELECT pg_drop_replication_slot(%s)', (slot,))
         cursor.execute(f'DROP PUBLICATION {publication}')
     pg.commit()
