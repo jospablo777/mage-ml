@@ -155,7 +155,10 @@ test('a kernel that stops taking runs says so and the next block runs', async ({
   // Not reliable yet (I-942): here the stopped kernel sometimes exits with code 0 about
   // 10 s later, and in CI the run sent after the new kernel started never reached it. The
   // guard itself is covered by test_kernel_watch.py; the server logs each restart's steps.
-  test.fixme(true, 'I-942: freezing the kernel from inside it is not reliable');
+  // Freezing the kernel from inside it was not reliable in a browser run (I-942); the guard
+  // is tested against a real kernel frozen from outside in
+  // mage_ai/tests/server/test_kernel_watch_real.py.
+  test.fixme(true, 'I-942: covered by test_kernel_watch_real.py');
   test.setTimeout(240000);
   const uuid = await pipelineWith('ui_kernel_quiet', `
 import os
