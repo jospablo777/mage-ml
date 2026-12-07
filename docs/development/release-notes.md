@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Each trigger occurrence runs once
+
+- A trigger's run was created after a read found none for its execution date, so two
+  schedulers on one database (separate machines without `REDIS_URL`, or a lock lost on a
+  shared file system) could both create it and run it twice. The run is now created with a
+  claim of the occurrence in the same transaction, and the database's unique key on
+  (trigger, execution date) refuses a second claim (I-950). A new table,
+  `pipeline_schedule_occurrence`, comes with the upgrade's migration.
+
 ### Smaller scheduler and server
 
 - The scheduler, the server and the CLI no longer import pandas, Polars, NumPy, pyarrow,

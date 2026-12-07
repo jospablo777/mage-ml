@@ -1,4 +1,5 @@
 import collections
+import logging
 import os
 import traceback
 import uuid
@@ -22,6 +23,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy import event as sa_event
 from sqlalchemy import or_
@@ -79,6 +81,8 @@ from mage_ai.shared.enum import StrEnum
 from mage_ai.shared.hash import ignore_keys, index_by, merge_dict
 from mage_ai.shared.utils import clean_name
 
+logger = logging.getLogger(__name__)
+
 pipeline_schedule_event_matcher_association_table = Table(
     'pipeline_schedule_event_matcher_association',
     Base.metadata,
@@ -127,6 +131,14 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
         secondary=pipeline_schedule_event_matcher_association_table,
         back_populates='pipeline_schedules',
     )
+
+    def delete(self, commit: bool = True) -> None:
+        # Its occurrence claims go with it: SQLite can give a new trigger the id of the last
+        # one deleted, and an old claim would then skip the new trigger's run.
+        PipelineScheduleOccurrence.query.filter(
+            PipelineScheduleOccurrence.pipeline_schedule_id == self.id,
+        ).delete(synchronize_session=False)
+        super().delete(commit=commit)
 
     @classproperty
     def repo_query(cls):
@@ -824,6 +836,35 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
         return round(sum(previous_runtimes) / len(previous_runtimes), 2)
 
 
+class PipelineScheduleOccurrence(BaseModel):
+    """
+    A trigger's occurrence (its execution date) taken by a scheduler, written in the same
+    transaction as the run made for it. The unique key makes a second scheduler's claim of
+    the same occurrence fail, so it is never run twice, whatever locks the schedulers hold:
+    two hosts on one database without Redis, or a lock lost on a shared file system
+    (SCHEDULER_RUST.md, I-950). Retries of a run, API and event triggers do not claim.
+    """
+
+    pipeline_schedule_id = Column(Integer, nullable=False)
+    execution_date = Column(DateTime(timezone=True), nullable=False)
+    pipeline_run_id = Column(Integer, nullable=True)
+    # host:pid of the scheduler that took it.
+    claimed_by = Column(String(255), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            'pipeline_schedule_id', 'execution_date',
+            name='uq_pipeline_schedule_occurrence',
+        ),
+    )
+
+
+def _claimant() -> str:
+    import socket
+
+    return f'{socket.gethostname()}:{os.getpid()}'[:255]
+
+
 class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
     class PipelineRunStatus(StrEnum):
         INITIAL = 'initial'
@@ -1482,6 +1523,49 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
                 traces.pipeline_run_ended(run, status)
 
     @classmethod
+    def _create_claimed(cls, claim: 'PipelineScheduleOccurrence', kwargs: Dict):
+        """
+        The run and its occurrence's claim in one transaction: both or neither. None when
+        another scheduler claimed the occurrence first (its run is that scheduler's).
+        """
+        from sqlalchemy.exc import IntegrityError
+
+        session = db_connection.session
+        if kwargs.pop('commit', True) is False:
+            raise ValueError('A claimed run is committed with its claim.')
+        # What the caller has pending is committed first, as creating a run always did, so
+        # a lost claim rolls back only the claim and the run. Always: the read check before
+        # this autoflushed pending changes, which then no longer show as dirty.
+        session.commit()
+        pipeline_run = cls(**kwargs)
+        try:
+            session.add(claim)
+            session.flush()
+            pipeline_run.save(commit=False)
+            session.flush()
+            claim.pipeline_run_id = pipeline_run.id
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            taken = PipelineScheduleOccurrence.query.filter(
+                PipelineScheduleOccurrence.pipeline_schedule_id == claim.pipeline_schedule_id,
+                PipelineScheduleOccurrence.execution_date == claim.execution_date,
+            ).first()
+            if taken is None:
+                raise
+            logger.info(
+                'Trigger %s, %s: already scheduled by %s; not run again.',
+                claim.pipeline_schedule_id,
+                claim.execution_date,
+                taken.claimed_by,
+            )
+            return None
+        except Exception:
+            session.rollback()
+            raise
+        return pipeline_run
+
+    @classmethod
     def create(
         self,
         create_block_runs: bool = True,
@@ -1503,6 +1587,7 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
             PipelineRun or None: The created PipelineRun instance if successful, None if
                 prevent_duplicates is True and a matching PipelineRun already exists.
         """
+        claim = None
         if prevent_duplicates:
             existing_pipeline_run = PipelineRun.query.filter(
                 PipelineRun.execution_date == kwargs.get('execution_date'),
@@ -1511,8 +1596,22 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
             ).first()
             if existing_pipeline_run is not None:
                 return None
+            if (
+                kwargs.get('pipeline_schedule_id') is not None
+                and kwargs.get('execution_date') is not None
+            ):
+                claim = PipelineScheduleOccurrence(
+                    pipeline_schedule_id=kwargs['pipeline_schedule_id'],
+                    execution_date=kwargs['execution_date'],
+                    claimed_by=_claimant(),
+                )
 
-        pipeline_run = super().create(**kwargs)
+        if claim is None:
+            pipeline_run = super().create(**kwargs)
+        else:
+            pipeline_run = self._create_claimed(claim, kwargs)
+            if pipeline_run is None:
+                return None
         pipeline_uuid = kwargs.get('pipeline_uuid')
         if pipeline_uuid is not None and create_block_runs:
             pipeline_run.create_block_runs()

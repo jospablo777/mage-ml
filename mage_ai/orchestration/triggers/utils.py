@@ -65,7 +65,13 @@ def create_and_cancel_pipeline_run(
     pipeline_schedule: PipelineSchedule,
     payload: Dict,
     message: str = None,
-) -> PipelineRun:
+    claim: bool = False,
+) -> Optional[PipelineRun]:
+    """
+    A run created cancelled (a trigger skipping while its previous run is still running).
+    With claim, the scheduler's occurrence is claimed with it, so a second scheduler skips
+    it (I-950); None when another one claimed it first.
+    """
     from mage_ai.orchestration.pipeline_scheduler import PipelineScheduler
 
     payload_copy = payload.copy()
@@ -76,7 +82,9 @@ def create_and_cancel_pipeline_run(
         pipeline=pipeline,
     )
     configured_payload['create_block_runs'] = False
-    pipeline_run = PipelineRun.create(**configured_payload)
+    pipeline_run = PipelineRun.create(prevent_duplicates=claim, **configured_payload)
+    if pipeline_run is None:
+        return None
     update = dict(status=PipelineRun.PipelineRunStatus.CANCELLED)
     if message:
         pipeline_scheduler = PipelineScheduler(pipeline_run)

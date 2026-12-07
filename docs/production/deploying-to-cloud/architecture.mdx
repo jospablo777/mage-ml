@@ -64,3 +64,9 @@ takes over. Two schedulers that both ran without Redis each took the other's run
 for an interrupted one and ran it again, and it never finished. The wait goes by a lock file
 in the project's data folder, so it covers schedulers that share that folder; schedulers on
 separate machines need `REDIS_URL`.
+
+Whatever the locks, a trigger's occurrence (its execution date) runs once: the scheduler that
+creates its run claims it in the database, in the run's transaction, and a second scheduler's
+claim of the same occurrence fails, so it skips it (the `pipeline_schedule_occurrence` table,
+keyed by trigger and execution date). Retries, API and event triggers do not claim. The locks
+are still needed: they keep two schedulers from running the same block runs.

@@ -2597,6 +2597,7 @@ def _schedule_all():
                                 message=(
                                     'Previous pipeline run is still running... skipping this run'
                                 ),
+                                claim=not restarted_streaming_pipeline_runs,
                             )
                     else:
                         for payload in payloads:
