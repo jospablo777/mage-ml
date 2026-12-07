@@ -88,6 +88,10 @@ class UnansweredRunTest(unittest.TestCase):
     """
 
     def setUp(self):
+        from mage_ai.server import kernel_watch
+
+        self.addCleanup(setattr, kernel_watch, '_interrupted_at', None)
+        kernel_watch._interrupted_at = None
         self.now = [1000.0]
         patcher = patch('mage_ai.server.kernel_watch.time.monotonic',
                         side_effect=lambda: self.now[0])
@@ -103,6 +107,39 @@ class UnansweredRunTest(unittest.TestCase):
 
     def status(self, state):
         self.watch.seen(dict(msg_type='status', content=dict(execution_state=state)))
+
+    def interrupt(self):
+        from mage_ai.server import kernel_watch
+
+        kernel_watch.interrupted()
+
+    def test_a_kernel_stuck_busy_after_an_interrupt_is_restarted(self):
+        # CI (03b322ac9, 3 of 3 attempts): the KeyboardInterrupt came back, then no idle, and
+        # the next block waited behind the interrupted one without end.
+        self.status('busy')
+        self.now[0] += 2
+        self.interrupt()
+        self.watch.seen(dict(msg_type='error', content=dict(ename='KeyboardInterrupt')))
+        self.waiting.append(('next', self.now[0]))
+        self.now[0] += 29
+        self.assertIsNone(self.watch.check())
+        self.now[0] += 2
+        lost = self.watch.check()
+        self.assertEqual(lost['msg_ids'], ['next'])
+        self.assertTrue(lost['restart'])
+        self.assertIn('did not recover from the interrupt', lost['cause'])
+
+    def test_an_interrupt_before_the_kernel_turned_busy_is_not_a_stuck_kernel(self):
+        # Interrupted earlier, idle since, then a long block: quiet and busy is that block.
+        self.status('busy')
+        self.interrupt()
+        self.now[0] += 1
+        self.status('idle')
+        self.now[0] += 1
+        self.status('busy')
+        self.waiting.append(('queued', self.now[0]))
+        self.now[0] += 600
+        self.assertIsNone(self.watch.check())
 
     def test_an_idle_kernel_that_sends_nothing_back_ends_the_run_and_is_restarted(self):
         self.status('idle')

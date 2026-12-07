@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A kernel stuck after an interrupt is replaced
+
+- After an interrupt, a notebook kernel could send back the KeyboardInterrupt and then stay
+  busy with the interrupted block, so the next block waited without end. MageML's guard for
+  kernels that stop taking runs counted only idle kernels; it now also replaces a kernel
+  that stays busy and silent for 30 seconds after an interrupt while another block waits
+  (I-939, seen in CI's logs).
+
 ### Pipelines deleted during a scheduler pass
 
 - A pipeline deleted while the scheduler read it printed a traceback, and partitions of

@@ -38,6 +38,19 @@ UNANSWERED_CAUSE = (
     'it did not take the run: nothing came back from it for {seconds:.0f} seconds while it '
     'had nothing else to run (seen after an interrupt)'
 )
+INTERRUPT_CAUSE = (
+    'it did not recover from the interrupt: it stayed busy with the interrupted block and sent '
+    'nothing for {seconds:.0f} seconds, so the runs after it could not start'
+)
+
+# When the editor last interrupted the kernel (time.monotonic), from interrupted().
+_interrupted_at: Optional[float] = None
+
+
+def interrupted() -> None:
+    """Called when the kernel is interrupted (active_kernel.interrupt_kernel)."""
+    global _interrupted_at
+    _interrupted_at = time.monotonic()
 
 
 class KernelWatch:
@@ -57,6 +70,8 @@ class KernelWatch:
         self.process = None
         # The kernel's last state (busy, idle) and when it last sent anything.
         self.state = None
+        # When the kernel last turned busy: an interrupt after it was of the run in progress.
+        self.busy_since = None
         self.last_message = time.monotonic()
         # When restart() last gave a new kernel.
         self.restarted_at = None
@@ -65,7 +80,10 @@ class KernelWatch:
         """On the reader's thread, for each message of the kernel."""
         self.last_message = time.monotonic()
         if message.get('msg_type') == 'status':
-            self.state = (message.get('content') or {}).get('execution_state')
+            state = (message.get('content') or {}).get('execution_state')
+            if state == 'busy' and self.state != 'busy':
+                self.busy_since = self.last_message
+            self.state = state
 
     def _unanswered(self) -> Optional[dict]:
         """
@@ -75,17 +93,30 @@ class KernelWatch:
         state was idle, so a run queued behind a long one (or a whole pipeline run in the
         kernel) never counts, and only after nothing at all came back since the run was sent.
         """
-        if self.waiting is None or self.state != 'idle':
+        # Also: busy since before an interrupt, and quiet. CI's log (03b322ac9, 3 of 3
+        # attempts) showed the KeyboardInterrupt come back and then no idle, so the next run
+        # waited behind a kernel that never left the interrupted block. A busy kernel that
+        # was not interrupted never counts: a long block is quiet too.
+        stuck = (
+            self.state == 'busy'
+            and _interrupted_at is not None
+            and self.busy_since is not None
+            and _interrupted_at >= self.busy_since
+        )
+        if self.waiting is None or not (self.state == 'idle' or stuck):
             return None
         waiting = list(self.waiting())
         if not waiting:
             return None
         since = max(self.last_message, min(sent for _, sent in waiting))
+        if stuck:
+            since = max(since, _interrupted_at)
         if time.monotonic() - since < UNANSWERED_SECONDS:
             return None
         self.state = None
         return dict(
-            cause=UNANSWERED_CAUSE.format(seconds=UNANSWERED_SECONDS),
+            cause=(INTERRUPT_CAUSE if stuck else UNANSWERED_CAUSE).format(
+                seconds=UNANSWERED_SECONDS),
             msg_ids=[msg_id for msg_id, _ in waiting],
             restart=True,
         )

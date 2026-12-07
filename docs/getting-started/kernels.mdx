@@ -37,3 +37,8 @@ nothing for 30 seconds after a block is run, the block stops with `The kernel st
 before load_orders ran: it did not take the run...`, and MageML starts a new kernel. A
 block run while the new kernel starts waits for it. `MAGE_KERNEL_UNANSWERED_SECONDS` sets
 the wait; a block queued behind a long one never counts, since the kernel is busy.
+
+The same holds for a kernel that does not recover from an interrupt: after you interrupt a
+block, if the kernel stays busy with it and sends nothing for 30 seconds while another block
+waits, that block stops with `... it did not recover from the interrupt ...`, and MageML
+starts a new kernel. A long block you did not interrupt is never stopped this way.

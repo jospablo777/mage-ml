@@ -173,6 +173,9 @@ def get_active_kernel_client() -> KernelClient:
 
 
 def interrupt_kernel() -> None:
+    from mage_ai.server import kernel_watch
+
+    kernel_watch.interrupted()
     active_kernel.kernel.interrupt_kernel()
 
 
