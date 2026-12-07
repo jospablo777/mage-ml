@@ -101,10 +101,40 @@ def _set_up() -> None:
     Worker._set_up_process(worker)
 
 
+# The data libraries blocks use. MageML's modules no longer import them at the top
+# (shared/loaded.py, for a lean scheduler and CLI), so a warm worker, which exists to pay
+# its imports before a job arrives, imports them itself: without them each job's first
+# block imported pandas, about 0.3 s (0.8.0 release benchmark, warm mode 1.5 to 1.9 times
+# slower than 0.7.0).
+# A pandas pipeline's run also read Parquet through pyarrow.parquet and pyarrow.dataset and
+# checked outputs with scipy.sparse: about 75 ms more, imported here too.
+PRELOADED_LIBRARIES = (
+    'numpy', 'pandas', 'pyarrow', 'pyarrow.parquet', 'pyarrow.dataset', 'polars',
+    'scipy.sparse', 'column_atlas_native',
+)
+# MageML's modules a run imports after the scheduler's, found with -X importtime.
+PRELOADED_MODULES = (
+    'mage_ai.data_preparation.contracts',
+    'mage_ai.data_preparation.environments',
+    'mage_ai.orchestration.planning',
+    'mage_ai.orchestration.run_records',
+)
+
+
 def _preload() -> None:
     """The modules every job imports, loaded once here instead of in each job."""
+    import importlib
+
     import mage_ai.data_preparation.executors.executor_factory  # noqa: F401
     import mage_ai.orchestration.pipeline_scheduler  # noqa: F401
+
+    for name in PRELOADED_MODULES:
+        importlib.import_module(name)
+    for name in PRELOADED_LIBRARIES:
+        try:
+            importlib.import_module(name)
+        except ImportError:
+            pass
 
 
 def run_job(request: Dict, replies: _Replies) -> Dict:

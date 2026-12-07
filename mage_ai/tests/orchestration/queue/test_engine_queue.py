@@ -148,6 +148,29 @@ class EngineWorkerTests(unittest.TestCase):
             stop.set()
             thread.join()
 
+    def test_a_warm_worker_has_the_data_libraries_before_its_first_job(self):
+        import subprocess
+
+        # In a fresh interpreter: this test process has them imported already.
+        script = (
+            'import sys\n'
+            'from mage_ai.orchestration.queue import engine_worker\n'
+            'engine_worker._preload()\n'
+            'import importlib.util\n'
+            'names = engine_worker.PRELOADED_LIBRARIES + engine_worker.PRELOADED_MODULES\n'
+            'installed = [n for n in names if importlib.util.find_spec(n.split(".")[0])]\n'
+            'print(",".join(n for n in installed if n not in sys.modules) or "all")\n'
+            'print("pandas" in sys.modules)\n'
+        )
+        env = {k: v for k, v in os.environ.items() if k != 'ENV'}
+        with tempfile.TemporaryDirectory() as directory:
+            env.update(MAGE_DATA_DIR=directory,
+                       MAGE_DATABASE_CONNECTION_URL=f'sqlite:///{directory}/mage.db')
+            result = subprocess.run([sys.executable, '-c', script], capture_output=True,
+                                    text=True, timeout=120, env=env, cwd=directory)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(), ['all', 'True'])
+
     def test_a_worker_whose_engine_is_gone_exits_without_a_traceback(self):
         import subprocess
 
