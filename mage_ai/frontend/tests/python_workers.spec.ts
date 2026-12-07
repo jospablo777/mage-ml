@@ -200,3 +200,51 @@ test('two workers with the same versions combine into one for a pipeline', async
     }
   }
 });
+
+test('pipeline runs use workers with the same versions as one, and the switch turns it off', async ({ page }) => {
+  test.setTimeout(300_000);
+  const pair = [`e2e-left-${SUFFIX}`, `e2e-right-${SUFFIX}`];
+  for (const worker of pair) {
+    await api.writeFile(`python_workers/${worker}`, 'pyproject.toml',
+      PYPROJECT.split(WORKER).join(worker).replace('Tools worker', `${worker} worker`));
+    await api.writeFile(`python_workers/${worker}`, 'uv.lock', LOCK.split(WORKER).join(worker));
+  }
+  const uuid = await api.createPipeline(`ui_as_one_${SUFFIX}`);
+  await api.addBlock(uuid, { content: LOAD, name: `as_one_load_${SUFFIX}`, type: 'data_loader' });
+  await api.addBlock(uuid, {
+    content: LOAD.replace('@data_loader', '@transformer').replace('def load(', 'def transform(data, '),
+    name: `as_one_next_${SUFFIX}`,
+    type: 'transformer',
+    upstream_blocks: [`as_one_load_${SUFFIX}`],
+  });
+  for (const [index, worker] of pair.entries()) {
+    const name = index === 0 ? `as_one_load_${SUFFIX}` : `as_one_next_${SUFFIX}`;
+    await api.call('PUT', `pipelines/${uuid}/blocks/${name}`, {
+      block: { configuration: { python_worker: worker } },
+    });
+  }
+  try {
+    await page.goto(`/pipelines/${uuid}/settings`);
+    // MageML prepares their shared environment in the background; the line says when.
+    await expect(page.getByText(/^Pipeline runs use .* as one environment: same package versions\.$/))
+      .toBeVisible({ timeout: 240_000 });
+    await expect(page.getByText('Check now', { exact: true })).toBeVisible();
+    await expect(page.getByText(/The notebook still runs each block in its own/)).toBeVisible();
+
+    await page.getByText('Run workers with the same package versions as one in pipeline runs',
+      { exact: true }).click();
+    await expect(page.getByText(/^Pipeline runs use .* as one environment/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Save pipeline settings' }).click();
+    await expect.poll(async () => {
+      const { pipeline } = await api.call('GET', `pipelines/${uuid}`);
+
+      return pipeline.worker_merge;
+    }, { timeout: 30_000 }).toBe(false);
+  } finally {
+    await api.deletePipeline(uuid);
+    for (const worker of pair) {
+      await api.call('DELETE', `folders/${encodeURIComponent(`python_workers/${worker}`)}`)
+        .catch(() => null);
+    }
+  }
+});
