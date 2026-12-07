@@ -12,12 +12,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-import numpy as np
-import pandas as pd
-import polars as pl
-import scipy
-from pandas.api.types import infer_dtype, is_object_dtype
-
 from mage_ai.data.constants import InputDataType, VariableType
 from mage_ai.data.models.manager import DataManager
 from mage_ai.data.tabular.models import BatchSettings
@@ -84,12 +78,18 @@ from mage_ai.settings.repo import get_variables_dir
 from mage_ai.shared.array import is_iterable
 from mage_ai.shared.environments import is_debug
 from mage_ai.shared.hash import flatten_dict
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.outputs import load_custom_object, save_custom_object
 from mage_ai.shared.parsers import deserialize_matrix, sample_output, serialize_matrix
 from mage_ai.shared.utils import clean_name
 from mage_ai.system.memory.manager import MemoryManager
 from mage_ai.system.models import ResourceUsage
 from mage_ai.system.storage.utils import size_of_path
+
+np = lazy_module('numpy')
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
+scipy = lazy_module('scipy')
 
 # Renames tried when other writers of the same variable keep replacing its directory.
 SWAP_ATTEMPTS = 5
@@ -1499,7 +1499,7 @@ class Variable:
                 df_output[c] = pd.Series(df_col.cat.codes, index=df_col.index)
                 column_types[c] = CATEGORY_CODES_COLUMN_TYPE
                 categories[c] = encode_categories(c_dtype)
-            elif not is_object_dtype(c_dtype):
+            elif not pd.api.types.is_object_dtype(c_dtype):
                 column_types[c] = str(c_dtype)
                 if restorable_dtype(c_dtype):
                     if isinstance(c_dtype, pd.SparseDtype):
@@ -1560,8 +1560,8 @@ class Variable:
                         df_output[c] = scalars
                         column_types[c] = OBJECT_SCALARS_COLUMN_TYPE
                         continue
-                    coltype_inferred = infer_dtype(series_non_null)
-                    if is_object_dtype(series_non_null.dtype):
+                    coltype_inferred = pd.api.types.infer_dtype(series_non_null)
+                    if pd.api.types.is_object_dtype(series_non_null.dtype):
                         if coltype.__name__ in STRING_SERIALIZABLE_COLUMN_TYPES:
                             cast_coltype = str
                         # If the column is a "primitive" type, i.e. int/bool/etc and there is

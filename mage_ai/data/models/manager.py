@@ -1,7 +1,6 @@
-from typing import Any, Dict, List, Optional, Union
+from __future__ import annotations
 
-import pandas as pd
-import polars as pl
+from typing import Any, Dict, List, Optional, Union
 
 from mage_ai.data.constants import (
     InputDataType,
@@ -14,6 +13,10 @@ from mage_ai.data.models.reader import Reader
 from mage_ai.data.models.writer import Writer
 from mage_ai.data.tabular.models import BatchSettings
 from mage_ai.data_preparation.models.utils import infer_variable_type
+from mage_ai.shared.loaded import lazy_module
+
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
 
 
 class DataManager(BaseData):

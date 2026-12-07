@@ -4,7 +4,6 @@ from os import path
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
 from jinja2 import StrictUndefined, Template
-from pandas import DataFrame
 
 from mage_ai.data_preparation.models.block.sql.constants import (
     CONFIG_KEY_UPSTREAM_BLOCK_CONFIGURATION,
@@ -31,6 +30,7 @@ from mage_ai.data_preparation.variable_manager import get_variable
 from mage_ai.io.config import ConfigFileLoader
 from mage_ai.settings.repo import get_repo_path
 from mage_ai.shared.hash import merge_dict
+from mage_ai.shared.loaded import is_pandas_frame
 
 
 def build_variable_pattern(variable_name: str):
@@ -425,7 +425,7 @@ def upstream_has_no_data(df, empty_frames_have_data: bool = True) -> bool:
     BigQuery and Snowflake pass empty_frames_have_data=False: their exports have not been
     tested with an empty frame.
     """
-    if isinstance(df, DataFrame) or type(df).__name__ == 'DataFrame':
+    if is_pandas_frame(df) or type(df).__name__ == 'DataFrame':
         return not empty_frames_have_data and len(df) == 0
     if hasattr(df, '__len__'):
         # Covers dicts, lists, Series, arrays and polars frames, whose truthiness raises

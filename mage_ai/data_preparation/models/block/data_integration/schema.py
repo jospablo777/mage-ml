@@ -1,8 +1,8 @@
+from __future__ import annotations
+
 import re
 from datetime import datetime
 from typing import Dict
-
-import pandas as pd
 
 from mage_ai.data_preparation.models.block.data_integration.constants import (
     COLUMN_SCHEMA_DATETIME,
@@ -34,6 +34,9 @@ from mage_ai.shared.column_type_detector import (
     infer_column_types,
 )
 from mage_ai.shared.hash import merge_dict
+from mage_ai.shared.loaded import lazy_module
+
+pd = lazy_module('pandas')
 
 COLUMN_TYPE_TO_CONVERTED_TYPE_MAPPING = {
     # Array is not yet detected

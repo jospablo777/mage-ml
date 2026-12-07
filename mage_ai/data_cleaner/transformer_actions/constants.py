@@ -1,38 +1,64 @@
-import re
+from __future__ import annotations
 
-import numpy as np
-import pandas as pd
+import re
 
 from mage_ai.data_cleaner.column_types.constants import ColumnType
 from mage_ai.shared.enum import StrEnum
+from mage_ai.shared.loaded import lazy_module
 
-CONSTANT_IMPUTATION_DEFAULTS = {
-    ColumnType.CATEGORY: 'missing',
-    ColumnType.CATEGORY_HIGH_CARDINALITY: 'missing',
-    ColumnType.DATETIME: pd.Timestamp.min,
-    ColumnType.EMAIL: 'missing',
-    ColumnType.LIST: '[]',
-    ColumnType.NUMBER: 0,
-    ColumnType.NUMBER_WITH_DECIMALS: 0,
-    ColumnType.TEXT: 'missing',
-    ColumnType.TRUE_OR_FALSE: 'missing',
-    ColumnType.PHONE_NUMBER: 'missing',
-    ColumnType.ZIP_CODE: 'missing',
-}
+np = lazy_module('numpy')
+pd = lazy_module('pandas')
+
 CURRENCY_SYMBOLS = re.compile(r'(?:[$€¥₹元£]|(?:Rs)|(?:CAD))')
-INVALID_VALUE_PLACEHOLDERS = {
-    ColumnType.CATEGORY: 'invalid',
-    ColumnType.CATEGORY_HIGH_CARDINALITY: 'invalid',
-    ColumnType.DATETIME: pd.NaT,
-    ColumnType.EMAIL: 'invalid',
-    ColumnType.LIST: 'invalid',
-    ColumnType.NUMBER: np.nan,
-    ColumnType.NUMBER_WITH_DECIMALS: np.nan,
-    ColumnType.TEXT: 'invalid',
-    ColumnType.TRUE_OR_FALSE: 'invalid',
-    ColumnType.PHONE_NUMBER: 'invalid',
-    ColumnType.ZIP_CODE: 'invalid',
+
+
+# Built on first use: their pandas and NumPy values would import both with this module, which
+# the scheduler and the CLI import through the Block model.
+def _constant_imputation_defaults():
+    return {
+        ColumnType.CATEGORY: 'missing',
+        ColumnType.CATEGORY_HIGH_CARDINALITY: 'missing',
+        ColumnType.DATETIME: pd.Timestamp.min,
+        ColumnType.EMAIL: 'missing',
+        ColumnType.LIST: '[]',
+        ColumnType.NUMBER: 0,
+        ColumnType.NUMBER_WITH_DECIMALS: 0,
+        ColumnType.TEXT: 'missing',
+        ColumnType.TRUE_OR_FALSE: 'missing',
+        ColumnType.PHONE_NUMBER: 'missing',
+        ColumnType.ZIP_CODE: 'missing',
+    }
+
+
+def _invalid_value_placeholders():
+    return {
+        ColumnType.CATEGORY: 'invalid',
+        ColumnType.CATEGORY_HIGH_CARDINALITY: 'invalid',
+        ColumnType.DATETIME: pd.NaT,
+        ColumnType.EMAIL: 'invalid',
+        ColumnType.LIST: 'invalid',
+        ColumnType.NUMBER: np.nan,
+        ColumnType.NUMBER_WITH_DECIMALS: np.nan,
+        ColumnType.TEXT: 'invalid',
+        ColumnType.TRUE_OR_FALSE: 'invalid',
+        ColumnType.PHONE_NUMBER: 'invalid',
+        ColumnType.ZIP_CODE: 'invalid',
+    }
+
+
+_LAZY = {
+    'CONSTANT_IMPUTATION_DEFAULTS': _constant_imputation_defaults,
+    'INVALID_VALUE_PLACEHOLDERS': _invalid_value_placeholders,
 }
+
+
+def __getattr__(name: str):
+    if name in _LAZY:
+        value = _LAZY[name]()
+        globals()[name] = value
+        return value
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
 
 
 class ActionType(StrEnum):

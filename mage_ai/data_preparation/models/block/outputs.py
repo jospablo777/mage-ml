@@ -1,9 +1,9 @@
+from __future__ import annotations
+
 import json
 import os
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-import pandas as pd
-import polars as pl
 import simplejson
 
 from mage_ai.data.constants import InputDataType
@@ -36,6 +36,7 @@ from mage_ai.data_preparation.models.variables.constants import VariableType
 from mage_ai.server.kernel_output_parser import DataType
 from mage_ai.settings.server import MEMORY_MANAGER_V2
 from mage_ai.shared.hash import merge_dict
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.parsers import (
     convert_matrix_to_dataframe,
     encode_complex,
@@ -43,6 +44,9 @@ from mage_ai.shared.parsers import (
 )
 from mage_ai.shared.strings import is_json
 from mage_ai.shared.xgboost import render_tree_visualization
+
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
 
 
 def estimator_html_repr(estimator) -> str:

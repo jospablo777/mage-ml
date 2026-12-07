@@ -1,13 +1,13 @@
+from __future__ import annotations
+
 import os
 import traceback
 from typing import Dict, List
 
-import numpy as np
-import pandas as pd
-
 from mage_ai.data_preparation.models.block import Block
 from mage_ai.data_preparation.models.constants import DATAFRAME_SAMPLE_COUNT_PREVIEW
 from mage_ai.shared.hash import merge_dict
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.parsers import convert_matrix_to_dataframe
 from mage_ai.shared.strings import is_number
 
@@ -32,6 +32,9 @@ from .constants import (
     ChartType,
 )
 from .utils import build_x_y, convert_to_list, encode_values_in_list
+
+np = lazy_module('numpy')
+pd = lazy_module('pandas')
 
 
 class Widget(Block):

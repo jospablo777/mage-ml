@@ -1,10 +1,11 @@
+from __future__ import annotations
+
 import importlib
 import json
 import os
 import subprocess
 from typing import Any, Dict, List
 
-import pandas as pd
 import simplejson
 import yaml
 
@@ -23,9 +24,12 @@ from mage_ai.data_preparation.models.pipelines.utils import number_string
 from mage_ai.data_preparation.variable_manager import get_global_variables
 from mage_ai.shared.array import find
 from mage_ai.shared.hash import dig
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.parsers import encode_complex, extract_json_objects
 from mage_ai.shared.security import filter_out_config_values
 from mage_ai.shared.utils import clean_name
+
+pd = lazy_module('pandas')
 
 PYTHON = 'python3'
 

@@ -1,8 +1,12 @@
+from __future__ import annotations
+
 import warnings
 from typing import List, Optional, Type
 
-import numpy as np
-import pandas as pd
+from mage_ai.shared.loaded import lazy_module
+
+np = lazy_module('numpy')
+pd = lazy_module('pandas')
 
 
 def get_setting_with_copy_warning() -> Optional[Type[Warning]]:
@@ -121,8 +125,6 @@ def timedelta_to_nanoseconds(series: pd.Series) -> pd.Series:
     result = nanoseconds.astype('int64').astype('Int64')
     result[nanoseconds.isna()] = pd.NA
     return result
-
-
 
 
 def concat_frames(frames: List[pd.DataFrame]) -> pd.DataFrame:

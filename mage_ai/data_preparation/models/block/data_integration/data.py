@@ -1,18 +1,22 @@
+from __future__ import annotations
+
 import io
 import json
 import math
 import os
 from typing import Any, Callable, Dict, List, Union
 
-import pandas as pd
 import simplejson
 
 from mage_ai.data_preparation.models.block.data_integration.constants import (
     OUTPUT_TYPE_RECORD,
 )
 from mage_ai.data_preparation.models.pipelines.utils import number_string
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.pandas_utils import missing_as_none
 from mage_ai.shared.parsers import encode_complex
+
+pd = lazy_module('pandas')
 
 CHUNK_SIZE_BUFFER_PERCENTAGE = 0.1
 

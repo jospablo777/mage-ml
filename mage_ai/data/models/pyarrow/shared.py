@@ -1,10 +1,13 @@
+from __future__ import annotations
+
 from typing import Dict, Optional, Union
 
-import pyarrow as pa
-import pyarrow.dataset as ds
-
 from mage_ai.data.tabular.utils import DeserializedBatch, deserialize_batch
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.models import Delegator
+
+pa = lazy_module('pyarrow')
+ds = lazy_module('pyarrow.dataset')
 
 
 class Base(Delegator):

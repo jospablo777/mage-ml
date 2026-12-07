@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import os
 import subprocess
@@ -5,8 +7,6 @@ import sys
 from contextlib import contextmanager, redirect_stdout
 from logging import Logger
 from typing import Callable, Dict, Generator, List
-
-import pandas as pd
 
 from mage_ai.data_integrations.destinations.truncate import (
     should_truncate,
@@ -27,7 +27,10 @@ from mage_ai.data_preparation.models.block.integration.records import records_pe
 from mage_ai.data_preparation.models.constants import BlockType
 from mage_ai.data_preparation.shared.stream import StreamToLogger
 from mage_ai.shared.hash import merge_dict
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.security import filter_out_config_values
+
+pd = lazy_module('pandas')
 
 
 class IntegrationBlock(Block):

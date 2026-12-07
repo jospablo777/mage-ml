@@ -5,15 +5,19 @@ columns, datetimes, and text (pandas str columns, object columns of str only); f
 other column, or when the kernel fails, the caller runs its Python code.
 MAGE_ANALYSIS_NATIVE=off turns the kernels off.
 """
+
+from __future__ import annotations
+
 import json
 import os
 from typing import Any, Dict, List, Optional
 
-import numpy as np
-import pandas as pd
-import pyarrow as pa
-
 from mage_ai.data_cleaner.column_types.constants import ColumnType
+from mage_ai.shared.loaded import lazy_module
+
+np = lazy_module('numpy')
+pd = lazy_module('pandas')
+pa = lazy_module('pyarrow')
 
 UNAVAILABLE = object()
 

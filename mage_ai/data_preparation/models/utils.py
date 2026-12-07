@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import base64
 import decimal
 import importlib
@@ -10,11 +12,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Tuple, Union
 from warnings import warn
 
-import numpy as np
-import pandas as pd
-import polars as pl
 import yaml
-from pandas import DataFrame
 
 from mage_ai.data_cleaner.shared.utils import is_geo_dataframe, is_spark_dataframe
 from mage_ai.data_preparation.models.project import Project
@@ -23,6 +21,7 @@ from mage_ai.data_preparation.models.variables.constants import VariableType
 from mage_ai.settings.platform.constants import user_project_platform_activated
 from mage_ai.shared.complex import is_model_sklearn, is_model_xgboost
 from mage_ai.shared.hash import unflatten_dict
+from mage_ai.shared.loaded import lazy_module, loaded
 from mage_ai.shared.outputs import load_custom_object, save_custom_object
 from mage_ai.shared.parsers import (
     convert_matrix_to_dataframe,
@@ -32,6 +31,10 @@ from mage_ai.shared.parsers import (
     object_to_uuid,
     serialize_matrix,
 )
+
+np = lazy_module('numpy')
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
 
 MAX_PARTITION_BYTE_SIZE = 100 * 1024 * 1024
 JSON_SERIALIZABLE_COLUMN_TYPES = {
@@ -71,10 +74,8 @@ CAST_TYPE_COLUMN_TYPES = {
     'float64',
 }
 
-POLARS_CAST_TYPE_COLUMN_TYPES = {
-    'Float64': pl.Float64,
-    'Int64': pl.Int64,
-}
+# Polars dtypes by name, looked up when a column is cast (Polars is loaded by then).
+POLARS_CAST_TYPE_COLUMN_TYPES = ('Float64', 'Int64')
 
 
 # Values inside dict and list columns that JSON has no type for are written as
@@ -176,12 +177,21 @@ def serialize_json_value(value: Any) -> Any:
     return _TAGGED_ENCODER.encode(value)
 
 
-# Types each value of an OBJECT_JSON_COLUMN_TYPE column may have. Tuples and sets are left
-# out because JSON would return them as lists.
+# Types each value of an OBJECT_JSON_COLUMN_TYPE column may have, with NumPy's generic
+# and ndarray (object_json_value_types). Tuples and sets are left out because JSON would
+# return them as lists.
 OBJECT_JSON_VALUE_TYPES = (
     bool, int, float, complex, str, bytes, dict, list,
-    decimal.Decimal, date, time, timedelta, uuid.UUID, np.generic, np.ndarray,
+    decimal.Decimal, date, time, timedelta, uuid.UUID,
 )
+
+
+def object_json_value_types() -> tuple:
+    # NumPy's types are added once NumPy is loaded: a value cannot be one before.
+    numpy = loaded('numpy')
+    if numpy is None:
+        return OBJECT_JSON_VALUE_TYPES
+    return OBJECT_JSON_VALUE_TYPES + (numpy.generic, numpy.ndarray)
 INT64_MIN, INT64_MAX = -(2**63), 2**63 - 1
 
 
@@ -192,7 +202,8 @@ def needs_object_json(values: List[Any]) -> bool:
     other objects keep the default handling.
     """
     kinds = {type(v) for v in values}
-    if not kinds or not all(issubclass(k, OBJECT_JSON_VALUE_TYPES) for k in kinds):
+    value_types = object_json_value_types()
+    if not kinds or not all(issubclass(k, value_types) for k in kinds):
         return False
     if len(kinds) > 1:
         return True
@@ -472,7 +483,7 @@ def cast_column_types_polars(df: pl.DataFrame, column_types: Dict):
             try:
                 if df is None or df.is_empty():
                     continue
-                df = df.cast({column: POLARS_CAST_TYPE_COLUMN_TYPES.get(column_type)})
+                df = df.cast({column: getattr(pl, column_type)})
             except Exception:
                 traceback.print_exc()
     return df
@@ -713,7 +724,7 @@ def serialize_complex(
         value: Any,
         key_path: str,
         full_save_path: Optional[str] = None,
-        serialized_value: Optional[Union[bool, int, float, str, List, Dict, DataFrame]] = None,
+        serialized_value: Optional[Union[bool, int, float, str, List, Dict, pd.DataFrame]] = None,
         variable_type: Optional[VariableType] = None,
         combine_values_and_column_types=combine_values_and_column_types,
     ):
@@ -980,7 +991,7 @@ def prepare_data_for_output(
     data: Any,
     single_item_only: bool = False,
 ) -> Tuple[
-    Union[DataFrame, Dict, str, List[Union[DataFrame, Dict, str]]],
+    Union[pd.DataFrame, Dict, str, List[Union[pd.DataFrame, Dict, str]]],
     Optional[VariableType],
 ]:
     variable_type, basic_iterable = infer_variable_type(data)
@@ -990,7 +1001,7 @@ def prepare_data_for_output(
 
     if VariableType.SERIES_PANDAS == variable_type:
         if basic_iterable:
-            data = DataFrame(data).T
+            data = pd.DataFrame(data).T
         else:
             data = data.to_frame()
     elif VariableType.MATRIX_SPARSE == variable_type:

@@ -1,14 +1,17 @@
+from __future__ import annotations
+
 import math
 from typing import Optional, Union
-
-import pyarrow as pa
-import pyarrow.dataset as ds
 
 from mage_ai.data.models.generator import DataGenerator
 from mage_ai.data.models.pyarrow.shared import Base
 from mage_ai.data.models.pyarrow.table import Table
 from mage_ai.data.tabular.constants import DEFAULT_BATCH_ITEMS_VALUE
 from mage_ai.data.tabular.utils import DeserializedBatch
+from mage_ai.shared.loaded import lazy_module
+
+pa = lazy_module('pyarrow')
+ds = lazy_module('pyarrow.dataset')
 
 
 class Batch(Base):

@@ -1,16 +1,20 @@
+from __future__ import annotations
+
 import math
 from datetime import datetime, timedelta
 
 import dateutil.parser
-import numpy as np
-import pandas as pd
 from dateutil.relativedelta import relativedelta
 
 from mage_ai.shared.dates import utc_now
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.strings import is_number
 
 from .constants import TIME_INTERVAL_TO_TIME_DELTA, TimeInterval
 from .utils import calculate_metric_for_series, clean_series
+
+np = lazy_module('numpy')
+pd = lazy_module('pandas')
 
 MAX_BUCKETS = 40
 TIME_SERIES_BUCKETS = 40

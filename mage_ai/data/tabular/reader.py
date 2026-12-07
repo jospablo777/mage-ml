@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import ast
 import asyncio
 import json
@@ -5,12 +7,6 @@ import os
 import re
 from functools import reduce
 from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Tuple, Union
-
-import pandas as pd
-import polars as pl
-import pyarrow as pa
-import pyarrow.dataset as ds
-import pyarrow.parquet as pq
 
 from mage_ai.data.constants import (
     AsyncRecordBatchGenerator,
@@ -24,6 +20,13 @@ from mage_ai.data.tabular.constants import FilterComparison
 from mage_ai.data.tabular.models import BatchSettings
 from mage_ai.data.tabular.utils import compare_object
 from mage_ai.shared.array import find, flatten
+from mage_ai.shared.loaded import lazy_module
+
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
+pa = lazy_module('pyarrow')
+ds = lazy_module('pyarrow.dataset')
+pq = lazy_module('pyarrow.parquet')
 
 DatasetMetadata = Dict[
     str,

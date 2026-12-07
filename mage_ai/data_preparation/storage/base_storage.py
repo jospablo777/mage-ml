@@ -1,12 +1,16 @@
+from __future__ import annotations
+
 import json
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from typing import Dict, Iterator, List, Optional, Tuple, Union
 
-import pandas as pd
-import polars as pl
-import pyarrow as pa
-import pyarrow.parquet as pq
+from mage_ai.shared.loaded import lazy_module
+
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
+pa = lazy_module('pyarrow')
+pq = lazy_module('pyarrow.parquet')
 
 
 def _with_item_fields(arrow_type: pa.DataType) -> pa.DataType:

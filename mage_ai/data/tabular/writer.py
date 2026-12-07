@@ -1,17 +1,20 @@
+from __future__ import annotations
+
 import asyncio
 import glob
 import json
 from typing import Dict, List, Optional, Union
 
-import pandas as pd
-import polars as pl
-import pyarrow as pa
-from pyarrow import parquet as pq
-
 from mage_ai.data.tabular.constants import COLUMN_CHUNK
 from mage_ai.data.tabular.models import DEFAULT_BATCH_ITEMS_VALUE, BatchSettings
 from mage_ai.data.tabular.utils import multi_series_to_frame
 from mage_ai.shared.environments import is_debug
+from mage_ai.shared.loaded import lazy_module
+
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
+pa = lazy_module('pyarrow')
+pq = lazy_module('pyarrow.parquet')
 
 
 def append_chunk_column(

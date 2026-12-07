@@ -7,9 +7,6 @@ from collections.abc import Sequence
 from logging import Logger
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-import pandas as pd
-import polars as pl
-
 from mage_ai.data.constants import InputDataType
 from mage_ai.data.tabular.models import BatchSettings
 from mage_ai.data_preparation.models.block.dynamic.data import (
@@ -26,8 +23,12 @@ from mage_ai.data_preparation.models.variables.utils import (
 from mage_ai.io.base import ExportWritePolicy
 from mage_ai.settings.server import DEBUG_MEMORY, MEMORY_MANAGER_V2
 from mage_ai.shared.environments import is_debug, is_test
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.strings import to_ordinal_integers
 from mage_ai.system.memory.wrappers import execute_with_memory_tracking
+
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
 
 
 class LazyVariable:

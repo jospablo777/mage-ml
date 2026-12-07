@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import datetime
 import json
 import math
@@ -6,7 +8,6 @@ from functools import reduce
 from typing import Any, Dict, List
 
 import inflection
-import pandas as pd
 from jinja2 import Template
 
 from mage_ai.data_preparation.shared.utils import (
@@ -15,7 +16,10 @@ from mage_ai.data_preparation.shared.utils import (
 )
 from mage_ai.data_preparation.templates.utils import get_variable_for_template
 from mage_ai.shared.hash import merge_dict
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.pandas_utils import missing_as_none
+
+pd = lazy_module('pandas')
 
 
 def include_python_libraries() -> Dict:

@@ -2,11 +2,10 @@ import json
 import os
 from dataclasses import dataclass, field
 from itertools import product
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
-import pandas as pd
-import polars as pl
-from scipy.sparse import csr_matrix
+if TYPE_CHECKING:
+    from scipy.sparse import csr_matrix
 
 from mage_ai.data_preparation.models.block.dynamic.shared import (
     has_dynamic_block_upstream_parent as has_dynamic_block_upstream_parent_v1,
@@ -40,7 +39,11 @@ from mage_ai.shared.array import find
 from mage_ai.shared.custom_logger import DX_PRINTER
 from mage_ai.shared.enum import StrEnum
 from mage_ai.shared.hash import ignore_keys_with_blank_values
+from mage_ai.shared.loaded import is_csr_matrix, lazy_module
 from mage_ai.shared.models import BaseDataClass
+
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
 
 
 class DynamicBlockFlag(StrEnum):
@@ -221,7 +224,7 @@ def uuid_for_output_variables(
 
 
 def transform_dataframe_for_display(
-    dataframe: pd.DataFrame,
+    dataframe: 'pd.DataFrame',
     is_dynamic: bool = False,
     is_dynamic_child: bool = False,
     sample_columns: int = DATAFRAME_ANALYSIS_MAX_COLUMNS,
@@ -261,17 +264,11 @@ def transform_dataframe_for_display(
 
 
 def coerce_into_dataframe(
-    child_data: Union[
-        List[Union[Dict, int, str, pd.DataFrame]],
-        Dict,
-        int,
-        str,
-        pd.DataFrame,
-    ],
+    child_data: 'Union[List[Union[Dict, int, str, pd.DataFrame]], Dict, int, str, pd.DataFrame]',
     is_dynamic: bool = False,
     is_dynamic_child: bool = False,
     single_item_only: bool = False,
-) -> pd.DataFrame:
+) -> 'pd.DataFrame':
     child_data, _ = prepare_data_for_output(child_data, single_item_only=single_item_only)
 
     column_name = '-'
@@ -308,10 +305,10 @@ def coerce_into_dataframe(
 
 
 def limit_output(
-    output: Union[List, pd.DataFrame, pd.Series, csr_matrix],
+    output: 'Union[List, pd.DataFrame, pd.Series, csr_matrix]',
     sample_count: int = DATAFRAME_SAMPLE_COUNT_PREVIEW,
     sample_columns: Optional[int] = DATAFRAME_ANALYSIS_MAX_COLUMNS,
-) -> Union[List, pd.DataFrame, pd.Series, csr_matrix]:
+) -> 'Union[List, pd.DataFrame, pd.Series, csr_matrix]':
     if sample_count is not None and output is not None:
         if isinstance(output, list):
             output = output[:sample_count]
@@ -322,7 +319,7 @@ def limit_output(
                 output = output.iloc[:sample_count, :sample_columns]
             else:
                 output = output.iloc[:sample_count]
-        elif isinstance(output, csr_matrix):
+        elif is_csr_matrix(output):
             output = output[:sample_count]  # For csr_matrix, this slices rows
             if sample_columns is not None:
                 output = output[:, :sample_columns]
@@ -330,7 +327,7 @@ def limit_output(
 
 
 def transform_output(
-    output: Tuple[Union[List[Union[Dict, int, str, pd.DataFrame]], pd.DataFrame], List[Dict]],
+    output: 'Tuple[Union[List[Union[Dict, int, str, pd.DataFrame]], pd.DataFrame], List[Dict]]',
     is_dynamic: bool = False,
     is_dynamic_child: bool = False,
 ):
@@ -388,7 +385,7 @@ def transform_output(
 
 
 def transform_output_for_display(
-    output: Tuple[Union[List[Union[Dict, int, str, pd.DataFrame]], pd.DataFrame], List[Dict]],
+    output: 'Tuple[Union[List[Union[Dict, int, str, pd.DataFrame]], pd.DataFrame], List[Dict]]',
     is_dynamic: bool = False,
     is_dynamic_child: bool = False,
     sample_count: Optional[int] = None,
@@ -468,15 +465,7 @@ def combine_transformed_output_for_multi_output(
 
 
 def transform_output_for_display_dynamic_child(
-    output: List[
-        Union[
-            List[Union[Dict, int, str, pd.DataFrame]],
-            Dict,
-            int,
-            str,
-            pd.DataFrame,
-        ],
-    ],
+    output: 'List[Union[List[Union[Dict, int, str, pd.DataFrame]], Dict, int, str, pd.DataFrame]]',
     is_dynamic: bool = False,
     is_dynamic_child: bool = False,
     single_item_only: bool = False,

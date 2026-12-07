@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import os
 import time
@@ -5,7 +7,6 @@ from inspect import Parameter, signature
 from typing import Any, Callable, Dict, List, Tuple, Union
 
 import aiofiles
-import pandas as pd
 import yaml
 from jinja2 import Template
 
@@ -39,6 +40,9 @@ from mage_ai.shared.array import find
 from mage_ai.shared.environments import is_debug
 from mage_ai.shared.hash import merge_dict
 from mage_ai.shared.io import safe_write
+from mage_ai.shared.loaded import lazy_module
+
+pd = lazy_module('pandas')
 
 
 class DataIntegrationMixin:

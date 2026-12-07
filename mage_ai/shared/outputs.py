@@ -2,8 +2,6 @@ import os
 from collections.abc import Iterator
 from typing import Any, Dict, Optional, Tuple
 
-import joblib
-
 # MATRIX_NPZ_FILE, MATRIX_SAMPLE_NPZ_FILE
 from mage_ai.data_preparation.models.variables.constants import (
     CONFIG_JSON_FILE,
@@ -13,9 +11,13 @@ from mage_ai.data_preparation.models.variables.constants import (
     UBJSON_MODEL_FILENAME,
     VariableType,
 )
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.parsers import object_to_dict
 from mage_ai.shared.xgboost import load_model as load_model_xgboost
 from mage_ai.shared.xgboost import save_model as save_model_xgboost
+
+# joblib imports NumPy: loaded when an object is saved or read.
+joblib = lazy_module('joblib')
 
 # from scipy.sparse import load_npz, save_npz
 

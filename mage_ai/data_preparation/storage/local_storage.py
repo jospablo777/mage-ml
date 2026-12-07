@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import os
 import shutil
@@ -6,8 +8,6 @@ from contextlib import contextmanager
 from typing import Dict, Iterator, List, Optional, Tuple, Union
 
 import aiofiles
-import pandas as pd
-import polars as pl
 import simplejson
 
 from mage_ai.data_preparation.storage.base_storage import (
@@ -17,7 +17,11 @@ from mage_ai.data_preparation.storage.base_storage import (
 )
 from mage_ai.settings.server import DEBUG_FILE_IO
 from mage_ai.shared.environments import is_debug
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.parsers import encode_complex
+
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
 
 
 class LocalStorage(BaseStorage):

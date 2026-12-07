@@ -1,7 +1,7 @@
+from __future__ import annotations
+
 import time
 from typing import Dict, List, Optional
-
-import pandas as pd
 
 from mage_ai.data_preparation.models.block.dynamic.utils import (
     build_combinations_for_dynamic_child,
@@ -15,6 +15,9 @@ from mage_ai.data_preparation.models.block.dynamic.variables import (
 from mage_ai.data_preparation.models.block.dynamic.wrappers import (
     DynamicBlockWrapperBase,
 )
+from mage_ai.shared.loaded import lazy_module
+
+pd = lazy_module('pandas')
 
 
 class DynamicChildController(DynamicBlockWrapperBase):

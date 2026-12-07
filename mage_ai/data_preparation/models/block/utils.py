@@ -1,9 +1,10 @@
+from __future__ import annotations
+
 import json
 import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-import pandas as pd
 import simplejson
 
 from mage_ai.data_cleaner.shared.utils import is_geo_dataframe, is_spark_dataframe
@@ -40,7 +41,10 @@ from mage_ai.data_preparation.models.constants import (
 )
 from mage_ai.server.kernel_output_parser import DataType
 from mage_ai.shared.custom_logger import DX_PRINTER
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.utils import clean_name as clean_name_orig
+
+pd = lazy_module('pandas')
 
 is_dynamic_block = is_dynamic_block_original
 is_dynamic_block_child = is_dynamic_block_child_original

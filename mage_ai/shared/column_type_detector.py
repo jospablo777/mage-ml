@@ -1,12 +1,15 @@
+from __future__ import annotations
+
 # Copied from ai/src/column_type_detector.py
 import re
 import warnings
 
-import numpy as np
-import pandas as pd
-
 from mage_ai.shared.array import subtract
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.parsers import is_numpy_subdtype, is_string_dtype
+
+np = lazy_module('numpy')
+pd = lazy_module('pandas')
 
 DATETIME_MATCHES_THRESHOLD = 0.5
 MAXIMUM_WORD_LENGTH_FOR_CATEGORY_FEATURES = 40

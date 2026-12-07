@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import base64
 import decimal
 import inspect
@@ -9,16 +11,20 @@ from collections.abc import Generator
 from datetime import datetime, timedelta
 from enum import Enum
 from json import JSONDecoder
-from typing import Any, Dict, List, Optional, Union
-
-import numpy as np
-import pandas as pd
-import polars as pl
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from mage_ai.data_preparation.models.variables.constants import VariableType
 from mage_ai.orchestration.db.models.base import BaseModel
 from mage_ai.shared.complex import is_model_sklearn, is_model_xgboost
-from mage_ai.shared.pandas_utils import missing_as_none
+
+if TYPE_CHECKING:
+    import pandas as pd
+    import polars as pl
+
+# NumPy, pandas and Polars are not imported here: every logger encodes through this
+# module, and importing them cost the scheduler and the CLI about 115 MB. A value can be
+# one of their types only once its library is loaded, so encode_complex looks for them in
+# sys.modules.
 
 
 def _is_csr_matrix(obj: Any) -> bool:
@@ -34,6 +40,8 @@ def is_numpy_subdtype(dtype, numpy_type) -> bool:
         return False
     dtype = getattr(dtype, 'numpy_dtype', dtype)
     try:
+        import numpy as np
+
         return np.issubdtype(dtype, numpy_type)
     except TypeError:
         return False
@@ -41,23 +49,27 @@ def is_numpy_subdtype(dtype, numpy_type) -> bool:
 
 def is_string_dtype(dtype) -> bool:
     """object under pandas 2, StringDtype under pandas 3."""
+    import pandas as pd
+
     return pd.api.types.is_object_dtype(dtype) or isinstance(dtype, pd.StringDtype)
 
 
-INTS = (
-    np.int16,
-    np.int32,
-    np.int64,
-    np.int8,
-    np.int_,
-    np.intc,
-    np.integer,
-    np.intp,
-    np.uint16,
-    np.uint32,
-    np.uint64,
-    np.uint8,
-)
+def _numpy_ints(np) -> tuple:
+    return (
+        np.int16,
+        np.int32,
+        np.int64,
+        np.int8,
+        np.int_,
+        np.intc,
+        np.integer,
+        np.intp,
+        np.uint16,
+        np.uint32,
+        np.uint64,
+        np.uint8,
+    )
+
 
 MAX_ITEMS_IN_SAMPLE_OUTPUT = 20
 
@@ -89,6 +101,8 @@ def encode_complex(obj):
         return obj.isoformat()
     elif isinstance(obj, timedelta):
         # pandas Timedeltas have isoformat; datetime.timedelta does not.
+        import pandas as pd
+
         return pd.Timedelta(obj).isoformat()
     elif isinstance(obj, uuid.UUID):
         return str(obj)
@@ -97,27 +111,10 @@ def encode_complex(obj):
         return _encode_bson(obj)
     elif isinstance(obj, (bytes, bytearray, memoryview)):
         return bytes(obj).hex()
-    elif isinstance(obj, INTS):
-        return int(obj)
-    elif isinstance(obj, np.floating):
-        return float(obj)
-    elif isinstance(obj, np.complexfloating):
-        return {'real': obj.real, 'imag': obj.imag}
-    elif isinstance(obj, (np.ndarray,)):
-        # np.array is a function
-        return obj.tolist()
-    elif isinstance(obj, (np.bool_)):
-        return bool(obj)
-    elif isinstance(obj, (np.void, pd._libs.missing.NAType)):
-        # Convert pandas._libs.missing.NAType to None
-        return None
-    elif isinstance(obj, pd.DataFrame):
-        return missing_as_none(obj).to_dict(orient='records')
-    elif isinstance(obj, pl.DataFrame):
-        return obj.to_dicts()
-    elif isinstance(obj, (pd.Index, pd.Series, pl.Series)):
-        return obj.to_list()
-    elif _is_csr_matrix(obj):
+    encoded = _encode_data_library_value(obj)
+    if encoded is not _NOT_ENCODED:
+        return encoded
+    if _is_csr_matrix(obj):
         return serialize_matrix(obj)
     elif is_model_sklearn(obj) or is_model_xgboost(obj) or inspect.isclass(obj):
         return object_to_uuid(obj)
@@ -134,6 +131,44 @@ def encode_complex(obj):
         }
 
     return obj
+
+
+_NOT_ENCODED = object()
+
+
+def _encode_data_library_value(obj):
+    """NumPy, pandas and Polars values, for the libraries already loaded."""
+    np = sys.modules.get('numpy')
+    pd = sys.modules.get('pandas')
+    pl = sys.modules.get('polars')
+    if np is not None:
+        if isinstance(obj, _numpy_ints(np)):
+            return int(obj)
+        if isinstance(obj, np.floating):
+            return float(obj)
+        if isinstance(obj, np.complexfloating):
+            return {'real': obj.real, 'imag': obj.imag}
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        if isinstance(obj, np.bool_):
+            return bool(obj)
+        if isinstance(obj, np.void):
+            return None
+    if pd is not None:
+        if isinstance(obj, pd._libs.missing.NAType):
+            # pandas.NA as None
+            return None
+        if isinstance(obj, pd.DataFrame):
+            from mage_ai.shared.pandas_utils import missing_as_none
+
+            return missing_as_none(obj).to_dict(orient='records')
+    if pl is not None and isinstance(obj, pl.DataFrame):
+        return obj.to_dicts()
+    if (pd is not None and isinstance(obj, (pd.Index, pd.Series))) or (
+        pl is not None and isinstance(obj, pl.Series)
+    ):
+        return obj.to_list()
+    return _NOT_ENCODED
 
 
 def encode_complex_for_display(obj):
@@ -231,6 +266,8 @@ def deserialize_matrix(json_dict: Dict) -> 'scipy.sparse.csr_matrix':  # noqa: F
 
 def convert_matrix_to_dataframe(csr_matrix: Any) -> pd.DataFrame:
     if _is_csr_matrix(csr_matrix):
+        import pandas as pd
+
         n_columns = csr_matrix.shape[1]
         return pd.DataFrame(csr_matrix.toarray(), columns=[str(i) for i in range(n_columns)])
     return csr_matrix

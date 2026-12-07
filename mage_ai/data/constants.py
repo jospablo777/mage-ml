@@ -1,11 +1,14 @@
-from typing import AsyncGenerator, Generator, Iterable, List, Union
+from __future__ import annotations
 
-import polars as pl
+from typing import AsyncGenerator, Generator, Iterable, List, Union
 
 from mage_ai.data.models.generator import DataGenerator
 from mage_ai.data.models.pyarrow.record_batch import RecordBatch, TaggedRecordBatch
 from mage_ai.data_preparation.models.variables.constants import VariableType
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.models import BaseEnum
+
+pl = lazy_module('polars')
 
 SUPPORTED_VARIABLE_TYPES = [
     VariableType.DATAFRAME,
@@ -14,10 +17,11 @@ SUPPORTED_VARIABLE_TYPES = [
     VariableType.SERIES_POLARS,
 ]
 
-ScanBatchDatasetResult = Union[RecordBatch, TaggedRecordBatch, pl.DataFrame]
+# 'pl.DataFrame' as a name: the class would import Polars with this module.
+ScanBatchDatasetResult = Union[RecordBatch, TaggedRecordBatch, 'pl.DataFrame']
 OutputData = Union[
     DataGenerator,
-    List[pl.DataFrame],
+    List['pl.DataFrame'],
     Iterable[ScanBatchDatasetResult],
     List[ScanBatchDatasetResult],
 ]

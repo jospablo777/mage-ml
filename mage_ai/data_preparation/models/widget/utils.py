@@ -1,10 +1,13 @@
-import numpy as np
-import pandas as pd
-import polars as pl
+from __future__ import annotations
 
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.parsers import encode_complex
 
 from .constants import VARIABLE_NAME_X, VARIABLE_NAME_Y, AggregationFunction
+
+np = lazy_module('numpy')
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
 
 
 def clean_series(series, column_type=None, dropna=True):

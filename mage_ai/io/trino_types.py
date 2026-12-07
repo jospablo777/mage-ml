@@ -7,6 +7,9 @@ is timestamp(3) in Trino, which dropped microseconds; dates, decimals, UUIDs and
 became VARCHAR, and the Iceberg and Delta Lake connectors then rejected their values;
 uint64 values failed. Rows were inserted one statement at a time.
 """
+
+from __future__ import annotations
+
 import datetime
 import decimal
 import math
@@ -14,12 +17,14 @@ import re
 import uuid
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
-import numpy as np
-import pandas as pd
-import pyarrow as pa
 import simplejson
 
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.parsers import encode_complex
+
+np = lazy_module('numpy')
+pd = lazy_module('pandas')
+pa = lazy_module('pyarrow')
 
 DELTA_LAKE = 'delta_lake'
 # Trino's DECIMAL holds up to 38 digits.
@@ -33,8 +38,10 @@ INTEGER_TYPES = {
     'uint64': 'DECIMAL(20, 0)',
 }
 TRINO_INTEGER_TYPES = {'tinyint', 'smallint', 'integer', 'bigint'}
+# Arrow's integer type functions by Trino type, called when a column is built: the types
+# themselves would import pyarrow with this module.
 ARROW_INTEGER_TYPES = {
-    'tinyint': pa.int8(), 'smallint': pa.int16(), 'integer': pa.int32(), 'bigint': pa.int64(),
+    'tinyint': 'int8', 'smallint': 'int16', 'integer': 'int32', 'bigint': 'int64',
 }
 
 
@@ -341,7 +348,7 @@ def _arrow_values(values: List[Any], trino_type: str) -> pa.Array:
     if base == 'boolean':
         return pa.array(values, pa.bool_())
     if base in ARROW_INTEGER_TYPES:
-        return pa.array(values, ARROW_INTEGER_TYPES[base])
+        return pa.array(values, getattr(pa, ARROW_INTEGER_TYPES[base])())
     if base == 'real':
         return pa.array(values, pa.float32())
     if base == 'double':

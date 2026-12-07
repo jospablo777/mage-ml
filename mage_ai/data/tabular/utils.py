@@ -1,18 +1,22 @@
+from __future__ import annotations
+
 from typing import Any, Dict, List, Optional, Union
 
-import pandas as pd
-import polars as pl
-import pyarrow as pa
-import pyarrow.dataset as ds
-
 from mage_ai.data.tabular.constants import COLUMN_CHUNK
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.parsers import object_to_dict
 
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
+pa = lazy_module('pyarrow')
+ds = lazy_module('pyarrow.dataset')
+
+# Names, not the classes: the classes would import pandas and Polars with this module.
 DeserializedBatch = Union[
-    pd.DataFrame,
-    pd.Series,
-    pl.DataFrame,
-    pl.Series,
+    'pd.DataFrame',
+    'pd.Series',
+    'pl.DataFrame',
+    'pl.Series',
 ]
 
 

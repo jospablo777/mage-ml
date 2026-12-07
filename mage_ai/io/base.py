@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import functools
 import inspect
 import io
@@ -6,17 +8,20 @@ import os
 import threading
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import IO, Any, Callable, Dict, Union
-
-import pandas as pd
-import polars as pl
-from pandas import DataFrame
+from typing import IO, TYPE_CHECKING, Any, Callable, Dict, Union
 
 from mage_ai.io.constants import SQL_RESERVED_WORDS
 from mage_ai.shared.enum import StrEnum
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.logger import VerbosePrintHandler
 from mage_ai.shared.models import BaseEnum
 from mage_ai.shared.utils import clean_name
+
+if TYPE_CHECKING:
+    from pandas import DataFrame
+
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
 
 MASKED_VALUE = "'…'"
 
@@ -448,7 +453,7 @@ class BaseFile(BaseIO):
                 raise ValueError('Cannot write HDF5 file to buffer of any type.')
             name = os.path.splitext(os.path.basename(output))[0]
             kwargs.setdefault('key', name)
-        elif format == FileFormat.PARQUET and isinstance(df, DataFrame):
+        elif format == FileFormat.PARQUET and isinstance(df, pd.DataFrame):
             if 'coerce_timestamps' not in kwargs and any(
                 'datetime64[ns' in str(dtype) or 'timestamp[ns' in str(dtype)
                 for dtype in df.dtypes
@@ -460,12 +465,12 @@ class BaseFile(BaseIO):
                 # milliseconds, which dropped the microseconds without an error.
                 kwargs['coerce_timestamps'] = 'us'
                 kwargs.setdefault('allow_truncated_timestamps', False)
-        elif format in (FileFormat.CSV, FileFormat.EXCEL) and isinstance(df, DataFrame):
+        elif format in (FileFormat.CSV, FileFormat.EXCEL) and isinstance(df, pd.DataFrame):
             if df.index.name is None and df.index.equals(pd.RangeIndex(len(df))):
                 # The default index holds only row numbers; written to the file, it is read
                 # back as an extra column named 'Unnamed: 0'.
                 kwargs.setdefault('index', False)
-        elif format == FileFormat.JSON and isinstance(df, DataFrame):
+        elif format == FileFormat.JSON and isinstance(df, pd.DataFrame):
             # pandas deprecates epoch milliseconds as the default date format.
             kwargs.setdefault('date_format', 'iso')
             kwargs.setdefault('date_unit', 'us')
@@ -500,7 +505,7 @@ class BaseFile(BaseIO):
                 return df.write_excel
             return df.write_parquet
 
-        elif isinstance(df, DataFrame):  # pandas DataFrame
+        elif isinstance(df, pd.DataFrame):  # pandas DataFrame
             if format == FileFormat.CSV:
                 return df.to_csv
             elif format == FileFormat.JSON:

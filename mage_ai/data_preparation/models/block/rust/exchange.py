@@ -5,19 +5,23 @@ Tables cross as uncompressed Arrow IPC files: writing and reading them copies me
 without encoding. Other values cross as JSON. Outputs come back as Polars DataFrames,
 Python values or a conditional decision.
 """
+
+from __future__ import annotations
+
 import json
 import os
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Tuple
 
-import pandas as pd
-import polars as pl
-import pyarrow as pa
-import pyarrow.compute as pc
-import pyarrow.ipc as ipc
-
 from mage_ai.data_preparation.models.block.rust.inputs import StoredTable
+from mage_ai.shared.loaded import lazy_module
+
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
+pa = lazy_module('pyarrow')
+pc = lazy_module('pyarrow.compute')
+ipc = lazy_module('pyarrow.ipc')
 
 
 class RustExchangeError(Exception):

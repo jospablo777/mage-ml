@@ -33,20 +33,26 @@ Decimals become doubles in R, with 15 to 17 significant digits, and -2**63, whic
 uses as its NA, becomes NA. R's times hold microseconds, so nanoseconds are dropped. A
 warning names the columns where any of this happens.
 """
+
+from __future__ import annotations
+
+import functools
 import json
 import math
 import os
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-import pandas as pd
-import polars as pl
-import pyarrow as pa
-import pyarrow.compute as pc
 import simplejson
 import yaml
 
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.shared.parsers import encode_complex
+
+pd = lazy_module('pandas')
+pl = lazy_module('polars')
+pa = lazy_module('pyarrow')
+pc = lazy_module('pyarrow.compute')
 
 INT64_MIN = -(2**63)
 # The largest integer a double holds exactly, and how larger ones cross as JSON.
@@ -62,17 +68,20 @@ JSON_FIELD_METADATA = {b'mage.json': b'true'}
 # Values R blocks cannot use.
 SKIPPED_GLOBALS = frozenset(['logger'])
 
-_PANDAS_TYPES = {
-    pa.int8(): pd.Int8Dtype(),
-    pa.int16(): pd.Int16Dtype(),
-    pa.int32(): pd.Int32Dtype(),
-    pa.int64(): pd.Int64Dtype(),
-    pa.uint8(): pd.UInt8Dtype(),
-    pa.uint16(): pd.UInt16Dtype(),
-    pa.uint32(): pd.UInt32Dtype(),
-    pa.uint64(): pd.UInt64Dtype(),
-    pa.bool_(): pd.BooleanDtype(),
-}
+@functools.lru_cache(maxsize=None)
+def _pandas_types() -> Dict:
+    # Built on first use: the dtypes would import pandas and pyarrow with this module.
+    return {
+        pa.int8(): pd.Int8Dtype(),
+        pa.int16(): pd.Int16Dtype(),
+        pa.int32(): pd.Int32Dtype(),
+        pa.int64(): pd.Int64Dtype(),
+        pa.uint8(): pd.UInt8Dtype(),
+        pa.uint16(): pd.UInt16Dtype(),
+        pa.uint32(): pd.UInt32Dtype(),
+        pa.uint64(): pd.UInt64Dtype(),
+        pa.bool_(): pd.BooleanDtype(),
+    }
 
 
 def _encode(value: Any) -> Any:
@@ -318,8 +327,8 @@ def _decode_json_column(array: pa.ChunkedArray) -> pd.Series:
 
 
 def _pandas_type(data_type: pa.DataType):
-    if data_type in _PANDAS_TYPES:
-        return _PANDAS_TYPES[data_type]
+    if data_type in _pandas_types():
+        return _pandas_types()[data_type]
     if (
         pa.types.is_date32(data_type)
         or pa.types.is_nested(data_type)

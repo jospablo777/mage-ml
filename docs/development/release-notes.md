@@ -1,5 +1,15 @@
 # Release notes
 
+## Unreleased
+
+### Smaller scheduler and server
+
+- The scheduler, the server and the CLI no longer import pandas, Polars, NumPy, pyarrow,
+  SciPy or joblib at start: on one project, the scheduler process went from 213 to
+  146 MB and the server from 232 to 170 MB, and the scheduler starts in 0.5 s instead
+  of 0.9 s. Blocks import them as before. Contributors:
+  [imports](imports.md) has the rules and the test that keeps it so.
+
 ## MageML 0.7.0 (2026-12-07)
 
 ### Data integration pipelines in services

@@ -15,6 +15,7 @@ from logging import Logger
 from pathlib import Path
 from queue import Queue
 from typing import (
+    TYPE_CHECKING,
     Any,
     Callable,
     Dict,
@@ -28,10 +29,11 @@ from typing import (
 )
 
 import inflection
-import pandas as pd
-import polars as pl
 import simplejson
 import yaml
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 import mage_ai.data_preparation.decorators
 from mage_ai.cache.block import BlockCache
@@ -148,6 +150,7 @@ from mage_ai.shared.dates import utc_now
 from mage_ai.shared.environments import get_env, is_debug
 from mage_ai.shared.hash import extract, ignore_keys, merge_dict
 from mage_ai.shared.jinja import compiled
+from mage_ai.shared.loaded import is_pandas_frame, is_polars_frame
 from mage_ai.shared.logger import BlockFunctionExec
 from mage_ai.shared.parsers import encode_complex
 from mage_ai.shared.path_fixer import (
@@ -3617,7 +3620,7 @@ class Block(
             return
 
         for uuid, data in variable_mapping.items():
-            if isinstance(data, pd.DataFrame):
+            if is_pandas_frame(data):
                 if data.shape[1] > DATAFRAME_ANALYSIS_MAX_COLUMNS or shape_only:
                     self.variable_manager.add_variable(
                         self.pipeline_uuid,
@@ -3668,7 +3671,7 @@ class Block(
                     # TODO: we use to silently fail, but it looks bad when using BigQuery
                     # print('\nFailed to analyze dataframe:')
                     # print(traceback.format_exc())
-            elif isinstance(data, pl.DataFrame):
+            elif is_polars_frame(data):
                 self.variable_manager.add_variable(
                     self.pipeline_uuid,
                     self.uuid,
@@ -4054,7 +4057,7 @@ class Block(
                 spark is not None
                 and self.pipeline is not None
                 and self.pipeline.type == PipelineType.PYSPARK
-                and isinstance(data, pd.DataFrame)
+                and is_pandas_frame(data)
             ):
                 data = spark.createDataFrame(data)
 
@@ -4113,7 +4116,7 @@ class Block(
             )
 
         for uuid, data in variables_data['variable_mapping'].items():
-            if spark is not None and type(data) is pd.DataFrame:
+            if spark is not None and is_pandas_frame(data, exact=True):
                 data = spark.createDataFrame(data)
 
             await self.variable_manager.add_variable_async(

@@ -1,21 +1,25 @@
+from __future__ import annotations
+
 import ast
 import re
-from typing import Any, List, Union
-
-import numpy as np
-import pandas as pd
-from pandas.core.indexes.frozen import FrozenList
+from typing import TYPE_CHECKING, Any, List, Union
 
 from mage_ai.data_cleaner.analysis import native
 from mage_ai.data_cleaner.column_types.constants import NUMBER_TYPES, ColumnType
 from mage_ai.data_cleaner.transformer_actions.constants import CURRENCY_SYMBOLS
 from mage_ai.shared.custom_types import FrozenDict
+from mage_ai.shared.loaded import lazy_module, loaded
 from mage_ai.shared.parsers import is_string_dtype
+
+if TYPE_CHECKING:
+    from pandas.core.indexes.frozen import FrozenList
+
+np = lazy_module('numpy')
+pd = lazy_module('pandas')
 
 COLUMN_NAME_QUOTE_CHARS = '+=-*&^%$! ?~|<>(){}[],.'
 LIST_SPLIT = re.compile(r'\s*,\s*')
 LIST_TYPES = frozenset([list, set, tuple])
-NONE_TYPES = frozenset([None, np.nan])
 PAREN_LIKE_OPEN = frozenset(['[', '('])
 PAREN_LIKE_CLOSE = frozenset([']', ')'])
 
@@ -113,12 +117,17 @@ def __resolve_type(element: Any) -> Any:
 
 
 def parse_list(list_literal: Union[str, List[Any]]) -> FrozenList:
+    from pandas.core.indexes.frozen import FrozenList
+
     dtype = type(list_literal)
     if dtype is FrozenList:
         return list_literal
     elif dtype in LIST_TYPES:
         return FrozenList([__resolve_type(literal) for literal in list_literal])
-    elif list_literal in NONE_TYPES:
+    elif list_literal is None or (
+        # numpy.nan itself, as the set {None, numpy.nan} matched; NumPy is loaded if it is.
+        loaded('numpy') is not None and list_literal is loaded('numpy').nan
+    ):
         return list_literal
     elif dtype is not str:
         return FrozenList([list_literal])

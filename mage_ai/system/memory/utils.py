@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import functools
 import io
@@ -12,15 +14,18 @@ from logging import Logger
 from sys import getsizeof
 from typing import Any, Callable, Dict, Optional, Tuple
 
-import joblib
-import pandas as pd
 import psutil
-import pyarrow.parquet as pq
 
 from mage_ai.data_preparation.logging.logger import DictLogger
 from mage_ai.settings.repo import get_variables_dir
+from mage_ai.shared.loaded import lazy_module
 from mage_ai.system.constants import METRICS_DIRECTORY, SYSTEM_DIRECTORY, LogType
 from mage_ai.system.models import MemoryUsage, ResourceUsage
+
+pd = lazy_module('pandas')
+pq = lazy_module('pyarrow.parquet')
+# joblib imports NumPy.
+joblib = lazy_module('joblib')
 
 
 def memory_usage(*args, **kwargs):
