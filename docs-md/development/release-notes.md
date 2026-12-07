@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Renamed columns keep their tags
+
+- A Python, R or Rust block that renamed a tagged column (`df.rename(columns={'email':
+  'contact'})`) showed the new column unmasked to readers without the tag. When a block's
+  output lacks a tagged column of the block before it, MageML now compares their stored
+  values, and a column with exactly those values keeps the tags (I-959). A changed or
+  filtered copy is still not matched: tag its dataset.
+
 ### A kernel stuck after an interrupt is replaced
 
 - After an interrupt, a notebook kernel could send back the KeyboardInterrupt and then stay

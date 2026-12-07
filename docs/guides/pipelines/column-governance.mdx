@@ -46,9 +46,12 @@ A block's masked columns are the tagged columns of the datasets on it and on the
 upstream of it in its pipeline, by name: `email` tagged on `load_customers` is masked in
 every later block that outputs a column named `email`. A SQL block also follows its query:
 in `SELECT email AS contact, lower(email) AS key FROM {{ df_1 }}`, `contact` and `key` are
-masked too, and so are they in the blocks after it. A Python, R or Rust block that renames
-a column is not read, so the new name loses the tag; tag the dataset made from it too. With
-sign-in turned off, nothing is masked.
+masked too, and so are they in the blocks after it. A Python, R or Rust block is not read;
+when its stored output lacks a tagged column of the block before it, MageML compares the
+values: an output column with exactly that column's values (`df.rename(columns={'email':
+'contact'})`) takes its tags. A changed or filtered copy (`df['email'].str.lower()`, a
+subset of the rows) is not matched; tag the dataset made from it too. With sign-in turned
+off, nothing is masked.
 
 ## What is masked where
 

@@ -19,6 +19,7 @@ for people who read stored data without running code (viewers on run pages, Colu
 downloads, logs); whoever runs a block reads its data.
 """
 import functools
+import os
 import re
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
@@ -170,10 +171,99 @@ def tagged_columns(repo_path: str, pipeline_uuid: str, block_uuid: str) -> Dict[
                         else None
                     if tags:
                         found.setdefault(column, set()).update(tags)
+            for column, tags in _renamed_columns(pipeline, block, parents, parent_tags,
+                                                 found).items():
+                found.setdefault(column, set()).update(tags)
         memo[uuid] = found
         return found
 
     return tags_at(block_uuid, frozenset([block_uuid]))
+
+
+def _renamed_columns(pipeline, block, parents, parent_tags,
+                     carried: Dict[str, Set[str]]) -> Dict[str, Set[str]]:
+    """
+    Tags of upstream columns a Python, R or Rust block renamed (df.rename(columns={'email':
+    'contact'})): code is not read, so its stored output is compared with its parents'. A
+    tagged upstream column missing by name from the output, whose values an untagged output
+    column has exactly (same length, type and values), gives that column its tags. Reads
+    data only when a tagged column is missing by name; a filtered or transformed copy is not
+    matched (GOVERNANCE.md). By name only, a renamed column showed to readers without the tag.
+    """
+    from mage_ai.data_preparation import column_lineage
+    from mage_ai.data_preparation.models.constants import BlockLanguage
+
+    if block.language == BlockLanguage.SQL:
+        return {}
+    path = column_lineage._parquet(pipeline, block.uuid, 'output_0', None)
+    if path is None:
+        return {}
+    try:
+        names = column_lineage._names(path)
+    except Exception:
+        return {}
+    present = set(names)
+    candidates = tuple(n for n in names if n not in carried)[:column_lineage.MAX_COLUMNS]
+    found: Dict[str, Set[str]] = {}
+    for index, parent in enumerate(parents):
+        tagged = {c: t for c, t in (parent_tags[index] if index < len(parent_tags) else {})
+                  .items() if t and c not in present}
+        if not tagged or not candidates:
+            continue
+        parent_path = column_lineage._parquet(pipeline, parent.uuid, 'output_0', None)
+        if parent_path is None:
+            continue
+        try:
+            matches = _equal_columns(_identity(parent_path), tuple(sorted(tagged)),
+                                     _identity(path), candidates)
+        except Exception:
+            continue
+        for source, targets in matches:
+            for target in targets:
+                found.setdefault(target, set()).update(tagged[source])
+    return found
+
+
+def _identity(path: str) -> Tuple[str, int, int]:
+    stat = os.stat(path)
+    return path, stat.st_mtime_ns, stat.st_size
+
+
+# Rows past which outputs are not compared (a full read of both columns per tagged column).
+RENAME_MAX_ROWS = 10_000_000
+
+
+@functools.lru_cache(maxsize=256)
+def _equal_columns(source: Tuple[str, int, int], source_columns: Tuple[str, ...],
+                   output: Tuple[str, int, int], output_columns: Tuple[str, ...],
+                   ) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
+    """
+    For each source column, the output columns with exactly its values. Keyed by each
+    file's path, modification time and size, so a page asking again reads nothing.
+    """
+    import polars as pl
+    import pyarrow.parquet as pq
+
+    if pq.read_metadata(output[0]).num_rows > RENAME_MAX_ROWS:
+        return ()
+    names = set(pq.read_schema(source[0]).names)
+    wanted = [c for c in source_columns if c in names]
+    if not wanted:
+        return ()
+    upstream = pl.read_parquet(source[0], columns=wanted)
+    downstream = pl.read_parquet(output[0], columns=list(output_columns))
+    if upstream.height != downstream.height:
+        return ()
+    found = []
+    for column in wanted:
+        values = upstream[column]
+        same = tuple(
+            name for name in output_columns
+            if downstream[name].dtype == values.dtype and downstream[name].equals(values)
+        )
+        if same:
+            found.append((column, same))
+    return tuple(found)
 
 
 def _query_sources(pipeline, block, parents) -> Dict[str, List[Tuple[int, str]]]:

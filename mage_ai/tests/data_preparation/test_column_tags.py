@@ -108,6 +108,37 @@ class ColumnTagsTest(DBTestCase):
         Path(sql.file_path).write_text('SELECT email AS contact FROM {{ df_1 }} WHERE (')
         self.assertIn('email', self.masked(self.viewer, sql.uuid))
 
+    def store(self, block_uuid, frame):
+        self.pipeline.variable_manager.add_variable(
+            self.pipeline.uuid, block_uuid, 'output_0', frame)
+
+    def test_tags_follow_a_rename_in_a_python_block_by_its_values(self):
+        # df.rename(columns={'email': 'contact'}) in a Python block lost the tag (by name only).
+        self.tag(dict(email=['pii']))
+        emails = ['a@x.com', 'b@y.org', None]
+        self.store(self.load, pd.DataFrame(dict(email=emails, country=['MX', 'CR', 'US'])))
+        self.store(self.clean, pd.DataFrame(dict(
+            contact=emails,
+            lowered=[e.upper() if e else None for e in emails],
+            country=['MX', 'CR', 'US'],
+        )))
+        column_tags._equal_columns.cache_clear()
+        masked = self.masked(self.viewer, self.clean)
+        self.assertIn('contact', masked)
+        # A transformed copy is not matched (documented), nor an unrelated column.
+        self.assertNotIn('lowered', masked)
+        self.assertNotIn('country', masked)
+        self.assertEqual(self.masked(self.editor, self.clean), set())
+
+    def test_no_data_is_read_when_no_tagged_column_is_missing_by_name(self):
+        self.tag(dict(email=['pii']))
+        self.store(self.load, pd.DataFrame(dict(email=['a@x.com'])))
+        self.store(self.clean, pd.DataFrame(dict(email=['a@x.com'], n=[1])))
+        column_tags._equal_columns.cache_clear()
+        with patch.object(column_tags, '_equal_columns',
+                          side_effect=AssertionError('read the data')):
+            self.assertEqual(self.masked(self.viewer, self.clean), {'email'})
+
     def test_a_tag_for_admins_hides_columns_from_editors_too(self):
         self.tag(dict(salary=['finance'], email=['pii']),
                  tags=dict(finance=dict(readers='admin')))
