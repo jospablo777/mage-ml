@@ -73,7 +73,18 @@ def _json_default(value: Any) -> Any:
 
 
 def _json_safe(value: Any) -> bool:
-    """Whether JSON keeps the value: NaN, tuples and non-string keys would change."""
+    """Whether JSON keeps the value: NaN, tuples and non-string keys would change. A value
+    nested too deep to check is left to pickle, which keeps it (a dict 2,000 deep failed
+    the block with RecursionError, Q0)."""
+    try:
+        return _json_safe_at(value, 0)
+    except RecursionError:
+        return False
+
+
+def _json_safe_at(value: Any, depth: int) -> bool:
+    if depth > 500:
+        return False
     if value is None or isinstance(value, (bool, str)):
         return True
     if isinstance(value, int):
@@ -81,9 +92,9 @@ def _json_safe(value: Any) -> bool:
     if isinstance(value, float):
         return math.isfinite(value)
     if isinstance(value, list):
-        return all(_json_safe(item) for item in value)
+        return all(_json_safe_at(item, depth + 1) for item in value)
     if isinstance(value, dict):
-        return all(isinstance(k, str) and _json_safe(v) for k, v in value.items())
+        return all(isinstance(k, str) and _json_safe_at(v, depth + 1) for k, v in value.items())
     return False
 
 
@@ -150,6 +161,25 @@ def _python_lists(value):
     return value
 
 
+def _pickle_to(value: Any, path: str) -> None:
+    """
+    Pickles value; objects of a class defined in the block's own file cannot be pickled by
+    reference (the block's module is not importable where the output is read), so they go
+    with cloudpickle when the worker has it, which stores the class with them (Q0).
+    MageML's side, which reads the output, always has cloudpickle.
+    """
+    try:
+        with open(path, 'wb') as file:
+            pickle.dump(value, file, protocol=pickle.HIGHEST_PROTOCOL)
+    except (pickle.PicklingError, AttributeError, TypeError):
+        try:
+            import cloudpickle
+        except ImportError:
+            raise
+        with open(path, 'wb') as file:
+            cloudpickle.dump(value, file, protocol=pickle.HIGHEST_PROTOCOL)
+
+
 def write_output(value: Any, directory: str, index: int) -> Dict:
     """Writes one output and returns its record."""
     base = os.path.join(directory, f'output_{index}')
@@ -199,14 +229,23 @@ def write_output(value: Any, directory: str, index: int) -> Dict:
             pa_module.ArrowInvalid, pa_module.ArrowTypeError, pa_module.ArrowNotImplementedError,
             # Duplicate column names.
             ValueError,
+            # Sparse columns ("Sparse pandas data not supported"), which failed the block (Q0).
+            TypeError,
         ):
             # Object columns that Arrow cannot hold or would change (UUIDs come back as
             # bytes, dicts gain the keys of other rows) keep the frame as it is in a pickle.
             # Lists of plain values go as Arrow lists: a pickle reads back only with the same
             # pandas, so another worker's pandas could not read them.
             path = base + '.pickle'
-            with open(path, 'wb') as file:
-                pickle.dump(value, file, protocol=pickle.HIGHEST_PROTOCOL)
+            try:
+                _pickle_to(value, path)
+            except Exception as error:
+                raise BlockError(
+                    'output',
+                    f'The block returned a DataFrame with values that cannot leave its '
+                    f'process ({error}). {PICKLE_ALTERNATIVES}.',
+                    traceback.format_exc(),
+                )
             return dict(kind='pickle', path=path, type=f'{type(value).__module__}.'
                         f'{type(value).__name__}', rows=len(frame))
         path = base + '.arrow'
@@ -229,8 +268,7 @@ def write_output(value: Any, directory: str, index: int) -> Dict:
     path = base + '.pickle'
     kind = f'{type(value).__module__}.{type(value).__name__}'
     try:
-        with open(path, 'wb') as file:
-            pickle.dump(value, file, protocol=pickle.HIGHEST_PROTOCOL)
+        _pickle_to(value, path)
     except Exception as error:
         raise BlockError(
             'output',

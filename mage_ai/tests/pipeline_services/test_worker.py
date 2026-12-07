@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import textwrap
+import unittest
 from datetime import datetime
 
 import numpy as np
@@ -1310,3 +1311,41 @@ class StreamSourceTest(TestCase):
         self.assertFalse(replies[1]['ok'])
         self.assertIn('the queue went away', replies[1]['error']['message'])
         self.assertEqual(worker._STREAM_SOURCES, {})
+
+
+class WorkerOutputsThatCrossTest(unittest.TestCase):
+    """Q0: outputs a named worker failed to write, and now passes on as they were."""
+
+    def round_trip(self, value):
+        import tempfile
+
+        from mage_ai.pipeline_services.runtime import worker
+
+        with tempfile.TemporaryDirectory() as directory:
+            record = worker.write_output(value, directory, 0)
+            return record['kind'], worker.read_input(record)
+
+    def test_a_dict_nested_2000_deep_crosses(self):
+        import functools
+
+        deep = functools.reduce(lambda inner, _: {'x': inner}, range(2000), {})
+        kind, back = self.round_trip(deep)
+        self.assertEqual(kind, 'pickle')
+        self.assertEqual(back, deep)
+
+    def test_a_sparse_frame_crosses(self):
+        import pandas as pd
+
+        frame = pd.DataFrame({'s': pd.arrays.SparseArray([0, 0, 1])})
+        kind, back = self.round_trip(frame)
+        self.assertEqual(kind, 'pickle')
+        pd.testing.assert_frame_equal(back, frame)
+
+    def test_objects_of_a_class_defined_here_cross_with_cloudpickle(self):
+        class Thing:
+            def __init__(self, value):
+                self.value = value
+
+        kind, back = self.round_trip([Thing(3)])
+        self.assertEqual(kind, 'pickle')
+        self.assertEqual(back[0].value, 3)
