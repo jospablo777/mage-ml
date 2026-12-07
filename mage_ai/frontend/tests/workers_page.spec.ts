@@ -166,9 +166,10 @@ test('MageML\'s own Python is shown with how to change it, and the app does not 
     await page.goto('/workers/mage');
     await expect(page.getByText('MageML (default)', { exact: true })).toBeVisible();
     await expect(page.getByText('Change it with uv, then restart MageML')).toBeVisible();
-    // From a checkout, uv add; in MageML's image, a line for the user's own Dockerfile.
+    // From a checkout, uv add; in MageML's image, a line for the user's own Dockerfile; in
+    // another image MageML was installed into, a line for that image's Dockerfile.
     await expect(page.getByLabel('Commands')).toContainText(
-      /uv add scikit-learn|RUN uv pip install --python \/opt\/mage\/bin\/python scikit-learn/);
+      /uv add scikit-learn|RUN uv pip install --python \/opt\/mage\/bin\/python scikit-learn|# In the Dockerfile of the image MageML runs in:/);
     await expect(page.getByRole('table', { name: 'Main packages' })).toContainText('pandas');
 
     await expect(api.call('PUT', 'python_workers/mage', {

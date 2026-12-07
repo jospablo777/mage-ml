@@ -7,6 +7,7 @@ cache.
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -634,3 +635,26 @@ class MagemlEnvironmentTest(unittest.TestCase):
         other = self.environment(elsewhere / 'env', cwd=elsewhere)
         self.assertEqual(other['kind'], 'environment')
         self.assertTrue(other['commands'][0].startswith('uv pip install --python '))
+
+    def test_a_container_names_the_mageml_image_only_when_it_is_that_image(self):
+        elsewhere = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, elsewhere, True)
+        real_exists = Path.exists
+
+        def docker(path):
+            return str(path) == '/.dockerenv' or real_exists(path)
+
+        with patch('pathlib.Path.exists', docker):
+            image = self.environment('/opt/mage', cwd=elsewhere)
+            with patch('shutil.which', return_value=None):
+                other = self.environment(elsewhere / 'usr', cwd=elsewhere)
+        self.assertEqual(image['kind'], 'docker')
+        self.assertEqual(image['commands'][0],
+                         '# In your own Dockerfile, from the MageML image you run:')
+        self.assertTrue(image['commands'][1].startswith('RUN uv pip install --python '))
+        # MageML installed into another image (python:3.12-slim and pip, say): neither the
+        # MageML image nor uv to name.
+        self.assertEqual(other['kind'], 'docker')
+        self.assertEqual(other['commands'][0], '# In the Dockerfile of the image MageML runs in:')
+        self.assertEqual(other['commands'][1],
+                         f'RUN {sys.executable} -m pip install scikit-learn')

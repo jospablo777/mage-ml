@@ -71,8 +71,21 @@ def mageml_environment() -> Dict:
     elif kind == 'uv_tool':
         commands = [f'uv tool install mage-ml --with {example} --reinstall']
     elif kind == 'docker':
-        commands = ['# In your own Dockerfile, from the MageML image you run:',
-                    f'RUN uv pip install --python {sys.executable} {example}']
+        import shutil
+
+        # The MageML image has MageML in /opt/mage and uv; another image (MageML installed
+        # into python:3.12-slim, say) may have neither, and was told "the MageML image" and
+        # a uv command it could not run.
+        in_image = str(prefix) == '/opt/mage'
+        install = (
+            f'uv pip install --python {sys.executable}'
+            if in_image or shutil.which('uv') else f'{sys.executable} -m pip install'
+        )
+        commands = [
+            '# In your own Dockerfile, from the MageML image you run:' if in_image
+            else '# In the Dockerfile of the image MageML runs in:',
+            f'RUN {install} {example}',
+        ]
     else:
         commands = [f'uv pip install --python {sys.executable} {example}']
     # By name: a package can be listed twice (an egg-info next to its installed copy).
