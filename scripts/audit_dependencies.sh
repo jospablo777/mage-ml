@@ -7,6 +7,7 @@
 #   scripts/audit_dependencies.sh runtimes   each runtimes/* helper lock
 #   scripts/audit_dependencies.sh rust       cargo audit on every Cargo.lock
 #   scripts/audit_dependencies.sh frontend   yarn audit (fails only on fixable advisories)
+#   scripts/audit_dependencies.sh actions    GitHub Actions on a deprecated Node runtime
 #
 # Needs uv (with the dev group synced for pip-audit), cargo-audit and yarn. Exits non-zero
 # when any check finds a vulnerability.
@@ -104,14 +105,21 @@ frontend_audit() {
   ) || status=1
 }
 
+actions_audit() {
+  # Each action's own action.yml at the pinned version (GITHUB_TOKEN for the rate limit).
+  echo '== GitHub Actions runtimes'
+  python3 scripts/ci/action_runtimes.py || status=1
+}
+
 case "${1:-all}" in
   python) python_audit ;;
   runtimes) runtimes_audit ;;
   runtime) runtime_audit "$2" ;;
   rust) rust_audit ;;
   frontend) frontend_audit ;;
-  all) python_audit; runtimes_audit; rust_audit; frontend_audit ;;
-  *) echo "Unknown check: $1 (python, runtimes, runtime <name>, rust, frontend)"; exit 2 ;;
+  actions) actions_audit ;;
+  all) python_audit; runtimes_audit; rust_audit; frontend_audit; actions_audit ;;
+  *) echo "Unknown check: $1 (python, runtimes, runtime <name>, rust, frontend, actions)"; exit 2 ;;
 esac
 
 if [ "$status" -ne 0 ]; then

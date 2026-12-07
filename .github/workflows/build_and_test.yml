@@ -538,7 +538,7 @@ jobs:
       - name: Restore the R test environment
         if: matrix.r
         id: r-env
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             integration_tests/r_env/rv/library
@@ -553,7 +553,7 @@ jobs:
         run: make -C integration_tests r-env
       - name: Save the R test environment
         if: matrix.r && steps.r-env.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             integration_tests/r_env/rv/library
@@ -590,7 +590,7 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Restore the IBM MQ client
         if: matrix.id == 'streaming'
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/ibm-mq
           key: ibm-mq-client-${{ steps.mq.outputs.sha }}
@@ -607,7 +607,7 @@ jobs:
       - name: Restore the icr.io images
         id: icr-cache
         if: steps.icr.outputs.images != ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cache/icr-images
           key: ${{ steps.icr.outputs.key }}
@@ -631,7 +631,7 @@ jobs:
           docker save ${{ steps.icr.outputs.images }} | zstd -q -T0 -3 -o "$archive"
       - name: Save the icr.io images
         if: steps.icr.outputs.images != '' && steps.icr-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ~/.cache/icr-images
           key: ${{ steps.icr.outputs.key }}
@@ -688,7 +688,7 @@ jobs:
       - name: Restore the Rust blocks' build directory
         if: matrix.warm != ''
         id: rust-blocks
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cache/mage/rust/target
           # The ml group builds its block with every feature (MAGE_RUST_FEATURES), which the
@@ -708,7 +708,7 @@ jobs:
       # longer than the warm-up's 30 min (run 46908974460), and the next run continues it.
       - name: Save the Rust blocks' build directory
         if: (matrix.id == 'pipelines' || matrix.id == 'ml') && !cancelled() && steps.rust-blocks.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ~/.cache/mage/rust/target
           key: ${{ steps.rust-blocks.outputs.cache-primary-key }}
@@ -780,6 +780,7 @@ jobs:
           PYTHONPATH=. REQUIRE_USER_AUTHENTICATION=1 nohup uv run --no-sync python \
             mage_ai/cli/main.py start "$project" --host 127.0.0.1 --port 6811 \
             > "$RUNNER_TEMP/e2e_server.log" 2>&1 &
+          server=$!
           for attempt in $(seq 1 90); do
             curl -sf -o /dev/null http://127.0.0.1:6811/api/status && break
             sleep 2
@@ -790,8 +791,12 @@ jobs:
           status=0
           yarn playwright test -c playwright.config.ci.ts --reporter=line,junit \
             ${{ matrix.e2e }} || status=$?
-          tail -50 "$RUNNER_TEMP/e2e_server.log" || true
           python3 ../../integration_tests/check_no_skips.py "$PLAYWRIGHT_JUNIT_OUTPUT_NAME" || status=1
+          # Stopped as a deployment stops it, and nothing it started may outlive it (the
+          # runner used to end them as orphans at the end of the job).
+          cd ../..
+          uv run --no-sync python scripts/ci/stop_server.py "$server" || status=1
+          tail -50 "$RUNNER_TEMP/e2e_server.log" || true
           exit $status
       # The unit tests that run the engine (exports it must accept, local runs) skip in
       # test_backend, which builds no engine; this group builds one, so they run here.
@@ -851,7 +856,7 @@ jobs:
       - name: Service logs
         if: failure() && matrix.services != ''
         run: docker compose -f integration_tests/compose.yaml logs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: integration-test-results-${{ matrix.id }}
@@ -881,7 +886,7 @@ jobs:
           workspaces: rust/column_atlas -> target
       # The Rust block tests compile Polars into Mage's shared target directory; keep the
       # compiled dependencies between runs (not the incremental data or block binaries).
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v5
         id: unit-rust-blocks
         with:
           path: |
@@ -935,7 +940,7 @@ jobs:
           CARGO_INCREMENTAL: "0"
       - name: Save the Rust blocks' build directory
         if: always() && steps.unit-rust-blocks.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             ~/.cache/mage/rust/target/release/deps
@@ -947,7 +952,7 @@ jobs:
         run: python3 scripts/junit_annotations.py unit-results.xml
       - name: Unit test traces
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: unit-test-traces-${{ matrix.python-version }}
           path: test-traces/
@@ -978,6 +983,7 @@ jobs:
           python mage_ai/cli/main.py init "$RUNNER_TEMP/airflow_project"
           python mage_ai/cli/main.py start "$RUNNER_TEMP/airflow_project" --host 127.0.0.1 \
             --port 6790 > "$RUNNER_TEMP/airflow-server.log" 2>&1 &
+          server=$!
           uv venv /tmp/airflow-server --python 3.12
           uv pip install --python /tmp/airflow-server/bin/python "apache-airflow>=3.3,<4" \
             pytest -e packages/mageml-airflow
@@ -988,7 +994,8 @@ jobs:
           cd packages/mageml-airflow
           MAGEML_TEST_SERVER_URL=http://127.0.0.1:6790 \
             /tmp/airflow-server/bin/python -m pytest -q tests/test_server_operator.py \
-            || { tail -100 "$RUNNER_TEMP/airflow-server.log"; exit 1; }
+            || { tail -100 "$RUNNER_TEMP/airflow-server.log"; python ../../scripts/ci/stop_server.py "$server"; exit 1; }
+          python ../../scripts/ci/stop_server.py "$server"
       # Run Playwright once per matrix.
       - name: Set up Node
         uses: actions/setup-node@v6
@@ -1018,7 +1025,7 @@ jobs:
           PYTHONPATH: ${{ env.pythonLocation }}:. # Playwright tests on CI depend on the Python web server
           ENV: ""
         if: matrix.python-version == '3.12'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: playwright-report-${{ runner.os }}-${{ matrix.python-version }}

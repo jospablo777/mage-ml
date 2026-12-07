@@ -12,9 +12,11 @@ on:
       - runtimes/**
       - mage_ai/frontend/package.json
       - mage_ai/frontend/yarn.lock
-      - .github/workflows/dependency_audit.yml
+      - .github/workflows/**
+      - .github/actions/**
       - scripts/audit_dependencies.sh
       - scripts/yarn_audit.py
+      - scripts/ci/action_runtimes.py
   push:
     branches: [main]
     paths:
@@ -27,9 +29,11 @@ on:
       - runtimes/**
       - mage_ai/frontend/package.json
       - mage_ai/frontend/yarn.lock
-      - .github/workflows/dependency_audit.yml
+      - .github/workflows/**
+      - .github/actions/**
       - scripts/audit_dependencies.sh
       - scripts/yarn_audit.py
+      - scripts/ci/action_runtimes.py
   schedule:
     - cron: '20 6 * * *'
   workflow_dispatch:
@@ -93,3 +97,14 @@ jobs:
           tool: cargo-audit
       - name: Audit the Rust dependencies
         run: scripts/audit_dependencies.sh rust
+
+  # Every action the workflows use on a Node runtime GitHub has not deprecated (Node 20
+  # warned in every job, 2026-12-07), composite actions' own steps included.
+  actions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the actions' runtimes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/audit_dependencies.sh actions
