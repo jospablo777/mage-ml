@@ -9,7 +9,9 @@
   file made a new copy for every pipeline. Code is now stored once per file content, with
   each code set naming its files: on a project of 200 pipelines, one copy of 844 KB plus a
   small map per pipeline, and a scheduler pass that starts 200 runs takes 4.1 s instead
-  of 8.8 s. Records written by earlier versions still compare and restore (I-952).
+  of 8.8 s. Each run's record names its code set instead of listing every file again
+  (800 KB instead of 20 MB for those 200 runs). Records written by earlier versions still
+  compare and restore (I-952).
 
 ### Each trigger occurrence runs once
 

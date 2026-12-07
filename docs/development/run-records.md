@@ -46,6 +46,10 @@ the old one.
   `{"format": 2, "files": {path: sha256}}`, written after its blobs. A file that changed
   between its digest and its copy is not stored under the old digest, and that set is not
   saved. `code_snapshot()` reads this and the whole-copy format of 0.7.0 and before.
+- **Manifest version 2**: with its code set saved, a run's manifest keeps the set's digest
+  and `file_count` instead of the file list (100 KB a run on a project of 1,070 files);
+  `manifests()` puts the list back from the set for every reader. Without a saved set
+  (over the caps) the list stays in the manifest. Version 1 manifests read as they are.
 - **Storage**: `<variables dir>/.run_records/{runs,code,blobs,environments}` through the
   variable manager's storage (tested on local disk; S3 and GCS go through the same
   storage interface, untested). Code and

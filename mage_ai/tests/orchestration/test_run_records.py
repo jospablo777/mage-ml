@@ -308,3 +308,31 @@ class RunRecordStorageTest(RunRecordsCase):
         stored = run_records._storage(self.pipeline).read_json_file(
             os.path.join(root, 'code', f"{prepared['code']['digest']}.json"))
         self.assertEqual(stored, dict(format=2, files=prepared['code']['files']))
+
+    def test_a_manifest_names_its_saved_code_set_instead_of_listing_it(self):
+        import json
+        import os
+
+        run = self.run_pipeline()
+        directory = run_records._manifest_dir(self.pipeline, run.id)
+        stored = json.loads((Path(directory) / '1.json').read_text())
+        self.assertEqual(stored['version'], 2)
+        self.assertNotIn('files', stored['code'])
+        listed = run_records.manifest(self.pipeline, run.id)['code']['files']
+        self.assertEqual(stored['code']['file_count'], len(listed))
+        self.assertIn('run_records_shared.py', listed)
+
+        # A manifest of 0.7.0 and before lists its files and reads as it is.
+        stored['code']['files'] = {'old.py': 'a' * 64}
+        stored['version'] = 1
+        (Path(directory) / '1.json').write_text(json.dumps(stored))
+        self.assertEqual(run_records.manifest(self.pipeline, run.id)['code']['files'],
+                         {'old.py': 'a' * 64})
+
+        # Its set deleted: said, not an empty list read as "every file changed".
+        del stored['code']['files']
+        (Path(directory) / '1.json').write_text(json.dumps(stored))
+        os.remove(os.path.join(run_records._root(self.pipeline), 'code',
+                               f"{stored['code']['digest']}.json"))
+        with self.assertRaisesRegex(run_records.RunRecordError, 'was not kept'):
+            run_records.manifest(self.pipeline, run.id)

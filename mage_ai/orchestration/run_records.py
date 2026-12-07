@@ -43,7 +43,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 RECORDS_FOLDER = '.run_records'
 METRIC = 'run_record'
-MANIFEST_VERSION = 1
+# 2: the code set's digest and file count stand for the file list when the set is saved.
+MANIFEST_VERSION = 2
 CODE_SUFFIXES = {
     '.py', '.sql', '.r', '.rs', '.yaml', '.yml', '.toml', '.lock', '.txt', '.cfg', '.ini',
     '.jinja', '.json', '.md', '.ipynb',
@@ -469,7 +470,7 @@ def write_manifest(pipeline, pipeline_run, prepared: Dict[str, Any]) -> Dict[str
     directory = _manifest_dir(pipeline, pipeline_run.id)
     storage.makedirs(directory, exist_ok=True)
     number = len([n for n in storage.listdir(directory) if n.endswith('.json')]) + 1
-    storage.write_json_file(os.path.join(directory, f'{number}.json'), manifest)
+    storage.write_json_file(os.path.join(directory, f'{number}.json'), _stored(pipeline, manifest))
     pipeline_run.update(metrics=dict(
         pipeline_run.metrics or {},
         **{METRIC: dict(
@@ -478,6 +479,47 @@ def write_manifest(pipeline, pipeline_run, prepared: Dict[str, Any]) -> Dict[str
             environment=manifest['environment']['digest'],
         )},
     ))
+    return manifest
+
+
+def _stored(pipeline, manifest: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    The manifest as written: with its code set saved, the set's digest and its number of
+    files stand for the file list (manifest version 2). Listing every file made each run's
+    manifest 100 KB on a project of 1,070 files (SCHEDULER_RUST.md 7c). Without a saved set
+    (over the caps, a file changed while it was copied) the list stays in the manifest.
+    """
+    code = manifest['code']
+    path = os.path.join(_root(pipeline), 'code', f"{code['digest']}.json")
+    if code.get('truncated') or not _storage(pipeline).path_exists(path):
+        return dict(manifest, version=MANIFEST_VERSION)
+    compact = {k: v for k, v in code.items() if k != 'files'}
+    compact['file_count'] = len(code['files'])
+    return dict(manifest, version=MANIFEST_VERSION, code=compact)
+
+
+def code_files(pipeline, digest: str) -> Dict[str, str]:
+    """{path: sha256} of a saved code set, stored by file or whole."""
+    path = os.path.join(_root(pipeline), 'code', f'{digest}.json')
+    storage = _storage(pipeline)
+    if not storage.path_exists(path):
+        raise RunRecordError(
+            'The list of files this run read was not kept (its code set was deleted).'
+        )
+    stored = storage.read_json_file(path)
+    if isinstance(stored, dict) and stored.get('format') == CODE_FORMAT:
+        return stored['files']
+    return {
+        relative: hashlib.sha256(_content(entry)).hexdigest()
+        for relative, entry in stored.items()
+    }
+
+
+def _with_files(pipeline, manifest: Dict[str, Any]) -> Dict[str, Any]:
+    # Readers (compare, restore, previews, the API) get the file list either way.
+    code = manifest.get('code') or {}
+    if 'files' not in code and code.get('digest'):
+        code['files'] = code_files(pipeline, code['digest'])
     return manifest
 
 
@@ -495,7 +537,10 @@ def manifests(pipeline, run_id: int) -> List[Dict[str, Any]]:
         int(name[:-5]) for name in storage.listdir(directory)
         if name.endswith('.json') and name[:-5].isdigit()
     )
-    return [storage.read_json_file(os.path.join(directory, f'{n}.json')) for n in numbers]
+    return [
+        _with_files(pipeline, storage.read_json_file(os.path.join(directory, f'{n}.json')))
+        for n in numbers
+    ]
 
 
 def manifest(pipeline, run_id: int) -> Dict[str, Any]:
