@@ -1282,6 +1282,75 @@
    ]
   },
   {
+   "path": "logs",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Print a run's logs, its blocks' and the scheduler's, in time order, every line in full; with filters by block, level and text, and -f to follow a run that is going on.",
+   "paragraphs": [
+    "Print a run's logs, its blocks' and the scheduler's, in time order, every line in full; with filters by block, level and text, and -f to follow a run that is going on."
+   ],
+   "usage": "mage logs [OPTIONS] PROJECT_PATH RUN_ID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "run_id",
+     "kind": "argument",
+     "help": "the pipeline run id (mage runs list).",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--block",
+     "kind": "option",
+     "help": "only this block's lines.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--level",
+     "kind": "option",
+     "help": "only lines at this level or above: debug, info, warning, error or critical.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--grep",
+     "kind": "option",
+     "help": "only lines whose message has this text (any case).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--tail",
+     "kind": "option",
+     "help": "only the last this many lines.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--follow, -f",
+     "kind": "option",
+     "help": "keep printing new lines until the run finishes.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON lines (time, level, block, message) instead of text.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
    "path": "monitor-silence",
    "page": "data-and-quality",
    "hidden": false,
@@ -2341,6 +2410,156 @@
      "output": "Run 1 of example_pipeline: completed, 1.5 s; blocks waited 0.1 s, queued 0.0 s, ran 1.2 s; no block ran for 0.3 s.\nblock                   status              waited    queued       ran\nload_titanic            completed            0.1 s               1.2 s\nfill_in_missing_values  completed            0.0 s               0.0 s\nexport_titanic_clean    completed            0.0 s               0.0 s\n"
     }
    ]
+  },
+  {
+   "path": "runs cancel",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Cancel a run that has not finished, as the UI's Cancel does: its jobs stop.",
+   "paragraphs": [
+    "Cancel a run that has not finished, as the UI's Cancel does: its jobs stop."
+   ],
+   "usage": "mage runs cancel [OPTIONS] PROJECT_PATH RUN_ID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "run_id",
+     "kind": "argument",
+     "help": "the pipeline run id (mage runs list).",
+     "default": null,
+     "required": true
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "runs list",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "List a project's pipeline runs, newest first: pipeline, trigger, status, execution date, duration and the state of their blocks.",
+   "paragraphs": [
+    "List a project's pipeline runs, newest first: pipeline, trigger, status, execution date, duration and the state of their blocks."
+   ],
+   "usage": "mage runs list [OPTIONS] PROJECT_PATH",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "only this pipeline's runs.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--status",
+     "kind": "option",
+     "help": "only runs in this status: initial, running, completed, failed or cancelled.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--trigger",
+     "kind": "option",
+     "help": "only this trigger's runs (its id).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--limit",
+     "kind": "option",
+     "help": "the newest this many runs.",
+     "default": "20",
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys) instead of text.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "runs retry",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Run a run's blocks again, as the UI's Retry does: those that did not complete, or a block and those after it with --from-block. The server's scheduler runs them.",
+   "paragraphs": [
+    "Run a run's blocks again, as the UI's Retry does: those that did not complete, or a block and those after it with --from-block. The server's scheduler runs them."
+   ],
+   "usage": "mage runs retry [OPTIONS] PROJECT_PATH RUN_ID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "run_id",
+     "kind": "argument",
+     "help": "the pipeline run id (mage runs list).",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--from-block",
+     "kind": "option",
+     "help": "run this block and every block after it again; by default the blocks that did not complete.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "runs show",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Show a run: its trigger, status, times and each block run with its duration.",
+   "paragraphs": [
+    "Show a run: its trigger, status, times and each block run with its duration."
+   ],
+   "usage": "mage runs show [OPTIONS] PROJECT_PATH RUN_ID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "run_id",
+     "kind": "argument",
+     "help": "the pipeline run id (mage runs list).",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys) instead of text.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
   },
   {
    "path": "rust add",

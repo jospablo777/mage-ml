@@ -18,6 +18,14 @@ impl Args {
         let mut iter = words.iter();
         let mut only_positionals = false;
         while let Some(word) = iter.next() {
+            // A short flag (-f): known ones only.
+            if !only_positionals && word.len() == 2 && word.starts_with('-') && word != "--" {
+                if flags.contains(&word.as_str()) {
+                    args.flags.push(word.clone());
+                    continue;
+                }
+                return None;
+            }
             if only_positionals || !word.starts_with("--") {
                 if word == "--" && !only_positionals {
                     only_positionals = true;

@@ -7,6 +7,7 @@ mod db;
 mod project;
 mod python;
 mod reference;
+mod runs;
 mod schedule;
 mod triggers;
 
@@ -58,6 +59,24 @@ fn native(path: &str, rest: &[String]) -> Option<Result<String, Outcome>> {
                 .map_or(Err(Outcome::Python("an option".into())), |a| {
                     triggers::show(&a)
                 }),
+        ),
+        "runs list" => Some(
+            parsed(
+                &["--pipeline", "--status", "--trigger", "--limit"],
+                &["--json"],
+            )
+            .map_or(Err(Outcome::Python("an option".into())), |a| runs::list(&a)),
+        ),
+        "runs show" => Some(
+            parsed(&[], &["--json"])
+                .map_or(Err(Outcome::Python("an option".into())), |a| runs::show(&a)),
+        ),
+        "logs" => Some(
+            parsed(
+                &["--block", "--level", "--grep", "--tail"],
+                &["--follow", "-f", "--json"],
+            )
+            .map_or(Err(Outcome::Python("an option".into())), |a| runs::logs(&a)),
         ),
         _ => None,
     }

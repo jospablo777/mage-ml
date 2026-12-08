@@ -28,6 +28,7 @@ Create a project, start the server, run pipelines and look into their runs.
 - `mage golden compare`: Compare a run with `golden/<pipeline>.yaml:` each block equal or different (rows, columns, values), and each effect count. Exits with 1 when anything differs.
 - `mage golden record`: Write `golden/<pipeline>.yaml` from a completed run: a fingerprint of each block's outputs and the counts of the effect probes the file declares.
 - `mage init`: Initialize MageML project.
+- `mage logs`: Print a run's logs, its blocks' and the scheduler's, in time order, every line in full; with filters by block, level and text, and -f to follow a run that is going on.
 - `mage openapi`: Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables.
 - `mage partitions`: Show the state of a pipeline's partitions, and run or accept them (ADR-0039): a partition is missing, queued, running, failed, stale (its code, or a declared upstream pipeline's same partition, changed after it ran) or done.
 - `mage preview`: Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters, sensors and SQL blocks never run, so nothing reaches a destination.
@@ -35,6 +36,10 @@ Create a project, start the server, run pipelines and look into their runs.
 - `mage run`: Run pipeline.
 - `mage run-diff`: Compare what two runs of a pipeline ran with: code (with a diff of each changed file), Python, MageML and package versions, variables, and which blocks' outputs differ.
 - `mage run-timeline`: Show how long each block of a run waited, sat in the queue and ran.
+- `mage runs cancel`: Cancel a run that has not finished, as the UI's Cancel does: its jobs stop.
+- `mage runs list`: List a project's pipeline runs, newest first: pipeline, trigger, status, execution date, duration and the state of their blocks.
+- `mage runs retry`: Run a run's blocks again, as the UI's Retry does: those that did not complete, or a block and those after it with --from-block. The server's scheduler runs them.
+- `mage runs show`: Show a run: its trigger, status, times and each block run with its duration.
 - `mage start`: Start the MageML server and UI.
 - `mage triggers list`: List a project's triggers: pipeline, name, type, schedule, status, next run (active time triggers) and the last run's status.
 - `mage triggers off`: Turn triggers off (inactive): no new runs start; runs in progress go on.

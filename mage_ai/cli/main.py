@@ -500,6 +500,7 @@ import mage_ai.cli.storage  # noqa: E402,F401
 import mage_ai.cli.feature_stores  # noqa: E402,F401
 import mage_ai.cli.help  # noqa: E402,F401
 import mage_ai.cli.triggers  # noqa: E402,F401
+import mage_ai.cli.runs  # noqa: E402,F401
 # isort: on
 
 if __name__ == '__main__':
