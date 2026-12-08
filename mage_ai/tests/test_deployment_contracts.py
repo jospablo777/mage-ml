@@ -317,6 +317,24 @@ class RustVersionTest(unittest.TestCase):
     and CI.
     """
 
+    def test_every_rust_project_pins_the_same_toolchain(self):
+        """
+        A project without rust-toolchain.toml builds with whatever stable the machine has:
+        the CLI's clippy ran 1.100 on a CI runner, and a lint new in it failed the job.
+        """
+        roots = ['rust/column_atlas', 'rust/mageml_cli', 'mage_ai/pipeline_services/service',
+                 'mage_ai/data_preparation/models/block/rust/sdk']
+        workflow = (REPO_ROOT / '.github/workflows/build_and_test.yml').read_text(
+            encoding='utf-8')
+        ci = re.search(r'RUST_VERSION: "(?P<version>[\d.]+)"', workflow).group('version')
+        for root in roots:
+            with self.subTest(root):
+                toolchain = REPO_ROOT / root / 'rust-toolchain.toml'
+                self.assertTrue(toolchain.is_file(), f'{root} has no rust-toolchain.toml')
+                channel = re.search(r'channel = "(?P<version>[\d.]+)"',
+                                    toolchain.read_text(encoding='utf-8')).group('version')
+                self.assertEqual(channel, ci, root)
+
     def test_rust_versions_match(self):
         toolchain = (REPO_ROOT / 'rust/column_atlas/rust-toolchain.toml').read_text(
             encoding='utf-8',

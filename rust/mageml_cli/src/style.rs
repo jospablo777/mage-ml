@@ -304,6 +304,6 @@ mod tests {
             .collect();
         assert_eq!(close_names("nighty", &names), ["nightly"]);
         assert_eq!(close_names("daily", &names), ["daily_sales"]);
-        assert!(close_names("zzzzzz", &names).is_empty());
+        assert_eq!(close_names("zzzzzz", &names), Vec::<&str>::new());
     }
 }
