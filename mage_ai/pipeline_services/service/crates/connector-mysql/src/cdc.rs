@@ -915,36 +915,7 @@ async fn read_log(
     .await
     .map_err(|e| classify("asking for heartbeats", &e))?;
     let server_id = settings.server_id.unwrap_or_else(random_server_id);
-    // With GTIDs the server sends what the set lacks, on whichever server it is now.
-    let request = match &gtids {
-        Some(set) => BinlogStreamRequest::new(server_id)
-            .with_gtid()
-            .with_gtid_set(set.sids().map_err(ConnectorError::fatal)?),
-        None => BinlogStreamRequest::new(server_id)
-            .with_filename(start.file.as_bytes())
-            .with_pos(start.offset),
-    };
-    let from = match &gtids {
-        Some(set) if !set.is_empty() => format!("the GTIDs after {}", set.text()),
-        _ => start.text(),
-    };
-    let mut stream = conn.get_binlog_stream(request).await.map_err(|e| {
-        let error = classify(&format!("reading the binary log from {from}"), &e);
-        if error.message.contains("1236") || error.message.contains("purged") {
-            ConnectorError::fatal(format!(
-                "{} The saved position is no longer in the server's binary log (it keeps \
-                     binlog_expire_logs_seconds of it), or the server's GTIDs are of another \
-                     topology: delete the stream's state to copy the tables again.",
-                error.message
-            ))
-        } else {
-            error
-        }
-    })?;
-    eprintln!(
-        "MySQL stream source on {}: reading changes from {from} (replica id {server_id})",
-        settings.label(),
-    );
+    let mut stream = open_log(conn, &settings, server_id, &start, gtids.as_ref()).await?;
     let mut file = start.file.clone();
     let mut known: HashMap<u64, Table> = HashMap::new();
     let mut commit_micros: Option<i64> = None;
@@ -1013,50 +984,7 @@ async fn read_log(
                 }
             }
             Some(EventData::TableMapEvent(map)) => {
-                let db = map.database_name().into_owned();
-                let name = map.table_name().into_owned();
-                let selected = wanted.has(&db, &name);
-                let mut enums = Vec::new();
-                let mut sets = Vec::new();
-                if selected {
-                    for field in map.iter_optional_meta() {
-                        match field {
-                            Ok(OptionalMetadataField::EnumStrValue(values)) => {
-                                for column in values.iter_values().flatten() {
-                                    enums.push(
-                                        column
-                                            .values()
-                                            .iter()
-                                            .map(|v| v.value().into_owned())
-                                            .collect(),
-                                    );
-                                }
-                            }
-                            Ok(OptionalMetadataField::SetStrValue(values)) => {
-                                for column in values.iter_values().flatten() {
-                                    sets.push(
-                                        column
-                                            .values()
-                                            .iter()
-                                            .map(|v| v.value().into_owned())
-                                            .collect(),
-                                    );
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                known.insert(
-                    map.table_id(),
-                    Table {
-                        db,
-                        name,
-                        selected,
-                        enums,
-                        sets,
-                    },
-                );
+                known.insert(map.table_id(), Table::of(&map, &wanted));
             }
             Some(EventData::RowsEvent(rows)) => {
                 let Some(table) = known.get(&rows.table_id()).filter(|t| t.selected) else {
@@ -1076,42 +1004,14 @@ async fn read_log(
                 };
                 let micros =
                     commit_micros.unwrap_or_else(|| i64::from(header.timestamp()) * 1_000_000);
-                let time = commit_time(micros);
-                let at = format!("{file}:{end}");
-                let mut kinds: Option<Vec<Kind>> = None;
-                for row in rows.rows(map) {
-                    let (before, after) = row
-                        .map_err(|e| ConnectorError::fatal(format!("MySQL: a changed row: {e}")))?;
-                    let columns_of = before.as_ref().or(after.as_ref()).expect("a row image");
-                    let kinds = kinds.get_or_insert_with(|| column_kinds(columns_of, table));
-                    let message = |row: &BinlogRow, operation: &[u8]| {
-                        row_message(row, kinds, operation, table, &at, &time)
-                    };
-                    match (&rows, before, after) {
-                        (
-                            RowsEventData::WriteRowsEvent(_) | RowsEventData::WriteRowsEventV1(_),
-                            _,
-                            Some(after),
-                        ) => {
-                            found.push(Change::Row(message(&after, b"insert")?));
-                        }
-                        (
-                            RowsEventData::DeleteRowsEvent(_) | RowsEventData::DeleteRowsEventV1(_),
-                            Some(before),
-                            _,
-                        ) => {
-                            found.push(Change::Row(message(&before, b"delete")?));
-                        }
-                        (_, Some(before), Some(after)) => {
-                            // A changed primary key: the old key goes first.
-                            if key_changed(&before, &after, kinds)? {
-                                found.push(Change::Row(message(&before, b"delete")?));
-                            }
-                            found.push(Change::Row(message(&after, b"update")?));
-                        }
-                        _ => {}
-                    }
-                }
+                row_changes(
+                    &rows,
+                    map,
+                    table,
+                    &commit_time(micros),
+                    &format!("{file}:{end}"),
+                    &mut found,
+                )?;
             }
             _ => {}
         }
@@ -1119,6 +1019,136 @@ async fn read_log(
             if send.send(Ok(change)).await.is_err() {
                 return Ok(());
             }
+        }
+    }
+}
+
+/// The binary log from the saved position, or, with GTIDs, from what the set lacks (on
+/// whichever server it is now). A position the server no longer has is said so.
+async fn open_log(
+    conn: Conn,
+    settings: &Settings,
+    server_id: u32,
+    start: &LogPosition,
+    gtids: Option<&GtidSet>,
+) -> Result<mysql_async::BinlogStream, ConnectorError> {
+    let request = match gtids {
+        Some(set) => BinlogStreamRequest::new(server_id)
+            .with_gtid()
+            .with_gtid_set(set.sids().map_err(ConnectorError::fatal)?),
+        None => BinlogStreamRequest::new(server_id)
+            .with_filename(start.file.as_bytes())
+            .with_pos(start.offset),
+    };
+    let from = match gtids {
+        Some(set) if !set.is_empty() => format!("the GTIDs after {}", set.text()),
+        _ => start.text(),
+    };
+    let stream = conn.get_binlog_stream(request).await.map_err(|e| {
+        let error = classify(&format!("reading the binary log from {from}"), &e);
+        if error.message.contains("1236") || error.message.contains("purged") {
+            ConnectorError::fatal(format!(
+                "{} The saved position is no longer in the server's binary log (it keeps \
+                 binlog_expire_logs_seconds of it), or the server's GTIDs are of another \
+                 topology: delete the stream's state to copy the tables again.",
+                error.message
+            ))
+        } else {
+            error
+        }
+    })?;
+    eprintln!(
+        "MySQL stream source on {}: reading changes from {from} (replica id {server_id})",
+        settings.label(),
+    );
+    Ok(stream)
+}
+
+/// The messages of a rows event of a selected table: inserts, deletes and updates, an
+/// update that changes the primary key as the old key's delete first.
+fn row_changes(
+    rows: &RowsEventData<'_>,
+    map: &mysql_common::binlog::events::TableMapEvent<'_>,
+    table: &Table,
+    time: &str,
+    at: &str,
+    found: &mut Vec<Change>,
+) -> Result<(), ConnectorError> {
+    let mut kinds: Option<Vec<Kind>> = None;
+    for row in rows.rows(map) {
+        let (before, after) =
+            row.map_err(|e| ConnectorError::fatal(format!("MySQL: a changed row: {e}")))?;
+        let columns_of = before.as_ref().or(after.as_ref()).expect("a row image");
+        let kinds = kinds.get_or_insert_with(|| column_kinds(columns_of, table));
+        let message =
+            |row: &BinlogRow, operation: &[u8]| row_message(row, kinds, operation, table, at, time);
+        match (rows, before, after) {
+            (
+                RowsEventData::WriteRowsEvent(_) | RowsEventData::WriteRowsEventV1(_),
+                _,
+                Some(after),
+            ) => found.push(Change::Row(message(&after, b"insert")?)),
+            (
+                RowsEventData::DeleteRowsEvent(_) | RowsEventData::DeleteRowsEventV1(_),
+                Some(before),
+                _,
+            ) => found.push(Change::Row(message(&before, b"delete")?)),
+            (_, Some(before), Some(after)) => {
+                if key_changed(&before, &after, kinds)? {
+                    found.push(Change::Row(message(&before, b"delete")?));
+                }
+                found.push(Change::Row(message(&after, b"update")?));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+impl Table {
+    /// A table map event's table: whether its changes are read, and its ENUM and SET
+    /// values when they are.
+    fn of(map: &mysql_common::binlog::events::TableMapEvent<'_>, wanted: &Selection) -> Table {
+        let db = map.database_name().into_owned();
+        let name = map.table_name().into_owned();
+        let selected = wanted.has(&db, &name);
+        let mut enums = Vec::new();
+        let mut sets = Vec::new();
+        if selected {
+            for field in map.iter_optional_meta() {
+                match field {
+                    Ok(OptionalMetadataField::EnumStrValue(values)) => {
+                        for column in values.iter_values().flatten() {
+                            enums.push(
+                                column
+                                    .values()
+                                    .iter()
+                                    .map(|v| v.value().into_owned())
+                                    .collect(),
+                            );
+                        }
+                    }
+                    Ok(OptionalMetadataField::SetStrValue(values)) => {
+                        for column in values.iter_values().flatten() {
+                            sets.push(
+                                column
+                                    .values()
+                                    .iter()
+                                    .map(|v| v.value().into_owned())
+                                    .collect(),
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Table {
+            db,
+            name,
+            selected,
+            enums,
+            sets,
         }
     }
 }
