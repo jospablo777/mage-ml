@@ -152,3 +152,39 @@ def tui(
     again, q quits.
     """
     _needs_rust('tui')
+
+
+@app.command('upgrade-check')
+def upgrade_check(as_json: bool = JSON_OUTPUT):
+    """
+    Check for a newer MageML release than the one installed (the repository's latest
+    release, as the server's header badge does). Exits 0 when up to date, 1 when a newer
+    release is out, 3 when the release list cannot be reached: a script can act on it.
+    """
+    import asyncio
+
+    from mage_ai.server.constants import VERSION
+    from mage_ai.server.version_check import (
+        UPDATE_CHECK_REPOSITORY,
+        fetch_published_version,
+        newer_version,
+    )
+
+    latest = asyncio.run(fetch_published_version())
+    newer = latest is not None and newer_version(VERSION, latest) != VERSION
+    notes = (f'https://github.com/{UPDATE_CHECK_REPOSITORY}/releases/tag/v{latest}'
+             if newer else None)
+    if as_json:
+        typer.echo(json.dumps(dict(installed=VERSION, latest=latest, newer=newer,
+                                   release_notes=notes), indent=2))
+    elif latest is None:
+        error(f'The release list of {UPDATE_CHECK_REPOSITORY} could not be read (no network, '
+              f'or GitHub limits unsigned requests); mage-ml {VERSION} is installed.',
+              'upgrade-check')
+    elif newer:
+        typer.echo(f'MageML {latest} is out; this is {VERSION}.')
+        typer.echo('  Upgrade: uv pip install --upgrade mage-ml')
+        typer.echo(f'  What changed: {notes}')
+    else:
+        typer.echo(f'MageML {VERSION} is the newest release.')
+    raise typer.Exit(code=3 if latest is None else (1 if newer else 0))

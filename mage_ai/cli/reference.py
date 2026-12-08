@@ -42,7 +42,8 @@ PAGES = [
     ]),
     ('maintenance', 'Maintenance', 'Check the setup, see what runs, clean stored outputs and '
      'logs, and cloud clusters.', [
-         'doctor', 'status', 'config', 'completions', 'clean-cached-variables',
+         'doctor', 'status', 'config', 'completions', 'upgrade-check',
+         'clean-cached-variables',
          'clean-old-logs',
          'create-spark-cluster', 'help',
      ]),

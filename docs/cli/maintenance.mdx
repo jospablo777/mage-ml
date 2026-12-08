@@ -45,6 +45,7 @@ flowchart LR
 | [`mage doctor`](#mage-doctor) | Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed. |
 | [`mage help`](#mage-help) | Show a command's reference: what it does, its usage, arguments and options, and examples with their output. Without a command, every command by group with its purpose. |
 | [`mage status`](#mage-status) | Show what runs now: whether the server answers, which host's scheduler holds the project (and its last heartbeat), runs running and waiting, the database and the engine. |
+| [`mage upgrade-check`](#mage-upgrade-check) | Check for a newer MageML release than the one installed (the repository's latest release, as the server's header badge does). Exits 0 when up to date, 1 when a newer release is out, 3 when the release list cannot be reached: a script can act on it. |
 
 ## mage clean-cached-variables
 
@@ -216,4 +217,25 @@ demo status  /home/me/projects/demo
   [off]     Runs       0 running, 0 waiting to start
   [ok]      Database   sqlite:////home/me/projects/mage.db (220.0 KB)
   [off]     Engine     not installed (streams and services in Rust: uv pip install "mage-ml[services]")
+```
+
+## mage upgrade-check
+
+Check for a newer MageML release than the one installed (the repository's latest release, as the server's header badge does). Exits 0 when up to date, 1 when a newer release is out, 3 when the release list cannot be reached: a script can act on it.
+
+```text
+mage upgrade-check [OPTIONS]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `--json` | print JSON (documented keys). |
+
+**Is a newer release out? (exit 1 when it is)**
+
+```bash
+$ mage upgrade-check
+MageML 0.10.0 is out; this is 0.9.0.
+  Upgrade: uv pip install --upgrade mage-ml
+  What changed: https://github.com/jospablo777/mage-ml/releases/tag/v0.10.0
 ```

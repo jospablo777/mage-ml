@@ -91,7 +91,7 @@ class CliContractTest(unittest.TestCase):
              'promotions', 'reports', 'apps', 'shares', 'spark-stream',
              'verify-fusion',
              'project-export', 'project-import', 'help', 'logs', 'health', 'config',
-             'status', 'doctor', 'completions', 'tui', 'r',
+             'status', 'doctor', 'completions', 'tui', 'upgrade-check', 'r',
              'rust', 'examples', 'export', 'service', 'data', 'workers', 'golden',
              'storage', 'feature-store', 'triggers', 'secrets', 'runs', 'pipelines'],
         )

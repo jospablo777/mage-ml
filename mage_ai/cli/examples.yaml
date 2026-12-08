@@ -497,3 +497,10 @@ config:
     logs_dir       /home/me/projects/data/demo  (variables_dir)
     python         /home/me/projects/.venv/bin/python3  (MAGE_CLI_PYTHON, set by mage)
   runs: true
+upgrade-check:
+- title: Is a newer release out? (exit 1 when it is)
+  run: mage upgrade-check
+  output: |
+    MageML 0.10.0 is out; this is 0.9.0.
+      Upgrade: uv pip install --upgrade mage-ml
+      What changed: https://github.com/jospablo777/mage-ml/releases/tag/v0.10.0

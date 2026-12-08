@@ -4789,6 +4789,32 @@
    "examples": []
   },
   {
+   "path": "upgrade-check",
+   "page": "maintenance",
+   "hidden": false,
+   "purpose": "Check for a newer MageML release than the one installed (the repository's latest release, as the server's header badge does). Exits 0 when up to date, 1 when a newer release is out, 3 when the release list cannot be reached: a script can act on it.",
+   "paragraphs": [
+    "Check for a newer MageML release than the one installed (the repository's latest release, as the server's header badge does). Exits 0 when up to date, 1 when a newer release is out, 3 when the release list cannot be reached: a script can act on it."
+   ],
+   "usage": "mage upgrade-check [OPTIONS]",
+   "params": [
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Is a newer release out? (exit 1 when it is)",
+     "run": "mage upgrade-check",
+     "output": "MageML 0.10.0 is out; this is 0.9.0.\n  Upgrade: uv pip install --upgrade mage-ml\n  What changed: https://github.com/jospablo777/mage-ml/releases/tag/v0.10.0\n"
+    }
+   ]
+  },
+  {
    "path": "verify-fusion",
    "page": "projects-and-runs",
    "hidden": false,

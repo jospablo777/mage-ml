@@ -188,3 +188,4 @@ Check the setup, see what runs, clean stored outputs and logs, and cloud cluster
 - `mage doctor`: Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed.
 - `mage help`: Show a command's reference: what it does, its usage, arguments and options, and examples with their output. Without a command, every command by group with its purpose.
 - `mage status`: Show what runs now: whether the server answers, which host's scheduler holds the project (and its last heartbeat), runs running and waiting, the database and the engine.
+- `mage upgrade-check`: Check for a newer MageML release than the one installed (the repository's latest release, as the server's header badge does). Exits 0 when up to date, 1 when a newer release is out, 3 when the release list cannot be reached: a script can act on it.
