@@ -37,7 +37,7 @@ pub enum Outcome {
 
 /// Prints an error, as the Python CLI does (stderr), and ends with its code.
 pub fn fail(code: i32, message: &str) -> Outcome {
-    eprintln!("{message}");
+    style::error(message);
     Outcome::Exit(code)
 }
 
@@ -75,6 +75,10 @@ fn native(path: &str, rest: &[String]) -> Option<Result<String, Outcome>> {
         "runs show" => Some(
             parsed(&[], &["--json"])
                 .map_or(Err(Outcome::Python("an option".into())), |a| runs::show(&a)),
+        ),
+        "runs wait" => Some(
+            parsed(&["--timeout"], &[])
+                .map_or(Err(Outcome::Python("an option".into())), |a| runs::wait(&a)),
         ),
         "logs" => Some(
             parsed(
@@ -180,7 +184,11 @@ fn run(args: Vec<OsString>) -> i32 {
     }
     if std::env::var("MAGE_CLI_NATIVE").as_deref() != Ok("0")
         && let Some((command, used)) = reference().longest_command(&words)
-        && let Some(result) = native(&command.path, &text_args[used..])
+        && NATIVE_TOP.contains(&command.path.split(' ').next().unwrap_or_default())
+        && let Some(result) = {
+            style::set_command(&command.path);
+            native(&command.path, &text_args[used..])
+        }
     {
         match result {
             Ok(out) => {

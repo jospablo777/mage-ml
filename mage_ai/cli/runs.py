@@ -19,6 +19,7 @@ from typing import Dict, List, Optional
 import typer
 
 from mage_ai.cli.app import _e, app
+from mage_ai.cli.messages import error
 from mage_ai.cli.triggers import _iso, _setup
 
 runs_app = typer.Typer(help='List and show pipeline runs; cancel and retry them.')
@@ -118,9 +119,9 @@ def runs_table(rows: List[Dict], filtered: bool = False) -> str:
     return '\n'.join(out) + '\n'
 
 
-def _check_choice(value: Optional[str], choices, name: str) -> None:
+def _check_choice(value: Optional[str], choices, name: str, command: str) -> None:
     if value is not None and value not in choices:
-        typer.echo(f'{name} is one of {", ".join(choices)}, not {value}.', err=True)
+        error(f'{name} is one of {", ".join(choices)}, not {value}.', command)
         raise typer.Exit(code=2)
 
 
@@ -140,11 +141,11 @@ def list_runs(
     List a project's pipeline runs, newest first: pipeline, trigger, status, execution date,
     duration and the state of their blocks.
     """
-    _check_choice(status, RUN_STATUSES, '--status')
+    _check_choice(status, RUN_STATUSES, '--status', 'runs list')
     if limit < 1:
-        typer.echo('--limit is 1 or more.', err=True)
+        error('--limit is 1 or more.', 'runs list')
         raise typer.Exit(code=2)
-    project_path = _setup(project_path)
+    project_path = _setup(project_path, 'runs list')
     from mage_ai.orchestration.db.models.schedules import (
         BlockRun,
         PipelineRun,
@@ -179,7 +180,7 @@ def list_runs(
                    nl=False)
 
 
-def _run(project_path: str, run_id: int):
+def _run(project_path: str, run_id: int, command: str = 'runs show'):
     from mage_ai.orchestration.db.models.schedules import PipelineRun, PipelineSchedule
 
     run = PipelineRun.query.filter(PipelineRun.id == run_id).first()
@@ -188,7 +189,7 @@ def _run(project_path: str, run_id: int):
         schedule = PipelineSchedule.query.filter(
             PipelineSchedule.id == run.pipeline_schedule_id).first()
     if run is None or not _in_project(project_path, run, schedule):
-        typer.echo(f'No run {run_id} in this project. mage runs list shows them.', err=True)
+        error(f'No run {run_id} in this project. mage runs list shows them.', command)
         raise typer.Exit(code=4)
     return run, schedule
 
@@ -234,10 +235,10 @@ def show_text(row: Dict, blocks: List[Dict]) -> str:
 @runs_app.command('show')
 def show_run(project_path: str = PROJECT, run_id: int = RUN, as_json: bool = JSON_OUTPUT):
     """Show a run: its trigger, status, times and each block run with its duration."""
-    project_path = _setup(project_path)
+    project_path = _setup(project_path, 'runs show')
     from mage_ai.orchestration.db.models.schedules import BlockRun
 
-    run, schedule = _run(project_path, run_id)
+    run, schedule = _run(project_path, run_id, 'runs show')
     block_runs = BlockRun.query.filter(BlockRun.pipeline_run_id == run.id).all()
     row = describe_run(run, schedule, block_runs)
     blocks = describe_block_runs(block_runs)
@@ -250,10 +251,10 @@ def show_run(project_path: str = PROJECT, run_id: int = RUN, as_json: bool = JSO
 @runs_app.command('cancel')
 def cancel_run(project_path: str = PROJECT, run_id: int = RUN):
     """Cancel a run that has not finished, as the UI's Cancel does: its jobs stop."""
-    project_path = _setup(project_path)
+    project_path = _setup(project_path, 'runs cancel')
     from mage_ai.api.resources.PipelineRunResource import PipelineRunResource
 
-    run, _ = _run(project_path, run_id)
+    run, _ = _run(project_path, run_id, 'runs cancel')
     status = _value(run.status)
     if status in FINISHED:
         typer.echo(f'Run {run_id} is {status}; nothing to cancel.')
@@ -274,20 +275,20 @@ def retry_run(
     Run a run's blocks again, as the UI's Retry does: those that did not complete, or a block
     and those after it with --from-block. The server's scheduler runs them.
     """
-    project_path = _setup(project_path)
+    project_path = _setup(project_path, 'runs retry')
     from mage_ai.api.resources.PipelineRunResource import PipelineRunResource
     from mage_ai.data_preparation.models.pipeline import Pipeline
 
-    run, _ = _run(project_path, run_id)
+    run, _ = _run(project_path, run_id, 'runs retry')
     if _value(run.status) == 'completed' and not from_block:
         # The API's retry of a completed run marks it running with no block to run.
-        typer.echo(f'Run {run_id} completed: nothing to retry. --from-block runs a block and '
-                   'those after it again.', err=True)
+        error(f'Run {run_id} completed: nothing to retry. --from-block runs a block and '
+              'those after it again.', 'runs retry')
         raise typer.Exit(code=1)
     if from_block:
         pipeline = Pipeline.get(run.pipeline_uuid, repo_path=project_path)
         if pipeline is None or pipeline.get_block(from_block) is None:
-            typer.echo(f'No block {_e(from_block)} in pipeline {run.pipeline_uuid}.', err=True)
+            error(f'No block {_e(from_block)} in pipeline {run.pipeline_uuid}.', 'runs retry')
             raise typer.Exit(code=4)
     payload = dict(pipeline_run_action='retry_blocks')
     if from_block:
@@ -295,6 +296,61 @@ def retry_run(
     PipelineRunResource(run, None).update(payload)
     typer.echo(f'Run {run_id} retried' + (f' from {from_block}' if from_block else '')
                + "; the server's scheduler runs it.")
+
+
+def wait_summary(row: Dict):
+    """The line `mage runs wait` ends with and its exit code; the Rust CLI's are the same."""
+    blocks = row['blocks']
+    total = sum(blocks.values())
+    done = blocks.get('completed', 0)
+    took = duration(row['duration_seconds'])
+    took = f' in {took}' if took else ''
+    if row['status'] == 'completed':
+        return f'Run {row["id"]} completed{took} ({done}/{total} blocks).', 0
+    if row['status'] == 'failed':
+        return (f'Run {row["id"]} failed{took} ({done}/{total} blocks completed, '
+                f'{blocks.get("failed", 0)} failed).'), 1
+    return f'Run {row["id"]} was {row["status"]}.', 1
+
+
+@runs_app.command('wait')
+def wait_run(
+    project_path: str = PROJECT,
+    run_id: int = RUN,
+    timeout: Optional[int] = typer.Option(None, '--timeout', help='give up after this many '
+                                          'seconds, with exit code 124.'),
+):
+    """
+    Wait for a run to end, with its blocks' progress, and exit 0 when it completed, 1 when it
+    failed or was cancelled: for scripts and CI after mage triggers run.
+    """
+    project_path = _setup(project_path, 'runs wait')
+    from mage_ai.orchestration.db import db_connection
+    from mage_ai.orchestration.db.models.schedules import BlockRun
+
+    started = time.monotonic()
+    last = None
+    while True:
+        db_connection.session.expire_all()
+        run, schedule = _run(project_path, run_id, 'runs wait')
+        block_runs = BlockRun.query.filter(BlockRun.pipeline_run_id == run.id).all()
+        row = describe_run(run, schedule, block_runs)
+        finished = sum(count for status, count in row['blocks'].items()
+                       if status in ('completed', 'failed', 'cancelled', 'upstream_failed',
+                                     'condition_failed'))
+        line = f'run {run.id}: {finished}/{sum(row["blocks"].values())} blocks, {row["status"]}'
+        if line != last:
+            typer.echo(line, err=True)
+            last = line
+        if row['status'] in FINISHED:
+            summary, code = wait_summary(row)
+            typer.echo(summary)
+            raise typer.Exit(code=code)
+        if timeout is not None and time.monotonic() - started >= timeout:
+            error(f'Run {run.id} is still {row["status"]} after {timeout} s (--timeout).',
+                  'runs wait')
+            raise typer.Exit(code=124)
+        time.sleep(1)
 
 
 # ------------------------------------------------------------------------------ logs
@@ -433,15 +489,15 @@ def logs(
     Print a run's logs, its blocks' and the scheduler's, in time order, every line in full;
     with filters by block, level and text, and -f to follow a run that is going on.
     """
-    _check_choice(level, LEVELS, '--level')
-    project_path = _setup(project_path)
+    _check_choice(level, LEVELS, '--level', 'logs')
+    project_path = _setup(project_path, 'logs')
     from mage_ai.orchestration.db.models.schedules import PipelineRun
 
-    run, _ = _run(project_path, run_id)
+    run, _ = _run(project_path, run_id, 'logs')
     folder = log_folder(project_path, run)
     if folder is None:
-        typer.echo('This project keeps its logs in S3 or GCS (logging_config in metadata.yaml): '
-                   "read them on the run's page.", err=True)
+        error('This project keeps its logs in S3 or GCS (logging_config in metadata.yaml): '
+              "read them on the run's page.", 'logs')
         raise typer.Exit(code=1)
 
     def emit(entries: List[Dict]) -> None:
@@ -486,6 +542,6 @@ def health(
     a dashboard that refreshes itself. Exits with 3 when the pipeline is failing or degraded
     (--once, --json), for cron and CI.
     """
-    typer.echo('mage health is part of the Rust CLI (mageml-cli, installed with MageML); it is '
-               'not installed in this environment, or MAGE_CLI=python is set.', err=True)
+    error('mage health is part of the Rust CLI (mageml-cli, installed with MageML); it is not '
+          'installed in this environment, or MAGE_CLI=python is set.', 'health')
     raise typer.Exit(code=1)

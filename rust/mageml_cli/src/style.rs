@@ -33,11 +33,15 @@ pub fn dim(text: &str) -> String {
 
 /// A status word in its color: green done, red failed, yellow in progress, dim otherwise.
 pub fn status(text: &str) -> String {
-    let word = text.split_whitespace().next().unwrap_or("");
+    status_as(text, text.split_whitespace().next().unwrap_or(""))
+}
+
+/// Any text in the color of a status.
+pub fn status_as(text: &str, word: &str) -> String {
     let code = match word {
-        "completed" | "active" | "healthy" | "HEALTHY" => "32",
-        "failed" | "upstream_failed" | "failing" | "FAILING" | "ERROR" | "CRITICAL" => "31",
-        "running" | "queued" | "degraded" | "DEGRADED" | "WARNING" => "33",
+        "completed" | "active" | "healthy" | "HEALTHY" => "92",
+        "failed" | "upstream_failed" | "failing" | "FAILING" | "ERROR" | "CRITICAL" => "91",
+        "running" | "queued" | "degraded" | "DEGRADED" | "WARNING" => "93",
         "cancelled" | "inactive" | "initial" | "condition_failed" => "2",
         _ => return text.to_string(),
     };
@@ -61,5 +65,166 @@ pub fn flush_hints() {
         for hint in hints.drain(..) {
             eprintln!("{hint}");
         }
+    }
+}
+
+/// Where the CLI reference reads on GitHub (docs-md, written from docs/cli).
+pub const DOCS: &str = "https://github.com/jospablo777/mage-ml/blob/main/docs-md/cli";
+
+static COMMAND: OnceLock<String> = OnceLock::new();
+
+/// The native command running, for the docs link of its errors.
+pub fn set_command(path: &str) {
+    let _ = COMMAND.set(path.to_string());
+}
+
+fn stderr_color() -> bool {
+    std::io::stderr().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+        && std::env::var("TERM").map_or(true, |t| t != "dumb")
+}
+
+fn paint_err(text: &str, code: &str) -> String {
+    if stderr_color() {
+        format!("\x1b[{code}m{text}\x1b[0m")
+    } else {
+        text.to_string()
+    }
+}
+
+/// The docs of a command: its section of the CLI reference on GitHub.
+pub fn docs_line(path: &str) -> Option<String> {
+    let command = crate::reference::reference().find(path)?;
+    let page = command.page.as_deref()?;
+    let anchor = format!("mage {path}").replace(' ', "-");
+    Some(format!("{DOCS}/{page}.md#{anchor}"))
+}
+
+/// Names close to a mistyped one: those that contain it or that it contains first, then
+/// those a small edit away; at most five.
+pub fn close_names<'a>(wanted: &str, names: &'a [String]) -> Vec<&'a str> {
+    let wanted_lower = wanted.to_lowercase();
+    let mut scored: Vec<(usize, &str)> = names
+        .iter()
+        .filter_map(|name| {
+            let lower = name.to_lowercase();
+            let score = if lower.contains(&wanted_lower) || wanted_lower.contains(&lower) {
+                0
+            } else {
+                edit_distance(&lower, &wanted_lower)
+            };
+            (score <= 2.max(wanted.chars().count() / 3)).then_some((score, name.as_str()))
+        })
+        .collect();
+    scored.sort();
+    scored.dedup_by(|a, b| a.1 == b.1);
+    scored.into_iter().take(5).map(|(_, n)| n).collect()
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut previous = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let current = row[j + 1];
+            row[j + 1] = (row[j + 1] + 1)
+                .min(row[j] + 1)
+                .min(previous + usize::from(ca != *cb));
+            previous = current;
+        }
+    }
+    row[b.len()]
+}
+
+/// Labels of `key: value` lines, dim on a terminal so the values stand out.
+pub fn label(text: &str) -> String {
+    dim(text)
+}
+
+/// An error: what went wrong, on its own line, then the command's docs.
+/// `✖ mage triggers show: No trigger nightly. mage triggers list shows them.`
+pub fn error(message: &str) {
+    let command = COMMAND.get().cloned().unwrap_or_default();
+    let label = if command.is_empty() {
+        "error".to_string()
+    } else {
+        format!("mage {command}")
+    };
+    eprintln!("{} {}", paint_err(&format!("✖ {label}:"), "1;91"), message);
+    if let Some(docs) = docs_line(&command) {
+        eprintln!("  {} mage help {command}", paint_err("→ help:", "2"));
+        eprintln!(
+            "  {} {}",
+            paint_err("→ docs:", "2"),
+            paint_err(&docs, "2;4")
+        );
+    }
+}
+
+/// A warning: the command goes on.
+#[allow(dead_code)]
+pub fn warning(message: &str) {
+    eprintln!("{} {}", paint_err("▲ warning:", "1;93"), message);
+}
+
+/// A bar of `width` cells for a share from 0 to 1: `████████░░`.
+pub fn share_bar(share: f64, width: usize) -> String {
+    let filled = ((share.clamp(0.0, 1.0) * width as f64).round() as usize).min(width);
+    format!("{}{}", "█".repeat(filled), "░".repeat(width - filled))
+}
+
+/// The cells of a block's time within its run: `··███····`.
+pub fn timeline(start: f64, length: f64, total: f64, width: usize) -> String {
+    if total <= 0.0 {
+        return "·".repeat(width);
+    }
+    let from = ((start / total) * width as f64)
+        .floor()
+        .clamp(0.0, (width - 1) as f64) as usize;
+    let cells = ((length / total) * width as f64).ceil().max(1.0) as usize;
+    let to = (from + cells).min(width);
+    format!(
+        "{}{}{}",
+        "·".repeat(from),
+        "█".repeat(to - from),
+        "·".repeat(width - to)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bars() {
+        assert_eq!(share_bar(0.8, 10), "████████░░");
+        assert_eq!(share_bar(1.5, 4), "████");
+        assert_eq!(timeline(0.0, 5.0, 10.0, 10), "█████·····");
+        assert_eq!(timeline(5.0, 0.0, 10.0, 10), "·····█····");
+        assert_eq!(timeline(9.9, 5.0, 10.0, 10), "·········█");
+        assert_eq!(timeline(0.0, 1.0, 0.0, 3), "···");
+    }
+
+    #[test]
+    fn docs_lines_name_the_section() {
+        let line = docs_line("triggers list").unwrap();
+        assert!(
+            line.ends_with("projects-and-runs.md#mage-triggers-list"),
+            "{line}"
+        );
+        assert!(docs_line("nosuch").is_none());
+    }
+
+    #[test]
+    fn close_names_for_a_typo() {
+        let names: Vec<String> = ["nightly", "hourly_sync", "daily_sales", "weekly"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(close_names("nighty", &names), ["nightly"]);
+        assert_eq!(close_names("daily", &names), ["daily_sales"]);
+        assert!(close_names("zzzzzz", &names).is_empty());
     }
 }

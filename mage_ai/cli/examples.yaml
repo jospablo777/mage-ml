@@ -375,6 +375,12 @@ runs show:
     fill_in_missing_values  completed  2026-12-08 05:08:18  0s        0
     export_titanic_clean    completed  2026-12-08 05:08:18  0s        0
   runs: true
+runs wait:
+- title: Wait for a run to end (exit 0 completed, 1 failed, 124 past --timeout), with a progress bar on a terminal
+  run: mage runs wait demo 2
+  output: |
+    Run 2 completed in 1s (3/3 blocks).
+  runs: true
 runs retry:
 - title: A completed run has nothing to retry without --from-block
   run: mage runs retry demo 2

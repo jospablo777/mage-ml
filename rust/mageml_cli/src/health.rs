@@ -424,11 +424,18 @@ pub fn text(health: &Health) -> String {
         out.push_str(&format!("  {reason}\n"));
     }
     out.push('\n');
+    let graphic = crate::style::color();
     let strip: String = runs
         .last
         .iter()
         .rev()
-        .map(|r| strip_char(&r.status))
+        .map(|r| {
+            if graphic {
+                crate::style::status_as("■", &r.status)
+            } else {
+                strip_char(&r.status).to_string()
+            }
+        })
         .collect();
     out.push_str(&format!(
         "Runs (oldest to newest; + completed, x failed, > running, / cancelled):\n  {}\n",
@@ -438,11 +445,31 @@ pub fn text(health: &Health) -> String {
         "Last 30 days: {} runs, {} completed, {} failed, {} cancelled; {} running now\n",
         runs.total_30d, runs.completed_30d, runs.failed_30d, runs.cancelled_30d, runs.running
     ));
-    out.push_str(&format!(
-        "Success: {} over 7 days, {} over 30 days\n",
-        percent(runs.success_rate_7d),
-        percent(runs.success_rate_30d)
-    ));
+    if graphic {
+        for (label, rate) in [
+            ("7 days ", runs.success_rate_7d),
+            ("30 days", runs.success_rate_30d),
+        ] {
+            let bar = rate.map_or("░".repeat(20), |r| crate::style::share_bar(r, 20));
+            let word = match rate {
+                Some(r) if r >= 0.999 => "completed",
+                Some(r) if r >= 0.9 => "running",
+                Some(_) => "failed",
+                None => "",
+            };
+            out.push_str(&format!(
+                "Success {label} {} {}\n",
+                crate::style::status_as(&bar, word),
+                percent(rate)
+            ));
+        }
+    } else {
+        out.push_str(&format!(
+            "Success: {} over 7 days, {} over 30 days\n",
+            percent(runs.success_rate_7d),
+            percent(runs.success_rate_30d)
+        ));
+    }
     out.push_str(&format!(
         "Duration: p50 {}, p95 {}\n",
         or_dash(duration(runs.p50_seconds)),
@@ -547,9 +574,27 @@ pub fn health(args: &Args) -> Result<String, Outcome> {
     let project = crate::open_project(args.positional(0))?;
     let pipeline = args.positional(1).to_string();
     if !project.path.join("pipelines").join(&pipeline).is_dir() {
+        let names: Vec<String> = std::fs::read_dir(project.path.join("pipelines"))
+            .map(|entries| {
+                entries
+                    .filter_map(|e| e.ok())
+                    .filter(|e| e.path().is_dir())
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let close = crate::style::close_names(&pipeline, &names);
+        let suggestion = if close.is_empty() {
+            format!(" The project has {} pipelines in pipelines/.", names.len())
+        } else {
+            format!(" Did you mean: {}?", close.join(", "))
+        };
         return Err(fail(
             4,
-            &format!("No pipeline {pipeline} in {}.", project.path.display()),
+            &format!(
+                "No pipeline {pipeline} in {}.{suggestion}",
+                project.path.display()
+            ),
         ));
     }
     let mut connection =

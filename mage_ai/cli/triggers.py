@@ -15,6 +15,7 @@ from typing import Dict, List, Optional
 import typer
 
 from mage_ai.cli.app import _e, app
+from mage_ai.cli.messages import close_names, error
 
 triggers_app = typer.Typer(help='List, show, turn on and off, and run triggers.')
 app.add_typer(triggers_app, name='triggers')
@@ -33,12 +34,12 @@ YES = typer.Option(False, '--yes', help='change several triggers without asking.
 VARIABLES = typer.Option(None, '--var', help='a run variable, key=value (repeatable).')
 
 
-def _setup(project_path: str) -> str:
+def _setup(project_path: str, command: str = 'triggers list') -> str:
     from mage_ai.settings.repo import add_project_to_sys_path, set_repo_path
 
     project_path = os.path.abspath(project_path)
     if not os.path.isdir(project_path):
-        typer.echo(f'No project at {project_path}.', err=True)
+        error(f'No project at {project_path}.', command)
         raise typer.Exit(code=4)
     set_repo_path(project_path)
     add_project_to_sys_path(project_path)
@@ -125,9 +126,10 @@ def _select(project_path: str, pipeline: Optional[str] = None, status: Optional[
     return found
 
 
-def _check_choice(value: Optional[str], choices, name: str) -> None:
+def _check_choice(value: Optional[str], choices, name: str,
+                  command: str = 'triggers list') -> None:
     if value is not None and value not in choices:
-        typer.echo(f'{name} is one of {", ".join(choices)}, not {value}.', err=True)
+        error(f'{name} is one of {", ".join(choices)}, not {value}.', command)
         raise typer.Exit(code=2)
 
 
@@ -183,7 +185,8 @@ def list_triggers(
         typer.echo(table(rows, filtered=bool(pipeline or status or schedule_type)), nl=False)
 
 
-def _find(project_path: str, key: str, pipeline: Optional[str]):
+def _find(project_path: str, key: str, pipeline: Optional[str],
+          command: str = 'triggers show'):
     from mage_ai.orchestration.db.models.schedules import PipelineSchedule
 
     query = PipelineSchedule.repo_query
@@ -194,13 +197,15 @@ def _find(project_path: str, key: str, pipeline: Optional[str]):
     if pipeline:
         found = [s for s in found if s.pipeline_uuid == pipeline]
     if not found:
-        typer.echo(f'No trigger {key}' + (f' in pipeline {pipeline}' if pipeline else '')
-                   + '. mage triggers list shows them.', err=True)
+        close = close_names(key, [s.name for s in PipelineSchedule.repo_query.all()])
+        suggestion = f' Did you mean: {", ".join(close)}?' if close else ''
+        error(f'No trigger {key}' + (f' in pipeline {pipeline}' if pipeline else '')
+              + f'.{suggestion} mage triggers list shows them.', command)
         raise typer.Exit(code=4)
     if len(found) > 1:
         pipelines = ', '.join(sorted({s.pipeline_uuid for s in found}))
-        typer.echo(f'{len(found)} triggers are named {key} (pipelines {pipelines}): give '
-                   '--pipeline or the id.', err=True)
+        error(f'{len(found)} triggers are named {key} (pipelines {pipelines}): give '
+              '--pipeline or the id.', command)
         raise typer.Exit(code=2)
     return found[0]
 
@@ -213,7 +218,7 @@ def show_trigger(
     as_json: bool = JSON_OUTPUT,
 ):
     """Show one trigger: its schedule, status, next run, last run and whether it is in code."""
-    project_path = _setup(project_path)
+    project_path = _setup(project_path, 'triggers show')
     row = describe(_find(project_path, trigger, pipeline), project_path)
     if as_json:
         typer.echo(json.dumps(row, indent=2, ensure_ascii=False))
@@ -242,10 +247,11 @@ def show_text(row: Dict) -> str:
 
 def _set_status(project_path: str, keys: List[str], pipeline: Optional[str], status: str,
                 yes: bool) -> None:
+    command = 'triggers on' if status == 'active' else 'triggers off'
     from mage_ai.api.resources.PipelineScheduleResource import PipelineScheduleResource
 
-    project_path = _setup(project_path)
-    schedules = [_find(project_path, key, pipeline) for key in keys]
+    project_path = _setup(project_path, command)
+    schedules = [_find(project_path, key, pipeline, command) for key in keys]
     if len(schedules) > 1 and not yes:
         names = ', '.join(f'{s.pipeline_uuid}/{s.name}' for s in schedules)
         if not typer.confirm(f'Turn {status == "active" and "on" or "off"} {len(schedules)} '
@@ -298,21 +304,21 @@ def run_now(
     from mage_ai.api.resources.PipelineRunResource import PipelineRunResource
     from mage_ai.cli.utils import parse_var_options
 
-    project_path = _setup(project_path)
-    schedule = _find(project_path, trigger, pipeline)
+    project_path = _setup(project_path, 'triggers run')
+    schedule = _find(project_path, trigger, pipeline, 'triggers run')
     try:
         variables = parse_var_options(var) if var else {}
-    except ValueError as error:
-        typer.echo(str(error), err=True)
+    except ValueError as problem:
+        error(str(problem), 'triggers run')
         raise typer.Exit(code=2)
     payload = dict(pipeline_schedule_id=schedule.id, pipeline_uuid=schedule.pipeline_uuid,
                    variables=variables)
     try:
         resource = PipelineRunResource.create(payload, None, parent_model=schedule)
-    except ApiError as error:
-        message = (error.to_dict() if hasattr(error, 'to_dict') else {}).get('message') \
-            or str(error)
-        typer.echo(f'The run was not created: {_e(message)}', err=True)
+    except ApiError as problem:
+        message = (problem.to_dict() if hasattr(problem, 'to_dict') else {}).get('message') \
+            or str(problem)
+        error(f'The run was not created: {_e(message)}', 'triggers run')
         raise typer.Exit(code=1)
     run = resource.model
     typer.echo(f'Run {run.id} of {schedule.pipeline_uuid} created ({run.status.value}); the '

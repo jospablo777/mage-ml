@@ -35,7 +35,7 @@ def line(stamp: float, message, level='INFO', block=None) -> str:
     return f'2026-01-01T00:00:00 {json.dumps(data)}\n'
 
 
-class RunsCliTest(DBTestCase):
+class RunsFixture(DBTestCase):
     def setUp(self):
         super().setUp()
         self.runner = CliRunner()
@@ -98,6 +98,8 @@ class RunsCliTest(DBTestCase):
         return subprocess.run([self.binary, *args], capture_output=True, text=True, env=env,
                               cwd='/', timeout=60, **kwargs)
 
+
+class RunsCliTest(RunsFixture):
     def test_list_and_show(self):
         answer = self.cli('runs', 'list', self.repo_path, '--pipeline', self.pipeline.uuid,
                           '--json')
@@ -213,3 +215,57 @@ class RunsCliTest(DBTestCase):
                 process.kill()
         self.assertEqual(process.returncode, 0, err)
         self.assertEqual([o.rsplit(': ', 1)[1] for o in out.splitlines()], ['first', 'second'])
+
+
+class RunsWaitTest(RunsFixture):
+    """mage runs wait, from both CLIs: the final line and exit code by how the run ended,
+    a run that ends while waited for, and --timeout."""
+
+    def test_finished_runs(self):
+        for run, code, text in ((self.done, 0, 'completed in 1m 05s'),
+                                (self.failed, 1, 'failed in 2h 03m')):
+            with self.subTest(run=run.id):
+                python = self.cli('runs', 'wait', self.repo_path, str(run.id))
+                self.assertEqual(python.exit_code, code)
+                self.assertIn(text, python.stdout)
+                if self.binary:
+                    rust = self.rust('runs', 'wait', self.repo_path, str(run.id))
+                    self.assertEqual((rust.returncode, rust.stdout), (code, python.stdout))
+
+    def test_a_run_that_ends_while_waited_for(self):
+        if self.binary is None:
+            self.skipTest('mage-cli is not built')
+        running = PipelineRun.create(
+            pipeline_schedule_id=self.schedule.id, pipeline_uuid=self.pipeline.uuid,
+            execution_date=datetime(2026, 1, 6, tzinfo=timezone.utc), status='running')
+        path = os.path.abspath(db_connection_url.split('sqlite:///', 1)[1])
+        process = subprocess.Popen(
+            [self.binary, 'runs', 'wait', self.repo_path, str(running.id)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd='/',
+            env=dict(os.environ, MAGE_DATABASE_CONNECTION_URL=f'sqlite:///{path}',
+                     MAGE_CLI_PYTHON='/nonexistent/python'))
+        try:
+            time.sleep(1.5)
+            for block_run in BlockRun.query.filter(BlockRun.pipeline_run_id == running.id):
+                block_run.update(status='completed')
+            running.update(status='completed')
+            out, err = process.communicate(timeout=20)
+        finally:
+            if process.poll() is None:
+                process.kill()
+        self.assertEqual(process.returncode, 0, err)
+        self.assertIn(f'Run {running.id} completed', out)
+        # Without a terminal, a line per change for CI logs.
+        self.assertIn(f'run {running.id}: 0/', err)
+
+    def test_timeout(self):
+        running = PipelineRun.create(
+            pipeline_schedule_id=self.schedule.id, pipeline_uuid=self.pipeline.uuid,
+            execution_date=datetime(2026, 1, 7, tzinfo=timezone.utc), status='running')
+        python = self.cli('runs', 'wait', self.repo_path, str(running.id), '--timeout', '0')
+        self.assertEqual(python.exit_code, 124)
+        if self.binary:
+            rust = self.rust('runs', 'wait', self.repo_path, str(running.id), '--timeout', '1')
+            self.assertEqual(rust.returncode, 124)
+            self.assertIn('still running after 1 s', rust.stderr)
+            self.assertIn('mage help runs wait', rust.stderr)

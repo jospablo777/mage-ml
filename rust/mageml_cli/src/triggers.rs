@@ -327,7 +327,12 @@ pub fn show_text(row: &Trigger) -> String {
     }
     pairs
         .into_iter()
-        .map(|(key, value)| format!("{} {value}\n", pad(&format!("{key}:"), 12)))
+        .map(|(key, value)| {
+            format!(
+                "{} {value}\n",
+                crate::style::label(&pad(&format!("{key}:"), 12))
+            )
+        })
         .collect()
 }
 
@@ -413,9 +418,28 @@ pub fn show(args: &Args) -> Result<String, Outcome> {
         let within = pipeline
             .map(|p| format!(" in pipeline {p}"))
             .unwrap_or_default();
+        let all = select(
+            &mut connection,
+            &project,
+            &Filters {
+                pipeline: None,
+                status: None,
+                kind: None,
+                key: None,
+            },
+            Utc::now(),
+        )
+        .unwrap_or_default();
+        let names: Vec<String> = all.iter().filter_map(|t| t.name.clone()).collect();
+        let close = crate::style::close_names(&key, &names);
+        let suggestion = if close.is_empty() {
+            String::new()
+        } else {
+            format!(" Did you mean: {}?", close.join(", "))
+        };
         return Err(fail(
             4,
-            &format!("No trigger {key}{within}. mage triggers list shows them."),
+            &format!("No trigger {key}{within}.{suggestion} mage triggers list shows them."),
         ));
     }
     if rows.len() > 1 {

@@ -458,30 +458,61 @@ pub fn show_text(row: &Run, blocks: &[BlockRun]) -> String {
     ];
     let mut out: String = pairs
         .iter()
-        .map(|(key, value)| format!("{} {value}\n", pad(&format!("{key}:"), 11)))
+        .map(|(key, value)| {
+            format!(
+                "{} {value}\n",
+                crate::style::label(&pad(&format!("{key}:"), 11))
+            )
+        })
         .collect();
     if blocks.is_empty() {
         out.push_str("\nNo block runs.\n");
         return out;
     }
+    // On a terminal, a timeline: when each block ran within the run.
+    let graphic = crate::style::color();
+    let at = |text: &Option<String>| text.as_deref().and_then(parse_time);
+    let starts: Vec<DateTime<Utc>> = blocks.iter().filter_map(|b| at(&b.started_at)).collect();
+    let ends: Vec<DateTime<Utc>> = blocks
+        .iter()
+        .filter_map(|b| at(&b.completed_at).or(at(&b.started_at)))
+        .collect();
+    let origin = at(&row.started_at).or(starts.iter().min().copied());
+    let finish = at(&row.completed_at).or(ends.iter().max().copied());
+    let total = match (origin, finish) {
+        (Some(o), Some(f)) => (f - o).num_milliseconds() as f64 / 1000.0,
+        _ => 0.0,
+    };
     let lines = blocks
         .iter()
         .map(|b| {
-            vec![
+            let mut cells = vec![
                 b.block.clone().unwrap_or_default(),
                 b.status.clone(),
                 short_time(&b.started_at),
                 duration(b.duration_seconds),
                 b.attempt.to_string(),
-            ]
+            ];
+            if graphic {
+                let bar = match (origin, at(&b.started_at)) {
+                    (Some(o), Some(started)) => {
+                        let start = (started - o).num_milliseconds() as f64 / 1000.0;
+                        let length = b.duration_seconds.unwrap_or(0).max(0) as f64;
+                        crate::style::timeline(start, length, total.max(start + length), 24)
+                    }
+                    _ => "·".repeat(24),
+                };
+                cells.push(crate::style::status_as(&bar, &b.status));
+            }
+            cells
         })
         .collect();
+    let mut headers = vec!["BLOCK", "STATUS", "STARTED", "DURATION", "ATTEMPT"];
+    if graphic {
+        headers.push("TIMELINE");
+    }
     out.push('\n');
-    out.push_str(&table(
-        &["BLOCK", "STATUS", "STARTED", "DURATION", "ATTEMPT"],
-        lines,
-        1,
-    ));
+    out.push_str(&table(&headers, lines, 1));
     out
 }
 
@@ -902,8 +933,25 @@ pub fn logs(args: &Args) -> Result<String, Outcome> {
         return Ok(String::new());
     }
     let mut seen: HashSet<(String, usize)> = entries.iter().map(|e| e.key.clone()).collect();
+    // On a terminal, a spinner under the lines says the run is followed and how it stands.
+    let spinner = if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+        let spinner = indicatif::ProgressBar::new_spinner();
+        spinner.set_style(
+            indicatif::ProgressStyle::with_template("{spinner:.magenta} {msg} · {elapsed}")
+                .unwrap_or_else(|_| indicatif::ProgressStyle::default_spinner())
+                .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ "),
+        );
+        spinner.enable_steady_tick(std::time::Duration::from_millis(100));
+        spinner
+    } else {
+        indicatif::ProgressBar::hidden()
+    };
     loop {
         let status = run_status(&mut connection, row.run.id).unwrap_or_default();
+        spinner.set_message(format!(
+            "following run {} ({status}) · Ctrl-C stops",
+            row.run.id
+        ));
         std::thread::sleep(std::time::Duration::from_secs(1));
         let entries = read_logs(&folder);
         let new: Vec<Entry> = entries
@@ -911,12 +959,174 @@ pub fn logs(args: &Args) -> Result<String, Outcome> {
             .filter(|e| !seen.contains(&e.key))
             .collect();
         seen.extend(new.iter().map(|e| e.key.clone()));
-        if !emit(&filter_logs(new, &filters, false), as_json) {
+        let printed = spinner.suspend(|| emit(&filter_logs(new, &filters, false), as_json));
+        if !printed || FINISHED.contains(&status.as_str()) {
+            spinner.finish_and_clear();
+            if FINISHED.contains(&status.as_str()) {
+                crate::style::hint(&format!("Run {} {status}.", row.run.id));
+                crate::style::flush_hints();
+            }
             return Ok(String::new());
         }
-        if FINISHED.contains(&status.as_str()) {
-            return Ok(String::new());
+    }
+}
+
+// ------------------------------------------------------------------------------ wait
+
+fn running_blocks(connection: &mut Connection, run_id: i64) -> Vec<String> {
+    let run = text_column(connection, "pipeline_run_id", false);
+    let status = text_column(connection, "status", false);
+    connection
+        .query(
+            &format!(
+                "SELECT block_uuid FROM block_run WHERE {run} = ? AND {status} IN \
+                 ('RUNNING', 'running') ORDER BY id"
+            ),
+            &[run_id.to_string()],
+        )
+        .map(|rows| {
+            rows.into_iter()
+                .filter_map(|row| row.first().cloned().flatten())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The line `mage runs wait` ends with, as wait_summary() in mage_ai/cli/runs.py.
+pub fn wait_summary(run: &Run) -> (String, i32) {
+    let total: i64 = run.blocks.values().sum();
+    let done = run.blocks.get("completed").copied().unwrap_or(0);
+    let took = duration(run.duration_seconds);
+    let took = if took.is_empty() {
+        String::new()
+    } else {
+        format!(" in {took}")
+    };
+    match run.status.as_str() {
+        "completed" => (
+            format!("Run {} completed{took} ({done}/{total} blocks).", run.id),
+            0,
+        ),
+        "failed" => (
+            format!(
+                "Run {} failed{took} ({done}/{total} blocks completed, {} failed).",
+                run.id,
+                run.blocks.get("failed").copied().unwrap_or(0)
+            ),
+            1,
+        ),
+        _ => (format!("Run {} was {}.", run.id, run.status), 1),
+    }
+}
+
+/// `mage runs wait`: a progress bar of the run's blocks until it ends; the exit code says
+/// how it ended (0 completed, 1 failed or cancelled, 124 past --timeout).
+pub fn wait(args: &Args) -> Result<String, Outcome> {
+    use indicatif::{ProgressBar, ProgressStyle};
+
+    if args.positional_count() != 2 {
+        return Err(Outcome::Python("the arguments".into()));
+    }
+    let timeout = match args.value("--timeout") {
+        None => None,
+        Some(text) => Some(
+            text.parse::<u64>()
+                .map_err(|_| Outcome::Python("--timeout".into()))?,
+        ),
+    };
+    let (project, mut connection) = open(args)?;
+    let id = find_run(&mut connection, &project, args.positional(1))?
+        .run
+        .id;
+    let started = std::time::Instant::now();
+    let terminal = std::io::IsTerminal::is_terminal(&std::io::stderr());
+    let bar = if terminal {
+        let bar = ProgressBar::new(0);
+        bar.set_style(
+            ProgressStyle::with_template(
+                "{spinner:.magenta} run {prefix} {bar:28.green/black} {pos}/{len} blocks \
+                 · {elapsed} · {msg}",
+            )
+            .unwrap_or_else(|_| ProgressStyle::default_bar())
+            .progress_chars("█▉▊▋▌▍▎▏ ")
+            .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏✓"),
+        );
+        bar.set_prefix(id.to_string());
+        bar.enable_steady_tick(std::time::Duration::from_millis(100));
+        bar
+    } else {
+        ProgressBar::hidden()
+    };
+    let mut last_line = String::new();
+    loop {
+        let mut row = find_run(&mut connection, &project, &id.to_string())?;
+        row.run.blocks = block_counts(&mut connection, id)?;
+        let total: i64 = row.run.blocks.values().sum();
+        let finished: i64 = row
+            .run
+            .blocks
+            .iter()
+            .filter(|(status, _)| {
+                matches!(
+                    status.as_str(),
+                    "completed" | "failed" | "cancelled" | "upstream_failed" | "condition_failed"
+                )
+            })
+            .map(|(_, count)| count)
+            .sum();
+        let running = running_blocks(&mut connection, id);
+        let message = if running.is_empty() {
+            row.run.status.clone()
+        } else {
+            format!("running {}", running.join(", "))
+        };
+        bar.set_length(total.max(0) as u64);
+        bar.set_position(finished.max(0) as u64);
+        bar.set_message(message.clone());
+        if !terminal {
+            // In CI logs: a line when something changed.
+            let line = format!("run {id}: {finished}/{total} blocks, {message}");
+            if line != last_line {
+                eprintln!("{line}");
+                last_line = line;
+            }
         }
+        if FINISHED.contains(&row.run.status.as_str()) {
+            bar.finish_and_clear();
+            let (summary, code) = wait_summary(&row.run);
+            let shown = match code {
+                0 => crate::style::status_as(&format!("✔ {summary}"), "completed"),
+                _ => crate::style::status_as(&format!("✖ {summary}"), "failed"),
+            };
+            crate::print(&format!(
+                "{}\n",
+                if crate::style::color() {
+                    shown
+                } else {
+                    summary
+                }
+            ));
+            if code != 0 {
+                crate::style::hint(&format!(
+                    "Its errors: mage logs {project} {id} --level error",
+                    project = args.positional(0)
+                ));
+                crate::style::flush_hints();
+            }
+            return Err(Outcome::Exit(code));
+        }
+        if timeout.is_some_and(|t| started.elapsed().as_secs() >= t) {
+            bar.abandon();
+            return Err(fail(
+                124,
+                &format!(
+                    "Run {id} is still {} after {} s (--timeout).",
+                    row.run.status,
+                    timeout.unwrap_or(0)
+                ),
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
     }
 }
 

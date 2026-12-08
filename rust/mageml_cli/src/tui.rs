@@ -198,9 +198,11 @@ fn header(frame: &mut ratatui::Frame, area: Rect, health: &Health, p: Palette, r
             format!("● {state}"),
             p.status(&health.state).add_modifier(Modifier::BOLD),
         ),
+        Span::styled(format!("   {} ", spinner(read_at)), p.fg(p.purple)),
+        Span::styled(refresh_bar(read_at), p.fg(p.purple)),
         Span::styled(
             format!(
-                "   read {}  ·  r refresh  ·  q quit",
+                " read {}  ·  r refresh  ·  q quit",
                 health::elapsed_text(read_at)
             ),
             p.fg(p.muted),
@@ -210,6 +212,19 @@ fn header(frame: &mut ratatui::Frame, area: Rect, health: &Health, p: Palette, r
         lines.push(Line::from(Span::styled(reason.clone(), p.fg(p.muted))));
     }
     frame.render_widget(Paragraph::new(lines).block(p.panel("mage health")), area);
+}
+
+/// A spinner that turns while the dashboard is live (each frame is 250 ms).
+fn spinner(read_at: Instant) -> char {
+    const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+    FRAMES[(read_at.elapsed().as_millis() / 250) as usize % FRAMES.len()]
+}
+
+/// Time left until the next read, as a bar that empties.
+fn refresh_bar(read_at: Instant) -> String {
+    let every = health::refresh_every().as_secs_f64();
+    let left = (every - read_at.elapsed().as_secs_f64()).max(0.0) / every;
+    crate::style::share_bar(left, 10)
 }
 
 fn percent(value: Option<f64>) -> String {

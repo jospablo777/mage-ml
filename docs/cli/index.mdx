@@ -46,6 +46,7 @@ Create a project, start the server, run pipelines and look into their runs.
 - `mage runs list`: List a project's pipeline runs, newest first: pipeline, trigger, status, execution date, duration and the state of their blocks.
 - `mage runs retry`: Run a run's blocks again, as the UI's Retry does: those that did not complete, or a block and those after it with --from-block. The server's scheduler runs them.
 - `mage runs show`: Show a run: its trigger, status, times and each block run with its duration.
+- `mage runs wait`: Wait for a run to end, with its blocks' progress, and exit 0 when it completed, 1 when it failed or was cancelled: for scripts and CI after mage triggers run.
 - `mage start`: Start the MageML server and UI.
 - `mage triggers list`: List a project's triggers: pipeline, name, type, schedule, status, next run (active time triggers) and the last run's status.
 - `mage triggers off`: Turn triggers off (inactive): no new runs start; runs in progress go on.

@@ -2650,6 +2650,46 @@
    ]
   },
   {
+   "path": "runs wait",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Wait for a run to end, with its blocks' progress, and exit 0 when it completed, 1 when it failed or was cancelled: for scripts and CI after mage triggers run.",
+   "paragraphs": [
+    "Wait for a run to end, with its blocks' progress, and exit 0 when it completed, 1 when it failed or was cancelled: for scripts and CI after mage triggers run."
+   ],
+   "usage": "mage runs wait [OPTIONS] PROJECT_PATH RUN_ID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "run_id",
+     "kind": "argument",
+     "help": "the pipeline run id (mage runs list).",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--timeout",
+     "kind": "option",
+     "help": "give up after this many seconds, with exit code 124.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Wait for a run to end (exit 0 completed, 1 failed, 124 past --timeout), with a progress bar on a terminal",
+     "run": "mage runs wait demo 2",
+     "output": "Run 2 completed in 1s (3/3 blocks).\n"
+    }
+   ]
+  },
+  {
    "path": "rust add",
    "page": "environments",
    "hidden": false,
