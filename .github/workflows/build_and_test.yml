@@ -388,6 +388,38 @@ jobs:
           docker run --rm -v "$PWD/scripts/ci:/check:ro" --entrypoint python3 stream-export
           /check/stream_worker_check.py
 
+  # The engine with every stream connector, built once for the integration jobs that run
+  # exported services (CI1): each built it, 9 to 11 minutes, in five jobs. They start at once
+  # and wait for the artifact only when they reach their tests' step that needs it.
+  engine:
+    name: Engine for the integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Rust
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: engine
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: mage_ai/pipeline_services/service -> target
+      # librdkafka (the kafka feature) builds with CMake and includes curl's header.
+      - name: Libraries the Kafka connector builds against
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list && sudo apt-get update -q && sudo apt-get install -y -q cmake libcurl4-openssl-dev
+      - name: Build the engine with its stream connectors
+        run: |
+          # The tests' own feature list (I-571); the module imports only the standard library.
+          features=$(python3 -c "from integration_tests.exported_services import STREAM_FEATURES; print(STREAM_FEATURES)")
+          cd mage_ai/pipeline_services/service
+          CARGO_TARGET_DIR=target/streams cargo build -q --release -p mage-service --features "$features"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: engine-streams
+          path: mage_ai/pipeline_services/service/target/streams/release/mage-service
+          retention-days: 1
+          if-no-files-found: error
+
   # Integration tests in parallel jobs, one per group: each starts only its services.
   # "Integration" groups test external tools; "MageML" groups test MageML's own pipelines.
   integration:
@@ -600,20 +632,32 @@ jobs:
       # with CMake and includes curl's header. Built before the tests, so the test's time
       # limit does not pay for librdkafka and OpenSSL. A release build, as services ship and
       # as the timing tests need; MAGE_TEST_STREAM_RELEASE makes every test use it.
-      - name: Build the engine with its stream connectors
-        # pipelines and polyglot: their R stream test and checks run exported services (I-571); documents: the
-        # MongoDB and search Singer programs (I-738).
+      - name: Get the engine with its stream connectors
+        # pipelines and polyglot: their R stream test and checks run exported services
+        # (I-571); documents: the MongoDB and search Singer programs (I-738). Built by the
+        # engine job, in parallel with this job's setup; waited for here, at most an hour.
         if: matrix.id == 'streaming' || matrix.id == 'sql' || matrix.id == 'pipelines' || matrix.id == 'polyglot' || matrix.id == 'documents'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
-          sudo apt-get update -q
-          sudo apt-get install -y -q cmake libcurl4-openssl-dev
-          # The tests' own feature list: a list of its own here drifted from it (iceberg was
-          # missing), and the first test rebuilt the engine within its time limit (I-571).
-          features=$(python3 -c "from integration_tests.exported_services import STREAM_FEATURES; print(STREAM_FEATURES)")
-          cd mage_ai/pipeline_services/service
-          CARGO_TARGET_DIR=target/streams cargo build -q --release -p mage-service --features "$features"
+          for attempt in $(seq 1 120); do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              -q '[.artifacts[] | select(.name == "engine-streams")] | length')
+            [ "$found" = "1" ] && break
+            ended=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+              -q '.jobs[] | select(.name == "Engine for the integration tests") | .conclusion')
+            if [ -n "$ended" ] && [ "$ended" != "success" ]; then
+              echo "::error::The engine job ended $ended: no engine for this job's tests."
+              exit 1
+            fi
+            sleep 30
+          done
+          [ "$found" = "1" ] || { echo "::error::The engine was not built within an hour."; exit 1; }
+          folder=mage_ai/pipeline_services/service/target/streams/release
+          gh run download "$GITHUB_RUN_ID" -n engine-streams -D "$folder"
+          chmod +x "$folder/mage-service"
           echo "MAGE_TEST_STREAM_RELEASE=1" >> "$GITHUB_ENV"
+          echo "MAGE_TEST_SERVICE_BINARY=$GITHUB_WORKSPACE/$folder/mage-service" >> "$GITHUB_ENV"
       # The IBM MQ connector loads IBM's MQ client at run time: the redistributable client,
       # the version and checksum exported images pin.
       # IBM's server refuses connections or stalls now and then, which failed the job, so the

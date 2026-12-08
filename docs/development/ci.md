@@ -148,6 +148,11 @@ services, and fails when one of its tests is skipped.
 | MageML: pipeline shape study | `topologies` | PostgreSQL, for the warm-up | Yes | Yes |
 | MageML: scheduler soak | `soak`, plain and with block fusion | PostgreSQL, Redis | No | No |
 
+The engine with every stream connector is built once, by the job "Engine for the
+integration tests", in parallel with the groups' setup; the groups that run exported
+services wait for its artifact when they reach their tests (it took 9 to 11 minutes in
+each of five jobs).
+
 The two MageML pipeline groups were one job of 63 minutes, 33 of them tests (CI1); a test
 (`test_deployment_contracts.py`) checks that each test folder runs in exactly one group.
 
