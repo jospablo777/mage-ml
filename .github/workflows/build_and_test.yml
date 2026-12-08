@@ -392,31 +392,59 @@ jobs:
   # exported services (CI1): each built it, 9 to 11 minutes, in five jobs. They start at once
   # and wait for the artifact only when they reach their tests' step that needs it.
   engine:
-    name: Engine for the integration tests
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Every stream connector, release: the five groups that run exported services.
+          - id: streams
+            name: Engine for the integration tests
+            artifact: engine-streams
+            target: streams
+            profile: release
+          # The data checks (contracts and monitors, on Polars), debug: the checks tests
+          # built it cold in each run, about 7 minutes on the polyglot shard's path.
+          - id: checks
+            name: Engine with the data checks
+            artifact: engine-checks
+            target: checks
+            profile: debug
     steps:
       - uses: actions/checkout@v5
       - name: Set up Rust
         run: rustup toolchain install "$RUST_VERSION" --profile minimal
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: engine
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: engine-${{ matrix.id }}
+          # The checks build (Polars) stays out of the cache: it would pass the budget.
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.id == 'streams' }}
           workspaces: mage_ai/pipeline_services/service -> target
       # librdkafka (the kafka feature) builds with CMake and includes curl's header.
       - name: Libraries the Kafka connector builds against
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list && sudo apt-get update -q && sudo apt-get install -y -q cmake libcurl4-openssl-dev
-      - name: Build the engine with its stream connectors
+      - name: Build the engine
+        env:
+          # A smaller artifact for the debug build; a panic still names its file and line.
+          CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
-          # The tests' own feature list (I-571); the module imports only the standard library.
-          features=$(python3 -c "from integration_tests.exported_services import STREAM_FEATURES; print(STREAM_FEATURES)")
+          if [ "${{ matrix.id }}" = streams ]; then
+            # The tests' own feature list (I-571); the module imports only the standard
+            # library.
+            features=$(python3 -c "from integration_tests.exported_services import STREAM_FEATURES; print(STREAM_FEATURES)")
+            flags="--release"
+          else
+            features=checks
+            flags=""
+          fi
           cd mage_ai/pipeline_services/service
-          CARGO_TARGET_DIR=target/streams cargo build -q --release -p mage-service --features "$features"
+          CARGO_TARGET_DIR=target/${{ matrix.target }} cargo build -q $flags -p mage-service --features "$features"
       - uses: actions/upload-artifact@v6
         with:
-          name: engine-streams
-          path: mage_ai/pipeline_services/service/target/streams/release/mage-service
+          name: ${{ matrix.artifact }}
+          path: mage_ai/pipeline_services/service/target/${{ matrix.target }}/${{ matrix.profile }}/mage-service
           retention-days: 1
           if-no-files-found: error
 
@@ -658,6 +686,28 @@ jobs:
           chmod +x "$folder/mage-service"
           echo "MAGE_TEST_STREAM_RELEASE=1" >> "$GITHUB_ENV"
           echo "MAGE_TEST_SERVICE_BINARY=$GITHUB_WORKSPACE/$folder/mage-service" >> "$GITHUB_ENV"
+      - name: Get the engine with the data checks
+        if: matrix.id == 'polyglot'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 120); do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              -q '[.artifacts[] | select(.name == "engine-checks")] | length')
+            [ "$found" = "1" ] && break
+            ended=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+              -q '.jobs[] | select(.name == "Engine with the data checks") | .conclusion')
+            if [ -n "$ended" ] && [ "$ended" != "success" ]; then
+              echo "::error::The checks engine job ended $ended."
+              exit 1
+            fi
+            sleep 30
+          done
+          [ "$found" = "1" ] || { echo "::error::The checks engine was not built within an hour."; exit 1; }
+          folder="$RUNNER_TEMP/engine-checks"
+          gh run download "$GITHUB_RUN_ID" -n engine-checks -D "$folder"
+          chmod +x "$folder/mage-service"
+          echo "MAGE_TEST_CHECKS_BINARY=$folder/mage-service" >> "$GITHUB_ENV"
       # The IBM MQ connector loads IBM's MQ client at run time: the redistributable client,
       # the version and checksum exported images pin.
       # IBM's server refuses connections or stalls now and then, which failed the job, so the

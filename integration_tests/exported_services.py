@@ -84,7 +84,10 @@ CHECKS_TARGET = Path(os.getenv('MAGE_TEST_CHECKS_TARGET') or SERVICE / 'target' 
 
 
 def checks_service_binary() -> Path:
-    """The engine of an exported service with a contract or a monitor: feature checks."""
+    """The engine of an exported service with a contract or a monitor: feature checks.
+    MAGE_TEST_CHECKS_BINARY names one built before (CI's engine job builds it once)."""
+    if os.getenv('MAGE_TEST_CHECKS_BINARY'):
+        return Path(os.environ['MAGE_TEST_CHECKS_BINARY'])
     subprocess.run(
         ['cargo', 'build', '-q', '-p', 'mage-service', '--features', 'checks'],
         cwd=SERVICE, check=True, env=dict(os.environ, CARGO_TARGET_DIR=str(CHECKS_TARGET)),
