@@ -27,7 +27,12 @@ import yaml
 
 MASK = '***'
 ROLES = ('viewer', 'editor', 'admin', 'owner')
-BUILT_IN = {'pii': dict(description='Personal data', readers='editor')}
+BUILT_IN = {
+    'pii': dict(description='Personal data', readers='editor'),
+    # Reviewed and not personal: a column whose values look like emails or phones below a
+    # pii column is not masked for its look (derived_pii_columns).
+    'public': dict(description='Reviewed: not personal data', readers='viewer'),
+}
 TAG = re.compile(r'^[a-z][a-z0-9_]{0,31}$')
 # What log lines may hold of a person, redacted for users who lack a tag of the pipeline.
 # Best effort: patterns, not the tagged values themselves. Phones need a country code
@@ -174,6 +179,9 @@ def tagged_columns(repo_path: str, pipeline_uuid: str, block_uuid: str) -> Dict[
             for column, tags in _renamed_columns(pipeline, block, parents, parent_tags,
                                                  found).items():
                 found.setdefault(column, set()).update(tags)
+            if any('pii' in tags for carried in parent_tags for tags in carried.values()):
+                for column in _derived_pii_columns(pipeline, block, found):
+                    found.setdefault(column, set()).add('pii')
         memo[uuid] = found
         return found
 
@@ -195,33 +203,137 @@ def _renamed_columns(pipeline, block, parents, parent_tags,
 
     if block.language == BlockLanguage.SQL:
         return {}
-    path = column_lineage._parquet(pipeline, block.uuid, 'output_0', None)
-    if path is None:
-        return {}
-    try:
-        names = column_lineage._names(path)
-    except Exception:
-        return {}
-    present = set(names)
-    candidates = tuple(n for n in names if n not in carried)[:column_lineage.MAX_COLUMNS]
     found: Dict[str, Set[str]] = {}
-    for index, parent in enumerate(parents):
-        tagged = {c: t for c, t in (parent_tags[index] if index < len(parent_tags) else {})
-                  .items() if t and c not in present}
-        if not tagged or not candidates:
-            continue
-        parent_path = column_lineage._parquet(pipeline, parent.uuid, 'output_0', None)
-        if parent_path is None:
-            continue
+    # The editor's outputs, and those of the newest run with both blocks' outputs: a
+    # pipeline run only by its schedule has no editor outputs, and its runs' outputs are
+    # what viewers read.
+    for partition, path in _outputs_of(pipeline, block.uuid):
         try:
-            matches = _equal_columns(_identity(parent_path), tuple(sorted(tagged)),
-                                     _identity(path), candidates)
+            names = column_lineage._names(path)
         except Exception:
             continue
-        for source, targets in matches:
-            for target in targets:
-                found.setdefault(target, set()).update(tagged[source])
+        present = set(names)
+        candidates = tuple(n for n in names if n not in carried)[:column_lineage.MAX_COLUMNS]
+        for index, parent in enumerate(parents):
+            tagged = {c: t for c, t in (parent_tags[index] if index < len(parent_tags) else {})
+                      .items() if t and c not in present}
+            if not tagged or not candidates:
+                continue
+            parent_path = column_lineage._parquet(pipeline, parent.uuid, 'output_0', partition)
+            if parent_path is None:
+                continue
+            try:
+                matches = _equal_columns(_identity(parent_path), tuple(sorted(tagged)),
+                                         _identity(path), candidates)
+            except Exception:
+                continue
+            for source, targets in matches:
+                for target in targets:
+                    found.setdefault(target, set()).update(tagged[source])
     return found
+
+
+def _outputs_of(pipeline, block_uuid: str) -> List[Tuple[Optional[str], str]]:
+    """
+    A block's stored output files, as (partition, path): the editor's (partition None) and
+    the newest scheduled run's ("<schedule id>/<partition>"), where they exist.
+    """
+    from mage_ai.data_preparation import column_lineage
+
+    found = []
+    path = column_lineage._parquet(pipeline, block_uuid, 'output_0', None)
+    if path is not None:
+        found.append((None, path))
+    partition = _newest_run_partition(pipeline, block_uuid)
+    if partition is not None:
+        path = column_lineage._parquet(pipeline, block_uuid, 'output_0', partition)
+        if path is not None:
+            found.append((partition, path))
+    return found
+
+
+def _newest_run_partition(pipeline, block_uuid: str) -> Optional[str]:
+    """The newest scheduled run partition holding the block's output, or None."""
+    from mage_ai.data_preparation.models.constants import VARIABLE_DIR
+
+    root = os.path.join(pipeline.variable_manager.pipeline_path(pipeline.uuid), VARIABLE_DIR)
+    newest = None
+    try:
+        schedules = [d for d in os.listdir(root) if d.isdigit()]
+    except OSError:
+        return None
+    for schedule in schedules:
+        try:
+            partitions = os.listdir(os.path.join(root, schedule))
+        except OSError:
+            continue
+        for partition in partitions:
+            if newest is not None and partition <= newest[1]:
+                continue
+            if os.path.isfile(os.path.join(root, schedule, partition, block_uuid, 'output_0',
+                                           'data.parquet')):
+                newest = (schedule, partition)
+    return f'{newest[0]}/{newest[1]}' if newest else None
+
+
+# A column is personal by its look when this share of its sampled values match a pattern.
+DERIVED_PII_SHARE = 0.5
+DERIVED_PII_SAMPLE = 1000
+
+
+def _derived_pii_columns(pipeline, block, carried: Dict[str, Set[str]]) -> List[str]:
+    """
+    Untagged text columns of a block below a pii column whose values look like emails,
+    phones, national ids or card numbers (PATTERNS): a transformed copy,
+    df['email'].str.lower(), kept no tag and showed to readers without pii (G6). Only below
+    pii, where personal data can flow; a column tagged public (reviewed) is left as it is.
+    Reads at most DERIVED_PII_SAMPLE values of each candidate, cached by the file.
+    """
+    from mage_ai.data_preparation import column_lineage
+
+    found: List[str] = []
+    for _, path in _outputs_of(pipeline, block.uuid):
+        try:
+            names = column_lineage._names(path)
+        except Exception:
+            continue
+        candidates = tuple(n for n in names
+                           if not (carried.get(n) or set()) & {'pii', 'public'}
+                           and n not in found)
+        if not candidates:
+            continue
+        try:
+            found.extend(_columns_that_look_personal(_identity(path),
+                                                     candidates[:column_lineage.MAX_COLUMNS]))
+        except Exception:
+            continue
+    return found
+
+
+@functools.lru_cache(maxsize=256)
+def _columns_that_look_personal(output: Tuple[str, int, int],
+                                columns: Tuple[str, ...]) -> Tuple[str, ...]:
+    import polars as pl
+
+    frame = pl.scan_parquet(output[0]).select(list(columns)).head(DERIVED_PII_SAMPLE * 4).collect()
+    found = []
+    for name in columns:
+        series = frame[name]
+        if series.dtype not in (pl.String, pl.Categorical) and not isinstance(
+                series.dtype, pl.Enum):
+            continue
+        values = [v for v in series.cast(pl.String).drop_nulls().to_list() if v.strip()]
+        values = values[:DERIVED_PII_SAMPLE]
+        if not values:
+            continue
+        personal = sum(
+            1 for value in values
+            if any(next(_matches(label, pattern, value), None) is not None
+                   for label, pattern in PATTERNS)
+        )
+        if personal / len(values) >= DERIVED_PII_SHARE:
+            found.append(name)
+    return tuple(found)
 
 
 def _identity(path: str) -> Tuple[str, int, int]:

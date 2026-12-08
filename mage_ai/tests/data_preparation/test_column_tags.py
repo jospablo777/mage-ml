@@ -123,12 +123,75 @@ class ColumnTagsTest(DBTestCase):
             country=['MX', 'CR', 'US'],
         )))
         column_tags._equal_columns.cache_clear()
+        column_tags._columns_that_look_personal.cache_clear()
         masked = self.masked(self.viewer, self.clean)
         self.assertIn('contact', masked)
-        # A transformed copy is not matched (documented), nor an unrelated column.
-        self.assertNotIn('lowered', masked)
+        # A transformed copy is masked by its look below a pii column (G6); an unrelated
+        # column is not.
+        self.assertIn('lowered', masked)
         self.assertNotIn('country', masked)
         self.assertEqual(self.masked(self.editor, self.clean), set())
+
+    def test_a_derived_copy_that_looks_personal_is_masked_below_pii(self):
+        # df['email'].str.lower() and a phone formatted again kept no tag (G6).
+        self.tag(dict(email=['pii']))
+        self.store(self.load, pd.DataFrame(dict(email=['Ana@X.com', 'Bo@Y.org', 'c@z.net'])))
+        self.store(self.clean, pd.DataFrame(dict(
+            email_lower=['ana@x.com', 'bo@y.org', 'c@z.net'],
+            phone=['+506 8888 1234', '+1 555 123 4567', None],
+            # One value of four looks like an email: under the share, so shown.
+            note=['call later', 'ok', 'write to a@b.com', 'done'][:3],
+            amount=[1, 2, 3],
+        )))
+        column_tags._columns_that_look_personal.cache_clear()
+        masked = self.masked(self.viewer, self.clean)
+        self.assertEqual(masked & {'email_lower', 'phone'}, {'email_lower', 'phone'})
+        self.assertNotIn('note', masked)
+        self.assertNotIn('amount', masked)
+        self.assertEqual(self.masked(self.editor, self.clean), set())
+
+    def test_a_pipeline_run_only_by_its_schedule_is_checked_on_its_runs_outputs(self):
+        # The checks read the editor's outputs only; a scheduled pipeline has none, and its
+        # runs' outputs, which viewers read, showed renamed and derived copies (G6).
+        self.tag(dict(email=['pii']))
+        emails = ['ana@x.com', 'bo@y.org']
+        for partition in ('7/20261207T010000', '7/20261208T010000'):
+            self.pipeline.variable_manager.add_variable(
+                self.pipeline.uuid, self.load, 'output_0',
+                pd.DataFrame(dict(email=emails)), partition=partition)
+            self.pipeline.variable_manager.add_variable(
+                self.pipeline.uuid, self.clean, 'output_0',
+                pd.DataFrame(dict(contact=emails, key=[e.upper() for e in emails],
+                                  n=[1, 2])), partition=partition)
+        column_tags._equal_columns.cache_clear()
+        column_tags._columns_that_look_personal.cache_clear()
+        self.assertEqual(column_tags._newest_run_partition(self.pipeline, self.clean),
+                         '7/20261208T010000')
+        masked = self.masked(self.viewer, self.clean)
+        self.assertEqual(masked & {'contact', 'key', 'n'}, {'contact', 'key'})
+
+    def test_a_column_reviewed_as_public_is_not_masked_for_its_look(self):
+        self.tag(dict(email=['pii']))
+        datasets.register(self.repo_path, dict(
+            id='cleaned', pipeline=self.pipeline.uuid, block=self.clean,
+            columns=dict(support_address=['public'])))
+        self.store(self.load, pd.DataFrame(dict(email=['ana@x.com'])))
+        self.store(self.clean, pd.DataFrame(dict(support_address=['help@shop.example'],
+                                                 copy=['ana@x.com'])))
+        column_tags._columns_that_look_personal.cache_clear()
+        masked = self.masked(self.viewer, self.clean)
+        self.assertNotIn('support_address', masked)
+        self.assertIn('copy', masked)
+
+    def test_nothing_is_masked_for_its_look_without_pii_upstream(self):
+        # Emails in a pipeline without personal data tags are not this rule's business.
+        self.tag(dict(country=['finance']), tags=dict(finance=dict(readers='admin')))
+        self.store(self.load, pd.DataFrame(dict(country=['CR'])))
+        self.store(self.clean, pd.DataFrame(dict(contact=['ana@x.com'])))
+        column_tags._columns_that_look_personal.cache_clear()
+        with patch.object(column_tags, '_columns_that_look_personal',
+                          side_effect=AssertionError('read the data')):
+            self.assertNotIn('contact', self.masked(self.viewer, self.clean))
 
     def test_no_data_is_read_when_no_tagged_column_is_missing_by_name(self):
         self.tag(dict(email=['pii']))

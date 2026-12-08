@@ -32,6 +32,7 @@ datasets:
 | Tag | Readers | |
 | --- | --- | --- |
 | `pii` (built in) | `editor` | Viewers see personal data masked. Set `pii: {readers: admin}` under `tags` to hide it from editors too |
+| `public` (built in) | `viewer` | Reviewed: not personal data. Below a `pii` column, a column whose values look personal is masked for its look (next section); `public` keeps it shown |
 | Your own | as set | `readers` is `viewer`, `editor`, `admin` or `owner` |
 
 A tag that is not defined is refused when the dataset is saved, and a `tags` section
@@ -47,8 +48,16 @@ in `SELECT email AS contact, lower(email) AS key FROM {{ df_1 }}`, `contact` and
 masked too, and so are they in the blocks after it. A Python, R or Rust block is not read;
 when its stored output lacks a tagged column of the block before it, MageML compares the
 values: an output column with exactly that column's values (`df.rename(columns={'email':
-'contact'})`) takes its tags. A changed or filtered copy (`df['email'].str.lower()`, a
-subset of the rows) is not matched; tag the dataset made from it too. With sign-in turned
+'contact'})`) takes its tags.
+
+A changed copy (`df['email'].str.lower()`, a phone formatted again, a subset of the rows)
+does not have the same values. So in every block below a `pii` column, an untagged text
+column whose values mostly look like emails, phone numbers, card numbers (checked) or
+national ids (half or more of its first 1,000 non-empty values) is masked as `pii` too.
+Only below `pii`, where personal data can flow: a pipeline without it is not checked. A
+column that only looks personal (a support address, an order code) can be tagged `public`
+on its dataset to show it. Other derived personal data (a name in upper case, a postal
+code) is not recognized by its look; tag the dataset made from it. With sign-in turned
 off, nothing is masked.
 
 ## What is masked where
