@@ -265,30 +265,18 @@ async fn forward(
     let query = request.uri().query().unwrap_or_default().to_string();
     let route_path = request.uri().path().to_string();
     let reread_uri = request.uri().clone();
-    if let (Some(route), Some(shadow)) = (shadowed, &upstream.shadow)
-        && let Some(own) = shadow
-            .serve(route, &route_path, &query, request.headers())
-            .await
+    if let Some(route) = shadowed
+        && let Some(own) = serve_shadowed(
+            upstream,
+            route,
+            &route_path,
+            &query,
+            &reread_uri,
+            request.headers(),
+        )
+        .await
     {
-        if shadow.check_served(route)
-            && let Some(permit) = shadow.comparison_permit(route)
-        {
-            // The server's answer for the same request, compared in the background.
-            let mut headers = request.headers().clone();
-            strip_hop_by_hop(&mut headers, false);
-            headers.remove(header::ACCEPT_ENCODING);
-            let (shadow, path, query) = (shadow.clone(), route_path.clone(), query.clone());
-            let reread = reread(upstream, &reread_uri, &headers);
-            tokio::spawn(async move {
-                if let Some(answer) = reread().await {
-                    shadow
-                        .compare(route, &path, &query, &answer, &headers, reread)
-                        .await;
-                }
-                drop(permit);
-            });
-        }
-        return served_json(&own, request.headers());
+        return own;
     }
     let upgrade = wants_upgrade(request.headers());
     let client_side = upgrade.then(|| hyper::upgrade::on(&mut request));
@@ -324,12 +312,7 @@ async fn forward(
         match body.collect().await {
             Ok(collected) => {
                 let bytes = collected.to_bytes();
-                (
-                    Full::new(bytes.clone())
-                        .map_err(|never| match never {})
-                        .boxed(),
-                    bytes,
-                )
+                (full(bytes.clone()), bytes)
             }
             Err(error) => {
                 return answer(StatusCode::BAD_REQUEST, &format!("{error}"));
@@ -363,7 +346,7 @@ async fn forward(
     strip_hop_by_hop(&mut parts.headers, upgrade);
     forwarded_for(&mut parts.headers, peer);
 
-    let mut response = match upstream
+    let response = match upstream
         .client
         .request(Request::from_parts(parts, body))
         .await
@@ -382,30 +365,18 @@ async fn forward(
     if let Some(client_side) = client_side
         && response.status() == StatusCode::SWITCHING_PROTOCOLS
     {
-        let server_side = hyper::upgrade::on(&mut response);
-        tokio::spawn(async move {
-            if let (Ok(client), Ok(server)) = tokio::join!(client_side, server_side) {
-                let (mut client, mut server) = (TokioIo::new(client), TokioIo::new(server));
-                let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
-            }
-        });
-        let (parts, body) = response.into_parts();
-        return Response::from_parts(parts, body.boxed());
+        return upgraded(client_side, response);
     }
     let (mut parts, body) = response.into_parts();
     strip_hop_by_hop(&mut parts.headers, false);
     if let (Some(route), Some(shadow)) = (shadowed, &upstream.shadow)
         && parts.status == StatusCode::OK
     {
-        let served = match body.collect().await {
-            Ok(collected) => collected.to_bytes(),
-            Err(error) => {
-                crate::log::warn(&format!("Gateway: reading the server's answer: {error}"));
-                return answer(
-                    StatusCode::BAD_GATEWAY,
-                    "The MageML server's answer broke off.",
-                );
-            }
+        let Some(served) = whole_answer(body).await else {
+            return answer(
+                StatusCode::BAD_GATEWAY,
+                "The MageML server's answer broke off.",
+            );
         };
         if let Some(permit) = shadow.comparison_permit(route) {
             let (shadow, compared) = (shadow.clone(), served.clone());
@@ -424,10 +395,7 @@ async fn forward(
                 drop(permit);
             });
         }
-        return Response::from_parts(
-            parts,
-            Full::new(served).map_err(|never| match never {}).boxed(),
-        );
+        return Response::from_parts(parts, full(served));
     }
     let json = parts
         .headers
@@ -440,15 +408,11 @@ async fn forward(
         && parts.status == StatusCode::OK
         && !parts.headers.contains_key(header::CONTENT_ENCODING)
     {
-        let served = match body.collect().await {
-            Ok(collected) => collected.to_bytes(),
-            Err(error) => {
-                crate::log::warn(&format!("Gateway: reading the server's answer: {error}"));
-                return answer(
-                    StatusCode::BAD_GATEWAY,
-                    "The MageML server's answer broke off.",
-                );
-            }
+        let Some(served) = whole_answer(body).await else {
+            return answer(
+                StatusCode::BAD_GATEWAY,
+                "The MageML server's answer broke off.",
+            );
         };
         if let Some(permit) = shadow.comparison_permit("authorization") {
             let (shadow, compared) = (shadow.clone(), served.clone());
@@ -466,12 +430,76 @@ async fn forward(
                 drop(permit);
             });
         }
-        return Response::from_parts(
-            parts,
-            Full::new(served).map_err(|never| match never {}).boxed(),
-        );
+        return Response::from_parts(parts, full(served));
     }
     Response::from_parts(parts, body.boxed())
+}
+
+/// A shadowed route the gateway answers itself, from the database or the files; the
+/// server's answer for the same request is compared in the background when its checks
+/// call for it. None leaves the request to the server.
+async fn serve_shadowed(
+    upstream: &Upstream,
+    route: &'static str,
+    route_path: &str,
+    query: &str,
+    uri: &Uri,
+    request_headers: &HeaderMap,
+) -> Option<Response<Body>> {
+    let shadow = upstream.shadow.as_ref()?;
+    let own = shadow
+        .serve(route, route_path, query, request_headers)
+        .await?;
+    if shadow.check_served(route)
+        && let Some(permit) = shadow.comparison_permit(route)
+    {
+        let mut headers = request_headers.clone();
+        strip_hop_by_hop(&mut headers, false);
+        headers.remove(header::ACCEPT_ENCODING);
+        let (shadow, path, query) = (shadow.clone(), route_path.to_string(), query.to_string());
+        let reread = reread(upstream, uri, &headers);
+        tokio::spawn(async move {
+            if let Some(answer) = reread().await {
+                shadow
+                    .compare(route, &path, &query, &answer, &headers, reread)
+                    .await;
+            }
+            drop(permit);
+        });
+    }
+    Some(served_json(&own, request_headers))
+}
+
+/// A switch of protocols (a terminal's websocket): both sides joined once both upgraded.
+fn upgraded(
+    client_side: hyper::upgrade::OnUpgrade,
+    mut response: Response<Incoming>,
+) -> Response<Body> {
+    let server_side = hyper::upgrade::on(&mut response);
+    tokio::spawn(async move {
+        if let (Ok(client), Ok(server)) = tokio::join!(client_side, server_side) {
+            let (mut client, mut server) = (TokioIo::new(client), TokioIo::new(server));
+            let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+        }
+    });
+    let (parts, body) = response.into_parts();
+    Response::from_parts(parts, body.boxed())
+}
+
+/// The server's whole answer; None, logged, when it broke off.
+async fn whole_answer(body: Incoming) -> Option<Bytes> {
+    body.collect()
+        .await
+        .inspect_err(|error| {
+            crate::log::warn(&format!("Gateway: reading the server's answer: {error}"));
+        })
+        .ok()
+        .map(http_body_util::Collected::to_bytes)
+}
+
+/// A body read whole.
+fn full(bytes: Bytes) -> Body {
+    Full::new(bytes).map_err(|never| match never {}).boxed()
 }
 
 /// The same GET again, with the same headers, for a shadow read to compare once more.
