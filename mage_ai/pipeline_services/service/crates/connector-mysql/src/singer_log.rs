@@ -534,7 +534,9 @@ pub(crate) async fn read_changes(
     let (file, offset) = (log_file(conn, after).await?.0, parts(after).1);
     if after > end {
         return Err(invalid(format!(
-            "The stream's bookmark ({file}:{offset}) is past the end of the server's binary              log: the server no longer has that position (its log was reset, or the bookmark              is another server's). Delete the stream's state to read the table again."
+            "The stream's bookmark ({file}:{offset}) is past the end of the server's binary \
+             log: the server no longer has that position (its log was reset, or the bookmark \
+             is another server's). Delete the stream's state to read the table again."
         )));
     }
     let columns = selected(conn, database, stream).await?;
@@ -611,29 +613,7 @@ pub(crate) async fn read_changes(
                 }
             }
             Some(EventData::QueryEvent(query)) => {
-                for change in crate::ddl::read(&query.query(), &query.schema()) {
-                    let named = |(db, name): &crate::ddl::Name| db == database && name == table;
-                    let warning = match &change {
-                        crate::ddl::Ddl::Truncate(t) if named(t) => Some(
-                            "was truncated; LOG_BASED does not copy a TRUNCATE: truncate the \
-                             destination too",
-                        ),
-                        crate::ddl::Ddl::Drop(t) if named(t) => {
-                            Some("was dropped; the destination keeps its rows")
-                        }
-                        crate::ddl::Ddl::Rename(from, _) if named(from) => {
-                            Some("was renamed; its changes from then on are another table's")
-                        }
-                        _ => None,
-                    };
-                    if let Some(warning) = warning {
-                        log(
-                            "WARNING",
-                            &format!("Table {table} {warning}."),
-                            PyValue::Dict(vec![("stream".into(), PyValue::Str(table.into()))]),
-                        );
-                    }
-                }
+                warn_ddl(&query.query(), &query.schema(), database, table, &mut *log);
                 if !query.query_raw().eq_ignore_ascii_case(b"BEGIN")
                     && let Some(ended) = transaction_end(&mut payload_end)?
                 {
@@ -648,47 +628,7 @@ pub(crate) async fn read_changes(
                 }
             }
             Some(EventData::TableMapEvent(map)) => {
-                let db = map.database_name().into_owned();
-                let name = map.table_name().into_owned();
-                let (mut enums, mut sets) = (Vec::new(), Vec::new());
-                if db == database && name == table {
-                    for field in map.iter_optional_meta() {
-                        match field {
-                            Ok(OptionalMetadataField::EnumStrValue(values)) => {
-                                for column in values.iter_values().flatten() {
-                                    enums.push(
-                                        column
-                                            .values()
-                                            .iter()
-                                            .map(|v| v.value().into_owned())
-                                            .collect(),
-                                    );
-                                }
-                            }
-                            Ok(OptionalMetadataField::SetStrValue(values)) => {
-                                for column in values.iter_values().flatten() {
-                                    sets.push(
-                                        column
-                                            .values()
-                                            .iter()
-                                            .map(|v| v.value().into_owned())
-                                            .collect(),
-                                    );
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                known.insert(
-                    map.table_id(),
-                    Table {
-                        db,
-                        name,
-                        enums,
-                        sets,
-                    },
-                );
+                known.insert(map.table_id(), Table::of(&map, database, table));
             }
             Some(EventData::RowsEvent(changed)) => {
                 let Some(known_table) = known
@@ -708,58 +648,15 @@ pub(crate) async fn read_changes(
                         "MySQL: a change of {table} came without its table map."
                     )));
                 };
-                let mut row_kinds: Option<Vec<Kind>> = None;
-                let mut row_positions: Option<Vec<Option<usize>>> = None;
-                let at = format!("{current}:{header_end}");
-                for row in changed.rows(map) {
-                    let (before, after_image) =
-                        row.map_err(|e| invalid(format!("MySQL: a changed row: {e}")))?;
-                    let image = before.as_ref().or(after_image.as_ref());
-                    let Some(image) = image else { continue };
-                    let row_kinds = row_kinds.get_or_insert_with(|| kinds(image, known_table));
-                    let row_positions =
-                        row_positions.get_or_insert_with(|| positions(image, &columns));
-                    let read = |row: &BinlogRow| {
-                        values(row, row_kinds, row_positions, &columns, zone).map_err(|e| {
-                            invalid(format!("Stream {table}, a change at {at} in the log: {e}"))
-                        })
-                    };
-                    let with = |mut values: Vec<PyValue>, deleted: bool| {
-                        values.push(if deleted {
-                            PyValue::Str(utc_now_text())
-                        } else {
-                            PyValue::Null
-                        });
-                        values.push(PyValue::Int(start.to_string()));
-                        values
-                    };
-                    match (&changed, before, after_image) {
-                        (
-                            RowsEventData::WriteRowsEvent(_) | RowsEventData::WriteRowsEventV1(_),
-                            _,
-                            Some(new),
-                        ) => {
-                            let new = read(&new)?;
-                            rows.row(with(new, false))?;
-                        }
-                        (
-                            RowsEventData::DeleteRowsEvent(_) | RowsEventData::DeleteRowsEventV1(_),
-                            Some(old),
-                            _,
-                        ) => {
-                            let old = read(&old)?;
-                            rows.row(with(old, true))?;
-                        }
-                        (_, Some(old), Some(new)) => {
-                            let (old, new) = (read(&old)?, read(&new)?);
-                            if key_indexes.iter().any(|i| old[*i] != new[*i]) {
-                                rows.row(with(old, true))?;
-                            }
-                            rows.row(with(new, false))?;
-                        }
-                        _ => {}
-                    }
-                }
+                let event = ChangedRows {
+                    table: known_table,
+                    columns: &columns,
+                    key_indexes: &key_indexes,
+                    zone,
+                    start,
+                    at: format!("{current}:{header_end}"),
+                };
+                event.write(&changed, map, rows)?;
             }
             _ => {}
         }
@@ -771,6 +668,157 @@ pub(crate) async fn read_changes(
     }
     drop(events);
     Ok(())
+}
+
+/// The warnings a DDL statement of the binary log gives about the stream's table:
+/// `LOG_BASED` copies rows, not a TRUNCATE, a DROP or a RENAME.
+fn warn_ddl(query: &str, schema: &str, database: &str, table: &str, log: Log<'_>) {
+    for change in crate::ddl::read(query, schema) {
+        let named = |(db, name): &crate::ddl::Name| db == database && name == table;
+        let warning = match &change {
+            crate::ddl::Ddl::Truncate(t) if named(t) => Some(
+                "was truncated; LOG_BASED does not copy a TRUNCATE: truncate the destination too",
+            ),
+            crate::ddl::Ddl::Drop(t) if named(t) => {
+                Some("was dropped; the destination keeps its rows")
+            }
+            crate::ddl::Ddl::Rename(from, _) if named(from) => {
+                Some("was renamed; its changes from then on are another table's")
+            }
+            _ => None,
+        };
+        if let Some(warning) = warning {
+            log(
+                "WARNING",
+                &format!("Table {table} {warning}."),
+                PyValue::Dict(vec![("stream".into(), PyValue::Str(table.into()))]),
+            );
+        }
+    }
+}
+
+impl Table {
+    /// A table map event's table, with its ENUM and SET values when it is the stream's.
+    fn of(
+        map: &mysql_common::binlog::events::TableMapEvent<'_>,
+        database: &str,
+        table: &str,
+    ) -> Table {
+        let db = map.database_name().into_owned();
+        let name = map.table_name().into_owned();
+        let (mut enums, mut sets) = (Vec::new(), Vec::new());
+        if db == database && name == table {
+            for field in map.iter_optional_meta() {
+                match field {
+                    Ok(OptionalMetadataField::EnumStrValue(values)) => {
+                        for column in values.iter_values().flatten() {
+                            enums.push(
+                                column
+                                    .values()
+                                    .iter()
+                                    .map(|v| v.value().into_owned())
+                                    .collect(),
+                            );
+                        }
+                    }
+                    Ok(OptionalMetadataField::SetStrValue(values)) => {
+                        for column in values.iter_values().flatten() {
+                            sets.push(
+                                column
+                                    .values()
+                                    .iter()
+                                    .map(|v| v.value().into_owned())
+                                    .collect(),
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Table {
+            db,
+            name,
+            enums,
+            sets,
+        }
+    }
+}
+
+/// A rows event of the stream's table, and what its rows are read with.
+struct ChangedRows<'a> {
+    table: &'a Table,
+    columns: &'a [Selected],
+    /// The key columns' places among the columns: an update that changes the key deletes
+    /// the old row.
+    key_indexes: &'a [usize],
+    zone: Option<i64>,
+    /// Where the transaction starts: each row's bookmark.
+    start: u64,
+    /// The event's place in the log, for errors.
+    at: String,
+}
+
+impl ChangedRows<'_> {
+    /// Writes each changed row: inserts and updates as rows, deletes as deleted rows.
+    fn write(
+        &self,
+        changed: &RowsEventData<'_>,
+        map: &mysql_common::binlog::events::TableMapEvent<'_>,
+        rows: &mut RowLines<'_>,
+    ) -> Result<(), SingerError> {
+        let mut row_kinds: Option<Vec<Kind>> = None;
+        let mut row_positions: Option<Vec<Option<usize>>> = None;
+        for row in changed.rows(map) {
+            let (before, after_image) =
+                row.map_err(|e| invalid(format!("MySQL: a changed row: {e}")))?;
+            let Some(image) = before.as_ref().or(after_image.as_ref()) else {
+                continue;
+            };
+            let row_kinds = row_kinds.get_or_insert_with(|| kinds(image, self.table));
+            let row_positions = row_positions.get_or_insert_with(|| positions(image, self.columns));
+            let read = |row: &BinlogRow| {
+                values(row, row_kinds, row_positions, self.columns, self.zone).map_err(|e| {
+                    invalid(format!(
+                        "Stream {}, a change at {} in the log: {e}",
+                        self.table.name, self.at
+                    ))
+                })
+            };
+            match (changed, before, after_image) {
+                (
+                    RowsEventData::WriteRowsEvent(_) | RowsEventData::WriteRowsEventV1(_),
+                    _,
+                    Some(new),
+                ) => rows.row(self.record(read(&new)?, false))?,
+                (
+                    RowsEventData::DeleteRowsEvent(_) | RowsEventData::DeleteRowsEventV1(_),
+                    Some(old),
+                    _,
+                ) => rows.row(self.record(read(&old)?, true))?,
+                (_, Some(old), Some(new)) => {
+                    let (old, new) = (read(&old)?, read(&new)?);
+                    if self.key_indexes.iter().any(|i| old[*i] != new[*i]) {
+                        rows.row(self.record(old, true))?;
+                    }
+                    rows.row(self.record(new, false))?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// A row's values with the deleted-at and log position columns.
+    fn record(&self, mut values: Vec<PyValue>, deleted: bool) -> Vec<PyValue> {
+        values.push(if deleted {
+            PyValue::Str(utc_now_text())
+        } else {
+            PyValue::Null
+        });
+        values.push(PyValue::Int(self.start.to_string()));
+        values
+    }
 }
 
 #[cfg(test)]
