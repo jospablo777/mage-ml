@@ -45,7 +45,7 @@ Run pipelines without MageML, move them between projects, and share apps, report
 List a project's data apps (`apps/<name>/app.yaml`), or run one at `http://127.0.0.1:<port>/` until Ctrl+C, with dataset() reading the project's data.
 
 ```text
-mage apps [OPTIONS] PROJECT_PATH [name]
+mage apps [OPTIONS] PROJECT_PATH [NAME]
 ```
 
 | Argument or option | What it is |
@@ -53,6 +53,13 @@ mage apps [OPTIONS] PROJECT_PATH [name]
 | `PROJECT_PATH` | path of the MageML project. (required) |
 | `NAME` | an app, to run it. |
 | `--port` | the port to run the app on, at 127.0.0.1. (default `8600`) |
+
+**The project's data apps**
+
+```bash
+$ mage apps demo
+No apps: add apps/<name>/app.yaml and app.py.
+```
 
 ## mage export compare
 
@@ -72,7 +79,7 @@ mage export compare [OPTIONS] OLD NEW
 Export pipelines as a standalone Docker service: an HTTP API, schedules, run history and logs, without MageML. Writes a build context with a Dockerfile, compose.yaml and a README that shows how to run and call it.
 
 ```text
-mage export service [OPTIONS] PROJECT_PATH [pipelines]...
+mage export service [OPTIONS] PROJECT_PATH [PIPELINES]...
 ```
 
 | Argument or option | What it is |
@@ -119,6 +126,13 @@ mage project-export [OPTIONS] PROJECT_PATH OUTPUT
 | `OUTPUT` | the zip to write. (required) |
 | `--pipelines` | pipelines to export, comma separated; all if empty. |
 
+**Export every pipeline as one zip**
+
+```bash
+$ mage project-export demo demo-pipelines.zip
+Wrote demo-pipelines.zip (2,843 bytes).
+```
+
 ## mage project-import
 
 Import pipelines exported with mage project-export. Each file is new, the same as the project's, or different. With skip, the project's pipelines stay as they are and the import stops if it would change a block file the project has.
@@ -154,7 +168,7 @@ mage promote [OPTIONS] PROJECT_PATH PIPELINE_UUID
 List the promotions a project received, show one with its diff, or decide one.
 
 ```text
-mage promotions [OPTIONS] PROJECT_PATH [promotion_id]
+mage promotions [OPTIONS] PROJECT_PATH [PROMOTION_ID]
 ```
 
 | Argument or option | What it is |
@@ -173,7 +187,7 @@ mage promotions [OPTIONS] PROJECT_PATH [promotion_id]
 List a project's reports (`reports/<name>/report.yaml`), show one's renders, or render one now.
 
 ```text
-mage reports [OPTIONS] PROJECT_PATH [name]
+mage reports [OPTIONS] PROJECT_PATH [NAME]
 ```
 
 | Argument or option | What it is |
@@ -181,6 +195,13 @@ mage reports [OPTIONS] PROJECT_PATH [name]
 | `PROJECT_PATH` | path of the MageML project. (required) |
 | `NAME` | a report, to show its renders. |
 | `--render, --no-render` | render the report now and wait for it. |
+
+**The project's reports**
+
+```bash
+$ mage reports demo
+No reports: add reports/<name>/report.yaml and a notebook or .qmd.
+```
 
 ## mage service build
 
@@ -205,7 +226,7 @@ mage service build [OPTIONS] NAME
 Runs a pipeline of the service and prints each block's status and the result.
 
 ```text
-mage service call [OPTIONS] NAME [pipeline]
+mage service call [OPTIONS] NAME [PIPELINE]
 ```
 
 | Argument or option | What it is |
@@ -223,7 +244,7 @@ mage service call [OPTIONS] NAME [pipeline]
 What would stop the service from building, and what to know about it.
 
 ```text
-mage service check [OPTIONS] [name]
+mage service check [OPTIONS] [NAME]
 ```
 
 | Argument or option | What it is |
@@ -313,6 +334,13 @@ mage service list [OPTIONS]
 | `--project, -p` | path of the MageML project. (default `.`) |
 | `--env` | only the services that define this environment. |
 | `--json` | as JSON, for CI. |
+
+**The services saved in the project**
+
+```bash
+$ mage service list -p demo
+No services yet. Create one with: mage service new <name> --pipelines <uuid>
+```
 
 ## mage service logs
 
@@ -411,7 +439,7 @@ mage service rollback [OPTIONS] NAME
 A model rollout's state, or pause, resume, promote or roll it back.
 
 ```text
-mage service rollout [OPTIONS] NAME [action] [model]
+mage service rollout [OPTIONS] NAME [ACTION] [MODEL]
 ```
 
 | Argument or option | What it is |
@@ -460,7 +488,7 @@ mage service runs [OPTIONS] NAME
 Per environment: what runs, its health, and whether it is the repository version.
 
 ```text
-mage service status [OPTIONS] [name]
+mage service status [OPTIONS] [NAME]
 ```
 
 | Argument or option | What it is |
@@ -486,7 +514,7 @@ mage service test [OPTIONS] NAME
 List the shares (shares.yaml) with their tables and recipients; `token` makes a recipient's token and prints its profile file (shown once); `revoke` removes a recipient's tokens.
 
 ```text
-mage shares [OPTIONS] PROJECT_PATH [action] [share] [recipient]
+mage shares [OPTIONS] PROJECT_PATH [ACTION] [SHARE] [RECIPIENT]
 ```
 
 | Argument or option | What it is |
@@ -498,6 +526,13 @@ mage shares [OPTIONS] PROJECT_PATH [action] [share] [recipient]
 | `--days` | how long a new token lasts. (default `365`) |
 | `--endpoint` | the server address recipients reach, ending in /delta-sharing (default: MAGE_PUBLIC_HOST/delta-sharing). |
 | `--output` | write the profile file here. |
+
+**The tables shared from the project**
+
+```bash
+$ mage shares demo
+No shares: add shares.yaml (see the Delta Sharing docs).
+```
 
 ## mage spark-stream
 

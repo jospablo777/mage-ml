@@ -23,7 +23,7 @@ Model releases and the Feast feature store.
 What changed in the feature service since the signature was saved; 1 when anything did.
 
 ```text
-mage feature-store compare [OPTIONS] SIGNATURE [project]
+mage feature-store compare [OPTIONS] SIGNATURE [PROJECT]
 ```
 
 | Argument or option | What it is |
@@ -38,7 +38,7 @@ mage feature-store compare [OPTIONS] SIGNATURE [project]
 The registry, read with Feast's SDK: its views, services and digest.
 
 ```text
-mage feature-store registry [OPTIONS] [project]
+mage feature-store registry [OPTIONS] [PROJECT]
 ```
 
 | Argument or option | What it is |
@@ -53,7 +53,7 @@ mage feature-store registry [OPTIONS] [project]
 What a model trained on the feature service depends on, now.
 
 ```text
-mage feature-store signature [OPTIONS] SERVICE [project]
+mage feature-store signature [OPTIONS] SERVICE [PROJECT]
 ```
 
 | Argument or option | What it is |
@@ -70,7 +70,7 @@ mage feature-store signature [OPTIONS] SERVICE [project]
 The service's values online against the offline store now; 1 when they differ.
 
 ```text
-mage feature-store skew [OPTIONS] SERVICE [project]
+mage feature-store skew [OPTIONS] SERVICE [PROJECT]
 ```
 
 | Argument or option | What it is |
@@ -86,7 +86,7 @@ mage feature-store skew [OPTIONS] SERVICE [project]
 The service's features point in time, by when each row happened and was written.
 
 ```text
-mage feature-store training-set [OPTIONS] SERVICE [project]
+mage feature-store training-set [OPTIONS] SERVICE [PROJECT]
 ```
 
 | Argument or option | What it is |

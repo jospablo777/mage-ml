@@ -108,6 +108,7 @@ def commands(root=None) -> Dict[str, Command]:
                                         bool(param.required)))
             pieces = re.sub(r'\{(\w+)\}', lambda m: m.group(1).upper(),
                             ' '.join(command.collect_usage_pieces(context)))
+            pieces = re.sub(r'\[([a-z_]+)\]', lambda m: f'[{m.group(1).upper()}]', pieces)
             found[' '.join(path)] = Command(
                 path=' '.join(path),
                 help=command.help or '',

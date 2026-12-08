@@ -43,7 +43,7 @@ mage r add [OPTIONS] PACKAGES...
 Create an R environment with rv and install its packages: the project's default in `<project>/r`, or a named one in `<project>/r_environments/<name>` with --environment.
 
 ```text
-mage r init [OPTIONS] [project_path]
+mage r init [OPTIONS] [PROJECT_PATH]
 ```
 
 | Argument or option | What it is |
@@ -59,7 +59,7 @@ mage r init [OPTIONS] [project_path]
 Check the tools R blocks need, R, rv and rig, and print how to install the missing ones.
 
 ```text
-mage r setup [OPTIONS] [project_path]
+mage r setup [OPTIONS] [PROJECT_PATH]
 ```
 
 | Argument or option | What it is |
@@ -72,7 +72,7 @@ mage r setup [OPTIONS] [project_path]
 Check that R blocks can run: the R version, the library and the packages MageML needs.
 
 ```text
-mage r status [OPTIONS] [project_path]
+mage r status [OPTIONS] [PROJECT_PATH]
 ```
 
 | Argument or option | What it is |
@@ -85,7 +85,7 @@ mage r status [OPTIONS] [project_path]
 Install the packages of an R environment, as rv.lock pins them.
 
 ```text
-mage r sync [OPTIONS] [project_path]
+mage r sync [OPTIONS] [PROJECT_PATH]
 ```
 
 | Argument or option | What it is |
@@ -113,7 +113,7 @@ mage rust add [OPTIONS] CRATES...
 Build every Rust block of the project, so runs start without compiling. Use it when deploying, or to compile the dependencies once.
 
 ```text
-mage rust build [OPTIONS] [project_path]
+mage rust build [OPTIONS] [PROJECT_PATH]
 ```
 
 | Argument or option | What it is |
@@ -125,7 +125,7 @@ mage rust build [OPTIONS] [project_path]
 Create a Rust environment, the crates Rust blocks use: the project's default in `<project>/rust`, or a named one in `<project>/rust_environments/<name>` with --environment.
 
 ```text
-mage rust init [OPTIONS] [project_path]
+mage rust init [OPTIONS] [PROJECT_PATH]
 ```
 
 | Argument or option | What it is |
@@ -140,13 +140,25 @@ mage rust init [OPTIONS] [project_path]
 Check that Rust blocks can build: cargo, rustc, the workspace and its crates.
 
 ```text
-mage rust status [OPTIONS] [project_path]
+mage rust status [OPTIONS] [PROJECT_PATH]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
 | `PROJECT_PATH` | path of the MageML project. |
 | `--environment, -e` | a named environment (`r_environments/<name>` or `rust_environments/<name>`); the project's default environment when left out. |
+
+**Whether Rust blocks can build**
+
+```bash
+$ mage rust status demo
+cargo: cargo 1.98.0 (797e8a9bc 2026-08-05)
+rustc: rustc 1.98.0 (88d9e12ae 2026-08-18)
+workspace: not created
+target directory: /home/me/.cache/mage/rust/target
+Rust blocks: 0
+Rust blocks can build.
+```
 
 ## mage storage clean
 
@@ -236,7 +248,7 @@ mage workers new [OPTIONS] NAME
 Builds each worker's environment from its uv.lock (uv sync --locked).
 
 ```text
-mage workers prepare [OPTIONS] [names]...
+mage workers prepare [OPTIONS] [NAMES]...
 ```
 
 | Argument or option | What it is |

@@ -29,6 +29,18 @@ mage clean-cached-variables [OPTIONS] PROJECT_PATH
 | `--older-than` | remove stored outputs older than this, such as 12h or 7d (0d removes all); the project's variables_retention_period by default. |
 | `--dry-run, --no-dry-run` | list what would be removed, with sizes, and remove nothing. |
 
+**Remove every stored output**
+
+```bash
+$ mage clean-cached-variables demo --older-than 0d
+Removing stored outputs older than 0d.
+Removing /home/me/projects/data/demo/pipelines/example_pipeline/.variables/fill_in_missing_values (0.0 MB)
+Removing /home/me/projects/data/demo/pipelines/example_pipeline/.variables/load_titanic (0.1 MB)
+Removing /home/me/projects/data/demo/pipelines/example_pipeline/.variables/3/20261208T030920_751247 (0.1 MB)
+Removing /home/me/projects/data/demo/pipelines/example_pipeline/.variables/2/20261208T030920_751247 (0.1 MB)
+Removed 4 folders, 0.2 MB.
+```
+
 ## mage clean-old-logs
 
 Remove run logs older than the project's log retention period (retention_period under logging_config in metadata.yaml, such as 7d), for one pipeline or all of them. Without a retention period nothing is removed.
@@ -59,7 +71,7 @@ mage create-spark-cluster [OPTIONS] PROJECT_PATH
 Show a command's reference: what it does, its usage, arguments and options, and examples with their output. Without a command, every command by group with its purpose.
 
 ```text
-mage help [OPTIONS] [command]...
+mage help [OPTIONS] [COMMAND]...
 ```
 
 | Argument or option | What it is |
@@ -75,4 +87,7 @@ The project's Python workers and whether each is prepared for its lock.
 Usage: mage workers list [OPTIONS]
 Options:
   --project, -p  path of the MageML project. (default .)
+Example: The project's Python workers
+  $ mage workers list -p demo
+  No Python workers: add one with mage workers new <name> --template feast, or a uv project in python_workers/<name>/.
 ```

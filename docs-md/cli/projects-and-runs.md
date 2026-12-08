@@ -35,6 +35,13 @@ mage approvals [OPTIONS] PROJECT_PATH
 | `PROJECT_PATH` | path of the MageML project. (required) |
 | `--pipeline` | only this pipeline's runs. |
 
+**Block runs waiting for an approval**
+
+```bash
+$ mage approvals demo
+No block run waits for an approval.
+```
+
 ## mage approve
 
 Approve a block run that waits for an approval, or reject it with --reject.
@@ -135,6 +142,52 @@ mage openapi [OPTIONS] PROJECT_PATH PIPELINE_UUID
 | `PIPELINE_UUID` | the pipeline whose API triggers it describes. (required) |
 | `--output` | write it to this file, not stdout. |
 | `--server-url` | the server's base URL in the document. (default `/`) |
+
+**Describe a pipeline's API triggers**
+
+```bash
+$ mage openapi demo example_pipeline
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "example_pipeline triggers",
+    "version": "1"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/api/pipeline_schedules/1/api_trigger": {
+      "post": {
+        "operationId": "run_example_pipeline_1",
+        "summary": "Run example_pipeline (Command line)",
+        "description": "Runs started with mage run.",
+        "security": [
+          {
+            "triggerToken": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pipeline_run": {
+                    "type": "object",
+                    "properties": {
+                      "variables": {
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+```
 
 ## mage partitions
 
@@ -239,7 +292,7 @@ $ mage run demo example_pipeline
 --------------------------------------------------------------
 1/1 tests passed.
 Block                    Seconds  Tests
-load_titanic                1.01  1/1 passed
+load_titanic                1.20  1/1 passed
 fill_in_missing_values      0.01  1/1 passed
 export_titanic_clean        0.00  -
 2 tests in 3 blocks, all passed.
@@ -256,7 +309,7 @@ $ mage run demo example_pipeline
 --------------------------------------------------------------
 1/1 tests passed.
 Block                    Seconds  Tests
-load_titanic                1.03  1/1 passed
+load_titanic                0.66  1/1 passed
 fill_in_missing_values      0.01  1/1 passed
 export_titanic_clean        0.00  -
 2 tests in 3 blocks, all passed.
@@ -311,9 +364,9 @@ mage run-timeline [OPTIONS] PROJECT_PATH PIPELINE_RUN_ID
 
 ```bash
 $ mage run-timeline demo 1
-Run 1 of example_pipeline: completed, 1.3 s; blocks waited 0.2 s, queued 0.0 s, ran 1.0 s; no block ran for 0.3 s.
+Run 1 of example_pipeline: completed, 1.5 s; blocks waited 0.1 s, queued 0.0 s, ran 1.2 s; no block ran for 0.3 s.
 block                   status              waited    queued       ran
-load_titanic            completed            0.1 s               1.0 s
+load_titanic            completed            0.1 s               1.2 s
 fill_in_missing_values  completed            0.0 s               0.0 s
 export_titanic_clean    completed            0.0 s               0.0 s
 ```
@@ -323,7 +376,7 @@ export_titanic_clean    completed            0.0 s               0.0 s
 Start the MageML server and UI.
 
 ```text
-mage start [OPTIONS] [project_path]
+mage start [OPTIONS] [PROJECT_PATH]
 ```
 
 | Argument or option | What it is |
@@ -354,3 +407,49 @@ mage verify-fusion [OPTIONS] PROJECT_PATH PIPELINE_UUID
 | `--yes, -y` | run without asking first. |
 | `--report` | also write the result as JSON here. |
 | `--exact, --no-exact` | count floats that differ only by rounding as a difference. |
+
+**Check that fused blocks give the outputs they give one by one**
+
+```bash
+$ mage verify-fusion demo example_pipeline --yes
+Verify fusion: block by block: pipeline run 3.
+Verify fusion: fused: pipeline run 4.
+Stage 1: load_titanic -> fill_in_missing_values -> export_titanic_clean
+  load_titanic            same
+  fill_in_missing_values  same
+  export_titanic_clean    same
+Fusion verified: every output is the same. (Verify fusion: block by block completed, Verify fusion: fused completed)
+INFO:example_pipeline/2/20261208T030920_751247:{"cpu": 2.1025390625, "cpu_total": 14, "cpu_usage": 0.15018136160714285, "memory": 16099.75, "memory_total": 24576.0, "memory_usage": 0.6551005045572916, "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "level": "INFO", "message": "Pipeline example_pipeline for run 3 in schedule 2 is alive.", "timestamp": 1796699360.83604, "uuid": "ad6580d18cb84de0961964a8320babde"}
+INFO:example_pipeline/2/20261208T030920_751247:{"block_run_id": 7, "block_uuid": "load_titanic", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "level": "INFO", "message": "Execute PipelineRun 3, BlockRun 7: pipeline example_pipeline block load_titanic", "timestamp": 1796699361.16221, "uuid": "19d857cd504f4b8da7f0b0bf67667e78"}
+INFO:example_pipeline/2/20261208T030920_751247/load_titanic:{"block_run_id": 7, "block_uuid": "load_titanic", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "block_type": "data_loader", "level": "INFO", "message": "Start executing block with BlockExecutor.", "timestamp": 1796699361.166444, "uuid": "f700f39526ec4f6080c82030181f5e81"}
+INFO:example_pipeline/2/20261208T030920_751247/load_titanic:{"block_run_id": 7, "block_uuid": "load_titanic", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "block_type": "data_loader", "level": "INFO", "message": "--------------------------------------------------------------", "timestamp": 1796699361.80801, "uuid": "bf94a56844254834940fa7ae4066e7f8"}
+INFO:example_pipeline/2/20261208T030920_751247/load_titanic:{"block_run_id": 7, "block_uuid": "load_titanic", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "block_type": "data_loader", "level": "INFO", "message": "1/1 tests passed.", "timestamp": 1796699361.808138, "uuid": "3e45ee9709114fc0974dfede3ddbed00"}
+INFO:example_pipeline/2/20261208T030920_751247/load_titanic:{"block_run_id": 7, "block_uuid": "load_titanic", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "block_type": "data_loader", "level": "INFO", "message": "Finish executing block with BlockExecutor.", "timestamp": 1796699361.813727, "uuid": "48613fd7f3724071b084b707b91640b9"}
+INFO:example_pipeline/2/20261208T030920_751247:{"block_run_id": 7, "block_uuid": "load_titanic", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "level": "INFO", "message": "BlockRun 7 (block_uuid: load_titanic) completes.", "timestamp": 1796699361.816195, "uuid": "f8c7649e406448369aee65649671da06"}
+INFO:example_pipeline/2/20261208T030920_751247:{"cpu": 2.1025390625, "cpu_total": 14, "cpu_usage": 0.15018136160714285, "memory": 16076.703125, "memory_total": 24576.0, "memory_usage": 0.6541627248128256, "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "level": "INFO", "message": "Pipeline example_pipeline for run 3 in schedule 2 is alive.", "timestamp": 1796699361.945218, "uuid": "3b0d8b7b69b241c5a7d6d0bf8a783ebf"}
+INFO:example_pipeline/2/20261208T030920_751247:{"block_run_id": 8, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "level": "INFO", "message": "Execute PipelineRun 3, BlockRun 8: pipeline example_pipeline block fill_in_missing_values", "timestamp": 1796699362.268898, "uuid": "477f369f57ed4f91afb2cd51e23fdd92"}
+INFO:example_pipeline/2/20261208T030920_751247/fill_in_missing_values:{"block_run_id": 8, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "block_type": "transformer", "level": "INFO", "message": "Start executing block with BlockExecutor.", "timestamp": 1796699362.272785, "uuid": "c9c07677d24644a686b7787ec46a5d1b"}
+INFO:example_pipeline/2/20261208T030920_751247/fill_in_missing_values:{"block_run_id": 8, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "block_type": "transformer", "level": "INFO", "message": "--------------------------------------------------------------", "timestamp": 1796699362.55908, "uuid": "f46c092d27b747038284277c78f71104"}
+INFO:example_pipeline/2/20261208T030920_751247/fill_in_missing_values:{"block_run_id": 8, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "block_type": "transformer", "level": "INFO", "message": "1/1 tests passed.", "timestamp": 1796699362.559173, "uuid": "6262ca4e14a948b1a07c13c2a4a58915"}
+INFO:example_pipeline/2/20261208T030920_751247/fill_in_missing_values:{"block_run_id": 8, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "block_type": "transformer", "level": "INFO", "message": "Finish executing block with BlockExecutor.", "timestamp": 1796699362.564267, "uuid": "765bbf81f62d412ebef046bec66adffd"}
+INFO:example_pipeline/2/20261208T030920_751247:{"block_run_id": 8, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "level": "INFO", "message": "BlockRun 8 (block_uuid: fill_in_missing_values) completes.", "timestamp": 1796699362.566498, "uuid": "ec9efcb17608454fa75ba1d719eca883"}
+INFO:example_pipeline/2/20261208T030920_751247:{"cpu": 2.1025390625, "cpu_total": 14, "cpu_usage": 0.15018136160714285, "memory": 16082.265625, "memory_total": 24576.0, "memory_usage": 0.6543890635172526, "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "level": "INFO", "message": "Pipeline example_pipeline for run 3 in schedule 2 is alive.", "timestamp": 1796699362.682946, "uuid": "a269c7d04c874d468c8d004060d89571"}
+INFO:example_pipeline/2/20261208T030920_751247:{"block_run_id": 9, "block_uuid": "export_titanic_clean", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "level": "INFO", "message": "Execute PipelineRun 3, BlockRun 9: pipeline example_pipeline block export_titanic_clean", "timestamp": 1796699362.997545, "uuid": "13999934662441679232e0d8b0112fad"}
+INFO:example_pipeline/2/20261208T030920_751247/export_titanic_clean:{"block_run_id": 9, "block_uuid": "export_titanic_clean", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "block_type": "data_exporter", "level": "INFO", "message": "Start executing block with BlockExecutor.", "timestamp": 1796699363.001408, "uuid": "d161d153b6cc4d31a3f4227e3a294a97"}
+INFO:example_pipeline/2/20261208T030920_751247/export_titanic_clean:{"block_run_id": 9, "block_uuid": "export_titanic_clean", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "block_type": "data_exporter", "level": "INFO", "message": "Finish executing block with BlockExecutor.", "timestamp": 1796699363.25131, "uuid": "603b212afce546fbbf26caada44c1446"}
+INFO:example_pipeline/2/20261208T030920_751247:{"block_run_id": 9, "block_uuid": "export_titanic_clean", "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "level": "INFO", "message": "BlockRun 9 (block_uuid: export_titanic_clean) completes.", "timestamp": 1796699363.253683, "uuid": "58f3c9fa9afe4d8ba082129b545e4f09"}
+INFO:example_pipeline/2/20261208T030920_751247:{"cpu": 2.1025390625, "cpu_total": 14, "cpu_usage": 0.15018136160714285, "memory": 16120.0, "memory_total": 24576.0, "memory_usage": 0.6559244791666666, "pipeline_run_id": 3, "pipeline_schedule_id": 2, "pipeline_uuid": "example_pipeline", "level": "INFO", "message": "Pipeline example_pipeline for run 3 in schedule 2 is alive.", "timestamp": 1796699363.366609, "uuid": "bc675b282eeb409b8accb2c0aad6c8fb"}
+INFO:example_pipeline/3/20261208T030920_751247:{"cpu": 2.1025390625, "cpu_total": 14, "cpu_usage": 0.15018136160714285, "memory": 16119.65625, "memory_total": 24576.0, "memory_usage": 0.6559104919433594, "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "level": "INFO", "message": "Pipeline example_pipeline for run 4 in schedule 3 is alive.", "timestamp": 1796699363.375929, "uuid": "d7d51685e2b9470a84e98d7c460c7060"}
+INFO:example_pipeline/3/20261208T030920_751247:{"block_run_id": 10, "block_uuid": "load_titanic", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "level": "INFO", "message": "Execute PipelineRun 4, BlockRun 10: pipeline example_pipeline block load_titanic, in stage 4_10", "timestamp": 1796699363.703551, "uuid": "96257d4af65c40d2b4ad2d77782e8bc2"}
+INFO:example_pipeline/3/20261208T030920_751247/load_titanic:{"block_run_id": 10, "block_uuid": "load_titanic", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "block_type": "data_loader", "level": "INFO", "message": "Start executing block with BlockExecutor.", "timestamp": 1796699363.704451, "uuid": "991add647bba412198e17bb44aee819e"}
+INFO:example_pipeline/3/20261208T030920_751247/load_titanic:{"block_run_id": 10, "block_uuid": "load_titanic", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "block_type": "data_loader", "level": "INFO", "message": "--------------------------------------------------------------", "timestamp": 1796699364.330298, "uuid": "dcfa3802af1140c7abafb5a29c05fb1d"}
+INFO:example_pipeline/3/20261208T030920_751247/load_titanic:{"block_run_id": 10, "block_uuid": "load_titanic", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "block_type": "data_loader", "level": "INFO", "message": "1/1 tests passed.", "timestamp": 1796699364.330399, "uuid": "eb96eea99dc04031bb946e1af83ef822"}
+INFO:example_pipeline/3/20261208T030920_751247/load_titanic:{"block_run_id": 10, "block_uuid": "load_titanic", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "block_type": "data_loader", "level": "INFO", "message": "Finish executing block with BlockExecutor.", "timestamp": 1796699364.335411, "uuid": "247d199e1a3a4e8689457c58e1828761"}
+INFO:example_pipeline/3/20261208T030920_751247:{"block_run_id": 10, "block_uuid": "load_titanic", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "level": "INFO", "message": "BlockRun 10 (block_uuid: load_titanic) completes.", "timestamp": 1796699364.337435, "uuid": "9a1cb8e27e4d486dbb9d88210c2a5623"}
+INFO:example_pipeline/3/20261208T030920_751247:{"block_run_id": 11, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "level": "INFO", "message": "Execute PipelineRun 4, BlockRun 11: pipeline example_pipeline block fill_in_missing_values, in stage 4_10", "timestamp": 1796699364.362031, "uuid": "d297fde35a764132a6760d718e9a45b3"}
+INFO:example_pipeline/3/20261208T030920_751247/fill_in_missing_values:{"block_run_id": 11, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "block_type": "transformer", "level": "INFO", "message": "Start executing block with BlockExecutor.", "timestamp": 1796699364.362797, "uuid": "0fd80d53d8c8428ebc9e30a67c1bb1a4"}
+INFO:example_pipeline/3/20261208T030920_751247/fill_in_missing_values:{"block_run_id": 11, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "block_type": "transformer", "level": "INFO", "message": "--------------------------------------------------------------", "timestamp": 1796699364.371215, "uuid": "8413767cafb54d7da3bf975e4aeeb86e"}
+INFO:example_pipeline/3/20261208T030920_751247/fill_in_missing_values:{"block_run_id": 11, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "block_type": "transformer", "level": "INFO", "message": "1/1 tests passed.", "timestamp": 1796699364.371279, "uuid": "6b70ce727ff2468c9ee34e279df8fdeb"}
+INFO:example_pipeline/3/20261208T030920_751247/fill_in_missing_values:{"block_run_id": 11, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "block_type": "transformer", "level": "INFO", "message": "Finish executing block with BlockExecutor.", "timestamp": 1796699364.371612, "uuid": "c4b25c9ea1d74a85a3725afc41f198e1"}
+INFO:example_pipeline/3/20261208T030920_751247:{"block_run_id": 11, "block_uuid": "fill_in_missing_values", "pipeline_run_id": 4, "pipeline_schedule_id": 3, "pipeline_uuid": "example_pipeline", "stage": "4_10", "level": "INFO", "message": "BlockRun 11 (block_uuid: fill_in_missing_values) completes.", "timestamp": 1796699364.372735, "uuid": "cc915fa893cf476a8f1378b91979a037"}
+```

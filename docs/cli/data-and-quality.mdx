@@ -69,6 +69,48 @@ mage contract-draft [OPTIONS] PROJECT_PATH PIPELINE_UUID BLOCK_UUID
 | `--write, --no-write` | save it as `contracts/<name>.yaml`. |
 | `--force, --no-force` | replace an existing contract file. |
 
+**Draft a contract from a block's stored output**
+
+```bash
+$ mage contract-draft demo example_pipeline load_titanic
+name: load_titanic
+version: 1.0.0
+columns:
+  PassengerId:
+    type: integer
+    nullable: false
+  Survived:
+    type: integer
+    nullable: false
+  Pclass:
+    type: integer
+    nullable: false
+  Name:
+    type: string
+    nullable: false
+  Sex:
+    type: string
+    nullable: false
+  Age:
+    type: float
+  SibSp:
+    type: integer
+    nullable: false
+  Parch:
+    type: integer
+    nullable: false
+  Ticket:
+    type: string
+    nullable: false
+  Fare:
+    type: float
+    nullable: false
+  Cabin:
+    type: string
+  Embarked:
+    type: string
+```
+
 ## mage data sample
 
 Copies a masked sample of production tables to `.mage/dev_data/<name>/`.
@@ -156,19 +198,27 @@ mage examples generate [OPTIONS] NAME
 Write a shop's customers and a year of orders into `<project>/data/shop` as Parquet, for the retail tutorials in Python, R, Rust and SQL.
 
 ```text
-mage examples retail [OPTIONS] [project_path]
+mage examples retail [OPTIONS] [PROJECT_PATH]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
 | `PROJECT_PATH` | path of the MageML project. |
 
+**Write the retail example dataset into the project**
+
+```bash
+$ mage examples retail demo
+Wrote 2,000 customers and 30,300 order rows (300 of them duplicated) to
+/home/me/projects/demo/data/shop.
+```
+
 ## mage examples stream
 
 Write a stream example into a project: its pipeline, files and a sample.
 
 ```text
-mage examples stream [OPTIONS] NAME [project_path]
+mage examples stream [OPTIONS] NAME [PROJECT_PATH]
 ```
 
 | Argument or option | What it is |
@@ -183,6 +233,27 @@ The stream examples there are, and what each teaches.
 
 ```text
 mage examples streams [OPTIONS]
+```
+
+**The stream examples there are**
+
+```bash
+$ mage examples streams
+orders  Order events to clean facts: Parse and validate orders; a broken order goes to dead letters with its
+error and the others flow on; replay after the fix.
+iot  IoT telemetry with branches: A NATS JetStream source, two branches after one block, and a sink on each.
+payments  Real-time payment risk scoring: A model loaded once per worker and kept, scoring each batch in one
+call.
+clickstream  Clickstream to PostgreSQL: Upserts by an event id: a replayed batch writes nothing twice, so the
+sink is idempotent and replicas can scale out.
+cdc  Database change capture to Kafka: Changes of a PostgreSQL table by logical replication, transactions kept
+whole, the slot holding the position.
+files  Landed files to PostgreSQL: New CSV files in a folder or bucket, each read once; rows and positions
+commit together, so a crash writes no row twice.
+webhooks  Webhooks to a queue: Senders answered once the queue took their events; an Idempotency-Key makes a
+retry safe; a send-only token.
+multilang  Multi-language stream: A Python block and a Rust block: two runs of one language each, one boundary
+where messages cross as JSON (see the Compile panel).
 ```
 
 ## mage monitor-silence
