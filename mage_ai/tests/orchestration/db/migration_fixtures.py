@@ -131,6 +131,10 @@ def save_long_statuses(url: str) -> None:
 # The head revision of each release, for upgrade checks: a database a release made, with its
 # rows, migrates to today's head.
 RELEASE_HEADS = {
+    # 0.1.1 and 0.2.0 kept 0.1.0's schema, 0.4.0 kept 0.3.0's and 0.5.1 kept 0.5.0's.
+    '0.1.0': 'b4e8d2f61c09',
+    '0.3.0': 'c6f1a9e4d2b7',
+    '0.5.0': 'd2a7f4c8e913',
     '0.6.0': 'e5b9c3a1f6d8',
     '0.7.0': 'f2a7c4d9b1e3',
     '0.8.0': 'f880c4624026',
