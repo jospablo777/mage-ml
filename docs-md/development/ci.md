@@ -151,10 +151,15 @@ services, and fails when one of its tests is skipped.
 The browser tests run in three shards ("Browser tests 1/3" to "3/3"), each with its own
 server: 144 specs on one worker took 24 minutes at the end of test_backend.
 
-The engine with every stream connector is built once, by the job "Engine for the
-integration tests", in parallel with the groups' setup; the groups that run exported
-services wait for its artifact when they reach their tests (it took 9 to 11 minutes in
-each of five jobs).
+Builds that many jobs need are made once per run, in parallel with the jobs' setup, and
+uploaded as artifacts; a job waits for one only when it reaches the step that needs it
+(`scripts/ci/wait_for_artifact.sh`):
+
+| Job | Artifact | Used by | Before |
+| --- | --- | --- | --- |
+| ColumnAtlas and the mage command | `native-wheels`: both as wheels, installed by `scripts/ci/install_native_wheels.sh` after `uv sync --no-install-package` | every job that installs MageML | uv sync compiled them in each job, 10 to 11 minutes of its setup |
+| Engine for the integration tests | `engine-streams`: the engine with every stream connector (release) | the groups that run exported services | 9 to 11 minutes in each of five jobs |
+| Engine with the data checks | `engine-checks`: the engine with feature `checks` (debug) | MageML: R, checks and resident programs | 7 minutes in that job |
 
 The two MageML pipeline groups were one job of 63 minutes, 33 of them tests (CI1); a test
 (`test_deployment_contracts.py`) checks that each test folder runs in exactly one group.
