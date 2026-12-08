@@ -153,3 +153,104 @@ class TriggersCliTest(DBTestCase):
 
     def test_the_pipeline_exists(self):
         self.assertIsNotNone(Pipeline.get(self.sales.uuid, repo_path=self.repo_path))
+
+    def created(self, name):
+        return PipelineSchedule.repo_query.filter(
+            PipelineSchedule.pipeline_uuid == self.orders.uuid,
+            PipelineSchedule.name == name,
+        ).first()
+
+    def test_create_from_options_is_inactive_and_checked_first(self):
+        answer = self.cli('create', self.repo_path, self.orders.uuid, '--name', 'morning',
+                          '--schedule', '0 6 * * *', '--start', '2026-12-09 06:00',
+                          '--var', 'region=north', '--description', 'the morning load')
+        self.assertEqual(answer.exit_code, 0, answer.output)
+        schedule = self.created('morning')
+        self.assertIn(f'Created trigger {self.orders.uuid}/morning (id {schedule.id}, time, '
+                      '0 6 * * *, inactive)', answer.output)
+        self.assertIn(f'mage triggers on <project> {schedule.id} starts it', answer.output)
+        self.assertEqual(schedule.status.value, 'inactive')
+        self.assertEqual(schedule.variables, dict(region='north'))
+        self.assertEqual(schedule.description, 'the morning load')
+        start = schedule.start_time.replace(tzinfo=schedule.start_time.tzinfo or timezone.utc)
+        self.assertEqual(start, datetime(2026, 12, 9, 6, tzinfo=timezone.utc))
+
+        api = self.cli('create', self.repo_path, self.orders.uuid, '--name', 'webhook',
+                       '--type', 'api', '--status', 'active')
+        self.assertEqual(api.exit_code, 0, api.output)
+        self.assertEqual(self.created('webhook').status.value, 'active')
+        self.assertIsNone(self.created('webhook').schedule_interval)
+
+        for args, expected in [
+            (['--name', 'morning', '--schedule', '@daily'], 'has a trigger morning'),
+            (['--name', 'bad', '--schedule', '61 * * * *'], 'Cron expression is invalid'),
+            (['--name', 'bare'], 'needs --schedule'),
+            (['--name', 'hooked', '--type', 'api', '--schedule', '@daily'],
+             'runs without a schedule'),
+            (['--name', 'later', '--schedule', '@daily', '--start', 'tomorrow'],
+             'is not a time'),
+            (['--schedule', '@daily'], '--name is required'),
+        ]:
+            with self.subTest(args):
+                refused = self.cli('create', self.repo_path, self.orders.uuid, *args)
+                self.assertEqual(refused.exit_code, 2, refused.output)
+                self.assertIn(expected, refused.output)
+        self.assertIsNone(self.created('bad'))
+        missing = self.cli('create', self.repo_path, 'cli_nosuch', '--name', 'x',
+                           '--schedule', '@daily')
+        self.assertEqual(missing.exit_code, 4, missing.output)
+        self.assertIn('No pipeline cli_nosuch', missing.output)
+
+    def test_create_from_a_triggers_file(self):
+        path = os.path.join(self.repo_path, 'cli_triggers.yaml')
+        self.addCleanup(os.remove, path)
+        with open(path, 'w', encoding='utf-8') as file:
+            yaml.safe_dump(dict(triggers=[
+                dict(name='from_file', schedule_type='time', schedule_interval='@hourly',
+                     start_time='2026-12-09 00:00:00', status='inactive',
+                     variables=dict(limit=5)),
+                dict(name='from_file_api', schedule_type='api'),
+            ]), file)
+        answer = self.cli('create', self.repo_path, self.orders.uuid, '--file', path)
+        self.assertEqual(answer.exit_code, 0, answer.output)
+        self.assertEqual(answer.output.count('Created trigger'), 2)
+        self.assertEqual(self.created('from_file').variables, dict(limit=5))
+        self.assertEqual(self.created('from_file_api').schedule_type.value, 'api')
+
+        # One name taken: none of the file's triggers is created.
+        with open(path, 'w', encoding='utf-8') as file:
+            yaml.safe_dump(dict(triggers=[dict(name='fresh', schedule_type='api'),
+                                          dict(name='from_file', schedule_type='api')]), file)
+        taken = self.cli('create', self.repo_path, self.orders.uuid, '--file', path)
+        self.assertEqual(taken.exit_code, 2, taken.output)
+        self.assertIn('none was created', taken.output)
+        self.assertIsNone(self.created('fresh'))
+
+        with open(path, 'w', encoding='utf-8') as file:
+            yaml.safe_dump(dict(triggers=[dict(name='broken', schedule_type='time',
+                                               schedule_interval='every day')]), file)
+        refused = self.cli('create', self.repo_path, self.orders.uuid, '--file', path)
+        self.assertEqual(refused.exit_code, 2, refused.output)
+        self.assertIsNone(self.created('broken'))
+
+    def test_edit_prints_each_change(self):
+        answer = self.cli('edit', self.repo_path, str(self.nightly.id), '--schedule', '@hourly',
+                          '--landing-time', '--var', 'region=south', '--name', 'hourly')
+        self.assertEqual(answer.exit_code, 0, answer.output)
+        schedule = PipelineSchedule.get(self.nightly.id)
+        self.assertEqual(schedule.name, 'hourly')
+        self.assertEqual(schedule.schedule_interval, '@hourly')
+        self.assertTrue(schedule.landing_time_enabled())
+        self.assertIn('schedule: @daily -> @hourly', answer.output)
+        self.assertIn('landing time: False -> True', answer.output)
+        self.assertIn('variables:  -> {"region": "south"}', answer.output)
+
+        nothing = self.cli('edit', self.repo_path, str(self.nightly.id))
+        self.assertEqual(nothing.exit_code, 2)
+        self.assertIn('Nothing to change', nothing.output)
+        api = self.cli('edit', self.repo_path, str(self.hook.id), '--schedule', '@daily')
+        self.assertEqual(api.exit_code, 2)
+        self.assertIn('it has no schedule', api.output)
+        bad = self.cli('edit', self.repo_path, str(self.nightly.id), '--schedule', 'often')
+        self.assertEqual(bad.exit_code, 2)
+        self.assertEqual(PipelineSchedule.get(self.nightly.id).schedule_interval, '@hourly')

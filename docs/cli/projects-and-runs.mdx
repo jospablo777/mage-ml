@@ -11,7 +11,8 @@ Create a project, start the server, run pipelines and look into their runs.
 
 ```mermaid
 flowchart TD
-  list["mage triggers list"] --> onoff["mage triggers on"]
+  create["mage triggers create<br/>mage triggers edit"] --> list["mage triggers list"]
+  list --> onoff["mage triggers on"]
   onoff --> scheduler{{"the server's scheduler"}}
   now["mage triggers run"] --> waiting["a run waits to start"]
   scheduler --> waiting
@@ -64,6 +65,8 @@ stateDiagram-v2
 | [`mage runs show`](#mage-runs-show) | Show a run: its trigger, status, times and each block run with its duration. |
 | [`mage runs wait`](#mage-runs-wait) | Wait for a run to end, with its blocks' progress, and exit 0 when it completed, 1 when it failed or was cancelled: for scripts and CI after mage triggers run. |
 | [`mage start`](#mage-start) | Start the MageML server and UI. |
+| [`mage triggers create`](#mage-triggers-create) | Create a trigger for a pipeline from options, or every trigger of a YAML file in the form of triggers.yaml. It is created inactive unless --status active: mage triggers on starts it. The API's checks apply (the cron, run variables, after-run loops). |
+| [`mage triggers edit`](#mage-triggers-edit) | Change a trigger: its name, schedule, first run time, variables, description or landing time. Each change is printed before and after; mage triggers on and off change status. |
 | [`mage triggers list`](#mage-triggers-list) | List a project's triggers: pipeline, name, type, schedule, status, next run (active time triggers) and the last run's status. |
 | [`mage triggers off`](#mage-triggers-off) | Turn triggers off (inactive): no new runs start; runs in progress go on. |
 | [`mage triggers on`](#mage-triggers-on) | Turn triggers on (active): the scheduler runs them from its next pass. |
@@ -672,6 +675,72 @@ mage start [OPTIONS] [PROJECT_PATH]
 | `--project-type` | create project of this type if does not exist, options are main, sub, or standalone (default `standalone`) |
 | `--cluster-type` | type of instance to create for workspace management |
 | `--project-uuid` | set project uuid for the repo that is being started |
+
+## mage triggers create
+
+Create a trigger for a pipeline from options, or every trigger of a YAML file in the form of triggers.yaml. It is created inactive unless --status active: mage triggers on starts it. The API's checks apply (the cron, run variables, after-run loops).
+
+```text
+mage triggers create [OPTIONS] PROJECT_PATH PIPELINE_UUID
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PIPELINE_UUID` | the pipeline the trigger runs. (required) |
+| `--name` | the trigger's name, unique in its pipeline. |
+| `--schedule` | how often: @once, @hourly, @daily, @weekly, @monthly, @always_on, or a cron of five fields ("0 6 * * *"). |
+| `--type` | time (on a schedule), api (by a request to its URL) or event. (default `time`) |
+| `--start` | the first run time, "2026-12-09 06:00" (UTC); now when not given. |
+| `--status` | active or inactive (the default: turn it on with mage triggers on). (default `inactive`) |
+| `--var` | a run variable, key=value (repeatable). |
+| `--description` | what the trigger is for. |
+| `--landing-time, --no-landing-time` | for @hourly to @monthly: finish runs by the schedule's time instead of starting at it. |
+| `--file` | a YAML file of triggers in the form of triggers.yaml (triggers: [\{name, schedule_type, ...\}]). |
+
+**A daily trigger, created inactive**
+
+```bash
+$ mage triggers create demo example_pipeline --name morning --schedule @daily --var region=north
+Created trigger example_pipeline/morning (id 2, time, @daily, inactive).
+It is inactive: mage triggers on <project> 2 starts it.
+```
+
+**Every trigger of a file in the form of triggers.yaml**
+
+```bash
+$ mage triggers create demo example_pipeline --file new_triggers.yaml
+Created trigger example_pipeline/hourly_refresh (id 3, time, @hourly, inactive).
+It is inactive: mage triggers on <project> 3 starts it.
+```
+
+## mage triggers edit
+
+Change a trigger: its name, schedule, first run time, variables, description or landing time. Each change is printed before and after; mage triggers on and off change status.
+
+```text
+mage triggers edit [OPTIONS] PROJECT_PATH TRIGGER
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `TRIGGER` | the trigger, by id or by name. (required) |
+| `--pipeline` | only this pipeline's triggers. |
+| `--name` | a new name. |
+| `--schedule` | how often: @once, @hourly, @daily, @weekly, @monthly, @always_on, or a cron of five fields ("0 6 * * *"). |
+| `--start` | the first run time, "2026-12-09 06:00" (UTC); now when not given. |
+| `--var` | a run variable, key=value (repeatable); the given ones replace the trigger's variables. |
+| `--description` | what the trigger is for. |
+| `--landing-time, --no-landing-time` | for @hourly to @monthly: finish runs by the schedule's time instead of starting at it. |
+
+**Change a trigger's schedule and variables**
+
+```bash
+$ mage triggers edit demo morning --schedule @hourly --var region=south
+example_pipeline/morning schedule: @daily -> @hourly
+example_pipeline/morning variables: {"region": "north"} -> {"region": "south"}
+```
 
 ## mage triggers list
 

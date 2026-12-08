@@ -4231,6 +4231,189 @@
    "examples": []
   },
   {
+   "path": "triggers create",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Create a trigger for a pipeline from options, or every trigger of a YAML file in the form of triggers.yaml. It is created inactive unless --status active: mage triggers on starts it. The API's checks apply (the cron, run variables, after-run loops).",
+   "paragraphs": [
+    "Create a trigger for a pipeline from options, or every trigger of a YAML file in the form of triggers.yaml. It is created inactive unless --status active: mage triggers on starts it. The API's checks apply (the cron, run variables, after-run loops)."
+   ],
+   "usage": "mage triggers create [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "the pipeline the trigger runs.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--name",
+     "kind": "option",
+     "help": "the trigger's name, unique in its pipeline.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--schedule",
+     "kind": "option",
+     "help": "how often: @once, @hourly, @daily, @weekly, @monthly, @always_on, or a cron of five fields (\"0 6 * * *\").",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--type",
+     "kind": "option",
+     "help": "time (on a schedule), api (by a request to its URL) or event.",
+     "default": "time",
+     "required": false
+    },
+    {
+     "name": "--start",
+     "kind": "option",
+     "help": "the first run time, \"2026-12-09 06:00\" (UTC); now when not given.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--status",
+     "kind": "option",
+     "help": "active or inactive (the default: turn it on with mage triggers on).",
+     "default": "inactive",
+     "required": false
+    },
+    {
+     "name": "--var",
+     "kind": "option",
+     "help": "a run variable, key=value (repeatable).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--description",
+     "kind": "option",
+     "help": "what the trigger is for.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--landing-time, --no-landing-time",
+     "kind": "option",
+     "help": "for @hourly to @monthly: finish runs by the schedule's time instead of starting at it.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--file",
+     "kind": "option",
+     "help": "a YAML file of triggers in the form of triggers.yaml (triggers: [{name, schedule_type, ...}]).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "A daily trigger, created inactive",
+     "run": "mage triggers create demo example_pipeline --name morning --schedule @daily --var region=north",
+     "output": "Created trigger example_pipeline/morning (id 2, time, @daily, inactive).\nIt is inactive: mage triggers on <project> 2 starts it.\n"
+    },
+    {
+     "title": "Every trigger of a file in the form of triggers.yaml",
+     "run": "mage triggers create demo example_pipeline --file new_triggers.yaml",
+     "output": "Created trigger example_pipeline/hourly_refresh (id 3, time, @hourly, inactive).\nIt is inactive: mage triggers on <project> 3 starts it.\n"
+    }
+   ]
+  },
+  {
+   "path": "triggers edit",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Change a trigger: its name, schedule, first run time, variables, description or landing time. Each change is printed before and after; mage triggers on and off change status.",
+   "paragraphs": [
+    "Change a trigger: its name, schedule, first run time, variables, description or landing time. Each change is printed before and after; mage triggers on and off change status."
+   ],
+   "usage": "mage triggers edit [OPTIONS] PROJECT_PATH TRIGGER",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "trigger",
+     "kind": "argument",
+     "help": "the trigger, by id or by name.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "only this pipeline's triggers.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--name",
+     "kind": "option",
+     "help": "a new name.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--schedule",
+     "kind": "option",
+     "help": "how often: @once, @hourly, @daily, @weekly, @monthly, @always_on, or a cron of five fields (\"0 6 * * *\").",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--start",
+     "kind": "option",
+     "help": "the first run time, \"2026-12-09 06:00\" (UTC); now when not given.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--var",
+     "kind": "option",
+     "help": "a run variable, key=value (repeatable); the given ones replace the trigger's variables.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--description",
+     "kind": "option",
+     "help": "what the trigger is for.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--landing-time, --no-landing-time",
+     "kind": "option",
+     "help": "for @hourly to @monthly: finish runs by the schedule's time instead of starting at it.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Change a trigger's schedule and variables",
+     "run": "mage triggers edit demo morning --schedule @hourly --var region=south",
+     "output": "example_pipeline/morning schedule: @daily -> @hourly\nexample_pipeline/morning variables: {\"region\": \"north\"} -> {\"region\": \"south\"}\n"
+    }
+   ]
+  },
+  {
    "path": "triggers list",
    "page": "projects-and-runs",
    "hidden": false,

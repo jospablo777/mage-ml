@@ -342,6 +342,25 @@ triggers off:
   output: |
     example_pipeline/Command line is already inactive.
   runs: true
+triggers create:
+- title: A daily trigger, created inactive
+  run: mage triggers create demo example_pipeline --name morning --schedule @daily --var region=north
+  output: |
+    Created trigger example_pipeline/morning (id 2, time, @daily, inactive).
+    It is inactive: mage triggers on <project> 2 starts it.
+  runs: true
+- title: Every trigger of a file in the form of triggers.yaml
+  run: mage triggers create demo example_pipeline --file new_triggers.yaml
+  output: |
+    Created trigger example_pipeline/hourly_refresh (id 3, time, @hourly, inactive).
+    It is inactive: mage triggers on <project> 3 starts it.
+triggers edit:
+- title: Change a trigger's schedule and variables
+  run: mage triggers edit demo morning --schedule @hourly --var region=south
+  output: |
+    example_pipeline/morning schedule: @daily -> @hourly
+    example_pipeline/morning variables: {"region": "north"} -> {"region": "south"}
+  runs: true
 runs list:
 - title: The newest runs, with their blocks' state
   run: mage runs list demo

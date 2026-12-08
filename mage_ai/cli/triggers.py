@@ -323,3 +323,293 @@ def run_now(
     run = resource.model
     typer.echo(f'Run {run.id} of {schedule.pipeline_uuid} created ({run.status.value}); the '
                "server's scheduler starts it.")
+
+
+NAME = typer.Option(None, '--name', help='the trigger\'s name, unique in its pipeline.')
+SCHEDULE = typer.Option(None, '--schedule', help='how often: @once, @hourly, @daily, @weekly, '
+                        '@monthly, @always_on, or a cron of five fields ("0 6 * * *").')
+TRIGGER_TYPE = typer.Option('time', '--type', help='time (on a schedule), api (by a request '
+                            'to its URL) or event.')
+START = typer.Option(None, '--start', help='the first run time, "2026-12-09 06:00" (UTC); '
+                     'now when not given.')
+STATUS = typer.Option('inactive', '--status', help='active or inactive (the default: turn it '
+                      'on with mage triggers on).')
+DESCRIPTION = typer.Option(None, '--description', help='what the trigger is for.')
+LANDING = typer.Option(None, '--landing-time/--no-landing-time', help='for @hourly to '
+                       '@monthly: finish runs by the schedule\'s time instead of starting at it.')
+NEW_NAME = typer.Option(None, '--name', help='a new name.')
+NEW_VARIABLES = typer.Option(None, '--var', help='a run variable, key=value (repeatable); the '
+                             'given ones replace the trigger\'s variables.')
+FROM_FILE = typer.Option(None, '--file', help='a YAML file of triggers in the form of '
+                         'triggers.yaml (triggers: [{name, schedule_type, ...}]).')
+
+
+def _start_time(text: Optional[str], command: str) -> datetime:
+    if not text:
+        return datetime.now(tz=timezone.utc).replace(second=0, microsecond=0)
+    try:
+        value = datetime.fromisoformat(text.strip().replace('Z', '+00:00'))
+    except ValueError:
+        error(f'--start {text!r} is not a time: write "2026-12-09 06:00" (UTC) or ISO 8601.',
+              command)
+        raise typer.Exit(code=2)
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _checked_interval(schedule: Optional[str], command: str) -> Optional[str]:
+    """The model's own check, before anything is written."""
+    from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+    try:
+        return PipelineSchedule().validate_schedule_interval('schedule_interval', schedule)
+    except Exception as problem:
+        error(str(problem), command)
+        raise typer.Exit(code=2)
+
+
+def _created(resource) -> None:
+    schedule = resource.model
+    when = describe(schedule, schedule.repo_path or '')
+    typer.echo(
+        f'Created trigger {schedule.pipeline_uuid}/{schedule.name} (id {schedule.id}, '
+        f'{schedule.schedule_type.value}, {schedule.schedule_interval or "no schedule"}, '
+        f'{schedule.status.value})'
+        + (f'; next run {when["next_run"]}' if when.get('next_run') else '') + '.'
+    )
+    if schedule.status.value != 'active':
+        typer.echo(f'It is inactive: mage triggers on <project> {schedule.id} starts it.')
+
+
+def _create(payload: Dict, pipeline, command: str):
+    from mage_ai.api.errors import ApiError
+    from mage_ai.api.resources.PipelineScheduleResource import PipelineScheduleResource
+    from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+    exists = PipelineSchedule.repo_query.filter(
+        PipelineSchedule.pipeline_uuid == pipeline.uuid,
+        PipelineSchedule.name == payload['name'],
+    ).first()
+    if exists:
+        error(f'Pipeline {pipeline.uuid} has a trigger {payload["name"]} (id {exists.id}); '
+              f'mage triggers edit changes it.', command)
+        raise typer.Exit(code=2)
+    try:
+        return PipelineScheduleResource.create(payload, None, parent_model=pipeline)
+    except ApiError as problem:
+        message = (problem.to_dict() if hasattr(problem, 'to_dict') else {}).get('message') \
+            or str(problem)
+        error(f'The trigger was not created: {_e(message)}', command)
+        raise typer.Exit(code=1)
+    except Exception as problem:
+        error(f'The trigger was not created: {_e(str(problem))}', command)
+        raise typer.Exit(code=1)
+
+
+@triggers_app.command('create')
+def create_trigger(
+    project_path: str = PROJECT,
+    pipeline_uuid: str = typer.Argument(..., help='the pipeline the trigger runs.'),
+    name: Optional[str] = NAME,
+    schedule: Optional[str] = SCHEDULE,
+    trigger_type: str = TRIGGER_TYPE,
+    start: Optional[str] = START,
+    status: str = STATUS,
+    var: Optional[List[str]] = VARIABLES,
+    description: Optional[str] = DESCRIPTION,
+    landing_time: Optional[bool] = LANDING,
+    from_file: Optional[str] = FROM_FILE,
+):
+    """
+    Create a trigger for a pipeline from options, or every trigger of a YAML file in the form
+    of triggers.yaml. It is created inactive unless --status active: mage triggers on starts
+    it. The API's checks apply (the cron, run variables, after-run loops).
+    """
+    from mage_ai.cli.utils import parse_var_options
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+
+    command = 'triggers create'
+    project_path = _setup(project_path, command)
+    try:
+        pipeline = Pipeline.get(pipeline_uuid, repo_path=project_path)
+    except Exception:
+        close = close_names(pipeline_uuid, Pipeline.get_all_pipelines(project_path))
+        suggestion = f' Did you mean: {", ".join(close)}?' if close else ''
+        error(f'No pipeline {pipeline_uuid}.{suggestion} mage pipelines list shows them.',
+              command)
+        raise typer.Exit(code=4)
+
+    if from_file:
+        _create_from_file(from_file, pipeline, project_path, command)
+        return
+    if not name:
+        error('--name is required (or --file with triggers).', command)
+        raise typer.Exit(code=2)
+    _check_choice(trigger_type, ('time', 'api', 'event'), '--type', command)
+    _check_choice(status, ('active', 'inactive'), '--status', command)
+    if trigger_type == 'time' and not schedule:
+        error('A time trigger needs --schedule, such as @daily or "0 6 * * *".', command)
+        raise typer.Exit(code=2)
+    if trigger_type != 'time' and schedule:
+        error(f'An {trigger_type} trigger runs without a schedule; leave out --schedule.',
+              command)
+        raise typer.Exit(code=2)
+    try:
+        variables = parse_var_options(var) if var else {}
+    except ValueError as problem:
+        error(str(problem), command)
+        raise typer.Exit(code=2)
+    payload = dict(
+        name=name,
+        schedule_type=trigger_type,
+        schedule_interval=_checked_interval(schedule, command),
+        start_time=_start_time(start, command) if trigger_type == 'time' else None,
+        status=status,
+        variables=variables,
+        description=description,
+        settings=dict(landing_time_enabled=True) if landing_time else {},
+    )
+    _created(_create(payload, pipeline, command))
+
+
+def _create_from_file(path: str, pipeline, project_path: str, command: str) -> None:
+    from mage_ai.data_preparation.models.triggers import load_trigger_configs
+
+    try:
+        content = open(os.path.expanduser(path), encoding='utf-8').read()
+    except OSError as problem:
+        error(f'{path}: {problem.strerror}', command)
+        raise typer.Exit(code=2)
+    try:
+        triggers = load_trigger_configs(
+            content, pipeline_uuid=pipeline.uuid, repo_path=project_path,
+            raise_exception=True,
+        )
+    except Exception as problem:
+        error(f'{path} is not a triggers file: {_e(str(problem))}', command)
+        raise typer.Exit(code=2)
+    if not triggers:
+        error(f'{path} has no triggers (triggers: [{{name: ..., schedule_type: ...}}]).',
+              command)
+        raise typer.Exit(code=2)
+    from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+    # Checked whole before anything is written: none of the file's triggers is created
+    # unless all can be.
+    names = [trigger.name for trigger in triggers]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        error(f'{path} names {", ".join(repeated)} more than once.', command)
+        raise typer.Exit(code=2)
+    taken = sorted(
+        schedule.name for schedule in PipelineSchedule.repo_query.filter(
+            PipelineSchedule.pipeline_uuid == pipeline.uuid,
+            PipelineSchedule.name.in_(names),
+        )
+    )
+    if taken:
+        error(f'Pipeline {pipeline.uuid} has triggers named {", ".join(taken)}; none was '
+              'created. mage triggers edit changes them.', command)
+        raise typer.Exit(code=2)
+    for trigger in triggers:
+        if not trigger.has_valid_schedule_interval:
+            error(f'Trigger {trigger.name}: the cron {trigger.schedule_interval!r} is not '
+                  'valid.', command)
+            raise typer.Exit(code=2)
+    for trigger in triggers:
+        start = trigger.start_time
+        if trigger.schedule_type.value == 'time':
+            if isinstance(start, datetime):
+                start = start if start.tzinfo else start.replace(tzinfo=timezone.utc)
+            else:
+                start = _start_time(str(start) if start else None, command)
+        payload = dict(
+            name=trigger.name,
+            schedule_type=trigger.schedule_type.value,
+            schedule_interval=trigger.schedule_interval,
+            start_time=start,
+            status=trigger.status.value if trigger.status else 'inactive',
+            variables=trigger.variables or {},
+            settings=trigger.settings or {},
+            description=trigger.description,
+        )
+        _created(_create(payload, pipeline, command))
+
+
+@triggers_app.command('edit')
+def edit_trigger(
+    project_path: str = PROJECT,
+    trigger: str = TRIGGER,
+    pipeline: Optional[str] = PIPELINE_FILTER,
+    name: Optional[str] = NEW_NAME,
+    schedule: Optional[str] = SCHEDULE,
+    start: Optional[str] = START,
+    var: Optional[List[str]] = NEW_VARIABLES,
+    description: Optional[str] = DESCRIPTION,
+    landing_time: Optional[bool] = LANDING,
+):
+    """
+    Change a trigger: its name, schedule, first run time, variables, description or landing
+    time. Each change is printed before and after; mage triggers on and off change status.
+    """
+    from mage_ai.api.errors import ApiError
+    from mage_ai.api.resources.PipelineScheduleResource import PipelineScheduleResource
+    from mage_ai.cli.utils import parse_var_options
+
+    command = 'triggers edit'
+    project_path = _setup(project_path, command)
+    schedule_model = _find(project_path, trigger, pipeline, command)
+    payload: Dict = {}
+    if name is not None:
+        payload['name'] = name
+    if schedule is not None:
+        if schedule_model.schedule_type.value != 'time':
+            error(f'{schedule_model.name} is an {schedule_model.schedule_type.value} trigger: '
+                  'it has no schedule.', command)
+            raise typer.Exit(code=2)
+        payload['schedule_interval'] = _checked_interval(schedule, command)
+    if start is not None:
+        payload['start_time'] = _start_time(start, command)
+    if var:
+        try:
+            payload['variables'] = parse_var_options(var)
+        except ValueError as problem:
+            error(str(problem), command)
+            raise typer.Exit(code=2)
+    if description is not None:
+        payload['description'] = description
+    if landing_time is not None:
+        payload['settings'] = dict(schedule_model.settings or {},
+                                   landing_time_enabled=landing_time)
+    if not payload:
+        error('Nothing to change: give --name, --schedule, --start, --var, --description or '
+              '--landing-time.', command)
+        raise typer.Exit(code=2)
+    before = {key: getattr(schedule_model, key if key != 'settings' else 'settings')
+              for key in payload}
+    try:
+        PipelineScheduleResource(schedule_model, None).update(dict(payload))
+    except ApiError as problem:
+        message = (problem.to_dict() if hasattr(problem, 'to_dict') else {}).get('message') \
+            or str(problem)
+        error(f'The trigger was not changed: {_e(message)}', command)
+        raise typer.Exit(code=1)
+    except Exception as problem:
+        error(f'The trigger was not changed: {_e(str(problem))}', command)
+        raise typer.Exit(code=1)
+    label = f'{schedule_model.pipeline_uuid}/{schedule_model.name}'
+    for key, old in before.items():
+        new = getattr(schedule_model, key)
+        if key == 'settings':
+            old, new = [bool((value or {}).get('landing_time_enabled')) for value in (old, new)]
+        typer.echo(f'{label} {FIELD_NAMES.get(key, key)}: {_shown(old)} -> {_shown(new)}')
+
+
+FIELD_NAMES = dict(schedule_interval='schedule', start_time='start', settings='landing time')
+
+
+def _shown(value) -> str:
+    if isinstance(value, datetime):
+        return _iso(value) or ''
+    if isinstance(value, dict):
+        return json.dumps(value, sort_keys=True, default=str)
+    return '' if value is None else str(value)

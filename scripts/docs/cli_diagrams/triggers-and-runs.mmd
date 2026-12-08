@@ -1,5 +1,6 @@
 flowchart TD
-  list["mage triggers list"] --> onoff["mage triggers on"]
+  create["mage triggers create<br/>mage triggers edit"] --> list["mage triggers list"]
+  list --> onoff["mage triggers on"]
   onoff --> scheduler{{"the server's scheduler"}}
   now["mage triggers run"] --> waiting["a run waits to start"]
   scheduler --> waiting
