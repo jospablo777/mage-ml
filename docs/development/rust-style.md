@@ -12,6 +12,13 @@ MageML's Rust is checked by clippy's `pedantic` group, and CI fails on any findi
 
 The reference for idiomatic Rust is [Effective Rust](https://github.com/Altair-Bueno/effective-rust).
 
+Each project pins Rust in its `rust-toolchain.toml`, without clippy or rustfmt, so a build
+downloads only the compiler. To lint locally, add them once:
+
+```bash
+rustup component add clippy rustfmt --toolchain 1.98.0
+```
+
 ## Lints turned off, and why
 
 | Lint | Why |

@@ -1,5 +1,7 @@
 # CI, the Docker image and local builds compile with the same Rust.
+# No components: uv sync builds this package and the other Rust ones at once, and two
+# rustup processes adding clippy to the same toolchain failed the build (I-1026). The lint
+# jobs install rustfmt and clippy themselves.
 [toolchain]
 channel = "1.98.0"
 profile = "minimal"
-components = ["rustfmt", "clippy"]

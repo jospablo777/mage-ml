@@ -380,6 +380,18 @@ class RustVersionTest(unittest.TestCase):
                                     toolchain.read_text(encoding='utf-8')).group('version')
                 self.assertEqual(channel, ci, root)
 
+    def test_the_packages_uv_builds_pin_no_components(self):
+        """
+        uv sync builds ColumnAtlas and the mage command at once. With clippy in their
+        rust-toolchain.toml, both rustup processes added it to the same toolchain and the
+        build failed on every runner without it (I-1026).
+        """
+        for root in ('rust/column_atlas', 'rust/mageml_cli'):
+            with self.subTest(root):
+                toolchain = (REPO_ROOT / root / 'rust-toolchain.toml').read_text(
+                    encoding='utf-8')
+                self.assertNotRegex(toolchain, r'(?m)^components\s*=')
+
     def test_rust_versions_match(self):
         toolchain = (REPO_ROOT / 'rust/column_atlas/rust-toolchain.toml').read_text(
             encoding='utf-8',
