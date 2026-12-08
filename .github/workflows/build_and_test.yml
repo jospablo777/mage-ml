@@ -169,6 +169,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    # No debug info in the test builds: a panic still names its file and line (they are
+    # compiled in, not read from debug info), and the cached target directory is a third
+    # smaller (the CLI's test build: 572 MB, 374 MB without). CI1: the caches were over the
+    # 9.5 GB budget (12 GB), so new caches did not save.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     # The pipeline service's run history on PostgreSQL (MAGE_TEST_POSTGRES_URL), and MySQL
     # for the change capture source (MAGE_TEST_MYSQL_URL).
     services:
@@ -479,6 +486,9 @@ jobs:
       MAGE_RUST_BINARY_CACHE_MB: 20000
       # Azurite (the streaming group's azurite service), for the Azure source's tests.
       MAGE_TEST_AZURE_CONNECTION: UseDevelopmentStorage=true
+      # Smaller cached target directories, as in the rust job.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v5
       # uv sync compiles the ColumnAtlas extension in rust/column_atlas; exported-service
