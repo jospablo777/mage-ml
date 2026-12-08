@@ -9,6 +9,7 @@ pub mod contract;
 pub mod diff;
 pub mod engine;
 pub mod error;
+pub mod excel;
 pub mod files;
 pub mod format;
 pub mod logs;

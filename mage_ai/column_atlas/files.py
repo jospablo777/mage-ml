@@ -35,7 +35,11 @@ from mage_ai.column_atlas.errors import (
 from mage_ai.column_atlas.sources import ResolvedSource
 
 DIRECT = ('.parquet', '.pq', '.arrow', '.ipc', '.feather')
-CONVERTED = ('.csv', '.tsv', '.tab', '.jsonl', '.ndjson')
+TEXT = ('.csv', '.tsv', '.tab', '.jsonl', '.ndjson', '.json')
+COMPRESSED = tuple(f'{text}{suffix}' for text in TEXT
+                   for suffix in ('.gz', '.gzip', '.zst', '.zstd'))
+WORKBOOKS = ('.xlsx', '.xlsm', '.xlsb', '.xls', '.ods')
+CONVERTED = TEXT + COMPRESSED + WORKBOOKS
 EXTENSIONS = DIRECT + CONVERTED
 MAX_PATH_CHARS = 1024
 # Failures of the machine (deadline, memory) are tried again after this; a file that cannot
@@ -85,7 +89,8 @@ def parse_file_source(payload: Any) -> FileSource:
         raise AtlasInvalidRequest('Invalid file path')
     if not is_data_file(path):
         raise AtlasInvalidRequest(
-            'Column Atlas opens Parquet, Arrow, CSV, TSV and JSON lines files',
+            'Column Atlas opens Parquet, Arrow, CSV, TSV, JSON, JSON lines and Excel files, '
+            'and the text ones compressed with gzip or zstd',
         )
     return FileSource(file_path=path)
 
@@ -136,6 +141,18 @@ def resolve(source: FileSource) -> ResolvedSource:
                           size=stat.st_size)
 
 
+def _note(answer: Dict[str, Any]) -> Optional[str]:
+    """What the table shows above itself about the conversion, if anything."""
+    notes = []
+    if answer.get('as_text'):
+        notes.append(f"Every column was read as text: {answer['as_text']}")
+    sheets = answer.get('sheets') or []
+    if len(sheets) > 1:
+        notes.append(
+            f"Sheet {answer.get('sheet')}, the first of {len(sheets)} ({', '.join(sheets)})")
+    return '. '.join(notes) or None
+
+
 def _int_setting(name: str, default: int) -> int:
     try:
         return int(os.getenv(name) or default)
@@ -153,9 +170,12 @@ def cache_dir() -> Path:
 
 
 def _convert_process(connection, source: str, target: str, threads: int,
-                     memory_megabytes: int) -> None:
+                     memory_megabytes: int, max_plain_bytes: Optional[int] = None) -> None:
     """Runs in a process of its own: the engine's memory and a crash stay here."""
     os.environ['POLARS_MAX_THREADS'] = str(max(1, threads))
+    if max_plain_bytes:
+        # A compressed file decompresses to disk: no more than the cache holds.
+        os.environ['MAGE_COLUMN_ATLAS_MAX_PLAIN_BYTES'] = str(max_plain_bytes)
     from mage_ai.column_atlas.worker import _limit_memory
 
     _limit_memory(memory_megabytes)
@@ -207,8 +227,8 @@ class Converter:
             note_file = self.folder / f'{name}.json'
             note = None
             if note_file.is_file():
-                note = json.loads(note_file.read_text(encoding='utf-8')).get('as_text')
-            return str(target), (f'Every column was read as text: {note}' if note else None)
+                note = _note(json.loads(note_file.read_text(encoding='utf-8')))
+            return str(target), note
         error_file = self.folder / f'{name}.error'
         if error_file.is_file():
             raise AtlasInvalidRequest(error_file.read_text(encoding='utf-8'))
@@ -257,7 +277,8 @@ class Converter:
         parent, child = context.Pipe()
         process = context.Process(
             target=self.target,
-            args=(child, full_path, str(converting), self.threads, self.memory_megabytes),
+            args=(child, full_path, str(converting), self.threads, self.memory_megabytes,
+                  self.budget_bytes),
             daemon=True, name='column-atlas-convert',
         )
         process.start()
@@ -277,7 +298,8 @@ class Converter:
             process.join(5)
             parent.close()
         if reply is None:
-            for leftover in (converting, Path(f'{converting}.partial')):
+            for leftover in (converting, Path(f'{converting}.partial'),
+                             Path(f'{converting}.plain'), Path(f'{converting}.jsonl')):
                 try:
                     os.unlink(leftover)
                 except OSError:
@@ -300,10 +322,10 @@ class Converter:
             with self.lock:
                 self.recent_failures[name] = (time.monotonic(), f'The file was not read: {value}')
             return
-        note = json.loads(value).get('as_text')
-        if note:
-            (self.folder / f'{name}.json').write_text(
-                json.dumps(dict(as_text=note)), encoding='utf-8')
+        answer = json.loads(value)
+        kept = {key: answer[key] for key in ('as_text', 'sheet', 'sheets') if answer.get(key)}
+        if _note(kept):
+            (self.folder / f'{name}.json').write_text(json.dumps(kept), encoding='utf-8')
         os.replace(converting, self.folder / f'{name}.parquet')
         self._forget_older(name)
 

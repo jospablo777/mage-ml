@@ -51,6 +51,9 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 rayon = "1"
 # Column type patterns of the analysis (src/cleaner.rs); polars uses it already.
 regex = "1"
+flate2 = "1"
+zstd = "0.13"
+calamine = { version = "0.40.0", features = ["dates"] }
 
 [dev-dependencies]
 tempfile = "3"

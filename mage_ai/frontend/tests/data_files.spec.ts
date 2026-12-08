@@ -7,7 +7,8 @@ import { expect, test } from './base';
  * Data files open in Column Atlas (F1): a click on a CSV or Parquet file in the file tree
  * shows its rows and columns, not its text; the text is one click away for CSV; a file
  * that cannot be read says why; columns read as text say why. The file's text is never
- * fetched for the table.
+ * fetched for the table. Step 2: gzipped CSV and Excel open as tables too; a JSON file
+ * opens as text, with a button to its table.
  */
 
 const SUFFIX = Date.now().toString(36);
@@ -22,6 +23,7 @@ const LATE = ['code']
   .concat(['N/A'])
   .join('\n') + '\n';
 const RAGGED = 'a,b\n1,2\n3,4,5\n';
+const ROWS = JSON.stringify([{ city: 'Lima', visits: 3 }, { city: 'Quito', visits: 5 }], null, 2);
 
 // An exporter that writes a Parquet file into the project, as a user's pipeline would.
 const WRITER = `
@@ -43,6 +45,10 @@ def load_data(*args, **kwargs):
     folder = os.path.join(get_repo_path(), '${FOLDER}')
     os.makedirs(folder, exist_ok=True)
     frame.to_parquet(os.path.join(folder, 'scores.parquet'))
+    frame.to_csv(os.path.join(folder, 'scores.csv.gz'), index=False, compression='gzip')
+    with pd.ExcelWriter(os.path.join(folder, 'scores.xlsx')) as book:
+        frame.head(30).to_excel(book, sheet_name='scores', index=False)
+        frame.tail(5).to_excel(book, sheet_name='tail', index=False)
     return frame
 `;
 
@@ -59,6 +65,7 @@ test.beforeAll(async ({ playwright }, testInfo) => {
   await api.writeFile(FOLDER, 'orders.csv', ORDERS);
   await api.writeFile(FOLDER, 'late.csv', LATE);
   await api.writeFile(FOLDER, 'ragged.csv', RAGGED);
+  await api.writeFile(FOLDER, 'rows.json', ROWS);
   pipelineUUID = await api.createPipeline(PIPELINE);
   await api.addBlock(pipelineUUID, { content: WRITER, name: `${PIPELINE}_load`, type: 'data_loader' });
   const run = await api.runOnce(pipelineUUID, `${PIPELINE}_once`);
@@ -140,4 +147,34 @@ test('columns read as text say why', async ({ page }) => {
   const view = page.getByTestId('data-file-view');
   await expect(view.getByRole('note')).toContainText('Every column was read as text', { timeout: 60_000 });
   await expect(view.getByText('10,006 rows', { exact: false })).toBeVisible();
+});
+
+test('a gzipped CSV and a workbook open as tables; the sheet is named', async ({ page }) => {
+  await page.goto('/files');
+  await openFile(page, 'scores.csv.gz');
+  let view = page.getByTestId('data-file-view');
+  await expect(view.getByText('1,000 rows', { exact: false })).toBeVisible({ timeout: 60_000 });
+  await expect(view.getByText('c0', { exact: true }).first()).toBeVisible();
+  // Compressed: no text button.
+  await expect(view.getByRole('button', { name: 'Open as text' })).toHaveCount(0);
+
+  await openFile(page, 'scores.xlsx');
+  view = page.getByTestId('data-file-view');
+  await expect(view.getByText('30 rows', { exact: false })).toBeVisible({ timeout: 60_000 });
+  await expect(view.getByRole('note')).toContainText('Sheet scores, the first of 2 (scores, tail)');
+  await expect(view.getByText('score', { exact: true }).first()).toBeVisible();
+});
+
+test('a JSON file opens as text, and as a table on request', async ({ page }) => {
+  await page.goto('/files');
+  await openFile(page, 'rows.json');
+  await expect(page.locator('.monaco-editor').getByText('"city"').first()).toBeVisible();
+  await expect(page.getByTestId('data-file-view')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Open as table' }).click();
+  const view = page.getByTestId('data-file-view');
+  await expect(view.getByText('2 rows', { exact: false })).toBeVisible({ timeout: 60_000 });
+  await expect(view.getByText('Quito', { exact: true }).first()).toBeVisible();
+  await view.getByRole('button', { name: 'Open as text' }).click();
+  await expect(page.locator('.monaco-editor').getByText('"Lima"').first()).toBeVisible();
 });

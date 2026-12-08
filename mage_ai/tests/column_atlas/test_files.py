@@ -24,19 +24,19 @@ from mage_ai.tests.factory import create_user
 CSV = 'id,amount,name\n1,14.5,Ana\n2,,"Lopez, Jr."\n3,-0.25,Bo\n'
 
 
-def counting_convert(connection, source, target, threads, memory):
+def counting_convert(connection, source, target, threads, memory, *rest):
     # Two servers converting one file: each conversion leaves a line.
     with open(f'{source}.count', 'a') as file:
         file.write(f'{os.getpid()}\n')
     time.sleep(1)
-    files._convert_process(connection, source, target, threads, memory)
+    files._convert_process(connection, source, target, threads, memory, *rest)
 
 
-def slow_convert(connection, source, target, threads, memory):
+def slow_convert(connection, source, target, threads, memory, *rest):
     time.sleep(30)
 
 
-def dying_convert(connection, source, target, threads, memory):
+def dying_convert(connection, source, target, threads, memory, *rest):
     os._exit(9)
 
 
@@ -89,6 +89,46 @@ class ConverterTest(TestCase):
         # Nothing half-written left behind.
         self.assertEqual(sorted(p.suffix for p in self.cache.iterdir()), ['.lock', '.parquet'])
         self.assertEqual(converter.ready(path, os.stat(path)), (target, None))
+
+    def test_compressed_files_and_workbooks_convert_and_say_their_sheet(self):
+        import gzip
+
+        import pyarrow.parquet as pq
+
+        converter = self.converter()
+        path = self.write('orders.csv.gz', gzip.compress(CSV.encode()))
+        target, note = wait_ready(converter, path)
+        self.assertIsNone(note)
+        self.assertEqual(pq.read_table(target).column('id').to_pylist(), [1, 2, 3])
+        # No decompressed copy is left in the cache.
+        self.assertFalse([p for p in self.cache.iterdir() if p.suffix in ('.plain', '.jsonl')])
+
+        workbook = (Path(__file__).resolve().parents[3] / 'rust' / 'column_atlas' / 'tests'
+                    / 'fixtures' / 'sheets.xlsx')
+        path = self.write('orders.xlsx', workbook.read_bytes())
+        target, note = wait_ready(converter, path)
+        self.assertEqual(note, 'Sheet orders, the first of 2 (orders, notes)')
+        self.assertEqual(pq.read_table(target).column('order_id').to_pylist(), [1, 2, 3])
+        # Served again with its note.
+        self.assertEqual(converter.ready(path, os.stat(path)), (target, note))
+
+    def test_a_file_that_decompresses_past_the_cache_is_refused(self):
+        import gzip
+
+        # 4 MB of digits compress to a few kilobytes; the cache holds 1 MB.
+        path = self.write('bomb.csv.gz', gzip.compress(b'1' * (4 << 20)))
+        converter = self.converter(budget_bytes=2 ** 20)
+        with self.assertRaises(AtlasInvalidRequest) as refused:
+            wait_ready(converter, path)
+        self.assertIn('decompresses to more than 1 MB', str(refused.exception))
+        self.assertFalse([p for p in self.cache.iterdir() if p.suffix == '.plain'])
+
+    def test_notes_say_text_columns_and_the_sheet(self):
+        self.assertIsNone(files._note({}))
+        self.assertIsNone(files._note(dict(sheet='a', sheets=['a'])))
+        self.assertEqual(
+            files._note(dict(as_text='a late N/A', sheet='a', sheets=['a', 'b'])),
+            'Every column was read as text: a late N/A. Sheet a, the first of 2 (a, b)')
 
     def test_a_changed_file_is_read_again_and_its_old_copy_deleted(self):
         path = self.write('orders.csv', CSV)
@@ -191,6 +231,15 @@ class SourceTest(DBTestCase):
         self.data = Path(self.repo_path, 'f1_data')
         self.data.mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.data, True)
+
+    def test_data_files_by_extension(self):
+        for name in ('a.csv', 'a.CSV.GZ', 'a.tsv.zst', 'a.json', 'a.jsonl.gzip', 'a.xlsx',
+                     'a.ods', 'a.parquet', 'a.feather'):
+            with self.subTest(name):
+                self.assertTrue(files.is_data_file(name))
+        for name in ('a.txt', 'a.gz', 'a.parquet.gz', 'a.xlsx.gz', 'a.py'):
+            with self.subTest(name):
+                self.assertFalse(files.is_data_file(name))
 
     def test_paths_are_checked(self):
         for payload in (dict(file_path='../x.csv'), dict(file_path='a/../../x.csv'),

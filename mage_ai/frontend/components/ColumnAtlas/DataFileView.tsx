@@ -1,7 +1,9 @@
-// A data file of the project (CSV, TSV, JSON lines, Parquet, Arrow) opened from the file
-// tree, shown in Column Atlas: the rows, and summaries over the whole file. Text formats
-// are converted once on the server (mage_ai/column_atlas/files.py); meanwhile the view says
-// so and asks again. The file's text stays one click away for text formats.
+// A data file of the project (CSV, TSV, JSON lines, Parquet, Arrow, Excel; text files also
+// gzip or zstd compressed) opened from the file tree, shown in Column Atlas: the rows, and
+// summaries over the whole file. Formats other than Parquet and Arrow are converted once on
+// the server (mage_ai/column_atlas/files.py); meanwhile the view says so and asks again.
+// The file's text stays one click away for uncompressed text formats. JSON files, as often
+// settings as data, open as text, with a button to the table.
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import styled, { ThemeContext } from 'styled-components';
 
@@ -11,24 +13,15 @@ import { atlasClient, isAbort } from './client';
 import { ColumnAtlas } from './ColumnAtlas';
 import { resetViewState, sourceKey, subscribeVersion } from './store';
 import { themeVariables } from './styles';
+import { isTextDataFilePath } from './paths';
 import { AtlasMetadata, AtlasReading, FileAtlasSource } from './types';
 
-const DIRECT = ['.parquet', '.pq', '.arrow', '.ipc', '.feather'];
-const TEXT = ['.csv', '.tsv', '.tab', '.jsonl', '.ndjson'];
+export { isDataFilePath, isTableFilePath, isTextDataFilePath } from './paths';
+
 // Larger text files are not loaded into the browser's editor.
 export const TEXT_VIEW_LIMIT_BYTES = 5 * 1024 * 1024;
 const POLL_MS = 1000;
 const MIN_HEIGHT = 320;
-
-export function isDataFilePath(path?: string | null): boolean {
-  const lower = (path || '').toLowerCase();
-  return [...DIRECT, ...TEXT].some(extension => lower.endsWith(extension));
-}
-
-export function isTextDataFilePath(path?: string | null): boolean {
-  const lower = (path || '').toLowerCase();
-  return TEXT.some(extension => lower.endsWith(extension));
-}
 
 export function formatBytes(bytes?: number | null): string {
   if (bytes === null || bytes === undefined) return '';

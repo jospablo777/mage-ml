@@ -12,7 +12,8 @@ import {
 import { FileExtensionEnum } from '@interfaces/FileType';
 
 const DATA_FILE_EXTENSIONS = [
-  'arrow', 'feather', 'ipc', 'jsonl', 'ndjson', 'parquet', 'pq', 'tab', 'tsv',
+  'arrow', 'feather', 'ipc', 'jsonl', 'ndjson', 'ods', 'parquet', 'pq', 'tab', 'tsv', 'xls',
+  'xlsb', 'xlsm', 'xlsx',
 ];
 
 export const FILE_EXTENSION_ICON_MAPPING = {

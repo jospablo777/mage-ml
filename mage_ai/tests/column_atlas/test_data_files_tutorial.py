@@ -1,7 +1,8 @@
 """
 docs/guides/pipelines/explore-data-files.mdx as written: the page's block run in a fresh
-project writes data/orders.csv and data/orders.parquet, and both open as Column Atlas file
-sources with what the page says (rows, columns and their types; the CSV's size).
+project writes data/orders.csv, data/orders.parquet and data/stores.xlsx, and each opens as
+a Column Atlas file source with what the page says (rows, columns and their types; the
+CSV's size; the workbook's sheets).
 """
 import json
 import os
@@ -69,3 +70,20 @@ class ExploreDataFilesTutorialTest(DBTestCase):
                 self.assertEqual(list(types), list(expected))
                 for name, dtype in expected.items():
                     self.assertTrue(types[name].startswith(dtype), (name, types[name]))
+
+        # 4. The workbook: its first sheet, named with the others.
+        workbook = Path(shop, 'data', 'stores.xlsx')
+        while True:
+            try:
+                converted, note = converter.ready(str(workbook), os.stat(workbook))
+                break
+            except files.AtlasReading:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.2)
+        self.assertEqual(note, 'Sheet east, the first of 4 (east, north, south, west)')
+        metadata = json.loads(NativeTable(converted).metadata())
+        self.assertEqual(metadata['row_count'], 1_000)
+        types = {c['name']: c['dtype'] for c in metadata['columns']}
+        self.assertEqual(list(types), list(expected))
+        for name, dtype in expected.items():
+            self.assertTrue(types[name].startswith(dtype), (name, types[name]))

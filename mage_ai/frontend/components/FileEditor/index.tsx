@@ -14,7 +14,12 @@ import BlockType, { BlockRequestPayloadType, BlockTypeEnum } from '@interfaces/B
 import Button from '@oracle/elements/Button';
 import ButtonGroup from '@oracle/elements/Button/ButtonGroup';
 import CodeEditor from '@components/CodeEditor';
-import { DataFileView, isDataFilePath, isTextDataFilePath } from '@components/ColumnAtlas';
+import {
+  DataFileView,
+  isDataFilePath,
+  isTableFilePath,
+  isTextDataFilePath,
+} from '@components/ColumnAtlas';
 import ErrorsType from '@interfaces/ErrorsType';
 import FileType, {
   FILE_EXTENSION_TO_LANGUAGE_MAPPING,
@@ -27,6 +32,7 @@ import FlexContainer from '@oracle/components/FlexContainer';
 import KeyboardShortcutButton from '@oracle/elements/Button/KeyboardShortcutButton';
 import PipelineType, { PipelineTypeEnum } from '@interfaces/PipelineType';
 import Spacing from '@oracle/elements/Spacing';
+import Text from '@oracle/elements/Text';
 import api from '@api';
 import useAutoScroll from '@components/CodeEditor/useAutoScroll';
 import { DEBUG } from '@utils/environment';
@@ -133,10 +139,13 @@ function FileEditor({
   const repoPath = useMemo(() => serverStatus?.statuses?.[0]?.repo_path, [serverStatus]);
   // A data file (CSV, Parquet, ...) opens as a table in Column Atlas: its text is not
   // fetched, so a large file never reaches the browser whole. Text formats can still be
-  // opened as text (components/ColumnAtlas/DataFileView.tsx).
-  const [dataFileAsText, setDataFileAsText] = useState<boolean>(false);
-  const showDataTable = isDataFilePath(filePath) && !dataFileAsText;
-  useEffect(() => setDataFileAsText(false), [filePath]);
+  // opened as text (components/ColumnAtlas/DataFileView.tsx). A JSON file opens as text,
+  // with a button to its table.
+  const [fileView, setFileView] = useState<'default' | 'table' | 'text'>('default');
+  const showDataTable = fileView === 'table'
+    ? isTableFilePath(filePath)
+    : fileView === 'default' && isDataFilePath(filePath);
+  useEffect(() => setFileView('default'), [filePath]);
   const { data } = api.file_contents.detail(showDataTable ? null : filePath);
   useEffect(() => {
     if (data?.file_content) {
@@ -479,7 +488,7 @@ function FileEditor({
         <Spacing p={1}>
           <DataFileView
             filePath={filePath}
-            onOpenText={isTextDataFilePath(filePath) ? () => setDataFileAsText(true) : null}
+            onOpenText={isTextDataFilePath(filePath) ? () => setFileView('text') : null}
           />
         </Spacing>
       )}
@@ -500,6 +509,7 @@ function FileEditor({
               >
                 Save file content
               </Button>
+
             </ButtonGroup>
 
             {openSidekickView && (
@@ -516,6 +526,24 @@ function FileEditor({
                 </Button>
               </ButtonGroup>
             )}
+          </FlexContainer>
+        </Spacing>
+      )}
+
+      {!showDataTable && isTableFilePath(filePath) && (
+        <Spacing px={2} py={1}>
+          <FlexContainer alignItems="center" justifyContent="space-between">
+            <Text muted small>
+              Its rows can be shown as a table, with summaries of each column.
+            </Text>
+            <Button
+              compact
+              onClick={() => setFileView('table')}
+              small
+              title="Show the rows and column summaries in Column Atlas."
+            >
+              Open as table
+            </Button>
           </FlexContainer>
         </Spacing>
       )}
