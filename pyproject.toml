@@ -349,6 +349,8 @@ dev = [
   "black",
   # The integration tests export a CatBoost .cbm model (integration_tests/feast).
   "catboost",
+  # integration_tests/outputs/test_model_outputs.py returns an ONNX model from a block.
+  "onnx>=1.17",
   "commitizen",
   # The Delta Sharing tests read shared tables with the protocol's own client.
   "delta-sharing>=1.3",
