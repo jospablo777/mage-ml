@@ -29,4 +29,4 @@ jobs:
       - name: Delete superseded caches
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/cache_janitor.py --repo "${{ github.repository }}" --budget-gb 9.5
+        run: python3 scripts/ci/cache_janitor.py --repo "${{ github.repository }}" --budget-gb 25

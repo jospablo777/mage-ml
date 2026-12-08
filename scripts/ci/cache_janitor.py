@@ -12,7 +12,11 @@ they are a day old, so a run that restored one a moment ago keeps it. If the kep
 still exceed the budget, the script says which are largest and exits 1, for a person to
 decide; it never deletes the newest entry of a family.
 
-    python scripts/ci/cache_janitor.py --repo owner/name [--budget-gb 9.5] [--dry-run]
+Since 2026-12-08 a $3 monthly budget lets caches save above 10 GB, up to the repository's
+30 GB limit (about $0.07 per GB-month above 10 GB). 25 GB leaves room below that limit, where
+GitHub starts evicting caches, for one new Rust blocks key.
+
+    python scripts/ci/cache_janitor.py --repo owner/name [--budget-gb 25] [--dry-run]
 """
 import argparse
 import json
@@ -77,7 +81,7 @@ def list_caches(repo: str) -> List[Cache]:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--repo', required=True)
-    parser.add_argument('--budget-gb', type=float, default=9.5)
+    parser.add_argument('--budget-gb', type=float, default=25.0)
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args(argv)
 

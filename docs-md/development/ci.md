@@ -165,20 +165,24 @@ The wheels and the two engines are also kept a week under a key of their sources
 tree of the engine's folder, or of the two packages with the engine crates and the block
 SDK, with the toolchain and the features): a run whose sources did not change downloads
 that build (`scripts/ci/reuse_artifact.sh`) instead of making it again, outside the
-repository's 10 GB of caches.
+repository's caches.
 
 The two MageML pipeline groups were one job of 63 minutes, 33 of them tests (CI1); a test
 (`test_deployment_contracts.py`) checks that each test folder runs in exactly one group.
 
 A new test folder goes into one group in `.github/workflows/build_and_test.yml`, with the
-services it needs. The Rust groups share one build cache (the repository's caches are
-limited to 10 GB), saved by the pipelines group.
+services it needs. The Rust groups share one build cache, saved by the pipelines group.
+
+The repository's caches are limited to 30 GB, with a monthly budget for what is above 10 GB.
+The cache janitor (`.github/workflows/cache_janitor.yml`) runs after each main build and
+daily: it deletes caches a newer key of the same cache replaced, and fails, naming the
+largest, when the newest keys alone pass 25 GB.
 
 ### Keeping CI fast
 
 | What | Why |
 | --- | --- |
-| Caches are saved from main only; branches restore main's | The repository has 10 GB of caches. Branch copies (the daily dependency fixes saved 1.5 GB of Rust blocks and the R library) pushed main's out, and the next main run built them again: ColumnAtlas from source in every job (11 minutes), the R library (47 minutes) |
+| Caches are saved from main only; branches restore main's | The repository's caches are limited. Branch copies (the daily dependency fixes saved 1.5 GB of Rust blocks and the R library) pushed main's out, and the next main run built them again: ColumnAtlas from source in every job (11 minutes), the R library (47 minutes) |
 | The R environment reads Posit's snapshot of the day `rv.lock` was written (`rproject.toml`) | `cran/latest` has binaries of each package's newest version only, so the locked duckdb 1.5.6 built from source for 47 minutes whenever its cache was gone. Move the date when the lock changes; a package still built from source builds on every CPU (`MAKEFLAGS=-j4`) |
 | Unit tests run on four workers, a file's tests on one (`-n 4 --dist loadfile`) | 42 minutes in one process. Each worker has its own test database (`test<worker>.db`) and each test class its own project folder. A test must not depend on what an earlier file in its process left: a kernel left running, a path added to `sys.path` |
 | Every integration group builds Rust blocks with the same features (`MAGE_RUST_FEATURES`) | With each group's own features, Polars built again in every group but the one that saved the cache (9 to 18 minutes each) |
