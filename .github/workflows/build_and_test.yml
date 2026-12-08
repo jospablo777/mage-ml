@@ -257,6 +257,7 @@ jobs:
         run: cargo fmt --all --check
       # librdkafka (the kafka feature) includes curl's header for its OAuth support.
       - name: Libraries the Kafka connector builds against
+        timeout-minutes: 10
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list && sudo apt-get update -q && sudo apt-get install -y -q cmake libcurl4-openssl-dev
       - name: Pipeline service clippy
         working-directory: mage_ai/pipeline_services/service
@@ -343,6 +344,7 @@ jobs:
       # The engine (mageml-engine) builds librdkafka with CMake, which includes curl's
       # header for its OAuth support.
       - name: Install the engine's build libraries
+        timeout-minutes: 10
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list && sudo apt-get update -q && sudo apt-get install -y -q cmake libcurl4-openssl-dev
       # The engine as the release builds it: a wheel from the repository (maturin's sdist
       # leaves out the optional crates the wheel's features do not use, which cargo still
@@ -515,6 +517,7 @@ jobs:
           workspaces: mage_ai/pipeline_services/service -> target
       # librdkafka (the kafka feature) builds with CMake and includes curl's header.
       - name: Libraries the Kafka connector builds against
+        timeout-minutes: 10
         if: steps.reuse.outputs.found != 'true'
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list && sudo apt-get update -q && sudo apt-get install -y -q cmake libcurl4-openssl-dev
       - name: Build the engine
@@ -696,14 +699,18 @@ jobs:
           scripts/ci/install_native_wheels.sh .venv/bin/python
       # R 4.6 and rv for the groups with R blocks, which run with the rv environment in
       # integration_tests/r_env. make installs its packages from rv.lock.
+      # A stalled download held these two steps 58 and 15+ minutes on one runner (they take
+      # 30 s), to the job's 180-minute limit (I-1039): a limit per step fails them early.
       - name: Set up R
         if: matrix.r
+        timeout-minutes: 10
         uses: r-lib/actions/setup-r@v2
         with:
           r-version: "4.6"
           use-public-rspm: true
       - name: Install rv and the system libraries of the R environment
         if: matrix.r
+        timeout-minutes: 15
         run: |
           curl -fsSL "https://github.com/A2-ai/rv/releases/download/v${RV_VERSION}/rv-v${RV_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
             | sudo tar -xz -C /usr/local/bin rv
@@ -940,6 +947,7 @@ jobs:
       # loads SQL Server refuses (I-800). The Python fallback's comparison runs here only,
       # through FreeTDS's ODBC driver, which Babelfish refuses at sign-in.
       - name: Install FreeTDS's ODBC driver
+        timeout-minutes: 10
         if: matrix.id == 'sql'
         run: |
           sudo apt-get update
@@ -1108,6 +1116,7 @@ jobs:
           pip install "uv==${{ env.UV_VERSION }}"
       # Tests and the Playwright server use the setup-python interpreter.
       - name: Install dependencies
+        timeout-minutes: 45
         env:
           UV_PROJECT_ENVIRONMENT: ${{ env.pythonLocation }}
           GH_TOKEN: ${{ github.token }}
@@ -1242,6 +1251,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install "uv==${{ env.UV_VERSION }}"
       - name: Install dependencies
+        timeout-minutes: 45
         env:
           UV_PROJECT_ENVIRONMENT: ${{ env.pythonLocation }}
           GH_TOKEN: ${{ github.token }}

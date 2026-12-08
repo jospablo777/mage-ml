@@ -348,6 +348,23 @@ class IntegrationGroupsTest(unittest.TestCase):
                         f'{script} is not under the {event} paths',
                     )
 
+    def test_a_step_that_downloads_from_outside_github_has_a_time_limit(self):
+        """A stalled download in Set up R held a job 58 minutes, then 15 more in apt-get,
+        toward its 180-minute limit, and the next run waited behind it (I-1039)."""
+        import yaml
+
+        workflow = yaml.safe_load(
+            (REPO_ROOT / '.github/workflows/build_and_test.yml').read_text(encoding='utf-8'))
+        checked = 0
+        for job_name, job in workflow['jobs'].items():
+            for step in job.get('steps', []):
+                text = f"{step.get('run') or ''}{step.get('uses') or ''}"
+                if 'apt-get install' in text or 'r-lib/actions/setup-r' in text:
+                    checked += 1
+                    with self.subTest(job=job_name, step=step.get('name')):
+                        self.assertIn('timeout-minutes', step)
+        self.assertGreaterEqual(checked, 8)
+
     def test_the_linux_campaign_runs_the_groups_ci_runs(self):
         """scripts/linux/campaign.py reads the workflow's groups: each has what it uses."""
         import importlib.util
