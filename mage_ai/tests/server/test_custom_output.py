@@ -43,6 +43,14 @@ class CustomOutputTemplateTests(TestCase):
         # encode_complex returned a user's object unchanged: "Circular reference detected".
         self.assertIn('encode_complex_for_display as encode_complex', read_template())
 
+    def test_tables_are_previewed_as_the_server_previews_them(self):
+        # The kernel's own preview wrote pandas to_json directly: bytes that are not UTF-8
+        # failed it, and big integers and decimals were rounded (I-998).
+        template = read_template()
+        self.assertIn('sample_rows(_bytes_as_hex(', template)
+        self.assertIn('browser_exact(polars_to_dict_split(', template)
+        self.assertNotIn('default_handler=str', template)
+
     def test_interpolated_code_is_valid_python(self):
         code = interpolate_code_content(
             'custom_output.py',

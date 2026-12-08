@@ -12,7 +12,10 @@ def __custom_output():
         transform_output_for_display_dynamic_child,
         transform_output_for_display_reduce_output,
     )
-    from mage_ai.data_preparation.models.block.outputs import format_output_data
+    from mage_ai.data_preparation.models.block.outputs import (
+        _bytes_as_hex,
+        format_output_data,
+    )
     from mage_ai.data_preparation.models.pipeline import Pipeline
     from mage_ai.data_preparation.models.utils import infer_variable_type
     from mage_ai.data_preparation.models.variable import VariableType
@@ -27,6 +30,7 @@ def __custom_output():
     )
     from mage_ai.shared.parsers import encode_complex_for_display as encode_complex
     from mage_ai.shared.parsers import polars_to_dict_split, sample_output
+    from mage_ai.shared.table_sample import browser_exact, sample_rows
     from mage_ai.shared.xgboost import create_tree_visualization
 
     ignore_setting_with_copy_warning()
@@ -233,18 +237,14 @@ def __custom_output():
             except Exception:
                 pass
 
+        # As the server's preview writes them (outputs.py): bytes as hex, columns pandas
+        # cannot write as text, big integers and decimals exact (I-973, I-993). Bytes that
+        # are not UTF-8 failed this preview in the notebook.
         if _is_polars:
-            _rows = polars_to_dict_split(_sample[_columns])['data']
+            _rows = browser_exact(polars_to_dict_split(_sample[_columns])['data'])
             _index = [i for i in range(len(_sample))]
         else:
-            _rows = simplejson.loads(
-                _sample[_columns].to_json(
-                    date_format='iso',
-                    date_unit='us',
-                    default_handler=str,
-                    orient='split',
-                )
-            )['data']
+            _rows = sample_rows(_bytes_as_hex(_sample[_columns]))
             _index = _sample.index.tolist()
 
         _shape = _internal_output_return.shape

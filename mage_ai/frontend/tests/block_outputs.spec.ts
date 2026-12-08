@@ -107,8 +107,41 @@ def load(*args, **kwargs):
             dtype=pd.ArrowDtype(pa.decimal128(12, 2)),
         ),
         'tag': [Tag('a'), Tag('b'), Tag('c')],
+        # Bytes that are not UTF-8 failed the notebook's preview; an ID past 2**53 was
+        # rounded by the browser (I-993).
+        'raw': [b'\\xff\\x00', b'abc', None],
+        'big_id': pd.array([9007199254740993, 1, 2], dtype='Int64'),
     })
 `;
+
+// A scratchpad block's last expression is shown by the kernel itself (custom_output.py),
+// not by the stored output: bytes that are not UTF-8 failed that preview, and a big ID was
+// rounded (I-998).
+const SCRATCH = `import pandas as pd
+
+pd.DataFrame({
+    'raw_scratch': [b'\\xff\\x00', b'abc', None],
+    'big_scratch': pd.array([9007199254740993, 1, 2], dtype='Int64'),
+})
+`;
+
+test('a scratchpad shows bytes and big integers exactly', async ({ page }) => {
+  const uuid = await api.createPipeline(`ui_scratch_outputs_${SUFFIX}`);
+  await api.addBlock(uuid, { content: SCRATCH, name: `scratch_${SUFFIX}`, type: 'scratchpad' });
+  try {
+    await page.goto(`/pipelines/${uuid}/edit`);
+    const editor = page.locator('.monaco-editor .view-lines').first();
+    await expect(editor).toBeVisible();
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(page.getByRole('columnheader', { exact: true, name: 'raw_scratch' }))
+      .toBeVisible({ timeout: 90000 });
+    await expect(page.getByRole('cell', { exact: true, name: '9007199254740993' })).toBeVisible();
+    await expect(page.getByRole('cell', { exact: true, name: '\\xff00' })).toBeVisible();
+  } finally {
+    await api.deletePipeline(uuid);
+  }
+});
 
 test('a block whose output pandas cannot write as JSON shows it and stays in the editor', async ({ page }) => {
   const uuid = await api.createPipeline(`ui_hard_outputs_${SUFFIX}`);
@@ -122,6 +155,8 @@ test('a block whose output pandas cannot write as JSON shows it and stays in the
     await expect(page.getByRole('columnheader', { exact: true, name: 'billing_period' }))
       .toBeVisible({ timeout: 90000 });
     await expect(page.getByRole('cell', { exact: true, name: '2026-01' })).toBeVisible();
+    await expect(page.getByRole('cell', { exact: true, name: '9007199254740993' })).toBeVisible();
+    await expect(page.getByRole('cell', { exact: true, name: '\\xff00' })).toBeVisible();
     await expect(page.getByText(/stored with pickle, so the next blocks receive it as it is/)).toBeVisible();
 
     // Loaded again, as the page loads a pipeline: the block and its output are there.
