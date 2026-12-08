@@ -4,6 +4,34 @@
 
 Check the setup, see what runs, clean stored outputs and logs, and cloud clusters.
 
+### When something is off
+
+```mermaid
+flowchart TD
+  off(["something is off"]) --> doctor["mage doctor"]
+  doctor -->|"✖ a problem"| fix["apply the fix it names"]
+  fix --> doctor
+  doctor -->|"✔ all in place"| status["mage status"]
+  status -->|"server off"| start["mage start"]
+  status -->|"scheduler heartbeat old"| restart["restart the server;<br/>another takes over after 30 s"]
+  status -->|"runs running"| runs["mage runs list --status running"]
+  config["mage config"] -. "where each setting comes from" .-> doctor
+```
+
+### Where mage config finds each setting
+
+```mermaid
+flowchart LR
+  subgraph outputs ["Outputs and logs folder"]
+    direction LR
+    a["MAGE_DATA_DIR"] -->|else| b["metadata.yaml<br/>variables_dir"] -->|else| c["~/.mage_data"]
+  end
+  subgraph database ["Metadata database"]
+    direction LR
+    d["MAGE_DATABASE_<br/>CONNECTION_URL"] -->|else| e["DB_USER, DB_PASS,<br/>DB_HOST, DB_NAME"] -->|else| f["SQLite in the<br/>outputs folder"]
+  end
+```
+
 | Command | What it does |
 | --- | --- |
 | [`mage clean-cached-variables`](#mage-clean-cached-variables) | Remove stored block outputs: scheduled runs' partitions, and outputs of editor and mage run runs, older than the retention period or --older-than. |

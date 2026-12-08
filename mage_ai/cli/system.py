@@ -139,3 +139,16 @@ def pipelines_validate(project_path: str = PROJECT, pipeline: str = PIPELINE):
     each problem with its fix. Exits with 1 when there is one.
     """
     _needs_rust('pipelines validate')
+
+
+@app.command('tui')
+def tui(
+    project_path: str = PROJECT,
+    light: bool = typer.Option(False, '--light', help='colors for a light terminal.'),
+):
+    """
+    Every pipeline of the project at a glance, in the terminal: its state, last runs, 7-day
+    success, p50 duration and triggers. Enter opens a pipeline's health, g its graph, r reads
+    again, q quits.
+    """
+    _needs_rust('tui')

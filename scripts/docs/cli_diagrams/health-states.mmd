@@ -1,0 +1,8 @@
+stateDiagram-v2
+  direction LR
+  [*] --> no_runs
+  no_runs --> healthy: a run completes
+  healthy --> failing: the newest run failed
+  failing --> degraded: the next run completes
+  degraded --> healthy: 7 days without a failure
+  healthy --> degraded: a trigger 2 intervals late

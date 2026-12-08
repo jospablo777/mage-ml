@@ -17,7 +17,7 @@ EXAMPLES = Path(__file__).with_name('examples.yaml')
 PAGES = [
     ('projects-and-runs', 'Projects and runs', 'Create a project, start the server, run '
      'pipelines and look into their runs.', [
-         'init', 'start', 'run', 'pipelines', 'triggers', 'runs', 'logs', 'health',
+         'init', 'start', 'run', 'tui', 'pipelines', 'triggers', 'runs', 'logs', 'health',
          'run-timeline',
          'run-diff',
          'reproduce',

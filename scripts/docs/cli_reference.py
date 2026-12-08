@@ -60,6 +60,31 @@ def command_section(command, examples) -> str:
     return '\n'.join(lines)
 
 
+# Diagrams of the pages, in scripts/docs/cli_diagrams/*.mmd (Mermaid, which the docs site
+# and GitHub draw; check one with mmdc -i <file> -o out.svg). A page's diagrams follow its
+# introduction; the index's follow "How mage runs".
+DIAGRAM_FOLDER = Path(__file__).with_name('cli_diagrams')
+DIAGRAMS = {
+    'index': [('How a command runs', 'how-a-command-runs')],
+    'projects-and-runs': [
+        ('Triggers, runs and their logs', 'triggers-and-runs'),
+        ('The states of mage health', 'health-states'),
+    ],
+    'maintenance': [
+        ('When something is off', 'troubleshooting'),
+        ('Where mage config finds each setting', 'config-sources'),
+    ],
+}
+
+
+def diagrams(slug: str) -> list:
+    lines = []
+    for title, stem in DIAGRAMS.get(slug, []):
+        mermaid = (DIAGRAM_FOLDER / f'{stem}.mmd').read_text(encoding='utf-8').rstrip()
+        lines += [f'### {title}', '', '```mermaid', mermaid, '```', '']
+    return lines
+
+
 def pages() -> dict:
     from mage_ai.cli import reference
 
@@ -94,6 +119,7 @@ def pages() -> dict:
         '',
         '`mage-cli --cli-version` prints the front end\'s version.',
         '',
+        *diagrams('index'),
     ]
     for slug, title, intro, _ in reference.PAGES:
         members = [c for c in found.values() if reference.page_of(c.path) == slug]
@@ -109,6 +135,7 @@ def pages() -> dict:
             '',
             prose(intro),
             '',
+            *diagrams(slug),
             '| Command | What it does |',
             '| --- | --- |',
         ]

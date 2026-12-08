@@ -1,0 +1,13 @@
+flowchart TD
+  list["mage triggers list"] --> onoff["mage triggers on"]
+  onoff --> scheduler{{"the server's scheduler"}}
+  now["mage triggers run"] --> waiting["a run waits to start"]
+  scheduler --> waiting
+  waiting --> running["running"]
+  watch["mage runs wait<br/>mage logs -f"] -.-> running
+  running --> completed["completed"]
+  running --> failed["failed"]
+  completed --> health["mage health"]
+  failed --> logs["mage logs --level error"]
+  logs --> retry["mage runs retry"]
+  retry --> running

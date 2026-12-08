@@ -1,0 +1,9 @@
+flowchart TD
+  off(["something is off"]) --> doctor["mage doctor"]
+  doctor -->|"✖ a problem"| fix["apply the fix it names"]
+  fix --> doctor
+  doctor -->|"✔ all in place"| status["mage status"]
+  status -->|"server off"| start["mage start"]
+  status -->|"scheduler heartbeat old"| restart["restart the server;<br/>another takes over after 30 s"]
+  status -->|"runs running"| runs["mage runs list --status running"]
+  config["mage config"] -. "where each setting comes from" .-> doctor

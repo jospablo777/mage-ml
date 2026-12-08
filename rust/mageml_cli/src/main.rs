@@ -37,6 +37,7 @@ const NATIVE_TOP: &[&str] = &[
     "config",
     "completions",
     "pipelines",
+    "tui",
 ];
 
 /// How a native command ended when it printed nothing to stdout.
@@ -138,6 +139,28 @@ fn native(path: &str, rest: &[String]) -> Option<Result<String, Outcome>> {
                 pipelines::validate(&a)
             }),
         ),
+        "tui" => Some(parsed(&[], &["--light"]).map_or(
+            Err(Outcome::Python("an option".into())),
+            |a| {
+                let given = if a.positional_count() == 0 {
+                    "."
+                } else {
+                    a.positional(0)
+                };
+                let project = open_project(given)?;
+                let mut connection =
+                    db::connect(&project.database).map_err(|e| fail(1, &format!("{e}")))?;
+                if !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+                    return Err(fail(
+                        2,
+                        "mage tui needs a terminal; mage pipelines list prints the overview.",
+                    ));
+                }
+                tui::run_project(&mut connection, &project, a.flag("--light"))
+                    .map_err(|e| fail(1, &format!("{e}")))?;
+                Ok(String::new())
+            },
+        )),
         "health" => Some(
             parsed(&[], &["--once", "--json", "--light"])
                 .map_or(Err(Outcome::Python("an option".into())), |a| {

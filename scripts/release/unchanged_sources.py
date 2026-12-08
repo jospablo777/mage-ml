@@ -39,7 +39,9 @@ PACKAGES = {
         'mage_ai/pipeline_services/service/crates/core',
     ]),
     # The mage command's Rust front end; commands.json in it comes from mage_ai/cli.
-    'mageml-cli': ('rust/mageml_cli/pyproject.toml', ['rust/mageml_cli']),
+    'mageml-cli': ('rust/mageml_cli/pyproject.toml', [
+        'rust/mageml_cli', 'mage_ai/pipeline_services/service/crates/brand',
+    ]),
     'mage-integrations': ('mage_integrations/pyproject.toml', ['mage_integrations']),
     'mageml-singer-python': ('vendor/singer-python/pyproject.toml', ['vendor/singer-python']),
     'mageml-engine': (

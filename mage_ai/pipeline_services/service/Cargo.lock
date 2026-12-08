@@ -5353,6 +5353,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mage-brand"
+version = "0.1.0"
+
+[[package]]
 name = "mage-checks"
 version = "0.1.0"
 dependencies = [
@@ -5723,6 +5727,7 @@ name = "mage-console"
 version = "0.1.0"
 dependencies = [
  "crossterm",
+ "mage-brand",
  "mage-service-core",
  "ratatui",
  "reqwest 0.12.28",

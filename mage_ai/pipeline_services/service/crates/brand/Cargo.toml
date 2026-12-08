@@ -1,0 +1,11 @@
+[package]
+name = "mage-brand"
+description = "MageML's mark and colors for terminal interfaces (the console, the mage CLI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "mage_brand"
+path = "src/lib.rs"

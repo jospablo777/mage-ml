@@ -23,4 +23,7 @@ cache-keys = [
   { file = "Cargo.lock" },
   { file = "commands.json" },
   { file = "src/**/*.rs" },
+  # MageML's mark and colors, from the engine's workspace.
+  { file = "../../mage_ai/pipeline_services/service/crates/brand/Cargo.toml" },
+  { file = "../../mage_ai/pipeline_services/service/crates/brand/src/**/*.rs" },
 ]

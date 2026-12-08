@@ -17,7 +17,7 @@ RUST_CLI = 'mage-cli.exe' if os.name == 'nt' else 'mage-cli'
 # two lists equal). Help of any command is native too. The rest run here, in this process:
 # going through the front end would start Python twice (about 20 ms more).
 NATIVE = ('help', 'triggers', 'runs', 'logs', 'health', 'status', 'doctor', 'config',
-          'completions', 'pipelines')
+          'completions', 'pipelines', 'tui')
 
 
 def wants_rust(args) -> bool:

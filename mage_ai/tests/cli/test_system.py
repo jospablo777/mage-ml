@@ -125,7 +125,7 @@ class SystemCommandsTest(unittest.TestCase):
 
 class PythonFallbackTest(unittest.TestCase):
     def test_status_and_doctor_say_they_need_the_rust_cli(self):
-        for command in ('status', 'doctor'):
+        for command in ('status', 'doctor', 'tui'):
             with self.subTest(command=command):
                 answer = CliRunner().invoke(app, [command, '.'])
                 self.assertEqual(answer.exit_code, 1)

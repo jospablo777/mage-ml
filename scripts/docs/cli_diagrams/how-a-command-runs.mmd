@@ -1,0 +1,7 @@
+flowchart LR
+  you(["mage &lt;command&gt;"]) --> launcher["mage launcher<br/>(Python start, 1 ms of imports)"]
+  launcher -->|"help, pipelines, triggers, runs, logs,<br/>health, status, doctor, config, tui"| rust["mage-cli (Rust)<br/>answers in about 4 ms"]
+  launcher -->|"run, start, contracts, exports,<br/>apps, reports, ..."| python["Python CLI<br/>runs your code"]
+  rust --> db[("metadata database<br/>SQLite or PostgreSQL")]
+  rust --> files["project files<br/>and run logs"]
+  rust -. "a setting only Python resolves" .-> python

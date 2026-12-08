@@ -28,6 +28,8 @@ ratatui = "=0.30.2"
 crossterm = "=0.29.0"
 # Progress bars and spinners (mage runs wait, mage logs -f), hidden when not a terminal.
 indicatif = "0.18"
+# MageML's mark and colors, shared with the engine console.
+mage-brand = { path = "../../mage_ai/pipeline_services/service/crates/brand" }
 
 [profile.release]
 lto = "thin"

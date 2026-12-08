@@ -4461,6 +4461,33 @@
    ]
   },
   {
+   "path": "tui",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Every pipeline of the project at a glance, in the terminal: its state, last runs, 7-day success, p50 duration and triggers. Enter opens a pipeline's health, g its graph, r reads again, q quits.",
+   "paragraphs": [
+    "Every pipeline of the project at a glance, in the terminal: its state, last runs, 7-day success, p50 duration and triggers. Enter opens a pipeline's health, g its graph, r reads again, q quits."
+   ],
+   "usage": "mage tui [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project (the current folder by default).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--light",
+     "kind": "option",
+     "help": "colors for a light terminal.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
    "path": "verify-fusion",
    "page": "projects-and-runs",
    "hidden": false,

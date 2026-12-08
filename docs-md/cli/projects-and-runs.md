@@ -4,6 +4,37 @@
 
 Create a project, start the server, run pipelines and look into their runs.
 
+### Triggers, runs and their logs
+
+```mermaid
+flowchart TD
+  list["mage triggers list"] --> onoff["mage triggers on"]
+  onoff --> scheduler{{"the server's scheduler"}}
+  now["mage triggers run"] --> waiting["a run waits to start"]
+  scheduler --> waiting
+  waiting --> running["running"]
+  watch["mage runs wait<br/>mage logs -f"] -.-> running
+  running --> completed["completed"]
+  running --> failed["failed"]
+  completed --> health["mage health"]
+  failed --> logs["mage logs --level error"]
+  logs --> retry["mage runs retry"]
+  retry --> running
+```
+
+### The states of mage health
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> no_runs
+  no_runs --> healthy: a run completes
+  healthy --> failing: the newest run failed
+  failing --> degraded: the next run completes
+  degraded --> healthy: 7 days without a failure
+  healthy --> degraded: a trigger 2 intervals late
+```
+
 | Command | What it does |
 | --- | --- |
 | [`mage approvals`](#mage-approvals) | List the block runs that wait for an approval. |
@@ -35,6 +66,7 @@ Create a project, start the server, run pipelines and look into their runs.
 | [`mage triggers on`](#mage-triggers-on) | Turn triggers on (active): the scheduler runs them from its next pass. |
 | [`mage triggers run`](#mage-triggers-run) | Start a run of the trigger now, as the UI's Run now does. The server's scheduler runs it; `mage runs show` follows it. |
 | [`mage triggers show`](#mage-triggers-show) | Show one trigger: its schedule, status, next run, last run and whether it is in code. |
+| [`mage tui`](#mage-tui) | Every pipeline of the project at a glance, in the terminal: its state, last runs, 7-day success, p50 duration and triggers. Enter opens a pipeline's health, g its graph, r reads again, q quits. |
 | [`mage verify-fusion`](#mage-verify-fusion) | Run a pipeline block by block, then with block fusion, and compare every block's stored outputs. Names the first block whose output differs. Both runs execute the whole pipeline, so exporters write twice. |
 
 ## mage approvals
@@ -745,6 +777,19 @@ Last run:    completed (run 2, execution date 2026-12-08T05:08:17Z)
 Defined in:  the database
 Description: Runs started with mage run.
 ```
+
+## mage tui
+
+Every pipeline of the project at a glance, in the terminal: its state, last runs, 7-day success, p50 duration and triggers. Enter opens a pipeline's health, g its graph, r reads again, q quits.
+
+```text
+mage tui [OPTIONS] [PROJECT_PATH]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project (the current folder by default). |
+| `--light` | colors for a light terminal. |
 
 ## mage verify-fusion
 

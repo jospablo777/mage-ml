@@ -184,49 +184,15 @@ pub(crate) fn activity(app: &App) -> &'static str {
 }
 
 pub(crate) fn draw_logo(frame: &mut Frame, area: Rect) {
-    // Polygon coordinates follow the frontend's GradientLogo.tsx mark.
-    const SHAPES: [&[(f64, f64)]; 3] = [
-        &[
-            (15.3266, 0.0),
-            (19.2641, 0.0),
-            (11.9687, 14.0),
-            (8.03125, 14.0),
-        ],
-        &[
-            (11.9692, 0.0),
-            (8.03164, 0.0),
-            (0.736328, 14.0),
-            (4.67383, 14.0),
-            (8.03164, 7.55626),
-            (8.03164, 14.0),
-            (11.9691, 14.0),
-        ],
-        &[
-            (15.3269, 0.0),
-            (19.2644, 0.0),
-            (19.2644, 14.0),
-            (15.3269, 14.0),
-        ],
-    ];
+    // The mark of crates/brand, two pixels per cell (▀: foreground on top).
+    let canvas = palette().canvas;
+    let base = match canvas {
+        Color::Rgb(r, g, b) => (r, g, b),
+        _ => mage_brand::DARK.canvas,
+    };
     let pixel = |x: u16, y: u16| {
-        let point = (
-            (f64::from(x) + 0.5) * 20.0 / f64::from(area.width),
-            (f64::from(y) + 0.5) * 14.0 / f64::from(area.height * 2),
-        );
-        let shape = SHAPES
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(_, polygon)| inside(point, polygon));
-        match shape {
-            None => palette().canvas,
-            Some((layer, _)) => {
-                let t = f64::from(x) / f64::from(area.width.max(1));
-                let opacity = if layer == 0 { 0.4 } else { 1.0 };
-                let blend = |a: f64, b: f64| (24.0 + ((a + (b - a) * t) - 24.0) * opacity) as u8;
-                Color::Rgb(blend(125.0, 42.0), blend(85.0, 178.0), blend(236.0, 254.0))
-            }
-        }
+        mage_brand::logo::pixel(x, y, area.width, area.height * 2, base)
+            .map_or(canvas, |(r, g, b)| Color::Rgb(r, g, b))
     };
     let lines: Vec<Line> = (0..area.height)
         .map(|y| {
@@ -238,18 +204,4 @@ pub(crate) fn draw_logo(frame: &mut Frame, area: Rect) {
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
-}
-
-pub(crate) fn inside((x, y): (f64, f64), polygon: &[(f64, f64)]) -> bool {
-    let mut result = false;
-    let mut previous = polygon.len() - 1;
-    for current in 0..polygon.len() {
-        let (xi, yi) = polygon[current];
-        let (xj, yj) = polygon[previous];
-        if ((yi > y) != (yj > y)) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
-            result = !result;
-        }
-        previous = current;
-    }
-    result
 }

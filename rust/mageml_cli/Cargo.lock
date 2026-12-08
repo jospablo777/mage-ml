@@ -1071,6 +1071,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mage-brand"
+version = "0.1.0"
+
+[[package]]
 name = "mageml-cli"
 version = "0.1.0"
 dependencies = [
@@ -1078,6 +1082,7 @@ dependencies = [
  "croner",
  "crossterm",
  "indicatif",
+ "mage-brand",
  "postgres",
  "ratatui",
  "rusqlite",

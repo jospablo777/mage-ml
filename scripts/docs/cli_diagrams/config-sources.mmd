@@ -1,0 +1,9 @@
+flowchart LR
+  subgraph outputs ["Outputs and logs folder"]
+    direction LR
+    a["MAGE_DATA_DIR"] -->|else| b["metadata.yaml<br/>variables_dir"] -->|else| c["~/.mage_data"]
+  end
+  subgraph database ["Metadata database"]
+    direction LR
+    d["MAGE_DATABASE_<br/>CONNECTION_URL"] -->|else| e["DB_USER, DB_PASS,<br/>DB_HOST, DB_NAME"] -->|else| f["SQLite in the<br/>outputs folder"]
+  end
