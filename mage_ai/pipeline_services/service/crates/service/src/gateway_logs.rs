@@ -276,88 +276,144 @@ pub(crate) async fn pipeline_logs(
         }
         _ => return Err(unsupported("a pipeline the gateway does not read")),
     };
-    let logs_root = py_join(&[lister.logs_dir, "pipelines", uuid, LOGS_SUBDIR]);
 
     // The lines of one log before a line the page shows.
     let log_path = query.get("log_path").unwrap_or_default().trim().to_string();
     if !log_path.is_empty() {
-        let number = |name: &str| -> Result<Option<u64>, String> {
-            match query.get(name) {
-                None => Ok(None),
-                Some(text) => text
-                    .trim()
-                    .parse::<u64>()
-                    .map(Some)
-                    .map_err(|_| unsupported("a number the server reads otherwise")),
-            }
-        };
-        let Some(path) = inside(&log_path, &logs_root)? else {
-            return Err(unsupported("a log_path outside the pipeline's logs"));
-        };
-        let item = window(
-            &path.to_string_lossy(),
-            number("before_line")?,
-            number("lines")?.unwrap_or_else(window_lines),
-        )?;
-        return Ok(answer(&[item], &[], 1, 0));
+        let logs_root = py_join(&[lister.logs_dir, "pipelines", uuid, LOGS_SUBDIR]);
+        return one_log(&query, &log_path, &logs_root);
     }
 
-    let text = query.get("text").unwrap_or_default().trim().to_string();
-    let max_files = if text.is_empty() {
-        MAX_LOG_FILES
-    } else {
-        MAX_SEARCH_LOG_FILES
-    };
-    let keep = |item: Value| -> Result<Option<Value>, String> {
-        if text.is_empty() {
-            Ok(Some(item))
+    let search = LogSearch::new(lister, &query)?;
+    let (pipeline_run_logs, total_pipeline_run_log_count) =
+        if search.block_uuids.is_empty() && search.block_run_ids.is_empty() {
+            search.pipeline_run_logs().await?
         } else {
-            matching(&item, &text)
+            (Vec::new(), 0)
+        };
+    let (mut block_run_logs, total_block_run_log_count) = search.block_run_logs().await?;
+    search.edit_logs(&blocks, &mut block_run_logs)?;
+    Ok(answer(
+        &block_run_logs,
+        &pipeline_run_logs,
+        total_block_run_log_count,
+        total_pipeline_run_log_count,
+    ))
+}
+
+/// The lines of the log at `log_path` before the line `before_line`.
+fn one_log(query: &Query, log_path: &str, logs_root: &str) -> Result<Value, String> {
+    let number = |name: &str| -> Result<Option<u64>, String> {
+        match query.get(name) {
+            None => Ok(None),
+            Some(text) => text
+                .trim()
+                .parse::<u64>()
+                .map(Some)
+                .map_err(|_| unsupported("a number the server reads otherwise")),
         }
     };
-    let start = timestamp(&query, "start_timestamp")?;
-    let end = timestamp(&query, "end_timestamp")?;
-    let schedule_ids = ids(&query, "pipeline_schedule_id[]")?;
-    let run_ids = ids(&query, "pipeline_run_id[]")?;
-    let block_run_ids = ids(&query, "block_run_id[]")?;
-    if query.get("block_uuid[]") == Some("true") {
-        return Err(unsupported("block_uuid[]=true, which the server fails on"));
-    }
-    let block_uuids: Vec<String> = query
-        .get("block_uuid[]")
-        .map(|t| t.split(',').map(str::to_string).collect())
-        .unwrap_or_default();
-    let limit = match query.get("_limit") {
-        None => None,
-        Some(text) => Some(
-            text.trim()
-                .parse::<u64>()
-                .map_err(|_| unsupported("a _limit the server reads otherwise"))?,
-        ),
+    let Some(path) = inside(log_path, logs_root)? else {
+        return Err(unsupported("a log_path outside the pipeline's logs"));
     };
+    let item = window(
+        &path.to_string_lossy(),
+        number("before_line")?,
+        number("lines")?.unwrap_or_else(window_lines),
+    )?;
+    Ok(answer(&[item], &[], 1, 0))
+}
 
-    let metadata = lister.metadata;
-    // The filters both queries share: the pipeline's triggers, schedules, runs, times.
-    let shared = |params: &mut Vec<Raw>| -> Vec<String> {
+/// A logs page's search: its filters, read from the query once.
+struct LogSearch<'a> {
+    lister: &'a LogLister<'a>,
+    /// Text the logs must contain; empty keeps every log.
+    text: String,
+    max_files: usize,
+    start: Option<chrono::NaiveDateTime>,
+    end: Option<chrono::NaiveDateTime>,
+    schedule_ids: Vec<i64>,
+    run_ids: Vec<i64>,
+    block_run_ids: Vec<i64>,
+    block_uuids: Vec<String>,
+    limit_sql: String,
+}
+
+impl<'a> LogSearch<'a> {
+    fn new(lister: &'a LogLister<'a>, query: &Query) -> Result<LogSearch<'a>, String> {
+        let text = query.get("text").unwrap_or_default().trim().to_string();
+        let start = timestamp(query, "start_timestamp")?;
+        let end = timestamp(query, "end_timestamp")?;
+        let schedule_ids = ids(query, "pipeline_schedule_id[]")?;
+        let run_ids = ids(query, "pipeline_run_id[]")?;
+        let block_run_ids = ids(query, "block_run_id[]")?;
+        if query.get("block_uuid[]") == Some("true") {
+            return Err(unsupported("block_uuid[]=true, which the server fails on"));
+        }
+        let limit = match query.get("_limit") {
+            None => None,
+            Some(text) => Some(
+                text.trim()
+                    .parse::<u64>()
+                    .map_err(|_| unsupported("a _limit the server reads otherwise"))?,
+            ),
+        };
+        Ok(LogSearch {
+            lister,
+            max_files: if text.is_empty() {
+                MAX_LOG_FILES
+            } else {
+                MAX_SEARCH_LOG_FILES
+            },
+            text,
+            start,
+            end,
+            schedule_ids,
+            run_ids,
+            block_run_ids,
+            block_uuids: query
+                .get("block_uuid[]")
+                .map(|t| t.split(',').map(str::to_string).collect())
+                .unwrap_or_default(),
+            limit_sql: limit.map(|n| format!(" LIMIT {n}")).unwrap_or_default(),
+        })
+    }
+
+    /// A log's window, when it matches the text searched for.
+    fn keep(&self, path: &str) -> Result<Option<Value>, String> {
+        let item = window(path, None, window_lines())?;
+        if self.text.is_empty() {
+            Ok(Some(item))
+        } else {
+            matching(&item, &self.text)
+        }
+    }
+
+    /// The filters both queries share: the pipeline's triggers, schedules, runs, times.
+    fn shared(&self, params: &mut Vec<Raw>) -> Vec<String> {
         let mut param = |raw: Raw| {
             params.push(raw);
             format!("{{{}}}", params.len())
         };
         let mut filters = vec![format!(
             "b.pipeline_uuid = {}",
-            param(Raw::Text(uuid.into()))
+            param(Raw::Text(self.lister.pipeline.into()))
         )];
-        if !schedule_ids.is_empty() {
-            let ps: Vec<String> = schedule_ids.iter().map(|id| param(Raw::Int(*id))).collect();
+        if !self.schedule_ids.is_empty() {
+            let ps: Vec<String> = self
+                .schedule_ids
+                .iter()
+                .map(|id| param(Raw::Int(*id)))
+                .collect();
             filters.push(format!("a.pipeline_schedule_id IN ({})", ps.join(", ")));
         }
-        if !run_ids.is_empty() {
-            let ps: Vec<String> = run_ids.iter().map(|id| param(Raw::Int(*id))).collect();
+        if !self.run_ids.is_empty() {
+            let ps: Vec<String> = self.run_ids.iter().map(|id| param(Raw::Int(*id))).collect();
             filters.push(format!("a.id IN ({})", ps.join(", ")));
         }
-        for (at, operator) in [(start, ">="), (end, "<=")] {
+        for (at, operator) in [(self.start, ">="), (self.end, "<=")] {
             if let Some(at) = at {
-                let raw = match metadata {
+                let raw = match self.lister.metadata {
                     Metadata::Sqlite(_) => {
                         Raw::Text(at.format("%Y-%m-%d %H:%M:%S%.6f").to_string())
                     }
@@ -367,12 +423,22 @@ pub(crate) async fn pipeline_logs(
             }
         }
         filters
-    };
-    let limit_sql = limit.map(|n| format!(" LIMIT {n}")).unwrap_or_default();
-    let run_path = |run_pipeline: &Raw, partition: &str, file: &str| -> Result<String, String> {
+    }
+
+    /// `pipeline_run.variables`, as text.
+    fn variables(&self) -> &'static str {
+        match self.lister.metadata {
+            Metadata::Postgres(_) => "CAST(a.variables AS TEXT)",
+            Metadata::Sqlite(_) => "a.variables",
+        }
+    }
+
+    /// A run's log file, for runs of this pipeline.
+    fn run_path(&self, run_pipeline: &Raw, partition: &str, file: &str) -> Result<String, String> {
+        let uuid = self.lister.pipeline;
         match run_pipeline {
             Raw::Text(p) if p == uuid => Ok(py_join(&[
-                lister.logs_dir,
+                self.lister.logs_dir,
                 "pipelines",
                 uuid,
                 LOGS_SUBDIR,
@@ -383,164 +449,162 @@ pub(crate) async fn pipeline_logs(
             // Python loads the run's own pipeline, which may be another or gone.
             _ => Err(unsupported("a run of another pipeline")),
         }
-    };
+    }
 
-    let mut total_pipeline_run_log_count = 0;
-    let mut pipeline_run_logs = Vec::new();
-    if block_uuids.is_empty() && block_run_ids.is_empty() {
+    /// The pipeline and scheduler logs of the newest runs, and how many runs match.
+    async fn pipeline_run_logs(&self) -> Result<(Vec<Value>, i64), String> {
+        let metadata = self.lister.metadata;
         let mut params = Vec::new();
-        let filters = shared(&mut params);
+        let filters = self.shared(&mut params);
         let from = format!(
             "FROM pipeline_run a JOIN pipeline_schedule b ON a.pipeline_schedule_id = b.id \
              WHERE {}",
             filters.join(" AND ")
         );
-        total_pipeline_run_log_count =
-            match read_rows(metadata, &format!("SELECT count(*) {from}"), &params)
-                .await?
-                .first()
-                .and_then(|r| r.first())
-            {
-                Some(Raw::Int(n)) => *n,
-                _ => 0,
-            };
-        let variables = match metadata {
-            Metadata::Postgres(_) => "CAST(a.variables AS TEXT)",
-            Metadata::Sqlite(_) => "a.variables",
-        };
+        let total = count(metadata, &from, &params).await?;
         let rows = read_rows(
             metadata,
             &format!(
-                "SELECT a.execution_date, a.pipeline_schedule_id, a.pipeline_uuid, {variables} \
-                 {from} ORDER BY a.created_at DESC, a.id DESC{limit_sql}"
+                "SELECT a.execution_date, a.pipeline_schedule_id, a.pipeline_uuid, {} \
+                 {from} ORDER BY a.created_at DESC, a.id DESC{}",
+                self.variables(),
+                self.limit_sql
             ),
             &params,
         )
         .await?;
+        let mut logs = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for row in rows {
             let partition = execution_partition(&row[3], &row[1], &row[0])?;
             for file in ["pipeline.log", "scheduler.log"] {
-                let path = run_path(&row[2], &partition, file)?;
+                let path = self.run_path(&row[2], &partition, file)?;
                 if seen.insert(path.clone())
-                    && let Some(item) = keep(window(&path, None, window_lines())?)?
+                    && let Some(item) = self.keep(&path)?
                 {
-                    pipeline_run_logs.push(item);
+                    logs.push(item);
                 }
             }
-            if pipeline_run_logs.len() >= max_files {
+            if logs.len() >= self.max_files {
                 break;
             }
         }
+        Ok((logs, total))
     }
 
-    let mut params = Vec::new();
-    let mut filters = shared(&mut params);
-    if !block_uuids.is_empty() {
-        let ors: Vec<String> = block_uuids
-            .iter()
-            .map(|block| {
-                params.push(Raw::Text(format!("{block}%")));
-                format!("c.block_uuid LIKE {{{}}}", params.len())
-            })
-            .collect();
-        filters.push(format!("({})", ors.join(" OR ")));
+    /// The logs of the newest block runs, and how many block runs match.
+    async fn block_run_logs(&self) -> Result<(Vec<Value>, i64), String> {
+        let metadata = self.lister.metadata;
+        let mut params = Vec::new();
+        let mut filters = self.shared(&mut params);
+        if !self.block_uuids.is_empty() {
+            let ors: Vec<String> = self
+                .block_uuids
+                .iter()
+                .map(|block| {
+                    params.push(Raw::Text(format!("{block}%")));
+                    format!("c.block_uuid LIKE {{{}}}", params.len())
+                })
+                .collect();
+            filters.push(format!("({})", ors.join(" OR ")));
+        }
+        if !self.block_run_ids.is_empty() {
+            let ps: Vec<String> = self
+                .block_run_ids
+                .iter()
+                .map(|id| {
+                    params.push(Raw::Int(*id));
+                    format!("{{{}}}", params.len())
+                })
+                .collect();
+            filters.push(format!("c.id IN ({})", ps.join(", ")));
+        }
+        let from = format!(
+            "FROM block_run c JOIN pipeline_run a ON a.id = c.pipeline_run_id \
+             JOIN pipeline_schedule b ON a.pipeline_schedule_id = b.id WHERE {}",
+            filters.join(" AND ")
+        );
+        let total = count(metadata, &from, &params).await?;
+        let rows = read_rows(
+            metadata,
+            &format!(
+                "SELECT a.execution_date, a.pipeline_schedule_id, a.pipeline_uuid, {}, \
+                 c.block_uuid {from} ORDER BY c.started_at DESC, c.id DESC{}",
+                self.variables(),
+                self.limit_sql
+            ),
+            &params,
+        )
+        .await?;
+        let mut logs = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for row in rows {
+            let partition = execution_partition(&row[3], &row[1], &row[0])?;
+            let Raw::Text(block_uuid) = &row[4] else {
+                return Err(unsupported("a block run without a block uuid"));
+            };
+            let path = self.run_path(
+                &row[2],
+                &partition,
+                &format!("{}.log", clean_name(block_uuid)?),
+            )?;
+            if seen.insert(path.clone())
+                && let Some(item) = self.keep(&path)?
+            {
+                logs.push(item);
+            }
+            if logs.len() >= self.max_files {
+                break;
+            }
+        }
+        Ok((logs, total))
     }
-    if !block_run_ids.is_empty() {
-        let ps: Vec<String> = block_run_ids
-            .iter()
-            .map(|id| {
-                params.push(Raw::Int(*id));
-                format!("{{{}}}", params.len())
-            })
-            .collect();
-        filters.push(format!("c.id IN ({})", ps.join(", ")));
+
+    /// The editor's logs of each block, a file per run named by its time.
+    fn edit_logs(&self, blocks: &[String], logs: &mut Vec<Value>) -> Result<(), String> {
+        for block in blocks {
+            let base = py_join(&[
+                self.lister.logs_dir,
+                "pipelines",
+                self.lister.pipeline,
+                LOGS_SUBDIR,
+                LOG_PARTITION_EDIT_PIPELINE,
+                block,
+                "",
+            ]);
+            let Ok(entries) = std::fs::read_dir(&base) else {
+                continue;
+            };
+            let folder = base.trim_end_matches('/').to_string();
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !entry.path().is_file() || is_segment(&name) {
+                    continue;
+                }
+                if !edit_log_in_range(&name, self.start, self.end)? {
+                    continue;
+                }
+                if let Some(item) = self.keep(&format!("{folder}/{name}"))? {
+                    logs.push(item);
+                }
+            }
+        }
+        Ok(())
     }
-    let variables = match metadata {
-        Metadata::Postgres(_) => "CAST(a.variables AS TEXT)",
-        Metadata::Sqlite(_) => "a.variables",
-    };
-    let from = format!(
-        "FROM block_run c JOIN pipeline_run a ON a.id = c.pipeline_run_id \
-         JOIN pipeline_schedule b ON a.pipeline_schedule_id = b.id WHERE {}",
-        filters.join(" AND ")
-    );
-    let total_block_run_log_count =
-        match read_rows(metadata, &format!("SELECT count(*) {from}"), &params)
+}
+
+/// `SELECT count(*)` of a FROM and WHERE.
+async fn count(metadata: &Metadata, from: &str, params: &[Raw]) -> Result<i64, String> {
+    Ok(
+        match read_rows(metadata, &format!("SELECT count(*) {from}"), params)
             .await?
             .first()
             .and_then(|r| r.first())
         {
             Some(Raw::Int(n)) => *n,
             _ => 0,
-        };
-    let rows = read_rows(
-        metadata,
-        &format!(
-            "SELECT a.execution_date, a.pipeline_schedule_id, a.pipeline_uuid, {variables}, \
-             c.block_uuid {from} ORDER BY c.started_at DESC, c.id DESC{limit_sql}"
-        ),
-        &params,
+        },
     )
-    .await?;
-    let mut block_run_logs = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for row in rows {
-        let partition = execution_partition(&row[3], &row[1], &row[0])?;
-        let Raw::Text(block_uuid) = &row[4] else {
-            return Err(unsupported("a block run without a block uuid"));
-        };
-        let path = run_path(
-            &row[2],
-            &partition,
-            &format!("{}.log", clean_name(block_uuid)?),
-        )?;
-        if seen.insert(path.clone())
-            && let Some(item) = keep(window(&path, None, window_lines())?)?
-        {
-            block_run_logs.push(item);
-        }
-        if block_run_logs.len() >= max_files {
-            break;
-        }
-    }
-
-    // The editor's logs of each block, a file per run named by its time.
-    for block in &blocks {
-        let base = py_join(&[
-            lister.logs_dir,
-            "pipelines",
-            uuid,
-            LOGS_SUBDIR,
-            LOG_PARTITION_EDIT_PIPELINE,
-            block,
-            "",
-        ]);
-        let Ok(entries) = std::fs::read_dir(&base) else {
-            continue;
-        };
-        let folder = base.trim_end_matches('/').to_string();
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !entry.path().is_file() || is_segment(&name) {
-                continue;
-            }
-            if !edit_log_in_range(&name, start, end)? {
-                continue;
-            }
-            let path = format!("{folder}/{name}");
-            if let Some(item) = keep(window(&path, None, window_lines())?)? {
-                block_run_logs.push(item);
-            }
-        }
-    }
-
-    Ok(answer(
-        &block_run_logs,
-        &pipeline_run_logs,
-        total_block_run_log_count,
-        total_pipeline_run_log_count,
-    ))
 }
 
 /// A rotated segment (`name.log.3`), read with its log.
