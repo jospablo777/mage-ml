@@ -323,6 +323,9 @@ services:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: "Mage_dev_12345"
       MSSQL_PID: Developer
+      # SQL Server sizes its memory from the host's (16 GB on a CI runner), not the
+      # container's limit: under load it went past 2560m and crashed mid-run (I-1015).
+      MSSQL_MEMORY_LIMIT_MB: "2048"
     ports:
       - "${MAGE_TEST_SQLSERVER_PORT:-21433}:1433"
     healthcheck:
