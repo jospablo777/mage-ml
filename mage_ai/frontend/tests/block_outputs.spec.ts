@@ -125,6 +125,49 @@ pd.DataFrame({
 })
 `;
 
+// HTML outputs run their scripts (a Plotly figure needs them). A script that does not parse,
+// as an output cut while it streams in, threw from appendChild and failed the page (CI,
+// 2026-12-08); and the renderer drew only the first HTML it got.
+const HTML_CELL = `import random
+
+from IPython.display import HTML
+
+n = random.randint(1000000, 9999999)
+HTML(f'<div id="ran_${SUFFIX}"></div>'
+     f'<script>document.getElementById("ran_${SUFFIX}").textContent = "script-ran-{n}";</script>'
+     f'<b>shown-{n}</b><script>if (</script>')
+`;
+
+test('an HTML output runs its scripts, survives a broken one, and updates', async ({ page }) => {
+  const uuid = await api.createPipeline(`ui_html_outputs_${SUFFIX}`);
+  await api.addBlock(uuid, { content: HTML_CELL, name: `html_${SUFFIX}`, type: 'scratchpad' });
+  try {
+    await page.goto(`/pipelines/${uuid}/edit`);
+    const editor = page.locator('.monaco-editor .view-lines').first();
+    await expect(editor).toBeVisible();
+    const shown = async () => {
+      const text = await page.getByText(/^shown-\d{7}$/).first().textContent();
+      const ran = await page.getByText(/^script-ran-\d{7}$/).first().textContent();
+      return [text.slice('shown-'.length), ran.slice('script-ran-'.length)];
+    };
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(page.getByText(/^shown-\d{7}$/).first()).toBeVisible({ timeout: 90000 });
+    await expect(page.getByText(/^script-ran-\d{7}$/).first()).toBeVisible();
+    const [first, firstRan] = await shown();
+    expect(firstRan).toBe(first);
+
+    // Run again: the new output is drawn, its script run (the old renderer kept the first).
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect.poll(async () => (await shown())[0], { timeout: 90000 }).not.toBe(first);
+    const [second, secondRan] = await shown();
+    expect(secondRan).toBe(second);
+  } finally {
+    await api.deletePipeline(uuid);
+  }
+});
+
 test('a scratchpad shows bytes and big integers exactly', async ({ page }) => {
   const uuid = await api.createPipeline(`ui_scratch_outputs_${SUFFIX}`);
   await api.addBlock(uuid, { content: SCRATCH, name: `scratch_${SUFFIX}`, type: 'scratchpad' });

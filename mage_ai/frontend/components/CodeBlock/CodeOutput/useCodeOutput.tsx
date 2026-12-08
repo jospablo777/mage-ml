@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import Ansi from 'ansi-to-react';
-import InnerHTML from 'dangerously-set-html-content';
+import InnerHTML from '@components/shared/SafeHTML';
 import { useMutation } from 'react-query';
 
 import AuthToken from '@api/utils/AuthToken';

@@ -1,4 +1,4 @@
-import InnerHTML from 'dangerously-set-html-content';
+import InnerHTML from '@components/shared/SafeHTML';
 import NextLink from 'next/link';
 import { useEffect, useMemo } from 'react';
 

@@ -1,6 +1,6 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import Ansi from 'ansi-to-react';
-import InnerHTML from 'dangerously-set-html-content';
+import InnerHTML from '@components/shared/SafeHTML';
 import { ThemeContext } from 'styled-components';
 import { useMutation } from 'react-query';
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import InnerHTML from 'dangerously-set-html-content';
+import InnerHTML from '@components/shared/SafeHTML';
 
 import { OutputRowStyle, HTMLOutputStyle, OutputRowProps } from './index.style';
 

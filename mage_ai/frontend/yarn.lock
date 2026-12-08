@@ -3598,11 +3598,6 @@ damerau-levenshtein@^1.0.8:
   resolved "https://registry.yarnpkg.com/damerau-levenshtein/-/damerau-levenshtein-1.0.8.tgz#b43d286ccbd36bc5b2f7ed41caf2d0aba1f8a6e7"
   integrity sha512-sdQSFB7+llfUcQHUQO3+B8ERRj0Oa4w9POWMI/puGtuf7gFywGmkaLCElnudfTiKZV+NvHqL0ifzdrI8Ro7ESA==
 
-dangerously-set-html-content@^1.0.13:
-  version "1.1.1"
-  resolved "https://registry.yarnpkg.com/dangerously-set-html-content/-/dangerously-set-html-content-1.1.1.tgz#ca590488338344a3cc84304b4cf05b9351fdd125"
-  integrity sha512-RFC22yIyx9RHTTrC1I0cj6CfIYTYFf8yHns69Jx0KmlQ2Mzsdj/BSX6hSgBKFDKW5ZKKuo4nRAAFBb7aa7UvmA==
-
 data-view-buffer@^1.0.2:
   version "1.0.2"
   resolved "https://registry.yarnpkg.com/data-view-buffer/-/data-view-buffer-1.0.2.tgz#211a03ba95ecaf7798a8c7198d79536211f88570"
