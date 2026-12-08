@@ -338,7 +338,13 @@ function TripleLayout({
             >
               <Flex>
                 <Spacing pl={afterHidden ? 1 : 2} />
-                <Button noBackground noBorder noPadding onClick={() => toggleAfter()}>
+                <Button
+                  noBackground
+                  noBorder
+                  noPadding
+                  onClick={() => toggleAfter()}
+                  title={afterHidden ? 'Show panel' : 'Hide panel'}
+                >
                   {afterHidden && <ChevronLeft neutral size={UNIT * 2} />}
                   {!afterHidden && <ChevronRight neutral size={UNIT * 2} />}
                 </Button>
@@ -483,7 +489,13 @@ function TripleLayout({
                     size={null}
                     widthFitContent
                   >
-                    <Button noBackground noBorder noPadding onClick={() => toggleBefore()}>
+                    <Button
+                      noBackground
+                      noBorder
+                      noPadding
+                      onClick={() => toggleBefore()}
+                      title={beforeHidden ? 'Show sidebar' : 'Hide sidebar'}
+                    >
                       {beforeHidden && <ChevronRight neutral size={UNIT * 2} />}
                       {!beforeHidden && <ChevronLeft neutral size={UNIT * 2} />}
                     </Button>

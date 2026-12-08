@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 
 import ClickOutside from '@oracle/components/ClickOutside';
 import ErrorPopup from '@components/ErrorPopup';
@@ -9,6 +9,7 @@ import Header, { BreadcrumbType, MenuItemType } from '@components/shared/Header'
 import Subheader from './Subheader';
 import TripleLayout from '@components/TripleLayout';
 import VerticalNavigation, { VerticalNavigationProps } from './VerticalNavigation';
+import useNarrowScreen from '@utils/hooks/useNarrowScreen';
 import useProject from '@utils/models/project/useProject';
 import {
   ContainerStyle,
@@ -81,6 +82,21 @@ function Dashboard({
   title,
   uuid,
 }: DashboardProps & VerticalNavigationProps, ref) {
+  // On a phone the side panels start collapsed to their strip, which opens them; a
+  // 240 px filter panel left the logs 140 px on a 390 px screen (G9).
+  const narrow = useNarrowScreen();
+  const [beforeHiddenChoice, setBeforeHiddenChoice] = useState<boolean>(null);
+  const [afterHiddenChoice, setAfterHiddenChoice] = useState<boolean>(null);
+  // Wide screens keep the pages' own panel state, as before.
+  const beforeHidden = narrow ? (beforeHiddenChoice ?? true) : undefined;
+  const afterHiddenFinal = narrow ? (afterHiddenChoice ?? true) : afterHidden;
+  const setAfterHiddenFinal = useCallback((value: boolean) => {
+    if (narrow) {
+      setAfterHiddenChoice(value);
+    }
+    setAfterHidden?.(value);
+  }, [narrow, setAfterHidden]);
+
   const {
     mainContainerRef,
     mousedownActiveAfter,
@@ -151,12 +167,13 @@ function Dashboard({
             after={after}
             afterHeader={afterHeader}
             afterHeightOffset={HEADER_HEIGHT}
-            afterHidden={afterHidden}
+            afterHidden={afterHiddenFinal}
             afterMousedownActive={mousedownActiveAfter}
             afterWidth={widthAfter}
             before={before}
             beforeHeader={beforeHeader}
             beforeHeightOffset={HEADER_HEIGHT}
+            beforeHidden={before && narrow ? beforeHidden : undefined}
             beforeMousedownActive={mousedownActiveBefore}
             beforeWidth={before ? widthBefore : VERTICAL_NAVIGATION_WIDTH}
             contained={contained}
@@ -165,9 +182,10 @@ function Dashboard({
             leftOffset={before ? VERTICAL_NAVIGATION_WIDTH : null}
             mainContainerHeader={mainContainerHeader}
             mainContainerRef={mainContainerRef}
-            setAfterHidden={setAfterHidden}
+            setAfterHidden={setAfterHiddenFinal}
             setAfterMousedownActive={setMousedownActiveAfter}
             setAfterWidth={setWidthAfter}
+            setBeforeHidden={before && narrow ? setBeforeHiddenChoice : undefined}
             setBeforeMousedownActive={setMousedownActiveBefore}
             setBeforeWidth={setWidthBefore}
           >
