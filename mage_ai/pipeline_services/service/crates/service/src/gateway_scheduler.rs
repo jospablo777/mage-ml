@@ -189,12 +189,79 @@ fn execution_param(metadata: &Metadata, at: DateTime<Utc>) -> Raw {
     }
 }
 
+/// The project's active triggers, and the ones with a backfill, which the scheduler's loop
+/// leaves out.
+async fn read_triggers(
+    metadata: &Metadata,
+    repo_path: &Path,
+) -> Result<(Vec<Trigger>, BTreeSet<i64>), String> {
+    let (status, kind, settings) = match metadata {
+        Metadata::Postgres(_) => (
+            "CAST(status AS TEXT)",
+            "CAST(schedule_type AS TEXT)",
+            "CAST(settings AS TEXT)",
+        ),
+        Metadata::Sqlite(_) => ("status", "schedule_type", "settings"),
+    };
+    let rows = read_rows(
+        metadata,
+        &format!(
+            "SELECT id, pipeline_uuid, {kind}, schedule_interval, start_time, {settings}, \
+             last_enabled_at FROM pipeline_schedule WHERE {status} = 'ACTIVE' \
+             AND (repo_path = {{1}} OR repo_path IS NULL)"
+        ),
+        &[Raw::Text(repo_path.display().to_string())],
+    )
+    .await?;
+    let backfilled: BTreeSet<i64> = read_rows(
+        metadata,
+        "SELECT DISTINCT pipeline_schedule_id FROM backfill \
+         WHERE pipeline_schedule_id IS NOT NULL",
+        &[],
+    )
+    .await?
+    .iter()
+    .filter_map(|r| match r.first() {
+        Some(Raw::Int(id)) => Some(*id),
+        _ => None,
+    })
+    .collect();
+    let triggers = rows
+        .into_iter()
+        .filter_map(|r| {
+            let Raw::Int(id) = r[0] else { return None };
+            let text = |raw: &Raw| match raw {
+                Raw::Text(v) => Some(v.clone()),
+                _ => None,
+            };
+            Some(Trigger {
+                id,
+                pipeline_uuid: text(&r[1]).unwrap_or_default(),
+                schedule_type: text(&r[2]).unwrap_or_default().to_uppercase(),
+                interval: text(&r[3]),
+                start_time: time(&r[4]),
+                settings: text(&r[5])
+                    .and_then(|t| serde_json::from_str(&t).ok())
+                    .unwrap_or(Value::Null),
+                last_enabled_at: time(&r[6]),
+            })
+        })
+        .collect();
+    Ok((triggers, backfilled))
+}
+
 impl SchedulerShadow {
     pub(crate) fn new(grace: chrono::Duration) -> SchedulerShadow {
         SchedulerShadow {
             grace,
             state: Mutex::new(State::default()),
         }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// One look at the triggers and their runs.
@@ -204,145 +271,100 @@ impl SchedulerShadow {
         repo_path: &Path,
         now: DateTime<Utc>,
     ) -> Result<(), String> {
-        let (status, kind, settings) = match metadata {
-            Metadata::Postgres(_) => (
-                "CAST(status AS TEXT)",
-                "CAST(schedule_type AS TEXT)",
-                "CAST(settings AS TEXT)",
-            ),
-            Metadata::Sqlite(_) => ("status", "schedule_type", "settings"),
-        };
-        let rows = read_rows(
-            metadata,
-            &format!(
-                "SELECT id, pipeline_uuid, {kind}, schedule_interval, start_time, {settings}, \
-                 last_enabled_at FROM pipeline_schedule WHERE {status} = 'ACTIVE' \
-                 AND (repo_path = {{1}} OR repo_path IS NULL)"
-            ),
-            &[Raw::Text(repo_path.display().to_string())],
-        )
-        .await?;
-        // A trigger with a backfill is left out of the scheduler's loop.
-        let backfilled: BTreeSet<i64> = read_rows(
-            metadata,
-            "SELECT DISTINCT pipeline_schedule_id FROM backfill \
-             WHERE pipeline_schedule_id IS NOT NULL",
-            &[],
-        )
-        .await?
-        .iter()
-        .filter_map(|r| match r.first() {
-            Some(Raw::Int(id)) => Some(*id),
-            _ => None,
-        })
-        .collect();
-        let triggers: Vec<Trigger> = rows
-            .into_iter()
-            .filter_map(|r| {
-                let Raw::Int(id) = r[0] else { return None };
-                let text = |raw: &Raw| match raw {
-                    Raw::Text(v) => Some(v.clone()),
-                    _ => None,
-                };
-                Some(Trigger {
-                    id,
-                    pipeline_uuid: text(&r[1]).unwrap_or_default(),
-                    schedule_type: text(&r[2]).unwrap_or_default().to_uppercase(),
-                    interval: text(&r[3]),
-                    start_time: time(&r[4]),
-                    settings: text(&r[5])
-                        .and_then(|t| serde_json::from_str(&t).ok())
-                        .unwrap_or(Value::Null),
-                    last_enabled_at: time(&r[6]),
-                })
-            })
-            .collect();
-
-        // @once triggers not yet taken in: each is checked once, from a time it had no run.
-        let mut once = Vec::new();
-        {
-            let mut state = self
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for trigger in &triggers {
-                // The scheduler runs the project's pipelines only.
-                let defined = repo_path
-                    .join("pipelines")
-                    .join(&trigger.pipeline_uuid)
-                    .join("metadata.yaml")
-                    .is_file();
-                if !defined || backfilled.contains(&trigger.id) {
-                    continue;
-                }
-                if once_due(trigger, now) {
-                    once.push(trigger.clone());
-                    continue;
-                }
-                match due(trigger, now) {
-                    Err(_) => {
-                        state.unsupported.insert(trigger.id);
-                    }
-                    Ok(None) => {}
-                    Ok(Some((execution, due))) => {
-                        state.unsupported.remove(&trigger.id);
-                        if state.last.get(&trigger.id) != Some(&execution) {
-                            state.last.insert(trigger.id, execution);
-                            state.pending.push(Pending {
-                                schedule: trigger.id,
-                                pipeline: trigger.pipeline_uuid.clone(),
-                                execution,
-                                due,
-                                once: false,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-
+        let (triggers, backfilled) = read_triggers(metadata, repo_path).await?;
+        let once = self.expect_runs(&triggers, &backfilled, repo_path, now);
         for trigger in once {
-            if self
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .last
-                .contains_key(&trigger.id)
-            {
+            self.expect_once(metadata, repo_path, &trigger, now).await?;
+        }
+        self.check_pending(metadata, now).await
+    }
+
+    /// Notes the run each trigger of the project's pipelines is due to start; the @once
+    /// triggers not yet taken in, to check apart.
+    fn expect_runs(
+        &self,
+        triggers: &[Trigger],
+        backfilled: &BTreeSet<i64>,
+        repo_path: &Path,
+        now: DateTime<Utc>,
+    ) -> Vec<Trigger> {
+        let mut once = Vec::new();
+        let mut state = self.state();
+        for trigger in triggers {
+            // The scheduler runs the project's pipelines only.
+            let defined = repo_path
+                .join("pipelines")
+                .join(&trigger.pipeline_uuid)
+                .join("metadata.yaml")
+                .is_file();
+            if !defined || backfilled.contains(&trigger.id) {
                 continue;
             }
-            // A streaming pipeline starts one run per executor.
-            let streaming =
-                crate::gateway_shadow::pipeline_config(repo_path, &trigger.pipeline_uuid)
-                    .is_some_and(|c| c.kind == "streaming");
-            let runs = run_count(metadata, trigger.id, None).await?;
-            let mut state = self
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            state.last.insert(trigger.id, DateTime::<Utc>::UNIX_EPOCH);
-            if runs == 0 && !streaming {
-                state.pending.push(Pending {
-                    schedule: trigger.id,
-                    pipeline: trigger.pipeline_uuid.clone(),
-                    execution: DateTime::<Utc>::UNIX_EPOCH,
-                    due: now,
-                    once: true,
-                });
+            if once_due(trigger, now) {
+                once.push(trigger.clone());
+                continue;
+            }
+            match due(trigger, now) {
+                Err(_) => {
+                    state.unsupported.insert(trigger.id);
+                }
+                Ok(None) => {}
+                Ok(Some((execution, due))) => {
+                    state.unsupported.remove(&trigger.id);
+                    if state.last.get(&trigger.id) != Some(&execution) {
+                        state.last.insert(trigger.id, execution);
+                        state.pending.push(Pending {
+                            schedule: trigger.id,
+                            pipeline: trigger.pipeline_uuid.clone(),
+                            execution,
+                            due,
+                            once: false,
+                        });
+                    }
+                }
             }
         }
+        once
+    }
 
-        let pending: Vec<(i64, DateTime<Utc>, bool)> = {
-            let state = self
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            state
-                .pending
-                .iter()
-                .map(|p| (p.schedule, p.execution, p.once))
-                .collect()
-        };
+    /// An @once trigger, checked once: a run is expected when it had none.
+    async fn expect_once(
+        &self,
+        metadata: &Metadata,
+        repo_path: &Path,
+        trigger: &Trigger,
+        now: DateTime<Utc>,
+    ) -> Result<(), String> {
+        if self.state().last.contains_key(&trigger.id) {
+            return Ok(());
+        }
+        // A streaming pipeline starts one run per executor.
+        let streaming = crate::gateway_shadow::pipeline_config(repo_path, &trigger.pipeline_uuid)
+            .is_some_and(|c| c.kind == "streaming");
+        let runs = run_count(metadata, trigger.id, None).await?;
+        let mut state = self.state();
+        state.last.insert(trigger.id, DateTime::<Utc>::UNIX_EPOCH);
+        if runs == 0 && !streaming {
+            state.pending.push(Pending {
+                schedule: trigger.id,
+                pipeline: trigger.pipeline_uuid.clone(),
+                execution: DateTime::<Utc>::UNIX_EPOCH,
+                due: now,
+                once: true,
+            });
+        }
+        Ok(())
+    }
+
+    /// Looks for the runs expected: found ones count as on time, ones past the grace as
+    /// missing, and more than one run for an execution date as duplicates.
+    async fn check_pending(&self, metadata: &Metadata, now: DateTime<Utc>) -> Result<(), String> {
+        let pending: Vec<(i64, DateTime<Utc>, bool)> = self
+            .state()
+            .pending
+            .iter()
+            .map(|p| (p.schedule, p.execution, p.once))
+            .collect();
         let mut found = BTreeSet::new();
         let mut doubled = Vec::new();
         for (schedule, execution, once) in pending {
@@ -358,10 +380,7 @@ impl SchedulerShadow {
                 }));
             }
         }
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut state = self.state();
         let grace = self.grace;
         let mut missing = Vec::new();
         let mut on_time = 0;
@@ -407,18 +426,11 @@ impl SchedulerShadow {
     }
 
     pub(crate) fn failed(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.counts.failed += 1;
+        self.state().counts.failed += 1;
     }
 
     pub(crate) fn report(&self) -> Value {
-        let state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = self.state();
         json!({
             "counts": state.counts,
             "pending": state.pending.len(),
