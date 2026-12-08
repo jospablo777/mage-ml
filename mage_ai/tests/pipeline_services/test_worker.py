@@ -1437,3 +1437,27 @@ print(record['kind'], loaded.startswith(os.environ['MAGE_WORKER_CLOUDPICKLE']))
         kind, back = self.round_trip([Thing(3)])
         self.assertEqual(kind, 'pickle')
         self.assertEqual(back[0].value, 3)
+
+
+class LogLevelTest(unittest.TestCase):
+    """MAGE_SERVICE_LOG_LEVEL=debug stopped the worker at start (I-1040)."""
+
+    def test_any_case_is_a_level_and_an_unknown_value_logs_at_info(self):
+        self.assertEqual(worker.log_level('debug'), ('DEBUG', None))
+        self.assertEqual(worker.log_level(' Warn '), ('WARNING', None))
+        self.assertEqual(worker.log_level(None), ('INFO', None))
+        self.assertEqual(worker.log_level('loud'), ('INFO', 'loud'))
+
+    def test_the_worker_starts_with_a_lower_case_level(self):
+        from unittest import mock
+
+        environment = {'MAGE_SERVICE_LOG_LEVEL': 'debug', 'MAGE_REPO_PATH': ''}
+        with mock.patch.dict(os.environ, environment), \
+                mock.patch.object(worker, '_kept_open', side_effect=[sys.stdout, sys.stderr]), \
+                mock.patch.object(worker, '_end_with_parent'), \
+                mock.patch.object(worker, 'serve') as serve, \
+                mock.patch.object(logging, 'basicConfig') as basic_config, \
+                mock.patch.object(logging.Logger, 'addHandler', logging.Logger.addHandler):
+            worker.main()
+        self.assertEqual(basic_config.call_args.kwargs['level'], 'DEBUG')
+        serve.assert_called_once()

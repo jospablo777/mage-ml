@@ -37,6 +37,25 @@ def read_all(bootstrap, topic, count, timeout=180):
     return found
 
 
+def engine_counters(log_text: str) -> str:
+    """The running engine's /metrics lines with a value other than 0, read from the address
+    its log names; or why they could not be read."""
+    import re
+    import urllib.request
+
+    found = re.search(r'on (http://127\.0\.0\.1:\d+)', log_text)
+    if not found:
+        return 'The engine log names no address, so no counters.'
+    try:
+        with urllib.request.urlopen(f'{found.group(1)}/metrics', timeout=5) as response:
+            text = response.read().decode()
+    except OSError as error:
+        return f'The engine counters could not be read: {error}'
+    lines = [line for line in text.splitlines()
+             if line and not line.startswith('#') and not line.endswith(' 0')]
+    return 'Engine counters:\n' + '\n'.join(lines[:120])
+
+
 def test_metadata_routes_messages_with_their_keys_and_times(
     mage_project, kafka_bootstrap, topics, tmp_path,  # noqa: F811
 ):
@@ -103,9 +122,12 @@ def test_metadata_routes_messages_with_their_keys_and_times(
             odd = read_all(kafka_bootstrap, odd_topic, 20)
         except AssertionError as error:
             # A timeout said only "timed out" (CI, 2026-12-08): the stream's own log says why.
+            # Its log has no line per batch (CI, 2026-12-08, twice: "starts" and nothing
+            # more): the engine's counters say which stage stopped.
             state = 'is running' if run.poll() is None else 'ended'
-            raise AssertionError(f'{error}; the stream {state}:\n'
-                                 f'{log_path.read_text()[-4000:]}') from error
+            log_text = log_path.read_text()
+            raise AssertionError(f'{error}; the stream {state}:\n{log_text[-4000:]}\n'
+                                 f'{engine_counters(log_text)}') from error
         log_text = log_path.read_text()
         assert 'runs on the engine' in log_text, log_text[-3000:]
         for records, parity in ((even, 0), (odd, 1)):

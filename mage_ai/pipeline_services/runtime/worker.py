@@ -1946,6 +1946,19 @@ def _add_handler_once(logger: logging.Logger, handler: logging.Handler) -> None:
     _add_handler(logger, handler)
 
 
+def log_level(value):
+    """
+    The worker's log level from MAGE_SERVICE_LOG_LEVEL, in any case, and the value when it
+    is not a level. `debug` stopped the worker at start (logging wants DEBUG), and with it
+    every Python block of the stream (I-1040).
+    """
+    name = (value or 'INFO').strip().upper()
+    name = {'WARN': 'WARNING', 'TRACE': 'DEBUG'}.get(name, name)
+    if name in ('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'):
+        return name, None
+    return 'INFO', value
+
+
 def main() -> None:
     sys.stdout, sys.stderr = _kept_open(1), _kept_open(2)
     logging.Logger.addHandler = _add_handler_once
@@ -1956,11 +1969,16 @@ def main() -> None:
             if path not in sys.path:
                 sys.path.insert(0, path)
         os.chdir(project)
+    level, unknown = log_level(os.environ.get('MAGE_SERVICE_LOG_LEVEL'))
     logging.basicConfig(
-        level=os.environ.get('MAGE_SERVICE_LOG_LEVEL', 'INFO'),
+        level=level,
         format='%(levelname)s %(name)s: %(message)s',
         stream=sys.stderr,
     )
+    if unknown:
+        logging.getLogger('mage.worker').warning(
+            'MAGE_SERVICE_LOG_LEVEL=%s is not a log level (debug, info, warning, error); '
+            'logging at info.', unknown)
     _end_with_parent()
     serve()
 
