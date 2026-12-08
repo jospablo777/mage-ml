@@ -154,6 +154,8 @@ type PipelineDetailProps = {
   ) => void;
   pipeline: PipelineType;
   pipelineContentTouched: boolean;
+  // Outputs of runs to save with the pipeline: autosaved, not shown as unsaved edits.
+  pipelineOutputsTouched?: boolean;
   restartKernel: () => void;
   runBlock: (
     payload: {
@@ -236,6 +238,7 @@ function PipelineDetail({
   openSidekickView,
   pipeline,
   pipelineContentTouched,
+  pipelineOutputsTouched,
   restartKernel,
   runBlock,
   runningBlocks = [],
@@ -757,7 +760,7 @@ df = get_variable('${pipeline.uuid}', '${block.uuid}', 'output_0')
 
   useEffect(() => {
     const autoSaveInterval = setInterval(() => {
-      if (pipelineContentTouched && !disableAutosave) {
+      if ((pipelineContentTouched || pipelineOutputsTouched) && !disableAutosave) {
         savePipelineContent();
       }
     }, 1000 * 10);
@@ -765,7 +768,7 @@ df = get_variable('${pipeline.uuid}', '${block.uuid}', 'output_0')
     return () => {
       clearInterval(autoSaveInterval);
     };
-  }, [disableAutosave, pipelineContentTouched, savePipelineContent]);
+  }, [disableAutosave, pipelineContentTouched, pipelineOutputsTouched, savePipelineContent]);
 
   useEffect(() => {
     setTimeout(() => setVisible(true), ANIMATION_DURATION * 2);

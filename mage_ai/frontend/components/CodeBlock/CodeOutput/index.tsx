@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import Ansi from 'ansi-to-react';
+import Ansi from '@components/shared/AnsiText';
 import InnerHTML from '@components/shared/SafeHTML';
 import { ThemeContext } from 'styled-components';
 import { useMutation } from 'react-query';

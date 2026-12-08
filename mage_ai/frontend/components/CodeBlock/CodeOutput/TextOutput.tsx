@@ -1,7 +1,6 @@
 import React from 'react';
-import Ansi from 'ansi-to-react';
+import TerminalText from '@components/shared/TerminalText';
 
-import Text from '@oracle/elements/Text';
 import { OutputRowStyle, OutputRowProps } from './index.style';
 import { isObject } from '@utils/hash';
 
@@ -26,12 +25,8 @@ function TextOutput({ value, ...outputRowSharedProps }: TextOutputProps) {
 
   return (
     <OutputRowStyle {...outputRowSharedProps}>
-      {textArr.map((t, index) => (
-        <Text key={index} monospace preWrap>
-          {t?.length >= 1 && typeof t === 'string' && <Ansi>{t}</Ansi>}
-          {!t?.length && <>&nbsp;</>}
-        </Text>
-      ))}
+      {/* As before, a literal \\n in the text ends a line too. */}
+      <TerminalText text={textArr.filter(t => typeof t === 'string').join('\n')} />
     </OutputRowStyle>
   );
 }

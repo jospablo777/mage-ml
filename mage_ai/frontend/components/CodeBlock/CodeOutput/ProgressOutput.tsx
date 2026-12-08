@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import Ansi from 'ansi-to-react';
+import Ansi from '@components/shared/AnsiText';
 
 import Text from '@oracle/elements/Text';
 import TextOutput, { TextOutputProps } from './TextOutput';

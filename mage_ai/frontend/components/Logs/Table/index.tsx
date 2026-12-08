@@ -1,4 +1,4 @@
-import Ansi from 'ansi-to-react';
+import Ansi from '@components/shared/AnsiText';
 import NextLink from 'next/link';
 import { FixedSizeList } from 'react-window';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';

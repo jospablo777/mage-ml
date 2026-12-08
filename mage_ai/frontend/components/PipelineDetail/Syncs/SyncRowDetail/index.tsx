@@ -1,4 +1,4 @@
-import Ansi from 'ansi-to-react';
+import Ansi from '@components/shared/AnsiText';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
 

@@ -24,6 +24,11 @@ from mage_ai.system.memory.manager import MemoryManager
 db_connection.start_session()
 '{spark_session_init}'
 
+# rich writes to the editor as to a color terminal, not as to a Jupyter notebook.
+from mage_ai.shared.rich_output import configure as _configure_rich_output  # noqa: E402
+
+_configure_rich_output()
+
 if 'context' not in globals():
     context = dict()
 

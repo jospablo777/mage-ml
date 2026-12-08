@@ -1,4 +1,4 @@
-import Ansi from 'ansi-to-react';
+import Ansi from '@components/shared/AnsiText';
 
 import Flex from '@oracle/components/Flex';
 import FlexContainer from '@oracle/components/FlexContainer';

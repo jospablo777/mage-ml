@@ -50,6 +50,7 @@
             "pages": [
               "design/data-pipeline-management",
               "guides/blocks/column-atlas",
+              "guides/blocks/rich-messages",
               {
                 "group": "Blocks",
                 "icon": "block-brick",

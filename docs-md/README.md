@@ -28,6 +28,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 
 - [Pipeline Management](design/data-pipeline-management.md)
 - [ColumnAtlas: explore block outputs](guides/blocks/column-atlas.md)
+- [Rich messages in blocks](guides/blocks/rich-messages.md)
 - **Blocks**
   - [Overview](design/blocks.md)
   - **Types**

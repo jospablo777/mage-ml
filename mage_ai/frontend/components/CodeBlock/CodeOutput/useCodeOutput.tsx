@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import Ansi from 'ansi-to-react';
+import TerminalText from '@components/shared/TerminalText';
 import InnerHTML from '@components/shared/SafeHTML';
 import { useMutation } from 'react-query';
 
@@ -430,22 +430,10 @@ export default function useCodeOutput({
           tableContentDataInner.push(tableEl);
 
         } else if (DATA_TYPE_TEXTLIKE.includes(dataType)) {
-          const textArr = data?.split('\\n');
-
+          // As before, a literal \\n in the text ends a line too.
           displayElement = (
             <OutputRowStyle {...outputRowSharedProps}>
-              {textArr.map((t) => (
-                <Text key={t} monospace preWrap>
-                  {t?.length >= 1 && (
-                    <Ansi>
-                      {t}
-                    </Ansi>
-                  )}
-                  {!t?.length && (
-                    <>&nbsp;</>
-                  )}
-                </Text>
-              ))}
+              <TerminalText text={(data || '').split('\\n').join('\n')} />
             </OutputRowStyle>
           );
         } else if (dataType === DataTypeEnum.TEXT_HTML) {

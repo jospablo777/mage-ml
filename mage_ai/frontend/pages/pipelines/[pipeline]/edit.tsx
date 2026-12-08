@@ -594,6 +594,9 @@ function PipelineDetailPage({
 
   const [pipelineLastSaved, setPipelineLastSaved] = useState<number>(null);
   const [pipelineContentTouched, setPipelineContentTouched] = useState<boolean>(false);
+  // New block outputs to save with the pipeline (autosave), which are not unsaved edits: a
+  // run without edits said "Unsaved changes" (I-1009).
+  const [pipelineOutputsTouched, setPipelineOutputsTouched] = useState<boolean>(false);
   const [multipleTabsOpen, setMultipleTabsOpen] = useState<boolean>(false);
 
   // An R or Rust block whose language is not set up here: say what to install.
@@ -909,6 +912,7 @@ function PipelineDetailPage({
 
     setMessages({});
     setPipelineContentTouched(false);
+    setPipelineOutputsTouched(false);
     setRunningBlocks([]);
     setSelectedBlock(null);
   }, []);
@@ -1213,6 +1217,7 @@ function PipelineDetailPage({
         response, {
           callback: () => {
             setPipelineContentTouched(false);
+            setPipelineOutputsTouched(false);
             fetchPipeline().then(({
               pipeline: pipelineServer,
             }) => {
@@ -2627,7 +2632,7 @@ function PipelineDetailPage({
         }
 
         if (!disablePipelineEditAccess) {
-          setPipelineContentTouched(true);
+          setPipelineOutputsTouched(true);
         }
       }
     },
@@ -3328,6 +3333,7 @@ function PipelineDetailPage({
       openSidekickView={openSidekickView}
       pipeline={pipeline}
       pipelineContentTouched={pipelineContentTouched}
+      pipelineOutputsTouched={pipelineOutputsTouched}
       restartKernel={restartKernel}
       runBlock={runBlock}
       runningBlocks={runningBlocks}

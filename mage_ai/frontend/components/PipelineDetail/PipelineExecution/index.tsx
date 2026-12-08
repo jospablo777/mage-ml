@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import Ansi from 'ansi-to-react';
+import Ansi from '@components/shared/AnsiText';
 
 import Button from '@oracle/elements/Button';
 import Flex from '@oracle/components/Flex';

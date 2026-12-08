@@ -2,6 +2,8 @@ import styled from 'styled-components';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ThemeContext } from 'styled-components';
 
+import { DARK_ANSI, LIGHT_ANSI, isLight } from '@components/shared/ansiPalette';
+
 import AuthToken from '@api/utils/AuthToken';
 import KernelOutputType from '@interfaces/KernelOutputType';
 import dark from '@oracle/styles/themes/dark';
@@ -153,59 +155,6 @@ const ZoomStyle = styled.div<{ colors: { background: string; border: string; tex
     color: ${props.colors.text};
   `}
 `;
-
-function isLight(color: string): boolean {
-  const hex = /^#([0-9a-f]{6})$/i.exec(color || '');
-  if (!hex) {
-    return false;
-  }
-  const value = parseInt(hex[1], 16);
-  const [r, g, b] = [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.5;
-}
-
-// Opaque colors with 4.5:1 or more against the dark code background (black aside, which
-// programs use as a background). The palette's own "light" accents are translucent and
-// would draw faded text.
-const DARK_ANSI = {
-  black: '#5A5D68',
-  blue: '#7AA2FF',
-  brightBlack: '#8B8E99',
-  brightBlue: '#9DBBFF',
-  brightCyan: '#96ECFF',
-  brightGreen: '#5EE394',
-  brightMagenta: '#F59BD8',
-  brightRed: '#FF8A9B',
-  brightWhite: '#FFFFFF',
-  brightYellow: '#FFE385',
-  cyan: '#65E3FF',
-  green: '#3FD07A',
-  magenta: '#F07ACB',
-  red: '#FF6B81',
-  white: '#C9CBD1',
-  yellow: '#FFCC19',
-};
-
-// On a light background the bright ANSI colors (white, yellow, cyan) would vanish: these
-// are darker steps that keep 4.5:1 or more against it.
-const LIGHT_ANSI = {
-  black: '#24292F',
-  blue: '#0550AE',
-  brightBlack: '#57606A',
-  brightBlue: '#0969DA',
-  brightCyan: '#1B7C83',
-  brightGreen: '#1A7F37',
-  brightMagenta: '#7C5BC4',
-  brightRed: '#CF222E',
-  brightWhite: '#656D76',
-  brightYellow: '#7D4E00',
-  cyan: '#1B7C83',
-  green: '#116329',
-  magenta: '#8250DF',
-  red: '#A40E26',
-  white: '#57606A',
-  yellow: '#7D4E00',
-};
 
 function chromeColors(theme) {
   const t = theme?.accent ? theme : dark;
