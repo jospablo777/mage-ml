@@ -185,83 +185,14 @@ fn region_session(
         pipeline.stream.as_ref().map(|s| s.source.kind),
         Some(ConnectorKind::Kafka | ConnectorKind::Postgres)
     );
-    if blocks[0].language == Language::Window {
-        let block = &blocks[0];
-        let spec: mage_stream_core::window::WindowSpec =
-            serde_json::from_value(block.window.clone().unwrap_or(Value::Null))
-                .map_err(|e| format!("window block {}: {e}", block.uuid))?;
-        let stream = pipeline.stream.as_ref().expect("a stream");
-        // Offsets and log positions stay the same across restarts; queue tags do not.
-        let stable = matches!(
-            stream.source.kind,
-            ConnectorKind::Kafka | ConnectorKind::Postgres
-        );
-        let dir = state_dir.child(&crate::executor::sanitize(&block.uuid));
-        return Ok(Box::new(
-            crate::stream_window::WindowSession::new(
-                &block.uuid,
-                spec,
-                stream.time.clone(),
-                dir,
-                stable,
-            )
-            .map_err(|e| format!("window block {}: {e}", block.uuid))?
-            .exactly_once(crate::stream_python::exactly_once(pipeline)),
-        ));
-    }
-    if blocks[0].language == Language::Pattern {
-        let block = &blocks[0];
-        let named = |e: String| format!("pattern block {}: {e}", block.uuid);
-        let spec: mage_stream_core::pattern::PatternSpec =
-            serde_json::from_value(block.pattern.clone().unwrap_or(Value::Null))
-                .map_err(|e| named(e.to_string()))?;
-        let stream = pipeline.stream.as_ref().expect("a stream");
-        let dir = state_dir.child(&crate::executor::sanitize(&block.uuid));
-        return Ok(Box::new(
-            crate::stream_pattern::PatternSession::new(
-                &block.uuid,
-                spec,
-                stream.time.clone(),
-                dir,
-                stable_positions,
-            )
-            .map_err(named)?
-            .exactly_once(crate::stream_python::exactly_once(pipeline)),
-        ));
-    }
-    if blocks[0].language == Language::Lookup {
-        let block = &blocks[0];
-        let named = |e: String| format!("lookup block {}: {e}", block.uuid);
-        let mut spec: crate::stream_lookup::LookupSpec =
-            serde_json::from_value(block.lookup.clone().unwrap_or(Value::Null))
-                .map_err(|e| named(e.to_string()))?;
-        // The connection's env_var references, filled in as a connector's are.
-        let lookup = |name: &str| {
-            service
-                .extra_env
-                .iter()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| v.clone())
-                .or_else(|| std::env::var(name).ok())
-        };
-        spec.connection = io_config::render(&spec.connection, &lookup);
-        let fetch = match &spec.history {
-            Some(table) => mage_connector_postgres::lookup::PgLookup::history(
-                &spec.connection,
-                table,
-                &spec.match_column,
-            ),
-            None => mage_connector_postgres::lookup::PgLookup::new(
-                &spec.connection,
-                &spec.query,
-                &spec.match_column,
-            ),
+    let block = &blocks[0];
+    match block.language {
+        Language::Window => return window_session(pipeline, block, &state_dir, stable_positions),
+        Language::Pattern => {
+            return pattern_session(pipeline, block, &state_dir, stable_positions);
         }
-        .map_err(|e| named(e.message))?;
-        return Ok(Box::new(
-            crate::stream_lookup::LookupSession::new(&block.uuid, spec, Box::new(fetch), Some(log))
-                .map_err(named)?,
-        ));
+        Language::Lookup => return lookup_session(service, block, log),
+        _ => {}
     }
     let register = |views: Vec<(String, String, crate::keyed_state::StateView)>| {
         let mut registry = service
@@ -275,68 +206,10 @@ fn region_session(
     let broadcast = service
         .broadcast(&pipeline.uuid)
         .map_err(|e| format!("its broadcast values: {e}"))?;
-    if blocks[0].language == Language::Sql {
-        let block = &blocks[0];
-        let file = service.project_dir().join(&block.file);
-        let text = std::fs::read_to_string(&file)
-            .map_err(|e| format!("SQL block {}: reading {}: {e}", block.uuid, file.display()))?;
-        #[cfg(feature = "sql")]
-        {
-            let named = |e: String| format!("SQL block {}: {e}", block.uuid);
-            let mut session = crate::stream_sql::SqlSession::new(
-                &block.uuid,
-                &text,
-                broadcast,
-                crate::stream_sql::columns_of(&block.configuration).map_err(named)?,
-            )
-            .map_err(named)?;
-            if let Some(joins) = &block.joins {
-                // Temporal joins: each table a history lookup, its connection's env_var
-                // references filled in as a lookup block's are.
-                let spec: crate::stream_lookup::JoinsSpec =
-                    serde_json::from_value(joins.clone()).map_err(|e| named(e.to_string()))?;
-                spec.check().map_err(named)?;
-                let lookup = |name: &str| {
-                    service
-                        .extra_env
-                        .iter()
-                        .find(|(k, _)| k == name)
-                        .map(|(_, v)| v.clone())
-                        .or_else(|| std::env::var(name).ok())
-                };
-                let mut tables = Vec::with_capacity(spec.tables.len());
-                for table in spec.tables {
-                    let mut lookup_spec = table.lookup;
-                    lookup_spec.connection = io_config::render(&lookup_spec.connection, &lookup);
-                    // A history, or a plain table read as of PROCTIME().
-                    let fetch = mage_connector_postgres::lookup::PgLookup::history_or_table(
-                        &lookup_spec.connection,
-                        lookup_spec.history.as_deref().unwrap_or_default(),
-                        &lookup_spec.match_column,
-                    )
-                    .map_err(|e| named(e.message))?;
-                    let session = crate::stream_lookup::LookupSession::new(
-                        &block.uuid,
-                        lookup_spec,
-                        Box::new(fetch),
-                        Some(log.clone()),
-                    )
-                    .map_err(named)?;
-                    tables.push(crate::stream_sql::Join::new(&table.name, session));
-                }
-                session = session.with_joins(&spec.query, tables).map_err(named)?;
-            }
-            return Ok(Box::new(session));
-        }
-        #[cfg(not(feature = "sql"))]
-        return Err(format!(
-            "SQL block {}: this engine is built without SQL stream blocks (the sql feature); \
-             an export with a SQL stream block builds it with them ({} characters of SQL)",
-            block.uuid,
-            text.len()
-        ));
+    if block.language == Language::Sql {
+        return sql_session(service, block, broadcast, &log);
     }
-    if matches!(blocks[0].language, Language::Rust | Language::R) {
+    if matches!(block.language, Language::Rust | Language::R) {
         let session = crate::stream_rust::RustStreamSession::new(
             service.clone(),
             pipeline,
@@ -356,14 +229,13 @@ fn region_session(
         register(session.state_views());
         return Ok(Box::new(session));
     }
-    let pool =
-        service
-            .python_for(&blocks[0])
-            .cloned()
-            .ok_or_else(|| match &blocks[0].python_worker {
-                Some(alias) => format!("the service has no Python worker {alias}"),
-                None => "the stream has Python blocks but the service has no Python worker".into(),
-            })?;
+    let pool = service
+        .python_for(block)
+        .cloned()
+        .ok_or_else(|| match &block.python_worker {
+            Some(alias) => format!("the service has no Python worker {alias}"),
+            None => "the stream has Python blocks but the service has no Python worker".into(),
+        })?;
     let session = PythonStreamSession::new(
         pool,
         &service.project_dir(),
@@ -384,4 +256,166 @@ fn region_session(
     );
     register(session.state_views());
     Ok(Box::new(session))
+}
+
+/// A variable a connection's `env_var` references, as blocks see it: the service's block
+/// environment first, then its own.
+fn env_value(service: &Service, name: &str) -> Option<String> {
+    service
+        .extra_env
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.clone())
+        .or_else(|| std::env::var(name).ok())
+}
+
+fn window_session(
+    pipeline: &Pipeline,
+    block: &Block,
+    state_dir: &crate::state_files::StateFiles,
+    stable_positions: bool,
+) -> Result<Box<dyn TransformSession>, String> {
+    let spec: mage_stream_core::window::WindowSpec =
+        serde_json::from_value(block.window.clone().unwrap_or(Value::Null))
+            .map_err(|e| format!("window block {}: {e}", block.uuid))?;
+    let stream = pipeline.stream.as_ref().expect("a stream");
+    let dir = state_dir.child(&crate::executor::sanitize(&block.uuid));
+    Ok(Box::new(
+        crate::stream_window::WindowSession::new(
+            &block.uuid,
+            spec,
+            stream.time.clone(),
+            dir,
+            stable_positions,
+        )
+        .map_err(|e| format!("window block {}: {e}", block.uuid))?
+        .exactly_once(crate::stream_python::exactly_once(pipeline)),
+    ))
+}
+
+fn pattern_session(
+    pipeline: &Pipeline,
+    block: &Block,
+    state_dir: &crate::state_files::StateFiles,
+    stable_positions: bool,
+) -> Result<Box<dyn TransformSession>, String> {
+    let named = |e: String| format!("pattern block {}: {e}", block.uuid);
+    let spec: mage_stream_core::pattern::PatternSpec =
+        serde_json::from_value(block.pattern.clone().unwrap_or(Value::Null))
+            .map_err(|e| named(e.to_string()))?;
+    let stream = pipeline.stream.as_ref().expect("a stream");
+    let dir = state_dir.child(&crate::executor::sanitize(&block.uuid));
+    Ok(Box::new(
+        crate::stream_pattern::PatternSession::new(
+            &block.uuid,
+            spec,
+            stream.time.clone(),
+            dir,
+            stable_positions,
+        )
+        .map_err(named)?
+        .exactly_once(crate::stream_python::exactly_once(pipeline)),
+    ))
+}
+
+fn lookup_session(
+    service: &Arc<Service>,
+    block: &Block,
+    log: RunLog,
+) -> Result<Box<dyn TransformSession>, String> {
+    let named = |e: String| format!("lookup block {}: {e}", block.uuid);
+    let mut spec: crate::stream_lookup::LookupSpec =
+        serde_json::from_value(block.lookup.clone().unwrap_or(Value::Null))
+            .map_err(|e| named(e.to_string()))?;
+    // The connection's env_var references, filled in as a connector's are.
+    spec.connection = io_config::render(&spec.connection, &|name: &str| env_value(service, name));
+    let fetch = match &spec.history {
+        Some(table) => mage_connector_postgres::lookup::PgLookup::history(
+            &spec.connection,
+            table,
+            &spec.match_column,
+        ),
+        None => mage_connector_postgres::lookup::PgLookup::new(
+            &spec.connection,
+            &spec.query,
+            &spec.match_column,
+        ),
+    }
+    .map_err(|e| named(e.message))?;
+    Ok(Box::new(
+        crate::stream_lookup::LookupSession::new(&block.uuid, spec, Box::new(fetch), Some(log))
+            .map_err(named)?,
+    ))
+}
+
+#[cfg_attr(
+    not(feature = "sql"),
+    allow(
+        clippy::needless_pass_by_value,
+        clippy::unnecessary_wraps,
+        reason = "without the sql feature the block is only refused"
+    )
+)]
+fn sql_session(
+    service: &Arc<Service>,
+    block: &Block,
+    broadcast: Arc<crate::broadcast::Broadcast>,
+    log: &RunLog,
+) -> Result<Box<dyn TransformSession>, String> {
+    let file = service.project_dir().join(&block.file);
+    let text = std::fs::read_to_string(&file)
+        .map_err(|e| format!("SQL block {}: reading {}: {e}", block.uuid, file.display()))?;
+    #[cfg(feature = "sql")]
+    {
+        let named = |e: String| format!("SQL block {}: {e}", block.uuid);
+        let mut session = crate::stream_sql::SqlSession::new(
+            &block.uuid,
+            &text,
+            broadcast,
+            crate::stream_sql::columns_of(&block.configuration).map_err(named)?,
+        )
+        .map_err(named)?;
+        if let Some(joins) = &block.joins {
+            // Temporal joins: each table a history lookup, its connection's env_var
+            // references filled in as a lookup block's are.
+            let spec: crate::stream_lookup::JoinsSpec =
+                serde_json::from_value(joins.clone()).map_err(|e| named(e.to_string()))?;
+            spec.check().map_err(named)?;
+            let mut tables = Vec::with_capacity(spec.tables.len());
+            for table in spec.tables {
+                let mut lookup_spec = table.lookup;
+                lookup_spec.connection =
+                    io_config::render(&lookup_spec.connection, &|name: &str| {
+                        env_value(service, name)
+                    });
+                // A history, or a plain table read as of PROCTIME().
+                let fetch = mage_connector_postgres::lookup::PgLookup::history_or_table(
+                    &lookup_spec.connection,
+                    lookup_spec.history.as_deref().unwrap_or_default(),
+                    &lookup_spec.match_column,
+                )
+                .map_err(|e| named(e.message))?;
+                let session = crate::stream_lookup::LookupSession::new(
+                    &block.uuid,
+                    lookup_spec,
+                    Box::new(fetch),
+                    Some(log.clone()),
+                )
+                .map_err(named)?;
+                tables.push(crate::stream_sql::Join::new(&table.name, session));
+            }
+            session = session.with_joins(&spec.query, tables).map_err(named)?;
+        }
+        Ok(Box::new(session))
+    }
+    #[cfg(not(feature = "sql"))]
+    {
+        let _ = (broadcast, log);
+        Err(format!(
+            "SQL block {}: this engine is built without SQL stream blocks (the sql feature); \
+             an export with a SQL stream block builds it with them ({} characters of SQL)",
+            block.uuid,
+            text.len()
+        ))
+    }
 }
