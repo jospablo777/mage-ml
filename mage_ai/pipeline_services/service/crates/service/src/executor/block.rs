@@ -55,170 +55,26 @@ impl BlockTask {
             if self.cancel.is_cancelled() {
                 break;
             }
-            let _ = self
-                .service
-                .ledger
-                .start_block(&self.run_id, &self.block.uuid, attempt);
-            if attempt > 1 {
-                self.log.info(
-                    Some(&self.block.uuid),
-                    &format!("Attempt {attempt} of {attempts}."),
-                );
-            }
-            let _ = std::fs::remove_dir_all(&self.output_dir);
-            if let Err(error) = std::fs::create_dir_all(&self.output_dir) {
-                last_error = format!("could not create {}: {error}", self.output_dir.display());
-                break;
-            }
-            let started = std::time::Instant::now();
-            let mut span = attempt_span(
-                self.trace,
-                format!("block {}", self.block.uuid),
-                &[&self.block],
-                attempt,
-            );
-            let lineage = Attempt::start(
-                &self.pipeline_uuid,
-                &self.run_id,
-                &self.block.uuid,
-                self.block.language.as_str(),
-                &self.block.upstream,
-            );
-            let ran = self.run_once(span.traceparent()).await;
-            match &ran {
-                Ok(Ran::Skipped(reason)) => span.set("mage.block.skipped", reason.clone()),
-                Ok(Ran::Outputs(records)) => span.set(
-                    "mage.outputs",
-                    i64::try_from(records.len()).unwrap_or(i64::MAX),
-                ),
-                Err(failure) => span.fail(&failure.message),
-            }
-            span.end();
-            if let Some(lineage) = lineage {
-                let tables = self
-                    .tables
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .take();
-                let dir = &self.output_dir;
-                match &ran {
-                    Ok(Ran::Outputs(records)) => {
-                        lineage.finish(Outcome::Complete, None, records, dir, tables.as_ref());
-                    }
-                    Ok(Ran::Skipped(_)) => lineage.finish(Outcome::Complete, None, &[], dir, None),
-                    Err(_) if self.cancel.is_cancelled() => {
-                        lineage.finish(Outcome::Abort, None, &[], dir, None);
-                    }
-                    Err(failure) => {
-                        lineage.finish(Outcome::Fail, Some(&failure.message), &[], dir, None);
-                    }
+            let (ran, started) = match self.attempt(attempt, attempts).await {
+                Ok(ran) => ran,
+                Err(message) => {
+                    last_error = message;
+                    break;
                 }
-            }
+            };
             match ran {
-                Ok(Ran::Skipped(reason)) => {
-                    let _ = self.service.ledger.finish_block(
-                        &self.run_id,
-                        &self.block.uuid,
-                        BlockStatus::ConditionFailed,
-                        Some(&reason),
-                        &[],
-                    );
-                    self.log
-                        .info(Some(&self.block.uuid), &format!("Skipped: {reason}"));
-                    return BlockOutcome {
-                        block: self.block.uuid.clone(),
-                        result: Ok(Vec::new()),
-                        cancelled: false,
-                        skipped: true,
-                    };
-                }
-                Ok(Ran::Outputs(records)) => {
-                    let checked = match crate::contract::check_blocking(
-                        &self.block,
-                        &records,
-                        &self.output_dir,
-                        &self.log,
-                    )
-                    .await
-                    {
-                        Ok(()) => {
-                            crate::monitor::check_blocking(
-                                self.service.clone(),
-                                &self.pipeline_uuid,
-                                &self.block,
-                                &records,
-                                &self.output_dir,
-                                &self.log,
-                                &self.run_id,
-                            )
-                            .await
-                        }
-                        failed => failed,
-                    };
-                    if let Err(message) = checked {
-                        // The same data breaks the same rules on every attempt.
-                        self.service.observe_block(
-                            &self.pipeline_uuid,
-                            &self.block.uuid,
-                            started.elapsed(),
-                            false,
-                        );
-                        self.log.error(Some(&self.block.uuid), &message);
+                Ok(Ran::Skipped(reason)) => return self.skipped(&reason),
+                Ok(Ran::Outputs(records)) => match self.completed(records, started).await {
+                    Ok(outcome) => return outcome,
+                    // The same data breaks the same rules on every attempt.
+                    Err(message) => {
                         last_error = message;
                         break;
                     }
-                    let _ = self.service.ledger.finish_block(
-                        &self.run_id,
-                        &self.block.uuid,
-                        BlockStatus::Completed,
-                        None,
-                        &records,
-                    );
-                    // Done: its progress is not resumed again.
-                    let _ =
-                        std::fs::remove_dir_all(self.checkpoints.join(sanitize(&self.block.uuid)));
-                    self.service
-                        .keep_outputs(&self.run_id, &self.block.uuid, &records);
-                    self.log.info(
-                        Some(&self.block.uuid),
-                        &format!(
-                            "Completed in {:.2} s with {} output{}.",
-                            started.elapsed().as_secs_f64(),
-                            records.len(),
-                            if records.len() == 1 { "" } else { "s" }
-                        ),
-                    );
-                    self.service.observe_block(
-                        &self.pipeline_uuid,
-                        &self.block.uuid,
-                        started.elapsed(),
-                        true,
-                    );
-                    return BlockOutcome {
-                        block: self.block.uuid.clone(),
-                        result: Ok(records),
-                        cancelled: false,
-                        skipped: false,
-                    };
-                }
-                Err(BlockFailure {
-                    message,
-                    details,
-                    retryable,
-                }) => {
-                    self.service.observe_block(
-                        &self.pipeline_uuid,
-                        &self.block.uuid,
-                        started.elapsed(),
-                        false,
-                    );
-                    let mut text = message.clone();
-                    if !details.is_empty() {
-                        text.push('\n');
-                        text.push_str(details.trim_end());
-                    }
-                    self.log.error(Some(&self.block.uuid), &text);
-                    last_error = message;
+                },
+                Err(failure) => {
+                    let retryable = failure.retryable;
+                    last_error = self.failed_attempt(failure, started);
                     if !retryable || attempt == attempts || self.cancel.is_cancelled() {
                         break;
                     }
@@ -234,6 +90,193 @@ impl BlockTask {
                 }
             }
         }
+        self.ended(last_error)
+    }
+
+    /// One attempt, with its block run started, its span and its lineage, and when it
+    /// started; Err when its output folder cannot be made.
+    async fn attempt(
+        &self,
+        attempt: u32,
+        attempts: u32,
+    ) -> Result<(Result<Ran, BlockFailure>, std::time::Instant), String> {
+        let _ = self
+            .service
+            .ledger
+            .start_block(&self.run_id, &self.block.uuid, attempt);
+        if attempt > 1 {
+            self.log.info(
+                Some(&self.block.uuid),
+                &format!("Attempt {attempt} of {attempts}."),
+            );
+        }
+        let _ = std::fs::remove_dir_all(&self.output_dir);
+        std::fs::create_dir_all(&self.output_dir)
+            .map_err(|error| format!("could not create {}: {error}", self.output_dir.display()))?;
+        let started = std::time::Instant::now();
+        let mut span = attempt_span(
+            self.trace,
+            format!("block {}", self.block.uuid),
+            &[&self.block],
+            attempt,
+        );
+        let lineage = Attempt::start(
+            &self.pipeline_uuid,
+            &self.run_id,
+            &self.block.uuid,
+            self.block.language.as_str(),
+            &self.block.upstream,
+        );
+        let ran = self.run_once(span.traceparent()).await;
+        match &ran {
+            Ok(Ran::Skipped(reason)) => span.set("mage.block.skipped", reason.clone()),
+            Ok(Ran::Outputs(records)) => span.set(
+                "mage.outputs",
+                i64::try_from(records.len()).unwrap_or(i64::MAX),
+            ),
+            Err(failure) => span.fail(&failure.message),
+        }
+        span.end();
+        if let Some(lineage) = lineage {
+            self.finish_lineage(lineage, &ran);
+        }
+        Ok((ran, started))
+    }
+
+    /// The attempt's lineage event: its outputs and the tables it read and wrote, FAIL or
+    /// ABORT.
+    fn finish_lineage(&self, lineage: Attempt, ran: &Result<Ran, BlockFailure>) {
+        let tables = self
+            .tables
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let dir = &self.output_dir;
+        match ran {
+            Ok(Ran::Outputs(records)) => {
+                lineage.finish(Outcome::Complete, None, records, dir, tables.as_ref());
+            }
+            Ok(Ran::Skipped(_)) => lineage.finish(Outcome::Complete, None, &[], dir, None),
+            Err(_) if self.cancel.is_cancelled() => {
+                lineage.finish(Outcome::Abort, None, &[], dir, None);
+            }
+            Err(failure) => {
+                lineage.finish(Outcome::Fail, Some(&failure.message), &[], dir, None);
+            }
+        }
+    }
+
+    /// A conditional block whose condition did not hold.
+    fn skipped(&self, reason: &str) -> BlockOutcome {
+        let _ = self.service.ledger.finish_block(
+            &self.run_id,
+            &self.block.uuid,
+            BlockStatus::ConditionFailed,
+            Some(reason),
+            &[],
+        );
+        self.log
+            .info(Some(&self.block.uuid), &format!("Skipped: {reason}"));
+        BlockOutcome {
+            block: self.block.uuid.clone(),
+            result: Ok(Vec::new()),
+            cancelled: false,
+            skipped: true,
+        }
+    }
+
+    /// The block's outputs, checked against its contract and its blocking monitors, then
+    /// kept; Err with what broke a rule.
+    async fn completed(
+        &self,
+        records: Vec<Value>,
+        started: std::time::Instant,
+    ) -> Result<BlockOutcome, String> {
+        let checked = match crate::contract::check_blocking(
+            &self.block,
+            &records,
+            &self.output_dir,
+            &self.log,
+        )
+        .await
+        {
+            Ok(()) => {
+                crate::monitor::check_blocking(
+                    self.service.clone(),
+                    &self.pipeline_uuid,
+                    &self.block,
+                    &records,
+                    &self.output_dir,
+                    &self.log,
+                    &self.run_id,
+                )
+                .await
+            }
+            failed => failed,
+        };
+        if let Err(message) = checked {
+            self.service.observe_block(
+                &self.pipeline_uuid,
+                &self.block.uuid,
+                started.elapsed(),
+                false,
+            );
+            self.log.error(Some(&self.block.uuid), &message);
+            return Err(message);
+        }
+        let _ = self.service.ledger.finish_block(
+            &self.run_id,
+            &self.block.uuid,
+            BlockStatus::Completed,
+            None,
+            &records,
+        );
+        // Done: its progress is not resumed again.
+        let _ = std::fs::remove_dir_all(self.checkpoints.join(sanitize(&self.block.uuid)));
+        self.service
+            .keep_outputs(&self.run_id, &self.block.uuid, &records);
+        self.log.info(
+            Some(&self.block.uuid),
+            &format!(
+                "Completed in {:.2} s with {} output{}.",
+                started.elapsed().as_secs_f64(),
+                records.len(),
+                if records.len() == 1 { "" } else { "s" }
+            ),
+        );
+        self.service.observe_block(
+            &self.pipeline_uuid,
+            &self.block.uuid,
+            started.elapsed(),
+            true,
+        );
+        Ok(BlockOutcome {
+            block: self.block.uuid.clone(),
+            result: Ok(records),
+            cancelled: false,
+            skipped: false,
+        })
+    }
+
+    /// Logs a failed attempt with its details; its message.
+    fn failed_attempt(&self, failure: BlockFailure, started: std::time::Instant) -> String {
+        self.service.observe_block(
+            &self.pipeline_uuid,
+            &self.block.uuid,
+            started.elapsed(),
+            false,
+        );
+        let mut text = failure.message.clone();
+        if !failure.details.is_empty() {
+            text.push('\n');
+            text.push_str(failure.details.trim_end());
+        }
+        self.log.error(Some(&self.block.uuid), &text);
+        failure.message
+    }
+
+    /// The block run cancelled, or failed with the last attempt's error.
+    fn ended(&self, last_error: String) -> BlockOutcome {
         let cancelled = self.cancel.is_cancelled();
         let (status, error) = if cancelled {
             (BlockStatus::Cancelled, "the run was cancelled".to_string())
