@@ -127,6 +127,16 @@ fn contract_compatibility(old: String, new: String) -> PyResult<String> {
     json(&crate::contract::compatibility(&old, &new).map_err(to_python)?)
 }
 
+/// A CSV, TSV or JSON lines file converted to Parquet for Column Atlas (files.rs). The
+/// answer is JSON: {"as_text": null} or the reason every column was read as text.
+#[pyfunction]
+fn convert_text_table(py: Python<'_>, source: String, target: String) -> PyResult<String> {
+    let result = py
+        .detach(|| crate::files::convert_text_table(&source, &target))
+        .map_err(to_python)?;
+    json(&result)
+}
+
 /// Column profiles of a Parquet file (JSON), for monitoring: missing values, bin counts
 /// of numeric columns, frequent values, temporal ranges.
 #[pyfunction]
@@ -650,6 +660,7 @@ fn worker_lock_diff(old: String, new: String) -> PyResult<String> {
 
 #[pymodule]
 fn column_atlas_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(convert_text_table, module)?)?;
     module.add_function(wrap_pyfunction!(log_window, module)?)?;
     module.add_function(wrap_pyfunction!(plan_pipeline, module)?)?;
     module.add_function(wrap_pyfunction!(worker_lock_size, module)?)?;

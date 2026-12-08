@@ -560,6 +560,7 @@
               "guides/pipelines/daily-sales-report",
               "guides/pipelines/data-apps",
               "guides/pipelines/sales-explorer-app",
+              "guides/pipelines/explore-data-files",
               "guides/pipelines/typed-run-variables",
               "guides/pipelines/run-timeline",
               "guides/pipelines/model-rollout",

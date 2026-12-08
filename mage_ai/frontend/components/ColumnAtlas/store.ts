@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 
-import { AtlasFilter, AtlasSort, AtlasSource } from './types';
+import { AtlasFilter, AtlasSort, AtlasSource, isFileSource } from './types';
 
 // The view of one output, shared by its inline and expanded explorers, so expanding keeps
 // the filters, sort and selected column.
@@ -17,6 +17,9 @@ const states = new Map<string, AtlasViewState>();
 const listeners = new Map<string, Set<() => void>>();
 
 export function sourceKey(source: AtlasSource): string {
+  if (isFileSource(source)) {
+    return `file|${source.file_path}`;
+  }
   return [
     source.pipeline_uuid,
     source.block_uuid,

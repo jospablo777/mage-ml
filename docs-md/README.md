@@ -379,6 +379,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Make a daily sales report](guides/pipelines/daily-sales-report.md)
 - [Data apps](guides/pipelines/data-apps.md)
 - [Make a sales explorer app](guides/pipelines/sales-explorer-app.md)
+- [Explore the data files of a project](guides/pipelines/explore-data-files.md)
 - [Check a report's run variables](guides/pipelines/typed-run-variables.md)
 - [Find where a run's time goes](guides/pipelines/run-timeline.md)
 - [Roll out a new model version](guides/pipelines/model-rollout.md)

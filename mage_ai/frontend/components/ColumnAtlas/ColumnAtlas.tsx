@@ -357,9 +357,9 @@ export function ColumnAtlas({
           <div className="ca-title">
             <strong title={metadata.label}>{metadata.label}</strong>
             <span>
-              {count === null && !countError ? 'Counting rows…' : `${formatCount(count)} rows`}
+              {count === null && !countError ? 'Counting rows…' : `${formatCount(count)} ${count === 1 ? 'row' : 'rows'}`}
               {view.filters.length > 0 && count !== null && ` of ${formatCount(metadata.row_count)}`}
-              {` × ${formatCount(columns.length)} columns`}
+              {` × ${formatCount(columns.length)} ${columns.length === 1 ? 'column' : 'columns'}`}
             </span>
           </div>
           <div className="ca-actions">

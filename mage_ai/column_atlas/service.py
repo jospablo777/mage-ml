@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from mage_ai.column_atlas.errors import AtlasInvalidRequest, AtlasUnavailable
 from mage_ai.column_atlas.pool import WorkerPool
-from mage_ai.column_atlas.sources import ResolvedSource, Source
+from mage_ai.column_atlas.sources import ResolvedSource
 
 ACTIONS = ('metadata', 'count', 'rows', 'summaries')
 MAX_ROWS = 512
@@ -140,7 +140,7 @@ class ColumnAtlasService:
         return key, request
 
     async def query(
-        self, action: str, source: Source, resolved: ResolvedSource, payload: Dict[str, Any],
+        self, action: str, source, resolved: ResolvedSource, payload: Dict[str, Any],
     ) -> Dict[str, Any]:
         key, request = self.request(action, resolved, payload)
         cached = self.cache.get(key)
@@ -158,6 +158,8 @@ class ColumnAtlasService:
             size = len(raw)
             if action == 'metadata':
                 result = dict(parsed, label=resolved.label, source_version=version)
+                if resolved.note:
+                    result['note'] = resolved.note
             elif action == 'summaries':
                 result = dict(summaries=parsed, source_version=version)
             else:

@@ -11,6 +11,10 @@ import {
 } from '@oracle/icons';
 import { FileExtensionEnum } from '@interfaces/FileType';
 
+const DATA_FILE_EXTENSIONS = [
+  'arrow', 'feather', 'ipc', 'jsonl', 'ndjson', 'parquet', 'pq', 'tab', 'tsv',
+];
+
 export const FILE_EXTENSION_ICON_MAPPING = {
   [FileExtensionEnum.CSV]: Table,
   [FileExtensionEnum.JSON]: Code,
@@ -22,6 +26,8 @@ export const FILE_EXTENSION_ICON_MAPPING = {
   [FileExtensionEnum.TXT]: Alphabet,
   [FileExtensionEnum.YAML]: List,
   [FileExtensionEnum.YML]: List,
+  // Data files, which open in Column Atlas.
+  ...Object.fromEntries(DATA_FILE_EXTENSIONS.map(extension => [extension, Table])),
 };
 
 export const FILE_EXTENSION_COLOR_MAPPING = {
@@ -35,4 +41,5 @@ export const FILE_EXTENSION_COLOR_MAPPING = {
   [FileExtensionEnum.TXT]: '#C7CDDA', // Light grayish blue
   [FileExtensionEnum.YAML]: '#95ECE2', // Pale teal
   [FileExtensionEnum.YML]: '#95ECE2', // Pale teal
+  ...Object.fromEntries(DATA_FILE_EXTENSIONS.map(extension => [extension, '#C7CDDA'])),
 };

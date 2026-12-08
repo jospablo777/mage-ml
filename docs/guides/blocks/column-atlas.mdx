@@ -17,6 +17,10 @@ times, so sorting, filters and summaries work on the periods. Other outputs, and
 plain table as before. Printed text and errors show above the output, in full, as
 always.
 
+Data files of the project open in ColumnAtlas too: a click on a CSV, TSV, JSON lines,
+Parquet or Arrow file in the file tree shows it as a table instead of its text. See
+[Explore the data files of a project](/guides/pipelines/explore-data-files).
+
 ## What it shows
 
 <Frame>
@@ -90,6 +94,9 @@ Set these in the environment of the MageML server.
 | `MAGE_COLUMN_ATLAS_TIMEOUT_SECONDS` | `30` | Deadline of one query; a query past it stops its process, and a new one starts |
 | `MAGE_COLUMN_ATLAS_WORKER_MEMORY_MB` | `4096` | Memory limit of a query process, on Linux |
 | `MAGE_COLUMN_ATLAS_CACHE_MB` | `32` | Results cached in the server process |
+| `MAGE_COLUMN_ATLAS_FILE_CACHE_MB` | `4096` | Disk for the copies of CSV and JSON lines files; the least recently opened go first. A file larger than this is not opened as a table |
+| `MAGE_COLUMN_ATLAS_FILE_CACHE_DIR` | `<MAGE_DATA_DIR>/column_atlas/files` | Where those copies are kept, outside the project |
+| `MAGE_COLUMN_ATLAS_CONVERT_TIMEOUT_SECONDS` | `600` | Deadline of reading one data file the first time |
 
 Queries run in their own processes, so a slow or failing query never blocks the web
 server or the notebook kernel. Anyone who can view a pipeline can explore its outputs;

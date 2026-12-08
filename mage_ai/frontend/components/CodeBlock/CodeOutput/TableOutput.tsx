@@ -5,7 +5,7 @@ import { useEffect, useMemo } from 'react';
 import DataTable from '@components/DataTable';
 import Link from '@oracle/elements/Link';
 import api from '@api';
-import { AtlasSource, ColumnAtlasOutput } from '@components/ColumnAtlas';
+import { BlockAtlasSource, ColumnAtlasOutput } from '@components/ColumnAtlas';
 import { DatasetType, freshnessText } from '@components/DatasetWorkspace';
 import FlexContainer from '@oracle/components/FlexContainer';
 import Spacing from '@oracle/elements/Spacing';
@@ -18,7 +18,7 @@ import { containsOnlySpecialCharacters, containsHTML, pluralize } from '@utils/s
 import { isObject } from '@utils/hash';
 
 // The stored output a table shows, without its variable: ColumnAtlas explores it.
-export type TableOutputSource = Omit<AtlasSource, 'variable_uuid'>;
+export type TableOutputSource = Omit<BlockAtlasSource, 'variable_uuid'>;
 
 type TableOutputProps = {
   atlasSource?: TableOutputSource;

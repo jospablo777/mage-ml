@@ -101,6 +101,9 @@ test.beforeAll(async ({ playwright }, testInfo) => {
 
 test.afterAll(async () => {
   await api.deletePipelineAndFiles(pipelineUUID);
+  // The exporter's file, in the project's root.
+  await api.call('DELETE', `files/${encodeURIComponent(`realistic_${SUFFIX}.parquet`)}`)
+    .catch(() => null);
   await apiContext.dispose();
 });
 

@@ -22,13 +22,25 @@ export type FilterOperator =
   | 'is_false'
   | 'is_nan';
 
-export interface AtlasSource {
+export interface BlockAtlasSource {
   block_run_id?: number | null;
   block_uuid: string;
   pipeline_uuid: string;
   // A change preview's output, in the preview's own partition.
   preview_id?: string;
   variable_uuid: string;
+}
+
+// A data file of the project (CSV, Parquet, ...), as the file tree names it
+// (mage_ai/column_atlas/files.py).
+export interface FileAtlasSource {
+  file_path: string;
+}
+
+export type AtlasSource = BlockAtlasSource | FileAtlasSource;
+
+export function isFileSource(source: AtlasSource): source is FileAtlasSource {
+  return typeof (source as FileAtlasSource).file_path === 'string';
 }
 
 export interface AtlasColumn {
@@ -44,7 +56,10 @@ export interface AtlasColumn {
 
 export interface AtlasMetadata {
   columns: AtlasColumn[];
+  // Data files: the file's size, and why its columns were read as text, if they were.
+  file_bytes?: number;
   label: string;
+  note?: string;
   row_count: number;
   source_version: string;
   version: number;
@@ -98,4 +113,11 @@ export interface ColumnSummary {
   missing: number;
   other_count?: number;
   top_values: TopValue[];
+}
+
+// A data file being converted for Column Atlas: the metadata request answers this at once.
+export interface AtlasReading {
+  bytes: number;
+  seconds: number;
+  state: 'reading';
 }

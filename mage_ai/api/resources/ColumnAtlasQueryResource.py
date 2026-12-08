@@ -18,12 +18,14 @@ class ColumnAtlasQueryResource(GenericResource):
     @classmethod
     @safe_db_query
     async def create(cls, payload: Dict, user, **kwargs) -> 'ColumnAtlasQueryResource':
-        from mage_ai.column_atlas import masking
+        from mage_ai.column_atlas import files, masking
         from mage_ai.column_atlas.service import get_service
         from mage_ai.column_atlas.sources import parse_source, resolve, source_dict
         from mage_ai.data_preparation import column_tags
 
         action = payload.get('action')
+        if files.is_file_source(payload.get('source')):
+            return await cls._file_query(action, payload, user, **kwargs)
         try:
             service = get_service()
             source = parse_source(payload.get('source'))
@@ -54,4 +56,35 @@ class ColumnAtlasQueryResource(GenericResource):
                 errors=[],
             ))
         return cls(dict(action=action, result=result, source=source_dict(source)),
+                   user, **kwargs)
+
+    @classmethod
+    async def _file_query(cls, action, payload: Dict, user, **kwargs):
+        """A data file of the project (column_atlas/files.py). Files carry no column tags;
+        the policy asks what reading the file's text asks (viewer on the project)."""
+        from mage_ai.column_atlas import files
+        from mage_ai.column_atlas.service import get_service
+
+        source = None
+        try:
+            service = get_service()
+            source = files.parse_file_source(payload.get('source'))
+            try:
+                resolved = files.resolve(source)
+            except files.AtlasReading as reading:
+                if action != 'metadata':
+                    raise
+                return cls(dict(action=action, result=reading.result(),
+                                source=files.source_dict(source)), user, **kwargs)
+            result = await service.query(action, source, resolved, payload)
+            if action == 'metadata':
+                result = dict(result, file_bytes=resolved.size)
+        except AtlasError as error:
+            raise ApiError(dict(
+                code=error.status,
+                message=str(error),
+                type='column_atlas_error',
+                errors=[],
+            ))
+        return cls(dict(action=action, result=result, source=files.source_dict(source)),
                    user, **kwargs)

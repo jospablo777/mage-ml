@@ -49,6 +49,10 @@ class ResolvedSource:
     # Changes whenever the output is written again: block outputs are replaced, not edited.
     generation: str
     label: str
+    # Said with the metadata, such as why a CSV's columns were read as text.
+    note: Optional[str] = None
+    # A data file's own size (not its converted copy's).
+    size: Optional[int] = None
 
 
 def _name(value: Any, field: str) -> str:

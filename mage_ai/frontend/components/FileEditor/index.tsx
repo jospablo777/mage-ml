@@ -14,6 +14,7 @@ import BlockType, { BlockRequestPayloadType, BlockTypeEnum } from '@interfaces/B
 import Button from '@oracle/elements/Button';
 import ButtonGroup from '@oracle/elements/Button/ButtonGroup';
 import CodeEditor from '@components/CodeEditor';
+import { DataFileView, isDataFilePath, isTextDataFilePath } from '@components/ColumnAtlas';
 import ErrorsType from '@interfaces/ErrorsType';
 import FileType, {
   FILE_EXTENSION_TO_LANGUAGE_MAPPING,
@@ -130,7 +131,13 @@ function FileEditor({
 
   const { data: serverStatus } = api.statuses.list();
   const repoPath = useMemo(() => serverStatus?.statuses?.[0]?.repo_path, [serverStatus]);
-  const { data } = api.file_contents.detail(filePath);
+  // A data file (CSV, Parquet, ...) opens as a table in Column Atlas: its text is not
+  // fetched, so a large file never reaches the browser whole. Text formats can still be
+  // opened as text (components/ColumnAtlas/DataFileView.tsx).
+  const [dataFileAsText, setDataFileAsText] = useState<boolean>(false);
+  const showDataTable = isDataFilePath(filePath) && !dataFileAsText;
+  useEffect(() => setDataFileAsText(false), [filePath]);
+  const { data } = api.file_contents.detail(showDataTable ? null : filePath);
   useEffect(() => {
     if (data?.file_content) {
       setFile(data.file_content);
@@ -468,7 +475,16 @@ function FileEditor({
 
   return (
     <div ref={containerRefProp ? null : containerRef}>
-      {!hideHeaderButtons && (
+      {showDataTable && (
+        <Spacing p={1}>
+          <DataFileView
+            filePath={filePath}
+            onOpenText={isTextDataFilePath(filePath) ? () => setDataFileAsText(true) : null}
+          />
+        </Spacing>
+      )}
+
+      {!showDataTable && !hideHeaderButtons && (
         <Spacing p={2}>
           <FlexContainer justifyContent="space-between">
             <ButtonGroup>
@@ -504,7 +520,7 @@ function FileEditor({
         </Spacing>
       )}
 
-      {codeEditorEl}
+      {!showDataTable && codeEditorEl}
 
       {filePath === SpecialFileEnum.REQS_TXT && installPackagesButtonEl}
     </div>
