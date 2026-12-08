@@ -51,6 +51,10 @@ Create a project, start the server, run pipelines and look into their runs.
 
 - `mage approvals`: List the block runs that wait for an approval.
 - `mage approve`: Approve a block run that waits for an approval, or reject it with --reject.
+- `mage backfills cancel`: Cancel a backfill: its runs not yet finished are cancelled; finished ones stay.
+- `mage backfills create`: Create a backfill: a run of the pipeline for each date from --start to --end, every --every. It says how many runs that is; --run starts them, otherwise mage backfills run does. Each run gets the date as execution_date (and ds, hr) in its variables.
+- `mage backfills list`: List the project's backfills: range, interval, status and their runs by status.
+- `mage backfills run`: Start a backfill: its runs are created, and the server's scheduler runs them.
 - `mage golden compare`: Compare a run with `golden/<pipeline>.yaml:` each block equal or different (rows, columns, values), and each effect count. Exits with 1 when anything differs.
 - `mage golden record`: Write `golden/<pipeline>.yaml` from a completed run: a fingerprint of each block's outputs and the counts of the effect probes the file declares.
 - `mage health`: Show how a pipeline is doing: its runs over 30 days (a strip of statuses, success rates, p50 and p95 durations), the blocks that failed with their last error, and its triggers; a dashboard that refreshes itself. Exits with 3 when the pipeline is failing or degraded (--once, --json), for cron and CI.

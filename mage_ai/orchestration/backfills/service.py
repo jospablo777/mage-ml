@@ -162,7 +162,9 @@ def cancel_backfill(backfill: Backfill) -> None:
         pipeline_run.update(status=PipelineRun.PipelineRunStatus.CANCELLED)
 
     backfill.update(status=Backfill.Status.CANCELLED)
-    backfill.pipeline_schedule.update(status=ScheduleStatus.INACTIVE)
+    # A backfill that never started has no trigger yet.
+    if backfill.pipeline_schedule is not None:
+        backfill.pipeline_schedule.update(status=ScheduleStatus.INACTIVE)
 
 
 def __build_variables_list(backfill: Backfill) -> List[Dict]:

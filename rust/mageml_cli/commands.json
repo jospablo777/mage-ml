@@ -148,6 +148,181 @@
    ]
   },
   {
+   "path": "backfills cancel",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Cancel a backfill: its runs not yet finished are cancelled; finished ones stay.",
+   "paragraphs": [
+    "Cancel a backfill: its runs not yet finished are cancelled; finished ones stay."
+   ],
+   "usage": "mage backfills cancel [OPTIONS] PROJECT_PATH BACKFILL",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "backfill",
+     "kind": "argument",
+     "help": "the backfill, by id or by name.",
+     "default": null,
+     "required": true
+    }
+   ],
+   "examples": [
+    {
+     "title": "Cancel it (runs not finished are cancelled; finished ones stay)",
+     "run": "mage backfills cancel demo january",
+     "output": "Cancelled backfill january.\n"
+    }
+   ]
+  },
+  {
+   "path": "backfills create",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Create a backfill: a run of the pipeline for each date from --start to --end, every --every. It says how many runs that is; --run starts them, otherwise mage backfills run does. Each run gets the date as execution_date (and ds, hr) in its variables.",
+   "paragraphs": [
+    "Create a backfill: a run of the pipeline for each date from --start to --end, every --every. It says how many runs that is; --run starts them, otherwise mage backfills run does. Each run gets the date as execution_date (and ds, hr) in its variables."
+   ],
+   "usage": "mage backfills create [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "the pipeline to run for each date.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--name",
+     "kind": "option",
+     "help": "the backfill's name.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--start",
+     "kind": "option",
+     "help": "the first execution date, \"2026-01-01\" or \"2026-01-01 06:00\" (UTC).",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--end",
+     "kind": "option",
+     "help": "the last execution date, as --start.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--every",
+     "kind": "option",
+     "help": "the interval between dates: a number and a unit (second, minute, hour, day, week, month, year), \"1 day\" by default.",
+     "default": "1 day",
+     "required": false
+    },
+    {
+     "name": "--var",
+     "kind": "option",
+     "help": "a run variable, key=value (repeatable).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--run",
+     "kind": "option",
+     "help": "start it at once (otherwise: mage backfills run).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "A run for each day of January, not started yet",
+     "run": "mage backfills create demo example_pipeline --name january --start 2026-01-01 --end 2026-01-31",
+     "output": "Created backfill january (id 1) of example_pipeline: 31 runs, 2026-01-01T00:00 to 2026-01-31T00:00, every 1 day.\nNot started: mage backfills run <project> 1 starts it.\n"
+    }
+   ]
+  },
+  {
+   "path": "backfills list",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "List the project's backfills: range, interval, status and their runs by status.",
+   "paragraphs": [
+    "List the project's backfills: range, interval, status and their runs by status."
+   ],
+   "usage": "mage backfills list [OPTIONS] PROJECT_PATH",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "only this pipeline's backfills.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys) instead of a table.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "The project's backfills and their runs",
+     "run": "mage backfills list demo",
+     "output": "ID  PIPELINE          NAME     STATUS       FROM              TO                EVERY  RUNS\n1   example_pipeline  january  not started  2026-01-01T00:00  2026-01-31T00:00  1 day\n"
+    }
+   ]
+  },
+  {
+   "path": "backfills run",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Start a backfill: its runs are created, and the server's scheduler runs them.",
+   "paragraphs": [
+    "Start a backfill: its runs are created, and the server's scheduler runs them."
+   ],
+   "usage": "mage backfills run [OPTIONS] PROJECT_PATH BACKFILL",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "backfill",
+     "kind": "argument",
+     "help": "the backfill, by id or by name.",
+     "default": null,
+     "required": true
+    }
+   ],
+   "examples": []
+  },
+  {
    "path": "clean-cached-variables",
    "page": "maintenance",
    "hidden": false,

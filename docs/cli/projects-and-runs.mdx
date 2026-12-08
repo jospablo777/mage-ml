@@ -43,6 +43,10 @@ stateDiagram-v2
 | --- | --- |
 | [`mage approvals`](#mage-approvals) | List the block runs that wait for an approval. |
 | [`mage approve`](#mage-approve) | Approve a block run that waits for an approval, or reject it with --reject. |
+| [`mage backfills cancel`](#mage-backfills-cancel) | Cancel a backfill: its runs not yet finished are cancelled; finished ones stay. |
+| [`mage backfills create`](#mage-backfills-create) | Create a backfill: a run of the pipeline for each date from --start to --end, every --every. It says how many runs that is; --run starts them, otherwise mage backfills run does. Each run gets the date as execution_date (and ds, hr) in its variables. |
+| [`mage backfills list`](#mage-backfills-list) | List the project's backfills: range, interval, status and their runs by status. |
+| [`mage backfills run`](#mage-backfills-run) | Start a backfill: its runs are created, and the server's scheduler runs them. |
 | [`mage golden compare`](#mage-golden-compare) | Compare a run with `golden/<pipeline>.yaml:` each block equal or different (rows, columns, values), and each effect count. Exits with 1 when anything differs. |
 | [`mage golden record`](#mage-golden-record) | Write `golden/<pipeline>.yaml` from a completed run: a fingerprint of each block's outputs and the counts of the effect probes the file declares. |
 | [`mage health`](#mage-health) | Show how a pipeline is doing: its runs over 30 days (a strip of statuses, success rates, p50 and p95 durations), the blocks that failed with their last error, and its triggers; a dashboard that refreshes itself. Exits with 3 when the pipeline is failing or degraded (--once, --json), for cron and CI. |
@@ -112,6 +116,88 @@ mage approve [OPTIONS] PROJECT_PATH BLOCK_RUN_ID
 | `BLOCK_RUN_ID` | the block run that waits (mage approvals). (required) |
 | `--reject, --no-reject` | reject it instead: the block fails. |
 | `--comment` | why, kept with the decision. |
+
+## mage backfills cancel
+
+Cancel a backfill: its runs not yet finished are cancelled; finished ones stay.
+
+```text
+mage backfills cancel [OPTIONS] PROJECT_PATH BACKFILL
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `BACKFILL` | the backfill, by id or by name. (required) |
+
+**Cancel it (runs not finished are cancelled; finished ones stay)**
+
+```bash
+$ mage backfills cancel demo january
+Cancelled backfill january.
+```
+
+## mage backfills create
+
+Create a backfill: a run of the pipeline for each date from --start to --end, every --every. It says how many runs that is; --run starts them, otherwise mage backfills run does. Each run gets the date as execution_date (and ds, hr) in its variables.
+
+```text
+mage backfills create [OPTIONS] PROJECT_PATH PIPELINE_UUID
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PIPELINE_UUID` | the pipeline to run for each date. (required) |
+| `--name` | the backfill's name. (required) |
+| `--start` | the first execution date, "2026-01-01" or "2026-01-01 06:00" (UTC). (required) |
+| `--end` | the last execution date, as --start. (required) |
+| `--every` | the interval between dates: a number and a unit (second, minute, hour, day, week, month, year), "1 day" by default. (default `1 day`) |
+| `--var` | a run variable, key=value (repeatable). |
+| `--run` | start it at once (otherwise: mage backfills run). |
+
+**A run for each day of January, not started yet**
+
+```bash
+$ mage backfills create demo example_pipeline --name january --start 2026-01-01 --end 2026-01-31
+Created backfill january (id 1) of example_pipeline: 31 runs, 2026-01-01T00:00 to 2026-01-31T00:00, every 1 day.
+Not started: mage backfills run <project> 1 starts it.
+```
+
+## mage backfills list
+
+List the project's backfills: range, interval, status and their runs by status.
+
+```text
+mage backfills list [OPTIONS] PROJECT_PATH
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `--pipeline` | only this pipeline's backfills. |
+| `--json` | print JSON (documented keys) instead of a table. |
+
+**The project's backfills and their runs**
+
+```bash
+$ mage backfills list demo
+ID  PIPELINE          NAME     STATUS       FROM              TO                EVERY  RUNS
+1   example_pipeline  january  not started  2026-01-01T00:00  2026-01-31T00:00  1 day
+```
+
+## mage backfills run
+
+Start a backfill: its runs are created, and the server's scheduler runs them.
+
+```text
+mage backfills run [OPTIONS] PROJECT_PATH BACKFILL
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `BACKFILL` | the backfill, by id or by name. (required) |
 
 ## mage golden compare
 

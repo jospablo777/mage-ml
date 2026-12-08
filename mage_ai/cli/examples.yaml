@@ -354,6 +354,26 @@ triggers create:
   output: |
     Created trigger example_pipeline/hourly_refresh (id 3, time, @hourly, inactive).
     It is inactive: mage triggers on <project> 3 starts it.
+backfills create:
+- title: A run for each day of January, not started yet
+  run: mage backfills create demo example_pipeline --name january --start 2026-01-01 --end 2026-01-31
+  output: |
+    Created backfill january (id 1) of example_pipeline: 31 runs, 2026-01-01T00:00 to 2026-01-31T00:00, every 1 day.
+    Not started: mage backfills run <project> 1 starts it.
+  runs: true
+backfills list:
+- title: The project's backfills and their runs
+  run: mage backfills list demo
+  output: |
+    ID  PIPELINE          NAME     STATUS       FROM              TO                EVERY  RUNS
+    1   example_pipeline  january  not started  2026-01-01T00:00  2026-01-31T00:00  1 day
+  runs: true
+backfills cancel:
+- title: Cancel it (runs not finished are cancelled; finished ones stay)
+  run: mage backfills cancel demo january
+  output: |
+    Cancelled backfill january.
+  runs: true
 secrets set:
 - title: A secret from standard input (the value stays out of the shell's history)
   run: echo "$WAREHOUSE_TOKEN" | mage secrets set demo warehouse_token
