@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 from unittest import mock
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import yaml
 from tornado.httpclient import HTTPRequest
@@ -171,6 +171,79 @@ class AppProxyTest(AsyncHTTPTestCase, DBTestCase):
         self.assertEqual(parse_qs(location.query)['redirect_url'], ['/apps/sales_app/'])
         self.assertEqual(self.call('/apps/sales_app/api', method='POST', body='{}').code, 401)
 
+    def test_an_apps_page_keeps_to_its_own_address(self):
+        # G7: the app runs on MageML's origin, so the browser sends the reader's session
+        # with its scripts' requests. Its answers say where those may go.
+        response = self.call('/apps/sales_app/', self.viewer)
+        host = f'127.0.0.1:{self.get_http_port()}'
+        policies = response.headers.get_list('Content-Security-Policy')
+        self.assertEqual(len(policies), 1)
+        directives = dict(d.split(' ', 1) for d in policies[0].split('; '))
+        self.assertEqual(directives['connect-src'].split(), [
+            f'http://{host}/apps/sales_app/', f'https://{host}/apps/sales_app/',
+            f'ws://{host}/apps/sales_app/', f'wss://{host}/apps/sales_app/'])
+        self.assertEqual(directives['object-src'], "'none'")
+        for name in ('frame-src', 'form-action', 'worker-src'):
+            self.assertIn(f'http://{host}/apps/sales_app/', directives[name])
+        self.assertEqual(response.headers['Cross-Origin-Opener-Policy'], 'same-origin')
+
+    def test_an_app_cannot_set_headers_for_the_whole_origin(self):
+        response = self.call('/apps/sales_app/origin-headers', self.viewer)
+        self.assertEqual(response.code, 200)
+        for name in ('Service-Worker-Allowed', 'Clear-Site-Data', 'Strict-Transport-Security',
+                     'Alt-Svc', 'NEL', 'Report-To', 'Reporting-Endpoints'):
+            self.assertNotIn(name, response.headers, name)
+        self.assertEqual(response.headers.get_list('Cross-Origin-Opener-Policy'),
+                         ['same-origin'])
+        # The app's own policy stays: browsers apply both, which only narrows.
+        self.assertIn("img-src 'self'", response.headers.get_list('Content-Security-Policy'))
+        self.assertEqual(response.headers.get_list('Set-Cookie'), ['app_c=3; Path=/'])
+
+    def test_an_app_redirects_its_scripts_only_inside_its_address(self):
+        fetch = {'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty'}
+        page = {'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document'}
+        host = f'127.0.0.1:{self.get_http_port()}'
+        for to in ('/api/statuses', f'http://{host}/pipelines', '//127.0.0.1/api/x',
+                   '/apps/sales_app/../../api/statuses', '/apps/sales_app/%2e%2e/x',
+                   '/apps/board_app/', '/apps/sales_appx/'):
+            with self.subTest(to=to):
+                # A script's fetch would follow it with the reader's session.
+                refused = self.call(f'/apps/sales_app/away?to={quote(to)}', self.viewer,
+                                    headers=fetch)
+                self.assertEqual(refused.code, 502)
+                self.assertIn(b'redirected outside its address', refused.body)
+                self.assertNotIn('Location', refused.headers)
+                # Without the browser's word that it opens a page: refused too.
+                self.assertEqual(self.call(f'/apps/sales_app/away?to={quote(to)}',
+                                           self.viewer).code, 502)
+        # A page the browser opens leaves the app for MageML's pages, its script gone.
+        moved = self.call('/apps/sales_app/away?to=/pipelines', self.viewer, headers=page)
+        self.assertEqual((moved.code, moved.headers['Location']), (302, '/pipelines'))
+        # A form's POST kept as a POST (307) to the API: refused even for a page.
+        posted = self.call('/apps/sales_app/away?to=/api/pipelines&code=307', self.viewer,
+                           headers=page, method='POST', body='{}')
+        self.assertEqual(posted.code, 502)
+        # Inside the app, and to other sites: as before.
+        for to in ('/apps/sales_app/next', 'https://elsewhere.example/x'):
+            with self.subTest(to=to):
+                moved = self.call(f'/apps/sales_app/away?to={quote(to)}', self.viewer,
+                                  headers=fetch)
+                self.assertEqual((moved.code, moved.headers['Location']), (302, to))
+
+    def test_the_allowed_origins_of_app_yaml_reach_the_policy(self):
+        folder = Path(self.repo_path, data_apps.APPS_FOLDER, 'sales_app')
+        (folder / 'app.yaml').write_text(yaml.safe_dump(dict(
+            framework='streamlit',
+            allow=['https://api.mapbox.com', 'wss://feed.example', 'http://127.0.0.1:1'])))
+        policy = self.call('/apps/sales_app/', self.viewer).headers['Content-Security-Policy']
+        directives = dict(d.split(' ', 1) for d in policy.split('; '))
+        self.assertIn('https://api.mapbox.com', directives['connect-src'].split())
+        self.assertIn('wss://feed.example', directives['connect-src'].split())
+        self.assertIn('https://api.mapbox.com', directives['frame-src'].split())
+        self.assertNotIn('wss://feed.example', directives['frame-src'])
+        # MageML's own host would open every path again: left out.
+        self.assertNotIn('http://127.0.0.1:1', policy.replace(';', '').split())
+
     def test_an_app_that_fails_to_start_shows_its_output(self):
         response = self.call('/apps/broken_app/', self.viewer)
         self.assertEqual(response.code, 502)
@@ -271,7 +344,13 @@ class AppManagerTest(DBTestCase):
                                   (dict(idle_minutes=0), 'idle_minutes'),
                                   (dict(idle_minutes='soon'), 'idle_minutes'),
                                   (dict(datasets='sales'), 'datasets is a list'),
-                                  (dict(source='../x.py'), 'not in its folder')):
+                                  (dict(source='../x.py'), 'not in its folder'),
+                                  (dict(allow='https://a.example'), 'allow is a list'),
+                                  (dict(allow=["'self'"]), 'not an origin'),
+                                  (dict(allow=['https://*']), 'not an origin'),
+                                  (dict(allow=['https://a.example/api']), 'not an origin'),
+                                  (dict(allow=['https://a.example; script-src *']),
+                                   'not an origin')):
             with self.subTest(settings=settings):
                 folder = Path(self.repo_path, data_apps.APPS_FOLDER, 'bad_app')
                 folder.mkdir(parents=True, exist_ok=True)

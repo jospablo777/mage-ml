@@ -8,6 +8,9 @@ sees the reader's token) and with X-Forwarded-* set; Shiny, which knows no base 
 the path without /apps/<name>. A websocket from another site is refused: the browser sends
 a SameSite=Strict cookie with it anyway in some cases, so the origin is checked as well.
 
+What reaches the browser: the app's answer, with the headers of mage_ai/apps/isolation.py
+that keep its page's scripts from using the reader's session on the rest of MageML.
+
 Signing in is as for reports (server/api/reports.py): a page opened without the session
 cookie reloads once from this origin, then goes to sign-in and back.
 """
@@ -19,6 +22,8 @@ import tornado.web
 import tornado.websocket
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 
+from mage_ai.apps import isolation
+from mage_ai.apps.data_apps import public_base as isolation_base
 from mage_ai.server.api.constants import COOKIE_OAUTH_TOKEN
 from mage_ai.settings import REQUIRE_USER_AUTHENTICATION
 
@@ -177,7 +182,8 @@ class AppProxyHandler(tornado.websocket.WebSocketHandler):
         method = self.request.method
         body = self.request.body if method in ('POST', 'PUT', 'PATCH') or \
             (self.request.body and method in ('DELETE', 'OPTIONS')) else None
-        state = dict(code=None, reason=None, headers=httputil.HTTPHeaders(), sent=False)
+        state = dict(code=None, reason=None, headers=httputil.HTTPHeaders(), sent=False,
+                     refused=False)
 
         def on_header(line: str) -> None:
             if line.startswith('HTTP/'):
@@ -192,18 +198,28 @@ class AppProxyHandler(tornado.websocket.WebSocketHandler):
             if state['sent']:
                 return
             state['sent'] = True
+            location = headers.get('Location')
+            if location is not None and not self._may_redirect(self._local(location), code):
+                state['refused'] = True
+                return self._page(
+                    502, f'App {self.app["name"]} redirected outside its address',
+                    f'The app answered with a redirect to {self._local(location)}, outside '
+                    f'{isolation_base(self.app["name"])}/. Apps redirect a page the browser '
+                    'opens, not a request of their scripts, to the rest of MageML.')
             self.set_status(code, reason)
             self.clear_header('Content-Type')
             for header, value in headers.get_all():
-                if header.lower() in HOP_BY_HOP:
+                if header.lower() in HOP_BY_HOP or \
+                        not isolation.keeps_header(header, value, COOKIE_OAUTH_TOKEN):
                     continue
                 if header.lower() == 'location':
                     value = self._local(value)
                 self.add_header(header, value)
+            self._isolate()
 
         def on_chunk(chunk: bytes) -> None:
             send_headers(state['code'], state['reason'], state['headers'])
-            if method != 'HEAD':
+            if method != 'HEAD' and not state['refused']:
                 self.write(chunk)
                 self.flush()
 
@@ -231,7 +247,25 @@ class AppProxyHandler(tornado.websocket.WebSocketHandler):
         self.running.last_used = time.time()
         if response is not None and not state['sent']:
             send_headers(response.code, response.reason, response.headers)
-        self.finish()
+        if not state['refused']:
+            self.finish()
+
+    def _hosts(self):
+        return isolation.hosts(self.request.host, self.request.headers.get('X-Forwarded-Host'))
+
+    def _isolate(self) -> None:
+        """The app's page keeps to its own address (mage_ai/apps/isolation.py)."""
+        # Added beside the app's own policy, if any: the browser applies each.
+        self.add_header('Content-Security-Policy', isolation.policy(
+            self._hosts(), isolation_base(self.app['name']), self.app.get('allow') or []))
+        self.set_header('Cross-Origin-Opener-Policy', isolation.COOP)
+
+    def _may_redirect(self, location: str, code: int) -> bool:
+        request = self.request
+        return isolation.may_redirect(
+            location, f'{request.protocol}://{request.host}{request.path}', self._hosts(),
+            isolation_base(self.app['name']), request.method, code,
+            request.headers.get('Sec-Fetch-Mode'), request.headers.get('Sec-Fetch-Dest'))
 
     def _local(self, location: str) -> str:
         """A redirect to the app's own address, as the browser reaches it."""

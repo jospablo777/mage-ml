@@ -11,6 +11,8 @@ role (server/api/apps.py proxies HTTP and websockets to it), and stopped when id
       idle_minutes: 30          # stopped after this long without a request or a session
       datasets: [daily_sales]   # optional: restarted on a new page load once one of these
                                 # has newer data (for apps that load data when they start)
+      allow: [https://api.mapbox.com]  # optional: other origins its pages may connect to
+                                       # and frame (apps/isolation.py)
 
 An app runs in its own process group on a free port of 127.0.0.1, in the app's folder, with
 the environment of mage_ai.apps.environment (dataset() works in it), and its output in
@@ -34,6 +36,7 @@ from typing import Dict, List, Optional, Tuple
 import yaml
 
 from mage_ai.apps.environment import child_environment
+from mage_ai.apps.isolation import check_allow
 
 APPS_FOLDER = 'apps'
 STATE_DIR = Path('.mage') / 'apps'
@@ -85,9 +88,13 @@ def load(repo_path: str, name: str) -> Dict:
     datasets = settings.get('datasets') or []
     if not isinstance(datasets, list):
         raise AppError(f'App {name}: datasets is a list of dataset ids.')
+    try:
+        allow = check_allow(settings.get('allow'))
+    except ValueError as error:
+        raise AppError(f'App {name}: {error}')
     return dict(
         name=name, framework=framework, source=source, title=str(settings.get('title') or name),
-        role=role, idle_minutes=idle, datasets=[str(d) for d in datasets],
+        role=role, idle_minutes=idle, datasets=[str(d) for d in datasets], allow=allow,
         installed=installed(framework),
     )
 

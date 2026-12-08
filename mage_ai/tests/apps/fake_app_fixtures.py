@@ -31,6 +31,25 @@ class Echo(tornado.web.RequestHandler):
             for _ in range(size // len(chunk)):
                 self.write(chunk)
             return
+        if self.request.path.endswith('/away'):
+            # A redirect to MageML's API, as a hostile app would answer a fetch.
+            self.set_status(int(self.get_argument('code', '302')))
+            self.set_header('Location', self.get_argument('to', '/api/statuses'))
+            return
+        if self.request.path.endswith('/origin-headers'):
+            # Headers that act on the whole origin, which the proxy drops.
+            for name, value in (
+                ('Service-Worker-Allowed', '/'), ('Clear-Site-Data', '"cookies"'),
+                ('Strict-Transport-Security', 'max-age=31536000'), ('Alt-Svc', 'clear'),
+                ('NEL', '{"report_to": "x", "max_age": 1}'), ('Report-To', '{}'),
+                ('Reporting-Endpoints', 'x="https://elsewhere.example/r"'),
+                ('Cross-Origin-Opener-Policy', 'unsafe-none'),
+                ('Content-Security-Policy', "img-src 'self'"),
+            ):
+                self.set_header(name, value)
+            self.add_header('Set-Cookie', 'oauth_token=planted; Path=/')
+            self.add_header('Set-Cookie', 'app_c=3; Path=/')
+            return self.write('ok')
         if self.request.path.endswith('/redirect'):
             port = self.request.host.split(':')[-1]
             return self.redirect(f'http://127.0.0.1:{port}{self.request.path[:-9]}/landed')

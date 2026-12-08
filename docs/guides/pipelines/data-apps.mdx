@@ -45,6 +45,7 @@ datasets: [store_sales]     # optional, see below
 | `role` | `viewer` | The lowest role that uses the app |
 | `idle_minutes` | `30` | Minutes without a request or an open session before the app stops |
 | `datasets` | none | Datasets the app loads when it starts. When one has newer data, the next page load with nobody connected starts the app again |
+| `allow` | none | Other sites the app's pages connect to or frame, as origins: `[https://api.mapbox.com, wss://feed.example.com]`. See [What an app's page may reach](#what-an-apps-page-may-reach) |
 
 The folder's name is the app's name: lowercase letters, digits and `_`.
 
@@ -83,8 +84,38 @@ needed.
 MageML's proxy at `/apps/<name>/` passes the app the requests and websockets of
 signed-in users, without MageML's session cookie, and refuses websockets from other
 sites.
-An app's page is served from MageML's address, so its scripts run with the reader's
-session: treat an app's code as you treat a block's, written by people you trust with the
+
+### What an app's page may reach
+
+An app's page is served from MageML's address, and the browser sends the reader's
+session with its requests. So that an app opened by an admin cannot act as that admin,
+MageML adds to each of the app's answers:
+
+| Header | What the page may do |
+| --- | --- |
+| `Content-Security-Policy` | Connect (fetch, XHR, websockets, server-sent events), frame, post forms and start workers only under `/apps/<name>/`, and with the sites in `allow`. No plugins. Images, styles, fonts and scripts from anywhere, as before |
+| `Cross-Origin-Opener-Policy: same-origin` | A window the app opens on MageML's pages, or the MageML window that opened the app, is out of its scripts' reach |
+
+It also drops the headers an app could send for the whole address
+(`Service-Worker-Allowed`, `Clear-Site-Data`, `Strict-Transport-Security`, `Alt-Svc`,
+`NEL`, `Report-To`, `Reporting-Endpoints`) and a cookie named as MageML's session. An
+app's redirect to another MageML page passes only when the browser opens a page with it,
+not for a request of the app's scripts.
+
+Streamlit, Dash and Shiny apps work under these rules as they are. What changes:
+
+- **Calls to other sites from the browser** (map tiles fetched by script, an external API
+  called from a component) need the site in `allow`. The browser's console names what it
+  blocked (`Refused to connect to ...`).
+- **Calls to MageML's API from the page** are blocked. Call the API from the app's Python
+  code with its own credentials, or read data with `dataset()`.
+- `allow` takes origins only (`https://host` or `https://*.host`, with a port if needed),
+  not paths or `*`. An entry naming MageML's own host is left out.
+
+Two things these headers do not cover while apps share MageML's address: an app can open
+another app's page in a window and read it, as a reader who may use both; and apps share
+the address's browser storage (localStorage) with MageML's pages, which keep no session in
+it. Treat an app's code as you treat a block's, written by people you trust with the
 project, and do not show HTML from untrusted data in it (Streamlit's
 `unsafe_allow_html=True`, for one).
 
