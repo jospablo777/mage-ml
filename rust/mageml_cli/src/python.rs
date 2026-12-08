@@ -1,5 +1,5 @@
 //! The Python CLI behind the front end: commands that run Python (blocks, pipelines,
-//! contracts, MLflow, Spark, apps) go to it with their arguments unchanged.
+//! contracts, `MLflow`, Spark, apps) go to it with their arguments unchanged.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ use std::process::Command;
 
 /// Set for the Python CLI, so its launcher never hands the command back to this binary.
 pub const BACK_FROM_RUST: &str = "MAGE_CLI";
-/// The interpreter the `mage` launcher runs in (mage_ai/cli/launch.py sets it).
+/// The interpreter the `mage` launcher runs in (`mage_ai/cli/launch.py` sets it).
 pub const PYTHON_ENV: &str = "MAGE_CLI_PYTHON";
 
 /// The interpreter: the launcher's, else the one beside this binary (a virtual

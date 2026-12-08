@@ -58,10 +58,7 @@ impl Args {
     }
 
     pub fn positional(&self, index: usize) -> &str {
-        self.positionals
-            .get(index)
-            .map(String::as_str)
-            .unwrap_or("")
+        self.positionals.get(index).map_or("", String::as_str)
     }
 
     pub fn positional_count(&self) -> usize {

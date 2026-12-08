@@ -23,6 +23,9 @@ def help_command(command: Optional[List[str]] = COMMAND):
         print(reference.listing(found), end='')
         return
     path = ' '.join(command)
+    if path not in found and reference.is_group(path, found):
+        print(reference.group_listing(path, found), end='')
+        return
     if path not in found:
         close = [p for p in found if p.startswith(command[0])] or \
             [p for p in found if command[0] in p]

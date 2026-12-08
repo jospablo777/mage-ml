@@ -7,9 +7,10 @@
 //! - failing: the newest finished run failed;
 //! - degraded: a run failed in the last 7 days, or an active trigger's last successful run
 //!   is older than twice its interval (hourly, daily, weekly, monthly);
-//! - healthy otherwise; no_runs when the pipeline never ran.
+//! - healthy otherwise; `no_runs` when the pipeline never ran.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::io::{self, IsTerminal};
 use std::time::{Duration as StdDuration, Instant};
 
@@ -75,13 +76,12 @@ fn iso(time: DateTime<Utc>) -> String {
     time.format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
-/// Nearest-rank percentile of sorted values.
-pub fn percentile(sorted: &[i64], p: f64) -> Option<i64> {
-    if sorted.is_empty() {
-        return None;
-    }
-    let rank = ((p / 100.0) * sorted.len() as f64).ceil().max(1.0) as usize;
-    Some(sorted[rank.min(sorted.len()) - 1])
+/// Nearest-rank percentile of sorted values, `percent` from 1 to 100.
+pub fn percentile(sorted: &[i64], percent: usize) -> Option<i64> {
+    let rank = (percent * sorted.len())
+        .div_ceil(100)
+        .clamp(1, sorted.len().max(1));
+    sorted.get(rank - 1).copied()
 }
 
 fn rate(completed: usize, failed: usize) -> Option<f64> {
@@ -215,8 +215,8 @@ fn stats(rows: &[RunRow], now: DateTime<Utc>) -> RunStats {
     durations.sort_unstable();
     stats.success_rate_7d = rate(completed_7d, failed_7d);
     stats.success_rate_30d = rate(stats.completed_30d, stats.failed_30d);
-    stats.p50_seconds = percentile(&durations, 50.0);
-    stats.p95_seconds = percentile(&durations, 95.0);
+    stats.p50_seconds = percentile(&durations, 50);
+    stats.p95_seconds = percentile(&durations, 95);
     stats.last = rows
         .iter()
         .take(STRIP_RUNS)
@@ -367,7 +367,7 @@ pub fn collect(
         pipeline,
         now - Duration::days(WINDOW_DAYS),
     )?;
-    let stats = stats(&rows, now);
+    let run_stats = stats(&rows, now);
     let failed: Vec<RunRow> = rows
         .iter()
         .filter(|r| r.status == "failed")
@@ -391,7 +391,7 @@ pub fn collect(
         state,
         reasons,
         generated_at: iso(now),
-        runs: stats,
+        runs: run_stats,
         failing_blocks,
         triggers,
     })
@@ -415,13 +415,14 @@ fn strip_char(status: &str) -> char {
 pub fn text(health: &Health) -> String {
     let runs = &health.runs;
     let mut out = String::new();
-    out.push_str(&format!(
-        "{}: {}\n",
+    let _ = writeln!(
+        out,
+        "{}: {}",
         crate::style::bold(&health.pipeline),
         crate::style::status(&health.state.replace('_', " ").to_uppercase())
-    ));
+    );
     for reason in &health.reasons {
-        out.push_str(&format!("  {reason}\n"));
+        let _ = writeln!(out, "  {reason}");
     }
     out.push('\n');
     let graphic = crate::style::color();
@@ -437,14 +438,34 @@ pub fn text(health: &Health) -> String {
             }
         })
         .collect();
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "Runs (oldest to newest; + completed, x failed, > running, / cancelled):\n  {}\n",
         if strip.is_empty() { "none" } else { &strip }
-    ));
-    out.push_str(&format!(
-        "Last 30 days: {} runs, {} completed, {} failed, {} cancelled; {} running now\n",
+    );
+    let _ = writeln!(
+        out,
+        "Last 30 days: {} runs, {} completed, {} failed, {} cancelled; {} running now",
         runs.total_30d, runs.completed_30d, runs.failed_30d, runs.cancelled_30d, runs.running
-    ));
+    );
+    success(&mut out, runs, graphic);
+    let _ = writeln!(
+        out,
+        "Duration: p50 {}, p95 {}",
+        or_dash(duration(runs.p50_seconds)),
+        or_dash(duration(runs.p95_seconds))
+    );
+    let _ = writeln!(
+        out,
+        "Last success: {}",
+        runs.last_success.clone().unwrap_or_else(|| "none".into())
+    );
+    failing_and_triggers(&mut out, health);
+    out
+}
+
+/// The success-rate lines: bars when colored, percentages otherwise.
+fn success(out: &mut String, runs: &RunStats, graphic: bool) {
     if graphic {
         for (label, rate) in [
             ("7 days ", runs.success_rate_7d),
@@ -457,43 +478,41 @@ pub fn text(health: &Health) -> String {
                 Some(_) => "failed",
                 None => "",
             };
-            out.push_str(&format!(
-                "Success {label} {} {}\n",
+            let _ = writeln!(
+                out,
+                "Success {label} {} {}",
                 crate::style::status_as(&bar, word),
                 percent(rate)
-            ));
+            );
         }
     } else {
-        out.push_str(&format!(
-            "Success: {} over 7 days, {} over 30 days\n",
+        let _ = writeln!(
+            out,
+            "Success: {} over 7 days, {} over 30 days",
             percent(runs.success_rate_7d),
             percent(runs.success_rate_30d)
-        ));
+        );
     }
-    out.push_str(&format!(
-        "Duration: p50 {}, p95 {}\n",
-        or_dash(duration(runs.p50_seconds)),
-        or_dash(duration(runs.p95_seconds))
-    ));
-    out.push_str(&format!(
-        "Last success: {}\n",
-        runs.last_success.clone().unwrap_or_else(|| "none".into())
-    ));
+}
+
+/// The failing blocks of 30 days and the triggers, a line each.
+fn failing_and_triggers(out: &mut String, health: &Health) {
     out.push_str("\nFailing blocks (30 days):\n");
     if health.failing_blocks.is_empty() {
         out.push_str("  none\n");
     }
     for block in &health.failing_blocks {
-        out.push_str(&format!(
-            "  {} failed {} time{}, last in run {} ({})\n",
+        let _ = writeln!(
+            out,
+            "  {} failed {} time{}, last in run {} ({})",
             block.block,
             block.failures_30d,
             if block.failures_30d == 1 { "" } else { "s" },
             block.run_id,
             block.last_failed_at.clone().unwrap_or_default()
-        ));
+        );
         if let Some(error) = &block.last_error {
-            out.push_str(&format!("    {error}\n"));
+            let _ = writeln!(out, "    {error}");
         }
     }
     out.push_str("\nTriggers:\n");
@@ -501,8 +520,9 @@ pub fn text(health: &Health) -> String {
         out.push_str("  none\n");
     }
     for trigger in &health.triggers {
-        out.push_str(&format!(
-            "  {} ({}, {}, {}){}\n",
+        let _ = writeln!(
+            out,
+            "  {} ({}, {}, {}){}",
             trigger.name.clone().unwrap_or_default(),
             trigger.kind,
             trigger.schedule.clone().unwrap_or_else(|| "-".into()),
@@ -512,9 +532,8 @@ pub fn text(health: &Health) -> String {
                 .as_ref()
                 .map(|n| format!(", next {n}"))
                 .unwrap_or_default()
-        ));
+        );
     }
-    out
 }
 
 /// What to do next, by state: the commands that answer the next question.
@@ -577,7 +596,7 @@ pub fn health(args: &Args) -> Result<String, Outcome> {
         let names: Vec<String> = std::fs::read_dir(project.path.join("pipelines"))
             .map(|entries| {
                 entries
-                    .filter_map(|e| e.ok())
+                    .filter_map(std::result::Result::ok)
                     .filter(|e| e.path().is_dir())
                     .map(|e| e.file_name().to_string_lossy().to_string())
                     .collect()
@@ -610,7 +629,7 @@ pub fn health(args: &Args) -> Result<String, Outcome> {
             if !steps.is_empty() {
                 out.push_str("\nNext:\n");
                 for step in steps {
-                    out.push_str(&format!("  {step}\n"));
+                    let _ = writeln!(out, "  {step}");
                 }
             }
             out
@@ -650,11 +669,11 @@ mod tests {
 
     #[test]
     fn percentiles_by_nearest_rank() {
-        assert_eq!(percentile(&[], 50.0), None);
-        assert_eq!(percentile(&[5], 95.0), Some(5));
+        assert_eq!(percentile(&[], 50), None);
+        assert_eq!(percentile(&[5], 95), Some(5));
         let values: Vec<i64> = (1..=100).collect();
-        assert_eq!(percentile(&values, 50.0), Some(50));
-        assert_eq!(percentile(&values, 95.0), Some(95));
+        assert_eq!(percentile(&values, 50), Some(50));
+        assert_eq!(percentile(&values, 95), Some(95));
     }
 
     #[test]

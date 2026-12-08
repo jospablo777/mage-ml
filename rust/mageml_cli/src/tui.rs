@@ -1,7 +1,7 @@
 //! The `mage health` dashboard in the terminal (ratatui), with the engine console's colors
 //! (crates/console/src/ui/theme.rs). It reads the database again every 5 seconds; q, Esc or
 //! Ctrl-C quits, r reads at once. The terminal is restored on every exit, a panic included.
-//! NO_COLOR turns the colors off.
+//! `NO_COLOR` turns the colors off.
 
 use std::error::Error;
 use std::io;
@@ -27,7 +27,7 @@ use crate::health::{self, Health};
 use crate::project::Project;
 use crate::runs::duration;
 
-/// MageML's colors (crates/brand, as the engine console's), or none with NO_COLOR.
+/// `MageML`'s colors (crates/brand, as the engine console's), or none with `NO_COLOR`.
 #[derive(Clone, Copy)]
 struct Palette {
     canvas: Color,
@@ -115,7 +115,7 @@ impl Palette {
     }
 }
 
-/// MageML's mark (crates/brand), two pixels per cell.
+/// `MageML`'s mark (crates/brand), two pixels per cell.
 fn logo(frame: &mut ratatui::Frame, area: Rect, p: Palette) {
     let base = match p.canvas {
         Color::Rgb(r, g, b) => (r, g, b),
@@ -256,11 +256,11 @@ fn draw(frame: &mut ratatui::Frame, state: &State, palette: Palette, read_at: In
             return;
         }
     };
-    let blocks_height = (health.failing_blocks.len() as u16 + 3).clamp(4, 9);
-    let triggers_height = (health.triggers.len() as u16 + 3).clamp(4, 9);
+    let blocks_height = rows_height(health.failing_blocks.len());
+    let triggers_height = rows_height(health.triggers.len());
     frame.render_widget(Block::default().style(palette.canvas()), area);
     let rows = Layout::vertical([
-        Constraint::Length(5 + health.reasons.len().min(3) as u16),
+        Constraint::Length(5 + cells(health.reasons.len().min(3))),
         Constraint::Length(7),
         Constraint::Min(5),
         Constraint::Length(blocks_height),
@@ -272,6 +272,16 @@ fn draw(frame: &mut ratatui::Frame, state: &State, palette: Palette, read_at: In
     durations(frame, rows[2], health, palette);
     failing(frame, rows[3], health, palette);
     triggers(frame, rows[4], health, palette);
+}
+
+/// A count as terminal cells, capped at the largest a terminal holds.
+fn cells(count: usize) -> u16 {
+    u16::try_from(count).unwrap_or(u16::MAX)
+}
+
+/// The height of a panel listing `count` rows: border, title and a row each, 4 to 9.
+fn rows_height(count: usize) -> u16 {
+    cells(count).saturating_add(3).clamp(4, 9)
 }
 
 fn header(frame: &mut ratatui::Frame, area: Rect, health: &Health, p: Palette, read_at: Instant) {
@@ -413,13 +423,17 @@ fn durations(frame: &mut ratatui::Frame, area: Rect, health: &Health, p: Palette
         return;
     }
     // As wide as the panel allows, one gap between bars.
-    let count = runs.len() as u16;
+    let count = cells(runs.len());
     let width = (inner / count).saturating_sub(1).clamp(1, 6);
     let bars: Vec<Bar> = runs
         .iter()
         .map(|run| {
             Bar::default()
-                .value(run.duration_seconds.unwrap_or(0).max(0) as u64)
+                .value(
+                    run.duration_seconds
+                        .and_then(|s| u64::try_from(s).ok())
+                        .unwrap_or(0),
+                )
                 .text_value(String::new())
                 .style(p.status(&run.status))
         })
@@ -430,7 +444,7 @@ fn durations(frame: &mut ratatui::Frame, area: Rect, health: &Health, p: Palette
             .data(BarGroup::default().bars(&bars))
             .bar_width(width)
             .bar_gap(1)
-            .max(longest.max(1) as u64),
+            .max(u64::try_from(longest).unwrap_or(0).max(1)),
         area,
     );
 }
@@ -539,6 +553,28 @@ fn triggers(frame: &mut ratatui::Frame, area: Rect, health: &Health, p: Palette)
 }
 
 // ------------------------------------------------------------------------------ mage tui
+
+/// `mage tui [project]`: needs a terminal.
+pub fn command(args: &crate::args::Args) -> Result<String, crate::Outcome> {
+    use crate::fail;
+    let given = if args.positional_count() == 0 {
+        "."
+    } else {
+        args.positional(0)
+    };
+    let project = crate::open_project(given)?;
+    let mut connection =
+        crate::db::connect(&project.database).map_err(|e| fail(1, &e.to_string()))?;
+    if !io::IsTerminal::is_terminal(&io::stdout()) {
+        return Err(fail(
+            2,
+            "mage tui needs a terminal; mage pipelines list prints the overview.",
+        ));
+    }
+    run_project(&mut connection, &project, args.flag("--light"))
+        .map_err(|e| fail(1, &e.to_string()))?;
+    Ok(String::new())
+}
 
 /// One pipeline in the overview.
 struct PipelineRow {
@@ -665,6 +701,55 @@ pub fn run_project(
     }
 }
 
+/// A pipeline of the list: state, last runs, 7-day success, p50 and active triggers.
+fn list_row(row: &PipelineRow, selected: bool, p: Palette) -> TableRow<'static> {
+    let (state, strip, success, p50, triggers) = match &row.health {
+        Ok(h) => (
+            h.state.replace('_', " "),
+            h.runs
+                .last
+                .iter()
+                .take(12)
+                .rev()
+                .map(|r| Span::styled("■", p.status(&r.status)))
+                .collect::<Vec<_>>(),
+            percent(h.runs.success_rate_7d),
+            dash(duration(h.runs.p50_seconds)),
+            format!(
+                "{}/{}",
+                h.triggers.iter().filter(|t| t.status == "active").count(),
+                h.triggers.len()
+            ),
+        ),
+        Err(error) => (
+            error.clone(),
+            Vec::new(),
+            "-".into(),
+            "-".into(),
+            "-".into(),
+        ),
+    };
+    let style = match (selected, p.color) {
+        (true, true) => Style::default().bg(p.selected).add_modifier(Modifier::BOLD),
+        (true, false) => Style::default().add_modifier(Modifier::REVERSED),
+        _ => Style::default(),
+    };
+    let state_word = row
+        .health
+        .as_ref()
+        .map(|h| h.state.clone())
+        .unwrap_or_default();
+    TableRow::new(vec![
+        ratatui::widgets::Cell::from(row.uuid.clone()),
+        ratatui::widgets::Cell::from(Span::styled(format!("● {state}"), p.status(&state_word))),
+        ratatui::widgets::Cell::from(Line::from(strip)),
+        ratatui::widgets::Cell::from(success),
+        ratatui::widgets::Cell::from(p50),
+        ratatui::widgets::Cell::from(triggers),
+    ])
+    .style(style)
+}
+
 fn draw_list(
     frame: &mut ratatui::Frame,
     project: &Project,
@@ -716,53 +801,10 @@ fn draw_list(
         );
         return;
     }
-    let table_rows = rows.iter().enumerate().map(|(index, row)| {
-        let (state, strip, success, p50, triggers) = match &row.health {
-            Ok(h) => (
-                h.state.replace('_', " "),
-                h.runs
-                    .last
-                    .iter()
-                    .take(12)
-                    .rev()
-                    .map(|r| Span::styled("■", p.status(&r.status)))
-                    .collect::<Vec<_>>(),
-                percent(h.runs.success_rate_7d),
-                dash(duration(h.runs.p50_seconds)),
-                format!(
-                    "{}/{}",
-                    h.triggers.iter().filter(|t| t.status == "active").count(),
-                    h.triggers.len()
-                ),
-            ),
-            Err(error) => (
-                error.clone(),
-                Vec::new(),
-                "-".into(),
-                "-".into(),
-                "-".into(),
-            ),
-        };
-        let style = match (index == selected, p.color) {
-            (true, true) => Style::default().bg(p.selected).add_modifier(Modifier::BOLD),
-            (true, false) => Style::default().add_modifier(Modifier::REVERSED),
-            _ => Style::default(),
-        };
-        let state_word = row
-            .health
-            .as_ref()
-            .map(|h| h.state.clone())
-            .unwrap_or_default();
-        TableRow::new(vec![
-            ratatui::widgets::Cell::from(row.uuid.clone()),
-            ratatui::widgets::Cell::from(Span::styled(format!("● {state}"), p.status(&state_word))),
-            ratatui::widgets::Cell::from(Line::from(strip)),
-            ratatui::widgets::Cell::from(success),
-            ratatui::widgets::Cell::from(p50),
-            ratatui::widgets::Cell::from(triggers),
-        ])
-        .style(style)
-    });
+    let table_rows = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| list_row(row, index == selected, p));
     frame.render_widget(
         Table::new(
             table_rows,
@@ -923,7 +965,7 @@ mod tests {
     }
 
     /// The buffer as ANSI true-color text, to look at a screen (`cargo test screens --
-    /// --ignored`, written to $MAGE_TUI_SCREENS).
+    /// --ignored`, written to $`MAGE_TUI_SCREENS`).
     fn ansi(buffer: &ratatui::buffer::Buffer) -> String {
         let area = buffer.area;
         let mut out = String::new();
@@ -948,7 +990,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "writes screen captures to MAGE_TUI_SCREENS; run by hand"]
     fn screens() {
         let Some(folder) = std::env::var_os("MAGE_TUI_SCREENS") else {
             return;

@@ -48,6 +48,15 @@ class CliReferenceTest(unittest.TestCase):
         unknown = [path for path in reference.examples() if path not in self.found]
         self.assertEqual(unknown, [])
 
+    def test_purposes_in_listings_are_cut_at_a_word(self):
+        self.assertEqual(reference.short('one two three', 10), 'one two…')
+        self.assertEqual(reference.short('one, two', 7), 'one…')
+        self.assertEqual(reference.short('abcdefghij', 5), 'abcd…')
+        self.assertEqual(reference.short('short'), 'short')
+        for line in reference.listing().splitlines():
+            if line.startswith('  '):
+                self.assertLessEqual(len(line.split(None, 1)[-1]), 90 + 28, line)
+
     def test_mage_help_shows_a_commands_reference(self):
         text = reference.text('workers list', self.found)
         self.assertIn('Usage: mage workers list [OPTIONS]', text)

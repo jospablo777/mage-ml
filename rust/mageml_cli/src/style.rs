@@ -1,4 +1,4 @@
-//! Terminal styling: colors and bold only when stdout is a terminal, NO_COLOR is unset and
+//! Terminal styling: colors and bold only when stdout is a terminal, `NO_COLOR` is unset and
 //! TERM is not dumb. Pipes and files get plain text, byte for byte the Python CLI's (the
 //! parity tests read through pipes). Hints go to stderr, on a terminal only.
 
@@ -51,7 +51,7 @@ pub fn status_as(text: &str, word: &str) -> String {
 static HINTS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// A hint after a command's output, on stderr and only on a terminal. Kept until the output
-/// is written (flush_hints), so it comes after it.
+/// is written (`flush_hints`), so it comes after it.
 pub fn hint(text: &str) {
     if color()
         && let Ok(mut hints) = HINTS.lock()
@@ -92,11 +92,22 @@ fn paint_err(text: &str, code: &str) -> String {
     }
 }
 
-/// The docs of a command: its section of the CLI reference on GitHub.
+/// The docs of a command or group: its section of the CLI reference on GitHub.
 pub fn docs_line(path: &str) -> Option<String> {
-    let command = crate::reference::reference().find(path)?;
-    let page = command.page.as_deref()?;
-    let anchor = format!("mage {path}").replace(' ', "-");
+    let reference = crate::reference::reference();
+    if let Some(command) = reference.find(path) {
+        let page = command.page.as_deref()?;
+        let anchor = format!("mage {path}").replace(' ', "-");
+        return Some(format!("{DOCS}/{page}.md#{anchor}"));
+    }
+    // A group (`triggers`): the page of its commands, at the first of them.
+    let prefix = format!("{path} ");
+    let first = reference
+        .commands
+        .iter()
+        .find(|c| !path.is_empty() && c.path.starts_with(&prefix))?;
+    let page = first.page.as_deref()?;
+    let anchor = format!("mage {}", first.path).replace(' ', "-");
     Some(format!("{DOCS}/{page}.md#{anchor}"))
 }
 
@@ -116,7 +127,7 @@ pub fn close_names<'a>(wanted: &str, names: &'a [String]) -> Vec<&'a str> {
             (score <= 2.max(wanted.chars().count() / 3)).then_some((score, name.as_str()))
         })
         .collect();
-    scored.sort();
+    scored.sort_unstable();
     scored.dedup_by(|a, b| a.1 == b.1);
     scored.into_iter().take(5).map(|(_, n)| n).collect()
 }
@@ -136,6 +147,21 @@ fn edit_distance(a: &str, b: &str) -> usize {
         }
     }
     row[b.len()]
+}
+
+/// `text` padded with spaces to `width` characters (not bytes); longer text is kept whole.
+pub fn pad(text: &str, width: usize) -> String {
+    format!("{text:<width$}")
+}
+
+/// `key: value` lines, the values lined up at `width`, as the Python CLI writes them.
+pub fn key_values<K: AsRef<str>, V: std::fmt::Display>(pairs: &[(K, V)], width: usize) -> String {
+    use std::fmt::Write as _;
+    pairs.iter().fold(String::new(), |mut out, (key, value)| {
+        let key = format!("{}:", key.as_ref());
+        let _ = writeln!(out, "{} {value}", label(&pad(&key, width)));
+        out
+    })
 }
 
 /// Labels of `key: value` lines, dim on a terminal so the values stand out.
@@ -169,9 +195,20 @@ pub fn warning(message: &str) {
     eprintln!("{} {}", paint_err("▲ warning:", "1;93"), message);
 }
 
+/// A count of terminal cells from a fractional width, rounded by `round`;
+/// negative and NaN widths are zero cells.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a terminal width, clamped to zero and far below usize::MAX"
+)]
+fn cells(width: f64, round: fn(f64) -> f64) -> usize {
+    round(width).max(0.0) as usize
+}
+
 /// A bar of `width` cells for a share from 0 to 1: `████████░░`.
 pub fn share_bar(share: f64, width: usize) -> String {
-    let filled = ((share.clamp(0.0, 1.0) * width as f64).round() as usize).min(width);
+    let filled = cells(share.clamp(0.0, 1.0) * width as f64, f64::round).min(width);
     format!("{}{}", "█".repeat(filled), "░".repeat(width - filled))
 }
 
@@ -180,11 +217,9 @@ pub fn timeline(start: f64, length: f64, total: f64, width: usize) -> String {
     if total <= 0.0 {
         return "·".repeat(width);
     }
-    let from = ((start / total) * width as f64)
-        .floor()
-        .clamp(0.0, (width - 1) as f64) as usize;
-    let cells = ((length / total) * width as f64).ceil().max(1.0) as usize;
-    let to = (from + cells).min(width);
+    let from = cells(start / total * width as f64, f64::floor).min(width.saturating_sub(1));
+    let span = cells(length / total * width as f64, f64::ceil).max(1);
+    let to = (from + span).min(width);
     format!(
         "{}{}{}",
         "·".repeat(from),
@@ -265,7 +300,7 @@ mod tests {
     fn close_names_for_a_typo() {
         let names: Vec<String> = ["nightly", "hourly_sync", "daily_sales", "weekly"]
             .iter()
-            .map(|s| s.to_string())
+            .map(std::string::ToString::to_string)
             .collect();
         assert_eq!(close_names("nighty", &names), ["nightly"]);
         assert_eq!(close_names("daily", &names), ["daily_sales"]);

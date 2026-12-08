@@ -1,7 +1,8 @@
-//! Read-only access to MageML's metadata database (SQLite or PostgreSQL). Every value is
+//! Read-only access to `MageML`'s metadata database (SQLite or PostgreSQL). Every value is
 //! read as text, one form for both: times as `YYYY-MM-DD HH:MM:SS[.ffffff]` in UTC, enums
-//! as stored (SQLAlchemy stores their names, upper case).
+//! as stored (`SQLAlchemy` stores their names, upper case).
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,13 +24,17 @@ impl std::fmt::Display for DbError {
     }
 }
 
-fn sqlite_error(error: rusqlite::Error) -> DbError {
-    DbError(format!("the metadata database (SQLite): {error}"))
+impl From<rusqlite::Error> for DbError {
+    fn from(error: rusqlite::Error) -> Self {
+        DbError(format!("the metadata database (SQLite): {error}"))
+    }
 }
 
-fn postgres_error(error: postgres::Error) -> DbError {
-    // The message, without the URL (it can hold a password).
-    DbError(format!("the metadata database (PostgreSQL): {error}"))
+impl From<postgres::Error> for DbError {
+    fn from(error: postgres::Error) -> Self {
+        // The message, without the URL (it can hold a password).
+        DbError(format!("the metadata database (PostgreSQL): {error}"))
+    }
 }
 
 pub fn connect(database: &Database) -> Result<Connection, DbError> {
@@ -43,11 +48,8 @@ pub fn connect(database: &Database) -> Result<Connection, DbError> {
             }
             let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
                 | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-            let connection =
-                rusqlite::Connection::open_with_flags(path, flags).map_err(sqlite_error)?;
-            connection
-                .busy_timeout(Duration::from_secs(5))
-                .map_err(sqlite_error)?;
+            let connection = rusqlite::Connection::open_with_flags(path, flags)?;
+            connection.busy_timeout(Duration::from_secs(5))?;
             Ok(Connection::Sqlite(connection))
         }
         Database::Postgres(url) => {
@@ -60,8 +62,7 @@ pub fn connect(database: &Database) -> Result<Connection, DbError> {
                 config.connect(postgres::NoTls)
             } else {
                 config.connect(tls(url))
-            }
-            .map_err(postgres_error)?;
+            }?;
             Ok(Connection::Postgres(Box::new(client)))
         }
     }
@@ -155,10 +156,10 @@ impl Connection {
     pub fn query(&mut self, sql: &str, params: &[String]) -> Result<Vec<Row>, DbError> {
         match self {
             Connection::Sqlite(connection) => {
-                let mut statement = connection.prepare(sql).map_err(sqlite_error)?;
+                let mut statement = connection.prepare(sql)?;
                 let columns = statement.column_count();
-                let rows = statement
-                    .query_map(rusqlite::params_from_iter(params.iter()), |row| {
+                let rows =
+                    statement.query_map(rusqlite::params_from_iter(params.iter()), |row| {
                         (0..columns)
                             .map(|i| {
                                 let value: rusqlite::types::Value = row.get(i)?;
@@ -173,9 +174,8 @@ impl Connection {
                                 })
                             })
                             .collect::<Result<Row, rusqlite::Error>>()
-                    })
-                    .map_err(sqlite_error)?;
-                rows.collect::<Result<Vec<Row>, _>>().map_err(sqlite_error)
+                    })?;
+                rows.collect::<Result<Vec<Row>, _>>().map_err(DbError::from)
             }
             Connection::Postgres(client) => {
                 let mut numbered = String::new();
@@ -183,7 +183,7 @@ impl Connection {
                 for ch in sql.chars() {
                     if ch == '?' {
                         index += 1;
-                        numbered.push_str(&format!("${index}::text"));
+                        let _ = write!(numbered, "${index}::text");
                     } else {
                         numbered.push(ch);
                     }
@@ -192,7 +192,7 @@ impl Connection {
                     .iter()
                     .map(|p| p as &(dyn postgres::types::ToSql + Sync))
                     .collect();
-                let rows = client.query(&numbered, &values).map_err(postgres_error)?;
+                let rows = client.query(&numbered, &values)?;
                 Ok(rows
                     .iter()
                     .map(|row| {

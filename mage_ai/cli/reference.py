@@ -201,6 +201,33 @@ def export(found: Optional[Dict[str, Command]] = None) -> Dict:
     )
 
 
+def short(text: str, width: int = 90) -> str:
+    """A purpose in at most `width` characters, cut at a word with an ellipsis."""
+    if len(text) <= width:
+        return text
+    cut = text[:width - 1]
+    if ' ' in cut:
+        cut = cut[:cut.rindex(' ')]
+    return cut.rstrip(' ,;:(') + '…'
+
+
+def group_listing(group: str, found: Optional[Dict[str, Command]] = None) -> str:
+    """`mage help <group>` and `mage <group> --help`: the commands of a group."""
+    found = found or commands()
+    lines = [f'mage {group}', '', 'Commands:']
+    for item in found.values():
+        if item.path.startswith(f'{group} ') and not item.hidden:
+            lines.append(f'  {item.path:<28} {short(item.purpose)}')
+    lines += ['', 'mage help <command> shows one, with examples.']
+    return '\n'.join(lines) + '\n'
+
+
+def is_group(path: str, found: Optional[Dict[str, Command]] = None) -> bool:
+    """Whether `path` starts commands (`workers`, `r`) without being one."""
+    found = found or commands()
+    return bool(path) and any(p.startswith(f'{path} ') for p in found)
+
+
 def listing(found: Optional[Dict[str, Command]] = None) -> str:
     """`mage help` without a command: every command by group with its purpose."""
     found = found or commands()
@@ -211,7 +238,7 @@ def listing(found: Optional[Dict[str, Command]] = None) -> str:
             continue
         lines += ['', title]
         for item in members:
-            lines.append(f'  {item.path:<28} {item.purpose[:90]}')
+            lines.append(f'  {item.path:<28} {short(item.purpose)}')
     lines += ['', 'mage help <command> shows one, as `mage <command> --help` does, with '
               'examples.']
     return '\n'.join(lines) + '\n'

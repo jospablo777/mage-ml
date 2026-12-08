@@ -1,5 +1,5 @@
 //! `mage runs list`, `mage runs show` and `mage logs`, natively: the same output as
-//! mage_ai/cli/runs.py (mage_ai/tests/cli/test_rust_cli_runs.py compares them). cancel and
+//! `mage_ai/cli/runs.py` (`mage_ai/tests/cli/test_rust_cli_runs.py` compares them). cancel and
 //! retry change runs through the API's code, in the Python CLI.
 
 use std::collections::{BTreeMap, HashSet};
@@ -12,6 +12,7 @@ use serde::Serialize;
 use crate::args::Args;
 use crate::db::{self, Connection, parse_time, text_column};
 use crate::project::{Project, ProjectError, variables_dir};
+use crate::triggers::check_choice;
 use crate::{Outcome, fail};
 
 const RUN_STATUSES: &[&str] = &["initial", "running", "completed", "failed", "cancelled"];
@@ -60,7 +61,7 @@ fn seconds(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) -> Option<i
     Some(micros / 1_000_000)
 }
 
-/// 12s, 1m 05s, 2h 03m, as duration() in mage_ai/cli/runs.py.
+/// 12s, 1m 05s, 2h 03m, as `duration()` in `mage_ai/cli/runs.py`.
 pub fn duration(seconds: Option<i64>) -> String {
     match seconds {
         None => String::new(),
@@ -73,11 +74,6 @@ pub fn duration(seconds: Option<i64>) -> String {
 
 fn lower(value: Option<String>) -> String {
     value.unwrap_or_default().to_lowercase()
-}
-
-fn pad(text: &str, width: usize) -> String {
-    let count = text.chars().count();
-    format!("{text}{}", " ".repeat(width.saturating_sub(count)))
 }
 
 fn table(headers: &[&str], lines: Vec<Vec<String>>, status_column: usize) -> String {
@@ -96,8 +92,8 @@ fn table(headers: &[&str], lines: Vec<Vec<String>>, status_column: usize) -> Str
     crate::triggers::out_table(headers, lines, &widths, &[status_column])
 }
 
-fn short_time(text: &Option<String>) -> String {
-    text.clone()
+fn short_time(text: Option<&String>) -> String {
+    text.map(String::as_str)
         .unwrap_or_default()
         .replace('T', " ")
         .replace('Z', "")
@@ -147,7 +143,7 @@ pub fn runs_table(rows: &[Run], filtered: bool) -> String {
                     .and_then(|t| t.name.clone())
                     .unwrap_or_default(),
                 row.status.clone(),
-                short_time(&row.execution_date),
+                short_time(row.execution_date.as_ref()),
                 duration(row.duration_seconds),
                 blocks_text(&row.blocks),
             ]
@@ -168,7 +164,7 @@ pub fn runs_table(rows: &[Run], filtered: bool) -> String {
     )
 }
 
-/// A run row as select() reads it, before its block counts.
+/// A run row as `select()` reads it, before its block counts.
 struct RunRow {
     run: Run,
     schedule_id: Option<i64>,
@@ -180,8 +176,8 @@ struct RunRow {
 fn in_project(
     project: &Project,
     schedule_found: bool,
-    repo_path: &Option<String>,
-    pipeline: &Option<String>,
+    repo_path: Option<&String>,
+    pipeline: Option<&String>,
 ) -> bool {
     if schedule_found {
         return match repo_path {
@@ -192,7 +188,7 @@ fn in_project(
     project
         .path
         .join("pipelines")
-        .join(pipeline.clone().unwrap_or_default())
+        .join(pipeline.map(String::as_str).unwrap_or_default())
         .is_dir()
 }
 
@@ -242,7 +238,7 @@ fn run_rows(
             let get = |i: usize| row.get(i).cloned().flatten();
             let pipeline = get(1);
             let schedule_found = get(7).is_some();
-            if !in_project(project, schedule_found, &get(9), &pipeline) {
+            if !in_project(project, schedule_found, get(9).as_ref(), pipeline.as_ref()) {
                 continue;
             }
             let started = get(5).as_deref().and_then(parse_time);
@@ -355,18 +351,6 @@ fn open(args: &Args) -> Result<(Project, Connection), Outcome> {
     Ok((project, connection))
 }
 
-fn check_choice(value: &Option<String>, choices: &[&str], name: &str) -> Result<(), Outcome> {
-    if let Some(value) = value
-        && !choices.contains(&value.as_str())
-    {
-        return Err(fail(
-            2,
-            &format!("{name} is one of {}, not {value}.", choices.join(", ")),
-        ));
-    }
-    Ok(())
-}
-
 #[derive(Serialize)]
 struct Listing<'a> {
     runs: &'a [Run],
@@ -377,7 +361,7 @@ pub fn list(args: &Args) -> Result<String, Outcome> {
         return Err(Outcome::Python("the arguments".into()));
     }
     let status = args.value("--status");
-    check_choice(&status, RUN_STATUSES, "--status")?;
+    check_choice(status.as_ref(), RUN_STATUSES, "--status")?;
     let limit = match args.value("--limit") {
         None => 20,
         Some(text) => text
@@ -405,7 +389,12 @@ pub fn list(args: &Args) -> Result<String, Outcome> {
     if let Some(status) = &status {
         filters.push(("r.status", status.to_uppercase()));
     }
-    let rows = run_rows(&mut connection, &project, &filters, limit as usize)?;
+    let rows = run_rows(
+        &mut connection,
+        &project,
+        &filters,
+        usize::try_from(limit).unwrap_or(0),
+    )?;
     let mut runs = Vec::new();
     for mut row in rows {
         row.run.blocks = block_counts(&mut connection, row.run.id)?;
@@ -456,15 +445,7 @@ pub fn show_text(row: &Run, blocks: &[BlockRun]) -> String {
         ("Completed", row.completed_at.clone().unwrap_or_default()),
         ("Duration", duration(row.duration_seconds)),
     ];
-    let mut out: String = pairs
-        .iter()
-        .map(|(key, value)| {
-            format!(
-                "{} {value}\n",
-                crate::style::label(&pad(&format!("{key}:"), 11))
-            )
-        })
-        .collect();
+    let mut out = crate::style::key_values(&pairs, 11);
     if blocks.is_empty() {
         out.push_str("\nNo block runs.\n");
         return out;
@@ -489,7 +470,7 @@ pub fn show_text(row: &Run, blocks: &[BlockRun]) -> String {
             let mut cells = vec![
                 b.block.clone().unwrap_or_default(),
                 b.status.clone(),
-                short_time(&b.started_at),
+                short_time(b.started_at.as_ref()),
                 duration(b.duration_seconds),
                 b.attempt.to_string(),
             ];
@@ -555,7 +536,7 @@ pub fn show(args: &Args) -> Result<String, Outcome> {
 
 // ------------------------------------------------------------------------------ logs
 
-/// The run's execution partition, as PipelineRun.execution_partition names it.
+/// The run's execution partition, as `PipelineRun.execution_partition` names it.
 fn partition(row: &RunRow) -> String {
     let parse = |text: &Option<String>| {
         text.as_deref()
@@ -577,27 +558,23 @@ fn partition(row: &RunRow) -> String {
     }
     let schedule = row
         .schedule_id
-        .map(|id| id.to_string())
-        .unwrap_or_else(|| "None".into());
+        .map_or_else(|| "None".into(), |id| id.to_string());
     match row.execution {
         None => schedule,
         Some(date) => format!("{schedule}/{}", date.format("%Y%m%dT%H%M%S")),
     }
 }
 
-/// The logging_config type of metadata.yaml (s3, gcs), when set.
+/// The `logging_config` type of metadata.yaml (s3, gcs), when set.
 fn remote_logs(project: &Path) -> Result<bool, Outcome> {
     let Ok(text) = std::fs::read_to_string(project.join("metadata.yaml")) else {
         return Ok(false);
     };
     let documents = yaml_rust2::YamlLoader::load_from_str(&text)
         .map_err(|_| Outcome::Python("metadata.yaml".into()))?;
-    Ok(documents.first().is_some_and(|d| {
-        matches!(
-            d["logging_config"]["type"].as_str(),
-            Some("s3") | Some("gcs")
-        )
-    }))
+    Ok(documents
+        .first()
+        .is_some_and(|d| matches!(d["logging_config"]["type"].as_str(), Some("s3" | "gcs"))))
 }
 
 fn log_folder(project: &Project, row: &RunRow) -> Result<PathBuf, Outcome> {
@@ -637,14 +614,19 @@ pub struct Entry {
     key: (String, usize),
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a finite stamp, rounded; `as` saturates outside the i64 range"
+)]
 fn utc_seconds(stamp: f64) -> Option<String> {
+    if !stamp.is_finite() {
+        return None;
+    }
     // datetime.fromtimestamp rounds to microseconds first.
     let micros = (stamp * 1_000_000.0).round() as i64;
-    DateTime::from_timestamp(
-        micros.div_euclid(1_000_000),
-        (micros.rem_euclid(1_000_000) * 1000) as u32,
-    )
-    .map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string())
+    let nanos = u32::try_from(micros.rem_euclid(1_000_000) * 1000).ok()?;
+    DateTime::from_timestamp(micros.div_euclid(1_000_000), nanos)
+        .map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string())
 }
 
 pub fn parse_line(line: &str, file_block: &str) -> Entry {
@@ -674,8 +656,7 @@ pub fn parse_line(line: &str, file_block: &str) -> Entry {
     };
     let level = match data.get("level") {
         Some(serde_json::Value::String(text)) => text.to_uppercase(),
-        None | Some(serde_json::Value::Null) => String::new(),
-        Some(serde_json::Value::Bool(false)) => String::new(),
+        None | Some(serde_json::Value::Null | serde_json::Value::Bool(false)) => String::new(),
         Some(other) => other.to_string().to_uppercase(),
     };
     let block = match data.get("block_uuid") {
@@ -693,12 +674,16 @@ pub fn parse_line(line: &str, file_block: &str) -> Entry {
 }
 
 /// Each log of the folder with its rotated segments, oldest first, logs by name.
+#[allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "the Python CLI globs `*.log`, which is case-sensitive"
+)]
 fn segments(folder: &Path) -> Vec<(String, Vec<PathBuf>)> {
     let Ok(read) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
     let names: Vec<String> = read
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .map(|e| e.file_name().to_string_lossy().to_string())
         .collect();
     let mut logs: Vec<&String> = names.iter().filter(|n| n.ends_with(".log")).collect();
@@ -732,7 +717,7 @@ fn lines_of(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// Every line of the run's logs in time order, as read_logs() in mage_ai/cli/runs.py.
+/// Every line of the run's logs in time order, as `read_logs()` in `mage_ai/cli/runs.py`.
 pub fn read_logs(folder: &Path) -> Vec<Entry> {
     let mut entries: Vec<(f64, usize, usize, Entry)> = Vec::new();
     for (file_index, (name, paths)) in segments(folder).into_iter().enumerate() {
@@ -795,7 +780,7 @@ pub fn filter_logs(entries: Vec<Entry>, filters: &LogFilters, with_tail: bool) -
         })
         .collect();
     if with_tail && let Some(tail) = filters.tail {
-        let tail = tail.max(0) as usize;
+        let tail = usize::try_from(tail).unwrap_or(0);
         let skip = kept.len().saturating_sub(tail);
         kept = kept.split_off(skip);
     }
@@ -805,8 +790,8 @@ pub fn filter_logs(entries: Vec<Entry>, filters: &LogFilters, with_tail: bool) -
 pub fn log_text(entry: &Entry) -> String {
     format!(
         "{} {} {}: {}",
-        crate::style::dim(&pad(entry.time.as_deref().unwrap_or("-"), 19)),
-        crate::style::status(&pad(
+        crate::style::dim(&crate::style::pad(entry.time.as_deref().unwrap_or("-"), 19)),
+        crate::style::status(&crate::style::pad(
             if entry.level.is_empty() {
                 "-"
             } else {
@@ -884,10 +869,9 @@ fn find_run_quiet(connection: &mut Connection, project: &Project, id: i64) -> Op
         .next()
 }
 
-/// What a run without log lines says, as no_lines() in mage_ai/cli/runs.py.
-fn no_lines(run_id: i64, metrics: &Option<String>) -> String {
+/// What a run without log lines says, as `no_lines()` in `mage_ai/cli/runs.py`.
+fn no_lines(run_id: i64, metrics: Option<&String>) -> String {
     let command_line = metrics
-        .as_deref()
         .and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok())
         .is_some_and(|m| m.get("command_line").is_some());
     if command_line {
@@ -916,7 +900,7 @@ pub fn logs(args: &Args) -> Result<String, Outcome> {
             ),
         },
     };
-    check_choice(&filters.level, LEVELS, "--level")?;
+    check_choice(filters.level.as_ref(), LEVELS, "--level")?;
     let as_json = args.flag("--json");
     let follow = args.flag("--follow") || args.flag("-f");
     let (project, mut connection) = open(args)?;
@@ -927,7 +911,7 @@ pub fn logs(args: &Args) -> Result<String, Outcome> {
         return Ok(String::new());
     }
     if entries.is_empty() && !follow {
-        eprintln!("{}", no_lines(row.run.id, &row.metrics));
+        eprintln!("{}", no_lines(row.run.id, row.metrics.as_ref()));
     }
     if !follow {
         return Ok(String::new());
@@ -992,7 +976,7 @@ fn running_blocks(connection: &mut Connection, run_id: i64) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The line `mage runs wait` ends with, as wait_summary() in mage_ai/cli/runs.py.
+/// The line `mage runs wait` ends with, as `wait_summary()` in `mage_ai/cli/runs.py`.
 pub fn wait_summary(run: &Run) -> (String, i32) {
     let total: i64 = run.blocks.values().sum();
     let done = run.blocks.get("completed").copied().unwrap_or(0);
@@ -1019,11 +1003,69 @@ pub fn wait_summary(run: &Run) -> (String, i32) {
     }
 }
 
+/// The progress bar of `mage runs wait` on a terminal, hidden otherwise.
+fn wait_bar(id: i64, terminal: bool) -> indicatif::ProgressBar {
+    use indicatif::{ProgressBar, ProgressStyle};
+
+    if !terminal {
+        return ProgressBar::hidden();
+    }
+    let bar = ProgressBar::new(0);
+    bar.set_style(
+        ProgressStyle::with_template(
+            "{spinner:.magenta} run {prefix} {bar:28.green/black} {pos}/{len} blocks \
+         · {elapsed} · {msg}",
+        )
+        .unwrap_or_else(|_| ProgressStyle::default_bar())
+        .progress_chars("█▉▊▋▌▍▎▏ ")
+        .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏✓"),
+    );
+    bar.set_prefix(id.to_string());
+    bar.enable_steady_tick(std::time::Duration::from_millis(100));
+    bar
+}
+
+/// Block runs that ended, whatever their status.
+fn finished_blocks(blocks: &BTreeMap<String, i64>) -> i64 {
+    blocks
+        .iter()
+        .filter(|(status, _)| {
+            matches!(
+                status.as_str(),
+                "completed" | "failed" | "cancelled" | "upstream_failed" | "condition_failed"
+            )
+        })
+        .map(|(_, count)| count)
+        .sum()
+}
+
+/// Print how a finished run ended, with the command for its errors; the exit code.
+fn report_finished(run: &Run, id: i64, project: &str) -> i32 {
+    let (summary, code) = wait_summary(run);
+    let shown = match code {
+        0 => crate::style::status_as(&format!("✔ {summary}"), "completed"),
+        _ => crate::style::status_as(&format!("✖ {summary}"), "failed"),
+    };
+    crate::print(&format!(
+        "{}\n",
+        if crate::style::color() {
+            shown
+        } else {
+            summary
+        }
+    ));
+    if code != 0 {
+        crate::style::hint(&format!(
+            "Its errors: mage logs {project} {id} --level error",
+        ));
+        crate::style::flush_hints();
+    }
+    code
+}
+
 /// `mage runs wait`: a progress bar of the run's blocks until it ends; the exit code says
 /// how it ended (0 completed, 1 failed or cancelled, 124 past --timeout).
 pub fn wait(args: &Args) -> Result<String, Outcome> {
-    use indicatif::{ProgressBar, ProgressStyle};
-
     if args.positional_count() != 2 {
         return Err(Outcome::Python("the arguments".into()));
     }
@@ -1040,48 +1082,21 @@ pub fn wait(args: &Args) -> Result<String, Outcome> {
         .id;
     let started = std::time::Instant::now();
     let terminal = std::io::IsTerminal::is_terminal(&std::io::stderr());
-    let bar = if terminal {
-        let bar = ProgressBar::new(0);
-        bar.set_style(
-            ProgressStyle::with_template(
-                "{spinner:.magenta} run {prefix} {bar:28.green/black} {pos}/{len} blocks \
-                 · {elapsed} · {msg}",
-            )
-            .unwrap_or_else(|_| ProgressStyle::default_bar())
-            .progress_chars("█▉▊▋▌▍▎▏ ")
-            .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏✓"),
-        );
-        bar.set_prefix(id.to_string());
-        bar.enable_steady_tick(std::time::Duration::from_millis(100));
-        bar
-    } else {
-        ProgressBar::hidden()
-    };
+    let bar = wait_bar(id, terminal);
     let mut last_line = String::new();
     loop {
         let mut row = find_run(&mut connection, &project, &id.to_string())?;
         row.run.blocks = block_counts(&mut connection, id)?;
         let total: i64 = row.run.blocks.values().sum();
-        let finished: i64 = row
-            .run
-            .blocks
-            .iter()
-            .filter(|(status, _)| {
-                matches!(
-                    status.as_str(),
-                    "completed" | "failed" | "cancelled" | "upstream_failed" | "condition_failed"
-                )
-            })
-            .map(|(_, count)| count)
-            .sum();
+        let finished = finished_blocks(&row.run.blocks);
         let running = running_blocks(&mut connection, id);
         let message = if running.is_empty() {
             row.run.status.clone()
         } else {
             format!("running {}", running.join(", "))
         };
-        bar.set_length(total.max(0) as u64);
-        bar.set_position(finished.max(0) as u64);
+        bar.set_length(u64::try_from(total).unwrap_or(0));
+        bar.set_position(u64::try_from(finished).unwrap_or(0));
         bar.set_message(message.clone());
         if !terminal {
             // In CI logs: a line when something changed.
@@ -1093,27 +1108,11 @@ pub fn wait(args: &Args) -> Result<String, Outcome> {
         }
         if FINISHED.contains(&row.run.status.as_str()) {
             bar.finish_and_clear();
-            let (summary, code) = wait_summary(&row.run);
-            let shown = match code {
-                0 => crate::style::status_as(&format!("✔ {summary}"), "completed"),
-                _ => crate::style::status_as(&format!("✖ {summary}"), "failed"),
-            };
-            crate::print(&format!(
-                "{}\n",
-                if crate::style::color() {
-                    shown
-                } else {
-                    summary
-                }
-            ));
-            if code != 0 {
-                crate::style::hint(&format!(
-                    "Its errors: mage logs {project} {id} --level error",
-                    project = args.positional(0)
-                ));
-                crate::style::flush_hints();
-            }
-            return Err(Outcome::Exit(code));
+            return Err(Outcome::Exit(report_finished(
+                &row.run,
+                id,
+                args.positional(0),
+            )));
         }
         if timeout.is_some_and(|t| started.elapsed().as_secs() >= t) {
             bar.abandon();

@@ -1,7 +1,7 @@
-//! A project's paths and its metadata database, resolved as MageML resolves them
-//! (mage_ai/settings/repo.py get_variables_dir, mage_ai/orchestration/db/__init__.py). When
-//! that needs Python (a templated variables_dir, database secrets in a cloud vault, the
-//! project platform), the answer is NeedsPython and the command goes to the Python CLI.
+//! A project's paths and its metadata database, resolved as `MageML` resolves them
+//! (`mage_ai/settings/repo.py` `get_variables_dir`, `mage_ai/orchestration/db`/__init__.py). When
+//! that needs Python (a templated `variables_dir`, database secrets in a cloud vault, the
+//! project platform), the answer is `NeedsPython` and the command goes to the Python CLI.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +13,7 @@ pub enum Database {
 
 #[derive(Debug)]
 pub struct Project {
-    /// As given, made absolute (the form MageML stores in repo_path).
+    /// As given, made absolute (the form `MageML` stores in `repo_path`).
     pub path: PathBuf,
     /// With links resolved (macOS /var is /private/var).
     pub real_path: PathBuf,
@@ -48,9 +48,7 @@ fn absolute(path: &Path) -> PathBuf {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
 fn expand_user(text: &str) -> PathBuf {
@@ -67,7 +65,7 @@ fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-/// variables_dir of metadata.yaml, when set.
+/// `variables_dir` of metadata.yaml, when set.
 fn metadata_variables_dir(project: &Path) -> Result<Option<String>, ProjectError> {
     let Ok(text) = std::fs::read_to_string(project.join("metadata.yaml")) else {
         return Ok(None);
@@ -87,15 +85,16 @@ fn metadata_variables_dir(project: &Path) -> Result<Option<String>, ProjectError
                 Ok(Some(value.clone()))
             }
         }
-        yaml_rust2::Yaml::BadValue | yaml_rust2::Yaml::Null => Ok(None),
-        yaml_rust2::Yaml::String(_) => Ok(None),
+        yaml_rust2::Yaml::BadValue | yaml_rust2::Yaml::Null | yaml_rust2::Yaml::String(_) => {
+            Ok(None)
+        }
         _ => Err(ProjectError::NeedsPython(
             "variables_dir is not text".into(),
         )),
     }
 }
 
-/// get_variables_dir(repo_path) for a project that is not on the project platform.
+/// `get_variables_dir(repo_path)` for a project that is not on the project platform.
 pub fn variables_dir(project: &Path) -> Result<PathBuf, ProjectError> {
     let configured = match env("MAGE_DATA_DIR") {
         Some(dir) => dir,
@@ -115,7 +114,7 @@ pub fn variables_dir(project: &Path) -> Result<PathBuf, ProjectError> {
     }
 }
 
-/// The metadata database's URL, as mage_ai.orchestration.db picks it.
+/// The metadata database's URL, as `mage_ai.orchestration.db` picks it.
 pub fn database(project: &Path) -> Result<Database, ProjectError> {
     if let Some(url) = env("MAGE_DATABASE_CONNECTION_URL") {
         return from_url(&url);
@@ -196,7 +195,7 @@ impl Project {
         })
     }
 
-    /// The forms of the project's path its rows carry (repo_path_forms).
+    /// The forms of the project's path its rows carry (`repo_path_forms`).
     pub fn path_forms(&self) -> Vec<String> {
         let mut forms = vec![self.path.to_string_lossy().to_string()];
         let real = self.real_path.to_string_lossy().to_string();

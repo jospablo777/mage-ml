@@ -1,6 +1,6 @@
-//! When a time trigger runs next: a port of PipelineSchedule.current_execution_date and
-//! next_execution_date (mage_ai/orchestration/db/models/schedules.py), in UTC. The Python
-//! code is the reference: mage_ai/tests/cli/test_rust_cli_triggers.py compares both over a
+//! When a time trigger runs next: a port of `PipelineSchedule.current_execution_date` and
+//! `next_execution_date` (`mage_ai/orchestration/db/models/schedules.py`), in UTC. The Python
+//! code is the reference: `mage_ai/tests/cli/test_rust_cli_triggers.py` compares both over a
 //! matrix of intervals, start times, landing times and clocks.
 
 use chrono::{DateTime, Datelike, Duration, TimeZone, Timelike, Utc};
@@ -11,7 +11,7 @@ use croner::parser::{CronParser, Seconds};
 pub struct Schedule {
     pub interval: String,
     pub start_time: Option<DateTime<Utc>>,
-    /// settings.landing_time_enabled of a time trigger.
+    /// `settings.landing_time_enabled` of a time trigger.
     pub landing_time: bool,
     pub is_time: bool,
 }
@@ -136,7 +136,7 @@ impl Schedule {
         })
     }
 
-    /// The next run, as next_execution_date answers it; None for @once and @always_on.
+    /// The next run, as `next_execution_date` answers it; None for @once and @`always_on`.
     pub fn next_execution_date(
         &self,
         now: DateTime<Utc>,

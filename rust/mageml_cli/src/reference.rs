@@ -1,8 +1,9 @@
 //! The command reference of the Python CLI (commands.json, written by
-//! scripts/cli/write_commands_json.py from mage_ai/cli/reference.py). Help printed from it
-//! is the Python CLI's text, byte for byte (mage_ai/tests/cli/test_rust_cli.py compares
+//! `scripts/cli/write_commands_json.py` from `mage_ai/cli/reference.py`). Help printed from it
+//! is the Python CLI's text, byte for byte (`mage_ai/tests/cli/test_rust_cli.py` compares
 //! every command).
 
+use crate::style::pad;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -103,17 +104,18 @@ impl Reference {
     }
 }
 
-fn pad(text: &str, width: usize) -> String {
-    let count = text.chars().count();
-    if count >= width {
-        text.to_string()
-    } else {
-        format!("{text}{}", " ".repeat(width - count))
+/// A purpose in at most `width` characters, cut at a word with an ellipsis, as `short()` in
+/// `mage_ai/cli/reference.py`.
+fn short(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_string();
     }
-}
-
-fn first_chars(text: &str, count: usize) -> String {
-    text.chars().take(count).collect()
+    let mut cut: String = text.chars().take(width - 1).collect();
+    if let Some(space) = cut.rfind(' ') {
+        cut.truncate(space);
+    }
+    let kept = cut.trim_end_matches([' ', ',', ';', ':', '(']);
+    format!("{kept}…")
 }
 
 /// `mage help` without a command: every command by group with its purpose.
@@ -134,7 +136,7 @@ pub fn listing(reference: &Reference) -> String {
             lines.push(format!(
                 "  {} {}",
                 pad(&item.path, 28),
-                first_chars(&item.purpose, 90)
+                short(&item.purpose, 90)
             ));
         }
     }
@@ -162,7 +164,7 @@ pub fn group_listing(reference: &Reference, group: &str) -> String {
         lines.push(format!(
             "  {} {}",
             pad(&item.path, 28),
-            first_chars(&item.purpose, 90)
+            short(&item.purpose, 90)
         ));
     }
     lines.push(String::new());
@@ -170,7 +172,7 @@ pub fn group_listing(reference: &Reference, group: &str) -> String {
     lines.join("\n") + "\n"
 }
 
-/// Python's str.rstrip(): trailing whitespace off.
+/// Python's `str.rstrip()`: trailing whitespace off.
 fn rstrip(text: &str) -> &str {
     text.trim_end_matches(char::is_whitespace)
 }
@@ -243,6 +245,9 @@ mod tests {
     #[test]
     fn padding_counts_characters_not_bytes() {
         assert_eq!(pad("é", 3), "é  ");
-        assert_eq!(first_chars("ééé", 2), "éé");
+        assert_eq!(short("ééé", 3), "ééé");
+        assert_eq!(short("one two three", 10), "one two…");
+        assert_eq!(short("one, two", 7), "one…");
+        assert_eq!(short("abcdefghij", 5), "abcd…");
     }
 }

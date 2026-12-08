@@ -1,7 +1,8 @@
 //! `mage status`, `mage doctor` and `mage config` (CLI4): what runs now, what is wrong with
 //! the setup and how to fix it, and where each setting comes from. Natively: they answer
-//! when MageML's Python does not start, which is when they are needed most.
+//! when `MageML`'s Python does not start, which is when they are needed most.
 
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -155,12 +156,13 @@ pub fn config(args: &Args) -> Result<String, Outcome> {
     let width = found.iter().map(|s| s.name.len()).max().unwrap_or(0);
     let mut out = String::new();
     for setting in &found {
-        out.push_str(&format!(
-            "{}  {}  {}\n",
+        let _ = writeln!(
+            out,
+            "{}  {}  {}",
             style::bold(&format!("{:<width$}", setting.name)),
             setting.value.clone().unwrap_or_else(|| "-".into()),
             style::dim(&format!("({})", setting.source))
-        ));
+        );
     }
     Ok(out)
 }
@@ -386,8 +388,9 @@ fn panel(title: &str, path: &Path, items: &[Item]) -> String {
         style::dim(&path.display().to_string())
     );
     for item in items {
-        out.push_str(&format!(
-            "  {} {}  {}\n",
+        let _ = writeln!(
+            out,
+            "  {} {}  {}",
             if style::color() {
                 dot(&item.state)
             } else {
@@ -395,7 +398,7 @@ fn panel(title: &str, path: &Path, items: &[Item]) -> String {
             },
             style::bold(&format!("{:<width$}", item.name)),
             item.detail
-        ));
+        );
     }
     out
 }
@@ -570,7 +573,26 @@ pub fn doctor(args: &Args) -> Result<String, Outcome> {
         args.positional(0)
     };
     let mut checks = Vec::new();
-    let project = match Project::open(given) {
+    if let Some(project) = open_checked(given, &mut checks) {
+        metadata_check(&project, given, &mut checks);
+        database_check(&project, given, &mut checks);
+        disk_check(&project, &mut checks);
+    }
+    python_checks(&mut checks);
+    tool_checks(&mut checks);
+    let failed = checks.iter().any(|c| c.state == "error");
+    let out = if args.flag("--json") {
+        serde_json::to_string_pretty(&checks).expect("checks serialize") + "\n"
+    } else {
+        doctor_text(&checks)
+    };
+    crate::print(&out);
+    Err(Outcome::Exit(i32::from(failed)))
+}
+
+/// The project of `given`, or an error or warning check when the CLI cannot read it.
+fn open_checked(given: &str, checks: &mut Vec<Check>) -> Option<Project> {
+    match Project::open(given) {
         Ok(project) => Some(project),
         Err(ProjectError::NotFound(path)) => {
             checks.push(check(
@@ -581,7 +603,7 @@ pub fn doctor(args: &Args) -> Result<String, Outcome> {
             ));
             None
         }
-        Err(ProjectError::NeedsPython(why)) | Err(ProjectError::Unsupported(why)) => {
+        Err(ProjectError::NeedsPython(why) | ProjectError::Unsupported(why)) => {
             checks.push(check(
                 "Project",
                 "warning",
@@ -590,104 +612,117 @@ pub fn doctor(args: &Args) -> Result<String, Outcome> {
             ));
             None
         }
-    };
-    if let Some(project) = &project {
-        let metadata = project.path.join("metadata.yaml");
-        match std::fs::read_to_string(&metadata) {
-            Err(_) => checks.push(check(
-                "Project",
-                "error",
-                format!("{} has no metadata.yaml", project.path.display()),
-                Some(format!(
-                    "Is it a MageML project? mage init {given} makes one."
-                )),
+    }
+}
+
+/// metadata.yaml is there and is YAML, and the folder is writable.
+fn metadata_check(project: &Project, given: &str, checks: &mut Vec<Check>) {
+    let metadata = project.path.join("metadata.yaml");
+    match std::fs::read_to_string(&metadata) {
+        Err(_) => checks.push(check(
+            "Project",
+            "error",
+            format!("{} has no metadata.yaml", project.path.display()),
+            Some(format!(
+                "Is it a MageML project? mage init {given} makes one."
             )),
-            Ok(text) => match yaml_rust2::YamlLoader::load_from_str(&text) {
-                Err(error) => checks.push(check(
+        )),
+        Ok(text) => {
+            if let Err(error) = yaml_rust2::YamlLoader::load_from_str(&text) {
+                checks.push(check(
                     "Project",
                     "error",
                     format!("metadata.yaml is not YAML: {error}"),
                     Some("Fix the line it names.".into()),
-                )),
-                Ok(_) => {
-                    let writable = tempfile_in(&project.path);
-                    checks.push(check(
-                        "Project",
-                        if writable { "ok" } else { "error" },
-                        project.path.display().to_string(),
-                        (!writable)
-                            .then(|| "The project folder is not writable by this user.".into()),
-                    ));
-                }
-            },
-        }
-        match db::connect(&project.database) {
-            Ok(mut connection) => {
-                let tables = connection.query("SELECT COUNT(*) FROM pipeline_schedule", &[]);
-                match tables {
-                    Ok(_) => checks.push(check("Database", "ok", masked(&project.database), None)),
-                    Err(error) => checks.push(check(
-                        "Database",
-                        "error",
-                        format!(
-                            "{} has no MageML tables: {error}",
-                            masked(&project.database)
-                        ),
-                        Some(format!("mage start {given} creates them.")),
-                    )),
-                }
-            }
-            Err(error) => checks.push(check(
-                "Database",
-                if matches!(project.database, Database::Sqlite(_)) {
-                    "warning"
-                } else {
-                    "error"
-                },
-                error.0,
-                Some(match &project.database {
-                    Database::Sqlite(_) => format!("mage start {given} creates it."),
-                    Database::Postgres(_) => {
-                        "Check the host, port and credentials, and that the server accepts \
-                         this machine."
-                            .into()
-                    }
-                }),
-            )),
-        }
-        if let Ok(dir) = project::variables_dir(&project.path) {
-            match free_bytes(&dir) {
-                Some(free) if free < 200 * 1024 * 1024 => checks.push(check(
-                    "Disk",
-                    "error",
-                    format!(
-                        "{} free where outputs go ({})",
-                        human_bytes(free),
-                        dir.display()
-                    ),
-                    Some("mage clean-cached-variables and mage storage free space.".into()),
-                )),
-                Some(free) if free < 2 * 1024 * 1024 * 1024 => checks.push(check(
-                    "Disk",
-                    "warning",
-                    format!(
-                        "{} free where outputs go ({})",
-                        human_bytes(free),
-                        dir.display()
-                    ),
-                    Some("mage storage shows what outputs take.".into()),
-                )),
-                Some(free) => checks.push(check(
-                    "Disk",
-                    "ok",
-                    format!("{} free where outputs go", human_bytes(free)),
-                    None,
-                )),
-                None => {}
+                ));
+            } else {
+                let writable = tempfile_in(&project.path);
+                checks.push(check(
+                    "Project",
+                    if writable { "ok" } else { "error" },
+                    project.path.display().to_string(),
+                    (!writable).then(|| "The project folder is not writable by this user.".into()),
+                ));
             }
         }
     }
-    python_checks(&mut checks);
+}
+
+/// The database opens and its tables are there (`mage start` makes them).
+fn database_check(project: &Project, given: &str, checks: &mut Vec<Check>) {
+    match db::connect(&project.database) {
+        Ok(mut connection) => {
+            let tables = connection.query("SELECT COUNT(*) FROM pipeline_schedule", &[]);
+            match tables {
+                Ok(_) => checks.push(check("Database", "ok", masked(&project.database), None)),
+                Err(error) => checks.push(check(
+                    "Database",
+                    "error",
+                    format!(
+                        "{} has no MageML tables: {error}",
+                        masked(&project.database)
+                    ),
+                    Some(format!("mage start {given} creates them.")),
+                )),
+            }
+        }
+        Err(error) => checks.push(check(
+            "Database",
+            if matches!(project.database, Database::Sqlite(_)) {
+                "warning"
+            } else {
+                "error"
+            },
+            error.0,
+            Some(match &project.database {
+                Database::Sqlite(_) => format!("mage start {given} creates it."),
+                Database::Postgres(_) => {
+                    "Check the host, port and credentials, and that the server accepts \
+                 this machine."
+                        .into()
+                }
+            }),
+        )),
+    }
+}
+
+/// Free space where block outputs go: an error under 200 MB, a warning under 2 GB.
+fn disk_check(project: &Project, checks: &mut Vec<Check>) {
+    if let Ok(dir) = project::variables_dir(&project.path) {
+        match free_bytes(&dir) {
+            Some(free) if free < 200 * 1024 * 1024 => checks.push(check(
+                "Disk",
+                "error",
+                format!(
+                    "{} free where outputs go ({})",
+                    human_bytes(free),
+                    dir.display()
+                ),
+                Some("mage clean-cached-variables and mage storage free space.".into()),
+            )),
+            Some(free) if free < 2 * 1024 * 1024 * 1024 => checks.push(check(
+                "Disk",
+                "warning",
+                format!(
+                    "{} free where outputs go ({})",
+                    human_bytes(free),
+                    dir.display()
+                ),
+                Some("mage storage shows what outputs take.".into()),
+            )),
+            Some(free) => checks.push(check(
+                "Disk",
+                "ok",
+                format!("{} free where outputs go", human_bytes(free)),
+                None,
+            )),
+            None => {}
+        }
+    }
+}
+
+/// The tools blocks and exports run with, and the server's port.
+fn tool_checks(checks: &mut Vec<Check>) {
     for (program, name, purpose, install) in [
         (
             "uv",
@@ -725,14 +760,6 @@ pub fn doctor(args: &Args) -> Result<String, Outcome> {
         },
         None,
     ));
-    let failed = checks.iter().any(|c| c.state == "error");
-    let out = if args.flag("--json") {
-        serde_json::to_string_pretty(&checks).expect("checks serialize") + "\n"
-    } else {
-        doctor_text(&checks)
-    };
-    crate::print(&out);
-    Err(Outcome::Exit(if failed { 1 } else { 0 }))
 }
 
 fn tempfile_in(folder: &Path) -> bool {
@@ -752,29 +779,35 @@ fn doctor_text(checks: &[Check]) -> String {
             "error" => ("✖", "failed"),
             _ => ("·", "inactive"),
         };
-        out.push_str(&format!(
-            "{} {}  {}\n",
+        let _ = writeln!(
+            out,
+            "{} {}  {}",
             style::status_as(mark, word),
             style::bold(&format!("{:<width$}", c.name)),
             c.detail
-        ));
+        );
         if let Some(fix) = &c.fix
             && c.state != "ok"
         {
-            out.push_str(&format!(
-                "  {} {}\n",
+            let _ = writeln!(
+                out,
+                "  {} {}",
                 " ".repeat(width),
                 style::dim(&format!("→ {fix}"))
-            ));
+            );
         }
     }
     let errors = checks.iter().filter(|c| c.state == "error").count();
     let warnings = checks.iter().filter(|c| c.state == "warning").count();
     out.push('\n');
-    out.push_str(&if errors == 0 && warnings == 0 {
-        style::status_as("Everything MageML needs is in place.", "completed")
+    if errors == 0 && warnings == 0 {
+        out.push_str(&style::status_as(
+            "Everything MageML needs is in place.",
+            "completed",
+        ));
     } else {
-        format!(
+        let _ = write!(
+            out,
             "{} to fix, {} to look at.",
             style::status_as(
                 &format!("{errors} problem{}", if errors == 1 { "" } else { "s" }),
@@ -784,8 +817,8 @@ fn doctor_text(checks: &[Check]) -> String {
                 &format!("{warnings} warning{}", if warnings == 1 { "" } else { "s" }),
                 if warnings > 0 { "running" } else { "inactive" }
             )
-        )
-    });
+        );
+    }
     out.push('\n');
     out
 }

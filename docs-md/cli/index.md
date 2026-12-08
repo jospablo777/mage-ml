@@ -4,7 +4,21 @@
 
 Every command of the `mage` CLI, by what it is for. `mage help <command>` and
 `mage <command> --help` show the same reference in the terminal, with the examples.
-In a uv project, run them as `uv run mage ...`.
+In a uv project, run them as `uv run mage ...`. `mage help <group>`, such as
+`mage help triggers`, lists the commands of a group.
+
+When a command fails, the error says what went wrong and what to run next, then
+links the command's help and its section of this reference:
+
+```text
+$ mage triggers shw my_project
+✖ mage triggers: No command shw. Did you mean: show?
+  → help: mage help triggers
+  → docs: https://github.com/jospablo777/mage-ml/blob/main/docs-md/cli/projects-and-runs.md#mage-triggers-list
+```
+
+Errors are red, warnings yellow and hints dim on a terminal; `NO_COLOR=1` or a pipe
+turns colors off.
 
 ## How `mage` runs
 

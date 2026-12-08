@@ -4,6 +4,7 @@
 //! validate (unknown upstream blocks, cycles, missing block files, each with its fix).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -86,7 +87,7 @@ pub fn uuids(project: &Path) -> Vec<String> {
     let mut found: Vec<String> = std::fs::read_dir(project.join("pipelines"))
         .map(|entries| {
             entries
-                .filter_map(|e| e.ok())
+                .filter_map(std::result::Result::ok)
                 .filter(|e| e.path().join("metadata.yaml").is_file())
                 .map(|e| e.file_name().to_string_lossy().to_string())
                 .collect()
@@ -94,6 +95,31 @@ pub fn uuids(project: &Path) -> Vec<String> {
         .unwrap_or_default();
     found.sort();
     found
+}
+
+/// The layer of `uuid` (see `layers()`); None in a cycle.
+fn visit_depth(
+    uuid: &str,
+    by_uuid: &HashMap<&str, &Block>,
+    depth: &mut HashMap<String, usize>,
+    visiting: &mut HashSet<String>,
+) -> Option<usize> {
+    if let Some(found) = depth.get(uuid) {
+        return Some(*found);
+    }
+    if !visiting.insert(uuid.to_string()) {
+        return None;
+    }
+    let block = by_uuid.get(uuid)?;
+    let mut deepest = 0;
+    for up in &block.upstream {
+        if by_uuid.contains_key(up.as_str()) {
+            deepest = deepest.max(visit_depth(up, by_uuid, depth, visiting)? + 1);
+        }
+    }
+    visiting.remove(uuid);
+    depth.insert(uuid.to_string(), deepest);
+    Some(deepest)
 }
 
 /// Each block's layer: 0 for blocks without upstream ones, else one more than the deepest
@@ -105,32 +131,9 @@ pub fn layers(pipeline: &Pipeline) -> HashMap<String, usize> {
         .map(|b| (b.uuid.as_str(), b))
         .collect();
     let mut depth: HashMap<String, usize> = HashMap::new();
-    fn visit(
-        uuid: &str,
-        by_uuid: &HashMap<&str, &Block>,
-        depth: &mut HashMap<String, usize>,
-        visiting: &mut HashSet<String>,
-    ) -> Option<usize> {
-        if let Some(found) = depth.get(uuid) {
-            return Some(*found);
-        }
-        if !visiting.insert(uuid.to_string()) {
-            return None;
-        }
-        let block = by_uuid.get(uuid)?;
-        let mut deepest = 0;
-        for up in &block.upstream {
-            if by_uuid.contains_key(up.as_str()) {
-                deepest = deepest.max(visit(up, by_uuid, depth, visiting)? + 1);
-            }
-        }
-        visiting.remove(uuid);
-        depth.insert(uuid.to_string(), deepest);
-        Some(deepest)
-    }
     for block in &pipeline.blocks {
         let mut visiting = HashSet::new();
-        visit(&block.uuid, &by_uuid, &mut depth, &mut visiting);
+        visit_depth(&block.uuid, &by_uuid, &mut depth, &mut visiting);
     }
     depth
 }
@@ -304,6 +307,77 @@ fn last_run_statuses(
     Some((run_id, run_status, statuses))
 }
 
+/// Column widths of the diagram lines.
+#[derive(Clone, Copy)]
+struct Widths {
+    name: usize,
+    detail: usize,
+    status: usize,
+}
+
+/// What a block is and runs in: `loader · python · dynamic`.
+fn detail_of(block: &Block) -> String {
+    let mut detail = format!("{} · {}", kind_word(&block.kind), block.language);
+    if block.dynamic {
+        detail.push_str(" · dynamic");
+    }
+    detail
+}
+
+/// One block of the diagram: layer, rail, status mark, name, detail, status and what it
+/// waits for.
+fn block_line(
+    out: &mut String,
+    block: &Block,
+    label: &str,
+    rail: &str,
+    statuses: Option<&(i64, String, HashMap<String, String>)>,
+    widths: Widths,
+) {
+    let Widths {
+        name: name_width,
+        status: status_width,
+        ..
+    } = widths;
+    let (mark, mark_color) = match statuses.and_then(|s| s.2.get(&block.uuid)) {
+        Some(status) => ("●", status.as_str()),
+        None if statuses.is_some() => ("○", "inactive"),
+        None => ("◆", ""),
+    };
+    let mark = if mark_color.is_empty() {
+        paint(mark, kind_color(&block.kind))
+    } else {
+        style::status_as(mark, mark_color)
+    };
+    let detail = style::pad(&detail_of(block), widths.detail);
+    let waits = if block.upstream.is_empty() {
+        String::new()
+    } else {
+        format!("  ← {}", block.upstream.join(", "))
+    };
+    let status_text = statuses.and_then(|s| s.2.get(&block.uuid)).map_or_else(
+        || {
+            if statuses.is_some() {
+                format!("  {}", " ".repeat(status_width))
+            } else {
+                String::new()
+            }
+        },
+        |s| format!("  {}", style::status(&format!("{s:<status_width$}"))),
+    );
+    let _ = writeln!(
+        out,
+        "{} {} {} {:<name_width$}  {}{}{}",
+        label,
+        style::dim(rail),
+        mark,
+        block.uuid,
+        style::dim(&detail),
+        status_text,
+        style::dim(&waits),
+    );
+}
+
 /// The diagram: blocks in layers, each with the blocks it waits for.
 pub fn graph_text(
     pipeline: &Pipeline,
@@ -340,22 +414,16 @@ pub fn graph_text(
         out.push_str("  No blocks yet: add them in the editor.\n");
         return out;
     }
-    let detail_of = |block: &Block| {
-        let mut detail = format!("{} · {}", kind_word(&block.kind), block.language);
-        if block.dynamic {
-            detail.push_str(" · dynamic");
-        }
-        detail
+    let widths = Widths {
+        name: name_width,
+        detail: pipeline
+            .blocks
+            .iter()
+            .map(|b| detail_of(b).chars().count())
+            .max()
+            .unwrap_or(0),
+        status: statuses.map_or(0, |s| s.2.values().map(String::len).max().unwrap_or(0)),
     };
-    let detail_width = pipeline
-        .blocks
-        .iter()
-        .map(|b| detail_of(b).chars().count())
-        .max()
-        .unwrap_or(0);
-    let status_width = statuses
-        .map(|s| s.2.values().map(|v| v.len()).max().unwrap_or(0))
-        .unwrap_or(0);
     let count = by_layer.len();
     for (index, (layer, blocks)) in by_layer.iter().enumerate() {
         for (position, block) in blocks.iter().enumerate() {
@@ -371,66 +439,29 @@ pub fn graph_text(
             } else {
                 "   ".into()
             };
-            let (mark, mark_color) = match statuses.and_then(|s| s.2.get(&block.uuid)) {
-                Some(status) => ("●", status.as_str()),
-                None if statuses.is_some() => ("○", "inactive"),
-                None => ("◆", ""),
-            };
-            let mark = if mark_color.is_empty() {
-                paint(mark, kind_color(&block.kind))
-            } else {
-                style::status_as(mark, mark_color)
-            };
-            let detail = detail_of(block);
-            let detail = format!(
-                "{detail}{}",
-                " ".repeat(detail_width - detail.chars().count())
-            );
-            let waits = if block.upstream.is_empty() {
-                String::new()
-            } else {
-                format!("  ← {}", block.upstream.join(", "))
-            };
-            let status_text = statuses
-                .and_then(|s| s.2.get(&block.uuid))
-                .map(|s| format!("  {}", style::status(&format!("{s:<status_width$}"))))
-                .unwrap_or_else(|| {
-                    if statuses.is_some() {
-                        format!("  {}", " ".repeat(status_width))
-                    } else {
-                        String::new()
-                    }
-                });
-            out.push_str(&format!(
-                "{} {} {} {:<name_width$}  {}{}{}\n",
-                style::dim(&label),
-                style::dim(rail),
-                mark,
-                block.uuid,
-                style::dim(&detail),
-                status_text,
-                style::dim(&waits),
-            ));
+            block_line(&mut out, block, &style::dim(&label), rail, statuses, widths);
         }
         if index + 1 < count {
-            out.push_str(&format!("    {}\n", style::dim("│")));
+            let _ = writeln!(out, "    {}", style::dim("│"));
         }
     }
     if !cyclic.is_empty() {
         let names: Vec<&str> = cyclic.iter().map(|b| b.uuid.as_str()).collect();
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n  {} In a cycle, not drawn: {} (mage pipelines validate)\n",
             style::status_as("✖", "failed"),
             names.join(", ")
-        ));
+        );
     }
     if let Some((run, status, _)) = statuses {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n  {}\n",
             style::dim(&format!(
                 "Statuses of run {run} ({status}); ○ did not run in it."
             ))
-        ));
+        );
     }
     out
 }
@@ -512,10 +543,11 @@ pub fn validate(args: &Args) -> Result<String, Outcome> {
         if found.len() == 1 { "" } else { "s" }
     );
     for (problem, fix) in &found {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "  • {problem}\n    {}\n",
             style::dim(&format!("→ {fix}"))
-        ));
+        );
     }
     crate::print(&out);
     Err(Outcome::Exit(1))
@@ -674,7 +706,10 @@ mod tests {
             uuid: uuid.into(),
             kind: "transformer".into(),
             language: "python".into(),
-            upstream: upstream.iter().map(|s| s.to_string()).collect(),
+            upstream: upstream
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect(),
             dynamic: false,
         }
     }

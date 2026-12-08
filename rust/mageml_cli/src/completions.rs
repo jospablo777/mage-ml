@@ -6,6 +6,7 @@
 //!     mage completions fish > ~/.config/fish/completions/mage.fish
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use crate::args::Args;
 use crate::reference::reference;
@@ -43,11 +44,12 @@ fn bash() -> String {
     let mut cases = String::new();
     for (path, words) in table() {
         let joined: Vec<&str> = words.iter().map(String::as_str).collect();
-        cases.push_str(&format!(
-            "    {}) echo {} ;;\n",
+        let _ = writeln!(
+            cases,
+            "    {}) echo {} ;;",
             quote(&path),
             quote(&joined.join(" "))
-        ));
+        );
     }
     format!(
         r#"# mage completions for bash (and zsh with bashcompinit), written by mage completions.
@@ -89,23 +91,26 @@ fn fish() -> String {
         for word in words {
             for program in ["mage", "mage-cli"] {
                 if let Some(long) = word.strip_prefix("--") {
-                    out.push_str(&format!(
-                        "complete -c {program} -n {} -l {}\n",
+                    let _ = writeln!(
+                        out,
+                        "complete -c {program} -n {} -l {}",
                         quote(&condition),
                         quote(long)
-                    ));
+                    );
                 } else if let Some(short) = word.strip_prefix('-') {
-                    out.push_str(&format!(
-                        "complete -c {program} -n {} -s {}\n",
+                    let _ = writeln!(
+                        out,
+                        "complete -c {program} -n {} -s {}",
                         quote(&condition),
                         quote(short)
-                    ));
+                    );
                 } else {
-                    out.push_str(&format!(
-                        "complete -c {program} -n {} -a {}\n",
+                    let _ = writeln!(
+                        out,
+                        "complete -c {program} -n {} -a {}",
                         quote(&condition),
                         quote(&word)
-                    ));
+                    );
                 }
             }
         }

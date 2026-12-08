@@ -1,4 +1,4 @@
-//! `mage`: the MageML command line (CLI_RUST.md). It prints help and runs the commands
+//! `mage`: the `MageML` command line (`CLI_RUST.md`). It prints help and runs the commands
 //! that read state (triggers, runs, logs, health) itself, without starting Python; every
 //! other command goes to the Python CLI with its arguments unchanged.
 
@@ -25,7 +25,7 @@ use reference::{group_listing, listing, reference, text};
 
 /// Commands this binary runs itself. The rest are the Python CLI's.
 const NATIVE: &[&str] = &["help"];
-/// The first words of the commands native() answers, with help.
+/// The first words of the commands `native()` answers, with help.
 const NATIVE_TOP: &[&str] = &[
     "help",
     "triggers",
@@ -44,18 +44,25 @@ const NATIVE_TOP: &[&str] = &[
 #[derive(Debug)]
 pub enum Outcome {
     /// It needs Python (a setting only Python resolves, an option this binary does not
-    /// know): the Python CLI answers the whole command. Why, with MAGE_CLI_DEBUG=1.
+    /// know): the Python CLI answers the whole command. Why, with `MAGE_CLI_DEBUG=1`.
     Python(String),
     /// It failed; the message is printed to stderr.
     Exit(i32),
 }
 
 /// Prints an error, as the Python CLI does (stderr), and ends with its code.
+#[must_use]
 pub fn fail(code: i32, message: &str) -> Outcome {
     style::error(message);
     Outcome::Exit(code)
 }
 
+/// The project at `given`.
+///
+/// # Errors
+///
+/// [`Outcome::Exit`] with 4 when there is no folder, [`Outcome::Python`] when only Python
+/// resolves its settings.
 pub fn open_project(given: &str) -> Result<project::Project, Outcome> {
     use project::ProjectError;
     project::Project::open(given).map_err(|error| match error {
@@ -64,118 +71,133 @@ pub fn open_project(given: &str) -> Result<project::Project, Outcome> {
     })
 }
 
-/// A native command: its words after the command's path.
-fn native(path: &str, rest: &[String]) -> Option<Result<String, Outcome>> {
-    let parsed = |valued: &[&str], flags: &[&str]| args::Args::parse(rest, valued, flags);
-    match path {
-        "triggers list" => Some(
-            parsed(&["--pipeline", "--status", "--type"], &["--json"])
-                .map_or(Err(Outcome::Python("an option".into())), |a| {
-                    triggers::list(&a)
-                }),
-        ),
-        "triggers show" => Some(
-            parsed(&["--pipeline"], &["--json"])
-                .map_or(Err(Outcome::Python("an option".into())), |a| {
-                    triggers::show(&a)
-                }),
-        ),
-        "runs list" => Some(
-            parsed(
-                &["--pipeline", "--status", "--trigger", "--limit"],
-                &["--json"],
-            )
-            .map_or(Err(Outcome::Python("an option".into())), |a| runs::list(&a)),
-        ),
-        "runs show" => Some(
-            parsed(&[], &["--json"])
-                .map_or(Err(Outcome::Python("an option".into())), |a| runs::show(&a)),
-        ),
-        "runs wait" => Some(
-            parsed(&["--timeout"], &[])
-                .map_or(Err(Outcome::Python("an option".into())), |a| runs::wait(&a)),
-        ),
-        "logs" => Some(
-            parsed(
-                &["--block", "--level", "--grep", "--tail"],
-                &["--follow", "-f", "--json"],
-            )
-            .map_or(Err(Outcome::Python("an option".into())), |a| runs::logs(&a)),
-        ),
-        "status" => Some(
-            parsed(&["--port"], &["--json"])
-                .map_or(Err(Outcome::Python("an option".into())), |a| {
-                    system::status(&a)
-                }),
-        ),
-        "doctor" => Some(
-            parsed(&[], &["--json"]).map_or(Err(Outcome::Python("an option".into())), |a| {
-                system::doctor(&a)
-            }),
-        ),
-        "config" => Some(
-            parsed(&[], &["--json"]).map_or(Err(Outcome::Python("an option".into())), |a| {
-                system::config(&a)
-            }),
-        ),
-        "completions" => Some(
-            parsed(&[], &[]).map_or(Err(Outcome::Python("an option".into())), |a| {
-                completions::completions(&a)
-            }),
-        ),
-        "pipelines list" => Some(
-            parsed(&[], &["--json"]).map_or(Err(Outcome::Python("an option".into())), |a| {
-                pipelines::list(&a)
-            }),
-        ),
-        "pipelines graph" => Some(
-            parsed(&[], &["--status", "--json"])
-                .map_or(Err(Outcome::Python("an option".into())), |a| {
-                    pipelines::graph(&a)
-                }),
-        ),
-        "pipelines validate" => Some(
-            parsed(&[], &[]).map_or(Err(Outcome::Python("an option".into())), |a| {
-                pipelines::validate(&a)
-            }),
-        ),
-        "tui" => Some(parsed(&[], &["--light"]).map_or(
-            Err(Outcome::Python("an option".into())),
-            |a| {
-                let given = if a.positional_count() == 0 {
-                    "."
-                } else {
-                    a.positional(0)
-                };
-                let project = open_project(given)?;
-                let mut connection =
-                    db::connect(&project.database).map_err(|e| fail(1, &format!("{e}")))?;
-                if !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-                    return Err(fail(
-                        2,
-                        "mage tui needs a terminal; mage pipelines list prints the overview.",
-                    ));
-                }
-                tui::run_project(&mut connection, &project, a.flag("--light"))
-                    .map_err(|e| fail(1, &format!("{e}")))?;
-                Ok(String::new())
-            },
-        )),
-        "health" => Some(
-            parsed(&[], &["--once", "--json", "--light"])
-                .map_or(Err(Outcome::Python("an option".into())), |a| {
-                    health::health(&a)
-                }),
-        ),
-        _ => None,
-    }
+type Handler = fn(&args::Args) -> Result<String, Outcome>;
+
+/// A command this binary answers: its path, the options that take a value, its flags.
+struct Native {
+    path: &'static str,
+    valued: &'static [&'static str],
+    flags: &'static [&'static str],
+    run: Handler,
 }
 
-pub fn print(out: &str) -> i32 {
+const JSON: &[&str] = &["--json"];
+
+/// Every native command. An option not listed sends the command to the Python CLI.
+const COMMANDS: &[Native] = &[
+    Native {
+        path: "triggers list",
+        valued: &["--pipeline", "--status", "--type"],
+        flags: JSON,
+        run: triggers::list,
+    },
+    Native {
+        path: "triggers show",
+        valued: &["--pipeline"],
+        flags: JSON,
+        run: triggers::show,
+    },
+    Native {
+        path: "runs list",
+        valued: &["--pipeline", "--status", "--trigger", "--limit"],
+        flags: JSON,
+        run: runs::list,
+    },
+    Native {
+        path: "runs show",
+        valued: &[],
+        flags: JSON,
+        run: runs::show,
+    },
+    Native {
+        path: "runs wait",
+        valued: &["--timeout"],
+        flags: &[],
+        run: runs::wait,
+    },
+    Native {
+        path: "logs",
+        valued: &["--block", "--level", "--grep", "--tail"],
+        flags: &["--follow", "-f", "--json"],
+        run: runs::logs,
+    },
+    Native {
+        path: "status",
+        valued: &["--port"],
+        flags: JSON,
+        run: system::status,
+    },
+    Native {
+        path: "doctor",
+        valued: &[],
+        flags: JSON,
+        run: system::doctor,
+    },
+    Native {
+        path: "config",
+        valued: &[],
+        flags: JSON,
+        run: system::config,
+    },
+    Native {
+        path: "completions",
+        valued: &[],
+        flags: &[],
+        run: completions::completions,
+    },
+    Native {
+        path: "pipelines list",
+        valued: &[],
+        flags: JSON,
+        run: pipelines::list,
+    },
+    Native {
+        path: "pipelines graph",
+        valued: &[],
+        flags: &["--status", "--json"],
+        run: pipelines::graph,
+    },
+    Native {
+        path: "pipelines validate",
+        valued: &[],
+        flags: &[],
+        run: pipelines::validate,
+    },
+    Native {
+        path: "tui",
+        valued: &[],
+        flags: &["--light"],
+        run: tui::command,
+    },
+    Native {
+        path: "health",
+        valued: &[],
+        flags: &["--once", "--json", "--light"],
+        run: health::health,
+    },
+];
+
+/// A native command: its words after the command's path.
+fn native(path: &str, rest: &[String]) -> Option<Result<String, Outcome>> {
+    let command = COMMANDS.iter().find(|command| command.path == path)?;
+    Some(
+        args::Args::parse(rest, command.valued, command.flags).map_or_else(
+            || Err(Outcome::Python("an option".into())),
+            |a| (command.run)(&a),
+        ),
+    )
+}
+
+/// Writes to stdout. A closed pipe (`mage help | head`) is not an error of the command.
+pub fn print(out: &str) {
     let mut stdout = std::io::stdout().lock();
-    // A closed pipe (`mage help | head`) is not an error of the command.
     let _ = stdout.write_all(out.as_bytes());
     let _ = stdout.flush();
+}
+
+/// Prints the answer of a command that succeeded: exit code 0.
+fn answer(out: &str) -> i32 {
+    print(out);
     0
 }
 
@@ -183,11 +205,14 @@ pub fn print(out: &str) -> i32 {
 fn help(words: &[&str]) -> i32 {
     let reference = reference();
     if words.is_empty() {
-        return print(&style::help_text(&listing(reference)));
+        return answer(&style::help_text(&listing(reference)));
     }
     let path = words.join(" ");
     if let Some(command) = reference.find(&path) {
-        return print(&style::help_text(&text(command)));
+        return answer(&style::help_text(&text(command)));
+    }
+    if reference.is_group(words) {
+        return answer(&style::help_text(&group_listing(reference, &path)));
     }
     let close = reference.close_to(words[0]);
     let hint = if close.is_empty() {
@@ -204,6 +229,43 @@ fn help(words: &[&str]) -> i32 {
     2
 }
 
+/// `mage triggers shw`: a word that is no command of a native group. The error names the
+/// close ones and links the group's docs, exit 2 as a usage error, without starting Python.
+fn unknown_subcommand(words: &[&str]) -> Option<i32> {
+    let reference = reference();
+    if words.len() < 2
+        || !NATIVE_TOP.contains(&words[0])
+        || reference.longest_command(words).is_some()
+    {
+        return None;
+    }
+    let depth = (1..words.len())
+        .rev()
+        .find(|&n| reference.is_group(&words[..n]))?;
+    let group = words[..depth].join(" ");
+    let prefix = format!("{group} ");
+    let mut names: Vec<String> = reference
+        .commands
+        .iter()
+        .filter(|c| !c.hidden)
+        .filter_map(|c| c.path.strip_prefix(&prefix))
+        .filter_map(|rest| rest.split(' ').next())
+        .map(str::to_string)
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|name| seen.insert(name.clone()));
+    let wanted = words[depth];
+    let close = style::close_names(wanted, &names);
+    let hint = if close.is_empty() {
+        format!(" Its commands: {}.", names.join(", "))
+    } else {
+        format!(" Did you mean: {}?", close.join(", "))
+    };
+    style::set_command(&group);
+    style::error(&format!("No command {wanted}.{hint}"));
+    Some(2)
+}
+
 /// The words before the first option or `--`: the command's path and its arguments.
 fn leading_words(args: &[String]) -> Vec<&str> {
     args.iter()
@@ -212,17 +274,17 @@ fn leading_words(args: &[String]) -> Vec<&str> {
         .collect()
 }
 
-fn run(args: Vec<OsString>) -> i32 {
+fn run(args: &[OsString]) -> i32 {
     // Arguments that are not UTF-8 belong to a Python command: pass them on as they are.
     let Some(text_args) = args
         .iter()
         .map(|a| a.to_str().map(str::to_string))
         .collect::<Option<Vec<String>>>()
     else {
-        return python::hand_over(&args);
+        return python::hand_over(args);
     };
     if text_args.is_empty() {
-        return print(&style::help_text(&listing(reference())));
+        return answer(&style::help_text(&listing(reference())));
     }
     // For tests (mage_ai/tests/cli/test_rust_cli_triggers.py): next runs of schedules read
     // as JSON from stdin, so the port is compared with Python's over a matrix.
@@ -232,10 +294,10 @@ fn run(args: Vec<OsString>) -> i32 {
     // For tests: the top-level commands answered natively, which mage_ai/cli/launch.py
     // sends here (NATIVE there).
     if text_args[0] == "__native" {
-        return print(&format!("{}\n", NATIVE_TOP.join("\n")));
+        return answer(&format!("{}\n", NATIVE_TOP.join("\n")));
     }
     if text_args[0] == "--cli-version" {
-        return print(&format!("mage-cli {}\n", env!("CARGO_PKG_VERSION")));
+        return answer(&format!("mage-cli {}\n", env!("CARGO_PKG_VERSION")));
     }
     let before_separator: Vec<&String> = text_args.iter().take_while(|a| *a != "--").collect();
     let words = leading_words(&text_args);
@@ -243,17 +305,20 @@ fn run(args: Vec<OsString>) -> i32 {
     if before_separator.iter().any(|a| *a == "--help") {
         let reference = reference();
         if let Some((command, _)) = reference.longest_command(&words) {
-            return print(&style::help_text(&text(command)));
+            return answer(&style::help_text(&text(command)));
         }
         if reference.is_group(&words) {
-            return print(&style::help_text(&group_listing(
+            return answer(&style::help_text(&group_listing(
                 reference,
                 &words.join(" "),
             )));
         }
         if words.is_empty() {
-            return print(&style::help_text(&listing(reference)));
+            return answer(&style::help_text(&listing(reference)));
         }
+    }
+    if let Some(code) = unknown_subcommand(&words) {
+        return code;
     }
     if NATIVE.contains(&text_args[0].as_str()) {
         let rest: Vec<&str> = text_args[1..].iter().map(String::as_str).collect();
@@ -269,7 +334,7 @@ fn run(args: Vec<OsString>) -> i32 {
     {
         match result {
             Ok(out) => {
-                let code = print(&out);
+                let code = answer(&out);
                 style::flush_hints();
                 return code;
             }
@@ -281,7 +346,7 @@ fn run(args: Vec<OsString>) -> i32 {
             }
         }
     }
-    python::hand_over(&args)
+    python::hand_over(args)
 }
 
 fn next_runs() -> i32 {
@@ -314,12 +379,12 @@ fn next_runs() -> i32 {
             }
         })
         .collect();
-    print(&(serde_json::Value::Array(answers).to_string() + "\n"))
+    answer(&(serde_json::Value::Array(answers).to_string() + "\n"))
 }
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let code = run(args);
+    let code = run(&args);
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
@@ -328,10 +393,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_launchers_list_is_the_native_commands() {
+        let mut first: Vec<&str> = COMMANDS
+            .iter()
+            .filter_map(|c| c.path.split(' ').next())
+            .chain(["help"])
+            .collect();
+        first.sort_unstable();
+        first.dedup();
+        let mut top = NATIVE_TOP.to_vec();
+        top.sort_unstable();
+        assert_eq!(first, top);
+    }
+
+    #[test]
     fn leading_words_stop_at_the_first_option() {
         let args: Vec<String> = ["workers", "list", "--json", "x"]
             .iter()
-            .map(|s| s.to_string())
+            .map(std::string::ToString::to_string)
             .collect();
         assert_eq!(leading_words(&args), ["workers", "list"]);
     }

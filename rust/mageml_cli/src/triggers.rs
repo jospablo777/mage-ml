@@ -1,8 +1,9 @@
 //! `mage triggers list` and `mage triggers show`, natively: the same output as
-//! mage_ai/cli/triggers.py (mage_ai/tests/cli/test_rust_cli_triggers.py compares them).
+//! `mage_ai/cli/triggers.py` (`mage_ai/tests/cli/test_rust_cli_triggers.py` compares them).
 //! on, off and run change state through the API's code, in the Python CLI.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
@@ -76,13 +77,12 @@ pub fn in_code(project: &Path, pipeline: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The landing_time_enabled flag of a trigger's settings (JSON text).
+/// The `landing_time_enabled` flag of a trigger's settings (JSON text).
 fn landing_time(settings: Option<&str>) -> bool {
     settings
         .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
         .and_then(|value| value.get("landing_time_enabled").cloned())
-        .map(|flag| flag.as_bool().unwrap_or(false))
-        .unwrap_or(false)
+        .is_some_and(|flag| flag.as_bool().unwrap_or(false))
 }
 
 pub struct Filters {
@@ -93,7 +93,7 @@ pub struct Filters {
     pub key: Option<String>,
 }
 
-/// The project's triggers, as PipelineSchedule.repo_query finds them, with their last runs.
+/// The project's triggers, as `PipelineSchedule.repo_query` finds them, with their last runs.
 pub fn select(
     connection: &mut Connection,
     project: &Project,
@@ -127,7 +127,7 @@ pub fn select(
     }
     if let Some(key) = &filters.key {
         if !key.is_empty() && key.chars().all(|ch| ch.is_ascii_digit()) {
-            sql.push_str(&format!(" AND {} = ?", c("s.id")));
+            let _ = write!(sql, " AND {} = ?", c("s.id"));
             // int(key) in Python: 007 is trigger 7.
             match key.parse::<i64>() {
                 Ok(id) => params.push(id.to_string()),
@@ -197,12 +197,7 @@ pub fn select(
     Ok(found)
 }
 
-fn pad(text: &str, width: usize) -> String {
-    let count = text.chars().count();
-    format!("{text}{}", " ".repeat(width.saturating_sub(count)))
-}
-
-/// The list as a table, as mage_ai/cli/triggers.py table() writes it.
+/// The list as a table, as `mage_ai/cli/triggers.py` `table()` writes it.
 pub fn table(rows: &[Trigger], filtered: bool) -> String {
     if rows.is_empty() {
         return if filtered {
@@ -268,7 +263,11 @@ pub fn out_table(
             .enumerate()
             .zip(widths)
             .map(|((i, c), w)| {
-                let padded = if i == last { c.clone() } else { pad(c, *w) };
+                let padded = if i == last {
+                    c.clone()
+                } else {
+                    crate::style::pad(c, *w)
+                };
                 if header {
                     crate::style::bold(&padded)
                 } else if status_columns.contains(&i) {
@@ -285,12 +284,18 @@ pub fn out_table(
             line.trim_end().to_string()
         }
     };
-    let mut out = vec![join(headers.iter().map(|h| h.to_string()).collect(), true)];
+    let mut out = vec![join(
+        headers
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect(),
+        true,
+    )];
     out.extend(lines.into_iter().map(|l| join(l, false)));
     out.join("\n") + "\n"
 }
 
-/// One trigger, as show_text() in mage_ai/cli/triggers.py writes it.
+/// One trigger, as `show_text()` in `mage_ai/cli/triggers.py` writes it.
 pub fn show_text(row: &Trigger) -> String {
     let last = match &row.last_run {
         Some(l) => format!(
@@ -325,15 +330,7 @@ pub fn show_text(row: &Trigger) -> String {
     if let Some(description) = row.description.as_ref().filter(|d| !d.is_empty()) {
         pairs.push(("Description", description.clone()));
     }
-    pairs
-        .into_iter()
-        .map(|(key, value)| {
-            format!(
-                "{} {value}\n",
-                crate::style::label(&pad(&format!("{key}:"), 12))
-            )
-        })
-        .collect()
+    crate::style::key_values(&pairs, 12)
 }
 
 fn json<T: Serialize>(value: &T) -> String {
@@ -354,7 +351,12 @@ fn open(args: &Args) -> Result<(Project, Connection), Outcome> {
     Ok((project, connection))
 }
 
-fn check_choice(value: &Option<String>, choices: &[&str], name: &str) -> Result<(), Outcome> {
+/// Exit 2 when a filter value is not one of `choices`.
+pub(crate) fn check_choice(
+    value: Option<&String>,
+    choices: &[&str],
+    name: &str,
+) -> Result<(), Outcome> {
     if let Some(value) = value
         && !choices.contains(&value.as_str())
     {
@@ -376,9 +378,9 @@ pub fn list(args: &Args) -> Result<String, Outcome> {
         kind: args.value("--type"),
         key: None,
     };
-    check_choice(&filters.status, &["active", "inactive"], "--status")?;
+    check_choice(filters.status.as_ref(), &["active", "inactive"], "--status")?;
     check_choice(
-        &filters.kind,
+        filters.kind.as_ref(),
         &["time", "api", "event", "after_run"],
         "--type",
     )?;

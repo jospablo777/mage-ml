@@ -88,6 +88,44 @@ class RustCliTest(unittest.TestCase):
         self.assertEqual(answer.returncode, 0)
         self.assertIn('workers list', answer.stdout)
 
+    def test_help_of_a_group_is_the_python_listing(self):
+        from typer.testing import CliRunner
+
+        from mage_ai.cli.main import app
+
+        groups = sorted({' '.join(p.split(' ')[:n]) for p in self.found
+                         for n in range(1, len(p.split(' ')))})
+        self.assertIn('triggers', groups)
+        for group in groups:
+            with self.subTest(group=group):
+                expected = reference.group_listing(group, self.found)
+                python = CliRunner().invoke(app, ['help', *group.split(' ')])
+                self.assertEqual((python.exit_code, python.stdout), (0, expected))
+                rust = self.cli('help', *group.split(' '))
+                self.assertEqual((rust.returncode, rust.stdout), (0, expected))
+                self.assertEqual(self.cli(*group.split(' '), '--help').stdout, expected)
+
+    def test_an_unknown_command_of_a_native_group_is_said_without_python(self):
+        env = {'MAGE_CLI_PYTHON': '/no/such/python', 'NO_COLOR': '1'}
+        cases = [
+            (['triggers', 'shw', 'x'], 'No command shw. Did you mean: show?', 'triggers'),
+            (['runs', 'lst'], 'No command lst. Did you mean: list?', 'runs'),
+            (['pipelines', 'zzzzzz', 'p'],
+             'No command zzzzzz. Its commands: graph, list, validate.', 'pipelines'),
+        ]
+        for words, message, group in cases:
+            with self.subTest(words=words):
+                answer = self.cli(*words, env=env)
+                self.assertEqual(answer.returncode, 2, answer.stderr)
+                self.assertEqual(answer.stdout, '')
+                lines = answer.stderr.splitlines()
+                self.assertEqual(lines[0], f'✖ mage {group}: {message}')
+                self.assertEqual(lines[1].split(), ['→', 'help:', 'mage', 'help', group])
+                self.assertIn('docs-md/cli/projects-and-runs.md#mage-' + group, lines[2])
+        # A known command with a mistyped option still reaches Python, which explains it.
+        answer = self.cli('triggers', 'list', '--nosuch', env={'NO_COLOR': '1'})
+        self.assertEqual(answer.returncode, 2)
+
     def test_other_commands_reach_the_python_cli(self):
         answer = self.cli('nosuch-command')
         self.assertEqual(answer.returncode, 2)
