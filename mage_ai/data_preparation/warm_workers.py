@@ -116,6 +116,14 @@ def watch_memory(process: subprocess.Popen, limit: Optional[int], stop: threadin
     return thread
 
 
+def _cloudpickle_dir() -> Optional[str]:
+    try:
+        import cloudpickle
+    except ImportError:
+        return None
+    return str(Path(cloudpickle.__file__).resolve().parent)
+
+
 def worker_env(repo_path: str, reply_fd: int) -> Dict[str, str]:
     """The environment a worker process runs with (environments.run_block's)."""
     env = dict(
@@ -130,6 +138,11 @@ def worker_env(repo_path: str, reply_fd: int) -> Dict[str, str]:
     mage_root = str(Path(__file__).resolve().parents[2])
     env['PYTHONPATH'] = os.pathsep.join(p for p in (env.get('PYTHONPATH'), mage_root) if p)
     env.pop('VIRTUAL_ENV', None)
+    # MageML's own cloudpickle, which a worker without one loads (only that package) to send
+    # objects of a class defined in the block's file (worker._pickle_to).
+    cloudpickle_dir = _cloudpickle_dir()
+    if cloudpickle_dir:
+        env['MAGE_WORKER_CLOUDPICKLE'] = cloudpickle_dir
     # A run on the engine's job worker has its protocol descriptor named here; this worker
     # reads its requests on stdin.
     env.pop('MAGE_WORKER_REQUEST_FD', None)

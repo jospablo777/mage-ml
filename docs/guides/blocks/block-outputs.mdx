@@ -67,6 +67,20 @@ list as one value, return it as a DataFrame or inside a dict:
 - **SQL blocks** read pandas, Polars and Arrow tables. They cannot read a frame stored with
   pickle (see the table above).
 
+## From a Python worker
+
+A block in a [Python worker](/guides/pipelines/python-workers) runs in its own process, on its
+own pandas (2 or 3) and Polars. Its outputs reach the next block as above, checked for every
+value of this page on pandas 2.3 and 3.0 workers, with these differences:
+
+- A **LazyFrame** arrives as a DataFrame: the worker runs the plan and sends the table, since a
+  plan cannot leave its process.
+- A **generator** stops the block, with a message to return `list(...)` of it: a generator
+  runs inside the block's process.
+- **Objects of a class defined in the block's file** reach the next block as objects, with
+  their class stored with them (cloudpickle). A worker without cloudpickle uses MageML's,
+  and only that package.
+
 ## Known limits
 
 - A DataFrame with rows but no columns reaches the next block with no rows.

@@ -20,6 +20,7 @@ load when a block's values need them.
 """
 import asyncio
 import copy
+import inspect
 import io
 import json
 import logging
@@ -172,12 +173,41 @@ def _pickle_to(value: Any, path: str) -> None:
         with open(path, 'wb') as file:
             pickle.dump(value, file, protocol=pickle.HIGHEST_PROTOCOL)
     except (pickle.PicklingError, AttributeError, TypeError):
-        try:
-            import cloudpickle
-        except ImportError:
+        cloudpickle = _cloudpickle()
+        if cloudpickle is None:
             raise
         with open(path, 'wb') as file:
             cloudpickle.dump(value, file, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def _cloudpickle():
+    """
+    The worker's cloudpickle, or else MageML's, which MageML names in
+    MAGE_WORKER_CLOUDPICKLE: only that package is loaded, so no other MageML package
+    becomes importable in the worker (Q1: workers without cloudpickle failed on objects of
+    a class defined in the block's file).
+    """
+    try:
+        import cloudpickle
+
+        return cloudpickle
+    except ImportError:
+        pass
+    folder = os.environ.get('MAGE_WORKER_CLOUDPICKLE')
+    if not folder or not os.path.isfile(os.path.join(folder, '__init__.py')):
+        return None
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        'cloudpickle', os.path.join(folder, '__init__.py'), submodule_search_locations=[folder])
+    module = importlib.util.module_from_spec(spec)
+    sys.modules['cloudpickle'] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop('cloudpickle', None)
+        return None
+    return module
 
 
 def write_output(value: Any, directory: str, index: int) -> Dict:
@@ -267,6 +297,12 @@ def write_output(value: Any, directory: str, index: int) -> Dict:
         return dict(kind='json', path=path)
     path = base + '.pickle'
     kind = f'{type(value).__module__}.{type(value).__name__}'
+    if inspect.isgenerator(value) or inspect.isasyncgen(value):
+        raise BlockError(
+            'output',
+            f'The block returned a {kind}: a generator runs inside the block\'s process and '
+            'cannot leave it. Return list(...) of it instead, or a table.',
+        )
     try:
         _pickle_to(value, path)
     except Exception as error:

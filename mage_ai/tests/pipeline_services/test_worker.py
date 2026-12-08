@@ -140,12 +140,20 @@ class OutputsTest(WorkerTestCase):
         self.assertEqual(back.index.freqstr, 'D')
 
     def test_a_value_that_cannot_leave_its_process_says_what_to_return(self):
+        import threading
+
+        # Nothing can pickle a lock, cloudpickle included.
+        with self.assertRaises(worker.BlockError) as raised:
+            self.write(threading.Lock(), 'lock')
+        self.assertEqual(raised.exception.phase, 'output')
+        self.assertIn('The block returned a _thread.lock, which cannot leave its process',
+                      str(raised.exception))
+        self.assertIn('Return a table (pandas or Polars)', str(raised.exception))
+        # A generator gets its own reason.
         with self.assertRaises(worker.BlockError) as raised:
             self.write((i for i in range(3)), 'generator')
         self.assertEqual(raised.exception.phase, 'output')
-        self.assertIn('The block returned a builtins.generator, which cannot leave its process',
-                      str(raised.exception))
-        self.assertIn('Return a table (pandas or Polars)', str(raised.exception))
+        self.assertIn('a generator runs inside the block', str(raised.exception))
 
     def test_a_table_reaches_a_python_without_its_library_as_what_it_has(self):
         from unittest.mock import patch
@@ -1340,6 +1348,62 @@ class WorkerOutputsThatCrossTest(unittest.TestCase):
         kind, back = self.round_trip(frame)
         self.assertEqual(kind, 'pickle')
         pd.testing.assert_frame_equal(back, frame)
+
+    def test_a_worker_without_cloudpickle_loads_mageml_s_and_only_that(self):
+        # Q1: a worker without cloudpickle failed on objects of a class defined in the block.
+        import os
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        from mage_ai.data_preparation.warm_workers import _cloudpickle_dir
+
+        folder = _cloudpickle_dir()
+        self.assertTrue(folder and Path(folder, '__init__.py').is_file(), folder)
+        script = '''
+import builtins, os, pickle, sys, tempfile
+real_import = builtins.__import__
+def no_cloudpickle(name, *args, **kwargs):
+    if name == 'cloudpickle' and 'cloudpickle' not in sys.modules:
+        raise ImportError('this worker has no cloudpickle')
+    return real_import(name, *args, **kwargs)
+builtins.__import__ = no_cloudpickle
+sys.path.insert(0, sys.argv[1])
+from mage_ai.pipeline_services.runtime import worker
+class Thing:
+    def __init__(self, value):
+        self.value = value
+Thing.__module__ = 'mage_block_not_importable'
+directory = tempfile.mkdtemp()
+record = worker.write_output([Thing(7)], directory, 0)
+loaded = sys.modules['cloudpickle'].__file__
+print(record['kind'], loaded.startswith(os.environ['MAGE_WORKER_CLOUDPICKLE']))
+'''
+        root = str(Path(__file__).resolve().parents[3])
+        done = subprocess.run(
+            [sys.executable, '-c', script, root], capture_output=True, text=True, timeout=120,
+            env=dict(os.environ, MAGE_WORKER_CLOUDPICKLE=folder),
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.split(), ['pickle', 'True'])
+        # Without MageML's either, the error says what to do.
+        done = subprocess.run(
+            [sys.executable, '-c', script, root], capture_output=True, text=True, timeout=120,
+            env={k: v for k, v in os.environ.items() if k != 'MAGE_WORKER_CLOUDPICKLE'}
+            | {'MAGE_WORKER_CLOUDPICKLE': tempfile.gettempdir()},
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('cannot leave its process', done.stderr)
+
+    def test_a_generator_says_to_return_a_list(self):
+        from mage_ai.pipeline_services.runtime import worker
+
+        with self.assertRaises(worker.BlockError) as raised:
+            self.round_trip(i for i in range(3))
+        message = str(raised.exception)
+        self.assertIn('list(...)', message)
+        self.assertNotIn('cloudpickle', message)
 
     def test_objects_of_a_class_defined_here_cross_with_cloudpickle(self):
         class Thing:
