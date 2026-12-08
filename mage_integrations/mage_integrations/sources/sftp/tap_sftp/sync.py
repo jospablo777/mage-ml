@@ -24,8 +24,8 @@ def sync_stream(config, state, stream, sftp_client, logger=LOGGER):
         logger.info(f'No table configuration found for "{table_name}"')
         return 0
     if len(table_spec) > 1:
-        logger.info(f'Multiple table configurations found for "{table_name}", \
-                    skipping stream')
+        logger.info(f'Multiple table configurations found for "{table_name}", ' \
+                    f'skipping stream')
         return 0
     table_spec = table_spec[0]
 

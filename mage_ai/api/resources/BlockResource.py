@@ -203,9 +203,9 @@ class BlockResource(GenericResource):
                     language=language,
                 )
                 if dbt_block.file_path and dbt_block.file.exists():
-                    raise Exception('DBT model at that folder location already exists. \
-                        Please choose a different model name, or add a DBT model by \
-                        selecting single model from file.')
+                    raise Exception('DBT model at that folder location already exists. ' \
+                        'Please choose a different model name, or add a DBT model by ' \
+                        'selecting single model from file.')
 
             block_attributes = dict(
                 color=payload.get('color'),

@@ -355,8 +355,8 @@ class JobManager():
 
             # If container is not found, print a message
             self._print(
-                f"Container with the name '{self.container_name}' not found. \
-                 Using the first container '{self.pod_config.spec.containers[0].name}'")
+                f"Container with the name '{self.container_name}' not found. " \
+                 f"Using the first container '{self.pod_config.spec.containers[0].name}'")
 
         # Return the first container as default
         return self.pod_config.spec.containers[0]

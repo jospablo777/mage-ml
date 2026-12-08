@@ -78,8 +78,8 @@ def build_fields(
             else:
                 if len(match) > 1:
                     logger.warning(
-                        f"schema key {k} with json path {v} has multiple \
-                        associated fields, may cause side effects"
+                        f"schema key {k} with json path {v} has multiple " \
+                        f"associated fields, may cause side effects"
                     )
                 schemas[k] = match[0].value
     return schemas

@@ -33,7 +33,8 @@ use mage_singer::{PyValue, SingerError};
 /// The stream's name, as the Python source named it.
 pub const STREAM: &str = "api";
 /// The browser the Python source said it was.
-const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko)              Chrome/86.0.4240.111 Safari/537.36";
+const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) \
+                          Chrome/86.0.4240.111 Safari/537.36";
 /// Bytes read or written at a time.
 const CHUNK: usize = 1 << 18;
 /// requests' timeout of the Python source.

@@ -128,8 +128,8 @@ def create_block_runs(
     data_exporter_block = integration_pipeline.data_exporter
 
     if data_exporter_block is None:
-        raise Exception("No Destination Block was found. \
-                         Mage expects 1 Source and 1 Destination Block")
+        raise Exception("No Destination Block was found. " \
+                         "Mage expects 1 Source and 1 Destination Block")
 
     # Get batch fetch limit
     source_config, _ = build_config(data_loader_block.file_path, variables)

@@ -130,8 +130,8 @@ class SalesforceSink(BatchSink):
                 results = sf_object_action(batched_data)
         except exceptions.SalesforceMalformedRequest as e:
             self.logger.error(
-                f"Data in {action} {self.stream_name}\
-                    batch does not conform to target SF {self.stream_name} Object"
+                f"Data in {action} {self.stream_name} " \
+                    f"batch does not conform to target SF {self.stream_name} Object"
             )
             raise (e)
 
@@ -147,8 +147,8 @@ class SalesforceSink(BatchSink):
             else:
                 records_failed += 1
                 self.logger.error(
-                    f"Failed {action} to to {self.stream_name}. Error: {result.get('errors')}.\
-                        Record {batched_records[i]}"
+                    f"Failed {action} to to {self.stream_name}. Error: {result.get('errors')}. " \
+                        f"Record {batched_records[i]}"
                 )
 
         self.logger.info(

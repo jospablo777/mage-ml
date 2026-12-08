@@ -62,7 +62,7 @@ def get_page_size(config, default_page_size):
     if page_size == "":
         return default_page_size
     try:
-        if type(page_size) == float:
+        if isinstance(page_size, float):
             raise Exception
 
         page_size = int(page_size)
@@ -591,8 +591,8 @@ class TwitterAds:
                                     # Records are in descending order of bookmark value.
                                     # Finish looping
                                     LOGGER.info(
-                                        'Stream: {} - Finished,\
-                                        bookmark value < last datetime'.format(
+                                        'Stream: {} - Finished, ' \
+                                        'bookmark value < last datetime'.format(
                                             stream_name))
                                     break
                             else:
@@ -610,8 +610,8 @@ class TwitterAds:
                         for chunk_ids in split_list(parent_ids, parent_id_limit):
                             # pylint: disable=line-too-long
                             LOGGER.info(
-                                'Child Stream: {} - Syncing, chunk#: {},\
-                                parent_stream: {}, parent chunk_ids: {}'.format(
+                                'Child Stream: {} - Syncing, chunk#: {}, ' \
+                                'parent_stream: {}, parent chunk_ids: {}'.format(
                                     child_stream_name, chunk, stream_name, chunk_ids))
                             # pylint: enable=line-too-long
 
@@ -639,8 +639,8 @@ class TwitterAds:
 
                         # pylint: disable=line-too-long
                         LOGGER.info(
-                            'Child Stream: {} - FINISHED Syncing,\
-                            parent_stream: {}, account_id: {}'.format(
+                            'Child Stream: {} - FINISHED Syncing, ' \
+                            'parent_stream: {}, account_id: {}'.format(
                                 child_stream_name, stream_name, account_id))
                         # pylint: enable=line-too-long
                         LOGGER.info('Child Stream: {} - total_records: {}'.format(
@@ -660,8 +660,8 @@ class TwitterAds:
                 # End: if children
 
             # pylint: disable=line-too-long
-            LOGGER.info('Stream: {}, Account ID: {} - FINISHED\
-                        Sub Type: {}, Total Sub Type Records: {}'.format(
+            LOGGER.info('Stream: {}, Account ID: {} - FINISHED ' \
+                        'Sub Type: {}, Total Sub Type Records: {}'.format(
                 stream_name, account_id, sub_type, i))
             # pylint: enable=line-too-long
             # End: for sub_type in sub_types

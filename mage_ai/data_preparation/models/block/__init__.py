@@ -1164,8 +1164,8 @@ class Block(
                         existing block to their pipeline.
                         """
                         raise AlreadyExistsError(
-                            f'{BLOCK_EXISTS_ERROR} Block {uuid} already exists. \
-                                        Please use a different name.'
+                            f'{BLOCK_EXISTS_ERROR} Block {uuid} already exists. ' \
+                                        f'Please use a different name.'
                         )
                 else:
                     load_template(

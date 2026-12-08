@@ -668,10 +668,10 @@ def sync_stream(stream_name, is_sub_stream=False, logger=None):
                 # bookmark/start_date is older than 30 days.
                 start_window = int(max(bookmark, (singer.utils.now() - timedelta(days=30)).timestamp())) # noqa
                 if start_window != bookmark:
-                    logger.warning("Provided start_date or current bookmark for newly created event\
-                                   records is older than 30 days.")
-                    logger.warning("The Stripe Event API returns data for the last 30 days only. \
-                                   So, syncing event data from 30 days only.")
+                    logger.warning("Provided start_date or current bookmark for newly created "
+                                   "event records is older than 30 days.")
+                    logger.warning("The Stripe Event API returns data for the last 30 days "
+                                   "only. So, syncing event data from 30 days only.")
 
             # pylint:disable=fixme
             # TODO: This may be an issue for other streams' created_at
@@ -685,8 +685,8 @@ def sync_stream(stream_name, is_sub_stream=False, logger=None):
                 else:
                     lookback_window = IMMUTABLE_STREAM_LOOKBACK  # default lookback
             except ValueError:
-                raise ValueError('Please provide a valid integer value for the \
-                                 lookback_window parameter.') from None
+                raise ValueError('Please provide a valid integer value for the ' \
+                                 'lookback_window parameter.') from None
             if start_window != Context.config["start_date"]:
                 start_window = evaluate_start_time_based_on_lookback(start_window, lookback_window)
             stream_bookmark = start_window
@@ -1030,8 +1030,8 @@ def sync_event_updates(stream_name, is_sub_stream):
                                           reset_brk_flag_value is True):
         reset_bookmark_for_event_updates(is_sub_stream, stream_name, sub_stream_name, start_date)
         raise Exception("Provided current bookmark date for event updates is older than 30 days."
-                        "Hence, resetting the bookmark date of respective\
-                         {}/{} stream to start date.".format(stream_name, sub_stream_name))
+                        "Hence, resetting the bookmark date of respective " \
+                         "{}/{} stream to start date.".format(stream_name, sub_stream_name))
 
     date_window_start = max_created
     date_window_end = max_created + events_update_date_window_size

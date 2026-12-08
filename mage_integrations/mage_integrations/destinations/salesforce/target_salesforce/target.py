@@ -59,16 +59,16 @@ class TargetSalesforce(Target):
             "domain",
             th.StringType,
             default="login",
-            description="Your Salesforce instance domain. Use 'login' (default) \
-                         or 'test' (sandbox), or Salesforce My domain."
+            description="Your Salesforce instance domain. Use 'login' (default) " \
+                         "or 'test' (sandbox), or Salesforce My domain."
         ),
         th.Property(
             "action",
             th.StringType,
             default="update",
             allowed_values=SalesforceSink.valid_actions,
-            description="How to handle incomming records by default\
-                        (insert/update/upsert/delete/hard_delete)",
+            description="How to handle incomming records by default " \
+                        "(insert/update/upsert/delete/hard_delete)",
         ),
         th.Property(
             "allow_failures",
@@ -148,7 +148,7 @@ class TargetSalesforce(Target):
                 continue
             try:
                 line_dict = json.loads(line)
-            except:
+            except ValueError:
                 continue
 
             if line_dict.get('stream') is not None and \

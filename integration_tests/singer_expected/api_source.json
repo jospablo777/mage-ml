@@ -940,7 +940,7 @@
   ],
   "lines": [
    "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"body\": {\"type\": [\"null\", \"string\"]}, \"content_type\": {\"type\": [\"null\", \"string\"]}, \"method\": {\"type\": [\"null\", \"string\"]}, \"path\": {\"type\": [\"null\", \"string\"]}, \"query\": {\"type\": [\"null\", \"object\"]}, \"token\": {\"type\": [\"null\", \"string\"]}, \"user_agent\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
-   "{\"record\": {\"body\": null, \"content_type\": null, \"method\": \"GET\", \"path\": \"/echo\", \"query\": {\"b\": [\"3\"], \"c\": [\"x y\"]}, \"token\": \"secret\", \"user_agent\": \"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko)              Chrome/86.0.4240.111 Safari/537.36\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+   "{\"record\": {\"body\": null, \"content_type\": null, \"method\": \"GET\", \"path\": \"/echo\", \"query\": {\"b\": [\"3\"], \"c\": [\"x y\"]}, \"token\": \"secret\", \"user_agent\": \"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.111 Safari/537.36\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
   ]
  },
  "echo_post": {
@@ -1085,7 +1085,7 @@
   ],
   "lines": [
    "{\"key_properties\": [], \"replication_method\": \"FULL_TABLE\", \"schema\": {\"properties\": {\"body\": {\"type\": [\"null\", \"string\"]}, \"content_type\": {\"type\": [\"null\", \"string\"]}, \"method\": {\"type\": [\"null\", \"string\"]}, \"path\": {\"type\": [\"null\", \"string\"]}, \"query\": {\"type\": [\"null\", \"object\"]}, \"token\": {\"type\": [\"null\", \"string\"]}, \"user_agent\": {\"type\": [\"null\", \"string\"]}}, \"type\": \"object\"}, \"stream\": \"api\", \"type\": \"SCHEMA\", \"unique_conflict_method\": \"UPDATE\"}",
-   "{\"record\": {\"body\": \"k=v&n=1\", \"content_type\": \"application/x-www-form-urlencoded\", \"method\": \"POST\", \"path\": \"/echo\", \"query\": {}, \"token\": null, \"user_agent\": \"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko)              Chrome/86.0.4240.111 Safari/537.36\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
+   "{\"record\": {\"body\": \"k=v&n=1\", \"content_type\": \"application/x-www-form-urlencoded\", \"method\": \"POST\", \"path\": \"/echo\", \"query\": {}, \"token\": null, \"user_agent\": \"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.111 Safari/537.36\"}, \"stream\": \"api\", \"type\": \"RECORD\"}"
   ]
  },
  "html": "fails",

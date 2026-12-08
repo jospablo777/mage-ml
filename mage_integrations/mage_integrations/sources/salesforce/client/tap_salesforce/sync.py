@@ -68,8 +68,8 @@ def resume_syncing_bulk_query(sf, catalog_entry, job_id, state, counter):
     schema = catalog_entry['schema']
 
     if not bulk.job_exists(job_id):
-        LOGGER.info("Found stored Job ID that no longer exists, \
-                    resetting bookmark and removing JobID from state.")
+        LOGGER.info("Found stored Job ID that no longer exists, " \
+                    "resetting bookmark and removing JobID from state.")
         return counter
 
     # Iterate over the remaining batches, removing them once they are synced

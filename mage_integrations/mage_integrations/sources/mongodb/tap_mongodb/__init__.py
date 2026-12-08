@@ -383,8 +383,8 @@ def sync_stream(client, stream, state, logger=None):
             )
         else:
             raise Exception(
-                "only FULL_TABLE, LOG_BASED, and INCREMENTAL replication \
-                methods are supported (you passed {})".format(replication_method))
+                "only FULL_TABLE, LOG_BASED, and INCREMENTAL replication " \
+                "methods are supported (you passed {})".format(replication_method))
 
     state = singer.set_currently_syncing(state, None)
 

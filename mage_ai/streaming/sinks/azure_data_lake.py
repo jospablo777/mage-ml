@@ -34,8 +34,8 @@ class AzureDataLakeSink(BaseSink):
         if not messages:
             self._print('No data')
             return
-        self._print(f'Batch ingest {len(messages)} records, time={time.time()}. \
-                      Sample: {messages[0]}')
+        self._print(f'Batch ingest {len(messages)} records, time={time.time()}. ' \
+                      f'Sample: {messages[0]}')
         self.write_buffer(messages)
 
         self.upload_data_to_adls()
@@ -69,7 +69,7 @@ class AzureDataLakeSink(BaseSink):
                 raise Exception(e)
         else:
             self.clear_buffer()
-            raise Exception(f'File type {self.config.file_type} \
-                              is not supported.')
+            raise Exception(f'File type {self.config.file_type} ' \
+                              f'is not supported.')
 
         self.clear_buffer()

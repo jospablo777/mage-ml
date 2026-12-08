@@ -265,14 +265,14 @@ def do_discover(sf: Salesforce, streams: list[str], logger=None):
                                            if f[0] not in field_name_set]
 
         if missing_unsupported_field_names:
-            logger.info(f"Ignoring the following unsupported fields \
-                        for object {sobject_name} as they are missing \
-                        from the field list: {', '.join(sorted(missing_unsupported_field_names))}")
+            missing = ', '.join(sorted(missing_unsupported_field_names))
+            logger.info(f"Ignoring the following unsupported fields for object {sobject_name} "
+                        f"as they are missing from the field list: {missing}")
 
         if filtered_unsupported_fields:
-            logger.info(f"Not syncing the following unsupported fields \
-                        for object {sobject_name}: \
-                        {', '.join(sorted([k for k, _ in filtered_unsupported_fields]))}")
+            logger.info(f"Not syncing the following unsupported fields " \
+                        f"for object {sobject_name}: " \
+                        f"{', '.join(sorted([k for k, _ in filtered_unsupported_fields]))}")
 
         # Salesforce Objects are skipped when they do not have an Id field
         if not found_id_field:

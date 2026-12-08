@@ -18,8 +18,8 @@ LOGGER = singer.get_logger()
 
 def handle_backoff(details):
     LOGGER.warn(
-        "SSH Connection closed unexpectedly. Waiting {wait} seconds and \
-        retrying...".format(**details)
+        "SSH Connection closed unexpectedly. Waiting {wait} seconds and " \
+        "retrying...".format(**details)
     )
 
 
@@ -94,8 +94,8 @@ class SFTPConnection():
             self.decrypted_file.close()
 
     def match_files_for_table(self, files, table_name, search_pattern):
-        LOGGER.info("Searching for files for table '%s',\
-        matching pattern: %s", table_name, search_pattern)
+        LOGGER.info("Searching for files for table '%s', " \
+        "matching pattern: %s", table_name, search_pattern)
         matcher = re.compile(search_pattern)
         return [f for f in files if matcher.search(f["filepath"])]
 
@@ -134,8 +134,8 @@ class SFTPConnection():
 
                 last_modified = file_attr.st_mtime
                 if last_modified is None:
-                    LOGGER.warning("Cannot read m_time for file %s, \
-                                    defaulting to current epoch time",
+                    LOGGER.warning("Cannot read m_time for file %s, " \
+                                    "defaulting to current epoch time",
                                    os.path.join(prefix, file_attr.filename))
                     last_modified = time.time()
 
@@ -157,11 +157,11 @@ class SFTPConnection():
         matching_files = self.get_files_matching_pattern(files, search_pattern)
 
         if matching_files:
-            LOGGER.info('Found %s files in "%s" \
-            matching "%s"', len(matching_files), prefix, search_pattern)
+            LOGGER.info('Found %s files in "%s" ' \
+            'matching "%s"', len(matching_files), prefix, search_pattern)
         else:
-            LOGGER.warning('Found no files on specified SFTP server \
-            at "%s" matching "%s"', prefix, search_pattern)
+            LOGGER.warning('Found no files on specified SFTP server ' \
+            'at "%s" matching "%s"', prefix, search_pattern)
 
         for f in matching_files:
             LOGGER.info("Found file: %s", f['filepath'])
@@ -193,8 +193,8 @@ class SFTPConnection():
                 try:
                     self.decrypted_file = open(decrypted_path, 'rb')
                 except FileNotFoundError:
-                    raise Exception(f'Decryption of file failed: \
-                    {sftp_file_path}')
+                    raise Exception(f'Decryption of file failed: ' \
+                    f'{sftp_file_path}')
                 return self.decrypted_file, decrypted_path
             else:
                 self.sftp.get(sftp_file_path, local_path)

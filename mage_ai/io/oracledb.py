@@ -55,8 +55,8 @@ class OracleDB(BaseSQL):
         if self.settings['mode'] and self.settings['mode'].lower() == 'thick':
             logger.info('Initializing Oracle thick mode.')
             oracledb.init_oracle_client()
-        with self.printer.print_msg(f'Opening connection to OracleDB database \
-                                    ({self.settings["mode"]} mode)'):
+        with self.printer.print_msg(f'Opening connection to OracleDB database ' \
+                                    f'({self.settings["mode"]} mode)'):
             connection_dsn = "{}:{}/{}".format(
                 self.settings['host'],
                 self.settings['port'],
