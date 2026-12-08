@@ -15,7 +15,10 @@ from mage_ai.data_preparation.models.block import Block
 from mage_ai.data_preparation.models.constants import PipelineType
 from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.pipeline_services import export
-from mage_ai.tests.pipeline_services.test_export import SERVICE_BINARY, ExportTestCase
+from mage_ai.tests.pipeline_services.test_export import (
+    STREAM_SERVICE_BINARY as SERVICE_BINARY,
+)
+from mage_ai.tests.pipeline_services.test_export import ExportTestCase
 
 SOURCE = '''
     connector_type: kafka

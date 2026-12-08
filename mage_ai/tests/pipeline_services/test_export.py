@@ -28,17 +28,17 @@ from mage_ai.tests.shared.tracking_utils import use_temporary_mlflow
 REPO = Path(__file__).resolve().parents[3]
 
 
-def _service_binary() -> Path:
+def _service_binary(target: str = 'debug') -> Path:
     """
-    MAGE_SERVICE_BINARY, or cargo's debug build in the repository. A debug build older than
-    the engine's sources would fail tests on features it lacks: it counts as missing, so
-    those tests skip until it is rebuilt.
+    MAGE_SERVICE_BINARY, or cargo's debug build in the repository (target/<target>). A debug
+    build older than the engine's sources would fail tests on features it lacks: it counts as
+    missing, so those tests skip until it is rebuilt.
     """
     configured = os.environ.get('MAGE_SERVICE_BINARY')
     if configured:
         return Path(configured)
     service = REPO / 'mage_ai' / 'pipeline_services' / 'service'
-    built = service / 'target' / 'debug' / 'mage-service'
+    built = service / 'target' / target / 'mage-service'
     if built.is_file():
         newest = max((p.stat().st_mtime for p in (service / 'crates').rglob('*.rs')), default=0)
         if newest > built.stat().st_mtime:
@@ -49,6 +49,10 @@ def _service_binary() -> Path:
 
 
 SERVICE_BINARY = _service_binary()
+# The engine with every stream connector (integration_tests/exported_services.py builds it in
+# target/streams). Stream tests used the default build, which the other tests rebuild
+# without Kafka: they failed on "built without Kafka" (I-1034).
+STREAM_SERVICE_BINARY = _service_binary('streams/debug')
 WORKER = REPO / 'mage_ai' / 'pipeline_services' / 'runtime' / 'worker.py'
 
 LOAD = '''
