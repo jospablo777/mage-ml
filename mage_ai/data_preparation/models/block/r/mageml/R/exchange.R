@@ -194,11 +194,13 @@ arrow_table <- function(value) {
   for (column in names(value)) {
     x <- value[[column]]
     if (is.complex(x)) {
-      # Arrow has no complex type: the block failed with "Cannot infer type from
-      # vector" (Q0). The values go on as their text, which as.complex() reads back.
+      # Arrow has no complex type: the block failed with "Cannot infer type
+      # from vector" (Q0). The values go on as their text, which as.complex()
+      # reads back.
       message(sprintf(paste0(
-        "[WARNING] Column %s is complex, which Arrow cannot carry; the next blocks ",
-        "receive its values as text (as.complex() reads them back)."
+        "[WARNING] Column %s is complex, which Arrow cannot carry; ",
+        "the next blocks receive its values as text ",
+        "(as.complex() reads them back)."
       ), column))
       x <- ifelse(is.na(x), NA_character_, as.character(x))
     }
