@@ -12,6 +12,8 @@ import VerticalNavigation, { VerticalNavigationProps } from './VerticalNavigatio
 import useNarrowScreen from '@utils/hooks/useNarrowScreen';
 import useProject from '@utils/models/project/useProject';
 import {
+  BOTTOM_NAVIGATION_HEIGHT,
+  BottomNavigationStyle,
   ContainerStyle,
   VERTICAL_NAVIGATION_WIDTH,
   VerticalNavigationStyle,
@@ -148,8 +150,16 @@ function Dashboard({
         menuItems={headerMenuItems}
       />
 
-      <ContainerStyle ref={ref}>
-        {navigationItems?.length !== 0 && (
+      <ContainerStyle
+        bottomOffset={narrow && navigationItems?.length !== 0 ? BOTTOM_NAVIGATION_HEIGHT : 0}
+        ref={ref}
+      >
+        {narrow && navigationItems?.length !== 0 && (
+          <BottomNavigationStyle aria-label="Navigation">
+            <VerticalNavigation horizontal navigationItems={navigationItems} />
+          </BottomNavigationStyle>
+        )}
+        {!narrow && navigationItems?.length !== 0 && (
           <VerticalNavigationStyle showMore>
             <VerticalNavigation
               navigationItems={navigationItems}
@@ -175,11 +185,11 @@ function Dashboard({
             beforeHeightOffset={HEADER_HEIGHT}
             beforeHidden={before && narrow ? beforeHidden : undefined}
             beforeMousedownActive={mousedownActiveBefore}
-            beforeWidth={before ? widthBefore : VERTICAL_NAVIGATION_WIDTH}
+            beforeWidth={before ? widthBefore : (narrow ? 0 : VERTICAL_NAVIGATION_WIDTH)}
             contained={contained}
             headerOffset={headerOffset}
             hideAfterCompletely={!after || hideAfterCompletely}
-            leftOffset={before ? VERTICAL_NAVIGATION_WIDTH : null}
+            leftOffset={before && !narrow ? VERTICAL_NAVIGATION_WIDTH : null}
             mainContainerHeader={mainContainerHeader}
             mainContainerRef={mainContainerRef}
             setAfterHidden={setAfterHiddenFinal}

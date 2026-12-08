@@ -11,10 +11,32 @@ import { transition } from '@oracle/styles/mixins';
 
 export const VERTICAL_NAVIGATION_WIDTH = (PADDING_UNITS * UNIT) + (5 * UNIT) + (PADDING_UNITS * UNIT) + 1;
 
-export const ContainerStyle = styled.div`
+// The navigation's bar at the bottom of a phone's screen (G9).
+export const BOTTOM_NAVIGATION_HEIGHT = 56;
+
+export const BottomNavigationStyle = styled.nav`
+  bottom: 0;
+  height: ${BOTTOM_NAVIGATION_HEIGHT}px;
+  left: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: ${(BOTTOM_NAVIGATION_HEIGHT - 40) / 2}px 8px;
+  position: fixed;
+  right: 0;
+  scrollbar-width: none;
+  white-space: nowrap;
+  z-index: 10;
+
+  ${props => `
+    background-color: ${(props.theme.background || dark.background).panel};
+    border-top: 1px solid ${(props.theme.borders || dark.borders).light};
+  `}
+`;
+
+export const ContainerStyle = styled.div<{ bottomOffset?: number }>`
   display: flex;
   flex-direction: row;
-  height: calc(100vh - ${HEADER_HEIGHT}px);
+  height: calc(100vh - ${HEADER_HEIGHT}px - ${props => props.bottomOffset || 0}px);
   position: fixed;
   top: ${HEADER_HEIGHT}px;
   width: 100%;

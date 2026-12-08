@@ -267,6 +267,8 @@ export type NavigationItem = {
 
 export type VerticalNavigationProps = {
   aligned?: 'left' | 'right';
+  // In a row, as the bar at the bottom of a phone's screen (G9).
+  horizontal?: boolean;
   navigationItems?: NavigationItem[];
   showMore?: boolean;
   visible?: boolean;
@@ -274,6 +276,7 @@ export type VerticalNavigationProps = {
 
 function VerticalNavigation({
   aligned,
+  horizontal,
   navigationItems,
   showMore,
   visible,
@@ -519,6 +522,14 @@ function VerticalNavigation({
       );
     }
 
+    if (horizontal) {
+      return (
+        <Spacing key={`button-${id}`} ml={idx >= 1 ? 1 : 0}>
+          {buttonEl}
+        </Spacing>
+      );
+    }
+
     return (
       <Spacing
         key={`button-${id}`}
@@ -532,6 +543,7 @@ function VerticalNavigation({
     );
   }, [
     aligned,
+    horizontal,
     pathname,
     showMore,
     visible,
@@ -543,7 +555,9 @@ function VerticalNavigation({
       const { id, items } = item;
 
       if (items?.length >= 1) {
-        if (idx >= 1) {
+        if (idx >= 1 && horizontal) {
+          arr.push(<Spacing key={id} ml={2} />);
+        } else if (idx >= 1) {
           arr.push(
             <Spacing
               key={id}
@@ -564,9 +578,20 @@ function VerticalNavigation({
   }, [
     buildItem,
     defaultNavItems,
+    horizontal,
     navigationItems,
     visible,
   ]);
+
+  if (horizontal) {
+    return (
+      <ClientOnly>
+        <FlexContainer alignItems="center">
+          {buttons}
+        </FlexContainer>
+      </ClientOnly>
+    );
+  }
 
   return (
     <ClientOnly>

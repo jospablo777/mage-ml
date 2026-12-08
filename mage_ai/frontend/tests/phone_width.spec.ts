@@ -50,11 +50,34 @@ test('on a phone the logs get the width, and the filters open from their strip',
     element => element.closest('[class]')?.parentElement?.getBoundingClientRect().width || 0,
   );
   expect(width).toBeGreaterThan(250);
+  // The message itself is on screen, after the time (not the full date) and the block's color.
+  await expect(page.getByText('Time', { exact: true })).toBeVisible();
+  const message = page.getByText(`phone-${SUFFIX}`).first();
+  await expect(message).toBeVisible();
+  const box = await message.boundingBox();
+  expect(box.x).toBeLessThan(250);
 
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   await expect(filter).toBeVisible();
   await page.getByRole('button', { name: 'Hide sidebar' }).click();
   await expect(filter).toBeHidden();
+});
+
+test('on a phone the navigation is a bar at the bottom that goes to the pages', async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 844, width: 390 });
+  await page.goto(`/pipelines/${pipelineUUID}/logs?pipeline_run_id[]=${runID}`);
+  const bar = page.getByRole('navigation', { name: 'Navigation' });
+  await expect(bar).toBeVisible({ timeout: 60_000 });
+  const box = await bar.boundingBox();
+  expect(box.y + box.height).toBeGreaterThan(830);
+  expect(box.width).toBeGreaterThan(380);
+  const links = bar.locator('a[href]');
+  expect(await links.count()).toBeGreaterThan(3);
+  const target = await links.first().getAttribute('href');
+  await links.first().click();
+  await expect(page).toHaveURL(new RegExp(target.replace(/[?[\]]/g, '.')));
 });
 
 test('on a phone the page of a run starts with the dependency tree closed', async ({ page }) => {
@@ -70,4 +93,16 @@ test('a wide screen shows the panels as before', async ({ page }) => {
   await page.setViewportSize({ height: 900, width: 1400 });
   await page.goto(`/pipelines/${pipelineUUID}/logs?pipeline_run_id[]=${runID}`);
   await expect(page.getByText('Log level', { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('navigation', { name: 'Navigation' })).toHaveCount(0);
+});
+
+test('on a phone the logs columns line up with their headers', async ({ page }) => {
+  await page.setViewportSize({ height: 844, width: 390 });
+  await page.goto(`/pipelines/${pipelineUUID}/logs?pipeline_run_id[]=${runID}`);
+  const header = page.getByText('Message', { exact: true });
+  await expect(header).toBeVisible({ timeout: 60_000 });
+  const message = page.getByText(`phone-${SUFFIX}`).first();
+  await expect(message).toBeVisible();
+  const [h, m] = [await header.boundingBox(), await message.boundingBox()];
+  expect(Math.abs(h.x - m.x)).toBeLessThan(12);
 });

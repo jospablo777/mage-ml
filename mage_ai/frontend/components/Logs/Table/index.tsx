@@ -23,6 +23,7 @@ import { TabType } from '@oracle/components/Tabs/ButtonTabs';
 import { ThemeType } from '@oracle/styles/themes/constants';
 import { UNIT } from '@oracle/styles/units/spacing';
 import { WIDTH_OF_SINGLE_CHARACTER_MONOSPACE } from '@components/DataTable';
+import useNarrowScreen from '@utils/hooks/useNarrowScreen';
 import { formatTimestamp } from '@utils/models/log';
 import { get, set } from '@storage/localStorage';
 import { getColorsForBlockType } from '@components/CodeBlock/index.style';
@@ -47,6 +48,13 @@ type LogsTableProps = {
   setSelectedLog: (log: LogType) => void;
   themeContext: ThemeType;
 };
+
+// The time of a formatted timestamp ("2026-12-08 01:26:03.456" or an ISO date), for narrow
+// screens.
+export function timeOfDay(formatted: string): string {
+  const found = /[T ](\d{2}:\d{2}:\d{2}(?:\.\d+)?)/.exec(formatted || '');
+  return found ? found[1] : formatted;
+}
 
 function LogsTable({
   autoScrollLogs,
@@ -116,18 +124,24 @@ function LogsTable({
     logs,
   ]);
 
+  // On a phone the message gets the width: the time instead of the date, and the block as
+  // its color, with both in full as the cells' titles (G9).
+  const narrow = useNarrowScreen();
+  const dateColWidth = narrow ? 100 : (displayLocalTimezone ? 202 : 214);
+  const blockColWidth = narrow ? 24 : blockUUIDColWidth + 16;
+
   const columns = [
     {
       uuid: '_',
       width: 28,
     },
     {
-      uuid: 'Date',
-      width: displayLocalTimezone ? 202 : 214,
+      uuid: narrow ? 'Time' : 'Date',
+      width: dateColWidth,
     },
     {
-      uuid: 'Block',
-      width: blockUUIDColWidth + 16,
+      uuid: narrow ? '_' : 'Block',
+      width: blockColWidth,
     },
     {
       uuid: 'Message',
@@ -217,6 +231,7 @@ function LogsTable({
               block
               fullWidth
               sameColorAsText
+              title={uuidInit}
               verticalAlignContent
             >
               <Circle
@@ -225,9 +240,9 @@ function LogsTable({
                 square
               />
 
-              <Spacing mr={1} />
+              {!narrow && <Spacing mr={1} />}
 
-              <Text
+              {!narrow && <Text
                 disableWordBreak
                 monospace
                 noWrapping
@@ -243,7 +258,7 @@ function LogsTable({
                     {streamIndex}
                   </Text>
                 )}
-              </Text>
+              </Text>}
             </Link>
           </NextLink>
         </FlexContainer>
@@ -279,24 +294,28 @@ function LogsTable({
           alignItems="center"
           justifyContent="center"
           key="log_type"
+          style={narrow ? { minWidth: 28, width: 28 } : undefined}
         >
           <LogLevelIndicatorStyle {...{ [level?.toLowerCase()]: true }} />
         </Flex>
-        <Flex>
+        <Flex style={narrow ? { minWidth: dateColWidth, width: dateColWidth } : undefined}>
           <Text
             default
             key="log_timestamp"
             monospace
             noWrapping
-            small={displayLocalTimezone}
+            small={displayLocalTimezone || narrow}
+            title={narrow ? formatTimestamp(timestamp, { localTimezone: displayLocalTimezone }) : undefined}
           >
-            {formatTimestamp(timestamp, { localTimezone: displayLocalTimezone })}
+            {narrow
+              ? timeOfDay(formatTimestamp(timestamp, { localTimezone: displayLocalTimezone }))
+              : formatTimestamp(timestamp, { localTimezone: displayLocalTimezone })}
           </Text>
         </Flex>
         <Flex
           style={{
-            minWidth: blockUUIDColWidth,
-            width: blockUUIDColWidth,
+            minWidth: narrow ? blockColWidth : blockUUIDColWidth,
+            width: narrow ? blockColWidth : blockUUIDColWidth,
           }}
         >
           {idEl}
@@ -326,8 +345,11 @@ function LogsTable({
       </TableRowStyle>
     );
   }, [
+    blockColWidth,
     blockUUIDColWidth,
+    dateColWidth,
     displayLocalTimezone,
+    narrow,
     isIntegration,
     onLoadGap,
     onRowClick,
@@ -337,15 +359,17 @@ function LogsTable({
 
   return (
     <TableContainer>
-      <TableHeadStyle>
+      {/* Rows give each cell a UNIT margin on both sides (TableContainer); on a phone the
+          header does the same, so its labels sit over their columns. */}
+      <TableHeadStyle style={narrow ? { paddingLeft: UNIT } : undefined}>
         {columns.map((col, idx) => (
           <Flex
             alignItems="center"
             key={`${col}_${idx}`}
             style={{
               height: UNIT * 4,
-              minWidth: col.width || null,
-              width: col.width || null,
+              minWidth: col.width ? col.width + (narrow ? UNIT * 2 : 0) : null,
+              width: col.width ? col.width + (narrow ? UNIT * 2 : 0) : null,
             }}
           >
             {col.uuid !== '_' &&
