@@ -107,9 +107,9 @@ pub fn display_dtype(dtype: &DataType) -> String {
 
 /// The columns of a file. `geometry` maps the names of its WKB geometry columns to
 /// their geometry type, from the file's GeoParquet metadata.
-pub fn columns_of(
+pub fn columns_of<S: std::hash::BuildHasher>(
     schema: &Schema,
-    geometry: &std::collections::HashMap<String, Option<String>>,
+    geometry: &std::collections::HashMap<String, Option<String>, S>,
 ) -> Vec<ColumnInfo> {
     schema
         .iter()

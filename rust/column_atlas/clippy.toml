@@ -1,0 +1,2 @@
+# Names in docs that are words, not code (clippy::doc_markdown).
+doc-valid-idents = ["MageML", "GeoParquet", "GeoArrow", "CPython", "PostgreSQL", "MySQL", "ColumnAtlas", ".."]

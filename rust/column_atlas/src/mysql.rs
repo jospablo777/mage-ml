@@ -2,14 +2,14 @@
 //! frames passed to Python as Arrow IPC, in the columns `mage_ai/io/mysql_types.py` builds
 //! (MySQL.load with `exact_types` or `polars`).
 //!
-//! The types are the Python client's: integers Int64 (UInt64 for an unsigned BIGINT), YEAR
-//! Int16, BIT UInt64, FLOAT and DOUBLE Float64 (FLOAT from MySQL's six-digit text, as the
+//! The types are the Python client's: integers Int64 (`UInt64` for an unsigned BIGINT), YEAR
+//! Int16, BIT `UInt64`, FLOAT and DOUBLE Float64 (FLOAT from MySQL's six-digit text, as the
 //! Python client reads it), DECIMAL the narrowest decimal that holds every value (past 38
 //! digits its exact text, which Python casts to decimal256), dates, DATETIME naive and
 //! TIMESTAMP in UTC, TIME a duration, SET a sorted list, binary strings bytes, NULL Null.
 //! On 1 million rows of nine columns: 0.6 s against 2.6 s through mysql-connector.
 //!
-//! The default MySQL.load (pandas read_sql) has its own columns (`pandas_frame`): those
+//! The default MySQL.load (pandas `read_sql`) has its own columns (`pandas_frame`): those
 //! pandas infers from the values mysql-connector gives.
 
 use std::collections::HashMap;
@@ -61,17 +61,17 @@ fn engine(error: impl std::fmt::Display) -> AtlasError {
 /// value (its digits as Python's Decimal counts them: leading zeros dropped).
 fn decimal_shape<'a>(values: impl Iterator<Item = &'a str>) -> (usize, usize) {
     let mut scale = 0usize;
-    let mut integer_digits = 1i64;
+    let mut integer_digits = 1usize;
     for text in values {
         let body = text.trim_start_matches(['-', '+']);
         let (whole, fraction) = body.split_once('.').unwrap_or((body, ""));
         scale = scale.max(fraction.len());
         let all = format!("{whole}{fraction}");
         let significant = all.trim_start_matches('0');
-        let digits = significant.len().max(1) as i64;
-        integer_digits = integer_digits.max(digits - fraction.len() as i64);
+        let digits = significant.len().max(1);
+        integer_digits = integer_digits.max(digits.saturating_sub(fraction.len()));
     }
-    (integer_digits as usize + scale, scale)
+    (integer_digits + scale, scale)
 }
 
 /// A result column in the Python client's type; for a DECIMAL past 38 digits, its text and
@@ -135,7 +135,7 @@ pub type WideDecimal = (String, usize, usize);
 
 /// The frame of a query in the Python client's types, and its wide DECIMAL columns.
 pub fn python_frame(
-    frame: DataFrame,
+    frame: &DataFrame,
     described: &[ResultColumn],
 ) -> Result<(DataFrame, Vec<WideDecimal>), AtlasError> {
     let mut repeated: Vec<&str> = described
@@ -164,7 +164,7 @@ pub fn python_frame(
     Ok((DataFrame::new(height, columns).map_err(engine)?, wide))
 }
 
-/// A result column as pandas read_sql builds it from mysql-connector's values: a column
+/// A result column as pandas `read_sql` builds it from mysql-connector's values: a column
 /// with no value (or no rows) of None (Null); integers int64 (uint64 past int64), float64
 /// when one is NULL; FLOAT, DOUBLE and DECIMAL float64 (a DECIMAL from its exact text, as
 /// Python's float(Decimal) rounds); DATETIME and TIMESTAMP naive microseconds (TIMESTAMP in
@@ -211,9 +211,9 @@ fn pandas_column(column: &Column, described: &ResultColumn) -> Result<(Column, b
     })
 }
 
-/// The frame of a query in pandas read_sql's columns, and the names of its SET columns.
+/// The frame of a query in pandas `read_sql`'s columns, and the names of its SET columns.
 pub fn pandas_frame(
-    frame: DataFrame,
+    frame: &DataFrame,
     described: &[ResultColumn],
 ) -> Result<(DataFrame, Vec<String>), AtlasError> {
     let mut columns = Vec::with_capacity(described.len());
@@ -261,11 +261,11 @@ impl Connection {
     pub fn query(&mut self, sql: &str) -> Result<(DataFrame, String), AtlasError> {
         self.use_time_zone(UTC)?;
         let (frame, described) = self.client.query_as_python(sql).map_err(engine)?;
-        let (frame, wide) = python_frame(frame, &described)?;
+        let (frame, wide) = python_frame(&frame, &described)?;
         Ok((frame, serde_json::to_string(&wide).map_err(engine)?))
     }
 
-    /// The result of a query in pandas read_sql's columns, with TIMESTAMP values in
+    /// The result of a query in pandas `read_sql`'s columns, with TIMESTAMP values in
     /// `time_zone` (the Python connection's session time zone), and its SET columns as JSON
     /// (`[name, ...]`).
     pub fn query_pandas(
@@ -275,7 +275,7 @@ impl Connection {
     ) -> Result<(DataFrame, String), AtlasError> {
         self.use_time_zone(time_zone)?;
         let (frame, described) = self.client.query_as_python(sql).map_err(engine)?;
-        let (frame, sets) = pandas_frame(frame, &described)?;
+        let (frame, sets) = pandas_frame(&frame, &described)?;
         Ok((frame, serde_json::to_string(&sets).map_err(engine)?))
     }
 }

@@ -3,7 +3,7 @@
 //!
 //! On 1 million rows of seven columns, a load took 0.5 seconds against 1.6 to 2.0 through
 //! psycopg2, and an export 0.6 to 0.9 against 7 through COPY text rendered in Python.
-//! Settings are an io_config profile as JSON (`POSTGRES_HOST`, `POSTGRES_SSLMODE`, ...).
+//! Settings are an `io_config` profile as JSON (`POSTGRES_HOST`, `POSTGRES_SSLMODE`, ...).
 
 use std::collections::HashMap;
 use std::io::Cursor;

@@ -2,7 +2,7 @@
 //! read as they are; text formats (CSV, TSV, JSON lines) are converted once to Parquet,
 //! streamed, so every later query reads by column instead of parsing the text again.
 //!
-//! A CSV's types come from its first INFER_ROWS rows. When a later value does not fit (a
+//! A CSV's types come from its first `INFER_ROWS` rows. When a later value does not fit (a
 //! "N/A" after thousands of numbers), the file is read again with every column as text and
 //! the result says why: a value is never turned into a null without a word.
 
@@ -25,12 +25,12 @@ pub enum TextFormat {
 
 /// The text format of a file by its extension; None for Parquet, Arrow and the rest.
 pub fn text_format(path: &str) -> Option<TextFormat> {
-    let lower = path.to_ascii_lowercase();
-    if lower.ends_with(".csv") {
+    use crate::engine::has_extension;
+    if has_extension(path, &["csv"]) {
         Some(TextFormat::Csv(b','))
-    } else if lower.ends_with(".tsv") || lower.ends_with(".tab") {
+    } else if has_extension(path, &["tsv", "tab"]) {
         Some(TextFormat::Csv(b'\t'))
-    } else if lower.ends_with(".jsonl") || lower.ends_with(".ndjson") {
+    } else if has_extension(path, &["jsonl", "ndjson"]) {
         Some(TextFormat::JsonLines)
     } else {
         None
@@ -74,8 +74,8 @@ fn write(frame: LazyFrame, target: &str) -> PolarsResult<()> {
 }
 
 /// Converts `source` to a Parquet file at `target`, written to `target.partial` first and
-/// renamed, so a half-written file is never read. The answer: {"as_text": null} or
-/// {"as_text": "<why every column was read as text>"}.
+/// renamed, so a half-written file is never read. The answer: `{"as_text": null}` or
+/// `{"as_text": "<why every column was read as text>"}`.
 pub fn convert_text_table(source: &str, target: &str) -> Result<Value, AtlasError> {
     guarded(source, || convert_unguarded(source, target)).map_err(|e| e.without_path(target))
 }

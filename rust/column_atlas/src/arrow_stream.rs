@@ -43,6 +43,10 @@ mod tests {
     use super::*;
     use polars_arrow::ffi::ArrowArrayStreamReader;
 
+    #[allow(
+        unsafe_code,
+        reason = "reads the C stream back as a consumer (pyarrow) does"
+    )]
     fn read_back(mut stream: ArrowArrayStream) -> (usize, Vec<String>) {
         let mut reader = unsafe { ArrowArrayStreamReader::try_new(&mut stream) }.unwrap();
         let names = match reader.field().dtype() {

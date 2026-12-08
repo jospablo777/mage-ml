@@ -47,27 +47,29 @@ fn polars(error: PolarsError) -> AtlasError {
 
 fn count(frame: LazyFrame) -> Result<u64, AtlasError> {
     let counted = frame.select([len().alias("n")]).collect().map_err(polars)?;
-    Ok(counted
-        .column("n")
-        .map_err(polars)?
-        .u32()
-        .map_err(polars)?
-        .get(0)
-        .unwrap_or(0) as u64)
+    Ok(u64::from(
+        counted
+            .column("n")
+            .map_err(polars)?
+            .u32()
+            .map_err(polars)?
+            .get(0)
+            .unwrap_or(0),
+    ))
 }
 
 /// The rows of `frame`, its columns as JSON values by name.
-fn rows_json(frame: DataFrame) -> Vec<Value> {
+fn rows_json(frame: &DataFrame) -> Vec<Value> {
     let names: Vec<String> = frame
         .get_column_names()
         .iter()
-        .map(|n| n.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     (0..frame.height())
         .map(|row| {
             let mut object = serde_json::Map::new();
             for (name, column) in names.iter().zip(frame.columns()) {
-                let value = column.get(row).map(|v| any_json(&v)).unwrap_or(Value::Null);
+                let value = column.get(row).map_or(Value::Null, |v| any_json(&v));
                 object.insert(name.clone(), value);
             }
             Value::Object(object)
@@ -128,17 +130,9 @@ impl MaxWith for Expr {
     }
 }
 
-pub fn diff(baseline: &str, candidate: &str, request: &str) -> Result<Value, AtlasError> {
-    let request: DiffRequest = serde_json::from_str(request)
-        .map_err(|error| invalid(format!("Invalid comparison request: {error}")))?;
-    if !request.tolerance.is_finite() || request.tolerance < 0.0 {
-        return Err(invalid("The tolerance is a number, 0 or more"));
-    }
-    let base = Table::open(baseline, 0)?;
-    let cand = Table::open(candidate, 0)?;
-    let base_schema = base.scan()?.collect_schema().map_err(polars)?;
-    let cand_schema = cand.scan()?.collect_schema().map_err(polars)?;
-
+/// The columns added, removed and retyped from baseline to candidate (JSON), and the
+/// columns both have with one type.
+fn schema_changes(base_schema: &Schema, cand_schema: &Schema) -> (Value, Vec<(String, DataType)>) {
     let mut added_columns = Vec::new();
     let mut removed_columns = Vec::new();
     let mut retyped = Vec::new();
@@ -160,6 +154,142 @@ pub fn diff(baseline: &str, candidate: &str, request: &str) -> Result<Value, Atl
     let schema = json!({
         "added": added_columns, "removed": removed_columns, "changed": retyped,
     });
+    (schema, common)
+}
+
+/// Each sampled changed row: its key and the columns that changed in it.
+fn changed_samples(
+    frame: &DataFrame,
+    keys: &[String],
+    compared: &[&(String, DataType)],
+) -> Result<Vec<Value>, AtlasError> {
+    let mut samples = Vec::with_capacity(frame.height());
+    for row in 0..frame.height() {
+        let mut key = serde_json::Map::new();
+        for name in keys {
+            let value = frame
+                .column(name)
+                .map_err(polars)?
+                .get(row)
+                .map_or(Value::Null, |v| any_json(&v));
+            key.insert(name.clone(), value);
+        }
+        let mut changed = Vec::new();
+        for (name, _) in compared {
+            let flag = frame
+                .column(&format!("{name}__changed"))
+                .map_err(polars)?
+                .get(row)
+                .ok()
+                .and_then(|v| v.extract::<u8>())
+                .unwrap_or(0);
+            if flag == 1 {
+                changed.push(name.clone());
+            }
+        }
+        samples.push(json!({"key": key, "columns": changed}));
+    }
+    Ok(samples)
+}
+
+/// The rows both outputs have by key, each column flagged where it differs.
+struct Changes {
+    flagged: LazyFrame,
+    matched_rows: u64,
+    changed_rows: u64,
+    /// Changed rows by column, for the columns with any.
+    columns: serde_json::Map<String, Value>,
+}
+
+/// Joins the outputs on their keys and counts the rows and columns that differ beyond
+/// `tolerance`.
+fn changes(
+    base: &Table,
+    cand: &Table,
+    keys: &[Expr],
+    compared: &[&(String, DataType)],
+    tolerance: f64,
+) -> Result<Changes, AtlasError> {
+    let base_side = base.scan()?.select(
+        keys.iter()
+            .cloned()
+            .chain(
+                compared
+                    .iter()
+                    .map(|(n, _)| col(n.as_str()).alias(format!("{n}{BASE}"))),
+            )
+            .collect::<Vec<_>>(),
+    );
+    let cand_side = cand.scan()?.select(
+        keys.iter()
+            .cloned()
+            .chain(compared.iter().map(|(n, _)| col(n.as_str())))
+            .collect::<Vec<_>>(),
+    );
+    let matched = cand_side.join(base_side, keys, keys, JoinArgs::new(JoinType::Inner));
+    let flags: Vec<Expr> = compared
+        .iter()
+        .map(|(n, t)| differs(n, t, tolerance).alias(format!("{n}__changed")))
+        .collect();
+    let any_changed = compared
+        .iter()
+        .map(|(n, t)| differs(n, t, tolerance))
+        .reduce(polars::prelude::Expr::or)
+        .unwrap_or(lit(false));
+    let flagged = matched
+        .with_columns(flags)
+        .with_column(any_changed.alias("__changed"));
+    let mut totals: Vec<Expr> = vec![
+        len().alias("__matched"),
+        col("__changed")
+            .cast(DataType::UInt64)
+            .sum()
+            .alias("__changed_rows"),
+    ];
+    totals.extend(compared.iter().map(|(n, _)| {
+        col(format!("{n}__changed"))
+            .cast(DataType::UInt64)
+            .sum()
+            .alias(n.as_str())
+    }));
+    let summed = flagged.clone().select(totals).collect().map_err(polars)?;
+    let total = |name: &str| -> u64 {
+        summed
+            .column(name)
+            .ok()
+            .and_then(|c| c.get(0).ok())
+            .and_then(|v| v.extract::<u64>())
+            .unwrap_or(0)
+    };
+    let matched_rows = total("__matched");
+    let changed_rows = total("__changed_rows");
+    let mut columns = serde_json::Map::new();
+    for (name, _) in compared {
+        let changed = total(name);
+        if changed > 0 {
+            columns.insert(name.clone(), json!(changed));
+        }
+    }
+    Ok(Changes {
+        flagged,
+        matched_rows,
+        changed_rows,
+        columns,
+    })
+}
+
+pub fn diff(baseline: &str, candidate: &str, request: &str) -> Result<Value, AtlasError> {
+    let request: DiffRequest = serde_json::from_str(request)
+        .map_err(|error| invalid(format!("Invalid comparison request: {error}")))?;
+    if !request.tolerance.is_finite() || request.tolerance < 0.0 {
+        return Err(invalid("The tolerance is a number, 0 or more"));
+    }
+    let base = Table::open(baseline, 0)?;
+    let cand = Table::open(candidate, 0)?;
+    let base_schema = base.scan()?.collect_schema().map_err(polars)?;
+    let cand_schema = cand.scan()?.collect_schema().map_err(polars)?;
+
+    let (schema, common) = schema_changes(&base_schema, &cand_schema);
     let rows = json!({"baseline": base.row_count(), "candidate": cand.row_count()});
 
     let common_names: Vec<&str> = common.iter().map(|(n, _)| n.as_str()).collect();
@@ -171,7 +301,7 @@ pub fn diff(baseline: &str, candidate: &str, request: &str) -> Result<Value, Atl
         }
     }
     if request.keys.is_empty() {
-        return multiset(&base, &cand, &common_names, schema, rows);
+        return multiset(&base, &cand, &common_names, &schema, &rows);
     }
     let keys: Vec<Expr> = request.keys.iter().map(col).collect();
     let duplicates = |table: &Table| -> Result<u64, AtlasError> {
@@ -205,8 +335,8 @@ pub fn diff(baseline: &str, candidate: &str, request: &str) -> Result<Value, Atl
     let removed_count = count(removed.clone())?;
     let sample = |frame: LazyFrame| -> Result<Vec<Value>, AtlasError> {
         Ok(rows_json(
-            keys_only(frame)
-                .sort(request.keys.clone(), Default::default())
+            &keys_only(frame)
+                .sort(request.keys.clone(), SortMultipleOptions::default())
                 .limit(request.samples as IdxSize)
                 .collect()
                 .map_err(polars)?,
@@ -216,105 +346,20 @@ pub fn diff(baseline: &str, candidate: &str, request: &str) -> Result<Value, Atl
         .iter()
         .filter(|(n, _)| !request.keys.contains(n))
         .collect();
-    let base_side = base.scan()?.select(
-        keys.iter()
-            .cloned()
-            .chain(
-                compared
-                    .iter()
-                    .map(|(n, _)| col(n.as_str()).alias(format!("{n}{BASE}"))),
-            )
-            .collect::<Vec<_>>(),
-    );
-    let cand_side = cand.scan()?.select(
-        keys.iter()
-            .cloned()
-            .chain(compared.iter().map(|(n, _)| col(n.as_str())))
-            .collect::<Vec<_>>(),
-    );
-    let matched = cand_side.join(
-        base_side,
-        keys.clone(),
-        keys.clone(),
-        JoinArgs::new(JoinType::Inner),
-    );
-    let flags: Vec<Expr> = compared
-        .iter()
-        .map(|(n, t)| differs(n, t, request.tolerance).alias(format!("{n}__changed")))
-        .collect();
-    let any_changed = compared
-        .iter()
-        .map(|(n, t)| differs(n, t, request.tolerance))
-        .reduce(|a, b| a.or(b))
-        .unwrap_or(lit(false));
-    let flagged = matched
-        .with_columns(flags)
-        .with_column(any_changed.alias("__changed"));
-    let mut totals: Vec<Expr> = vec![
-        len().alias("__matched"),
-        col("__changed")
-            .cast(DataType::UInt64)
-            .sum()
-            .alias("__changed_rows"),
-    ];
-    totals.extend(compared.iter().map(|(n, _)| {
-        col(format!("{n}__changed"))
-            .cast(DataType::UInt64)
-            .sum()
-            .alias(n.as_str())
-    }));
-    let summed = flagged.clone().select(totals).collect().map_err(polars)?;
-    let total = |name: &str| -> u64 {
-        summed
-            .column(name)
-            .ok()
-            .and_then(|c| c.get(0).ok())
-            .and_then(|v| v.extract::<u64>())
-            .unwrap_or(0)
-    };
-    let matched_rows = total("__matched");
-    let changed_rows = total("__changed_rows");
-    let mut columns = serde_json::Map::new();
-    for (name, _) in &compared {
-        let changed = total(name);
-        if changed > 0 {
-            columns.insert(name.clone(), json!(changed));
-        }
-    }
+    let Changes {
+        flagged,
+        matched_rows,
+        changed_rows,
+        columns,
+    } = changes(&base, &cand, &keys, &compared, request.tolerance)?;
     // Sample changed rows: their keys and the columns that changed.
     let changed_sample = flagged
         .filter(col("__changed"))
-        .sort(request.keys.clone(), Default::default())
+        .sort(request.keys.clone(), SortMultipleOptions::default())
         .limit(request.samples as IdxSize)
         .collect()
         .map_err(polars)?;
-    let mut changed_samples = Vec::new();
-    for row in 0..changed_sample.height() {
-        let mut key = serde_json::Map::new();
-        for name in &request.keys {
-            let value = changed_sample
-                .column(name)
-                .map_err(polars)?
-                .get(row)
-                .map(|v| any_json(&v))
-                .unwrap_or(Value::Null);
-            key.insert(name.clone(), value);
-        }
-        let mut changed = Vec::new();
-        for (name, _) in &compared {
-            let flag = changed_sample
-                .column(&format!("{name}__changed"))
-                .map_err(polars)?
-                .get(row)
-                .ok()
-                .and_then(|v| v.extract::<u8>())
-                .unwrap_or(0);
-            if flag == 1 {
-                changed.push(name.clone());
-            }
-        }
-        changed_samples.push(json!({"key": key, "columns": changed}));
-    }
+    let changed_samples = changed_samples(&changed_sample, &request.keys, &compared)?;
     Ok(json!({
         "schema": schema,
         "rows": rows,
@@ -340,8 +385,8 @@ fn multiset(
     base: &Table,
     cand: &Table,
     common: &[&str],
-    schema: Value,
-    rows: Value,
+    schema: &Value,
+    rows: &Value,
 ) -> Result<Value, AtlasError> {
     if common.is_empty() {
         return Ok(json!({"schema": schema, "rows": rows, "keys": [], "complete": false}));
@@ -378,7 +423,8 @@ fn multiset(
             .ok()
             .and_then(|c| c.get(0).ok())
             .and_then(|v| v.extract::<i64>())
-            .unwrap_or(0) as u64
+            .and_then(|v| u64::try_from(v).ok())
+            .unwrap_or(0)
     };
     Ok(json!({
         "schema": schema,

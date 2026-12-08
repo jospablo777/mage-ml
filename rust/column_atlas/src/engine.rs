@@ -94,10 +94,17 @@ pub struct Rows {
     pub rows: Vec<Vec<Option<String>>>,
 }
 
+/// Whether the extension of `path` is one of `extensions`, in any case (`DATA.CSV`).
+pub(crate) fn has_extension(path: &str, extensions: &[&str]) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|found| extensions.iter().any(|e| found.eq_ignore_ascii_case(e)))
+}
+
 /// Whether a file is Arrow IPC (by its extension), not Parquet.
 pub(crate) fn is_ipc(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.ends_with(".arrow") || lower.ends_with(".ipc") || lower.ends_with(".feather")
+    has_extension(path, &["arrow", "ipc", "feather"])
 }
 
 impl Table {
@@ -149,7 +156,7 @@ impl Table {
                 .custom_schema_metadata
                 .as_ref()
                 .and_then(|entries| entries.get(key))
-                .map(|value| value.to_string())
+                .map(polars::prelude::PlSmallStr::to_string)
                 .unwrap_or_default();
         }
         let Ok(file) = std::fs::File::open(&self.path) else {
@@ -185,8 +192,8 @@ impl Table {
             // Arrow IPC files: the outputs of exported services.
             return LazyFrame::scan_ipc(
                 PlRefPath::from(self.path.as_str()),
-                Default::default(),
-                Default::default(),
+                IpcScanOptions::default(),
+                UnifiedScanArgs::default(),
             )
             .map_err(|error| self.error(error));
         }
@@ -235,7 +242,7 @@ impl Table {
         if let Some(rows) = self
             .orders
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&key)
         {
             return Ok(rows);
@@ -255,7 +262,7 @@ impl Table {
         let rows = Arc::new(positions);
         self.orders
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .put(key, rows.clone());
         Ok(rows)
     }
@@ -327,7 +334,7 @@ impl Table {
             }
             self.collect(
                 self.scan()?
-                    .slice(offset as i64, limit as IdxSize)
+                    .slice(i64::try_from(offset).unwrap_or(i64::MAX), limit as IdxSize)
                     .select(selected),
             )?
         } else {
@@ -361,7 +368,7 @@ impl Table {
         let found = self.collect(
             self.scan()?
                 .with_row_index(ROW_POSITION, None)
-                .slice(low as i64, (high - low + 1) as IdxSize)
+                .slice(i64::from(low), (high - low + 1) as IdxSize)
                 .filter(col(ROW_POSITION).is_in(lit(wanted).implode(false), false))
                 .select(columns),
         )?;

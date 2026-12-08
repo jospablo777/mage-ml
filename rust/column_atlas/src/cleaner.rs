@@ -1,4 +1,4 @@
-//! Kernels of the editor's output analysis (mage_ai/data_cleaner), each the Rust version of
+//! Kernels of the editor's output analysis (`mage_ai/data_cleaner`), each the Rust version of
 //! one Python function, with the same result: the JSON MageML stores is the same text. The
 //! numbers are numpy's: sums by numpy's pairwise summation, an integer column summed as
 //! float64 in numpy's 8,192-value buffers, medians as numpy takes them, value counts by
@@ -46,6 +46,11 @@ fn pairwise(values: &[f64]) -> f64 {
 /// numpy's `sum` of float64 values: the identity plus the pairwise sum.
 pub fn numpy_sum(values: &[f64]) -> f64 {
     0.0 + pairwise(values)
+}
+
+/// A count kept as i64 (for numpy's sums), back as usize; None when absent or negative.
+fn count_of(value: Option<&i64>) -> Option<usize> {
+    usize::try_from(*value?).ok()
 }
 
 /// numpy's `sum(dtype=float64)` of integers: cast in buffers of 8,192 values, each summed
@@ -168,7 +173,7 @@ impl<'a> Data<'a> {
 const NULL_CODE: u32 = u32::MAX;
 
 /// Each row's value as a code, one per distinct value as pandas counts them (-0.0 and 0.0
-/// one value), NULL_CODE for null; and the number of codes.
+/// one value), `NULL_CODE` for null; and the number of codes.
 fn encode(data: &Data) -> (Vec<u32>, usize) {
     let mut index: PlHashMap<Key, u32> = PlHashMap::default();
     let codes = (0..data.len())
@@ -179,7 +184,8 @@ fn encode(data: &Data) -> (Vec<u32>, usize) {
                     Key::Float(bits) if f64::from_bits(bits) == 0.0 => Key::Float(0),
                     other => other,
                 };
-                let next = index.len() as u32;
+                let next = u32::try_from(index.len())
+                    .expect("Polars' u32 row index keeps a column under 2^32 values");
                 *index.entry(hashed).or_insert(next)
             }
         })
@@ -257,11 +263,9 @@ impl Key<'_> {
     }
 }
 
-/// A float as JSON; NaN and infinities null, as simplejson writes them with ignore_nan.
+/// A float as JSON; NaN and infinities null, as simplejson writes them with `ignore_nan`.
 pub(crate) fn float_json(value: f64) -> Value {
-    serde_json::Number::from_f64(value)
-        .map(Value::Number)
-        .unwrap_or(Value::Null)
+    serde_json::Number::from_f64(value).map_or(Value::Null, Value::Number)
 }
 
 /// What `build_buckets` returns: the bucket edges, `max_buckets + 1` of them.
@@ -343,11 +347,14 @@ fn numeric_point(data: &Data, rows: &[usize], point: &mut Point) {
             }
             let total = numpy_sum_ints(&values);
             point.average = Some(float_json(total / values.len() as f64));
-            point.max = Some(Value::from(*values.iter().max().unwrap()));
+            let (Some(&low), Some(&high)) = (values.iter().min(), values.iter().max()) else {
+                return;
+            };
+            point.max = Some(Value::from(high));
             point.median = Some(float_json(median(
                 values.iter().map(|&v| v as f64).collect(),
             )));
-            point.min = Some(Value::from(*values.iter().min().unwrap()));
+            point.min = Some(Value::from(low));
             point.sum = Some(Value::from(
                 values.iter().fold(0i64, |sum, v| sum.wrapping_add(*v)),
             ));
@@ -372,6 +379,111 @@ fn numeric_point(data: &Data, rows: &[usize], point: &mut Point) {
         }
         Data::Bool(_) | Data::Text(_) => {}
     }
+}
+
+/// The summary of one bucket's rows: counts and the null rate, then the numbers' statistics
+/// or the categories' mode and top 12 counts.
+fn bucket_point(
+    data: &Data,
+    rows: &[usize],
+    counts: &[(usize, u64)],
+    non_null: u64,
+    summary: Summary,
+) -> Point {
+    let series_count = rows.len() as u64;
+    let mut point = Point {
+        count: usize::try_from(non_null).unwrap_or(usize::MAX),
+        count_distinct: counts.len(),
+        null_value_rate: if series_count == 0 {
+            Value::from(0)
+        } else {
+            float_json((series_count - non_null) as f64 / series_count as f64)
+        },
+        average: None,
+        max: None,
+        median: None,
+        min: None,
+        sum: None,
+        mode: None,
+        value_counts: None,
+    };
+    match summary {
+        Summary::Number => numeric_point(data, rows, &mut point),
+        Summary::Category => {
+            let shown = |row: usize| data.key(row).map(|k| k.json());
+            if let Some(&(row, _)) = counts.first() {
+                point.mode = shown(row);
+                point.value_counts = Some(
+                    counts
+                        .iter()
+                        .take(12)
+                        .map(|&(row, count)| (shown(row).unwrap_or(Value::Null), count))
+                        .collect(),
+                );
+            }
+        }
+    }
+    point
+}
+
+/// The rows of each bucket between consecutive `edges` (epoch seconds), as pandas cuts
+/// them: a value on an edge goes to the bucket it starts.
+fn rows_by_bucket(raw: &[Option<i64>], per_second: f64, edges: &[f64]) -> Vec<Vec<usize>> {
+    let buckets = edges.len() - 1;
+    let mut rows_by_bucket: Vec<Vec<usize>> = vec![Vec::new(); buckets];
+    for (row, value) in raw.iter().enumerate() {
+        let Some(value) = value else { continue };
+        let epoch = *value as f64 / per_second;
+        let found = edges.partition_point(|edge| *edge <= epoch);
+        if found == 0 || found > buckets {
+            continue;
+        }
+        let bucket = found - 1;
+        if epoch < edges[bucket + 1] {
+            rows_by_bucket[bucket].push(row);
+        }
+    }
+    rows_by_bucket
+}
+
+/// The features to chart, each with its summary, checked: as long as the datetime column,
+/// numeric when summed, and without -0.0 (numpy's min and max of it differ by platform).
+fn checked_features<'a>(
+    frame: &'a DataFrame,
+    features: &'a [(String, String)],
+    rows: usize,
+) -> Result<Vec<(&'a str, &'a Series, Summary)>, AtlasError> {
+    let mut columns = Vec::with_capacity(features.len());
+    for (name, kind) in features {
+        let series = frame.column(name).map_err(engine)?.as_materialized_series();
+        if series.len() != rows {
+            return Err(AtlasError::Invalid("columns of different lengths".into()));
+        }
+        let summary = match kind.as_str() {
+            "number" => Summary::Number,
+            "category" => Summary::Category,
+            other => return Err(AtlasError::Invalid(format!("unknown summary {other}"))),
+        };
+        if summary == Summary::Number
+            && !matches!(series.dtype(), DataType::Int64 | DataType::Float64)
+        {
+            return Err(AtlasError::Invalid(format!("{name} is not numeric")));
+        }
+        // numpy's minimum and maximum between -0.0 and 0.0 differ by platform: Python.
+        if summary == Summary::Number
+            && series.dtype() == &DataType::Float64
+            && series
+                .f64()
+                .map_err(engine)?
+                .iter()
+                .flatten()
+                .any(|v| v == 0.0 && v.is_sign_negative())
+        {
+            return Err(AtlasError::Invalid(format!("{name} holds -0.0")));
+        }
+        columns.push((name.as_str(), series, summary));
+    }
+    Ok(columns)
 }
 
 /// `charts.build_time_series_data(df, features, datetime_column)` on a frame of the
@@ -401,29 +513,20 @@ pub fn time_series(
         .iter()
         .collect();
     let present: Vec<i64> = raw.iter().flatten().copied().collect();
+    let (Some(&first), Some(&last)) = (present.iter().min(), present.iter().max()) else {
+        return Ok(None);
+    };
     if present.len() <= 1 {
         return Ok(None);
     }
     // Timestamp.timestamp(): round(value / units per second, 6).
     let timestamp = |value: i64| python_round(value as f64 / per_second, 6);
-    let low = timestamp(*present.iter().min().unwrap());
-    let high = timestamp(*present.iter().max().unwrap());
+    let low = timestamp(first);
+    let high = timestamp(last);
     let edges = bucket_edges(low, high, 40);
     let buckets = edges.len() - 1;
 
-    let mut rows_by_bucket: Vec<Vec<usize>> = vec![Vec::new(); buckets];
-    for (row, value) in raw.iter().enumerate() {
-        let Some(value) = value else { continue };
-        let epoch = *value as f64 / per_second;
-        let found = edges.partition_point(|edge| *edge <= epoch);
-        if found == 0 || found > buckets {
-            continue;
-        }
-        let bucket = found - 1;
-        if epoch < edges[bucket + 1] {
-            rows_by_bucket[bucket].push(row);
-        }
-    }
+    let rows_by_bucket = rows_by_bucket(&raw, per_second, &edges);
 
     let x: Vec<Range> = (0..buckets)
         .map(|i| Range {
@@ -432,36 +535,7 @@ pub fn time_series(
         })
         .collect();
 
-    let mut columns = Vec::with_capacity(features.len());
-    for (name, kind) in features {
-        let series = frame.column(name).map_err(engine)?.as_materialized_series();
-        if series.len() != raw.len() {
-            return Err(AtlasError::Invalid("columns of different lengths".into()));
-        }
-        let summary = match kind.as_str() {
-            "number" => Summary::Number,
-            "category" => Summary::Category,
-            other => return Err(AtlasError::Invalid(format!("unknown summary {other}"))),
-        };
-        if summary == Summary::Number
-            && !matches!(series.dtype(), DataType::Int64 | DataType::Float64)
-        {
-            return Err(AtlasError::Invalid(format!("{name} is not numeric")));
-        }
-        // numpy's minimum and maximum between -0.0 and 0.0 differ by platform: Python.
-        if summary == Summary::Number
-            && series.dtype() == &DataType::Float64
-            && series
-                .f64()
-                .map_err(engine)?
-                .iter()
-                .flatten()
-                .any(|v| v == 0.0 && v.is_sign_negative())
-        {
-            return Err(AtlasError::Invalid(format!("{name} holds -0.0")));
-        }
-        columns.push((name.as_str(), series, summary));
-    }
+    let columns = checked_features(frame, features, raw.len())?;
 
     // One chart per feature, the features in parallel.
     let charts = columns
@@ -474,42 +548,7 @@ pub fn time_series(
                 .iter()
                 .map(|rows| {
                     let (counts, non_null) = counter.count(&codes, rows);
-                    let series_count = rows.len() as u64;
-                    let mut point = Point {
-                        count: non_null as usize,
-                        count_distinct: counts.len(),
-                        null_value_rate: if series_count == 0 {
-                            Value::from(0)
-                        } else {
-                            float_json((series_count - non_null) as f64 / series_count as f64)
-                        },
-                        average: None,
-                        max: None,
-                        median: None,
-                        min: None,
-                        sum: None,
-                        mode: None,
-                        value_counts: None,
-                    };
-                    match summary {
-                        Summary::Number => numeric_point(&data, rows, &mut point),
-                        Summary::Category => {
-                            let shown = |row: usize| data.key(row).map(|k| k.json());
-                            if let Some(&(row, _)) = counts.first() {
-                                point.mode = shown(row);
-                                point.value_counts = Some(
-                                    counts
-                                        .iter()
-                                        .take(12)
-                                        .map(|&(row, count)| {
-                                            (shown(row).unwrap_or(Value::Null), count)
-                                        })
-                                        .collect(),
-                                );
-                            }
-                        }
-                    }
-                    point
+                    bucket_point(&data, rows, &counts, non_null, summary)
                 })
                 .collect();
             Ok((
@@ -652,7 +691,7 @@ pub(crate) fn text_statistics_of(values: &[&str]) -> Option<TextStatistics> {
         if value.chars().any(engines_differ) {
             return None;
         }
-        lengths.push(value.chars().count() as i64);
+        lengths.push(i64::try_from(value.chars().count()).ok()?);
         text.clear();
         for c in value.chars() {
             if punctuation(c) {
@@ -666,12 +705,11 @@ pub(crate) fn text_statistics_of(values: &[&str]) -> Option<TextStatistics> {
         let mut count = 0i64;
         let mut add = |word: &str| {
             count += 1;
-            match words.get(word) {
-                Some(&position) => distribution[position].1 += 1,
-                None => {
-                    words.insert(word.to_string(), distribution.len());
-                    distribution.push((word.to_string(), 1));
-                }
+            if let Some(&position) = words.get(word) {
+                distribution[position].1 += 1;
+            } else {
+                words.insert(word.to_string(), distribution.len());
+                distribution.push((word.to_string(), 1));
             }
         };
         if trimmed.is_empty() {
@@ -688,11 +726,11 @@ pub(crate) fn text_statistics_of(values: &[&str]) -> Option<TextStatistics> {
     let mean = |v: &[i64]| float_json(numpy_sum_ints(v) / v.len() as f64);
     Some(TextStatistics {
         avg_string_length: mean(&lengths),
-        min_character_count: *lengths.iter().min().unwrap() as usize,
-        max_character_count: *lengths.iter().max().unwrap() as usize,
-        max_word_count: *word_counts.iter().max().unwrap() as usize,
+        min_character_count: count_of(lengths.iter().min())?,
+        max_character_count: count_of(lengths.iter().max())?,
+        max_word_count: count_of(word_counts.iter().max())?,
         avg_word_count: mean(&word_counts),
-        min_word_count: *word_counts.iter().min().unwrap() as usize,
+        min_word_count: count_of(word_counts.iter().min())?,
         word_distribution: distribution,
     })
 }
@@ -758,8 +796,8 @@ fn translate_pattern(python: &str, python_flavor: bool) -> Result<regex::Regex, 
                 in_class = true;
                 class_start = true;
                 out.push('[');
-                if chars.peek() == Some(&'^') {
-                    out.push(chars.next().unwrap());
+                if let Some(caret) = chars.next_if_eq(&'^') {
+                    out.push(caret);
                 }
             }
             ']' if in_class && !at_class_start => {
@@ -799,7 +837,9 @@ fn cached_by_key(
         std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<regex::Regex>>>,
     > = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
-    let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(regex) = cache.get(key) {
         return Ok(regex.clone());
     }
@@ -808,7 +848,7 @@ fn cached_by_key(
     Ok(regex)
 }
 
-/// The patterns `infer_object_type` matches, by their names in column_type_detector.
+/// The patterns `infer_object_type` matches, by their names in `column_type_detector`.
 #[derive(serde::Deserialize)]
 pub struct TypePatterns {
     number: String,
@@ -985,7 +1025,7 @@ mod tests {
         assert_eq!(numpy_sum(&[]), 0.0);
         assert_eq!(numpy_sum(&[0.1, 0.2, 0.3]), 0.1 + 0.2 + 0.3);
         // numpy.sum(numpy.full(1000, 0.1)), pairwise: 100.00000000000001.
-        assert_eq!(numpy_sum(&[0.1; 1000]), 100.00000000000001);
+        assert_eq!(numpy_sum(&[0.1; 1000]), 100.000_000_000_000_01);
         assert_eq!(numpy_sum_ints(&[1, 2, 3]), 6.0);
     }
 
@@ -1005,7 +1045,7 @@ mod tests {
             let code = |hex: &str| char::from_u32(u32::from_str_radix(hex, 16).unwrap()).unwrap();
             python.insert(code(from), code(to));
         }
-        for c in (0..=0x10ffffu32).filter_map(char::from_u32) {
+        for c in (0..=0x0010_ffff_u32).filter_map(char::from_u32) {
             if engines_differ(c) {
                 continue;
             }

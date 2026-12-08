@@ -1,3 +1,6 @@
+// pyo3 converts each Python argument into an owned value; taking it by value is its idiom.
+#![allow(clippy::needless_pass_by_value)]
+
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 
@@ -103,7 +106,7 @@ fn contract_broken_rows(
         .map_err(to_python)
 }
 
-/// Raises ValueError with the reason when a contract (JSON) is not valid.
+/// Raises `ValueError` with the reason when a contract (JSON) is not valid.
 #[pyfunction]
 fn check_contract(contract: String) -> PyResult<()> {
     crate::contract::Contract::parse(&contract)
@@ -128,7 +131,7 @@ fn contract_compatibility(old: String, new: String) -> PyResult<String> {
 }
 
 /// A CSV, TSV or JSON lines file converted to Parquet for Column Atlas (files.rs). The
-/// answer is JSON: {"as_text": null} or the reason every column was read as text.
+/// answer is JSON: `{"as_text": null}` or the reason every column was read as text.
 #[pyfunction]
 fn convert_text_table(py: Python<'_>, source: String, target: String) -> PyResult<String> {
     let result = py
@@ -223,7 +226,7 @@ impl ArrowFrame {
         let stream = self
             .stream
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
             .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("The frame was read already"))?;
         pyo3::types::PyCapsule::new_with_value(py, stream, c"arrow_array_stream")
@@ -277,7 +280,7 @@ impl PgConnection {
         py.detach(|| {
             self.connection
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .query(&sql)
                 .map(ArrowFrame::new)
         })
@@ -311,14 +314,14 @@ impl MySqlConnection {
         py.detach(|| {
             self.connection
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .query(&sql)
                 .map(|(frame, wide)| (ArrowFrame::new(frame), wide))
         })
         .map_err(to_python)
     }
 
-    /// The result of a query as an Arrow C stream in pandas read_sql's columns, with
+    /// The result of a query as an Arrow C stream in pandas `read_sql`'s columns, with
     /// TIMESTAMP values in `time_zone`, and its SET columns as JSON (`[name, ...]`).
     fn query_pandas(
         &self,
@@ -329,7 +332,7 @@ impl MySqlConnection {
         py.detach(|| {
             self.connection
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .query_pandas(&sql, &time_zone)
                 .map(|(frame, sets)| (ArrowFrame::new(frame), sets))
         })
@@ -362,7 +365,7 @@ impl MsSqlConnection {
         py.detach(|| {
             self.connection
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .query(&sql)
                 .map(ArrowFrame::new)
         })
@@ -381,7 +384,7 @@ impl MsSqlConnection {
         py.detach(|| {
             self.connection
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .write(data, &table, &statements)
         })
         .map_err(to_python)
@@ -398,9 +401,9 @@ fn analysis_time_series(
     datetime_column: String,
     features: String,
 ) -> PyResult<Option<String>> {
+    use polars::prelude::SerReader;
     let features: Vec<(String, String)> = serde_json::from_str(&features)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-    use polars::prelude::SerReader;
     let frame = polars::prelude::IpcStreamReader::new(std::io::Cursor::new(data))
         .finish()
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
@@ -540,7 +543,7 @@ fn pg_copy_binary<'py>(
     Ok((types, pyo3::types::PyBytes::new(py, &bytes)))
 }
 
-/// A window of a run log's lines over its segments (JSON: text, first_line, total_lines).
+/// A window of a run log's lines over its segments (JSON: text, `first_line`, `total_lines`).
 #[pyfunction]
 #[pyo3(signature = (paths, end, count))]
 fn log_window(

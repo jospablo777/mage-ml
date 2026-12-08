@@ -2,6 +2,7 @@
 //! text that reads back as the same number, text is shown as is, and nested values as JSON.
 
 use polars::prelude::*;
+use std::fmt::Write as _;
 
 pub const MAX_CELL_CHARS: usize = 256;
 const ELLIPSIS: char = '…';
@@ -43,7 +44,7 @@ fn hex(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(2 + shown * 2);
     text.push_str("0x");
     for byte in &bytes[..shown] {
-        text.push_str(&format!("{byte:02x}"));
+        let _ = write!(text, "{byte:02x}");
     }
     text
 }
@@ -62,12 +63,10 @@ fn json(value: &AnyValue<'_>) -> serde_json::Value {
         AnyValue::UInt16(v) => Value::from(*v),
         AnyValue::UInt32(v) => Value::from(*v),
         AnyValue::UInt64(v) => Value::from(*v),
-        AnyValue::Float32(v) => serde_json::Number::from_f64(*v as f64)
-            .map(Value::Number)
-            .unwrap_or(Value::Null),
-        AnyValue::Float64(v) => serde_json::Number::from_f64(*v)
-            .map(Value::Number)
-            .unwrap_or(Value::Null),
+        AnyValue::Float32(v) => {
+            serde_json::Number::from_f64(f64::from(*v)).map_or(Value::Null, Value::Number)
+        }
+        AnyValue::Float64(v) => serde_json::Number::from_f64(*v).map_or(Value::Null, Value::Number),
         AnyValue::String(v) => Value::String(v.to_string()),
         AnyValue::StringOwned(v) => Value::String(v.to_string()),
         AnyValue::List(series) => Value::Array(series.iter().map(|item| json(&item)).collect()),
@@ -122,7 +121,7 @@ pub fn cell(value: &AnyValue<'_>) -> Option<String> {
         AnyValue::UInt16(v) => v.to_string(),
         AnyValue::UInt32(v) => v.to_string(),
         AnyValue::UInt64(v) => v.to_string(),
-        AnyValue::Float32(v) => float(*v as f64),
+        AnyValue::Float32(v) => float(f64::from(*v)),
         AnyValue::Float64(v) => float(*v),
         AnyValue::String(v) => v.to_string(),
         AnyValue::StringOwned(v) => v.to_string(),
@@ -172,7 +171,7 @@ mod tests {
         assert_eq!(float(1e300), "1e300");
         assert_eq!(float(f64::NAN), "NaN");
         assert_eq!(float(f64::NEG_INFINITY), "-inf");
-        assert_eq!(float(-0.000123), "-0.000123");
+        assert_eq!(float(-0.000_123), "-0.000123");
     }
 
     #[test]

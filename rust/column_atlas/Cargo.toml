@@ -55,6 +55,21 @@ regex = "1"
 [dev-dependencies]
 tempfile = "3"
 
+# Idiomatic Rust, enforced: CI runs clippy with -D warnings, so a pedantic finding fails
+# the build. An exception is an #[allow] with a reason, next to the code.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Statistics over row counts and sizes are f64 on purpose; counts stay far below 2^52.
+cast_precision_loss = "allow"
+# The errors are AtlasError's variants (src/error.rs), the same for every function.
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+# Results match Python's and numpy's to the bit (tests/parity); comparisons mirror their ==.
+float_cmp = "allow"
+
 [profile.release]
 lto = "thin"
 codegen-units = 4

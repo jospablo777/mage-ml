@@ -24,6 +24,7 @@ impl AtlasError {
     }
 
     /// The error with every occurrence of the path replaced, for messages that reach users.
+    #[must_use]
     pub fn without_path(self, path: &str) -> Self {
         if path.is_empty() {
             return self;

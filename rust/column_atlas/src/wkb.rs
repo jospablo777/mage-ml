@@ -1,5 +1,5 @@
 //! Well-known binary to well-known text, for the geometry columns of GeoParquet files
-//! (GeoDataFrame outputs). Reads ISO WKB and the Z, M and SRID flags of EWKB: points,
+//! (`GeoDataFrame` outputs). Reads ISO WKB and the Z, M and SRID flags of EWKB: points,
 //! lines, polygons, their multi forms and collections. Output stops at a length limit,
 //! so a polygon with millions of vertices costs no more than a short one.
 
@@ -105,7 +105,7 @@ fn read_header(reader: &mut Reader<'_>) -> Option<Header> {
     };
     Some(Header {
         kind,
-        dimensions: 2 + z as usize + m as usize,
+        dimensions: 2 + usize::from(z) + usize::from(m),
         suffix,
     })
 }
@@ -340,7 +340,7 @@ mod tests {
         line.extend(2u32.to_le_bytes());
         line.extend(count.to_le_bytes());
         for index in 0..count * 2 {
-            line.extend((index as f64).to_le_bytes());
+            line.extend(f64::from(index).to_le_bytes());
         }
         let text = to_wkt(&line, 256).unwrap();
         assert!(text.len() < 300, "{}", text.len());

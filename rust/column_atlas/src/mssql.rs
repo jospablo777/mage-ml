@@ -2,7 +2,7 @@
 //! with frames passed to Python as Arrow IPC (MSSQL.load with `exact_types` or `polars`).
 //! The types are the client's: integers in their width, `bit` Boolean, `decimal` and
 //! `money` exact, `uniqueidentifier` text, binary types bytes, `datetime2` naive and
-//! `datetimeoffset` UTC (see mage::mssql). No ODBC driver.
+//! `datetimeoffset` UTC (see `mage::mssql`). No ODBC driver.
 
 use std::collections::HashMap;
 

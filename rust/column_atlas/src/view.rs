@@ -98,9 +98,9 @@ fn column(columns: &[ColumnInfo], id: usize) -> Result<&ColumnInfo, AtlasError> 
         .ok_or_else(|| AtlasError::invalid(format!("Unknown column {id}")))
 }
 
-fn required<'a>(value: &'a Option<String>, label: &str) -> Result<&'a str, AtlasError> {
+fn required<'a>(value: Option<&'a String>, label: &str) -> Result<&'a str, AtlasError> {
     let text = value
-        .as_deref()
+        .map(String::as_str)
         .ok_or_else(|| AtlasError::invalid(format!("The filter needs a {label}")))?;
     if text.chars().count() > MAX_VALUE_CHARS {
         return Err(AtlasError::invalid(format!(
@@ -209,7 +209,7 @@ fn ordering(info: &ColumnInfo, comparison: Expr) -> Expr {
 fn filter_expr(filter: &Filter, info: &ColumnInfo) -> Result<Expr, AtlasError> {
     let name = info.name.as_str();
     let target = comparable(info);
-    let value = || literal(info, required(&filter.value, "value")?);
+    let value = || literal(info, required(filter.value.as_ref(), "value")?);
     let text_only = |op: &str| -> Result<(), AtlasError> {
         if info.kind == Kind::String {
             Ok(())
@@ -257,12 +257,12 @@ fn filter_expr(filter: &Filter, info: &ColumnInfo) -> Result<Expr, AtlasError> {
         FilterOp::Between => {
             ordered("between")?;
             let low = value()?;
-            let high = literal(info, required(&filter.high, "upper value")?)?;
+            let high = literal(info, required(filter.high.as_ref(), "upper value")?)?;
             ordering(info, target.clone().gt_eq(low).and(target.lt_eq(high)))
         }
         FilterOp::Contains | FilterOp::NotContains | FilterOp::StartsWith | FilterOp::EndsWith => {
             text_only("Text matching")?;
-            let needle = lit(required(&filter.value, "value")?.to_string());
+            let needle = lit(required(filter.value.as_ref(), "value")?.to_string());
             match filter.op {
                 FilterOp::Contains => target.str().contains_literal(needle),
                 FilterOp::NotContains => target.str().contains_literal(needle).not(),

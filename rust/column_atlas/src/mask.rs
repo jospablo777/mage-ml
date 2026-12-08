@@ -6,6 +6,7 @@
 //! Missing values stay missing.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use polars::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -94,7 +95,23 @@ impl Keyed {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut text, b| {
+            let _ = write!(text, "{b:02x}");
+            text
+        })
+}
+
+/// The name of `names` that `n` picks.
+fn pick<'a>(names: &[&'a str], n: u64) -> &'a str {
+    // The remainder is below names.len(), so it fits usize.
+    names[usize::try_from(n % names.len() as u64).unwrap_or(0)]
+}
+
+/// The non-negative i64 of a digest's first word, as the Python client hashes keys.
+fn key_hash(digest: &[u8]) -> i64 {
+    (word(digest, 0) & i64::MAX.cast_unsigned()).cast_signed()
 }
 
 fn word(bytes: &[u8], at: usize) -> u64 {
@@ -104,11 +121,7 @@ fn word(bytes: &[u8], at: usize) -> u64 {
 fn fake(kind: &str, digest: &[u8; 32]) -> Result<String, AtlasError> {
     let n = word(digest, 0);
     Ok(match kind {
-        "name" => format!(
-            "{} {}",
-            FIRST[(n % FIRST.len() as u64) as usize],
-            LAST[(word(digest, 8) % LAST.len() as u64) as usize]
-        ),
+        "name" => format!("{} {}", pick(FIRST, n), pick(LAST, word(digest, 8))),
         "email" => format!("user-{}@example.com", hex(&digest[..6])),
         "phone" => format!("+1 555 01{:02} {:04}", n % 100, word(digest, 8) % 10_000),
         "text" => format!("text-{}", hex(&digest[..6])),
@@ -168,10 +181,7 @@ fn apply(
             if dtype.is_integer() {
                 let hashed: Vec<Option<i64>> = values
                     .iter()
-                    .map(|v| {
-                        v.as_deref()
-                            .map(|t| (word(&keyed.digest(t), 0) & i64::MAX as u64) as i64)
-                    })
+                    .map(|v| v.as_deref().map(|t| key_hash(&keyed.digest(t))))
                     .collect();
                 Series::new(name, hashed)
             } else {
@@ -195,64 +205,76 @@ fn apply(
             Series::new(name, faked)
         }
         Rule::ShiftDays { days, by } => {
-            if !matches!(dtype, DataType::Date | DataType::Datetime(_, _)) {
-                return Err(AtlasError::invalid(format!(
-                    "column {column} is {dtype}, not a date or time: shift_days moves dates"
-                )));
-            }
-            let source = match by {
-                Some(other) => frame
-                    .column(other)
-                    .map_err(|_| {
-                        AtlasError::invalid(format!("shift_days by {other}: no such column"))
-                    })?
-                    .as_materialized_series()
-                    .clone(),
-                None => series.clone(),
-            };
-            let span = 2 * days.max(&0) + 1;
-            let offsets: Vec<Option<i64>> = texts(&source)?
-                .iter()
-                .map(|v| {
-                    // A row without its key keeps its date.
-                    Some(v.as_deref().map_or(0, |t| {
-                        (word(&keyed.digest(t), 0) % span as u64) as i64 - days
-                    }))
-                })
-                .collect();
-            let offsets = Series::new("offsets".into(), offsets);
-            let shifted = match &dtype {
-                DataType::Date => {
-                    let days_since = series
-                        .cast(&DataType::Int32)
-                        .map_err(|e| AtlasError::engine(e.to_string()))?
-                        .cast(&DataType::Int64)
-                        .map_err(|e| AtlasError::engine(e.to_string()))?;
-                    (&days_since + &offsets)
-                        .map_err(|e| AtlasError::engine(e.to_string()))?
-                        .cast(&DataType::Int32)
-                        .and_then(|s| s.cast(&DataType::Date))
-                }
-                DataType::Datetime(unit, _) => {
-                    let per_day: i64 = match unit {
-                        TimeUnit::Nanoseconds => 86_400_000_000_000,
-                        TimeUnit::Microseconds => 86_400_000_000,
-                        TimeUnit::Milliseconds => 86_400_000,
-                    };
-                    let since = series
-                        .cast(&DataType::Int64)
-                        .map_err(|e| AtlasError::engine(e.to_string()))?;
-                    let moved = &offsets * per_day;
-                    (&since + &moved)
-                        .map_err(|e| AtlasError::engine(e.to_string()))?
-                        .cast(&dtype)
-                }
-                _ => unreachable!(),
-            }
-            .map_err(|e| AtlasError::engine(e.to_string()))?;
-            shifted.with_name(name)
+            shift_days(frame, column, &series, *days, by.as_deref(), keyed)?
         }
     })
+}
+
+/// `shift_days`: each date moved by up to `days` either way, by a hash of its row's key
+/// (the column `by`, else the date itself); a row without its key keeps its date.
+fn shift_days(
+    frame: &DataFrame,
+    column: &str,
+    series: &Series,
+    days: i64,
+    by: Option<&str>,
+    keyed: &Keyed,
+) -> Result<Series, AtlasError> {
+    let name = series.name().clone();
+    let dtype = series.dtype().clone();
+    if !matches!(dtype, DataType::Date | DataType::Datetime(_, _)) {
+        return Err(AtlasError::invalid(format!(
+            "column {column} is {dtype}, not a date or time: shift_days moves dates"
+        )));
+    }
+    let source = match by {
+        Some(other) => frame
+            .column(other)
+            .map_err(|_| AtlasError::invalid(format!("shift_days by {other}: no such column")))?
+            .as_materialized_series(),
+        None => series,
+    };
+    let span = 2 * days.max(0) + 1;
+    let offsets: Vec<Option<i64>> = texts(source)?
+        .iter()
+        .map(|v| {
+            // A row without its key keeps its date.
+            Some(v.as_deref().map_or(0, |t| {
+                (word(&keyed.digest(t), 0) % span.cast_unsigned()).cast_signed() - days
+            }))
+        })
+        .collect();
+    let offsets = Series::new("offsets".into(), offsets);
+    let shifted = match &dtype {
+        DataType::Date => {
+            let days_since = series
+                .cast(&DataType::Int32)
+                .map_err(|e| AtlasError::engine(e.to_string()))?
+                .cast(&DataType::Int64)
+                .map_err(|e| AtlasError::engine(e.to_string()))?;
+            (&days_since + &offsets)
+                .map_err(|e| AtlasError::engine(e.to_string()))?
+                .cast(&DataType::Int32)
+                .and_then(|s| s.cast(&DataType::Date))
+        }
+        DataType::Datetime(unit, _) => {
+            let per_day: i64 = match unit {
+                TimeUnit::Nanoseconds => 86_400_000_000_000,
+                TimeUnit::Microseconds => 86_400_000_000,
+                TimeUnit::Milliseconds => 86_400_000,
+            };
+            let since = series
+                .cast(&DataType::Int64)
+                .map_err(|e| AtlasError::engine(e.to_string()))?;
+            let moved = &offsets * per_day;
+            (&since + &moved)
+                .map_err(|e| AtlasError::engine(e.to_string()))?
+                .cast(&dtype)
+        }
+        _ => unreachable!(),
+    }
+    .map_err(|e| AtlasError::engine(e.to_string()))?;
+    Ok(shifted.with_name(name))
 }
 
 /// Reads `input` (Parquet or Arrow IPC), applies `rules` (JSON: column -> rule), writes
@@ -266,17 +288,16 @@ pub fn mask(input: &str, output: &str, rules: &str, key: &str) -> Result<Report,
             "the masking key is shorter than 16 characters: hashes from it could be guessed",
         ));
     }
-    let lazy =
-        if input.ends_with(".arrow") || input.ends_with(".ipc") || input.ends_with(".feather") {
-            LazyFrame::scan_ipc(
-                PlRefPath::from(input),
-                Default::default(),
-                Default::default(),
-            )
-        } else {
-            LazyFrame::scan_parquet(PlRefPath::from(input), ScanArgsParquet::default())
-        }
-        .map_err(|e| AtlasError::engine(format!("reading {input}: {e}")))?;
+    let lazy = if crate::engine::is_ipc(input) {
+        LazyFrame::scan_ipc(
+            PlRefPath::from(input),
+            IpcScanOptions::default(),
+            UnifiedScanArgs::default(),
+        )
+    } else {
+        LazyFrame::scan_parquet(PlRefPath::from(input), ScanArgsParquet::default())
+    }
+    .map_err(|e| AtlasError::engine(format!("reading {input}: {e}")))?;
     let frame = lazy
         .collect()
         .map_err(|e| AtlasError::engine(format!("reading {input}: {e}")))?;
@@ -344,6 +365,37 @@ mod tests {
     }
 
     #[test]
+    fn an_arrow_file_is_read_as_arrow_whatever_the_case_of_its_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("IN.ARROW");
+        let output = dir.path().join("out.parquet");
+        let mut frame = df!("ssn" => ["111", "222"]).unwrap();
+        IpcWriter::new(std::fs::File::create(&input).unwrap())
+            .finish(&mut frame)
+            .unwrap();
+        mask(
+            input.to_str().unwrap(),
+            output.to_str().unwrap(),
+            r#"{"ssn": {"rule": "mask"}}"#,
+            KEY,
+        )
+        .unwrap();
+        let out = LazyFrame::scan_parquet(
+            PlRefPath::from(output.to_str().unwrap()),
+            ScanArgsParquet::default(),
+        )
+        .unwrap()
+        .collect()
+        .unwrap();
+        assert_eq!(out.height(), 2);
+        let values: Vec<Option<&str>> = out.column("ssn").unwrap().str().unwrap().iter().collect();
+        assert!(
+            !values.contains(&Some("111")) && !values.contains(&Some("222")),
+            "{values:?}"
+        );
+    }
+
+    #[test]
     fn hashed_keys_still_join_and_never_equal_the_originals() {
         let mut customers = df!(
             "id" => [17i64, 42, 99],
@@ -370,10 +422,7 @@ mod tests {
         // The integer key and its text form in another table hash alike, as an integer
         // for the integer column and hex for the text one: both come from the same digest.
         let keyed = Keyed::new(KEY);
-        assert_eq!(
-            ids[1],
-            (word(&keyed.digest("42"), 0) & i64::MAX as u64) as i64
-        );
+        assert_eq!(ids[1], key_hash(&keyed.digest("42")));
         let order_keys: Vec<String> = orders
             .column("customer_id")
             .unwrap()

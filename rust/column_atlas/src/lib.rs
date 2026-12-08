@@ -1,4 +1,4 @@
-//! ColumnAtlas: read-only queries over a Parquet file for the block output explorer of
+//! `ColumnAtlas`: read-only queries over a Parquet file for the block output explorer of
 //! Mage. The engine has no Mage dependency; the Python service resolves and authorizes
 //! sources and hands this crate a local file path.
 

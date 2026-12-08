@@ -1,6 +1,6 @@
 //! Column summaries over a view: one aggregation scan per column, then a histogram or a
 //! value count. Every number is exact except distinct counts of numeric and temporal
-//! columns, which are HyperLogLog estimates and say so.
+//! columns, which are `HyperLogLog` estimates and say so.
 
 use polars::prelude::*;
 use serde_json::{json, Value};
@@ -193,12 +193,17 @@ fn histogram(
     // Integers spanning fewer values than bins get one bin per value, so no bin covers a
     // fraction of an integer.
     let (bins, width) = if integer && (high - low + 1.0) <= bins as f64 {
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "an integer from 1 to bins: high > low, and the span is at most bins"
+        )]
         let count = (high - low + 1.0) as usize;
         (count, 1.0)
     } else {
         (bins, (high - low) / bins as f64)
     };
-    let last = bins as i64 - 1;
+    let last = i64::try_from(bins).unwrap_or(i64::MAX) - 1;
     let bucket = ((values - lit(low)) / lit(width))
         .floor()
         .cast(DataType::Int64);
@@ -219,8 +224,11 @@ fn histogram(
     for index in 0..grouped.height() {
         let bucket = buckets.get(index)?.extract::<i64>();
         let total = totals.get(index)?.extract::<u64>().unwrap_or(0);
-        if let Some(bucket) = bucket.filter(|bucket| *bucket >= 0 && (*bucket as usize) < bins) {
-            counts[bucket as usize] += total;
+        if let Some(bucket) = bucket
+            .and_then(|bucket| usize::try_from(bucket).ok())
+            .filter(|bucket| *bucket < bins)
+        {
+            counts[bucket] += total;
         }
     }
     Ok(counts
@@ -320,7 +328,7 @@ fn boolean(table: &Table, filtered: LazyFrame, info: &ColumnInfo) -> Result<Valu
     Ok(json!({
         "count": count,
         "missing": missing,
-        "distinct": (trues > 0) as u64 + (falses > 0) as u64,
+        "distinct": u64::from(trues > 0) + u64::from(falses > 0),
         "distinct_exact": true,
         "metrics": { "true": trues, "false": falses },
         "histogram": [],
@@ -377,7 +385,7 @@ fn temporal_histogram(
     let span = (high - low) as f64;
     let width = if span > 0.0 { span / bins as f64 } else { 1.0 };
     let bins = if span > 0.0 { bins } else { 1 };
-    let last = bins as i64 - 1;
+    let last = i64::try_from(bins).unwrap_or(i64::MAX) - 1;
     let physical = col(name).to_physical().cast(DataType::Float64);
     let bucket = ((physical - lit(low as f64)) / lit(width))
         .floor()
@@ -399,9 +407,10 @@ fn temporal_histogram(
         if let Some(bucket) = buckets
             .get(index)?
             .extract::<i64>()
-            .filter(|b| *b >= 0 && (*b as usize) < bins)
+            .and_then(|b| usize::try_from(b).ok())
+            .filter(|b| *b < bins)
         {
-            counts[bucket as usize] += totals.get(index)?.extract::<u64>().unwrap_or(0);
+            counts[bucket] += totals.get(index)?.extract::<u64>().unwrap_or(0);
         }
     }
     let edges: Vec<i64> = (0..=bins)
@@ -409,7 +418,12 @@ fn temporal_histogram(
             if index == bins {
                 high
             } else {
-                low + (width * index as f64) as i64
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    reason = "an offset within high - low, which fits i64"
+                )]
+                let offset = (width * index as f64) as i64;
+                low + offset
             }
         })
         .collect();

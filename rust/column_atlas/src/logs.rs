@@ -1,5 +1,5 @@
 //! Run logs read as one text over their segments (the shared mage-log-window crate, which
-//! the gateway reads them with too), with column_atlas's errors.
+//! the gateway reads them with too), with `column_atlas`'s errors.
 
 pub use mage_log_window::{Match, Window};
 

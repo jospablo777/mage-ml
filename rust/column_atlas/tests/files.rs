@@ -1,5 +1,7 @@
 //! Text data files converted to Parquet for Column Atlas (src/files.rs, F1): each case of
-//! DATA_FILES.md, the result read back value by value, and opened as an Atlas table.
+//! `DATA_FILES.md`, the result read back value by value, and opened as an Atlas table.
+
+use std::fmt::Write as _;
 
 use column_atlas_native::engine::{Table, DEFAULT_ORDER_CACHE_BYTES};
 use column_atlas_native::files::{convert_text_table, INFER_ROWS};
@@ -68,7 +70,11 @@ fn types_are_inferred_and_values_kept() {
     );
     assert_eq!(c.convert().unwrap()["as_text"], Value::Null);
     let frame = c.read();
-    let types: Vec<String> = frame.dtypes().iter().map(|t| t.to_string()).collect();
+    let types: Vec<String> = frame
+        .dtypes()
+        .iter()
+        .map(std::string::ToString::to_string)
+        .collect();
     assert_eq!(types[..5], ["i64", "f64", "str", "bool", "date"]);
     assert!(types[5].starts_with("datetime"), "{types:?}");
     assert_eq!(frame.height(), 3);
@@ -96,7 +102,7 @@ fn types_are_inferred_and_values_kept() {
 fn a_value_past_the_inference_rows_reads_the_file_as_text_and_says_why() {
     let mut text = String::from("code,label\n");
     for i in 0..INFER_ROWS + 5 {
-        text.push_str(&format!("{i},row {i}\n"));
+        let _ = writeln!(text, "{i},row {i}");
     }
     text.push_str("N/A,late\n");
     let c = case("late.csv", text.as_bytes());
@@ -121,7 +127,7 @@ fn a_byte_order_mark_is_not_part_of_the_first_name() {
         .read()
         .get_column_names()
         .iter()
-        .map(|n| n.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     assert_eq!(names, ["id", "v"]);
 }
@@ -184,11 +190,7 @@ fn tabs_and_json_lines() {
 fn a_converted_file_opens_as_an_atlas_table() {
     let mut text = String::from("id,score,group\n");
     for i in 0..5000 {
-        text.push_str(&format!(
-            "{i},{},{}\n",
-            i as f64 / 10.0,
-            ["a", "b", "c"][i % 3]
-        ));
+        let _ = writeln!(text, "{i},{},{}", i as f64 / 10.0, ["a", "b", "c"][i % 3]);
     }
     let c = case("scores.csv", text.as_bytes());
     c.convert().unwrap();

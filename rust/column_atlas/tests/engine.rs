@@ -1,3 +1,6 @@
+// Fixtures of known small sizes: their casts cannot wrap or truncate.
+#![allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
+
 use column_atlas_native::engine::{Table, DEFAULT_ORDER_CACHE_BYTES};
 use column_atlas_native::{AtlasError, ViewSpec};
 use polars::prelude::*;
@@ -107,7 +110,7 @@ fn open(fixture: &Fixture) -> Table {
     Table::open(&fixture.path, DEFAULT_ORDER_CACHE_BYTES).unwrap()
 }
 
-fn view(value: Value) -> ViewSpec {
+fn view(value: &Value) -> ViewSpec {
     ViewSpec::parse(&value.to_string()).unwrap()
 }
 
@@ -240,7 +243,7 @@ fn filters_by_type() {
     let fixture = mixed();
     let table = open(&fixture);
     let id = |name| id_of(&table, name);
-    let count = |value: Value| table.count(&view(value)).unwrap();
+    let count = |value: Value| table.count(&view(&value)).unwrap();
 
     assert_eq!(
         count(json!({"filters": [{"column_id": id("id"), "op": "gte", "value": "30"}]})),
@@ -322,7 +325,7 @@ fn filters_reject_wrong_values_and_types() {
     let fixture = mixed();
     let table = open(&fixture);
     let id = |name| id_of(&table, name);
-    let invalid = |value: Value| matches!(table.count(&view(value)), Err(AtlasError::Invalid(_)));
+    let invalid = |value: Value| matches!(table.count(&view(&value)), Err(AtlasError::Invalid(_)));
     assert!(invalid(
         json!({"filters": [{"column_id": id("id"), "op": "eq", "value": "1.5"}]})
     ));
@@ -352,7 +355,7 @@ fn sorting_is_stable_with_missing_values_last() {
     let table = open(&fixture);
     let tie = id_of(&table, "tie");
     let group = id_of(&table, "group");
-    let sorted = view(json!({"sort": [{"column_id": tie, "descending": true}]}));
+    let sorted = view(&json!({"sort": [{"column_id": tie, "descending": true}]}));
     let ids = column_values(&table, &sorted, "id");
     // Ties keep file order.
     let expected: Vec<Option<String>> = [2, 1, 0]
@@ -365,9 +368,9 @@ fn sorting_is_stable_with_missing_values_last() {
         .collect();
     assert_eq!(ids, expected);
 
-    let by_group = view(json!({"sort": [{"column_id": group, "descending": false}]}));
+    let by_group = view(&json!({"sort": [{"column_id": group, "descending": false}]}));
     let groups = column_values(&table, &by_group, "group");
-    assert!(groups[30..].iter().all(|value| value.is_none()));
+    assert!(groups[30..].iter().all(std::option::Option::is_none));
     assert_eq!(groups[0].as_deref(), Some("a"));
     assert_eq!(table.count(&by_group).unwrap(), 40);
 }
@@ -376,22 +379,24 @@ fn sorting_is_stable_with_missing_values_last() {
 fn filtered_and_sorted_windows_match_polars() {
     let fixture = mixed();
     let table = open(&fixture);
-    let spec = view(json!({
+    let spec = view(&json!({
         "filters": [{"column_id": id_of(&table, "id"), "op": "gte", "value": "5"}],
         "sort": [{"column_id": id_of(&table, "tie"), "descending": false}, {"column_id": id_of(&table, "id"), "descending": true}],
     }));
     let ours = column_values(&table, &spec, "id");
-    let reference =
-        LazyFrame::scan_parquet(PlRefPath::from(fixture.path.as_str()), Default::default())
-            .unwrap()
-            .filter(col("id").gt_eq(lit(5i64)))
-            .sort_by_exprs(
-                [col("tie"), col("id")],
-                SortMultipleOptions::default().with_order_descending_multi([false, true]),
-            )
-            .select([col("id")])
-            .collect()
-            .unwrap();
+    let reference = LazyFrame::scan_parquet(
+        PlRefPath::from(fixture.path.as_str()),
+        ScanArgsParquet::default(),
+    )
+    .unwrap()
+    .filter(col("id").gt_eq(lit(5i64)))
+    .sort_by_exprs(
+        [col("tie"), col("id")],
+        SortMultipleOptions::default().with_order_descending_multi([false, true]),
+    )
+    .select([col("id")])
+    .collect()
+    .unwrap();
     let expected: Vec<Option<String>> = reference
         .column("id")
         .unwrap()
@@ -428,7 +433,7 @@ fn numeric_summary_counts_add_up() {
     // Sample standard deviation of the finite values.
     let finite: Vec<f64> = (0..40)
         .filter(|i| ![3, 5, 7].contains(i))
-        .map(|i| i as f64 / 4.0)
+        .map(|i| f64::from(i) / 4.0)
         .collect();
     let mean = finite.iter().sum::<f64>() / finite.len() as f64;
     let std =
@@ -462,7 +467,7 @@ fn text_summaries_are_exact() {
         id_of(&table, "flag"),
     ];
     let filtered =
-        view(json!({"filters": [{"column_id": id_of(&table, "id"), "op": "lt", "value": "20"}]}));
+        view(&json!({"filters": [{"column_id": id_of(&table, "id"), "op": "lt", "value": "20"}]}));
     let summaries = table.summaries(&filtered, &ids, 24).unwrap();
     for summary in &summaries[..2] {
         assert_eq!(summary["count"], 20);
@@ -532,7 +537,7 @@ fn the_order_cache_respects_its_budget() {
     let fixture = mixed();
     // Room for no order at all: every window recomputes it and stays correct.
     let table = Table::open(&fixture.path, 8).unwrap();
-    let spec = view(json!({"sort": [{"column_id": 0, "descending": true}]}));
+    let spec = view(&json!({"sort": [{"column_id": 0, "descending": true}]}));
     let ids = column_values(&table, &spec, "id");
     assert_eq!(
         ids,
@@ -553,7 +558,7 @@ fn pandas_periods_show_as_pandas_shows_them() {
         "/tests/golden/pandas_periods.parquet"
     );
     let table = Table::open(path, DEFAULT_ORDER_CACHE_BYTES).unwrap();
-    let spec = view(json!({}));
+    let spec = view(&json!({}));
     let values = |name: &str| {
         let id = id_of(&table, name);
         table
@@ -606,6 +611,6 @@ fn pandas_periods_show_as_pandas_shows_them() {
     assert!(kinds.contains(&"month:str".to_string()), "{kinds:?}");
     // A filter on the text works as on any text column.
     let id = id_of(&table, "quarter");
-    let filtered = view(json!({"filters": [{"column_id": id, "op": "eq", "value": "2026Q2"}]}));
+    let filtered = view(&json!({"filters": [{"column_id": id, "op": "eq", "value": "2026Q2"}]}));
     assert_eq!(table.count(&filtered).unwrap(), 1);
 }

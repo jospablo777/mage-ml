@@ -1,6 +1,6 @@
 //! Data contracts, checked by mage-checks (the engine's crate, so MageML runs and
 //! exported services check outputs with one checker): this module maps its errors to
-//! ColumnAtlas's.
+//! `ColumnAtlas`'s.
 
 pub use mage_checks::contract::{ColumnRule, ExtraColumns, Report, Violation, MAX_EXAMPLES};
 use serde_json::Value;
