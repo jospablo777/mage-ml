@@ -126,7 +126,7 @@ Changes to `docs/` alone start no workflow.
 | Job | Steps | Time | Run it locally |
 | --- | --- | --- | --- |
 | Lint changed files | pre-commit (ruff, isort, YAML, JSON, test names) on the changed files | 1 min | `uv run pre-commit run --files <files>` |
-| Rust extension | `cargo fmt --check`, `clippy -D warnings` (pedantic, [Rust style](rust-style.md)) and `cargo test` for ColumnAtlas, the `mage` command, the block SDK and the pipeline service | 2 min | the same cargo commands in `rust/column_atlas`, `mage_ai/data_preparation/models/block/rust/sdk` and `mage_ai/pipeline_services/service` |
+| Rust extension | `cargo fmt --check`, `clippy -D warnings` (pedantic, [Rust style](/development/rust-style)) and `cargo test` for ColumnAtlas, the `mage` command, the block SDK and the pipeline service | 2 min | the same cargo commands in `rust/column_atlas`, `mage_ai/data_preparation/models/block/rust/sdk` and `mage_ai/pipeline_services/service` |
 | Packaging | `uv lock --check`, `uv build --all-packages` | 8 min | the same commands |
 | Integration and MageML pipeline groups | Seven parallel jobs, each with only its services: see [Integration groups](#integration-groups) | 15 to 30 min each (90 min limit) | `make -C integration_tests ci-tests TESTS=... SERVICES=...`, below |
 | test_backend | Git tests, the unit tests, frontend unit tests, the frontend build, the Playwright tests, Storybook | 35 to 45 min (90 min limit) | see [Unit tests](#unit-tests) and [Browser tests](#browser-tests) |
