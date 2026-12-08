@@ -214,8 +214,12 @@ def kill(data, *args, **kwargs):
     target = process.parent() if {supervisor} else process
     os.kill(target.pid, signal.SIGKILL)
     deadline = time.monotonic() + 10
-    while psutil.pid_exists(data['pid']) and time.monotonic() < deadline:
-        if psutil.Process(data['pid']).status() == psutil.STATUS_ZOMBIE:
+    while time.monotonic() < deadline:
+        # Reaped between two looks (CI, I-1029): gone too.
+        try:
+            if psutil.Process(data['pid']).status() == psutil.STATUS_ZOMBIE:
+                break
+        except psutil.NoSuchProcess:
             break
         time.sleep(0.1)
     return data
