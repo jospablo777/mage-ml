@@ -7,7 +7,7 @@
 //! says so. Every outcome goes back to the machine as an event; the driver only performs
 //! effects.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -524,7 +524,7 @@ fn dead_letter_batch(
 /// How long an instance may read no partition before it says so.
 const IDLE_WARNING_AFTER: Duration = Duration::from_secs(60);
 
-/// Runs the stream until it finishes (a finite source, a shutdown) or stops on an error.
+/// Shows each partition's watermark in the status.
 fn show_watermarks(status: &SharedStatus, lateness: &crate::stream_time::Lateness) {
     let watermarks = lateness.watermarks();
     count(status, |s| {
@@ -550,46 +550,83 @@ pub enum RunEnd {
     TransactionLost,
 }
 
+/// A writer task's inputs: the batches to write, and retries and cancellations.
+type Writer = (
+    mpsc::UnboundedSender<WriteJob>,
+    mpsc::UnboundedSender<WriterControl>,
+);
+
+/// Runs the stream until it finishes (a finite source, a shutdown) or stops on an error.
 pub async fn run(
     mut parts: StreamParts,
     status: SharedStatus,
     shutdown: CancellationToken,
 ) -> RunEnd {
-    let mut end = RunEnd::Stopped;
-    let tapping = parts.tap;
-    count(&status, |s| s.tap_enabled = tapping);
     let (tx, mut rx) = mpsc::unbounded_channel::<Internal>();
-    let mut machine = RunnerMachine::new(parts.config.clone());
-
-    // One writer per sink, plus the dead-letter sink.
-    let mut writers = Vec::new();
-    let sink_after: Vec<Option<String>> = parts.sinks.iter().map(|(_, a)| a.clone()).collect();
-    // Each batch's span and its transform and writes, when tracing is on (stream_trace.rs).
-    let mut batch_traces = crate::stream_trace::BatchTraces::new(&parts.name, sink_after.clone());
-    let sink_fed: std::collections::BTreeSet<String> =
-        sink_after.iter().flatten().cloned().collect();
-    // A sink follows the source itself: its messages are written as read.
-    let source_fed = sink_after.iter().any(Option::is_none);
-    for (index, (sink, _)) in parts.sinks.iter().enumerate() {
-        writers.push(spawn_writer(
-            sink.clone(),
-            SinkId(u16::try_from(index).unwrap_or(u16::MAX)),
-            false,
-            tx.clone(),
-        ));
-    }
-    let dead_letter_writer = parts
-        .dead_letter
-        .clone()
-        .map(|sink| spawn_writer(sink, SinkId::DEAD_LETTER, true, tx.clone()));
-
-    // The transform lane.
-    let (lane_tx, mut lane_rx) = mpsc::unbounded_channel::<LaneJob>();
-    let mut transform = parts.transform.take();
+    let transform = parts.transform.take();
     // Only a session that keeps state is asked before a commit: the question waits in the
     // lane behind the transform in progress, which delayed every commit by one.
     let keeps_state = transform.as_ref().is_some_and(|s| s.keeps_state());
-    let lane_events = tx.clone();
+    let (lane_tx, lane) = spawn_lane(transform, tx.clone());
+    let mut pause = parts.pause.take();
+    let user_paused = pause.as_ref().is_some_and(|p| *p.borrow());
+    let mut driver = Driver::new(parts, status, tx, lane_tx, keeps_state, user_paused);
+    let mut ticker = tokio::time::interval(Duration::from_secs(1));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    loop {
+        driver.show_settled();
+        let mut events: Vec<Event> = Vec::new();
+        let source = &mut driver.parts.source;
+        tokio::select! {
+            biased;
+            () = shutdown.cancelled(), if driver.reading => {
+                events.push(Event::Shutdown);
+                driver.after(
+                    driver.parts.shutdown_deadline,
+                    Internal::Event(Event::DeadlinePassed),
+                );
+            }
+            Some(message) = rx.recv() => driver.on_message(message, &mut events),
+            // Before the source: a source that answers at once (Idle) must not starve the
+            // pause switch or the ticker.
+            changed = pause_changed(&mut pause) => match changed {
+                Ok(paused) => driver.on_pause(paused),
+                Err(_) => pause = None,
+            },
+            _ = ticker.tick() => driver.on_tick(&mut events),
+            event = connector_call("the source", async { source.next_event().await }), if driver.reading => {
+                driver.on_source(event, &mut events).await;
+            }
+        }
+        for event in events {
+            driver.step(event).await;
+        }
+        if driver.is_done() {
+            break;
+        }
+    }
+    driver.close(lane).await
+}
+
+/// The pause switch's next value; never, for a stream nobody pauses.
+async fn pause_changed(
+    pause: &mut Option<tokio::sync::watch::Receiver<bool>>,
+) -> Result<bool, tokio::sync::watch::error::RecvError> {
+    match pause.as_mut() {
+        Some(receiver) => receiver.changed().await.map(|()| *receiver.borrow()),
+        None => std::future::pending().await,
+    }
+}
+
+/// The transform lane: one task that transforms batches in order and answers the stream's
+/// questions about state between them. It ends when the stream drops its sender, closing
+/// the session.
+fn spawn_lane(
+    mut transform: Option<Box<dyn TransformSession>>,
+    events: mpsc::UnboundedSender<Internal>,
+) -> (mpsc::UnboundedSender<LaneJob>, tokio::task::JoinHandle<()>) {
+    let (lane_tx, mut lane_rx) = mpsc::unbounded_channel::<LaneJob>();
     let lane = tokio::spawn(async move {
         while let Some(job) = lane_rx.recv().await {
             let (id, batch) = match job {
@@ -634,7 +671,7 @@ pub async fn run(
                     broadcast: None,
                 }),
             };
-            if lane_events.send(Internal::Transformed(id, result)).is_err() {
+            if events.send(Internal::Transformed(id, result)).is_err() {
                 break;
             }
         }
@@ -642,717 +679,921 @@ pub async fn run(
             session.close().await;
         }
     });
+    (lane_tx, lane)
+}
 
-    let mut inputs: HashMap<BatchId, (RecordBatch, BatchMeta)> = HashMap::new();
-    // With event time: a batch's on-time messages, when some were late, with the row in
-    // the batch of each, and the late ones for the dead-letter sink.
-    let mut on_time: HashMap<BatchId, (RecordBatch, Vec<usize>, Vec<RowError>)> = HashMap::new();
-    let mut time = parts.time.take();
-    let mut outputs: HashMap<BatchId, std::collections::BTreeMap<String, RecordBatch>> =
-        HashMap::new();
-    // Messages of a batch that failed on their own, by their row in the batch.
-    let mut rejected: HashMap<BatchId, Vec<RowError>> = HashMap::new();
-    let mut reading = true;
-    // Source errors in a row: retried with a growing wait; fatal ones stop the stream.
-    let mut source_failures: u32 = 0;
-    let mut fatal_source_failures: u32 = 0;
-    let mut assigned: std::collections::BTreeSet<PartitionId> = std::collections::BTreeSet::new();
-    let mut idle_warned = false;
-    // The source's caught-up time last handed to the sinks, and whether a hand-over runs.
-    let mut told_through = i64::MIN;
-    let telling = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    // Each sink's last error handing it over, so a repeated one is written once.
-    let told_errors: Arc<Mutex<BTreeMap<usize, String>>> = Arc::default();
-    let (mut last_in, mut last_out) = (0u64, 0u64);
-    let started = std::time::Instant::now();
-    let mut ticker = tokio::time::interval(Duration::from_secs(1));
-    // Timer batches made so far: their seq, with BatchId's timer bit.
-    let mut timer_batches: u64 = 0;
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut pause = parts.pause.take();
-    let mut user_paused = pause.as_ref().is_some_and(|p| *p.borrow());
-    set_state(
-        &status,
-        if user_paused {
-            StreamState::Paused
-        } else {
-            StreamState::Running
-        },
-    );
+/// A running stream between two events: what the driver keeps, with a method for each
+/// kind of event and effect.
+struct Driver {
+    parts: StreamParts,
+    status: SharedStatus,
+    tx: mpsc::UnboundedSender<Internal>,
+    machine: RunnerMachine,
+    /// One writer per sink, in the order of `parts.sinks`, plus the dead-letter sink's.
+    writers: Vec<Writer>,
+    dead_letter_writer: Option<Writer>,
+    /// The block each sink writes the output of; None writes the source's messages.
+    sink_after: Vec<Option<String>>,
+    /// The blocks a sink follows.
+    sink_fed: BTreeSet<String>,
+    /// A sink follows the source itself: its messages are written as read.
+    source_fed: bool,
+    /// Each batch's span and its transform and writes, when tracing is on (`stream_trace.rs`).
+    batch_traces: crate::stream_trace::BatchTraces,
+    lane_tx: mpsc::UnboundedSender<LaneJob>,
+    keeps_state: bool,
+    tapping: bool,
+    inputs: HashMap<BatchId, (RecordBatch, BatchMeta)>,
+    /// With event time: a batch's on-time messages, when some were late, with the row in
+    /// the batch of each, and the late ones for the dead-letter sink.
+    on_time: HashMap<BatchId, (RecordBatch, Vec<usize>, Vec<RowError>)>,
+    time: Option<crate::stream_time::Lateness>,
+    outputs: HashMap<BatchId, BTreeMap<String, RecordBatch>>,
+    /// Messages of a batch that failed on their own, by their row in the batch.
+    rejected: HashMap<BatchId, Vec<RowError>>,
+    reading: bool,
+    /// Source errors in a row: retried with a growing wait; fatal ones stop the stream.
+    source_failures: u32,
+    fatal_source_failures: u32,
+    assigned: BTreeSet<PartitionId>,
+    idle_warned: bool,
+    /// The source's caught-up time last handed to the sinks, and whether a hand-over runs.
+    told_through: i64,
+    telling: Arc<std::sync::atomic::AtomicBool>,
+    /// Each sink's last error handing it over, so a repeated one is written once.
+    told_errors: Arc<Mutex<BTreeMap<usize, String>>>,
+    /// The counters at the last tick, for the rates.
+    last_in: u64,
+    last_out: u64,
+    started: std::time::Instant,
+    /// Timer batches made so far: their seq, with `BatchId`'s timer bit.
+    timer_batches: u64,
+    user_paused: bool,
+    end: RunEnd,
+}
 
-    loop {
-        let settled = user_paused && machine.tracker().is_settled();
-        if let Ok(mut s) = status.lock()
+impl Driver {
+    fn new(
+        mut parts: StreamParts,
+        status: SharedStatus,
+        tx: mpsc::UnboundedSender<Internal>,
+        lane_tx: mpsc::UnboundedSender<LaneJob>,
+        keeps_state: bool,
+        user_paused: bool,
+    ) -> Driver {
+        let tapping = parts.tap;
+        count(&status, |s| s.tap_enabled = tapping);
+        let sink_after: Vec<Option<String>> = parts.sinks.iter().map(|(_, a)| a.clone()).collect();
+        let writers = parts
+            .sinks
+            .iter()
+            .enumerate()
+            .map(|(index, (sink, _))| {
+                spawn_writer(
+                    sink.clone(),
+                    SinkId(u16::try_from(index).unwrap_or(u16::MAX)),
+                    false,
+                    tx.clone(),
+                )
+            })
+            .collect();
+        let dead_letter_writer = parts
+            .dead_letter
+            .clone()
+            .map(|sink| spawn_writer(sink, SinkId::DEAD_LETTER, true, tx.clone()));
+        set_state(
+            &status,
+            if user_paused {
+                StreamState::Paused
+            } else {
+                StreamState::Running
+            },
+        );
+        Driver {
+            machine: RunnerMachine::new(parts.config.clone()),
+            batch_traces: crate::stream_trace::BatchTraces::new(&parts.name, sink_after.clone()),
+            sink_fed: sink_after.iter().flatten().cloned().collect(),
+            source_fed: sink_after.iter().any(Option::is_none),
+            sink_after,
+            writers,
+            dead_letter_writer,
+            time: parts.time.take(),
+            parts,
+            status,
+            tx,
+            lane_tx,
+            keeps_state,
+            tapping,
+            inputs: HashMap::new(),
+            on_time: HashMap::new(),
+            outputs: HashMap::new(),
+            rejected: HashMap::new(),
+            reading: true,
+            source_failures: 0,
+            fatal_source_failures: 0,
+            assigned: BTreeSet::new(),
+            idle_warned: false,
+            told_through: i64::MIN,
+            telling: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            told_errors: Arc::default(),
+            last_in: 0,
+            last_out: 0,
+            started: std::time::Instant::now(),
+            timer_batches: 0,
+            user_paused,
+            end: RunEnd::Stopped,
+        }
+    }
+
+    /// Sends `message` to the driver after `delay`.
+    fn after(&self, delay: Duration, message: Internal) {
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            let _ = tx.send(message);
+        });
+    }
+
+    fn show_settled(&self) {
+        let settled = self.user_paused && self.machine.tracker().is_settled();
+        if let Ok(mut s) = self.status.lock()
             && s.settled != settled
         {
             s.settled = settled;
         }
-        let mut events: Vec<Event> = Vec::new();
-        tokio::select! {
-            biased;
-            () = shutdown.cancelled(), if reading => {
-                events.push(Event::Shutdown);
-                let deadline = parts.shutdown_deadline;
-                let tx = tx.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(deadline).await;
-                    let _ = tx.send(Internal::Event(Event::DeadlinePassed));
-                });
-            }
-            Some(message) = rx.recv() => match message {
-                Internal::SlowWrite(sink, id, waited) => {
-                    record_error(&status, &parts.name, &format!(
+    }
+
+    fn is_done(&self) -> bool {
+        let state = self.status.lock().map(|s| s.state).unwrap_or_default();
+        self.machine.is_finished() || state == StreamState::Failed
+    }
+
+    /// A message from the writers, the lane or a timer.
+    fn on_message(&mut self, message: Internal, events: &mut Vec<Event>) {
+        match message {
+            Internal::SlowWrite(sink, id, waited) => {
+                record_error(
+                    &self.status,
+                    &self.parts.name,
+                    &format!(
                         "sink {} has been writing {id} for {} min: it may wait on a lock, or \
                          on a server that takes requests and answers none",
                         sink.0,
                         waited.as_secs() / 60
-                    ));
+                    ),
+                );
+            }
+            Internal::Event(event) => {
+                match &event {
+                    Event::SinkReceipt { id, sink } => {
+                        self.batch_traces.write_finished(*id, *sink, None);
+                    }
+                    Event::SinkFailed {
+                        id, sink, error, ..
+                    } => {
+                        self.batch_traces.write_finished(*id, *sink, Some(error));
+                    }
+                    _ => {}
                 }
-                Internal::Event(event) => {
-                    match &event {
-                        Event::SinkReceipt { id, sink } => {
-                            batch_traces.write_finished(*id, *sink, None);
-                        }
-                        Event::SinkFailed { id, sink, error, .. } => {
-                            batch_traces.write_finished(*id, *sink, Some(error));
-                        }
-                        _ => {}
-                    }
-                    events.push(event);
-                }
-                Internal::Transformed(id, Ok(output)) => {
-                    if let Some(versions) = &output.broadcast {
-                        batch_traces.broadcast(id, versions);
-                    }
-                    batch_traces.transform_finished(id, None);
-                    if tapping {
-                        for (block, batch) in &output.outputs {
-                            tap(&status, block, batch);
-                        }
-                    }
-                    // The messages handed to the sinks: those of the blocks sinks follow (a
-                    // tapped run returns every block's output, and counts the same as one that
-                    // is not), and the source's own when a sink follows the source.
-                    let direct = match inputs.get(&id) {
-                        Some((input, _)) if source_fed && !id.is_timer() => on_time
-                            .get(&id)
-                            .map_or(input, |(kept, _, _)| kept)
-                            .num_rows(),
-                        _ => 0,
-                    };
-                    let rows: usize = direct
-                        + output
-                            .outputs
-                            .iter()
-                            .filter(|(block, _)| sink_fed.contains(block.as_str()))
-                            .map(|(_, batch)| batch.num_rows())
-                            .sum::<usize>();
-                    count(&status, |s| {
-                        s.messages_out += rows as u64;
-                        for stats in &output.blocks {
-                            block_status(s, &stats.block).record(stats);
+                events.push(event);
+            }
+            Internal::Transformed(id, Ok(output)) => self.transformed(id, output, events),
+            Internal::Transformed(id, Err(error)) => {
+                self.batch_traces
+                    .transform_finished(id, Some(&error.to_string()));
+                let kind = match error {
+                    TransformError::User(_) | TransformError::Protocol(_) => FailureKind::User,
+                    TransformError::Crash(_) => FailureKind::Crash,
+                    TransformError::Timeout(_) => FailureKind::Timeout,
+                };
+                record_error(&self.status, &self.parts.name, &error.to_string());
+                // A block's error reads "<block>: <message>".
+                if let TransformError::User(message) = &error
+                    && let Some((block, _)) = message.split_once(": ")
+                {
+                    count(&self.status, |s| {
+                        if s.blocks.iter().any(|b| b.block == block) {
+                            block_status(s, block).errors += 1;
                         }
                     });
-                    outputs.insert(id, output.outputs);
-                    let mut output_errors = output.row_errors;
-                    if let Some((_, kept, late)) = on_time.get(&id) {
-                        // The blocks saw the on-time messages: their rows, back to the batch's.
-                        for error in &mut output_errors {
-                            error.row = kept.get(error.row).copied().unwrap_or(error.row);
-                        }
-                        output_errors.extend(late.iter().cloned());
-                        output_errors.sort_by_key(|e| e.row);
-                    }
-                    let output = TransformOutput { row_errors: output_errors, ..TransformOutput::default() };
-                    if !output.row_errors.is_empty() {
-                        let first = output.row_errors[0].error.clone();
-                        events.push(Event::RowsRejected {
-                            id,
-                            count: output.row_errors.len(),
-                            error: first,
-                        });
-                        rejected.insert(id, output.row_errors);
-                    }
-                    events.push(Event::TransformDone(id));
                 }
-                Internal::Transformed(id, Err(error)) => {
-                    batch_traces.transform_finished(id, Some(&error.to_string()));
-                    let kind = match error {
-                        TransformError::User(_) | TransformError::Protocol(_) => FailureKind::User,
-                        TransformError::Crash(_) => FailureKind::Crash,
-                        TransformError::Timeout(_) => FailureKind::Timeout,
-                    };
-                    record_error(&status, &parts.name, &error.to_string());
-                    // A block's error reads "<block>: <message>".
-                    if let TransformError::User(message) = &error
-                        && let Some((block, _)) = message.split_once(": ")
-                    {
-                        count(&status, |s| {
-                            if s.blocks.iter().any(|b| b.block == block) {
-                                block_status(s, block).errors += 1;
-                            }
-                        });
-                    }
-                    events.push(Event::TransformFailed { id, kind, error: error.to_string() });
-                }
-                Internal::RetryNow(operation) => {
-                    count(&status, |s| s.retries += 1);
-                    match operation {
-                        Operation::Transform(id) => {
-                            if let Some((batch, _)) = inputs.get(&id) {
-                                let batch = on_time.get(&id).map_or(batch, |(kept, _, _)| kept);
-                                batch_traces.transform_started(id);
-                                let _ = lane_tx.send(LaneJob::Transform(id, batch.clone()));
-                            }
-                        }
-                        Operation::Write(id, SinkId::REJECTED_ROWS) => {
-                            if let Some((_, retry)) = &dead_letter_writer {
-                                let _ = retry.send(WriterControl::Retry(id));
-                            }
-                        }
-                        Operation::Write(id, sink) => {
-                            if let Some((_, retry)) = writers.get(sink.0 as usize) {
-                                batch_traces.write_started(id, sink);
-                                let _ = retry.send(WriterControl::Retry(id));
-                            }
-                        }
-                        Operation::DeadLetter(id) => {
-                            if let Some((_, retry)) = &dead_letter_writer {
-                                let _ = retry.send(WriterControl::Retry(id));
-                            }
-                        }
-                    }
-                }
-            },
-            // Before the source: a source that answers at once (Idle) must not starve the
-            // pause switch or the ticker.
-            changed = async {
-                match pause.as_mut() {
-                    Some(receiver) => receiver.changed().await.map(|()| *receiver.borrow()),
-                    None => std::future::pending().await,
-                }
-            } => match changed {
-                Ok(now) if now != user_paused && reading => {
-                    user_paused = now;
-                    for partition in &assigned {
-                        if now {
-                            parts.source.pause(*partition);
-                        } else if !machine.is_paused(*partition) {
-                            parts.source.resume(*partition);
-                        }
-                    }
-                    set_state(&status, if now { StreamState::Paused } else { StreamState::Running });
-                    crate::log::info(&format!(
-                        "Stream {} {}.",
-                        parts.name,
-                        if now { "paused: nothing new is read" } else { "resumed" }
-                    ));
-                }
-                Ok(_) => {}
-                Err(_) => pause = None,
-            },
-            _ = ticker.tick() => {
-                events.push(Event::Tick);
-                // Quiet partitions' watermarks move on with the clock (event_time idle_ms).
-                if let Some(lateness) = time.as_mut() {
-                    lateness.idle();
-                    show_watermarks(&status, lateness);
-                }
-                // Keyed state's timers fire on idle partitions too: each partition with
-                // nothing in flight gets a timer batch, which the session answers at once
-                // when no timer is due (arrival-time timers; event time waits for events).
-                if keeps_state && reading && !user_paused {
-                    for (partition, epoch) in machine.idle_partitions() {
-                        timer_batches += 1;
-                        let mut builder = EnvelopeBuilder::new();
-                        builder.push(&mage_stream_ports::timer_tick(partition.0));
-                        let Ok(batch) = builder.finish() else { continue };
-                        let tag = timer_batches.to_be_bytes().to_vec();
-                        let meta = BatchMeta {
-                            id: BatchId {
-                                partition,
-                                epoch,
-                                seq: mage_stream_core::TIMER_SEQ | timer_batches,
-                            },
-                            first: mage_stream_core::Position::Opaque(tag.clone()),
-                            last: mage_stream_core::Position::Opaque(tag),
-                            records: 0,
-                            bytes: 0,
-                        };
-                        inputs.insert(meta.id, (batch, meta.clone()));
-                        events.push(Event::TimerBatch(meta));
-                    }
-                }
-                let lag = parts.source.lag();
-                let copy = parts.source.copy_progress();
-                count(&status, |s| {
-                    let total_lag: i64 = lag.values().sum();
-                    push_bounded(&mut s.rate_in, s.messages_in.saturating_sub(last_in));
-                    push_bounded(&mut s.rate_out, s.messages_out.saturating_sub(last_out));
-                    push_bounded(&mut s.lag_history, total_lag);
-                    last_in = s.messages_in;
-                    last_out = s.messages_out;
-                    s.lag = lag;
-                    s.assigned = assigned.len();
-                    if !copy.is_empty() {
-                        s.copy = copy
-                            .into_iter()
-                            .map(|t| TableCopyStatus {
-                                table: t.table,
-                                estimate: t.estimate,
-                                copied: t.copied,
-                                done: t.done,
-                            })
-                            .collect();
-                    }
+                events.push(Event::TransformFailed {
+                    id,
+                    kind,
+                    error: error.to_string(),
                 });
-                // Nothing more to read: sinks that keep how far they are move on (a history's
-                // progress, which lookups as of a later time wait for).
-                if let Some(through) = parts.source.caught_up()
-                    && through > told_through
-                    && !telling.swap(true, std::sync::atomic::Ordering::AcqRel)
-                {
-                    told_through = through;
-                    let sinks: Vec<Arc<dyn Sink>> =
-                        parts.sinks.iter().map(|(sink, _)| sink.clone()).collect();
-                    let (telling, told_errors, name) =
-                        (telling.clone(), told_errors.clone(), parts.name.clone());
-                    tokio::spawn(async move {
-                        for (index, sink) in sinks.iter().enumerate() {
-                            let result =
-                                connector_call("the sink", async { sink.caught_up(through).await }).await;
-                            let mut errors = told_errors.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                            match result {
-                                Ok(()) => {
-                                    errors.remove(&index);
-                                }
-                                Err(error) => {
-                                    if errors.get(&index) != Some(&error.message) {
-                                        crate::log::warn(&format!(
-                                            "Stream {name}: sink {index} could not keep how far \
-                                             it is: {}",
-                                            error.message
-                                        ));
-                                        errors.insert(index, error.message);
-                                    }
-                                }
-                            }
-                        }
-                        telling.store(false, std::sync::atomic::Ordering::Release);
-                    });
-                }
-                // More instances than partitions leave some idle: say so once (I-38).
-                if assigned.is_empty()
-                    && !idle_warned
-                    && reading
-                    && started.elapsed() >= IDLE_WARNING_AFTER
-                    && parts.source.capabilities().ack_kind == AckKind::Offset
-                {
-                    idle_warned = true;
-                    count(&status, |s| s.alerts += 1);
-                    crate::log::warn(&format!(
-                        "Stream {}: this instance has read no partition for {} seconds. When \
-                         the stream runs more instances than its topic has partitions, the \
-                         extra ones stay idle until a partition is free.",
-                        parts.name,
-                        IDLE_WARNING_AFTER.as_secs()
-                    ));
-                }
             }
-            event = connector_call("the source", async { parts.source.next_event().await }), if reading => match event.inspect(|_| {
-                source_failures = 0;
-                fatal_source_failures = 0;
-            }) {
-                Ok(SourceEvent::Batch { batch, meta }) => {
-                    count(&status, |s| {
-                        s.batches += 1;
-                        s.messages_in += u64::from(meta.records);
-                    });
-                    if tapping {
-                        tap(&status, "source", &batch);
-                    }
-                    if let Some(lateness) = time.as_mut() {
-                        match lateness.split(&batch) {
-                            Ok(split) => {
-                                count(&status, |s| {
-                                    s.late += split.late;
-                                    s.untimed += split.untimed;
-                                });
-                                show_watermarks(&status, lateness);
-                                if let Some(kept) = split.on_time {
-                                    on_time.insert(meta.id, (kept, split.kept, split.errors));
-                                }
-                            }
-                            Err(error) => record_error(
-                                &status,
-                                &parts.name,
-                                &format!("reading the event times: {error}"),
-                            ),
-                        }
-                    }
-                    inputs.insert(meta.id, (batch, meta.clone()));
-                    batch_traces.read(&meta);
-                    events.push(Event::BatchRead(meta));
-                }
-                Ok(SourceEvent::Assigned { partition, epoch }) => {
-                    assigned.insert(partition);
-                    if user_paused {
-                        parts.source.pause(partition);
-                    }
-                    events.push(Event::Assigned { partition, epoch });
-                }
-                Ok(SourceEvent::Revoking { partition, epoch, within }) => {
-                    assigned.remove(&partition);
-                    if let Some(lateness) = time.as_mut() {
-                        lateness.forget(partition);
-                    }
-                    count(&status, |s| {
-                        s.watermarks.remove(&partition.0);
-                    });
-                    events.push(Event::Revoking { partition, epoch });
-                    let tx = tx.clone();
-                    tokio::spawn(async move {
-                        tokio::time::sleep(within).await;
-                        let _ = tx.send(Internal::Event(Event::RevokeDeadline { partition, epoch }));
-                    });
-                }
-                Ok(SourceEvent::Idle) => {
-                    events.push(Event::Tick);
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-                Ok(SourceEvent::End) => {
-                    events.push(Event::Shutdown);
-                }
-                Err(error) => {
-                    let message = format!("the source failed: {error}");
-                    source_failures += 1;
-                    fatal_source_failures = if error.retryable { 0 } else { fatal_source_failures + 1 };
-                    if fatal_source_failures >= FATAL_SOURCE_FAILURES {
-                        // Settings, permissions or a bug: reading again cannot succeed. The
-                        // stream stops and says why; nothing past the last commit is lost.
-                        let message = format!(
-                            "stopped: {message} ({fatal_source_failures} times in a row, and \
-                             trying again cannot succeed)"
-                        );
-                        if let Some(transaction) = &parts.transaction {
-                            transaction.abort().await;
-                        }
-                        crate::log::error(&format!("Stream {}: {message}", parts.name));
-                        keep_error(&status, &message);
-                        set_state(&status, StreamState::Failed);
-                        parts.source.failed(&message);
-                    } else {
-                        record_error(&status, &parts.name, &message);
-                        tokio::time::sleep(source_retry_wait(source_failures)).await;
-                    }
-                }
-            },
+            Internal::RetryNow(operation) => self.retry(&operation),
         }
+    }
 
-        for event in events {
-            // Effects in order; applying one can step the machine again (a confirmed
-            // commit), and the effects of that step follow.
-            let mut effects: VecDeque<Effect> = machine.step(event).into();
-            while let Some(effect) = effects.pop_front() {
-                match effect {
-                    Effect::Transform(id) => {
-                        batch_traces.transform_started(id);
-                        if let Some((batch, _)) = inputs.get(&id) {
-                            match on_time.get(&id) {
-                                // Every message was late: nothing for the blocks.
-                                Some((kept, _, _)) if kept.num_rows() == 0 => {
-                                    let _ = tx.send(Internal::Transformed(
-                                        id,
-                                        Ok(TransformOutput::default()),
-                                    ));
-                                }
-                                Some((kept, _, _)) => {
-                                    let _ = lane_tx.send(LaneJob::Transform(id, kept.clone()));
-                                }
-                                None => {
-                                    let _ = lane_tx.send(LaneJob::Transform(id, batch.clone()));
-                                }
-                            }
-                        }
+    /// A batch's blocks finished: their outputs wait for the sinks, and messages that failed
+    /// on their own for the dead-letter sink.
+    fn transformed(&mut self, id: BatchId, output: TransformOutput, events: &mut Vec<Event>) {
+        if let Some(versions) = &output.broadcast {
+            self.batch_traces.broadcast(id, versions);
+        }
+        self.batch_traces.transform_finished(id, None);
+        if self.tapping {
+            for (block, batch) in &output.outputs {
+                tap(&self.status, block, batch);
+            }
+        }
+        // The messages handed to the sinks: those of the blocks sinks follow (a tapped run
+        // returns every block's output, and counts the same as one that is not), and the
+        // source's own when a sink follows the source.
+        let direct = match self.inputs.get(&id) {
+            Some((input, _)) if self.source_fed && !id.is_timer() => self
+                .on_time
+                .get(&id)
+                .map_or(input, |(kept, _, _)| kept)
+                .num_rows(),
+            _ => 0,
+        };
+        let rows: usize = direct
+            + output
+                .outputs
+                .iter()
+                .filter(|(block, _)| self.sink_fed.contains(block.as_str()))
+                .map(|(_, batch)| batch.num_rows())
+                .sum::<usize>();
+        count(&self.status, |s| {
+            s.messages_out += rows as u64;
+            for stats in &output.blocks {
+                block_status(s, &stats.block).record(stats);
+            }
+        });
+        self.outputs.insert(id, output.outputs);
+        let mut row_errors = output.row_errors;
+        if let Some((_, kept, late)) = self.on_time.get(&id) {
+            // The blocks saw the on-time messages: their rows, back to the batch's.
+            for error in &mut row_errors {
+                error.row = kept.get(error.row).copied().unwrap_or(error.row);
+            }
+            row_errors.extend(late.iter().cloned());
+            row_errors.sort_by_key(|e| e.row);
+        }
+        if let Some(first) = row_errors.first() {
+            events.push(Event::RowsRejected {
+                id,
+                count: row_errors.len(),
+                error: first.error.clone(),
+            });
+            self.rejected.insert(id, row_errors);
+        }
+        events.push(Event::TransformDone(id));
+    }
+
+    /// The machine's retry is due.
+    fn retry(&mut self, operation: &Operation) {
+        count(&self.status, |s| s.retries += 1);
+        match *operation {
+            Operation::Transform(id) => {
+                if let Some((batch, _)) = self.inputs.get(&id) {
+                    let batch = self.on_time.get(&id).map_or(batch, |(kept, _, _)| kept);
+                    self.batch_traces.transform_started(id);
+                    let _ = self.lane_tx.send(LaneJob::Transform(id, batch.clone()));
+                }
+            }
+            Operation::Write(id, SinkId::REJECTED_ROWS) | Operation::DeadLetter(id) => {
+                if let Some((_, retry)) = &self.dead_letter_writer {
+                    let _ = retry.send(WriterControl::Retry(id));
+                }
+            }
+            Operation::Write(id, sink) => {
+                if let Some((_, retry)) = self.writers.get(usize::from(sink.0)) {
+                    self.batch_traces.write_started(id, sink);
+                    let _ = retry.send(WriterControl::Retry(id));
+                }
+            }
+        }
+    }
+
+    /// The pause switch moved.
+    fn on_pause(&mut self, paused: bool) {
+        if paused == self.user_paused || !self.reading {
+            return;
+        }
+        self.user_paused = paused;
+        for partition in &self.assigned {
+            if paused {
+                self.parts.source.pause(*partition);
+            } else if !self.machine.is_paused(*partition) {
+                self.parts.source.resume(*partition);
+            }
+        }
+        set_state(
+            &self.status,
+            if paused {
+                StreamState::Paused
+            } else {
+                StreamState::Running
+            },
+        );
+        crate::log::info(&format!(
+            "Stream {} {}.",
+            self.parts.name,
+            if paused {
+                "paused: nothing new is read"
+            } else {
+                "resumed"
+            }
+        ));
+    }
+
+    /// Once a second: the clock moves watermarks and timers, the status gets its rates.
+    fn on_tick(&mut self, events: &mut Vec<Event>) {
+        events.push(Event::Tick);
+        // Quiet partitions' watermarks move on with the clock (event_time idle_ms).
+        if let Some(lateness) = self.time.as_mut() {
+            lateness.idle();
+            show_watermarks(&self.status, lateness);
+        }
+        // Keyed state's timers fire on idle partitions too: each partition with nothing in
+        // flight gets a timer batch, which the session answers at once when no timer is due
+        // (arrival-time timers; event time waits for events).
+        if self.keeps_state && self.reading && !self.user_paused {
+            self.timer_batches(events);
+        }
+        self.show_progress();
+        self.tell_caught_up();
+        self.warn_when_idle();
+    }
+
+    fn timer_batches(&mut self, events: &mut Vec<Event>) {
+        for (partition, epoch) in self.machine.idle_partitions() {
+            self.timer_batches += 1;
+            let mut builder = EnvelopeBuilder::new();
+            builder.push(&mage_stream_ports::timer_tick(partition.0));
+            let Ok(batch) = builder.finish() else {
+                continue;
+            };
+            let tag = self.timer_batches.to_be_bytes().to_vec();
+            let meta = BatchMeta {
+                id: BatchId {
+                    partition,
+                    epoch,
+                    seq: mage_stream_core::TIMER_SEQ | self.timer_batches,
+                },
+                first: mage_stream_core::Position::Opaque(tag.clone()),
+                last: mage_stream_core::Position::Opaque(tag),
+                records: 0,
+                bytes: 0,
+            };
+            self.inputs.insert(meta.id, (batch, meta.clone()));
+            events.push(Event::TimerBatch(meta));
+        }
+    }
+
+    fn show_progress(&mut self) {
+        let lag = self.parts.source.lag();
+        let copy = self.parts.source.copy_progress();
+        let assigned = self.assigned.len();
+        let (last_in, last_out) = (&mut self.last_in, &mut self.last_out);
+        count(&self.status, |s| {
+            let total_lag: i64 = lag.values().sum();
+            push_bounded(&mut s.rate_in, s.messages_in.saturating_sub(*last_in));
+            push_bounded(&mut s.rate_out, s.messages_out.saturating_sub(*last_out));
+            push_bounded(&mut s.lag_history, total_lag);
+            *last_in = s.messages_in;
+            *last_out = s.messages_out;
+            s.lag = lag;
+            s.assigned = assigned;
+            if !copy.is_empty() {
+                s.copy = copy
+                    .into_iter()
+                    .map(|t| TableCopyStatus {
+                        table: t.table,
+                        estimate: t.estimate,
+                        copied: t.copied,
+                        done: t.done,
+                    })
+                    .collect();
+            }
+        });
+    }
+
+    /// Nothing more to read: sinks that keep how far they are move on (a history's progress,
+    /// which lookups as of a later time wait for).
+    fn tell_caught_up(&mut self) {
+        let Some(through) = self.parts.source.caught_up() else {
+            return;
+        };
+        if through <= self.told_through
+            || self.telling.swap(true, std::sync::atomic::Ordering::AcqRel)
+        {
+            return;
+        }
+        self.told_through = through;
+        let sinks: Vec<Arc<dyn Sink>> = self
+            .parts
+            .sinks
+            .iter()
+            .map(|(sink, _)| sink.clone())
+            .collect();
+        let (telling, told_errors, name) = (
+            self.telling.clone(),
+            self.told_errors.clone(),
+            self.parts.name.clone(),
+        );
+        tokio::spawn(async move {
+            for (index, sink) in sinks.iter().enumerate() {
+                let result =
+                    connector_call("the sink", async { sink.caught_up(through).await }).await;
+                let mut errors = told_errors
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                match result {
+                    Ok(()) => {
+                        errors.remove(&index);
                     }
-                    Effect::Write { id, sink } => {
-                        batch_traces.write_started(id, sink);
-                        let index = sink.0 as usize;
-                        if let (Some((input, meta)), Some((jobs, _))) =
-                            (inputs.get(&id), writers.get(index))
-                        {
-                            // The output of the block the sink follows; a block that made
-                            // nothing of this batch writes an empty batch, which confirms it.
-                            let batch = match sink_after.get(index).cloned().flatten() {
-                                // A timer batch has no message of its own to pass through.
-                                None if id.is_timer() => {
-                                    RecordBatch::new_empty(mage_stream_ports::envelope_schema())
-                                }
-                                None => on_time.get(&id).map_or(input, |(kept, _, _)| kept).clone(),
-                                Some(block) => outputs
-                                    .get(&id)
-                                    .and_then(|o| o.get(&block))
-                                    .cloned()
-                                    .unwrap_or_else(|| {
-                                        RecordBatch::new_empty(mage_stream_ports::envelope_schema())
-                                    }),
-                            };
-                            let _ = jobs.send(WriteJob {
-                                id,
-                                batch,
-                                meta: meta.clone(),
-                                rows: false,
-                            });
-                        }
-                    }
-                    Effect::Retry { operation, after } => {
-                        let tx = tx.clone();
-                        tokio::spawn(async move {
-                            tokio::time::sleep(after).await;
-                            let _ = tx.send(Internal::RetryNow(operation));
-                        });
-                    }
-                    Effect::DeadLetter { id, error } => {
-                        count(&status, |s| s.dead_lettered_batches += 1);
-                        if let (Some((batch, meta)), Some((jobs, _))) =
-                            (inputs.get(&id), &dead_letter_writer)
-                        {
-                            match dead_letter_batch(batch, &parts.name, &error) {
-                                Ok(copy) => {
-                                    let _ = jobs.send(WriteJob {
-                                        id,
-                                        batch: copy,
-                                        meta: meta.clone(),
-                                        rows: false,
-                                    });
-                                }
-                                Err(e) => record_error(&status, &parts.name, &e.message),
-                            }
-                        }
-                    }
-                    Effect::DeadLetterRows(id) => {
-                        if let (Some((batch, meta)), Some(errors), Some((jobs, _))) =
-                            (inputs.get(&id), rejected.get(&id), &dead_letter_writer)
-                        {
-                            count(&status, |s| s.dead_lettered_messages += errors.len() as u64);
-                            match rejected_rows(batch, &parts.name, errors) {
-                                Ok(copy) => {
-                                    let _ = jobs.send(WriteJob {
-                                        id,
-                                        batch: copy,
-                                        meta: meta.clone(),
-                                        rows: true,
-                                    });
-                                }
-                                Err(e) => record_error(&status, &parts.name, &e.message),
-                            }
-                        }
-                    }
-                    Effect::Commit(commits) => {
-                        // State as of these positions is saved first: a restart then finds
-                        // both at the same point, never positions past their state.
-                        let (reply, saved) = tokio::sync::oneshot::channel();
-                        if keeps_state {
-                            let _ = lane_tx.send(LaneJob::Committed(commits.clone(), reply));
-                        } else {
-                            let _ = reply.send(Ok(()));
-                        }
-                        if let Ok(Err(error)) = saved.await {
-                            record_error(
-                                &status,
-                                &parts.name,
-                                &format!(
-                                    "saving the stream's state failed; the positions are not acknowledged: {error}"
-                                ),
-                            );
-                            continue;
-                        }
-                        if keeps_state && parts.transaction.is_some() {
-                            crash_after_state_save();
-                        }
-                        // Exactly-once: the positions commit with the open transaction.
-                        let outcome = match &parts.transaction {
-                            Some(transaction) => match connector_call("the transaction", async {
-                                transaction.commit(&commits).await
-                            })
-                            .await
-                            {
-                                Ok(()) => {
-                                    if keeps_state {
-                                        let _ = lane_tx
-                                            .send(LaneJob::TransactionCommitted(commits.clone()));
-                                    }
-                                    CommitOutcome::Committed
-                                }
-                                Err(error) => {
-                                    // Nothing of it is visible: stop, and a restart reads
-                                    // from the last committed positions.
-                                    effects.extend(machine.step(Event::SinkFailed {
-                                        id: mage_stream_core::BatchId {
-                                            partition: commits[0].partition,
-                                            epoch: commits[0].epoch,
-                                            seq: 0,
-                                        },
-                                        sink: mage_stream_core::SinkId(0),
-                                        retryable: error.retryable,
-                                        error: format!("the commit failed: {}", error.message),
-                                    }));
-                                    continue;
-                                }
-                            },
-                            None => unwinding(async { parts.source.commit(&commits).await })
-                                .await
-                                .unwrap_or_else(|panic| {
-                                    CommitOutcome::Failed(ConnectorError::fatal(format!(
-                                        "the source's commit stopped on a bug (a panic): {panic}"
-                                    )))
-                                }),
-                        };
-                        match outcome {
-                            CommitOutcome::Committed => {
-                                for commit in commits {
-                                    batch_traces.committed(&commit);
-                                    let id_partition = commit.partition.0;
-                                    let position = commit.position.to_string();
-                                    // Forget batches through the committed position.
-                                    inputs.retain(|id, (_, meta)| {
-                                        !(id.partition == commit.partition
-                                            && id.epoch == commit.epoch
-                                            && meta.last <= commit.position)
-                                    });
-                                    outputs.retain(|id, _| inputs.contains_key(id));
-                                    on_time.retain(|id, _| inputs.contains_key(id));
-                                    rejected.retain(|id, _| inputs.contains_key(id));
-                                    count(&status, |s| {
-                                        s.acknowledged.insert(id_partition, position);
-                                    });
-                                    // A partition paused for unconfirmed batches resumes.
-                                    effects.extend(machine.step(Event::Committed(commit)));
-                                }
-                            }
-                            CommitOutcome::Stale => {}
-                            CommitOutcome::Failed(error) => {
-                                record_error(
-                                    &status,
-                                    &parts.name,
-                                    &format!("acknowledging failed: {error}"),
-                                );
-                            }
-                        }
-                    }
-                    Effect::TimersDone { ids, saves } => {
-                        for id in &ids {
-                            inputs.remove(id);
-                            outputs.remove(id);
-                            rejected.remove(id);
-                        }
-                        // The state the timers changed is saved at the last acknowledged
-                        // position, so a restart does not fire them again.
-                        if keeps_state && !saves.is_empty() {
-                            let (reply, saved) = tokio::sync::oneshot::channel();
-                            let _ = lane_tx.send(LaneJob::Committed(saves, reply));
-                            if let Ok(Err(error)) = saved.await {
-                                record_error(
-                                    &status,
-                                    &parts.name,
-                                    &format!("saving the state of fired timers failed: {error}"),
-                                );
-                            }
-                        }
-                    }
-                    Effect::Revoked { partition, epoch } => {
-                        let _ = lane_tx.send(LaneJob::Revoked(partition));
-                        parts.source.revoked(partition, epoch);
-                    }
-                    Effect::Pause(partition) => parts.source.pause(partition),
-                    // A paused stream stays paused when backpressure lifts.
-                    Effect::Resume(_) if user_paused => {}
-                    Effect::Resume(partition) => parts.source.resume(partition),
-                    Effect::Cancel(ids) => {
-                        batch_traces.cancelled(&ids);
-                        for id in ids {
-                            inputs.remove(&id);
-                            outputs.remove(&id);
-                            rejected.remove(&id);
-                            for (_, control) in writers.iter().chain(&dead_letter_writer) {
-                                let _ = control.send(WriterControl::Cancel(id));
-                            }
-                        }
-                    }
-                    Effect::StopReading => {
-                        reading = false;
-                        set_state(&status, StreamState::Draining);
-                    }
-                    Effect::Alert(message) => {
-                        count(&status, |s| s.alerts += 1);
-                        crate::log::warn(&format!("Stream {}: {message}", parts.name));
-                        // A sink retrying without end says why in the stream's status.
-                        keep_error(&status, &message);
-                    }
-                    Effect::Stop(reason) => {
-                        let message = match reason {
-                            StopReason::Poison { id, error } => format!(
-                                "stopped: {id} failed in every attempt and the stream has no \
-                                 dead-letter sink (or stops on poison messages): {error}"
-                            ),
-                            StopReason::SinkRejected { id, sink, error } => {
-                                format!("stopped: sink {} rejected {id}: {error}", sink.0)
-                            }
-                            StopReason::TransactionAborted { error, retryable } => {
-                                if retryable {
-                                    end = RunEnd::TransactionLost;
-                                }
-                                format!(
-                                    "stopped: the transaction was aborted, so nothing since \
-                                     the last commit is visible; a restart reads it again: \
-                                     {error}"
-                                )
-                            }
-                        };
-                        if let Some(transaction) = &parts.transaction {
-                            transaction.abort().await;
-                        }
-                        crate::log::error(&format!("Stream {}: {message}", parts.name));
-                        keep_error(&status, &message);
-                        set_state(&status, StreamState::Failed);
-                        parts.source.failed(&message);
-                    }
-                    Effect::Finished { unfinished } => {
-                        reading = false;
-                        // Exactly-once: what is not committed stays invisible.
-                        if let Some(transaction) = &parts.transaction {
-                            transaction.abort().await;
-                        }
-                        if !unfinished.is_empty() {
+                    Err(error) => {
+                        if errors.get(&index) != Some(&error.message) {
                             crate::log::warn(&format!(
-                                "Stream {}: {} batch(es) were in flight at the shutdown \
-                                 deadline; they are read again at the next start.",
-                                parts.name,
-                                unfinished.len()
+                                "Stream {name}: sink {index} could not keep how far it is: {}",
+                                error.message
                             ));
-                        }
-                        if status.lock().map(|s| s.state).unwrap_or_default() != StreamState::Failed
-                        {
-                            set_state(&status, StreamState::Finished);
+                            errors.insert(index, error.message);
                         }
                     }
                 }
             }
-        }
-        let state = status.lock().map(|s| s.state).unwrap_or_default();
-        if machine.is_finished() || state == StreamState::Failed {
-            break;
+            telling.store(false, std::sync::atomic::Ordering::Release);
+        });
+    }
+
+    /// More instances than partitions leave some idle: say so once (I-38).
+    fn warn_when_idle(&mut self) {
+        if self.assigned.is_empty()
+            && !self.idle_warned
+            && self.reading
+            && self.started.elapsed() >= IDLE_WARNING_AFTER
+            && self.parts.source.capabilities().ack_kind == AckKind::Offset
+        {
+            self.idle_warned = true;
+            count(&self.status, |s| s.alerts += 1);
+            crate::log::warn(&format!(
+                "Stream {}: this instance has read no partition for {} seconds. When the \
+                 stream runs more instances than its topic has partitions, the extra ones \
+                 stay idle until a partition is free.",
+                self.parts.name,
+                IDLE_WARNING_AFTER.as_secs()
+            ));
         }
     }
-    drop(lane_tx);
-    let _ = lane.await;
-    // A panic while closing is logged by the hook; the other parts still close.
-    for (sink, _) in &parts.sinks {
-        let _ = unwinding(async { sink.flush().await }).await;
-        let _ = unwinding(async { sink.close().await }).await;
+
+    /// What the source answered.
+    async fn on_source(
+        &mut self,
+        event: Result<SourceEvent, ConnectorError>,
+        events: &mut Vec<Event>,
+    ) {
+        let event = match event {
+            Ok(event) => {
+                self.source_failures = 0;
+                self.fatal_source_failures = 0;
+                event
+            }
+            Err(error) => return self.source_failed(&error).await,
+        };
+        match event {
+            SourceEvent::Batch { batch, meta } => self.read(batch, meta, events),
+            SourceEvent::Assigned { partition, epoch } => {
+                self.assigned.insert(partition);
+                if self.user_paused {
+                    self.parts.source.pause(partition);
+                }
+                events.push(Event::Assigned { partition, epoch });
+            }
+            SourceEvent::Revoking {
+                partition,
+                epoch,
+                within,
+            } => {
+                self.assigned.remove(&partition);
+                if let Some(lateness) = self.time.as_mut() {
+                    lateness.forget(partition);
+                }
+                count(&self.status, |s| {
+                    s.watermarks.remove(&partition.0);
+                });
+                events.push(Event::Revoking { partition, epoch });
+                self.after(
+                    within,
+                    Internal::Event(Event::RevokeDeadline { partition, epoch }),
+                );
+            }
+            SourceEvent::Idle => {
+                events.push(Event::Tick);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            SourceEvent::End => events.push(Event::Shutdown),
+        }
     }
-    let _ = unwinding(async { parts.source.close().await }).await;
-    end
+
+    /// A batch read: kept until its positions commit, split by event time when the stream
+    /// has it.
+    fn read(&mut self, batch: RecordBatch, meta: BatchMeta, events: &mut Vec<Event>) {
+        count(&self.status, |s| {
+            s.batches += 1;
+            s.messages_in += u64::from(meta.records);
+        });
+        if self.tapping {
+            tap(&self.status, "source", &batch);
+        }
+        if let Some(lateness) = self.time.as_mut() {
+            match lateness.split(&batch) {
+                Ok(split) => {
+                    count(&self.status, |s| {
+                        s.late += split.late;
+                        s.untimed += split.untimed;
+                    });
+                    show_watermarks(&self.status, lateness);
+                    if let Some(kept) = split.on_time {
+                        self.on_time
+                            .insert(meta.id, (kept, split.kept, split.errors));
+                    }
+                }
+                Err(error) => record_error(
+                    &self.status,
+                    &self.parts.name,
+                    &format!("reading the event times: {error}"),
+                ),
+            }
+        }
+        self.inputs.insert(meta.id, (batch, meta.clone()));
+        self.batch_traces.read(&meta);
+        events.push(Event::BatchRead(meta));
+    }
+
+    async fn source_failed(&mut self, error: &ConnectorError) {
+        let message = format!("the source failed: {error}");
+        self.source_failures += 1;
+        self.fatal_source_failures = if error.retryable {
+            0
+        } else {
+            self.fatal_source_failures + 1
+        };
+        if self.fatal_source_failures >= FATAL_SOURCE_FAILURES {
+            // Settings, permissions or a bug: reading again cannot succeed. The stream stops
+            // and says why; nothing past the last commit is lost.
+            let message = format!(
+                "stopped: {message} ({} times in a row, and trying again cannot succeed)",
+                self.fatal_source_failures
+            );
+            self.fail(&message).await;
+        } else {
+            record_error(&self.status, &self.parts.name, &message);
+            tokio::time::sleep(source_retry_wait(self.source_failures)).await;
+        }
+    }
+
+    /// Stops the stream on an error that needs a person: an exactly-once transaction is
+    /// aborted, so nothing past the last commit is visible.
+    async fn fail(&mut self, message: &str) {
+        if let Some(transaction) = &self.parts.transaction {
+            transaction.abort().await;
+        }
+        crate::log::error(&format!("Stream {}: {message}", self.parts.name));
+        keep_error(&self.status, message);
+        set_state(&self.status, StreamState::Failed);
+        self.parts.source.failed(message);
+    }
+
+    /// Steps the machine with an event and performs its effects in order; applying one can
+    /// step the machine again (a confirmed commit), and the effects of that step follow.
+    async fn step(&mut self, event: Event) {
+        let mut effects: VecDeque<Effect> = self.machine.step(event).into();
+        while let Some(effect) = effects.pop_front() {
+            self.apply(effect, &mut effects).await;
+        }
+    }
+
+    async fn apply(&mut self, effect: Effect, effects: &mut VecDeque<Effect>) {
+        match effect {
+            Effect::Transform(id) => self.transform(id),
+            Effect::Write { id, sink } => self.write(id, sink),
+            Effect::Retry { operation, after } => self.after(after, Internal::RetryNow(operation)),
+            Effect::DeadLetter { id, error } => self.dead_letter(id, &error),
+            Effect::DeadLetterRows(id) => self.dead_letter_rows(id),
+            Effect::Commit(commits) => self.commit(commits, effects).await,
+            Effect::TimersDone { ids, saves } => self.timers_done(&ids, saves).await,
+            Effect::Revoked { partition, epoch } => {
+                let _ = self.lane_tx.send(LaneJob::Revoked(partition));
+                self.parts.source.revoked(partition, epoch);
+            }
+            Effect::Pause(partition) => self.parts.source.pause(partition),
+            // A paused stream stays paused when backpressure lifts.
+            Effect::Resume(_) if self.user_paused => {}
+            Effect::Resume(partition) => self.parts.source.resume(partition),
+            Effect::Cancel(ids) => self.cancel(&ids),
+            Effect::StopReading => {
+                self.reading = false;
+                set_state(&self.status, StreamState::Draining);
+            }
+            Effect::Alert(message) => {
+                count(&self.status, |s| s.alerts += 1);
+                crate::log::warn(&format!("Stream {}: {message}", self.parts.name));
+                // A sink retrying without end says why in the stream's status.
+                keep_error(&self.status, &message);
+            }
+            Effect::Stop(reason) => self.stop(reason).await,
+            Effect::Finished { unfinished } => self.finish(unfinished.len()).await,
+        }
+    }
+
+    fn transform(&mut self, id: BatchId) {
+        self.batch_traces.transform_started(id);
+        let Some((batch, _)) = self.inputs.get(&id) else {
+            return;
+        };
+        match self.on_time.get(&id) {
+            // Every message was late: nothing for the blocks.
+            Some((kept, _, _)) if kept.num_rows() == 0 => {
+                let _ = self
+                    .tx
+                    .send(Internal::Transformed(id, Ok(TransformOutput::default())));
+            }
+            Some((kept, _, _)) => {
+                let _ = self.lane_tx.send(LaneJob::Transform(id, kept.clone()));
+            }
+            None => {
+                let _ = self.lane_tx.send(LaneJob::Transform(id, batch.clone()));
+            }
+        }
+    }
+
+    fn write(&mut self, id: BatchId, sink: SinkId) {
+        self.batch_traces.write_started(id, sink);
+        let index = usize::from(sink.0);
+        let (Some((input, meta)), Some((jobs, _))) =
+            (self.inputs.get(&id), self.writers.get(index))
+        else {
+            return;
+        };
+        // The output of the block the sink follows; a block that made nothing of this batch
+        // writes an empty batch, which confirms it.
+        let batch = match self.sink_after.get(index).cloned().flatten() {
+            // A timer batch has no message of its own to pass through.
+            None if id.is_timer() => RecordBatch::new_empty(mage_stream_ports::envelope_schema()),
+            None => self
+                .on_time
+                .get(&id)
+                .map_or(input, |(kept, _, _)| kept)
+                .clone(),
+            Some(block) => self
+                .outputs
+                .get(&id)
+                .and_then(|o| o.get(&block))
+                .cloned()
+                .unwrap_or_else(|| RecordBatch::new_empty(mage_stream_ports::envelope_schema())),
+        };
+        let _ = jobs.send(WriteJob {
+            id,
+            batch,
+            meta: meta.clone(),
+            rows: false,
+        });
+    }
+
+    fn dead_letter(&mut self, id: BatchId, error: &str) {
+        count(&self.status, |s| s.dead_lettered_batches += 1);
+        let (Some((batch, meta)), Some((jobs, _))) =
+            (self.inputs.get(&id), &self.dead_letter_writer)
+        else {
+            return;
+        };
+        match dead_letter_batch(batch, &self.parts.name, error) {
+            Ok(copy) => {
+                let _ = jobs.send(WriteJob {
+                    id,
+                    batch: copy,
+                    meta: meta.clone(),
+                    rows: false,
+                });
+            }
+            Err(e) => record_error(&self.status, &self.parts.name, &e.message),
+        }
+    }
+
+    fn dead_letter_rows(&mut self, id: BatchId) {
+        let (Some((batch, meta)), Some(errors), Some((jobs, _))) = (
+            self.inputs.get(&id),
+            self.rejected.get(&id),
+            &self.dead_letter_writer,
+        ) else {
+            return;
+        };
+        count(&self.status, |s| {
+            s.dead_lettered_messages += errors.len() as u64;
+        });
+        match rejected_rows(batch, &self.parts.name, errors) {
+            Ok(copy) => {
+                let _ = jobs.send(WriteJob {
+                    id,
+                    batch: copy,
+                    meta: meta.clone(),
+                    rows: true,
+                });
+            }
+            Err(e) => record_error(&self.status, &self.parts.name, &e.message),
+        }
+    }
+
+    /// Acknowledges positions: the blocks' state as of them is saved first, then the source
+    /// (or the exactly-once transaction) commits them.
+    async fn commit(
+        &mut self,
+        commits: Vec<mage_stream_core::Commit>,
+        effects: &mut VecDeque<Effect>,
+    ) {
+        // State as of these positions is saved first: a restart then finds both at the same
+        // point, never positions past their state.
+        let (reply, saved) = tokio::sync::oneshot::channel();
+        if self.keeps_state {
+            let _ = self
+                .lane_tx
+                .send(LaneJob::Committed(commits.clone(), reply));
+        } else {
+            let _ = reply.send(Ok(()));
+        }
+        if let Ok(Err(error)) = saved.await {
+            record_error(
+                &self.status,
+                &self.parts.name,
+                &format!(
+                    "saving the stream's state failed; the positions are not acknowledged: \
+                     {error}"
+                ),
+            );
+            return;
+        }
+        if self.keeps_state && self.parts.transaction.is_some() {
+            crash_after_state_save();
+        }
+        // Exactly-once: the positions commit with the open transaction.
+        let outcome = match &self.parts.transaction {
+            Some(transaction) => {
+                match connector_call("the transaction", async {
+                    transaction.commit(&commits).await
+                })
+                .await
+                {
+                    Ok(()) => {
+                        if self.keeps_state {
+                            let _ = self
+                                .lane_tx
+                                .send(LaneJob::TransactionCommitted(commits.clone()));
+                        }
+                        CommitOutcome::Committed
+                    }
+                    Err(error) => {
+                        // Nothing of it is visible: stop, and a restart reads from the last
+                        // committed positions.
+                        effects.extend(self.machine.step(Event::SinkFailed {
+                            id: BatchId {
+                                partition: commits[0].partition,
+                                epoch: commits[0].epoch,
+                                seq: 0,
+                            },
+                            sink: SinkId(0),
+                            retryable: error.retryable,
+                            error: format!("the commit failed: {}", error.message),
+                        }));
+                        return;
+                    }
+                }
+            }
+            None => unwinding(async { self.parts.source.commit(&commits).await })
+                .await
+                .unwrap_or_else(|panic| {
+                    CommitOutcome::Failed(ConnectorError::fatal(format!(
+                        "the source's commit stopped on a bug (a panic): {panic}"
+                    )))
+                }),
+        };
+        match outcome {
+            CommitOutcome::Committed => {
+                for commit in commits {
+                    self.committed(&commit);
+                    // A partition paused for unconfirmed batches resumes.
+                    effects.extend(self.machine.step(Event::Committed(commit)));
+                }
+            }
+            CommitOutcome::Stale => {}
+            CommitOutcome::Failed(error) => {
+                record_error(
+                    &self.status,
+                    &self.parts.name,
+                    &format!("acknowledging failed: {error}"),
+                );
+            }
+        }
+    }
+
+    /// Forgets the batches through a committed position.
+    fn committed(&mut self, commit: &mage_stream_core::Commit) {
+        self.batch_traces.committed(commit);
+        self.inputs.retain(|id, (_, meta)| {
+            !(id.partition == commit.partition
+                && id.epoch == commit.epoch
+                && meta.last <= commit.position)
+        });
+        let inputs = &self.inputs;
+        self.outputs.retain(|id, _| inputs.contains_key(id));
+        self.on_time.retain(|id, _| inputs.contains_key(id));
+        self.rejected.retain(|id, _| inputs.contains_key(id));
+        let (partition, position) = (commit.partition.0, commit.position.to_string());
+        count(&self.status, |s| {
+            s.acknowledged.insert(partition, position);
+        });
+    }
+
+    async fn timers_done(&mut self, ids: &[BatchId], saves: Vec<mage_stream_core::Commit>) {
+        for id in ids {
+            self.inputs.remove(id);
+            self.outputs.remove(id);
+            self.rejected.remove(id);
+        }
+        // The state the timers changed is saved at the last acknowledged position, so a
+        // restart does not fire them again.
+        if self.keeps_state && !saves.is_empty() {
+            let (reply, saved) = tokio::sync::oneshot::channel();
+            let _ = self.lane_tx.send(LaneJob::Committed(saves, reply));
+            if let Ok(Err(error)) = saved.await {
+                record_error(
+                    &self.status,
+                    &self.parts.name,
+                    &format!("saving the state of fired timers failed: {error}"),
+                );
+            }
+        }
+    }
+
+    fn cancel(&mut self, ids: &[BatchId]) {
+        self.batch_traces.cancelled(ids);
+        for id in ids {
+            self.inputs.remove(id);
+            self.outputs.remove(id);
+            self.rejected.remove(id);
+            for (_, control) in self.writers.iter().chain(&self.dead_letter_writer) {
+                let _ = control.send(WriterControl::Cancel(*id));
+            }
+        }
+    }
+
+    async fn stop(&mut self, reason: StopReason) {
+        let message = match reason {
+            StopReason::Poison { id, error } => format!(
+                "stopped: {id} failed in every attempt and the stream has no dead-letter sink \
+                 (or stops on poison messages): {error}"
+            ),
+            StopReason::SinkRejected { id, sink, error } => {
+                format!("stopped: sink {} rejected {id}: {error}", sink.0)
+            }
+            StopReason::TransactionAborted { error, retryable } => {
+                if retryable {
+                    self.end = RunEnd::TransactionLost;
+                }
+                format!(
+                    "stopped: the transaction was aborted, so nothing since the last commit is \
+                     visible; a restart reads it again: {error}"
+                )
+            }
+        };
+        self.fail(&message).await;
+    }
+
+    async fn finish(&mut self, unfinished: usize) {
+        self.reading = false;
+        // Exactly-once: what is not committed stays invisible.
+        if let Some(transaction) = &self.parts.transaction {
+            transaction.abort().await;
+        }
+        if unfinished > 0 {
+            crate::log::warn(&format!(
+                "Stream {}: {unfinished} batch(es) were in flight at the shutdown deadline; \
+                 they are read again at the next start.",
+                self.parts.name,
+            ));
+        }
+        if self.status.lock().map(|s| s.state).unwrap_or_default() != StreamState::Failed {
+            set_state(&self.status, StreamState::Finished);
+        }
+    }
+
+    /// Closes the lane, then the sinks and the source. A panic while closing is logged by
+    /// the hook; the other parts still close.
+    async fn close(mut self, lane: tokio::task::JoinHandle<()>) -> RunEnd {
+        drop(self.lane_tx);
+        let _ = lane.await;
+        for (sink, _) in &self.parts.sinks {
+            let _ = unwinding(async { sink.flush().await }).await;
+            let _ = unwinding(async { sink.close().await }).await;
+        }
+        let _ = unwinding(async { self.parts.source.close().await }).await;
+        self.end
+    }
 }
 
 /// Tests only (`MAGE_SERVICE_FAULT_STATE_SAVES=n`): the process ends at once after the n-th
