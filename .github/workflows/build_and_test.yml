@@ -554,7 +554,7 @@ jobs:
             tests: integration_tests/r integration_tests/checks integration_tests/benchmark/test_resident_rust_latency.py
             r: true
             # The R block e2e spec runs an R block, with the R test environment (I-639).
-            e2e: tests/r_blocks.spec.ts
+            e2e: tests/r_blocks.spec.ts tests/realistic_r_sql.spec.ts
             # The Rust blocks cache of the pipelines shard, restored (not saved here).
             warm: "'integration_tests/chains/test_compiled_chains.py::test_a_rust_chain_runs_compiled_with_the_outputs_of_block_by_block'"
           - id: study

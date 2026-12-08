@@ -93,6 +93,7 @@ export class MageApi {
   async addBlock(
     pipelineUUID: string,
     block: {
+      configuration?: Record<string, unknown>;
       content: string;
       language?: string;
       name: string;
