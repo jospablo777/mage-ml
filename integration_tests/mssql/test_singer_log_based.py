@@ -40,7 +40,7 @@ def cdc_database(mssql_settings):
                                  password=mssql_settings['password'], database=name,
                                  autocommit=True)
     with connection.cursor() as cursor:
-        cursor.execute('EXEC sys.sp_cdc_enable_db')
+        execute_retrying_deadlocks(cursor, 'EXEC sys.sp_cdc_enable_db')
     yield name, connection
     # CDC's own work in the database deadlocked the DROP in CI (1205): CDC goes first, and a
     # drop chosen as a deadlock victim is tried again.
@@ -85,7 +85,28 @@ def capture(connection, table, at_least):
 def execute(connection, *statements):
     with connection.cursor() as cursor:
         for statement in statements:
-            cursor.execute(statement)
+            execute_retrying_deadlocks(cursor, statement)
+
+
+def execute_retrying_deadlocks(cursor, statement, attempts=4):
+    """
+    Runs a statement, again when SQL Server picked it as a deadlock's victim (1205, also
+    inside 22832 from sp_cdc_enable_table). Enabling CDC creates SQL Server's capture and
+    cleanup jobs, which deadlocked with another test's in CI (2026-12-08); SQL Server's
+    advice for a victim is to run it again.
+    """
+    import time
+
+    import pymssql
+
+    for attempt in range(attempts):
+        try:
+            return cursor.execute(statement)
+        except pymssql.Error as error:
+            text = str(error)
+            if attempt + 1 == attempts or ('1205' not in text and 'deadlock' not in text):
+                raise
+            time.sleep(1 + attempt)
 
 
 def messages(result):
@@ -217,8 +238,9 @@ def test_the_tutorial_pipeline_copies_the_table_then_its_changes(
                        'amount DECIMAL(10, 2))')
         cursor.executemany('INSERT INTO dbo.orders VALUES (%d, %s, %s)',
                            [(i, 'placed', f'{i * 1.25:.2f}') for i in range(1, 101)])
-        cursor.execute("EXEC sys.sp_cdc_enable_table @source_schema = N'dbo', "
-                       "@source_name = N'orders', @role_name = NULL")
+        execute_retrying_deadlocks(cursor, "EXEC sys.sp_cdc_enable_table "
+                                   "@source_schema = N'dbo', @source_name = N'orders', "
+                                   '@role_name = NULL')
     monkeypatch.setenv('MAGE_ENGINE_PATH', str(singer_binary()))
     source = mssql_config(dict(mssql_settings, database=database), 'dbo')
     found = run('source', source, ['--discover', '--selected_streams_json', '["orders"]'])
