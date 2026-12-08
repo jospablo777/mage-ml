@@ -605,4 +605,19 @@ storage show:
     Block outputs                                    0 B  can go       0 B  ~/.mage_data/demo
 
     1.2 GB can go: mage storage clean --project demo
+triggers on:
+- title: Turn a trigger on by its name (or its id)
+  run: mage triggers on demo nightly
+  output: |
+    example_pipeline/nightly: inactive -> active.
+triggers run:
+- title: Start a run now, as the UI's Run now does
+  run: mage triggers run demo nightly
+  output: |
+    Run 1 of example_pipeline created (initial); the server's scheduler starts it.
+runs cancel:
+- title: Cancel a run that has not finished
+  run: mage runs cancel demo 1
+  output: |
+    Run 1 cancelled (it was initial).
 
