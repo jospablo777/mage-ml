@@ -161,6 +161,12 @@ uploaded as artifacts; a job waits for one only when it reaches the step that ne
 | Engine for the integration tests | `engine-streams`: the engine with every stream connector (release) | the groups that run exported services | 9 to 11 minutes in each of five jobs |
 | Engine with the data checks | `engine-checks`: the engine with feature `checks` (debug) | MageML: R, checks and resident programs | 7 minutes in that job |
 
+The wheels and the two engines are also kept a week under a key of their sources (the git
+tree of the engine's folder, or of the two packages with the engine crates and the block
+SDK, with the toolchain and the features): a run whose sources did not change downloads
+that build (`scripts/ci/reuse_artifact.sh`) instead of making it again, outside the
+repository's 10 GB of caches.
+
 The two MageML pipeline groups were one job of 63 minutes, 33 of them tests (CI1); a test
 (`test_deployment_contracts.py`) checks that each test folder runs in exactly one group.
 

@@ -390,9 +390,30 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+      # The wheels' sources: the two packages, the engine crates and the block SDK they build
+      # in. A run where none changed reuses an earlier run's wheels.
+      - name: Key of the wheels' sources
+        id: key
+        run: |
+          digest=$(printf '%s %s %s %s %s v1' "$(git rev-parse HEAD:rust/column_atlas)" \
+            "$(git rev-parse HEAD:rust/mageml_cli)" \
+            "$(git rev-parse HEAD:mage_ai/pipeline_services/service/crates)" \
+            "$(git rev-parse HEAD:mage_ai/data_preparation/models/block/rust/sdk)" \
+            "$RUST_VERSION" | sha256sum | cut -c1-16)
+          echo "name=native-wheels-$digest" >> "$GITHUB_OUTPUT"
+      - name: Reuse wheels of the same sources
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if scripts/ci/reuse_artifact.sh "${{ steps.key.outputs.name }}" "$RUNNER_TEMP/wheels"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Set up Rust
+        if: steps.reuse.outputs.found != 'true'
         run: rustup toolchain install "$RUST_VERSION" --profile minimal
       - uses: Swatinem/rust-cache@v2
+        if: steps.reuse.outputs.found != 'true'
         with:
           shared-key: column-atlas
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -400,14 +421,17 @@ jobs:
             rust/column_atlas -> target
             rust/mageml_cli -> target
       - name: Set up Python
+        if: steps.reuse.outputs.found != 'true'
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install uv
+        if: steps.reuse.outputs.found != 'true'
         run: pip install "uv==${{ env.UV_VERSION }}"
       # One wheel each for every Python MageML supports: ColumnAtlas is built for the
       # stable ABI from 3.12, the mage command is a program.
       - name: Build the wheels
+        if: steps.reuse.outputs.found != 'true'
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/wheels" rust/column_atlas
           uv build --wheel --out-dir "$RUNNER_TEMP/wheels" rust/mageml_cli
@@ -418,6 +442,13 @@ jobs:
           path: ${{ runner.temp }}/wheels/*.whl
           if-no-files-found: error
           retention-days: 1
+      - uses: actions/upload-artifact@v6
+        if: steps.reuse.outputs.found != 'true'
+        with:
+          name: ${{ steps.key.outputs.name }}
+          path: ${{ runner.temp }}/wheels/*.whl
+          if-no-files-found: error
+          retention-days: 7
 
   # The engine with every stream connector, built once for the integration jobs that run
   # exported services (CI1): each built it, 9 to 11 minutes, in five jobs. They start at once
@@ -445,9 +476,30 @@ jobs:
             profile: debug
     steps:
       - uses: actions/checkout@v5
+      # The engine's sources are self-contained in its folder: its git tree, the toolchain,
+      # the features and the profile name a build exactly. A run whose engine did not change
+      # reuses an earlier run's build (its keyed artifact) instead of 27 minutes of it.
+      - name: Key of the engine's sources
+        id: key
+        run: |
+          features=$(python3 -c "from integration_tests.exported_services import STREAM_FEATURES; print(STREAM_FEATURES)")
+          digest=$(printf '%s %s %s %s v1' "$(git rev-parse HEAD:mage_ai/pipeline_services/service)" \
+            "$RUST_VERSION" "${{ matrix.profile }}" "$features" | sha256sum | cut -c1-16)
+          echo "name=${{ matrix.artifact }}-$digest" >> "$GITHUB_OUTPUT"
+      - name: Reuse a build of the same sources
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if scripts/ci/reuse_artifact.sh "${{ steps.key.outputs.name }}" \
+              "mage_ai/pipeline_services/service/target/${{ matrix.target }}/${{ matrix.profile }}"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Set up Rust
+        if: steps.reuse.outputs.found != 'true'
         run: rustup toolchain install "$RUST_VERSION" --profile minimal
       - uses: Swatinem/rust-cache@v2
+        if: steps.reuse.outputs.found != 'true'
         with:
           shared-key: engine-${{ matrix.id }}
           # The checks build (Polars) stays out of the cache: it would pass the budget.
@@ -455,8 +507,10 @@ jobs:
           workspaces: mage_ai/pipeline_services/service -> target
       # librdkafka (the kafka feature) builds with CMake and includes curl's header.
       - name: Libraries the Kafka connector builds against
+        if: steps.reuse.outputs.found != 'true'
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list && sudo apt-get update -q && sudo apt-get install -y -q cmake libcurl4-openssl-dev
       - name: Build the engine
+        if: steps.reuse.outputs.found != 'true'
         env:
           # A smaller artifact for the debug build; a panic still names its file and line.
           CARGO_PROFILE_DEV_DEBUG: "0"
@@ -477,6 +531,14 @@ jobs:
           name: ${{ matrix.artifact }}
           path: mage_ai/pipeline_services/service/target/${{ matrix.target }}/${{ matrix.profile }}/mage-service
           retention-days: 1
+          if-no-files-found: error
+      # Kept a week under its key, for the runs after this one with the same engine.
+      - uses: actions/upload-artifact@v6
+        if: steps.reuse.outputs.found != 'true'
+        with:
+          name: ${{ steps.key.outputs.name }}
+          path: mage_ai/pipeline_services/service/target/${{ matrix.target }}/${{ matrix.profile }}/mage-service
+          retention-days: 7
           if-no-files-found: error
 
   # Integration tests in parallel jobs, one per group: each starts only its services.
