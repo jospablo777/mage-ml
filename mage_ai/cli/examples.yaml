@@ -569,3 +569,40 @@ pipelines show:
 
     Last runs
       never ran
+pipelines list:
+- title: The project's pipelines, their triggers and last runs
+  run: mage pipelines list demo
+  output: |
+    PIPELINE          TYPE    BLOCKS  TRIGGERS  LAST RUN
+    example_pipeline  python  3       -         never ran
+  runs: true
+pipelines graph:
+- title: The blocks in layers, each with the blocks it waits for
+  run: mage pipelines graph demo example_pipeline
+  output: |
+    example_pipeline  python · 3 blocks · 3 layers
+
+      1 ┬ ◆ load_titanic            loader · python
+        │
+      2 ┼ ◆ fill_in_missing_values  transformer · python  ← load_titanic
+        │
+      3 ┴ ◆ export_titanic_clean    exporter · python     ← fill_in_missing_values
+  runs: true
+pipelines validate:
+- title: Check a pipeline before a run or a deploy (exit 1 when it has a problem)
+  run: mage pipelines validate demo example_pipeline
+  output: |
+    ✔ example_pipeline is valid: 3 blocks, every upstream block found, no cycle, every file there.
+  runs: true
+storage show:
+- title: How much room each area takes, and how much can go
+  run: mage storage show --project demo
+  output: |
+    Rust block builds                            25.8 GB  can go       0 B  ~/.cache/mage/rust/target
+    Rust block programs                           4.8 GB  can go       0 B  ~/.cache/mage/rust/bin
+    Block environments                            8.2 GB  can go    1.2 GB  ~/.cache/mage/environments
+    Runs on the engine (mage run, local runs)        0 B  can go       0 B  demo/.mage/run
+    Block outputs                                    0 B  can go       0 B  ~/.mage_data/demo
+
+    1.2 GB can go: mage storage clean --project demo
+

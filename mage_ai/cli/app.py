@@ -1,10 +1,23 @@
 """The `mage` command: the typer app every command module registers on."""
+import rich
 import typer
 from click import Context
 from rich.markup import escape
 from typer.core import TyperGroup
 
 from mage_ai.data_preparation.repo_manager import ProjectType
+
+
+def configure_output() -> None:
+    """
+    rich.print cut long lines (paths, commands to copy) at 80 columns when the output was not
+    a terminal: a pipe or a log got "...installation manager (optional, recommended): " and
+    the path on the next line (I-1033). A terminal wraps them itself.
+    """
+    rich.reconfigure(soft_wrap=True)
+
+
+configure_output()
 
 
 def _e(value) -> str:

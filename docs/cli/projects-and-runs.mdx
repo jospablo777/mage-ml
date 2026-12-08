@@ -435,6 +435,19 @@ mage pipelines graph [OPTIONS] [PROJECT_PATH] PIPELINE
 | `--status` | color the blocks by the last run's statuses. |
 | `--json` | print JSON (documented keys). |
 
+**The blocks in layers, each with the blocks it waits for**
+
+```bash
+$ mage pipelines graph demo example_pipeline
+example_pipeline  python · 3 blocks · 3 layers
+
+  1 ┬ ◆ load_titanic            loader · python
+    │
+  2 ┼ ◆ fill_in_missing_values  transformer · python  ← load_titanic
+    │
+  3 ┴ ◆ export_titanic_clean    exporter · python     ← fill_in_missing_values
+```
+
 ## mage pipelines list
 
 List a project's pipelines: type, blocks, triggers (active of all) and the last run.
@@ -447,6 +460,14 @@ mage pipelines list [OPTIONS] [PROJECT_PATH]
 | --- | --- |
 | `PROJECT_PATH` | path of the MageML project (the current folder by default). |
 | `--json` | print JSON (documented keys). |
+
+**The project's pipelines, their triggers and last runs**
+
+```bash
+$ mage pipelines list demo
+PIPELINE          TYPE    BLOCKS  TRIGGERS  LAST RUN
+example_pipeline  python  3       -         never ran
+```
 
 ## mage pipelines show
 
@@ -497,6 +518,13 @@ mage pipelines validate [OPTIONS] [PROJECT_PATH] PIPELINE
 | --- | --- |
 | `PROJECT_PATH` | path of the MageML project (the current folder by default). |
 | `PIPELINE` | the pipeline. (required) |
+
+**Check a pipeline before a run or a deploy (exit 1 when it has a problem)**
+
+```bash
+$ mage pipelines validate demo example_pipeline
+✔ example_pipeline is valid: 3 blocks, every upstream block found, no cycle, every file there.
+```
 
 ## mage preview
 

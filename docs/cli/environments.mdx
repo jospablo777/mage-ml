@@ -195,6 +195,19 @@ mage storage show [OPTIONS]
 | `--json` | print JSON. |
 | `--items` | list each area's items. |
 
+**How much room each area takes, and how much can go**
+
+```bash
+$ mage storage show --project demo
+Rust block builds                            25.8 GB  can go       0 B  ~/.cache/mage/rust/target
+Rust block programs                           4.8 GB  can go       0 B  ~/.cache/mage/rust/bin
+Block environments                            8.2 GB  can go    1.2 GB  ~/.cache/mage/environments
+Runs on the engine (mage run, local runs)        0 B  can go       0 B  demo/.mage/run
+Block outputs                                    0 B  can go       0 B  ~/.mage_data/demo
+
+1.2 GB can go: mage storage clean --project demo
+```
+
 ## mage workers assign
 
 Sets the Python worker of several blocks, or of a whole chain, at once.

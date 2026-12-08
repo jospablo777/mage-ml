@@ -1892,7 +1892,13 @@
      "required": false
     }
    ],
-   "examples": []
+   "examples": [
+    {
+     "title": "The blocks in layers, each with the blocks it waits for",
+     "run": "mage pipelines graph demo example_pipeline",
+     "output": "example_pipeline  python · 3 blocks · 3 layers\n\n  1 ┬ ◆ load_titanic            loader · python\n    │\n  2 ┼ ◆ fill_in_missing_values  transformer · python  ← load_titanic\n    │\n  3 ┴ ◆ export_titanic_clean    exporter · python     ← fill_in_missing_values\n"
+    }
+   ]
   },
   {
    "path": "pipelines list",
@@ -1919,7 +1925,13 @@
      "required": false
     }
    ],
-   "examples": []
+   "examples": [
+    {
+     "title": "The project's pipelines, their triggers and last runs",
+     "run": "mage pipelines list demo",
+     "output": "PIPELINE          TYPE    BLOCKS  TRIGGERS  LAST RUN\nexample_pipeline  python  3       -         never ran\n"
+    }
+   ]
   },
   {
    "path": "pipelines show",
@@ -1993,7 +2005,13 @@
      "required": true
     }
    ],
-   "examples": []
+   "examples": [
+    {
+     "title": "Check a pipeline before a run or a deploy (exit 1 when it has a problem)",
+     "run": "mage pipelines validate demo example_pipeline",
+     "output": "✔ example_pipeline is valid: 3 blocks, every upstream block found, no cycle, every file there.\n"
+    }
+   ]
   },
   {
    "path": "preview",
@@ -4568,7 +4586,13 @@
      "required": false
     }
    ],
-   "examples": []
+   "examples": [
+    {
+     "title": "How much room each area takes, and how much can go",
+     "run": "mage storage show --project demo",
+     "output": "Rust block builds                            25.8 GB  can go       0 B  ~/.cache/mage/rust/target\nRust block programs                           4.8 GB  can go       0 B  ~/.cache/mage/rust/bin\nBlock environments                            8.2 GB  can go    1.2 GB  ~/.cache/mage/environments\nRuns on the engine (mage run, local runs)        0 B  can go       0 B  demo/.mage/run\nBlock outputs                                    0 B  can go       0 B  ~/.mage_data/demo\n\n1.2 GB can go: mage storage clean --project demo\n"
+    }
+   ]
   },
   {
    "path": "triggers create",
