@@ -35,6 +35,12 @@
   its menu). Tutorial: [Explore data files](/guides/pipelines/explore-data-files).
 - A file that fails to convert leaves nothing beside the cache (I-1036).
 
+### Known issue
+
+- A Kafka stream with a Python block sometimes started and then read nothing, with no
+  error, in 2 of 16 CI runs (never on a laptop in 105 runs). Stop and start the stream
+  again if it shows no progress after its start. Under investigation.
+
 ### Block outputs that store, show and reach the next block as they were
 
 - A sweep of 43 hard Python values, 23 R values and 23 DuckDB types through every path an
