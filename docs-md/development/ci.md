@@ -143,9 +143,13 @@ services, and fails when one of its tests is skipped.
 | Integration: document stores, caches and Pinot | `mongodb`, `redis`, `pinot` | MongoDB, Redis, Apache Pinot | No | No |
 | Integration: streaming and storage | `kafka`, `rabbitmq`, `ibm_mq`, `nats`, `sqs`, `pubsub`, `activemq`, `opensearch`, `influxdb`, `streaming`, `s3` | The brokers, OpenSearch, InfluxDB, MinIO, and the sinks the streaming tests write to | No | No |
 | Integration: ML and HTTP services | `feast`, `mlflow`, `api` | Feast (with PostgreSQL and Redis), MLflow, the test HTTP API | No | No |
-| MageML: compiled and polyglot pipelines | `chains`, `tutorials`, `benchmark`, `r` | PostgreSQL, MySQL, MinIO, the test HTTP API | Yes | Yes |
+| MageML: compiled pipelines | `chains`, `scheduling`, `workers`, `playground`, `tutorials`, the fusion and Rust pipeline benchmarks | PostgreSQL, MySQL, MinIO, the test HTTP API | Yes | Yes (saves the cache) |
+| MageML: R, checks and resident programs | `r`, `checks`, the resident Rust latency benchmark; the R e2e spec and the unit tests that need the engine or R | PostgreSQL, MySQL, MinIO, the test HTTP API | Yes | Yes (restores) |
 | MageML: pipeline shape study | `topologies` | PostgreSQL, for the warm-up | Yes | Yes |
 | MageML: scheduler soak | `soak`, plain and with block fusion | PostgreSQL, Redis | No | No |
+
+The two MageML pipeline groups were one job of 63 minutes, 33 of them tests (CI1); a test
+(`test_deployment_contracts.py`) checks that each test folder runs in exactly one group.
 
 A new test folder goes into one group in `.github/workflows/build_and_test.yml`, with the
 services it needs. The Rust groups share one build cache (the repository's caches are

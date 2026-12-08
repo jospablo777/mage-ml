@@ -311,6 +311,51 @@ class RVersionTest(unittest.TestCase):
         self.assertIn(f'r_version = "{DEFAULT_R_VERSION}"', test_environment)
 
 
+class IntegrationGroupsTest(unittest.TestCase):
+    """
+    Each folder of integration tests (and each benchmark file) runs in exactly one group of
+    the integration job: a group split in two (CI1) or a new folder must not drop tests or
+    run them twice.
+    """
+
+    # Run by steps of their own, or only on request.
+    OUTSIDE_GROUPS = {
+        'integration_tests/gateway': 'the soak job, make test-gateway',
+        'integration_tests/soak': 'the soak job',
+        'integration_tests/spark': 'the ML group, its Spark step',
+        'integration_tests/benchmark/test_worker_merge_benchmark.py':
+            'only with MAGE_TEST_WORKER_BENCHMARK=1',
+    }
+
+    def test_every_folder_runs_in_one_group(self):
+        import yaml
+
+        workflow = yaml.safe_load((REPO_ROOT / '.github/workflows/build_and_test.yml')
+                                  .read_text(encoding='utf-8'))
+        groups = workflow['jobs']['integration']['strategy']['matrix']['include']
+        owners = {}
+        for group in groups:
+            for path in (group.get('tests') or '').split():
+                owners.setdefault(path.rstrip('/'), []).append(group['id'])
+        root = REPO_ROOT / 'integration_tests'
+        units = []
+        for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+            if not any(folder.rglob('test_*.py')):
+                continue
+            if folder.name == 'benchmark':
+                units += [f'integration_tests/benchmark/{f.name}'
+                          for f in sorted(folder.glob('test_*.py'))]
+            else:
+                units.append(f'integration_tests/{folder.name}')
+        for unit in units:
+            with self.subTest(unit):
+                if unit in self.OUTSIDE_GROUPS:
+                    self.assertNotIn(unit, owners)
+                else:
+                    self.assertEqual(len(owners.get(unit, [])), 1,
+                                     f'{unit} runs in {owners.get(unit, [])}')
+
+
 class RustVersionTest(unittest.TestCase):
     """
     The ColumnAtlas extension compiles with one Rust version in local builds, the image
