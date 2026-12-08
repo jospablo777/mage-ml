@@ -98,8 +98,14 @@ def test_metadata_routes_messages_with_their_keys_and_times(
                          MAGE_ENGINE_PATH=str(stream_service_binary()),
                          MAGE_STREAM_RUNTIME='engine'),
             )
-        even = read_all(kafka_bootstrap, topics[1], 20)
-        odd = read_all(kafka_bootstrap, odd_topic, 20)
+        try:
+            even = read_all(kafka_bootstrap, topics[1], 20)
+            odd = read_all(kafka_bootstrap, odd_topic, 20)
+        except AssertionError as error:
+            # A timeout said only "timed out" (CI, 2026-12-08): the stream's own log says why.
+            state = 'is running' if run.poll() is None else 'ended'
+            raise AssertionError(f'{error}; the stream {state}:\n'
+                                 f'{log_path.read_text()[-4000:]}') from error
         log_text = log_path.read_text()
         assert 'runs on the engine' in log_text, log_text[-3000:]
         for records, parity in ((even, 0), (odd, 1)):
