@@ -168,7 +168,7 @@ function GroupsOfBlocks({
               <Text default key={`model-${filePath}`} monospace small>
                 {filePath}
               </Text>,
-              <FlexContainer justifyContent="flex-end">
+              <FlexContainer key="cell-171" justifyContent="flex-end">
                 <Button
                   compact
                   onClick={(e) => {

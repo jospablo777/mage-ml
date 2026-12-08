@@ -113,11 +113,12 @@ function BookmarkValues({
         pipeline_run: pipelineRun,
         pipeline_schedule: pipelineSchedule,
         streams,
-      }) => {
+      }, idx: number) => {
         const blockUUID = block?.uuid;
 
         return (
           <SetupSection
+            key={`${blockUUID}-${idx}`}
             title={(
               <Text
                 color={getColorsForBlockType(
@@ -139,6 +140,7 @@ function BookmarkValues({
 
                 return (
                   <AccordionPanel
+                    key={streamID}
                     noBorderRadius
                     noPaddingContent
                     title={(

@@ -252,18 +252,18 @@ function BlockDetail({
               noHeader
               rows={[
                 [
-                  <Text default monospace small>
+                  <Text key="cell-255" default monospace small>
                     Model file
                   </Text>,
-                  <Text monospace small>
+                  <Text key="cell-258" monospace small>
                     {model?.filePath}
                   </Text>,
                 ],
                 [
-                  <Text default monospace small>
+                  <Text key="cell-263" default monospace small>
                     Directory
                   </Text>,
-                  <Text monospace small>
+                  <Text key="cell-266" monospace small>
                     {model?.directory}
                   </Text>,
                 ],
@@ -271,10 +271,10 @@ function BlockDetail({
               ].concat(modelSchema?.schema?.file_path
                 ? [
                   [
-                    <Text default monospace small>
+                    <Text key="cell-274" default monospace small>
                       Schema file
                     </Text>,
-                    <Text monospace small>
+                    <Text key="cell-277" monospace small>
                       {modelSchema?.schema?.file_path}
                     </Text>,
                   ],
@@ -424,10 +424,10 @@ function BlockDetail({
               noHeader
               rows={[
                 [
-                  <Text default monospace small>
+                  <Text key="cell-427" default monospace small>
                     File
                   </Text>,
-                  <Text monospace small>
+                  <Text key="cell-430" monospace small>
                     {model?.fullPath}
                   </Text>,
                 ],

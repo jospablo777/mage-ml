@@ -279,7 +279,7 @@ function LeftRightForm({
                   </Text>']
                 </Text>
               )}{leftObjectKeys?.map((key: string) => (
-                 <Text monospace muted xsmall>
+                 <Text key={key} monospace muted xsmall>
                    ['<Text default inline monospace xsmall>
                      {key}
                    </Text>']

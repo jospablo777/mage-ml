@@ -391,6 +391,7 @@ function GlobalHookDetail({
 
       return (
         <AccordionPanel
+          key={`${block?.uuid || blockProp?.uuid}-${key}-${idx}`}
           noBorderRadius
           noPaddingContent
           title={(
@@ -405,7 +406,7 @@ function GlobalHookDetail({
 
               <Text default monospace>
                 {key || '{object}'}{keys?.length >= 1 && keys?.map(key2 => (
-                  <Text default inline monospace>
+                  <Text default inline key={key2} monospace>
                     ['{key2}']
                   </Text>
                 ))}

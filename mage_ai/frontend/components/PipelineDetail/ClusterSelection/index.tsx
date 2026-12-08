@@ -338,7 +338,7 @@ function ClusterSelection() {
                 <Text {...TEXT_PROPS_SHARED} key="id">
                   {id}
                 </Text>,
-                <Text
+                <Text key="cell-341"
                   {...TEXT_PROPS_SHARED}
                   danger={[
                     ClusterStatusStateEnum.TERMINATED_WITH_ERRORS,

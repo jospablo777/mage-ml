@@ -169,7 +169,7 @@ function PredicateGroup({
                             </Text>']
                           </Text>
                         )}{leftObjectKeys?.map((key: string) => (
-                           <Text monospace muted small>
+                           <Text key={key} monospace muted small>
                              ['<Text default inline monospace small>
                                {key}
                              </Text>']
@@ -215,7 +215,7 @@ function PredicateGroup({
                                 </Text>']
                               </Text>
                             )}{rightObjectKeys?.map((key: string) => (
-                               <Text monospace muted small>
+                               <Text key={key} monospace muted small>
                                  ['<Text default inline monospace small>
                                    {key}
                                  </Text>']

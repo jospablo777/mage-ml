@@ -102,26 +102,26 @@ function BlocksDetails({
           noHeader
           rows={[
             [
-              <Text default monospace small>
+              <Text key="cell-105" default monospace small>
                 Name
               </Text>,
-              <Text monospace rightAligned small>
+              <Text key="cell-108" monospace rightAligned small>
                 {project?.name}
               </Text>,
             ],
             [
-              <Text default monospace small>
+              <Text key="cell-113" default monospace small>
                 Models paths
               </Text>,
-              <Text monospace rightAligned small>
+              <Text key="cell-116" monospace rightAligned small>
                 {modelPaths?.join(', ')}
               </Text>,
             ],
             [
-              <Text default monospace small>
+              <Text key="cell-121" default monospace small>
                 Models
               </Text>,
-              <Text monospace rightAligned small>
+              <Text key="cell-124" monospace rightAligned small>
                 {models?.length || 0}
               </Text>,
             ],
