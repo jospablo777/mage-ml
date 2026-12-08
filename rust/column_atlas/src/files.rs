@@ -135,20 +135,7 @@ fn write(frame: LazyFrame, target: &str) -> PolarsResult<()> {
 /// `{"as_text": "<why every column was read as text>"}`; a workbook's adds `"sheet"` and
 /// `"sheets"`.
 pub fn convert_text_table(source: &str, target: &str) -> Result<Value, AtlasError> {
-    let temporary = [format!("{target}.plain"), format!("{target}.jsonl")];
-    let result = guarded(source, || convert_unguarded(source, target, &temporary));
-    for path in &temporary {
-        let _ = std::fs::remove_file(path);
-    }
-    result.map_err(|e| e.without_path(target))
-}
-
-fn convert_unguarded(
-    source: &str,
-    target: &str,
-    temporary: &[String; 2],
-) -> Result<Value, AtlasError> {
-    let Some((mut format, compression)) = source_format(source) else {
+    let Some((format, compression)) = source_format(source) else {
         return Err(AtlasError::invalid(
             "Only CSV, TSV, JSON, JSON lines and Excel files are converted",
         ));
@@ -156,11 +143,42 @@ fn convert_unguarded(
     if !Path::new(source).is_file() {
         return Err(AtlasError::invalid("The file does not exist"));
     }
-    let partial = format!("{target}.partial");
+    // The conversion's files in a folder of its own, removed whole at the end: Polars'
+    // streaming sink created the partial file after a failed attempt had removed it, and it
+    // stayed beside the cache (I-1036, Linux CI). A file written after the folder is gone
+    // cannot be created.
+    let work = format!(
+        "{target}.work-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    );
+    std::fs::create_dir_all(&work)
+        .map_err(|error| AtlasError::engine(format!("The conversion's folder: {error}")))?;
+    let temporary = [
+        format!("{work}/plain"),
+        format!("{work}/lines.jsonl"),
+        format!("{work}/converted.parquet"),
+    ];
+    let result = guarded(source, || {
+        convert_unguarded(source, target, (format, compression), &temporary)
+    });
+    let _ = std::fs::remove_dir_all(&work);
+    result.map_err(|e| e.without_path(target).without_path(&work))
+}
+
+fn convert_unguarded(
+    source: &str,
+    target: &str,
+    (mut format, compression): (TextFormat, Option<Compression>),
+    temporary: &[String; 3],
+) -> Result<Value, AtlasError> {
+    let partial = &temporary[2];
     if format == TextFormat::Excel {
         let (frame, sheet, sheets) = crate::excel::first_sheet(source)?;
-        write_frame(frame, &partial)?;
-        keep(&partial, target)?;
+        write_frame(frame, partial)?;
+        keep(partial, target)?;
         return Ok(json!({ "as_text": null, "sheet": sheet, "sheets": sheets }));
     }
     let mut text = source.to_string();
@@ -174,8 +192,8 @@ fn convert_unguarded(
         format = TextFormat::JsonLines;
     }
     let attempt = |all_text: bool| -> Result<(), AtlasError> {
-        let _ = std::fs::remove_file(&partial);
-        let result = scan(&text, format, all_text).and_then(|frame| write(frame, &partial));
+        let _ = std::fs::remove_file(partial);
+        let result = scan(&text, format, all_text).and_then(|frame| write(frame, partial));
         result.map_err(|error| {
             AtlasError::from(error)
                 .without_path(&text)
@@ -186,12 +204,12 @@ fn convert_unguarded(
     if let Err(error) = attempt(false) {
         let retry = matches!(format, TextFormat::Csv(_)) && attempt(true).is_ok();
         if !retry {
-            let _ = std::fs::remove_file(&partial);
+            let _ = std::fs::remove_file(partial);
             return Err(AtlasError::invalid(describe(error.message())));
         }
         as_text = Some(describe(error.message()));
     }
-    keep(&partial, target)?;
+    keep(partial, target)?;
     Ok(json!({ "as_text": as_text }))
 }
 

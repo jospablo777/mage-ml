@@ -21,6 +21,7 @@ Settings:
 import hashlib
 import json
 import os
+import shutil
 import threading
 import time
 from dataclasses import dataclass
@@ -336,6 +337,9 @@ class Converter:
                     os.unlink(leftover)
                 except OSError:
                     pass
+            # The conversion's own folder (column_atlas files.rs, I-1036).
+            for folder in converting.parent.glob(f'{converting.name}.work-*'):
+                shutil.rmtree(folder, ignore_errors=True)
             message = (
                 f'Reading the file took longer than {int(self.timeout_seconds)} seconds; raise '
                 'MAGE_COLUMN_ATLAS_CONVERT_TIMEOUT_SECONDS to open it'
