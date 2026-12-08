@@ -215,3 +215,5 @@ integration_tests/soak-fusion-results.xml
 integration_tests/benchmark/results/
 integration_tests/.certs/
 test-traces/
+# Reports of scripts/linux/campaign.py
+campaign-*/

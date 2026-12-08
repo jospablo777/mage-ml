@@ -327,6 +327,21 @@ class IntegrationGroupsTest(unittest.TestCase):
             'only with MAGE_TEST_WORKER_BENCHMARK=1',
     }
 
+    def test_the_linux_campaign_runs_the_groups_ci_runs(self):
+        """scripts/linux/campaign.py reads the workflow's groups: each has what it uses."""
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            'campaign', REPO_ROOT / 'scripts' / 'linux' / 'campaign.py')
+        campaign = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(campaign)
+        groups = campaign.integration_groups()
+        self.assertIn('sql', [g['id'] for g in groups])
+        for group in groups:
+            with self.subTest(group['id']):
+                self.assertTrue(group.get('name'))
+                self.assertTrue(group.get('tests') or group['id'] == 'soak')
+
     def test_every_folder_runs_in_one_group(self):
         import yaml
 
