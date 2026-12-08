@@ -15,6 +15,15 @@ use super::{
 pub(crate) type ChainOutcome =
     Result<(Vec<Value>, Vec<ChainBlockResult>), (BlockFailure, Option<String>)>;
 
+/// A failed attempt, counted against its block: the block, its retry settings and how
+/// often it failed.
+struct FailedAttempt {
+    block: String,
+    settings: mage_service_core::manifest::Retry,
+    failed_times: u32,
+    message: String,
+}
+
 pub(crate) struct ChainTask {
     pub(crate) service: Arc<Service>,
     pub(crate) kind: ChainKind,
@@ -33,7 +42,6 @@ pub(crate) struct ChainTask {
 impl ChainTask {
     pub(crate) async fn run(self) -> BlockOutcome {
         let head = &self.blocks[0];
-        let tail = &self.blocks[self.blocks.len() - 1];
         // A failed block retries with its own settings; the chain runs again from its
         // first block, since the outputs in between are not kept.
         let attempts: u32 = self.blocks.iter().map(|b| b.retry.retries + 1).sum();
@@ -44,8 +52,62 @@ impl ChainTask {
             .map(|b| b.timeout_seconds)
             .sum::<Option<u64>>()
             .map(Duration::from_secs);
+        self.announce();
+        let mut failure: (String, Option<String>) = (String::new(), None);
+        for attempt in 1..=attempts {
+            if self.cancel.is_cancelled() {
+                break;
+            }
+            if attempt > 1 {
+                self.log.info(
+                    Some(&head.uuid),
+                    &format!("Attempt {attempt} of {attempts} of the chain."),
+                );
+            }
+            let (ran, chain_started) = match self.attempt(attempt, timeout).await {
+                Ok(ran) => ran,
+                Err(message) => {
+                    failure = (message, None);
+                    break;
+                }
+            };
+            match ran {
+                Ok((records, seconds)) => {
+                    return self.completed(records, &seconds, chain_started);
+                }
+                Err((block_failure, block)) => {
+                    let retryable = block_failure.retryable;
+                    let retry = self.failed_attempt(block_failure, block.as_deref(), &mut failures);
+                    failure = (retry.message, block);
+                    if !retryable
+                        || retry.failed_times > retry.settings.retries
+                        || attempt == attempts
+                        || self.cancel.is_cancelled()
+                    {
+                        break;
+                    }
+                    let delay = retry.settings.delay(retry.failed_times + 1);
+                    self.log.info(
+                        Some(&retry.block),
+                        &format!("Retrying the chain in {delay:.1} s."),
+                    );
+                    tokio::select! {
+                        () = tokio::time::sleep(Duration::from_secs_f64(delay)) => {}
+                        () = self.cancel.cancelled() => break,
+                    }
+                }
+            }
+        }
+        if self.cancel.is_cancelled() {
+            return self.cancelled();
+        }
+        self.failed(failure)
+    }
+
+    /// Says which blocks run together, and how.
+    fn announce(&self) {
         self.log.info(
-            Some(&head.uuid),
+            Some(&self.blocks[0].uuid),
             &format!(
                 "Runs with {} as one {} of {} blocks.",
                 self.blocks[1..]
@@ -60,205 +122,194 @@ impl ChainTask {
                 self.blocks.len()
             ),
         );
-        let mut failure: (String, Option<String>) = (String::new(), None);
-        for attempt in 1..=attempts {
-            if self.cancel.is_cancelled() {
-                break;
-            }
-            for block in &self.blocks {
-                let _ = self
-                    .service
-                    .ledger
-                    .start_block(&self.run_id, &block.uuid, attempt);
-            }
-            if attempt > 1 {
-                self.log.info(
-                    Some(&head.uuid),
-                    &format!("Attempt {attempt} of {attempts} of the chain."),
-                );
-            }
-            let _ = std::fs::remove_dir_all(&self.output_dir);
-            if let Err(error) = std::fs::create_dir_all(&self.output_dir) {
-                failure = (
-                    format!("could not create {}: {error}", self.output_dir.display()),
-                    None,
-                );
-                break;
-            }
-            let chain_started = crate::ledger::now();
-            let members: Vec<&Block> = self.blocks.iter().collect();
-            let mut span = attempt_span(
-                self.trace,
-                format!("chain {}", head.uuid),
-                &members,
-                attempt,
-            );
-            let lineage: Vec<Option<Attempt>> = self
-                .blocks
-                .iter()
-                .map(|b| {
-                    Attempt::start(
-                        &self.pipeline_uuid,
-                        &self.run_id,
-                        &b.uuid,
-                        b.language.as_str(),
-                        &b.upstream,
-                    )
-                })
-                .collect();
-            let ran = self.run_once(timeout, span.traceparent()).await;
-            self.finish_lineage(lineage, &ran);
-            match &ran {
-                Ok((records, _)) => span.set(
-                    "mage.outputs",
-                    i64::try_from(records.len()).unwrap_or(i64::MAX),
-                ),
-                Err((failure, block)) => {
-                    if let Some(block) = block {
-                        span.set("mage.block", block.clone());
-                    }
-                    span.fail(&failure.message);
-                }
-            }
-            span.end();
-            match ran {
-                Ok((records, seconds)) => {
-                    let chain_finished = crate::ledger::now();
-                    // The spans follow one another with the times the chain measured,
-                    // laid back from the chain's end; the first block starts with the
-                    // chain, so it carries the worker's start-up and the input reads, and
-                    // the spans add up to the chain's time.
-                    let mut starts = vec![chain_started; self.blocks.len()];
-                    let mut boundary = chain_finished;
-                    for position in (1..self.blocks.len()).rev() {
-                        let part = seconds.get(position).map_or(0.0, |p| p.seconds);
-                        boundary = (boundary
-                            - chrono::Duration::microseconds(mage_num::f64_to_i64(part * 1e6)))
-                        .max(chain_started);
-                        starts[position] = boundary;
-                    }
-                    for (position, block) in self.blocks.iter().enumerate() {
-                        let last = position + 1 == self.blocks.len();
-                        let part = seconds.get(position).cloned().unwrap_or_default();
-                        let (elapsed, planned) = (part.seconds, part.planned);
-                        // The block whose computation ran this block's query too.
-                        let computed_in = self.blocks[position..]
-                            .iter()
-                            .zip(&seconds[position.min(seconds.len())..])
-                            .find(|(_, part)| !part.planned)
-                            .map_or(tail.uuid.as_str(), |(b, _)| b.uuid.as_str());
-                        let block_finished = if last {
-                            chain_finished
-                        } else {
-                            starts[position + 1]
-                        };
-                        let outputs = if last { &records } else { &part.outputs };
-                        let _ = self.service.ledger.finish_chained_block(
-                            &self.run_id,
-                            &block.uuid,
-                            starts[position],
-                            block_finished,
-                            outputs,
-                        );
-                        let _ =
-                            std::fs::remove_dir_all(self.checkpoints.join(sanitize(&block.uuid)));
-                        self.service
-                            .keep_outputs(&self.run_id, &block.uuid, outputs);
-                        let message = if planned {
-                            format!(
-                                "Planned in the compiled chain; its work ran with {computed_in}."
-                            )
-                        } else {
-                            chain_block_message(
-                                elapsed,
-                                position,
-                                (block_finished - starts[position]).num_microseconds(),
-                            )
-                        };
-                        self.log.info(Some(&block.uuid), &message);
-                        self.service.observe_block(
-                            &self.pipeline_uuid,
-                            &block.uuid,
-                            Duration::from_secs_f64(elapsed),
-                            true,
-                        );
-                    }
-                    return BlockOutcome {
-                        block: tail.uuid.clone(),
-                        result: Ok(records),
-                        cancelled: false,
-                        skipped: false,
-                    };
-                }
-                Err((
-                    BlockFailure {
-                        message,
-                        details,
-                        retryable,
-                    },
-                    block,
-                )) => {
-                    let failed = block.clone().unwrap_or_else(|| head.uuid.clone());
-                    self.service
-                        .observe_block(&self.pipeline_uuid, &failed, Duration::ZERO, false);
-                    let mut text = message.clone();
-                    if !details.is_empty() {
-                        text.push('\n');
-                        text.push_str(details.trim_end());
-                    }
-                    self.log.error(Some(&failed), &text);
-                    let settings = self
-                        .blocks
-                        .iter()
-                        .find(|b| b.uuid == failed)
-                        .unwrap_or(head)
-                        .retry
-                        .clone();
-                    let failed_times = failures.entry(failed.clone()).or_insert(0);
-                    *failed_times += 1;
-                    let failed_times = *failed_times;
-                    failure = (message, block);
-                    if !retryable
-                        || failed_times > settings.retries
-                        || attempt == attempts
-                        || self.cancel.is_cancelled()
-                    {
-                        break;
-                    }
-                    let delay = settings.delay(failed_times + 1);
-                    self.log.info(
-                        Some(&failed),
-                        &format!("Retrying the chain in {delay:.1} s."),
-                    );
-                    tokio::select! {
-                        () = tokio::time::sleep(Duration::from_secs_f64(delay)) => {}
-                        () = self.cancel.cancelled() => break,
-                    }
-                }
-            }
+    }
+
+    /// One attempt of the chain, with its block runs started, its span and its lineage, and
+    /// when it started; Err when its output folder cannot be made.
+    async fn attempt(
+        &self,
+        attempt: u32,
+        timeout: Option<Duration>,
+    ) -> Result<(ChainOutcome, chrono::DateTime<chrono::Utc>), String> {
+        let head = &self.blocks[0];
+        for block in &self.blocks {
+            let _ = self
+                .service
+                .ledger
+                .start_block(&self.run_id, &block.uuid, attempt);
         }
-        let cancelled = self.cancel.is_cancelled();
-        let (message, block) = failure;
-        if cancelled {
-            for block in &self.blocks {
-                let _ = self.service.ledger.finish_block(
+        let _ = std::fs::remove_dir_all(&self.output_dir);
+        std::fs::create_dir_all(&self.output_dir)
+            .map_err(|error| format!("could not create {}: {error}", self.output_dir.display()))?;
+        let started = crate::ledger::now();
+        let members: Vec<&Block> = self.blocks.iter().collect();
+        let mut span = attempt_span(
+            self.trace,
+            format!("chain {}", head.uuid),
+            &members,
+            attempt,
+        );
+        let lineage: Vec<Option<Attempt>> = self
+            .blocks
+            .iter()
+            .map(|b| {
+                Attempt::start(
+                    &self.pipeline_uuid,
                     &self.run_id,
-                    &block.uuid,
-                    BlockStatus::Cancelled,
-                    Some("the run was cancelled"),
-                    &[],
-                );
+                    &b.uuid,
+                    b.language.as_str(),
+                    &b.upstream,
+                )
+            })
+            .collect();
+        let ran = self.run_once(timeout, span.traceparent()).await;
+        self.finish_lineage(lineage, &ran);
+        match &ran {
+            Ok((records, _)) => span.set(
+                "mage.outputs",
+                i64::try_from(records.len()).unwrap_or(i64::MAX),
+            ),
+            Err((failure, block)) => {
+                if let Some(block) = block {
+                    span.set("mage.block", block.clone());
+                }
+                span.fail(&failure.message);
             }
-            return BlockOutcome {
-                block: head.uuid.clone(),
-                result: Err("the run was cancelled".into()),
-                cancelled: true,
-                skipped: false,
-            };
         }
-        // The blocks before the one that failed returned; the run marks the ones after it
-        // upstream_failed.
-        let failed = block.unwrap_or_else(|| head.uuid.clone());
+        span.end();
+        Ok((ran, started))
+    }
+
+    /// Finishes every block run of a chain that completed, each with its part of the
+    /// chain's time and its outputs.
+    fn completed(
+        &self,
+        records: Vec<Value>,
+        seconds: &[ChainBlockResult],
+        chain_started: chrono::DateTime<chrono::Utc>,
+    ) -> BlockOutcome {
+        let tail = &self.blocks[self.blocks.len() - 1];
+        let chain_finished = crate::ledger::now();
+        // The spans follow one another with the times the chain measured, laid back from
+        // the chain's end; the first block starts with the chain, so it carries the
+        // worker's start-up and the input reads, and the spans add up to the chain's time.
+        let mut starts = vec![chain_started; self.blocks.len()];
+        let mut boundary = chain_finished;
+        for position in (1..self.blocks.len()).rev() {
+            let part = seconds.get(position).map_or(0.0, |p| p.seconds);
+            boundary = (boundary
+                - chrono::Duration::microseconds(mage_num::f64_to_i64(part * 1e6)))
+            .max(chain_started);
+            starts[position] = boundary;
+        }
+        for (position, block) in self.blocks.iter().enumerate() {
+            let last = position + 1 == self.blocks.len();
+            let part = seconds.get(position).cloned().unwrap_or_default();
+            let (elapsed, planned) = (part.seconds, part.planned);
+            // The block whose computation ran this block's query too.
+            let computed_in = self.blocks[position..]
+                .iter()
+                .zip(&seconds[position.min(seconds.len())..])
+                .find(|(_, part)| !part.planned)
+                .map_or(tail.uuid.as_str(), |(b, _)| b.uuid.as_str());
+            let block_finished = if last {
+                chain_finished
+            } else {
+                starts[position + 1]
+            };
+            let outputs = if last { &records } else { &part.outputs };
+            let _ = self.service.ledger.finish_chained_block(
+                &self.run_id,
+                &block.uuid,
+                starts[position],
+                block_finished,
+                outputs,
+            );
+            let _ = std::fs::remove_dir_all(self.checkpoints.join(sanitize(&block.uuid)));
+            self.service
+                .keep_outputs(&self.run_id, &block.uuid, outputs);
+            let message = if planned {
+                format!("Planned in the compiled chain; its work ran with {computed_in}.")
+            } else {
+                chain_block_message(
+                    elapsed,
+                    position,
+                    (block_finished - starts[position]).num_microseconds(),
+                )
+            };
+            self.log.info(Some(&block.uuid), &message);
+            self.service.observe_block(
+                &self.pipeline_uuid,
+                &block.uuid,
+                Duration::from_secs_f64(elapsed),
+                true,
+            );
+        }
+        BlockOutcome {
+            block: tail.uuid.clone(),
+            result: Ok(records),
+            cancelled: false,
+            skipped: false,
+        }
+    }
+
+    /// Logs a failed attempt and counts it against the block that failed.
+    fn failed_attempt(
+        &self,
+        failure: BlockFailure,
+        block: Option<&str>,
+        failures: &mut HashMap<String, u32>,
+    ) -> FailedAttempt {
+        let head = &self.blocks[0];
+        let failed = block.unwrap_or(&head.uuid).to_string();
+        self.service
+            .observe_block(&self.pipeline_uuid, &failed, Duration::ZERO, false);
+        let mut text = failure.message.clone();
+        if !failure.details.is_empty() {
+            text.push('\n');
+            text.push_str(failure.details.trim_end());
+        }
+        self.log.error(Some(&failed), &text);
+        let settings = self
+            .blocks
+            .iter()
+            .find(|b| b.uuid == failed)
+            .unwrap_or(head)
+            .retry
+            .clone();
+        let failed_times = failures.entry(failed.clone()).or_insert(0);
+        *failed_times += 1;
+        FailedAttempt {
+            failed_times: *failed_times,
+            block: failed,
+            settings,
+            message: failure.message,
+        }
+    }
+
+    /// Every block run cancelled.
+    fn cancelled(&self) -> BlockOutcome {
+        for block in &self.blocks {
+            let _ = self.service.ledger.finish_block(
+                &self.run_id,
+                &block.uuid,
+                BlockStatus::Cancelled,
+                Some("the run was cancelled"),
+                &[],
+            );
+        }
+        BlockOutcome {
+            block: self.blocks[0].uuid.clone(),
+            result: Err("the run was cancelled".into()),
+            cancelled: true,
+            skipped: false,
+        }
+    }
+
+    /// The blocks before the one that failed returned; the run marks the ones after it
+    /// `upstream_failed`.
+    fn failed(&self, (message, block): (String, Option<String>)) -> BlockOutcome {
+        let failed = block.unwrap_or_else(|| self.blocks[0].uuid.clone());
         for block in &self.blocks {
             if block.uuid == failed {
                 let _ = self.service.ledger.finish_block(
