@@ -36,6 +36,7 @@ PACKAGES = {
         'mage_ai/data_preparation/models/block/rust/sdk',
         'mage_ai/pipeline_services/service/crates/checks',
         'mage_ai/pipeline_services/service/crates/log-window',
+        'mage_ai/pipeline_services/service/crates/num',
         'mage_ai/pipeline_services/service/crates/core',
     ]),
     # The mage command's Rust front end; commands.json in it comes from mage_ai/cli.

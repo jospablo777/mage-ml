@@ -32,6 +32,8 @@ cache-keys = [
   { file = "../../mage_ai/pipeline_services/service/crates/checks/src/**/*.rs" },
   { file = "../../mage_ai/pipeline_services/service/crates/log-window/Cargo.toml" },
   { file = "../../mage_ai/pipeline_services/service/crates/log-window/src/**/*.rs" },
+  { file = "../../mage_ai/pipeline_services/service/crates/num/Cargo.toml" },
+  { file = "../../mage_ai/pipeline_services/service/crates/num/src/**/*.rs" },
   { file = "../../mage_ai/pipeline_services/service/crates/core/Cargo.toml" },
   { file = "../../mage_ai/pipeline_services/service/crates/core/src/**/*.rs" },
 ]
