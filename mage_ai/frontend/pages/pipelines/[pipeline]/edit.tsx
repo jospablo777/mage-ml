@@ -229,6 +229,11 @@ function PipelineDetailPage({
     upstreamBlocks: null,
   });
   const [runningBlocks, setRunningBlocks] = useState<BlockType[]>([]);
+  // The blocks running now, for run functions a shortcut kept from an earlier render: one
+  // kept while its block ran took the block for running after its run ended, and the run
+  // asked for again did nothing (G1).
+  const runningBlocksRef = useRef<BlockType[]>([]);
+  runningBlocksRef.current = runningBlocks;
   const [selectedBlock, setSelectedBlockState] = useState<BlockType>(null);
   const [selectedBlockDetails, setSelectedBlockDetails] = useState<{
     block?: {
@@ -2775,8 +2780,12 @@ function PipelineDetailPage({
       upstream_blocks: upstreamBlocks,
       uuid,
     } = block;
-    const isAlreadyRunning = runningBlocks.find(({ uuid: uuid2 }) => uuid === uuid2);
+    const isAlreadyRunning = runningBlocksRef.current.find(({ uuid: uuid2 }) => uuid === uuid2);
 
+    if (isAlreadyRunning && !ignoreAlreadyRunning) {
+      // Said where tests and a person can see it: a run that did nothing left no trace.
+      console.warn(`Not run: ${uuid} is still running in the editor.`);
+    }
     if (!isAlreadyRunning || ignoreAlreadyRunning) {
       const localStorageBlockOutputLogsKey =
         `${LOCAL_STORAGE_KEY_PIPELINE_EDIT_BLOCK_OUTPUT_LOGS}_${pipeline?.uuid}`;
@@ -2800,9 +2809,12 @@ function PipelineDetailPage({
 
       // @ts-ignore
       setMessages((messagesPrevious) => {
-        delete messagesPrevious[uuid];
+        // A new object: deleting from the old one changed nothing React sees, so the
+        // block kept showing its earlier output until the run sent something.
+        const messagesKept = { ...messagesPrevious };
+        delete messagesKept[uuid];
 
-        return messagesPrevious;
+        return messagesKept;
       });
 
       setTextareaFocused(false);
@@ -2829,7 +2841,6 @@ function PipelineDetailPage({
   }, [
     fetchPipeline,
     pipeline,
-    runningBlocks,
     sendMessage,
     setMessages,
     setRunningBlocks,

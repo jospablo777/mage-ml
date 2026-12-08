@@ -304,6 +304,10 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
         ))
 
     async def __on_message(self, message: Dict):
+        if isinstance(message.get('uuid'), str) and 'code' in message:
+            # With "Sent to the kernel" below: a run that never reached the kernel (CI, G1)
+            # said nothing about whether the editor had sent it.
+            logger.info(f'[{message["uuid"]}] Run received from the editor')
         api_key = message.get('api_key')
         token = message.get('token')
 

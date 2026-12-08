@@ -186,3 +186,40 @@ def go_quiet(*args, **kwargs):
     await api.deletePipelineAndFiles(uuid);
   }
 });
+
+test('a block interrupted while it runs runs again from the keyboard', async ({ page }) => {
+  // Ctrl+Enter kept the run function of the moment the block started: the editor took the
+  // block for running after its run ended, and the next Ctrl+Enter did nothing (CI: the
+  // block MageML asked to run again after a new kernel never ran; G1).
+  test.setTimeout(120000);
+  const flag = `/tmp/mage_rerun_${SUFFIX}`;
+  const uuid = await api.createPipeline(`ui_kernel_rerun_${SUFFIX}`);
+  await api.addBlock(uuid, {
+    content: `
+import os
+import time
+
+@transformer
+def rerun(*args, **kwargs):
+    if not os.path.exists('${flag}'):
+        open('${flag}', 'w').close()
+        print('first run ' + 'waits')
+        time.sleep(3600)
+    print('second run ' + 'ran')
+`,
+    name: `rerun_${SUFFIX}`,
+    type: 'transformer',
+  });
+  try {
+    await page.goto(`/pipelines/${uuid}/edit`);
+    await run(page, 0);
+    await expect(page.getByText('first run waits').first()).toBeVisible({ timeout: 60000 });
+    await page.getByRole('button', { exact: true, name: 'Run' }).click();
+    await page.getByText('Interrupt kernel', { exact: true }).click();
+    await expect(page.getByText(/KeyboardInterrupt/).first()).toBeVisible({ timeout: 30000 });
+    await run(page, 0);
+    await expect(page.getByText('second run ran').first()).toBeVisible({ timeout: 60000 });
+  } finally {
+    await api.deletePipelineAndFiles(uuid);
+  }
+});
