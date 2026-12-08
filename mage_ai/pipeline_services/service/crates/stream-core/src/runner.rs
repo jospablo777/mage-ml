@@ -23,6 +23,7 @@
 //! aborts the transaction, and a restart reads from the committed positions.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 use crate::ids::{AssignmentEpoch, BatchId, BatchMeta, PartitionId, SinkId};
@@ -270,28 +271,16 @@ impl RunnerMachine {
             return Vec::new();
         }
         let mut effects = Vec::new();
+        if self.apply(event, &mut effects).is_continue() {
+            self.settle(&mut effects);
+        }
+        effects
+    }
+
+    /// The event's own effects; Break when the step ends with them.
+    fn apply(&mut self, event: Event, effects: &mut Vec<Effect>) -> ControlFlow<()> {
         match event {
-            Event::Assigned { partition, epoch } => match self.tracker.assign(partition, epoch) {
-                Ok(dropped) => {
-                    // Assigned again before the revoke finished: that revoke is over.
-                    if let Some(old) = self.draining.remove(&partition) {
-                        effects.push(Effect::Revoked {
-                            partition,
-                            epoch: old,
-                        });
-                    }
-                    self.paused.remove(&partition);
-                    self.forget(&dropped);
-                    if !dropped.is_empty() {
-                        effects.push(Effect::Cancel(dropped));
-                    }
-                }
-                Err(stale) => effects.push(Effect::Alert(format!(
-                    "the source assigned partition {} in epoch {}, not above epoch {}; the \
-                     assignment is ignored",
-                    stale.partition.0, stale.epoch.0, stale.highest.0
-                ))),
-            },
+            Event::Assigned { partition, epoch } => self.assigned(partition, epoch, effects),
             Event::Revoking { partition, epoch } => {
                 if self.tracker.epoch(partition) == Some(epoch) {
                     // Finished below once nothing of the partition is in flight.
@@ -303,94 +292,23 @@ impl RunnerMachine {
             }
             Event::RevokeDeadline { partition, epoch } => {
                 if self.draining.get(&partition) == Some(&epoch) {
-                    self.release(partition, epoch, &mut effects);
+                    self.release(partition, epoch, effects);
                 }
             }
-            Event::BatchRead(meta) => {
-                let id = meta.id;
-                if self.draining.get(&id.partition) == Some(&id.epoch) {
-                    effects.push(Effect::Cancel(vec![id]));
-                    return effects;
-                }
-                match self.tracker.admit(meta) {
-                    Admission::Stale => effects.push(Effect::Cancel(vec![id])),
-                    Admission::Admitted { pause } => {
-                        effects.push(Effect::Transform(id));
-                        if pause && self.paused.insert(id.partition) {
-                            effects.push(Effect::Pause(id.partition));
-                        }
-                    }
-                }
-            }
-            Event::TimerBatch(meta) => {
-                let id = meta.id;
-                if self.stopping || self.draining.contains_key(&id.partition) {
-                    effects.push(Effect::Cancel(vec![id]));
-                    return effects;
-                }
-                match self.tracker.admit_timer(meta) {
-                    Admission::Stale => effects.push(Effect::Cancel(vec![id])),
-                    Admission::Admitted { .. } => effects.push(Effect::Transform(id)),
-                }
-            }
+            Event::BatchRead(meta) => return self.batch_read(meta, effects),
+            Event::TimerBatch(meta) => return self.timer_batch(meta, effects),
             Event::RowsRejected { id, count, error } => {
-                if self.tracker.epoch(id.partition) == Some(id.epoch) {
-                    if self.config.poison == PoisonPolicy::DeadLetter && self.config.has_dead_letter
-                    {
-                        if self.tracker.require(id, SinkId::REJECTED_ROWS) {
-                            self.write(id, Effect::DeadLetterRows(id), &mut effects);
-                        }
-                    } else {
-                        self.stopped = true;
-                        effects.push(Effect::StopReading);
-                        effects.push(Effect::Stop(StopReason::Poison {
-                            id,
-                            error: format!("{count} message(s) of {id} failed: {error}"),
-                        }));
-                    }
-                }
+                self.rows_rejected(id, count, &error, effects);
             }
-            Event::TransformDone(id) => {
-                if self.tracker.epoch(id.partition) == Some(id.epoch) {
-                    self.transform_attempts.remove(&id);
-                    for sink in &self.config.sinks.clone() {
-                        if !self.config.tracker.required_sinks.contains(sink) {
-                            self.best_effort_pending.insert((id, *sink));
-                        }
-                        let sink = *sink;
-                        self.write(id, Effect::Write { id, sink }, &mut effects);
-                    }
-                }
-            }
+            Event::TransformDone(id) => self.transform_done(id, effects),
             Event::TransformFailed { id, kind, error } => {
-                if self.tracker.epoch(id.partition) == Some(id.epoch) {
-                    let attempts = self.transform_attempts.entry(id).or_insert(0);
-                    *attempts += 1;
-                    let attempts = *attempts;
-                    if attempts <= self.config.transform_retry.retries {
-                        effects.push(Effect::Retry {
-                            operation: Operation::Transform(id),
-                            after: self.config.transform_retry.delay(attempts),
-                        });
-                    } else {
-                        let error = format!("{id} ({kind:?}, {attempts} attempts): {error}");
-                        if self.config.poison == PoisonPolicy::DeadLetter
-                            && self.config.has_dead_letter
-                        {
-                            self.write(id, Effect::DeadLetter { id, error }, &mut effects);
-                        } else {
-                            self.stopped = true;
-                            effects.push(Effect::StopReading);
-                            effects.push(Effect::Stop(StopReason::Poison { id, error }));
-                        }
-                    }
-                }
+                self.transform_failed(id, kind, &error, effects);
             }
             Event::SinkReceipt { id, sink } => {
                 self.write_attempts.remove(&(id, sink));
                 self.best_effort_pending.remove(&(id, sink));
                 if self.tracker.on_receipt(id, sink) == ReceiptOutcome::Recorded {
-                    self.commits(&mut effects);
+                    self.commits(effects);
                 }
             }
             Event::SinkFailed {
@@ -403,7 +321,7 @@ impl RunnerMachine {
                     self.abort(
                         format!("sink {} failed on {id}: {error}", sink.0),
                         retryable,
-                        &mut effects,
+                        effects,
                     );
                 }
             }
@@ -412,58 +330,11 @@ impl RunnerMachine {
                 sink,
                 retryable,
                 error,
-            } => {
-                if sink == SinkId::REJECTED_ROWS
-                    && self.tracker.epoch(id.partition) == Some(id.epoch)
-                {
-                    // Rejected messages are never dropped: retry for as long as it takes.
-                    let attempts = self.write_attempts.entry((id, sink)).or_insert(0);
-                    *attempts += 1;
-                    if *attempts == self.config.alert_after {
-                        effects.push(Effect::Alert(format!(
-                            "the dead-letter sink failed {attempts} times on {id}'s rejected \
-                             messages: {error}"
-                        )));
-                    }
-                    effects.push(Effect::Retry {
-                        operation: Operation::Write(id, sink),
-                        after: self.config.sink_retry.delay(*attempts),
-                    });
-                } else if self.tracker.epoch(id.partition) == Some(id.epoch) {
-                    let required = self.config.tracker.required_sinks.contains(&sink);
-                    let attempts = self.write_attempts.entry((id, sink)).or_insert(0);
-                    *attempts += 1;
-                    let attempts = *attempts;
-                    if attempts == self.config.alert_after {
-                        effects.push(Effect::Alert(format!(
-                            "sink {} failed {attempts} times on {id}: {error}",
-                            sink.0
-                        )));
-                    }
-                    if required && !retryable {
-                        self.stopped = true;
-                        effects.push(Effect::StopReading);
-                        effects.push(Effect::Stop(StopReason::SinkRejected { id, sink, error }));
-                    } else if !required && attempts > self.config.sink_retry.retries {
-                        // A best-effort sink gives up on this batch.
-                        self.write_attempts.remove(&(id, sink));
-                        self.best_effort_pending.remove(&(id, sink));
-                        effects.push(Effect::Alert(format!(
-                            "best-effort sink {} skipped {id}: {error}",
-                            sink.0
-                        )));
-                    } else {
-                        effects.push(Effect::Retry {
-                            operation: Operation::Write(id, sink),
-                            after: self.config.sink_retry.delay(attempts),
-                        });
-                    }
-                }
-            }
+            } => self.sink_failed(id, sink, retryable, error, effects),
             Event::DeadLetterReceipt(id) => {
                 self.dead_letter_attempts.remove(&id);
                 if self.tracker.on_dead_lettered(id) == ReceiptOutcome::Recorded {
-                    self.commits(&mut effects);
+                    self.commits(effects);
                 }
             }
             Event::DeadLetterFailed { id, error } if self.config.exactly_once => {
@@ -472,43 +343,15 @@ impl RunnerMachine {
                         format!("the dead-letter sink failed on {id}: {error}"),
                         // The dead-letter sink takes any message: a failure is its connection.
                         true,
-                        &mut effects,
+                        effects,
                     );
                 }
             }
-            Event::DeadLetterFailed { id, error } => {
-                if self.tracker.epoch(id.partition) == Some(id.epoch) {
-                    let attempts = self.dead_letter_attempts.entry(id).or_insert(0);
-                    *attempts += 1;
-                    if *attempts == self.config.alert_after {
-                        effects.push(Effect::Alert(format!(
-                            "the dead-letter sink failed {attempts} times on {id}: {error}"
-                        )));
-                    }
-                    // Rejected rows are never dropped: retry for as long as it takes.
-                    effects.push(Effect::Retry {
-                        operation: Operation::DeadLetter(id),
-                        after: self.config.sink_retry.delay(*attempts),
-                    });
-                }
-            }
-            Event::Committed(commit) => {
-                self.tracker.confirm(&commit);
-                if self.config.exactly_once && !self.committing.is_empty() {
-                    self.committing.retain(|c| *c != commit);
-                    if self.committing.is_empty() {
-                        // The transaction is committed: the held writes open the next one.
-                        self.transaction.clear();
-                        self.barrier = false;
-                        self.release_held(&mut effects);
-                    }
-                }
-                // Unconfirmed batches hold partitions paused; confirmed, they can read on.
-                self.resumes(&mut effects);
-            }
+            Event::DeadLetterFailed { id, error } => self.dead_letter_failed(id, &error, effects),
+            Event::Committed(commit) => self.committed(&commit, effects),
             Event::Tick => {
                 self.barrier |= self.config.exactly_once && !self.transaction.is_empty();
-                self.commits(&mut effects);
+                self.commits(effects);
             }
             Event::Shutdown => {
                 if !self.stopping {
@@ -522,9 +365,233 @@ impl RunnerMachine {
                 effects.push(Effect::Finished {
                     unfinished: self.tracker.in_flight(),
                 });
-                return effects;
+                return ControlFlow::Break(());
             }
         }
+        ControlFlow::Continue(())
+    }
+
+    fn assigned(
+        &mut self,
+        partition: PartitionId,
+        epoch: AssignmentEpoch,
+        effects: &mut Vec<Effect>,
+    ) {
+        match self.tracker.assign(partition, epoch) {
+            Ok(dropped) => {
+                // Assigned again before the revoke finished: that revoke is over.
+                if let Some(old) = self.draining.remove(&partition) {
+                    effects.push(Effect::Revoked {
+                        partition,
+                        epoch: old,
+                    });
+                }
+                self.paused.remove(&partition);
+                self.forget(&dropped);
+                if !dropped.is_empty() {
+                    effects.push(Effect::Cancel(dropped));
+                }
+            }
+            Err(stale) => effects.push(Effect::Alert(format!(
+                "the source assigned partition {} in epoch {}, not above epoch {}; the \
+                 assignment is ignored",
+                stale.partition.0, stale.epoch.0, stale.highest.0
+            ))),
+        }
+    }
+
+    fn batch_read(&mut self, meta: BatchMeta, effects: &mut Vec<Effect>) -> ControlFlow<()> {
+        let id = meta.id;
+        if self.draining.get(&id.partition) == Some(&id.epoch) {
+            effects.push(Effect::Cancel(vec![id]));
+            return ControlFlow::Break(());
+        }
+        match self.tracker.admit(meta) {
+            Admission::Stale => effects.push(Effect::Cancel(vec![id])),
+            Admission::Admitted { pause } => {
+                effects.push(Effect::Transform(id));
+                if pause && self.paused.insert(id.partition) {
+                    effects.push(Effect::Pause(id.partition));
+                }
+            }
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn timer_batch(&mut self, meta: BatchMeta, effects: &mut Vec<Effect>) -> ControlFlow<()> {
+        let id = meta.id;
+        if self.stopping || self.draining.contains_key(&id.partition) {
+            effects.push(Effect::Cancel(vec![id]));
+            return ControlFlow::Break(());
+        }
+        match self.tracker.admit_timer(meta) {
+            Admission::Stale => effects.push(Effect::Cancel(vec![id])),
+            Admission::Admitted { .. } => effects.push(Effect::Transform(id)),
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// Messages of a batch failed on their own: to the dead-letter sink, or the stream stops.
+    fn rows_rejected(&mut self, id: BatchId, count: usize, error: &str, effects: &mut Vec<Effect>) {
+        if self.tracker.epoch(id.partition) != Some(id.epoch) {
+            return;
+        }
+        if self.config.poison == PoisonPolicy::DeadLetter && self.config.has_dead_letter {
+            if self.tracker.require(id, SinkId::REJECTED_ROWS) {
+                self.write(id, Effect::DeadLetterRows(id), effects);
+            }
+        } else {
+            self.stop(
+                StopReason::Poison {
+                    id,
+                    error: format!("{count} message(s) of {id} failed: {error}"),
+                },
+                effects,
+            );
+        }
+    }
+
+    /// Stops reading, and the stream, for a reason a person must look at.
+    fn stop(&mut self, reason: StopReason, effects: &mut Vec<Effect>) {
+        self.stopped = true;
+        effects.push(Effect::StopReading);
+        effects.push(Effect::Stop(reason));
+    }
+
+    fn transform_done(&mut self, id: BatchId, effects: &mut Vec<Effect>) {
+        if self.tracker.epoch(id.partition) != Some(id.epoch) {
+            return;
+        }
+        self.transform_attempts.remove(&id);
+        for sink in &self.config.sinks.clone() {
+            if !self.config.tracker.required_sinks.contains(sink) {
+                self.best_effort_pending.insert((id, *sink));
+            }
+            let sink = *sink;
+            self.write(id, Effect::Write { id, sink }, effects);
+        }
+    }
+
+    fn transform_failed(
+        &mut self,
+        id: BatchId,
+        kind: FailureKind,
+        error: &str,
+        effects: &mut Vec<Effect>,
+    ) {
+        if self.tracker.epoch(id.partition) != Some(id.epoch) {
+            return;
+        }
+        let attempts = self.transform_attempts.entry(id).or_insert(0);
+        *attempts += 1;
+        let attempts = *attempts;
+        if attempts <= self.config.transform_retry.retries {
+            effects.push(Effect::Retry {
+                operation: Operation::Transform(id),
+                after: self.config.transform_retry.delay(attempts),
+            });
+            return;
+        }
+        let error = format!("{id} ({kind:?}, {attempts} attempts): {error}");
+        if self.config.poison == PoisonPolicy::DeadLetter && self.config.has_dead_letter {
+            self.write(id, Effect::DeadLetter { id, error }, effects);
+        } else {
+            self.stop(StopReason::Poison { id, error }, effects);
+        }
+    }
+
+    /// A sink's write failed (at least once): retried, given up on for a best-effort sink,
+    /// or, for a required sink that refuses the batch, the stream stops.
+    fn sink_failed(
+        &mut self,
+        id: BatchId,
+        sink: SinkId,
+        retryable: bool,
+        error: String,
+        effects: &mut Vec<Effect>,
+    ) {
+        if self.tracker.epoch(id.partition) != Some(id.epoch) {
+            return;
+        }
+        let attempts = self.write_attempts.entry((id, sink)).or_insert(0);
+        *attempts += 1;
+        let attempts = *attempts;
+        if sink == SinkId::REJECTED_ROWS {
+            // Rejected messages are never dropped: retry for as long as it takes.
+            if attempts == self.config.alert_after {
+                effects.push(Effect::Alert(format!(
+                    "the dead-letter sink failed {attempts} times on {id}'s rejected \
+                     messages: {error}"
+                )));
+            }
+            effects.push(Effect::Retry {
+                operation: Operation::Write(id, sink),
+                after: self.config.sink_retry.delay(attempts),
+            });
+            return;
+        }
+        let required = self.config.tracker.required_sinks.contains(&sink);
+        if attempts == self.config.alert_after {
+            effects.push(Effect::Alert(format!(
+                "sink {} failed {attempts} times on {id}: {error}",
+                sink.0
+            )));
+        }
+        if required && !retryable {
+            self.stop(StopReason::SinkRejected { id, sink, error }, effects);
+        } else if !required && attempts > self.config.sink_retry.retries {
+            // A best-effort sink gives up on this batch.
+            self.write_attempts.remove(&(id, sink));
+            self.best_effort_pending.remove(&(id, sink));
+            effects.push(Effect::Alert(format!(
+                "best-effort sink {} skipped {id}: {error}",
+                sink.0
+            )));
+        } else {
+            effects.push(Effect::Retry {
+                operation: Operation::Write(id, sink),
+                after: self.config.sink_retry.delay(attempts),
+            });
+        }
+    }
+
+    fn dead_letter_failed(&mut self, id: BatchId, error: &str, effects: &mut Vec<Effect>) {
+        if self.tracker.epoch(id.partition) != Some(id.epoch) {
+            return;
+        }
+        let attempts = self.dead_letter_attempts.entry(id).or_insert(0);
+        *attempts += 1;
+        if *attempts == self.config.alert_after {
+            effects.push(Effect::Alert(format!(
+                "the dead-letter sink failed {attempts} times on {id}: {error}"
+            )));
+        }
+        // Rejected rows are never dropped: retry for as long as it takes.
+        effects.push(Effect::Retry {
+            operation: Operation::DeadLetter(id),
+            after: self.config.sink_retry.delay(*attempts),
+        });
+    }
+
+    fn committed(&mut self, commit: &Commit, effects: &mut Vec<Effect>) {
+        self.tracker.confirm(commit);
+        if self.config.exactly_once && !self.committing.is_empty() {
+            self.committing.retain(|c| c != commit);
+            if self.committing.is_empty() {
+                // The transaction is committed: the held writes open the next one.
+                self.transaction.clear();
+                self.barrier = false;
+                self.release_held(effects);
+            }
+        }
+        // Unconfirmed batches hold partitions paused; confirmed, they can read on.
+        self.resumes(effects);
+    }
+
+    /// What every step ends with: an exactly-once transaction committed at its barrier,
+    /// revoked partitions released once drained, and a stopping stream finished once
+    /// settled.
+    fn settle(&mut self, effects: &mut Vec<Effect>) {
         if self.config.exactly_once && !self.stopped {
             // A partition half way to its in-flight limit commits now, while it reads the
             // other half (waiting until it was full serialized reading and committing, at
@@ -540,7 +607,7 @@ impl RunnerMachine {
             self.barrier |=
                 (!self.paused.is_empty() || self.stopping || filling.values().any(|n| *n >= half))
                     && !self.transaction.is_empty();
-            self.commit_transaction(&mut effects);
+            self.commit_transaction(effects);
         }
         let drained: Vec<(PartitionId, AssignmentEpoch)> = self
             .draining
@@ -555,7 +622,7 @@ impl RunnerMachine {
             .map(|(p, e)| (*p, *e))
             .collect();
         for (partition, epoch) in drained {
-            self.release(partition, epoch, &mut effects);
+            self.release(partition, epoch, effects);
         }
         if self.stopping && !self.stopped && self.tracker.is_settled() {
             self.finished = true;
@@ -563,7 +630,6 @@ impl RunnerMachine {
                 unfinished: Vec::new(),
             });
         }
-        effects
     }
 
     fn commits(&mut self, effects: &mut Vec<Effect>) {
