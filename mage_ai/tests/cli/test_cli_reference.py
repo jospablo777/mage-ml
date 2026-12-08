@@ -82,3 +82,20 @@ class CliReferenceTest(unittest.TestCase):
                                       capture_output=True, text=True, timeout=600)
                 self.assertEqual(done.returncode, 0,
                                  f'{example["run"]}: {done.stdout[-2000:]}{done.stderr[-2000:]}')
+
+
+class ArgumentNameTest(unittest.TestCase):
+    """typer 0.29's arguments have no human_readable_name: mage help failed (I-1044)."""
+
+    def test_an_argument_without_human_readable_name_is_named(self):
+        from types import SimpleNamespace
+
+        from mage_ai.cli import reference
+
+        self.assertEqual(reference.argument_name(
+            SimpleNamespace(display_name_raw='project_path', name='project_path')),
+            'project_path')
+        self.assertEqual(reference.argument_name(SimpleNamespace(name='pipeline_uuid')),
+                         'pipeline_uuid')
+        self.assertEqual(reference.argument_name(
+            SimpleNamespace(human_readable_name='PATH', name='path')), 'PATH')

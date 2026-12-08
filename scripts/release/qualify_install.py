@@ -91,9 +91,13 @@ class Qualification:
         requirement = f'mage-ml{self.extras}=={self.version}'
         # The maintained packages come only from the wheel directory, so a published
         # package with the same name can never stand in for the candidate.
+        # uv keeps a wheel it installed by name and version: a candidate built again under the
+        # same version installed the earlier build, and the qualification passed or failed
+        # on code that was not the candidate's (I-1045).
+        refresh = [arg for name in MAINTAINED for arg in ('--refresh-package', name)]
         self.run('install wheels', [
             uv, 'pip', 'install', '--python', self.python, '--find-links', self.wheels,
-            requirement,
+            *refresh, requirement,
         ], timeout=1800)
         self.check_sources()
 

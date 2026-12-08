@@ -86,6 +86,17 @@ def root_command():
     return get_command(app)
 
 
+def argument_name(param) -> str:
+    """
+    An argument's name in the reference. typer 0.29 carries its own copy of click, whose
+    arguments have no human_readable_name: `mage help` failed on a fresh install, which
+    resolves the newest typer (I-1044).
+    """
+    return (getattr(param, 'human_readable_name', None)
+            or getattr(param, 'display_name_raw', None)
+            or param.name)
+
+
 def commands(root=None) -> Dict[str, Command]:
     """Every command, by its path (`workers list`), groups left out."""
     root = root or root_command()
@@ -112,7 +123,7 @@ def commands(root=None) -> Dict[str, Command]:
                     params.append(Param(names, 'option', param.help or '', default,
                                         bool(param.required)))
                 else:
-                    params.append(Param(param.human_readable_name, 'argument',
+                    params.append(Param(argument_name(param), 'argument',
                                         getattr(param, 'help', '') or '', None,
                                         bool(param.required)))
             pieces = re.sub(r'\{(\w+)\}', lambda m: m.group(1).upper(),
