@@ -416,8 +416,9 @@ def read_input(record: Dict) -> Any:
 
         return geopandas.read_parquet(path)
     # A table reaches a block in what its Python has: a Python worker may have pandas and
-    # not Polars, or the other way round.
-    has = {name: _installed(name) for name in ('pandas', 'polars', 'pyarrow')}
+    # not Polars, or the other way round. In workers that run as one, what its own worker
+    # has (the request's table_libraries), not what the merged environment holds.
+    has = {name: _has_table_library(name) for name in ('pandas', 'polars', 'pyarrow')}
     if origin == 'polars' and has['polars']:
         import polars as pl
 
@@ -476,6 +477,18 @@ def read_input(record: Dict) -> Any:
 
 
 _ORIGINS = dict(arrow='Arrow', pandas='pandas', pandas_series='pandas', polars='Polars')
+
+
+# The table libraries of the block's own worker, when it runs in a merged environment
+# (environments/merges.py): a pandas-only worker merged with a Polars one received Polars
+# tables, since the merged environment has both. None: what is installed.
+_TABLE_LIBRARIES: Optional[set] = None
+
+
+def _has_table_library(name: str) -> bool:
+    if _TABLE_LIBRARIES is not None and name not in _TABLE_LIBRARIES:
+        return False
+    return _installed(name)
 
 
 def _installed(name: str) -> bool:
@@ -820,6 +833,10 @@ def failed_condition(request: Dict, block: Dict, inputs: List) -> Optional[str]:
 
 
 def _read_inputs(request: Dict) -> List:
+    global _TABLE_LIBRARIES
+    previous = _TABLE_LIBRARIES
+    libraries = request.get('table_libraries')
+    _TABLE_LIBRARIES = set(libraries) if libraries is not None else None
     try:
         return [read_input(record) for record in request.get('inputs', [])]
     except BlockError:
@@ -827,6 +844,8 @@ def _read_inputs(request: Dict) -> List:
     except Exception as error:
         raise BlockError('input', f'Reading the upstream outputs failed: {error}',
                          traceback.format_exc())
+    finally:
+        _TABLE_LIBRARIES = previous
 
 
 def _passes_in_memory(value: Any) -> bool:

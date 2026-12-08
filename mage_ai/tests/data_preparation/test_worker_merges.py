@@ -280,6 +280,22 @@ print('ready', environment.directory)
 
 
 @unittest.skipIf(os.name == 'nt', 'file locks between processes are POSIX here')
+class TableLibrariesTest(unittest.TestCase):
+    def test_a_workers_table_libraries_come_from_its_own_lock(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        with open(os.path.join(folder.name, 'uv.lock'), 'w') as file:
+            file.write('version = 1\n[[package]]\nname = "pandas"\nversion = "2.2.3"\n'
+                       '[[package]]\nname = "pyarrow"\nversion = "17.0.0"\n'
+                       '[[package]]\nname = "numpy"\nversion = "2.1.0"\n')
+        member = NamedWorker(alias='p2', definition=folder.name, python='3.12', digest='d',
+                             label='P2', combine=True, memory_limit=None)
+        self.assertEqual(merges.table_libraries(member), ['pandas', 'pyarrow'])
+        missing = NamedWorker(alias='x', definition=folder.name + '-gone', python='3.12',
+                              digest='d', label='X', combine=True, memory_limit=None)
+        self.assertIsNone(merges.table_libraries(missing))
+
+
 class TwoProcessesBuildOnceTest(unittest.TestCase):
     """Two schedulers (two processes) asking for the same merged environment at once: the
     file lock makes one build it and the other wait and use it (FAILURE_MODES, W1)."""

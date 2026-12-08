@@ -208,6 +208,14 @@ def run_block(
             output_dir=str(directory / 'outputs'),
             run_tests=True,
         )
+        # In workers that run as one, the block reads its inputs as its own worker would.
+        member = getattr(environment, 'worker', None)
+        if member is not None:
+            from .merges import table_libraries
+
+            libraries = table_libraries(member)
+            if libraries is not None:
+                request['table_libraries'] = libraries
         # The block attempt's span (orchestration/traces.py): the block's code continues it.
         if os.environ.get('TRACEPARENT'):
             request['traceparent'] = os.environ['TRACEPARENT']

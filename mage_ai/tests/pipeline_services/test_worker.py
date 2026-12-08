@@ -1396,6 +1396,30 @@ print(record['kind'], loaded.startswith(os.environ['MAGE_WORKER_CLOUDPICKLE']))
         self.assertNotEqual(done.returncode, 0)
         self.assertIn('cannot leave its process', done.stderr)
 
+    def test_a_merged_block_reads_tables_with_its_own_workers_libraries(self):
+        # A pandas-only worker merged with a Polars one received Polars tables (CI,
+        # 2026-12-08): the request names the block's own worker's table libraries.
+        import tempfile
+
+        import pandas as pd
+        import polars as pl
+
+        from mage_ai.pipeline_services.runtime import worker
+
+        with tempfile.TemporaryDirectory() as directory:
+            record = worker.write_output(pl.DataFrame({'a': [1, 2]}), directory, 0)
+            (as_is,) = worker._read_inputs(dict(inputs=[record]))
+            (pandas_only,) = worker._read_inputs(
+                dict(inputs=[record], table_libraries=['pandas', 'pyarrow']))
+            frame = worker.write_output(pd.DataFrame({'a': [1, 2]}), directory, 1)
+            (polars_only,) = worker._read_inputs(dict(inputs=[frame], table_libraries=['polars']))
+        self.assertIsInstance(as_is, pl.DataFrame)
+        self.assertIsInstance(pandas_only, pd.DataFrame)
+        self.assertEqual(pandas_only['a'].tolist(), [1, 2])
+        self.assertIsInstance(polars_only, pl.DataFrame)
+        # The restriction ends with the request.
+        self.assertIsNone(worker._TABLE_LIBRARIES)
+
     def test_a_generator_says_to_return_a_list(self):
         from mage_ai.pipeline_services.runtime import worker
 

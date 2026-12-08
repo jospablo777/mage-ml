@@ -19,6 +19,7 @@ from integration_tests.workers.test_worker_pipelines import (
 )
 
 SAME = ['pandas==2.3.3', 'pyarrow==22.0.0']
+POLARS_ONLY = [f'polars=={__import__("importlib.metadata").metadata.version("polars")}']
 OTHER = ['pandas==2.2.3', 'pyarrow==22.0.0']
 
 LOAD = '''
@@ -70,6 +71,7 @@ def project(mage_project, tmp_path_factory):
     spoiler = _package(packages, 'spoiler', '')
     for name, dependencies in (('merge-a', SAME), ('merge-b', SAME), ('merge-old', OTHER),
                                ('merge-clashy', SAME + [clashy]),
+                               ('merge-polars', POLARS_ONLY),
                                ('merge-spoiler', SAME + [spoiler])):
         folder = Path(mage_project, environments.WORKERS_DIR, name)
         folders.append(folder)
@@ -170,5 +172,50 @@ def test_workers_whose_packages_break_each_other_run_apart_and_say_why(project):
         log = _log(pipeline_run, 'double')
         assert 'run apart' in log, log
         assert 'do not work together' in log, log
+    finally:
+        pipeline.delete()
+
+
+def test_merged_blocks_read_tables_as_their_own_worker_would(project):
+    """A pandas-only worker run as one with a Polars-only worker: the merged environment has
+    both, and the pandas block received Polars tables (CI, 2026-12-08)."""
+    from mage_ai.data_preparation.environments import merges
+    from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+    pipeline = pipeline_of(project, [
+        ('load', 'data_loader', None, """
+import polars as pl
+
+@data_loader
+def load(*args, **kwargs):
+    return pl.DataFrame({'amount': [10.0, 20.0, 30.0]})
+"""),
+        ('in_pandas', 'transformer', 'merge-a', """
+import pandas as pd
+
+@transformer
+def double(data, *args, **kwargs):
+    assert isinstance(data, pd.DataFrame), type(data)
+    return data.assign(doubled=data['amount'] * 2)
+"""),
+        ('in_polars', 'transformer', 'merge-polars', """
+import polars as pl
+
+@transformer
+def total(data, *args, **kwargs):
+    assert isinstance(data, pl.DataFrame), type(data)
+    return data.select(pl.col('doubled').sum().alias('total'))
+"""),
+    ])
+    try:
+        merges.refresh(pipeline, wait=True)
+        status = merges.read_status(merges.group_key(
+            merges.candidate_groups(merges.pipeline_workers(pipeline))[0]))
+        assert status['state'] == 'ready', status
+        pipeline_run = run(pipeline)
+        assert pipeline_run.status == PipelineRun.PipelineRunStatus.COMPLETED, [
+            (b.block_uuid, b.status, (b.metrics or {}).get('error'))
+            for b in pipeline_run.block_runs]
+        assert 'run as one' in _log(pipeline_run, 'in_pandas'), _log(pipeline_run, 'in_pandas')
     finally:
         pipeline.delete()

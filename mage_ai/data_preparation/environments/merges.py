@@ -324,6 +324,26 @@ def _check(repo_path: str, group: List[NamedWorker]) -> Dict:
     return top
 
 
+TABLE_LIBRARIES = ('pandas', 'polars', 'pyarrow')
+
+
+def table_libraries(worker: NamedWorker) -> Optional[List[str]]:
+    """
+    The table libraries a worker's own lock has. A block reads its input tables with what its
+    Python has (worker.read_input); in a merged environment that is every member's, so a
+    pandas-only block received Polars tables (CI, 2026-12-08). The block's request names its
+    own worker's, and it reads as it does apart. None when the lock cannot be read.
+    """
+    import tomllib
+
+    try:
+        with open(Path(worker.definition) / 'uv.lock', 'rb') as file:
+            names = {str(p.get('name', '')).lower() for p in tomllib.load(file).get('package', [])}
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    return [name for name in TABLE_LIBRARIES if name in names]
+
+
 def _import_failures(python, pins: List[str]) -> Optional[Dict[str, str]]:
     """
     Imports the packages of pins installed in an environment, in one process, as a worker's
