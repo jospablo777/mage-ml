@@ -1,4 +1,4 @@
-//! mage::onnx on small scikit-learn models exported with skl2onnx (tests/fixtures).
+//! `mage::onnx` on small scikit-learn models exported with skl2onnx (tests/fixtures).
 #![cfg(feature = "onnx")]
 
 use mage::polars::prelude::*;

@@ -19,8 +19,8 @@
 //! }
 //! ```
 //!
-//! The profile gives REDIS_URL (`redis://`, or `rediss://` for TLS checked against
-//! Mozilla's roots), and REDIS_PASSWORD when the URL has none.
+//! The profile gives `REDIS_URL` (`redis://`, or `rediss://` for TLS checked against
+//! Mozilla's roots), and `REDIS_PASSWORD` when the URL has none.
 //!
 //! Each row's hash is replaced as a whole, in a transaction: a field that is null in the
 //! row is not left over from an earlier write. Values are stored as exact text: integers
@@ -45,12 +45,12 @@ pub struct Redis {
 }
 
 impl Redis {
-    /// Connects with the block's io_config profile.
+    /// Connects with the block's `io_config` profile.
     pub fn connect() -> Result<Self> {
         Self::connect_settings(&crate::profile::settings()?)
     }
 
-    /// Connects with REDIS_URL and REDIS_PASSWORD.
+    /// Connects with `REDIS_URL` and `REDIS_PASSWORD`.
     pub fn connect_settings(settings: &HashMap<String, String>) -> Result<Self> {
         let get = |key: &str| {
             settings
@@ -134,7 +134,7 @@ impl Redis {
                     if let Some(ttl) = ttl {
                         pipe.cmd("PEXPIRE")
                             .arg(key)
-                            .arg(ttl.as_millis() as u64)
+                            .arg(u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX))
                             .ignore();
                     }
                 }
@@ -251,8 +251,9 @@ fn datetime_text(value: i64, unit: TimeUnit, zone: Option<&TimeZone>) -> Result<
             value.rem_euclid(1_000_000_000),
         ),
     };
-    let moment = chrono::DateTime::from_timestamp(seconds, nanos as u32)
-        .ok_or_else(|| anyhow!("Datetime {value} is out of range"))?;
+    let moment =
+        chrono::DateTime::from_timestamp(seconds, u32::try_from(nanos.max(0)).unwrap_or(u32::MAX))
+            .ok_or_else(|| anyhow!("Datetime {value} is out of range"))?;
     Ok(match zone {
         Some(zone) => {
             let zone: chrono_tz_free::Zone = zone.as_str().parse()?;
@@ -295,12 +296,10 @@ fn to_json(value: AnyValue, column: &str) -> Result<Json> {
     Ok(match value {
         AnyValue::Null => Json::Null,
         AnyValue::Boolean(v) => Json::Bool(v),
-        AnyValue::Float32(v) => serde_json::Number::from_f64(v as f64)
-            .map(Json::Number)
-            .unwrap_or(Json::Null),
-        AnyValue::Float64(v) => serde_json::Number::from_f64(v)
-            .map(Json::Number)
-            .unwrap_or(Json::Null),
+        AnyValue::Float32(v) => {
+            serde_json::Number::from_f64(f64::from(v)).map_or(Json::Null, Json::Number)
+        }
+        AnyValue::Float64(v) => serde_json::Number::from_f64(v).map_or(Json::Null, Json::Number),
         AnyValue::List(series) => Json::Array(
             series
                 .iter()
@@ -356,13 +355,13 @@ fn encode(value: AnyValue, column: &str) -> Result<Option<Vec<u8>>> {
         AnyValue::Binary(v) => return Ok(Some(v.to_vec())),
         AnyValue::BinaryOwned(v) => return Ok(Some(v)),
         AnyValue::Date(days) => (chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap()
-            + chrono::Duration::days(days as i64))
+            + chrono::Duration::days(i64::from(days)))
         .to_string(),
         AnyValue::Datetime(v, unit, zone) => datetime_text(v, unit, zone)?,
         AnyValue::DatetimeOwned(v, unit, zone) => datetime_text(v, unit, zone.as_deref())?,
         AnyValue::Time(ns) => chrono::NaiveTime::from_num_seconds_from_midnight_opt(
-            (ns / 1_000_000_000) as u32,
-            (ns % 1_000_000_000) as u32,
+            u32::try_from((ns / 1_000_000_000).max(0)).unwrap_or(u32::MAX),
+            u32::try_from((ns % 1_000_000_000).max(0)).unwrap_or(u32::MAX),
         )
         .ok_or_else(|| anyhow!("Column {column}: invalid time"))?
         .format("%H:%M:%S%.f")
@@ -411,7 +410,7 @@ fn decode(name: &str, values: &[Option<&[u8]>], dtype: &DataType) -> Result<Seri
             name.into(),
             values
                 .iter()
-                .map(|v| v.map(|b| b.to_vec()))
+                .map(|v| v.map(<[u8]>::to_vec))
                 .collect::<Vec<_>>(),
         )),
         DataType::String => {

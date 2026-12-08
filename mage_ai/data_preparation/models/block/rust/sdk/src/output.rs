@@ -1,4 +1,4 @@
-//! Block function return values. Tables become Mage DataFrame outputs, JSON values
+//! Block function return values. Tables become Mage `DataFrame` outputs, JSON values
 //! become dict or list outputs, a bool is a conditional block's decision and `()` is no
 //! output. A `Result` fails the block with its error.
 
@@ -70,7 +70,7 @@ impl<T: IntoOutputs, E: Into<anyhow::Error>> IntoOutputs for Result<T, E> {
     }
 }
 
-/// Several outputs: output_0, output_1, ... in order.
+/// Several outputs: `output_0`, `output_1`, ... in order.
 impl IntoOutputs for Vec<DataFrame> {
     fn into_outputs(self) -> anyhow::Result<Vec<Output>> {
         Ok(self.into_iter().map(Output::Frame).collect())
@@ -179,8 +179,8 @@ pub(crate) fn write_output(
 pub(crate) fn read_frame(path: &Path) -> anyhow::Result<DataFrame> {
     Ok(LazyFrame::scan_ipc(
         PlRefPath::try_from_path(path)?,
-        Default::default(),
-        Default::default(),
+        IpcScanOptions::default(),
+        UnifiedScanArgs::default(),
     )?
     .collect()?)
 }

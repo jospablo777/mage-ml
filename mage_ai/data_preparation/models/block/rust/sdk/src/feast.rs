@@ -1,6 +1,6 @@
 //! A client for Feast's feature server REST API, for Rust blocks (feature `feast`).
 //!
-//! It follows the same rules as MageML's Python client (mage_ai/feature_stores/feast.py),
+//! It follows the same rules as MageML's Python client (`mage_ai/feature_stores/feast.py`),
 //! from docs/development/feast-integration.md:
 //!
 //! - Large integers: Feast rounds an Int64 column above 2**53 when it has a NULL in the
@@ -40,7 +40,7 @@ pub struct FeastClient {
 }
 
 impl FeastClient {
-    /// A client for the feature server at url, such as http://feast:6566.
+    /// A client for the feature server at url, such as <http://feast:6566>.
     pub fn new(url: impl Into<String>) -> Self {
         Self::with_timeout(url, Duration::from_secs(30))
     }
@@ -60,7 +60,7 @@ impl FeastClient {
         }
     }
 
-    /// The feature server from FEAST_URL, with FEAST_TOKEN as a bearer token when set.
+    /// The feature server from `FEAST_URL`, with `FEAST_TOKEN` as a bearer token when set.
     pub fn from_env() -> Result<Self> {
         let url = std::env::var("FEAST_URL")
             .ok()
@@ -71,12 +71,14 @@ impl FeastClient {
         Ok(client)
     }
 
+    #[must_use]
     pub fn token(mut self, token: impl Into<String>) -> Self {
         self.token = Some(token.into());
         self
     }
 
     /// Attempts after the first for transient failures, waiting backoff * 2**attempt.
+    #[must_use]
     pub fn retries(mut self, retries: u32, backoff: Duration) -> Self {
         self.retries = retries;
         self.backoff = backoff;
@@ -84,6 +86,7 @@ impl FeastClient {
     }
 
     /// Rows per push request (1000 by default).
+    #[must_use]
     pub fn batch_size(mut self, rows: usize) -> Self {
         self.batch_size = rows.max(1);
         self
@@ -151,7 +154,7 @@ impl FeastClient {
     }
 
     /// The online features of the entities (a frame of entity key columns), one row per
-    /// entity row in request order. A feature Feast reports NOT_FOUND is NULL.
+    /// entity row in request order. A feature Feast reports `NOT_FOUND` is NULL.
     pub fn get_online_features(
         &self,
         entities: &DataFrame,
@@ -336,7 +339,7 @@ fn datetime_json(value: i64, unit: TimeUnit, zoned: bool, column: &str) -> Resul
 }
 
 /// The df of each push request: rows in event-time order, split where a large integer
-/// column changes between holding NULLs and not, and at batch_size rows.
+/// column changes between holding NULLs and not, and at `batch_size` rows.
 fn requests_for(
     frame: &DataFrame,
     timestamp_column: &str,
@@ -381,8 +384,8 @@ fn requests_for(
             let cast = series.cast(&DataType::Int64).ok();
             cast.and_then(|s| {
                 let ints = s.i64().ok()?.clone();
-                let max = ints.max().map(|v| v.unsigned_abs());
-                let min = ints.min().map(|v| v.unsigned_abs());
+                let max = ints.max().map(i64::unsigned_abs);
+                let min = ints.min().map(i64::unsigned_abs);
                 Some(max.max(min).unwrap_or(0) > EXACT_FLOAT_INTEGER as u64)
             })
             .unwrap_or(false)
@@ -408,7 +411,9 @@ fn requests_for(
         while end < sorted.height() && end - start < batch_size && pattern(end) == current {
             end += 1;
         }
-        out.push(columns_json(&sorted.slice(start as i64, end - start))?);
+        out.push(columns_json(
+            &sorted.slice(i64::try_from(start).unwrap_or(i64::MAX), end - start),
+        )?);
         start = end;
     }
     Ok(out)
@@ -520,7 +525,7 @@ mod tests {
         assert_eq!(text.dtype(), &DataType::String);
     }
 
-    /// Against a real feature server: MAGE_TEST_FEAST_URL (integration_tests/compose.yaml).
+    /// Against a real feature server: `MAGE_TEST_FEAST_URL` (`integration_tests/compose.yaml`).
     #[test]
     fn a_feature_server_keeps_large_integers_next_to_nulls_exact() {
         let Ok(url) = std::env::var("MAGE_TEST_FEAST_URL") else {
@@ -529,7 +534,7 @@ mod tests {
         };
         let feast = FeastClient::new(url);
         assert!(feast.health());
-        let first = 9_000_000_000_000 + (std::process::id() as i64) * 10;
+        let first = 9_000_000_000_000 + i64::from(std::process::id()) * 10;
         let when = 1_735_689_600_000_000i64; // 2025-01-01T00:00:00Z
         let frame = DataFrame::new_infer_height(vec![
             Column::new("driver_id".into(), [first, first + 1]),

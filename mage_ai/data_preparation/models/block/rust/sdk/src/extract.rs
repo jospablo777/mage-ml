@@ -53,8 +53,10 @@ fn scan(job_dir: &Path, format: FrameFormat, path: &Path) -> anyhow::Result<Lazy
     let path = job_dir.join(path);
     let path = PlRefPath::try_from_path(&path)?;
     Ok(match format {
-        FrameFormat::Ipc => LazyFrame::scan_ipc(path, Default::default(), Default::default())?,
-        FrameFormat::Parquet => LazyFrame::scan_parquet(path, Default::default())?,
+        FrameFormat::Ipc => {
+            LazyFrame::scan_ipc(path, IpcScanOptions::default(), UnifiedScanArgs::default())?
+        }
+        FrameFormat::Parquet => LazyFrame::scan_parquet(path, ScanArgsParquet::default())?,
     })
 }
 
@@ -96,7 +98,11 @@ impl FromInput for DataFrame {
         let position = inputs.taken + 1;
         LazyFrame::from_input(inputs)?
             .collect_with_engine(Engine::Streaming)
-            .map(|result| result.unwrap_single())
+            // QueryResult is not exported where a path could name it.
+            .map(
+                #[allow(clippy::redundant_closure_for_method_calls)]
+                |result| result.unwrap_single(),
+            )
             .with_context(|| format!("Reading upstream output {position}"))
     }
 }

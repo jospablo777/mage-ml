@@ -15,7 +15,7 @@
 //! }
 //! ```
 //!
-//! `connect` uses the block's profile of the project's io_config.yaml
+//! `connect` uses the block's profile of the project's `io_config.yaml`
 //! (`data_provider_profile` in the block's settings, `default` otherwise), which Mage
 //! renders, secrets included, and hands to the block's process in memory.
 //!
@@ -31,6 +31,8 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
+
+use std::fmt::Write as _;
 
 use anyhow::{Context as _, Result, bail};
 use polars::prelude::*;
@@ -78,14 +80,14 @@ fn column_name(name: &str) -> String {
 }
 
 impl Postgres {
-    /// Connects with the block's io_config profile.
+    /// Connects with the block's `io_config` profile.
     pub fn connect() -> Result<Self> {
         Self::connect_settings(&crate::profile::settings()?)
     }
 
-    /// Connects with POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DBNAME, POSTGRES_USER,
-    /// POSTGRES_PASSWORD, POSTGRES_SCHEMA, POSTGRES_CONNECT_TIMEOUT, POSTGRES_SSLMODE,
-    /// POSTGRES_SSLROOTCERT and POSTGRES_OPTIONS (libpq's `options`, such as
+    /// Connects with `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DBNAME`, `POSTGRES_USER`,
+    /// `POSTGRES_PASSWORD`, `POSTGRES_SCHEMA`, `POSTGRES_CONNECT_TIMEOUT`, `POSTGRES_SSLMODE`,
+    /// `POSTGRES_SSLROOTCERT` and `POSTGRES_OPTIONS` (libpq's `options`, such as
     /// `-c search_path=analytics`). TLS modes are libpq's: see `Tls`.
     pub fn connect_settings(settings: &HashMap<String, String>) -> Result<Self> {
         let get = |key: &str| {
@@ -125,7 +127,7 @@ impl Postgres {
         Self::open(config, &tls, get("POSTGRES_SCHEMA").map(str::to_string))
     }
 
-    /// Connects with a URL, such as postgresql://user:password@host:5432/db, or key=value
+    /// Connects with a URL, such as <postgresql://user:password@host:5432/db>, or key=value
     /// settings. `sslmode` and `sslrootcert` take libpq's values, as in `Tls`.
     pub fn connect_url(url: &str) -> Result<Self> {
         let (url, mode) = take_parameter(url, "sslmode");
@@ -249,7 +251,7 @@ impl Postgres {
                 match policy {
                     WritePolicy::Fail => bail!("Table {full} already exists"),
                     WritePolicy::Replace => {
-                        transaction.batch_execute(&format!("DROP TABLE {full}"))?
+                        transaction.batch_execute(&format!("DROP TABLE {full}"))?;
                     }
                     WritePolicy::Append => unreachable!(),
                 }
@@ -332,7 +334,9 @@ fn encode_copy(
         .zip(writers)
         .map(|(c, w)| Encoder::new(c, w))
         .collect::<Result<_>>()?;
-    let field_count = (encoders.len() as i16).to_be_bytes();
+    let field_count = i16::try_from(encoders.len())
+        .context("PostgreSQL's COPY takes at most 32,767 columns")?
+        .to_be_bytes();
     for _ in 0..frame.height() {
         buffer.extend_from_slice(&field_count);
         for (encoder, column) in encoders.iter_mut().zip(&columns) {
@@ -373,8 +377,8 @@ pub fn binary_copy(frame: &DataFrame) -> Result<(Vec<String>, Vec<u8>)> {
 /// - `verify-ca`: the certificate must chain to a trusted root;
 /// - `verify-full`: and name the host.
 ///
-/// Trusted roots are Mozilla's plus the PEM file in POSTGRES_SSLROOTCERT (or PGSSLROOTCERT),
-/// for a private CA such as Amazon RDS's. POSTGRES_SSLMODE falls back to PGSSLMODE.
+/// Trusted roots are Mozilla's plus the PEM file in `POSTGRES_SSLROOTCERT` (or PGSSLROOTCERT),
+/// for a private CA such as Amazon RDS's. `POSTGRES_SSLMODE` falls back to PGSSLMODE.
 #[derive(Debug, Clone, PartialEq)]
 struct Tls {
     mode: postgres::config::SslMode,
@@ -690,14 +694,19 @@ impl ColumnBuilder {
                     .transpose()?,
             ),
             Self::Bytes(v) => v.push(bytes.map(<[u8]>::to_vec)),
-            Self::Date(v) => v.push(
-                bytes.map(|b| i32::from_be_bytes(b.try_into().unwrap()) + PG_EPOCH_DAYS as i32),
-            ),
+            Self::Date(v) => v.push(bytes.map(|b| {
+                i32::from_be_bytes(b.try_into().unwrap())
+                    + i32::try_from(PG_EPOCH_DAYS).unwrap_or(if PG_EPOCH_DAYS < 0 {
+                        i32::MIN
+                    } else {
+                        i32::MAX
+                    })
+            })),
             Self::Time(v) => {
-                v.push(bytes.map(|b| i64::from_be_bytes(b.try_into().unwrap()) * 1000))
+                v.push(bytes.map(|b| i64::from_be_bytes(b.try_into().unwrap()) * 1000));
             }
             Self::Timestamp(v, _) => {
-                v.push(bytes.map(|b| i64::from_be_bytes(b.try_into().unwrap()) + PG_EPOCH_MICROS))
+                v.push(bytes.map(|b| i64::from_be_bytes(b.try_into().unwrap()) + PG_EPOCH_MICROS));
             }
             Self::List(element, v) => v.push(bytes.map(|b| decode_array(b, element)).transpose()?),
         }
@@ -730,8 +739,7 @@ impl ColumnBuilder {
                     .iter()
                     .flatten()
                     .max_by_key(|s| depth(s.dtype()))
-                    .map(|s| s.dtype().clone())
-                    .unwrap_or(scalar);
+                    .map_or(scalar, |s| s.dtype().clone());
                 let values = v
                     .into_iter()
                     .map(|value| match value {
@@ -831,11 +839,21 @@ fn decimal_text(unscaled: i128, scale: u32) -> String {
 }
 
 fn decode_numeric(bytes: &[u8]) -> Result<NumericValue> {
+    if bytes.len() < 8 {
+        bail!("a numeric of {} bytes: its header takes 8", bytes.len());
+    }
     let read = |i: usize| i16::from_be_bytes([bytes[i], bytes[i + 1]]);
-    let count = read(0) as usize;
-    let weight = read(2) as i32;
+    let count = usize::try_from(read(0)).unwrap_or(0);
+    if bytes.len() < 8 + 2 * count {
+        bail!(
+            "a numeric of {count} digit groups in {} bytes: it takes {}",
+            bytes.len(),
+            8 + 2 * count
+        );
+    }
+    let weight = i32::from(read(2));
     let sign = u16::from_be_bytes([bytes[4], bytes[5]]);
-    let dscale = read(6) as u32;
+    let dscale = u32::try_from(read(6).max(0)).unwrap_or(u32::MAX);
     match sign {
         0xC000 => return Ok(NumericValue::Text("NaN".into())),
         0xD000 => return Ok(NumericValue::Text("Infinity".into())),
@@ -846,19 +864,19 @@ fn decode_numeric(bytes: &[u8]) -> Result<NumericValue> {
     let mut unscaled: Option<i128> = Some(0);
     let mut digits = String::with_capacity(4 * count);
     for i in 0..count {
-        let digit = read(8 + 2 * i) as i128;
-        let exponent = weight - i as i32;
-        digits.push_str(&format!("{digit:04}"));
+        let digit = i128::from(read(8 + 2 * i));
+        let exponent = weight - i32::try_from(i).unwrap_or(i32::MAX);
+        let _ = write!(digits, "{digit:04}");
         unscaled = unscaled.and_then(|acc| {
-            let power = 4 * exponent + dscale as i32;
+            let power = 4 * exponent + dscale.cast_signed();
             if power >= 0 {
                 10i128
-                    .checked_pow(power as u32)
+                    .checked_pow(power.cast_unsigned())
                     .and_then(|p| digit.checked_mul(p))
                     .and_then(|v| acc.checked_add(v))
             } else {
                 // Digits below the display scale are zero in values PostgreSQL sends.
-                Some(acc + digit / 10i128.pow((-power) as u32))
+                Some(acc + digit / 10i128.pow((-power).cast_unsigned()))
             }
         });
     }
@@ -877,18 +895,21 @@ fn decode_numeric(bytes: &[u8]) -> Result<NumericValue> {
             let (integer, fraction) = if integer_length <= 0 {
                 (
                     "0".to_string(),
-                    format!("{}{digits}", "0".repeat((-integer_length) as usize)),
+                    format!(
+                        "{}{digits}",
+                        "0".repeat(usize::try_from(-integer_length).unwrap_or(0))
+                    ),
                 )
-            } else if integer_length as usize >= digits.len() {
+            } else if usize::try_from(integer_length).unwrap_or(0) >= digits.len() {
                 (
                     format!(
                         "{digits}{}",
-                        "0".repeat(integer_length as usize - digits.len())
+                        "0".repeat(usize::try_from(integer_length).unwrap_or(0) - digits.len())
                     ),
                     String::new(),
                 )
             } else {
-                let (i, f) = digits.split_at(integer_length as usize);
+                let (i, f) = digits.split_at(usize::try_from(integer_length).unwrap_or(0));
                 (i.to_string(), f.to_string())
             };
             let integer = integer.trim_start_matches('0');
@@ -912,13 +933,13 @@ fn decode_numeric(bytes: &[u8]) -> Result<NumericValue> {
 
 fn decode_array(bytes: &[u8], element: &Reader) -> Result<Series> {
     let read_i32 = |i: usize| i32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
-    let dimensions = read_i32(0).max(0) as usize;
+    let dimensions = usize::try_from(read_i32(0).max(0)).unwrap_or(0);
     let mut builder = ColumnBuilder::new(element);
     if dimensions == 0 {
         return builder.finish("");
     }
     let lengths: Vec<usize> = (0..dimensions)
-        .map(|d| read_i32(12 + 8 * d).max(0) as usize)
+        .map(|d| usize::try_from(read_i32(12 + 8 * d).max(0)).unwrap_or(0))
         .collect();
     let mut offset = 12 + 8 * dimensions;
     for _ in 0..lengths.iter().product::<usize>() {
@@ -927,7 +948,7 @@ fn decode_array(bytes: &[u8], element: &Reader) -> Result<Series> {
         if size < 0 {
             builder.push(None)?;
         } else {
-            let size = size as usize;
+            let size = usize::try_from(size).unwrap_or(0);
             builder.push(Some(&bytes[offset..offset + size]))?;
             offset += size;
         }
@@ -936,7 +957,7 @@ fn decode_array(bytes: &[u8], element: &Reader) -> Result<Series> {
     let mut series = builder.finish("")?;
     for &length in lengths[1..].iter().rev() {
         let chunks: Vec<Series> = (0..series.len() / length.max(1))
-            .map(|i| series.slice((i * length) as i64, length))
+            .map(|i| series.slice(i64::try_from(i * length).unwrap_or(i64::MAX), length))
             .collect();
         series = Series::new("".into(), chunks);
     }
@@ -973,7 +994,7 @@ fn decode_copy(mut reader: impl Read, builders: &mut [ColumnBuilder]) -> Result<
         if fields == -1 {
             return Ok(());
         }
-        if fields as usize != builders.len() {
+        if usize::try_from(fields).unwrap_or(0) != builders.len() {
             bail!("A row has {fields} fields, not {}", builders.len());
         }
         for builder in builders.iter_mut() {
@@ -982,7 +1003,7 @@ fn decode_copy(mut reader: impl Read, builders: &mut [ColumnBuilder]) -> Result<
             if size < 0 {
                 builder.push(None)?;
             } else {
-                field.resize(size as usize, 0);
+                field.resize(usize::try_from(size).unwrap_or(0), 0);
                 reader.read_exact(&mut field)?;
                 builder.push(Some(&field))?;
             }
@@ -998,7 +1019,7 @@ enum Writer {
     Int2,
     Int4,
     Int8,
-    /// UInt64, as numeric(20, 0).
+    /// `UInt64`, as numeric(20, 0).
     Unsigned,
     Float4,
     Float8,
@@ -1092,6 +1113,11 @@ fn micros(value: i64, unit: TimeUnit) -> i64 {
     }
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "an i128 has at most 39 digits: 10 groups, and scale and weight in that range"
+)]
 fn encode_numeric(unscaled: i128, scale: usize, out: &mut Vec<u8>) {
     // The decimal digits split at the scale, then grouped in base 10000 from the point:
     // no arithmetic on the value, so 38 digits do not overflow.
@@ -1112,16 +1138,15 @@ fn encode_numeric(unscaled: i128, scale: usize, out: &mut Vec<u8>) {
     let integer_groups = group(&integer);
     let mut groups = integer_groups.clone();
     groups.extend(group(&fraction));
-    let mut weight = integer_groups.len() as i32 - 1;
+    let mut weight = i32::try_from(integer_groups.len()).unwrap_or(i32::MAX) - 1;
     // Leading and trailing zero groups are not stored.
     let first = groups.iter().position(|g| *g != 0).unwrap_or(groups.len());
     let last = groups
         .iter()
         .rposition(|g| *g != 0)
-        .map(|i| i + 1)
-        .unwrap_or(first);
+        .map_or(first, |i| i + 1);
     let stored = &groups[first..last];
-    weight -= first as i32;
+    weight -= i32::try_from(first).unwrap_or(i32::MAX);
     if stored.is_empty() {
         weight = 0;
     }
@@ -1145,7 +1170,9 @@ fn encode_numeric(unscaled: i128, scale: usize, out: &mut Vec<u8>) {
 }
 
 fn field(out: &mut Vec<u8>, bytes: &[u8]) {
-    out.extend_from_slice(&(bytes.len() as i32).to_be_bytes());
+    let length = i32::try_from(bytes.len())
+        .expect("a value under 2 GB: PostgreSQL takes at most 1 GB a field");
+    out.extend_from_slice(&length.to_be_bytes());
     out.extend_from_slice(bytes);
 }
 
@@ -1251,24 +1278,27 @@ impl<'a> Encoder<'a> {
             };
         }
         match self {
-            Encoder::Bool(v) => next!(v, |b: bool| field(out, &[b as u8])),
+            Encoder::Bool(v) => next!(v, |b: bool| field(out, &[u8::from(b)])),
             Encoder::I16(v) => next!(v, |x: i16| field(out, &x.to_be_bytes())),
             Encoder::I32(v) => next!(v, |x: i32| field(out, &x.to_be_bytes())),
             Encoder::I64(v) => next!(v, |x: i64| field(out, &x.to_be_bytes())),
-            Encoder::Unsigned(v) => next!(v, |x: u64| encode_numeric(x as i128, 0, out)),
+            Encoder::Unsigned(v) => next!(v, |x: u64| encode_numeric(i128::from(x), 0, out)),
             Encoder::F32(v) => next!(v, |x: f32| field(out, &x.to_be_bytes())),
             Encoder::F64(v) => next!(v, |x: f64| field(out, &x.to_be_bytes())),
             Encoder::Numeric(scale, v) => {
                 let scale = *scale;
-                next!(v, |x: i128| encode_numeric(x, scale, out))
+                next!(v, |x: i128| encode_numeric(x, scale, out));
             }
             Encoder::Text(v) => next!(v, |x: &str| field(out, x.as_bytes())),
             Encoder::Bytes(v) => next!(v, |x: &[u8]| field(out, x)),
             Encoder::Date(v) => {
                 next!(v, |days: i32| field(
                     out,
-                    &((days as i64 - PG_EPOCH_DAYS) as i32).to_be_bytes()
-                ))
+                    // Past i32, PostgreSQL's -infinity and infinity.
+                    &i32::try_from(i64::from(days) - PG_EPOCH_DAYS)
+                        .unwrap_or(if days < 0 { i32::MIN } else { i32::MAX })
+                        .to_be_bytes()
+                ));
             }
             Encoder::Time(v) => next!(v, |nanos: i64| field(out, &(nanos / 1000).to_be_bytes())),
             Encoder::Timestamp(unit, v) => {
@@ -1276,21 +1306,21 @@ impl<'a> Encoder<'a> {
                 next!(v, |x: i64| field(
                     out,
                     &(micros(x, unit) - PG_EPOCH_MICROS).to_be_bytes()
-                ))
+                ));
             }
             Encoder::Interval(unit, v) => {
                 let unit = *unit;
                 next!(v, |x: i64| {
                     let mut bytes = [0u8; 16];
                     bytes[..8].copy_from_slice(&micros(x, unit).to_be_bytes());
-                    field(out, &bytes)
-                })
+                    field(out, &bytes);
+                });
             }
             Encoder::Array(element, v) => match v.next().flatten() {
                 None => null(out),
                 Some(items) => {
                     let element = element.clone();
-                    encode_array(&element, &items, out)?
+                    encode_array(&element, &items, out)?;
                 }
             },
         }
@@ -1311,7 +1341,7 @@ fn encode_array(element: &Writer, items: &Series, out: &mut Vec<u8>) -> Result<(
             scalar = inner;
             continue;
         }
-        let length = lists.get_as_series(0).map(|s| s.len()).unwrap_or(0);
+        let length = lists.get_as_series(0).map_or(0, |s| s.len());
         for index in 0..lists.len() {
             match lists.get_as_series(index) {
                 Some(sub) if sub.len() == length => {}
@@ -1327,12 +1357,21 @@ fn encode_array(element: &Writer, items: &Series, out: &mut Vec<u8>) -> Result<(
     }
     let empty = dimensions.contains(&0);
     let mut body = Vec::with_capacity(20 + flat.len() * 8);
-    body.extend_from_slice(&(if empty { 0i32 } else { dimensions.len() as i32 }).to_be_bytes());
-    body.extend_from_slice(&((flat.null_count() > 0) as i32).to_be_bytes());
+    body.extend_from_slice(
+        &(if empty {
+            0i32
+        } else {
+            i32::try_from(dimensions.len()).unwrap_or(i32::MAX)
+        })
+        .to_be_bytes(),
+    );
+    body.extend_from_slice(&i32::from(flat.null_count() > 0).to_be_bytes());
     body.extend_from_slice(&scalar.oid().to_be_bytes());
     if !empty {
         for dimension in &dimensions {
-            body.extend_from_slice(&(*dimension as i32).to_be_bytes());
+            let dimension =
+                i32::try_from(*dimension).context("an array dimension past 2^31 elements")?;
+            body.extend_from_slice(&dimension.to_be_bytes());
             body.extend_from_slice(&1i32.to_be_bytes());
         }
         let cast = prepared(&Column::from(flat.clone()), scalar)?;
@@ -1443,7 +1482,7 @@ mod tests {
                 roundtrip(unscaled, scale),
                 NumericValue::Finite {
                     unscaled,
-                    scale: scale as u32
+                    scale: u32::try_from(scale).unwrap_or(u32::MAX)
                 },
                 "{unscaled} scale {scale}"
             );
@@ -1485,13 +1524,21 @@ mod tests {
     }
 
     #[test]
+    fn a_short_numeric_is_an_error_not_a_panic() {
+        let header_only = [0u8, 2, 0, 0, 0, 0, 0, 2];
+        let error = decode_numeric(&header_only).unwrap_err().to_string();
+        assert!(error.contains("2 digit groups in 8 bytes"), "{error}");
+        assert!(decode_numeric(&[0, 1]).is_err());
+    }
+
+    #[test]
     fn numerics_past_38_digits_keep_every_digit() {
         // 123456789012345678901234567890123456789012345.6789 as PostgreSQL sends it.
         let groups: [i16; 13] = [
             1, 2345, 6789, 123, 4567, 8901, 2345, 6789, 123, 4567, 8901, 2345, 6789,
         ];
         let mut bytes = Vec::new();
-        bytes.extend_from_slice(&(groups.len() as i16).to_be_bytes());
+        bytes.extend_from_slice(&i16::try_from(groups.len()).unwrap().to_be_bytes());
         bytes.extend_from_slice(&11i16.to_be_bytes());
         bytes.extend_from_slice(&0u16.to_be_bytes());
         bytes.extend_from_slice(&4i16.to_be_bytes());

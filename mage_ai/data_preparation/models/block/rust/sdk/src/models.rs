@@ -15,12 +15,13 @@
 //! ```
 //!
 //! `audit` writes what the Python `predict` writes for a model with `audit` in its service
-//! definition (mage_ai/pipeline_services/models.py): one record per input, before the block
+//! definition (`mage_ai/pipeline_services/models.py`): one record per input, before the block
 //! returns, in `<audit dir>/<model>/<day>-<process>.jsonl`, each record holding the SHA-256
 //! of the one before it in its file. The JSON is written as Python writes it, so a column
 //! hashed in a Rust block and in a Python block gives the same hash.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -197,10 +198,7 @@ fn write_records(
         ("service", &service.name),
         ("service_sha256", &service.source_sha256),
     ] {
-        common.insert(
-            field.into(),
-            value.clone().map(Value::from).unwrap_or(Value::Null),
-        );
+        common.insert(field.into(), value.clone().map_or(Value::Null, Value::from));
     }
     // The decision context: present fields only, as the Python worker sets them.
     let run_id = context.variables.raw().get("pipeline_run_id").cloned();
@@ -225,7 +223,9 @@ fn write_records(
         std::process::id()
     ));
     let at = now.to_rfc3339_opts(chrono::SecondsFormat::Millis, false);
-    let mut chain = CHAIN.lock().unwrap_or_else(|p| p.into_inner());
+    let mut chain = CHAIN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut previous = match chain.get(&path) {
         Some(previous) => previous.clone(),
         None => last_hash(&path)?,
@@ -267,7 +267,7 @@ fn write_records(
         }
         record.insert(
             "previous".into(),
-            previous.clone().map(Value::from).unwrap_or(Value::Null),
+            previous.clone().map_or(Value::Null, Value::from),
         );
         let line = python_json(&Value::Object(record));
         previous = Some(sha256_hex(line.as_bytes()));
@@ -304,11 +304,16 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
 }
 
 /// A hashed column's value: SHA-256 of its JSON, or HMAC-SHA-256 with
-/// MAGE_SERVICE_AUDIT_KEY, as Python's models._hash_value.
+/// `MAGE_SERVICE_AUDIT_KEY`, as Python's models._`hash_value`.
 fn hash_value(value: &Value, secret: Option<&str>) -> String {
     let text = python_json(value);
     match secret {
@@ -375,7 +380,7 @@ fn python_float(value: f64) -> String {
     }
 }
 
-/// JSON as Python's json.dumps(sort_keys=True) writes it: `, ` and `: ` separators,
+/// JSON as Python's `json.dumps(sort_keys=True)` writes it: `, ` and `: ` separators,
 /// non-ASCII as \u escapes.
 fn python_json(value: &Value) -> String {
     let mut out = String::new();
@@ -433,7 +438,7 @@ fn write_python_string(text: &str, out: &mut String) {
             c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
                 let mut units = [0u16; 2];
                 for unit in c.encode_utf16(&mut units) {
-                    out.push_str(&format!("\\u{unit:04x}"));
+                    let _ = write!(out, "\\u{unit:04x}");
                 }
             }
             c => out.push(c),
@@ -462,7 +467,7 @@ mod tests {
             (1e16, "1e+16"),
             (1.5e-5, "1.5e-05"),
             (0.0001, "0.0001"),
-            (123456789012345680.0, "1.2345678901234568e+17"),
+            (123_456_789_012_345_680.0, "1.2345678901234568e+17"),
             (-2.5e-7, "-2.5e-07"),
         ] {
             assert_eq!(python_float(value), python, "{value}");
@@ -489,8 +494,8 @@ mod tests {
 
     #[test]
     fn floats_are_rounded_to_nine_decimals() {
-        assert_eq!(float(0.1234567894), json!(0.123456789));
-        assert_eq!(float(2.0000000005), json!(2.000000001));
+        assert_eq!(float(0.123_456_789_4), json!(0.123_456_789));
+        assert_eq!(float(2.000_000_000_5), json!(2.000_000_001));
         assert_eq!(float(f64::NAN), json!("NaN"));
     }
 
@@ -526,7 +531,7 @@ mod tests {
             scratch_dir: root.path().into(),
             block_sha256: Some("def".into()),
             traceparent: None,
-            checkpoint: Default::default(),
+            checkpoint: crate::checkpoint::Checkpoint::default(),
         };
         let data = df!(
             "id" => [1i64, 2],

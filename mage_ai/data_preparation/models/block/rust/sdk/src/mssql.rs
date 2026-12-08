@@ -14,9 +14,9 @@
 //! }
 //! ```
 //!
-//! Reading: rows stream into typed columns. Integers keep their width (`tinyint` UInt8,
+//! Reading: rows stream into typed columns. Integers keep their width (`tinyint` `UInt8`,
 //! `smallint` Int16, `int` Int32, `bigint` Int64), `bit` is Boolean, `real` Float32,
-//! `float` Float64, `decimal` and `numeric` exact (`Decimal(38, scale)`), `money` and
+//! `float` Float64, `decimal` and `numeric` exact (`Decimal(38, scale`)), `money` and
 //! `smallmoney` `Decimal(38, 4)`, text String, `uniqueidentifier` its text in capitals
 //! (as SQL Server prints it), binary types bytes, `date` Date, `time` Time, `datetime`,
 //! `smalldatetime` and `datetime2` naive datetimes in microseconds, and `datetimeoffset` a
@@ -29,6 +29,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::panic::AssertUnwindSafe;
 
 use futures_util::TryStreamExt;
@@ -68,7 +69,7 @@ type Connection = Client<Compat<TcpStream>>;
 pub struct MsSql {
     runtime: Runtime,
     client: Connection,
-    /// The profile's MSSQL_SCHEMA: the schema of table names given without one.
+    /// The profile's `MSSQL_SCHEMA`: the schema of table names given without one.
     schema: Option<String>,
     /// Babelfish for PostgreSQL, whose bulk load differs ([`Target::bulk`]).
     babelfish: Option<bool>,
@@ -176,7 +177,7 @@ async fn open(mut config: Config) -> Result<Connection> {
         .map_err(|_| anyhow!("SQL Server at {address} did not answer in 30 s"))?
         .with_context(|| format!("Could not connect to SQL Server at {address}"))?;
         let _ = tcp.set_nodelay(true);
-        match Client::connect(config.clone(), tcp.compat_write()).await {
+        match Box::pin(Client::connect(config.clone(), tcp.compat_write())).await {
             Ok(client) => return Ok(client),
             Err(tiberius::error::Error::Routing { host, port }) => {
                 config.host(&host);
@@ -189,16 +190,16 @@ async fn open(mut config: Config) -> Result<Connection> {
 }
 
 impl MsSql {
-    /// Connects with the block's io_config profile.
+    /// Connects with the block's `io_config` profile.
     pub fn connect() -> Result<Self> {
         Self::connect_settings(&crate::profile::settings()?)
     }
 
-    /// Connects with MSSQL_HOST, MSSQL_PORT, MSSQL_DATABASE, MSSQL_USER, MSSQL_PASSWORD
-    /// and MSSQL_SCHEMA, as MageML's Python client does, encrypted and trusting the server's
-    /// certificate as it does (`ENCRYPT=yes`, `TrustServerCertificate=yes`). MSSQL_ENCRYPT
+    /// Connects with `MSSQL_HOST`, `MSSQL_PORT`, `MSSQL_DATABASE`, `MSSQL_USER`, `MSSQL_PASSWORD`
+    /// and `MSSQL_SCHEMA`, as MageML's Python client does, encrypted and trusting the server's
+    /// certificate as it does (`ENCRYPT=yes`, `TrustServerCertificate=yes`). `MSSQL_ENCRYPT`
     /// `optional` encrypts only when the server offers TLS, `no` never;
-    /// MSSQL_TRUST_SERVER_CERTIFICATE `false` checks the certificate.
+    /// `MSSQL_TRUST_SERVER_CERTIFICATE` `false` checks the certificate.
     pub fn connect_settings(settings: &HashMap<String, String>) -> Result<Self> {
         let config = config(settings)?;
         // ring is the SDK's crypto provider (tiberius would take aws-lc-rs otherwise).
@@ -220,7 +221,7 @@ impl MsSql {
         })
     }
 
-    /// The table's name as statements write it: `schema.table`, `table` in MSSQL_SCHEMA.
+    /// The table's name as statements write it: `schema.table`, `table` in `MSSQL_SCHEMA`.
     fn full_name(&self, table: &str) -> String {
         match table.split_once('.') {
             Some((schema, name)) => format!("{}.{}", quote(schema), quote(name)),
@@ -457,7 +458,7 @@ fn epoch_days(date: Date) -> i64 {
 
 /// Nanoseconds since midnight of a TDS time.
 fn time_nanos(time: Time) -> i64 {
-    time.increments() as i64 * 10i64.pow(9 - u32::from(time.scale()))
+    time.increments().cast_signed() * 10i64.pow(9 - u32::from(time.scale()))
 }
 
 fn datetime2_micros(at: DateTime2) -> i64 {
@@ -496,9 +497,10 @@ impl Values {
                 }
                 Values::Boolean(builder)
             }
-            ColumnData::Numeric(n) => {
-                Values::Decimal(primitive(pending), n.map_or(0, |n| n.scale()))
-            }
+            ColumnData::Numeric(n) => Values::Decimal(
+                primitive(pending),
+                n.map_or(0, tiberius::numeric::Numeric::scale),
+            ),
             ColumnData::String(_) | ColumnData::Guid(_) | ColumnData::Xml(_) => {
                 let mut builder = StringChunkedBuilder::new(PlSmallStr::EMPTY, CAPACITY);
                 for _ in 0..pending {
@@ -540,7 +542,11 @@ impl Values {
             (Values::Float64(b), ColumnData::F64(x)) => b.append_option(x),
             // money: TDS sends ten-thousandths, which tiberius gives as a float.
             (Values::Decimal(b, _), ColumnData::F64(x)) => {
-                b.append_option(x.map(|f| (f * 10_000.0).round() as i128))
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    reason = "Rust's float conversion: nearest, saturating"
+                )]
+                b.append_option(x.map(|f| (f * 10_000.0).round() as i128));
             }
             (Values::Boolean(b), ColumnData::Bit(x)) => b.append_option(x),
             (Values::Decimal(b, scale), ColumnData::Numeric(x)) => b.append_option(x.map(|n| {
@@ -554,16 +560,22 @@ impl Values {
             })),
             (Values::Text(b), ColumnData::String(x)) => b.append_option(x.as_deref()),
             (Values::Text(b), ColumnData::Guid(x)) => {
-                b.append_option(x.map(|g| g.to_string().to_uppercase()))
+                b.append_option(x.map(|g| g.to_string().to_uppercase()));
             }
             (Values::Text(b), ColumnData::Xml(x)) => b.append_option(x.map(|x| x.to_string())),
             (Values::Binary(b), ColumnData::Binary(x)) => b.append_option(x.as_deref()),
             (Values::Date(b), ColumnData::Date(x)) => {
-                b.append_option(x.map(|d| epoch_days(d) as i32))
+                b.append_option(x.map(|d| {
+                    i32::try_from(epoch_days(d)).unwrap_or(if epoch_days(d) < 0 {
+                        i32::MIN
+                    } else {
+                        i32::MAX
+                    })
+                }));
             }
             (Values::Time(b), ColumnData::Time(x)) => b.append_option(x.map(time_nanos)),
             (Values::DateTime(b), ColumnData::DateTime2(x)) => {
-                b.append_option(x.map(datetime2_micros))
+                b.append_option(x.map(datetime2_micros));
             }
             (Values::DateTime(b), ColumnData::DateTime(x)) => b.append_option(x.map(|at| {
                 // Days since 1900 and 1/300 seconds.
@@ -578,7 +590,7 @@ impl Values {
             })),
             (Values::DateTimeOffset(b), ColumnData::DateTimeOffset(x)) => {
                 // The date and time are UTC; the offset is how they were written.
-                b.append_option(x.map(|at| datetime2_micros(at.datetime2())))
+                b.append_option(x.map(|at| datetime2_micros(at.datetime2())));
             }
             (values, data) if is_null(&data) => values.push_null(),
             (_, data) => bail!("a value of type {data:?} in a column of other values"),
@@ -757,7 +769,7 @@ impl Target {
     }
 }
 
-/// A table column's target, None for the types not written here (sql_variant, CLR
+/// A table column's target, None for the types not written here (`sql_variant`, CLR
 /// types).
 fn target(ty: &TypeInfo) -> Option<Target> {
     Some(match ty {
@@ -772,7 +784,7 @@ fn target(ty: &TypeInfo) -> Option<Target> {
             FixedLenType::Datetime => Target::DateTime,
             FixedLenType::Datetime4 => Target::SmallDateTime,
             FixedLenType::Money | FixedLenType::Money4 => Target::Money,
-            _ => return None,
+            FixedLenType::Null => return None,
         },
         TypeInfo::VarLenSized(context) => {
             let len = context.len();
@@ -810,9 +822,13 @@ fn target(ty: &TypeInfo) -> Option<Target> {
                 VarLenType::BigVarBin | VarLenType::BigBinary | VarLenType::Image => Target::Binary,
                 VarLenType::Daten => Target::Date,
                 // The time types carry their fractional digits as their length.
-                VarLenType::Timen => Target::Time(len.min(7) as u8),
-                VarLenType::Datetime2 => Target::DateTime2(len.min(7) as u8),
-                VarLenType::DatetimeOffsetn => Target::DateTimeOffset(len.min(7) as u8),
+                VarLenType::Timen => Target::Time(u8::try_from(len.min(7)).unwrap_or(u8::MAX)),
+                VarLenType::Datetime2 => {
+                    Target::DateTime2(u8::try_from(len.min(7)).unwrap_or(u8::MAX))
+                }
+                VarLenType::DatetimeOffsetn => {
+                    Target::DateTimeOffset(u8::try_from(len.min(7)).unwrap_or(u8::MAX))
+                }
                 _ => return None,
             }
         }
@@ -820,7 +836,7 @@ fn target(ty: &TypeInfo) -> Option<Target> {
             precision, scale, ..
         } => Target::Decimal(*precision, *scale),
         TypeInfo::Xml { .. } => Target::Xml,
-        _ => return None,
+        TypeInfo::Udt(_) => return None,
     })
 }
 
@@ -887,15 +903,23 @@ impl Prepared {
         let micros = || -> Result<Option<i64>> { Ok(s.datetime()?.physical().get(index)) };
         Ok(match self.target {
             Target::Money | Target::Xml => bail!("money and xml are written by INSERT"),
-            Target::TinyInt => ColumnData::U8(int(0, 255)?.map(|n| n as u8)),
-            Target::SmallInt => {
-                ColumnData::I16(int(i16::MIN.into(), i16::MAX.into())?.map(|n| n as i16))
+            Target::TinyInt => {
+                ColumnData::U8(int(0, 255)?.map(|n| u8::try_from(n.max(0)).unwrap_or(u8::MAX)))
             }
-            Target::Int => {
-                ColumnData::I32(int(i32::MIN.into(), i32::MAX.into())?.map(|n| n as i32))
-            }
+            Target::SmallInt => ColumnData::I16(
+                int(i16::MIN.into(), i16::MAX.into())?
+                    .map(|n| i16::try_from(n).unwrap_or(if n < 0 { i16::MIN } else { i16::MAX })),
+            ),
+            Target::Int => ColumnData::I32(
+                int(i32::MIN.into(), i32::MAX.into())?
+                    .map(|n| i32::try_from(n).unwrap_or(if n < 0 { i32::MIN } else { i32::MAX })),
+            ),
             Target::BigInt => ColumnData::I64(int(i64::MIN, i64::MAX)?),
             Target::Bit => ColumnData::Bit(s.bool()?.get(index)),
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "Rust's float conversion: nearest, saturating"
+            )]
             Target::Real => ColumnData::F32(s.f64()?.get(index).map(|f| f as f32)),
             Target::Float => ColumnData::F64(s.f64()?.get(index)),
             Target::Decimal(_, scale) => ColumnData::Numeric(
@@ -950,7 +974,7 @@ impl Prepared {
                     Some(TdsDateTime::new(
                         i32::try_from(days)
                             .map_err(|_| anyhow!("a date out of datetime's range"))?,
-                        ticks as u32,
+                        u32::try_from(ticks.max(0)).unwrap_or(u32::MAX),
                     ))
                 }
                 None => None,
@@ -962,7 +986,7 @@ impl Prepared {
                     Some(SmallDateTime::new(
                         u16::try_from(days + EPOCH_DAYS_FROM_1900)
                             .map_err(|_| anyhow!("a date out of smalldatetime's range"))?,
-                        minute as u16,
+                        u16::try_from(minute.max(0)).unwrap_or(u16::MAX),
                     ))
                 }
                 None => None,
@@ -1040,7 +1064,7 @@ impl Prepared {
                     let mut text = String::with_capacity(2 + bytes.len() * 2);
                     text.push_str("0x");
                     for b in bytes {
-                        text.push_str(&format!("{b:02X}"));
+                        let _ = write!(text, "{b:02X}");
                     }
                     text
                 },
@@ -1119,7 +1143,10 @@ fn tds_date(days: i64) -> Result<Date> {
 
 /// A TDS time of `scale` fractional digits from nanoseconds since midnight.
 fn tds_time(nanos: i64, scale: u8) -> Time {
-    Time::new(nanos as u64 / 10u64.pow(9 - u32::from(scale)), scale)
+    Time::new(
+        nanos.cast_unsigned() / 10u64.pow(9 - u32::from(scale)),
+        scale,
+    )
 }
 
 /// A TDS datetime2 of `scale` digits from microseconds since 1970-01-01.

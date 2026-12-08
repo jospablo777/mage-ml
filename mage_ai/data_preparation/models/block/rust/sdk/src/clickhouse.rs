@@ -17,12 +17,12 @@
 //! ```
 //!
 //! Reading: ClickHouse sends most types in Arrow as they are. The others are cast in the
-//! query first: Date and DateTime to Date32 and DateTime64 (they arrive as plain numbers
+//! query first: Date and `DateTime` to Date32 and `DateTime64` (they arrive as plain numbers
 //! otherwise), and UUID, IP addresses, enums, 128 and 256-bit integers, decimals of more
 //! than 38 digits and nested values holding any of these to their exact text.
 //!
 //! Writing: tables are created with the frame's types, each Nullable, with the engine
-//! MageML's Python client uses (`MergeTree ORDER BY tuple()`); appends insert by column
+//! MageML's Python client uses (`MergeTree ORDER BY tuple(`)); appends insert by column
 //! name, and ClickHouse converts each value to its column's type.
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -68,7 +68,7 @@ fn full_name(table: &str, database: Option<&str>) -> String {
     }
 }
 
-/// The type inside LowCardinality(...) and Nullable(...).
+/// The type inside `LowCardinality`(...) and Nullable(...).
 fn unwrapped(column_type: &str) -> &str {
     let mut inner = column_type.trim();
     loop {
@@ -195,14 +195,14 @@ fn nullable(name: &str, dtype: &DataType) -> Result<String> {
 }
 
 impl ClickHouse {
-    /// Connects with the block's io_config profile.
+    /// Connects with the block's `io_config` profile.
     pub fn connect() -> Result<Self> {
         Self::connect_settings(&crate::profile::settings()?)
     }
 
-    /// Connects with CLICKHOUSE_HOST, CLICKHOUSE_PORT (the HTTP port, 8123 by default),
-    /// CLICKHOUSE_INTERFACE (`http` or `https`), CLICKHOUSE_USERNAME, CLICKHOUSE_PASSWORD
-    /// and CLICKHOUSE_DATABASE, as MageML's Python client does.
+    /// Connects with `CLICKHOUSE_HOST`, `CLICKHOUSE_PORT` (the HTTP port, 8123 by default),
+    /// `CLICKHOUSE_INTERFACE` (`http` or `https`), `CLICKHOUSE_USERNAME`, `CLICKHOUSE_PASSWORD`
+    /// and `CLICKHOUSE_DATABASE`, as MageML's Python client does.
     pub fn connect_settings(settings: &HashMap<String, String>) -> Result<Self> {
         let get = |key: &str| {
             settings
@@ -481,7 +481,7 @@ mod tests {
         assert!(error.contains("Column l"), "{error}");
     }
 
-    /// Against the integration tests' ClickHouse (MAGE_TEST_CLICKHOUSE_*); skipped without it.
+    /// Against the integration tests' ClickHouse (`MAGE_TEST_CLICKHOUSE`_*); skipped without it.
     fn live() -> Option<ClickHouse> {
         let host = std::env::var("MAGE_TEST_CLICKHOUSE_HOST").ok()?;
         let settings: HashMap<String, String> = [
@@ -553,9 +553,8 @@ mod tests {
         assert_eq!(day, Some(19724));
         let seconds = frame.column("dt").unwrap().cast(&DataType::Int64)?;
         let stamp = seconds.i64()?.get(0).unwrap();
-        let unit = match dtype("dt") {
-            DataType::Datetime(unit, _) => unit,
-            _ => unreachable!(),
+        let DataType::Datetime(unit, _) = dtype("dt") else {
+            unreachable!()
         };
         let per_second = match unit {
             TimeUnit::Milliseconds => 1_000,

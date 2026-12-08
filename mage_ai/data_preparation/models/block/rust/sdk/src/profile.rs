@@ -1,5 +1,5 @@
-//! The block's io_config profile (`data_provider_profile` in its settings), which MageML
-//! passes in memory as MAGE_IO_CONFIG, with environment variables and secrets filled in.
+//! The block's `io_config` profile (`data_provider_profile` in its settings), which MageML
+//! passes in memory as `MAGE_IO_CONFIG`, with environment variables and secrets filled in.
 use std::collections::HashMap;
 
 use anyhow::{Context as _, Result, anyhow};

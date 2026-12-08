@@ -73,3 +73,18 @@ tempfile = "3"
 
 [lints.rust]
 unsafe_code = "forbid"
+
+# Idiomatic Rust, enforced: CI runs clippy with -D warnings (docs/development/rust-style.md).
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cast_precision_loss = "allow"
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+missing_panics_doc = "allow"
+too_many_lines = "allow"
+similar_names = "allow"
+match_same_arms = "allow"
+unused_self = "allow"
+# Block functions and the entry points generated into a block project's main.rs take their
+# arguments by value: the SDK's API.
+needless_pass_by_value = "allow"

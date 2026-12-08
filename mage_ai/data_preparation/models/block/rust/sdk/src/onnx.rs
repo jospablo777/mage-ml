@@ -174,7 +174,10 @@ fn matrix(
     path: &Path,
 ) -> Result<DynValue> {
     let rows = frame.height();
-    let shape = vec![rows as i64, features.len() as i64];
+    let shape = vec![
+        i64::try_from(rows).unwrap_or(i64::MAX),
+        i64::try_from(features.len()).unwrap_or(i64::MAX),
+    ];
     let columns = features
         .iter()
         .map(|name| {
@@ -187,6 +190,10 @@ fn matrix(
     Ok(match ty {
         Some(TensorElementType::Float32) | None => {
             let data = row_major(&columns, rows, |s| {
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    reason = "Rust's float conversion: nearest, saturating"
+                )]
                 floats(s).map(|v| v.into_iter().map(|x| x as f32).collect())
             })?;
             Tensor::from_array((shape, data))
@@ -249,7 +256,11 @@ fn integers(series: &Series) -> Result<Vec<i64>> {
         series.name()
     );
     let cast = series.cast(&DataType::Int64)?;
-    Ok(cast.i64()?.iter().map(|v| v.unwrap_or_default()).collect())
+    Ok(cast
+        .i64()?
+        .iter()
+        .map(std::option::Option::unwrap_or_default)
+        .collect())
 }
 
 fn strings(series: &Series) -> Result<Vec<String>> {
@@ -279,11 +290,11 @@ fn output_columns(name: &str, value: &DynValue, rows: usize, path: &Path) -> Res
     };
     let shape: Vec<i64> = value.shape().iter().copied().collect();
     ensure!(
-        shape.first().copied() == Some(rows as i64),
+        shape.first().copied() == Some(i64::try_from(rows).unwrap_or(i64::MAX)),
         "{} output {name} has shape {shape:?}, not one row per input row ({rows})",
         path.display()
     );
-    let width = shape.iter().skip(1).product::<i64>().max(1) as usize;
+    let width = usize::try_from(shape.iter().skip(1).product::<i64>().max(1)).unwrap_or(0);
     let names: Vec<String> = if width == 1 {
         vec![name.to_string()]
     } else {

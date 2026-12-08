@@ -1,5 +1,5 @@
 //! MongoDB for Rust blocks (feature `mongodb`), with the rules of MageML's Python client
-//! (mage_ai/io/mongodb.py and mongodb_types.py).
+//! (`mage_ai/io/mongodb.py` and `mongodb_types.py`).
 //!
 //! ```ignore
 //! use mage::mongodb::{doc, MongoDb, WritePolicy};
@@ -17,7 +17,7 @@
 //!
 //! Reading: one column per field, a field missing from a document is null. Each column
 //! takes the type of its values: integers stay integers with nulls, Decimal128 is an
-//! exact decimal, dates are UTC datetimes, ObjectId and UUID are text, embedded documents
+//! exact decimal, dates are UTC datetimes, `ObjectId` and UUID are text, embedded documents
 //! are structs and arrays lists. Integers and floats together are floats. A field whose
 //! values have different types is JSON text.
 //!
@@ -27,6 +27,7 @@
 //! indexes and renames it over the target: readers see the old documents or the new ones,
 //! and a failed write leaves the target as it was.
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use mongodb::bson::spec::BinarySubtype;
@@ -105,21 +106,24 @@ fn decimal_parts(text: &str) -> Option<(i128, usize)> {
     let negative = mantissa.starts_with('-');
     let digits = mantissa.trim_start_matches(['-', '+']);
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    let mut scale = fraction.len() as i32 - exponent;
+    let mut scale = i32::try_from(fraction.len()).unwrap_or(i32::MAX) - exponent;
     let mut joined = format!("{whole}{fraction}");
     while scale < 0 {
         joined.push('0');
         scale += 1;
     }
     let value: i128 = joined.parse().ok()?;
-    Some((if negative { -value } else { value }, scale as usize))
+    Some((
+        if negative { -value } else { value },
+        usize::try_from(scale).unwrap_or(0),
+    ))
 }
 
 fn val(value: &Bson) -> Val {
     match value {
         Bson::Null | Bson::Undefined => Val::Null,
         Bson::Boolean(b) => Val::Bool(*b),
-        Bson::Int32(i) => Val::Int(*i as i64),
+        Bson::Int32(i) => Val::Int(i64::from(*i)),
         Bson::Int64(i) => Val::Int(*i),
         Bson::Double(f) => Val::Float(*f),
         Bson::String(s) => Val::Str(s.clone()),
@@ -196,7 +200,7 @@ fn unify(a: Shape, b: Shape) -> Shape {
             for (name, shape) in b {
                 match a.iter_mut().find(|(n, _)| *n == name) {
                     Some((_, existing)) => {
-                        *existing = unify(std::mem::replace(existing, Shape::Null), shape)
+                        *existing = unify(std::mem::replace(existing, Shape::Null), shape);
                     }
                     None => a.push((name, shape)),
                 }
@@ -243,7 +247,10 @@ fn json(value: &Val) -> Json {
         Val::Int(i) => Json::from(*i),
         Val::Float(f) => serde_json::Number::from_f64(*f).map_or(Json::Null, Json::Number),
         Val::Str(s) => Json::String(s.clone()),
-        Val::Bin(b) => Json::String(b.iter().map(|x| format!("{x:02x}")).collect()),
+        Val::Bin(b) => Json::String(b.iter().fold(String::new(), |mut out, x| {
+            let _ = write!(out, "{x:02x}");
+            out
+        })),
         Val::Date(ms) => Json::String(
             chrono::DateTime::from_timestamp_millis(*ms)
                 .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true))
@@ -281,7 +288,7 @@ fn any_value(value: &Val, shape: &Shape) -> Result<AnyValue<'static>> {
         (Val::Date(ms), _) => AnyValue::DatetimeOwned(*ms, TimeUnit::Milliseconds, Some(utc())),
         (Val::Dec(v, scale), Shape::Dec(column_scale)) => {
             let factor = 10i128
-                .checked_pow((*column_scale - scale) as u32)
+                .checked_pow(u32::try_from(*column_scale - scale).unwrap_or(u32::MAX))
                 .ok_or_else(|| anyhow!("decimal out of range"))?;
             let scaled = v
                 .checked_mul(factor)
@@ -334,7 +341,7 @@ fn frame_of(documents: &[Document]) -> Result<DataFrame> {
         .map(|name| {
             let values: Vec<Val> = documents
                 .iter()
-                .map(|d| d.get(name).map(val).unwrap_or(Val::Null))
+                .map(|d| d.get(name).map_or(Val::Null, val))
                 .collect();
             let shape = values.iter().map(shape_of).fold(Shape::Null, unify);
             let any: Vec<AnyValue> = values
@@ -362,22 +369,22 @@ fn integer(value: i64) -> Bson {
     }
 }
 
-/// A value of a frame as BSON, as the Python client's to_bson converts it.
+/// A value of a frame as BSON, as the Python client's `to_bson` converts it.
 fn to_bson(value: AnyValue, column: &str) -> Result<Bson> {
     Ok(match value {
         AnyValue::Null => Bson::Null,
         AnyValue::Boolean(b) => Bson::Boolean(b),
-        AnyValue::Int8(v) => integer(v as i64),
-        AnyValue::Int16(v) => integer(v as i64),
-        AnyValue::Int32(v) => integer(v as i64),
+        AnyValue::Int8(v) => integer(i64::from(v)),
+        AnyValue::Int16(v) => integer(i64::from(v)),
+        AnyValue::Int32(v) => integer(i64::from(v)),
         AnyValue::Int64(v) => integer(v),
-        AnyValue::UInt8(v) => integer(v as i64),
-        AnyValue::UInt16(v) => integer(v as i64),
-        AnyValue::UInt32(v) => integer(v as i64),
+        AnyValue::UInt8(v) => integer(i64::from(v)),
+        AnyValue::UInt16(v) => integer(i64::from(v)),
+        AnyValue::UInt32(v) => integer(i64::from(v)),
         AnyValue::UInt64(v) => integer(i64::try_from(v).map_err(|_| {
             anyhow!("Column {column}: {v} is past the largest BSON integer (2^63 - 1)")
         })?),
-        AnyValue::Float32(v) => Bson::Double(v as f64),
+        AnyValue::Float32(v) => Bson::Double(f64::from(v)),
         AnyValue::Float64(v) => Bson::Double(v),
         AnyValue::String(s) => Bson::String(s.to_string()),
         AnyValue::StringOwned(s) => Bson::String(s.to_string()),
@@ -390,7 +397,7 @@ fn to_bson(value: AnyValue, column: &str) -> Result<Bson> {
             bytes: b,
         }),
         AnyValue::Date(days) => {
-            Bson::DateTime(bson::DateTime::from_millis(days as i64 * 86_400_000))
+            Bson::DateTime(bson::DateTime::from_millis(i64::from(days) * 86_400_000))
         }
         AnyValue::Datetime(v, unit, _) | AnyValue::DatetimeOwned(v, unit, _) => {
             let ms = match unit {
@@ -410,8 +417,8 @@ fn to_bson(value: AnyValue, column: &str) -> Result<Bson> {
         }
         AnyValue::Time(ns) => {
             let time = chrono::NaiveTime::from_num_seconds_from_midnight_opt(
-                (ns / 1_000_000_000) as u32,
-                (ns % 1_000_000_000) as u32,
+                u32::try_from((ns / 1_000_000_000).max(0)).unwrap_or(u32::MAX),
+                u32::try_from((ns % 1_000_000_000).max(0)).unwrap_or(u32::MAX),
             )
             .ok_or_else(|| anyhow!("Column {column}: invalid time"))?;
             Bson::String(time.format("%H:%M:%S%.f").to_string())
@@ -478,13 +485,13 @@ fn percent_encoded(text: &str) -> String {
 }
 
 impl MongoDb {
-    /// Connects with the block's io_config profile.
+    /// Connects with the block's `io_config` profile.
     pub fn connect() -> Result<Self> {
         Self::connect_settings(&crate::profile::settings()?)
     }
 
-    /// Connects with MONGODB_CONNECTION_STRING, or MONGODB_HOST, MONGODB_PORT, MONGODB_USER
-    /// and MONGODB_PASSWORD; MONGODB_DATABASE names the database and MONGODB_COLLECTION the
+    /// Connects with `MONGODB_CONNECTION_STRING`, or `MONGODB_HOST`, `MONGODB_PORT`, `MONGODB_USER`
+    /// and `MONGODB_PASSWORD`; `MONGODB_DATABASE` names the database and `MONGODB_COLLECTION` the
     /// default collection, as in MageML's Python client.
     pub fn connect_settings(settings: &HashMap<String, String>) -> Result<Self> {
         let get = |key: &str| {
@@ -493,22 +500,21 @@ impl MongoDb {
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty())
         };
-        let uri = match get("MONGODB_CONNECTION_STRING") {
-            Some(uri) => uri,
-            None => {
-                let host = get("MONGODB_HOST").unwrap_or_else(|| "localhost".into());
-                let port = get("MONGODB_PORT").unwrap_or_else(|| "27017".into());
-                // The user and password are percent-encoded: a password with '@', ':' or
-                // '/' would end the credentials early.
-                let credentials = match (get("MONGODB_USER"), get("MONGODB_PASSWORD")) {
-                    (Some(user), Some(password)) => {
-                        format!("{}:{}@", percent_encoded(&user), percent_encoded(&password))
-                    }
-                    (Some(user), None) => format!("{}@", percent_encoded(&user)),
-                    _ => String::new(),
-                };
-                format!("mongodb://{credentials}{host}:{port}/")
-            }
+        let uri = if let Some(uri) = get("MONGODB_CONNECTION_STRING") {
+            uri
+        } else {
+            let host = get("MONGODB_HOST").unwrap_or_else(|| "localhost".into());
+            let port = get("MONGODB_PORT").unwrap_or_else(|| "27017".into());
+            // The user and password are percent-encoded: a password with '@', ':' or
+            // '/' would end the credentials early.
+            let credentials = match (get("MONGODB_USER"), get("MONGODB_PASSWORD")) {
+                (Some(user), Some(password)) => {
+                    format!("{}:{}@", percent_encoded(&user), percent_encoded(&password))
+                }
+                (Some(user), None) => format!("{}@", percent_encoded(&user)),
+                _ => String::new(),
+            };
+            format!("mongodb://{credentials}{host}:{port}/")
         };
         let database = get("MONGODB_DATABASE")
             .ok_or_else(|| anyhow!("The MongoDB profile has no MONGODB_DATABASE"))?;
@@ -535,7 +541,7 @@ impl MongoDb {
     }
 
     /// The documents of a collection that match a filter (`doc! {}` for all); an empty
-    /// collection name uses the profile's MONGODB_COLLECTION.
+    /// collection name uses the profile's `MONGODB_COLLECTION`.
     pub fn load(&self, collection: &str, filter: Document) -> Result<DataFrame> {
         self.load_fields(collection, filter, None)
     }
@@ -773,7 +779,7 @@ mod tests {
     }
 
     /// A client on a database of its own in the integration tests' MongoDB
-    /// (MAGE_TEST_MONGODB_URL); skipped without it.
+    /// (`MAGE_TEST_MONGODB_URL`); skipped without it.
     fn live(name: &str) -> Option<MongoDb> {
         let url = std::env::var("MAGE_TEST_MONGODB_URL").ok()?;
         let settings: HashMap<String, String> = [

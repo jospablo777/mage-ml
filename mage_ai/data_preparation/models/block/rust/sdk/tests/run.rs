@@ -32,8 +32,8 @@ fn result(dir: &Path) -> serde_json::Value {
 fn read_output(dir: &Path, index: usize) -> DataFrame {
     LazyFrame::scan_ipc(
         PlRefPath::try_from_path(&dir.join(format!("out/output_{index}.arrow"))).unwrap(),
-        Default::default(),
-        Default::default(),
+        IpcScanOptions::default(),
+        UnifiedScanArgs::default(),
     )
     .unwrap()
     .collect()
@@ -92,19 +92,6 @@ fn a_lazy_transformer_reads_vars_writes_its_output_and_runs_tests() {
 
 #[test]
 fn several_inputs_outputs_and_json() {
-    let dir = tempfile::tempdir().unwrap();
-    write_ipc(dir.path(), "a.arrow", orders());
-    std::fs::write(dir.path().join("b.json"), br#"{"rate": 2}"#).unwrap();
-    job(
-        dir.path(),
-        "transformer",
-        json!([
-            {"kind": "frame", "format": "ipc", "path": "a.arrow"},
-            {"kind": "json", "path": "b.json"},
-            {"kind": "empty"},
-        ]),
-        json!({}),
-    );
     fn block(
         orders: DataFrame,
         settings: Value,
@@ -118,6 +105,20 @@ fn several_inputs_outputs_and_json() {
             .collect()?;
         Ok((doubled, json!({"rows": 4})))
     }
+
+    let dir = tempfile::tempdir().unwrap();
+    write_ipc(dir.path(), "a.arrow", orders());
+    std::fs::write(dir.path().join("b.json"), br#"{"rate": 2}"#).unwrap();
+    job(
+        dir.path(),
+        "transformer",
+        json!([
+            {"kind": "frame", "format": "ipc", "path": "a.arrow"},
+            {"kind": "json", "path": "b.json"},
+            {"kind": "empty"},
+        ]),
+        json!({}),
+    );
     run_job(block, vec![], dir.path()).unwrap();
     let output = read_output(dir.path(), 0);
     assert_eq!(
@@ -194,10 +195,13 @@ fn errors_name_the_problem() {
 fn context_works_on_polars_results() {
     // The prelude makes anyhow's context the only one in scope.
     fn read() -> Result<DataFrame> {
-        LazyFrame::scan_parquet(PlRefPath::from("/missing.parquet"), Default::default())
-            .context("Opening the file")?
-            .collect()
-            .context("Reading the file")
+        LazyFrame::scan_parquet(
+            PlRefPath::from("/missing.parquet"),
+            ScanArgsParquet::default(),
+        )
+        .context("Opening the file")?
+        .collect()
+        .context("Reading the file")
     }
     let message = format!("{:#}", read().unwrap_err());
     assert!(

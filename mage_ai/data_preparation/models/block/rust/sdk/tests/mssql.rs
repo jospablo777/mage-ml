@@ -1,6 +1,6 @@
-//! mage::mssql against a server: MAGE_TEST_MSSQL_HOST, MAGE_TEST_MSSQL_PORT,
-//! MAGE_TEST_MSSQL_USER, MAGE_TEST_MSSQL_PASSWORD and MAGE_TEST_MSSQL_DATABASE (the
-//! integration tests' Babelfish). Skipped when MAGE_TEST_MSSQL_HOST is not set.
+//! `mage::mssql` against a server: `MAGE_TEST_MSSQL_HOST`, `MAGE_TEST_MSSQL_PORT`,
+//! `MAGE_TEST_MSSQL_USER`, `MAGE_TEST_MSSQL_PASSWORD` and `MAGE_TEST_MSSQL_DATABASE` (the
+//! integration tests' Babelfish). Skipped when `MAGE_TEST_MSSQL_HOST` is not set.
 #![cfg(feature = "mssql")]
 
 use std::collections::HashMap;

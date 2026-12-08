@@ -12,7 +12,7 @@
 //! }
 //! ```
 //!
-//! The gateway's address and token come from MAGE_LLM_URL and MAGE_LLM_TOKEN, which MageML
+//! The gateway's address and token come from `MAGE_LLM_URL` and `MAGE_LLM_TOKEN`, which MageML
 //! sets for block runs when the project has llm.yaml.
 
 use std::time::Duration;
@@ -51,7 +51,7 @@ impl std::fmt::Display for LlmError {
 impl std::error::Error for LlmError {}
 
 impl Llm {
-    /// The gateway at url, such as http://127.0.0.1:7811.
+    /// The gateway at url, such as <http://127.0.0.1:7811>.
     pub fn new(url: impl Into<String>) -> Self {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(600)))
@@ -68,7 +68,7 @@ impl Llm {
         }
     }
 
-    /// The gateway of MAGE_LLM_URL, with MAGE_LLM_TOKEN.
+    /// The gateway of `MAGE_LLM_URL`, with `MAGE_LLM_TOKEN`.
     pub fn from_env() -> Result<Self> {
         let url = std::env::var("MAGE_LLM_URL")
             .ok()
@@ -86,15 +86,17 @@ impl Llm {
         Ok(llm)
     }
 
+    #[must_use]
     pub fn token(mut self, token: impl Into<String>) -> Self {
         self.token = Some(token.into());
         self
     }
 
     /// Counts the calls for the block's run (its execution partition), pipeline and block.
+    #[must_use]
     pub fn for_block(mut self, ctx: &BlockContext) -> Self {
-        self.run = ctx.execution_partition.clone();
-        self.pipeline = ctx.pipeline_uuid.clone();
+        self.run.clone_from(&ctx.execution_partition);
+        self.pipeline.clone_from(&ctx.pipeline_uuid);
         self.block = Some(ctx.block_uuid.clone());
         self
     }
@@ -154,7 +156,7 @@ impl Llm {
     }
 
     /// The gateway's whole answer, in OpenAI's chat completion form. `request` holds the
-    /// messages and any provider parameters (temperature, max_tokens...); its model is set.
+    /// messages and any provider parameters (temperature, `max_tokens`...); its model is set.
     pub fn complete(&self, model: &str, mut request: Value) -> Result<Value> {
         if !request.is_object() {
             bail!("An LLM request is a JSON object with messages.");
@@ -249,11 +251,11 @@ mod tests {
             block_type: "transformer".into(),
             pipeline_uuid: Some("reviews".into()),
             execution_partition: Some("3/20261204T070000".into()),
-            variables: crate::context::Vars(Default::default()),
+            variables: crate::context::Vars(serde_json::Map::default()),
             scratch_dir: std::env::temp_dir(),
             block_sha256: None,
             traceparent: None,
-            checkpoint: Default::default(),
+            checkpoint: crate::checkpoint::Checkpoint::default(),
         }
     }
 

@@ -301,7 +301,7 @@ pub fn run_job<Args, F: BlockFn<Args>>(
     )
 }
 
-/// Phase times inside the block process, printed when MAGE_RUST_TIMINGS=1. A lazy
+/// Phase times inside the block process, printed when `MAGE_RUST_TIMINGS=1`. A lazy
 /// output computes in `outputs`, where it is written.
 struct Timings {
     enabled: bool,
@@ -344,11 +344,13 @@ pub(crate) fn take_panic_message() -> String {
         .lock()
         .ok()
         .and_then(|mut slot| slot.take())
-        .map(|record| match record.location {
-            Some(location) => format!("{} (at {location})", record.message),
-            None => record.message,
-        })
-        .unwrap_or_else(|| "The test panicked".to_string())
+        .map_or_else(
+            || "The test panicked".to_string(),
+            |record| match record.location {
+                Some(location) => format!("{} (at {location})", record.message),
+                None => record.message,
+            },
+        )
 }
 
 fn test_subject(job_dir: &Path, records: &[OutputRecord]) -> anyhow::Result<TestSubject> {
@@ -695,7 +697,7 @@ struct JobRequest {
     block: Option<String>,
 }
 
-/// The entry point of a service's resident block program (MAGE_RESIDENT=1): one process
+/// The entry point of a service's resident block program (`MAGE_RESIDENT=1`): one process
 /// runs the jobs of many runs, so what a block loads once (a model session in a static, a
 /// connection pool) stays loaded between runs. Each line on stdin is a job
 /// (`{"job_dir": ..., "block": <entry> or null for a chain}`), run as the program would

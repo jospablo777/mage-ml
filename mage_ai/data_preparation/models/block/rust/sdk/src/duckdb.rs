@@ -16,9 +16,9 @@
 //! }
 //! ```
 //!
-//! The profile gives the database (DUCKDB_DATABASE: a file, relative to the project,
-//! `:memory:`, or `md:name` for MotherDuck with MOTHERDUCK_TOKEN) and the schema of
-//! unqualified tables (DUCKDB_SCHEMA, `main` by default), as for MageML's Python client.
+//! The profile gives the database (`DUCKDB_DATABASE`: a file, relative to the project,
+//! `:memory:`, or `md:name` for `MotherDuck` with `MOTHERDUCK_TOKEN`) and the schema of
+//! unqualified tables (`DUCKDB_SCHEMA`, `main` by default), as for MageML's Python client.
 //!
 //! Reading: integers, floats, decimals, text, dates, times, timestamps (with their time
 //! zone; DuckDB keeps microseconds), lists, structs and maps arrive with their types. HUGEINT, UHUGEINT, UUID,
@@ -27,7 +27,7 @@
 //! Writing: `Replace` swaps the table in one statement, so readers see the old rows or
 //! the new ones; `Append` inserts by column name; `Fail` refuses an existing table. DuckDB
 //! allows one writing process per database file: a block waits up to
-//! MAGE_DUCKDB_LOCK_TIMEOUT seconds (300) for another one to close it.
+//! `MAGE_DUCKDB_LOCK_TIMEOUT` seconds (300) for another one to close it.
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -115,12 +115,12 @@ fn lock_timeout() -> Duration {
 }
 
 impl DuckDb {
-    /// Opens the database of the block's io_config profile.
+    /// Opens the database of the block's `io_config` profile.
     pub fn connect() -> Result<Self> {
         Self::connect_settings(&crate::profile::settings()?)
     }
 
-    /// Opens DUCKDB_DATABASE with DUCKDB_SCHEMA and MOTHERDUCK_TOKEN.
+    /// Opens `DUCKDB_DATABASE` with `DUCKDB_SCHEMA` and `MOTHERDUCK_TOKEN`.
     pub fn connect_settings(settings: &HashMap<String, String>) -> Result<Self> {
         let get = |key: &str| {
             settings
@@ -137,7 +137,7 @@ impl DuckDb {
         Ok(db)
     }
 
-    /// Opens a database file, `:memory:`, or `md:name` for MotherDuck.
+    /// Opens a database file, `:memory:`, or `md:name` for `MotherDuck`.
     pub fn open(database: &str) -> Result<Self> {
         Self::open_with(database, None)
     }
@@ -263,8 +263,7 @@ impl DuckDb {
         let full = self.full_name(table);
         let schema = table
             .split_once('.')
-            .map(|(schema, _)| schema)
-            .unwrap_or(&self.schema);
+            .map_or(self.schema.as_str(), |(schema, _)| schema);
         let exists = self.exists(table)?;
         if exists && policy == WritePolicy::Fail {
             bail!("The table {full} exists, and the write policy is Fail");

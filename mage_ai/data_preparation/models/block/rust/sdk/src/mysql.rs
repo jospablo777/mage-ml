@@ -16,7 +16,7 @@
 //!
 //! Reading: rows come through the binary protocol (the text protocol for statements MySQL
 //! cannot prepare) into typed columns. Signed and unsigned integers keep their width,
-//! DECIMAL is exact (`Decimal(p, s)` up to 38 digits, text past that), DATETIME is a naive
+//! DECIMAL is exact (`Decimal(p, s`) up to 38 digits, text past that), DATETIME is a naive
 //! datetime and TIMESTAMP one in UTC (the session runs in UTC), TIME a duration, and binary
 //! strings bytes. Zero dates (`0000-00-00`) read as NULL.
 //!
@@ -156,15 +156,18 @@ fn days(date: NaiveDate) -> i32 {
     date.num_days_from_ce() - 719_163
 }
 
+#[allow(clippy::many_single_char_names, reason = "a date and time's fields")]
 fn date_of(value: &Value, column: &str) -> Result<Option<NaiveDateTime>> {
     match value {
         Value::NULL => Ok(None),
         Value::Date(0, 0, 0, ..) => Ok(None),
+        #[allow(clippy::many_single_char_names, reason = "a date and time's fields")]
         Value::Date(y, m, d, h, i, s, us) => {
-            let date = NaiveDate::from_ymd_opt(*y as i32, *m as u32, *d as u32)
+            let date = NaiveDate::from_ymd_opt(i32::from(*y), u32::from(*m), u32::from(*d))
                 .ok_or_else(|| anyhow!("Column {column}: invalid date {y}-{m}-{d}"))?;
-            let time = NaiveTime::from_hms_micro_opt(*h as u32, *i as u32, *s as u32, *us)
-                .ok_or_else(|| anyhow!("Column {column}: invalid time"))?;
+            let time =
+                NaiveTime::from_hms_micro_opt(u32::from(*h), u32::from(*i), u32::from(*s), *us)
+                    .ok_or_else(|| anyhow!("Column {column}: invalid time"))?;
             Ok(Some(date.and_time(time)))
         }
         other => {
@@ -186,9 +189,10 @@ fn micros_of_time(value: &Value, column: &str) -> Result<Option<i64>> {
     match value {
         Value::NULL => Ok(None),
         Value::Time(negative, d, h, i, s, us) => {
-            let micros = ((*d as i64 * 24 + *h as i64) * 3600 + *i as i64 * 60 + *s as i64)
-                * 1_000_000
-                + *us as i64;
+            let micros =
+                ((i64::from(*d) * 24 + i64::from(*h)) * 3600 + i64::from(*i) * 60 + i64::from(*s))
+                    * 1_000_000
+                    + i64::from(*us);
             Ok(Some(if *negative { -micros } else { micros }))
         }
         other => {
@@ -200,7 +204,7 @@ fn micros_of_time(value: &Value, column: &str) -> Result<Option<i64>> {
             let (clock, fraction) = rest.split_once('.').unwrap_or((rest, ""));
             let parts: Vec<i64> = clock
                 .split(':')
-                .map(|p| p.parse::<i64>())
+                .map(str::parse::<i64>)
                 .collect::<std::result::Result<_, _>>()
                 .map_err(|_| anyhow!("Column {column}: could not read the time {text:?}"))?;
             let [h, m, s] = parts[..] else {
@@ -217,9 +221,9 @@ fn micros_of_time(value: &Value, column: &str) -> Result<Option<i64>> {
 fn bits_of(value: &Value) -> Option<u64> {
     match value {
         Value::NULL => None,
-        Value::Bytes(bytes) => Some(bytes.iter().fold(0u64, |acc, b| (acc << 8) | *b as u64)),
+        Value::Bytes(bytes) => Some(bytes.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b))),
         Value::UInt(v) => Some(*v),
-        Value::Int(v) => Some(*v as u64),
+        Value::Int(v) => Some((*v).cast_unsigned()),
         _ => None,
     }
 }
@@ -257,7 +261,7 @@ fn column_of(name: &str, kind: Kind, values: &[Value]) -> Result<Column> {
                 .iter()
                 .map(|v| match v {
                     Value::Double(f) => Ok(Some(*f)),
-                    Value::Float(f) => Ok(Some(*f as f64)),
+                    Value::Float(f) => Ok(Some(f64::from(*f))),
                     other => parse(other, &name),
                 })
                 .collect::<Result<_>>()?;
@@ -360,7 +364,7 @@ fn parameters(series: &Series, column_type: Option<&str>) -> Result<Vec<Value>> 
         DataType::Boolean => series
             .bool()?
             .iter()
-            .map(|v| v.map_or(Value::NULL, |b| Value::Int(b as i64)))
+            .map(|v| v.map_or(Value::NULL, |b| Value::Int(i64::from(b))))
             .collect(),
         DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => {
             let cast = series.cast(&DataType::Int64)?;
@@ -392,9 +396,9 @@ fn parameters(series: &Series, column_type: Option<&str>) -> Result<Vec<Value>> 
                     v.map_or(Value::NULL, |d| {
                         let date = NaiveDate::from_num_days_from_ce_opt(d + 719_163).unwrap();
                         Value::Date(
-                            date.year() as u16,
-                            date.month() as u8,
-                            date.day() as u8,
+                            u16::try_from(date.year().max(0)).unwrap_or(u16::MAX),
+                            u8::try_from(date.month()).unwrap_or(u8::MAX),
+                            u8::try_from(date.day()).unwrap_or(u8::MAX),
                             0,
                             0,
                             0,
@@ -418,12 +422,12 @@ fn parameters(series: &Series, column_type: Option<&str>) -> Result<Vec<Value>> 
                             .ok_or_else(|| anyhow!("Column {name}: datetime out of range"))?;
                         let naive = at.naive_utc();
                         Ok(Value::Date(
-                            naive.year() as u16,
-                            naive.month() as u8,
-                            naive.day() as u8,
-                            naive.hour() as u8,
-                            naive.minute() as u8,
-                            naive.second() as u8,
+                            u16::try_from(naive.year().max(0)).unwrap_or(u16::MAX),
+                            u8::try_from(naive.month()).unwrap_or(u8::MAX),
+                            u8::try_from(naive.day()).unwrap_or(u8::MAX),
+                            u8::try_from(naive.hour()).unwrap_or(u8::MAX),
+                            u8::try_from(naive.minute()).unwrap_or(u8::MAX),
+                            u8::try_from(naive.second()).unwrap_or(u8::MAX),
                             at.timestamp_subsec_micros(),
                         ))
                     })
@@ -483,17 +487,17 @@ fn parameters(series: &Series, column_type: Option<&str>) -> Result<Vec<Value>> 
 }
 
 impl MySql {
-    /// Connects with the block's io_config profile.
+    /// Connects with the block's `io_config` profile.
     pub fn connect() -> Result<Self> {
         Self::connect_settings(&crate::profile::settings()?)
     }
 
-    /// Connects with MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER and MYSQL_PASSWORD,
-    /// as MageML's Python client does. TLS is off unless MYSQL_SSL_MODE asks for it:
+    /// Connects with `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER` and `MYSQL_PASSWORD`,
+    /// as MageML's Python client does. TLS is off unless `MYSQL_SSL_MODE` asks for it:
     /// `REQUIRED` encrypts without checking the certificate, `VERIFY_CA` checks that it
-    /// chains to a trusted root (Mozilla's, or the PEM file in MYSQL_SSL_CA), and
+    /// chains to a trusted root (Mozilla's, or the PEM file in `MYSQL_SSL_CA`), and
     /// `VERIFY_IDENTITY` also checks that it names the host. SSH tunnels
-    /// (MYSQL_CONNECTION_METHOD `ssh_tunnel`) are not supported here.
+    /// (`MYSQL_CONNECTION_METHOD` `ssh_tunnel`) are not supported here.
     pub fn connect_settings(settings: &HashMap<String, String>) -> Result<Self> {
         let get = |key: &str| {
             settings
@@ -513,7 +517,7 @@ impl MySql {
             .map(|m| m.to_ascii_uppercase())
             .as_deref()
         {
-            None | Some("DISABLED") | Some("PREFERRED") => None,
+            None | Some("DISABLED" | "PREFERRED") => None,
             Some("REQUIRED") => Some(
                 SslOpts::default()
                     .with_danger_accept_invalid_certs(true)
@@ -837,7 +841,7 @@ mod tests {
         Ok(())
     }
 
-    /// Against the integration tests' MySQL (MAGE_TEST_MYSQL_*); skipped without it.
+    /// Against the integration tests' MySQL (`MAGE_TEST_MYSQL`_*); skipped without it.
     fn live() -> Option<MySql> {
         let host = std::env::var("MAGE_TEST_MYSQL_HOST").ok()?;
         let env = |key: &str, default: &str| std::env::var(key).unwrap_or_else(|_| default.into());

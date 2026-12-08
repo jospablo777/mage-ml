@@ -135,7 +135,7 @@ pub struct ErrorRecord {
     /// `error` for an Err returned by the block, `panic` for a panic.
     pub kind: &'static str,
     pub message: String,
-    /// file:line:column of a panic.
+    /// <file:line:column> of a panic.
     pub location: Option<String>,
     /// In a chain, the block that failed.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -20,6 +20,13 @@
 //!
 //! Mage generates the binary's `main`, which calls [`main`] with the block function and
 //! its `test_*` functions.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::float_cmp,
+        reason = "tests compare exact, deterministic results"
+    )
+)]
 
 pub mod checkpoint;
 #[cfg(feature = "clickhouse")]

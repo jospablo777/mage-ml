@@ -1,5 +1,5 @@
 //! Files in object storage for Rust blocks (feature `storage`): Amazon S3 and S3-compatible
-//! stores (MinIO, IBM Cloud Object Storage, Cloudflare R2), Google Cloud Storage and Azure
+//! stores (`MinIO`, IBM Cloud Object Storage, Cloudflare R2), Google Cloud Storage and Azure
 //! Blob Storage, read and written by Polars.
 //!
 //! Reads are lazy scans: a filter or a column selection on the result reaches the file, so
@@ -7,16 +7,16 @@
 //! (`s3://bucket/key`, `gs://`, `gcs://`, `az://`, `abfss://`) or local paths, and may hold
 //! globs (`s3://bucket/events/*.parquet`).
 //!
-//! Credentials come from the block's io_config profile, with the keys MageML's Python
+//! Credentials come from the block's `io_config` profile, with the keys MageML's Python
 //! clients use, and otherwise from the environment and the provider's own files
 //! (`~/.aws/credentials`, instance roles, workload identity):
 //!
-//! - S3: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, AWS_REGION and
-//!   AWS_ENDPOINT (for S3-compatible stores; `http://` endpoints are allowed).
-//! - Google Cloud Storage: GOOGLE_SERVICE_ACC_KEY_FILEPATH, or GOOGLE_SERVICE_ACC_KEY
+//! - S3: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION` and
+//!   `AWS_ENDPOINT` (for S3-compatible stores; `http://` endpoints are allowed).
+//! - Google Cloud Storage: `GOOGLE_SERVICE_ACC_KEY_FILEPATH`, or `GOOGLE_SERVICE_ACC_KEY`
 //!   (the key itself).
-//! - Azure: AZURE_STORAGE_ACCOUNT_NAME, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and
-//!   AZURE_TENANT_ID.
+//! - Azure: `AZURE_STORAGE_ACCOUNT_NAME`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` and
+//!   `AZURE_TENANT_ID`.
 //!
 //! ```ignore
 //! use mage::prelude::*;
@@ -40,14 +40,14 @@ use polars::io::cloud::{AmazonS3ConfigKey, AzureConfigKey, CloudOptions, GoogleC
 
 use crate::prelude::*;
 
-/// object_store's key for plain HTTP endpoints, which Polars does not re-export.
+/// `object_store`'s key for plain HTTP endpoints, which Polars does not re-export.
 fn allow_http() -> AmazonS3ConfigKey {
     "aws_allow_http"
         .parse()
         .expect("object_store knows aws_allow_http")
 }
 
-/// A client for the object stores of one io_config profile.
+/// A client for the object stores of one `io_config` profile.
 #[derive(Clone, Debug, Default)]
 pub struct Storage {
     settings: HashMap<String, String>,
@@ -78,13 +78,13 @@ fn provider(path: &str) -> Result<Provider> {
 }
 
 impl Storage {
-    /// The client of the block's io_config profile; without one, the environment's
+    /// The client of the block's `io_config` profile; without one, the environment's
     /// credentials and the provider's own files, as for a local path.
     pub fn connect() -> Result<Self> {
         Ok(Self::with_settings(crate::profile::settings_or_empty()?))
     }
 
-    /// A client with these settings (the io_config keys above); empty settings use the
+    /// A client with these settings (the `io_config` keys above); empty settings use the
     /// environment's credentials.
     pub fn with_settings(settings: HashMap<String, String>) -> Self {
         Self { settings }
@@ -231,7 +231,7 @@ impl Storage {
                 format,
                 args,
             )
-            .and_then(|plan| plan.collect())
+            .and_then(polars::prelude::LazyFrame::collect)
             .with_context(|| format!("Could not write {path}"))?;
         Ok(())
     }

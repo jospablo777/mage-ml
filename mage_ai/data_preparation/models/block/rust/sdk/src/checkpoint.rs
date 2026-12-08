@@ -64,7 +64,7 @@ impl Checkpoint {
             None => self
                 .memory
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get(check_key(key)?)
                 .cloned(),
             Some(dir) => match std::fs::read_to_string(self.path(dir, key)?) {
@@ -96,7 +96,7 @@ impl Checkpoint {
         let Some(dir) = &self.dir else {
             self.memory
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .insert(check_key(key)?.to_string(), text);
             return Ok(());
         };
@@ -107,8 +107,7 @@ impl Checkpoint {
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
+                .map_or(0, |d| d.as_nanos())
         ));
         let written = (|| {
             let mut file = std::fs::File::create(&temporary)?;
@@ -159,7 +158,12 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
+        assert!(
+            names
+                .iter()
+                .all(|n| std::path::Path::new(n).extension() != Some("tmp".as_ref())),
+            "{names:?}"
+        );
 
         for key in ["", "../x", ".hidden", "a/b"] {
             assert!(next.save(key, &1).is_err(), "{key}");
