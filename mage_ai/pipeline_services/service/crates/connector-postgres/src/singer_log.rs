@@ -404,43 +404,12 @@ pub(crate) async fn read_changes(
     let schema = setting(config, "schema").unwrap_or_default();
     let slot = slot(config);
     let publication = setting(config, "publication_name").unwrap_or_else(|| "mage_pub".into());
-    let poll = match config.get("logical_poll_total_seconds") {
-        Some(PyValue::Int(n)) => n.parse::<u64>().ok().filter(|n| *n > 0),
-        Some(PyValue::Float(f)) if *f > 0.0 => Some(mage_num::f64_to_u64(*f)),
-        _ => None,
-    }
-    .map_or(Duration::from_secs(60), Duration::from_secs);
-    // The marker: the run stops when it reads it (pgoutput sends messages from 14).
-    let version: i32 = client
-        .query_one("SELECT current_setting('server_version_num')::int", &[])
-        .await
-        .map_err(|e| db_error("reading the server version", &e))?
-        .get(0);
-    let marker = if version >= 140_000 {
-        let marker = format!("mage-cdc-{}", marker_id());
-        client
-            .execute(
-                "SELECT pg_logical_emit_message(false, $1, $2)",
-                &[&MARKER_PREFIX, &marker],
-            )
-            .await
-            .map_err(|e| db_error("marking where the run stops", &e))?;
-        Some(marker)
-    } else {
-        None
-    };
+    let poll = poll_total(config);
+    let marker = mark_the_end(client).await?;
     let end = current_position(client).await?;
     // The stream's table, by its id: changes are matched by name, so after a rename the
     // stream read nothing, without a word, and its slot kept the server's log from then on.
-    let mut table_id: Option<u32> = client
-        .query_opt(
-            "SELECT c.oid::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = \
-             c.relnamespace WHERE n.nspname = $1 AND c.relname = $2",
-            &[&schema, &stream.tap_stream_id],
-        )
-        .await
-        .map_err(|e| db_error("looking up the stream's table", &e))?
-        .map(|row| u32::try_from((row.get::<_, i64>(0)).max(0)).unwrap_or(u32::MAX));
+    let mut table_id = table_oid(client, &schema, &stream.tap_stream_id).await?;
     let missing = table_id.is_none();
     log(
         "INFO",
@@ -546,53 +515,13 @@ pub(crate) async fn read_changes(
                     continue;
                 }
                 b'T' => {
-                    let mut reader = Reader { data: body, at: 0 };
-                    let count = reader.u32()?;
-                    let _options = reader.u8()?;
-                    for _ in 0..count {
-                        let id = reader.u32()?;
-                        if relations.get(&id).is_some_and(|r| {
-                            r.namespace == schema && r.name == stream.tap_stream_id
-                        }) {
-                            log(
-                                "WARNING",
-                                "TRUNCATE is not replicated; truncate the destination table too.",
-                                PyValue::Dict(Vec::new()),
-                            );
-                        }
-                    }
+                    warn_truncate(body, &relations, &schema, &stream.tap_stream_id, &mut *log)?;
                     continue;
                 }
-                b'I' | b'U' | b'D' => {
-                    if start <= after {
-                        continue;
-                    }
-                    let mut reader = Reader { data: body, at: 0 };
-                    let id = reader.u32()?;
-                    let Some(relation) = relations.get(&id) else {
-                        continue;
-                    };
-                    if relation.namespace != schema || relation.name != stream.tap_stream_id {
-                        continue;
-                    }
-                    let name = &stream.tap_stream_id;
-                    let mut old = None;
-                    let mut tag = reader.u8()?;
-                    if kind != b'I' && (tag == b'K' || tag == b'O') {
-                        let which = if tag == b'K' { Old::Key } else { Old::Full };
-                        old = Some((which, values(relation, reader.tuple()?, name)?));
-                        if kind == b'U' {
-                            tag = reader.u8()?;
-                        }
-                    }
-                    match kind {
-                        b'I' | b'U' if tag != b'N' => return Err(malformed()),
-                        b'I' => Change::Insert(values(relation, reader.tuple()?, name)?),
-                        b'U' => Change::Update {
-                            old,
-                            new: values(relation, reader.tuple()?, name)?,
-                        },
-                        _ => Change::Delete(old),
+                b'I' | b'U' | b'D' if start > after => {
+                    match change_of(kind, body, &relations, &schema, &stream.tap_stream_id)? {
+                        Some(change) => change,
+                        None => continue,
                     }
                 }
                 _ => continue,
@@ -600,7 +529,7 @@ pub(crate) async fn read_changes(
             let relation = relations
                 .get(&u32::from_be_bytes(body[..4].try_into().expect("4")))
                 .expect("read above");
-            for (row, deleted) in payloads(
+            let changed = payloads(
                 client,
                 &mut types,
                 relation,
@@ -608,8 +537,8 @@ pub(crate) async fn read_changes(
                 change,
                 &mut *log,
             )
-            .await?
-            {
+            .await?;
+            for (row, deleted) in changed {
                 let mut record: Vec<PyValue> = stream
                     .columns
                     .iter()
@@ -639,6 +568,114 @@ pub(crate) async fn read_changes(
         )));
     }
     Ok(())
+}
+
+/// `logical_poll_total_seconds`: how long a run waits with nothing new before it stops.
+fn poll_total(config: &PyValue) -> Duration {
+    match config.get("logical_poll_total_seconds") {
+        Some(PyValue::Int(n)) => n.parse::<u64>().ok().filter(|n| *n > 0),
+        Some(PyValue::Float(f)) if *f > 0.0 => Some(mage_num::f64_to_u64(*f)),
+        _ => None,
+    }
+    .map_or(Duration::from_secs(60), Duration::from_secs)
+}
+
+/// The marker the run stops at when it reads it: a logical message written now
+/// (pgoutput sends messages from PostgreSQL 14; older servers get none).
+async fn mark_the_end(client: &Client) -> Result<Option<String>, SingerError> {
+    let version: i32 = client
+        .query_one("SELECT current_setting('server_version_num')::int", &[])
+        .await
+        .map_err(|e| db_error("reading the server version", &e))?
+        .get(0);
+    if version < 140_000 {
+        return Ok(None);
+    }
+    let marker = format!("mage-cdc-{}", marker_id());
+    client
+        .execute(
+            "SELECT pg_logical_emit_message(false, $1, $2)",
+            &[&MARKER_PREFIX, &marker],
+        )
+        .await
+        .map_err(|e| db_error("marking where the run stops", &e))?;
+    Ok(Some(marker))
+}
+
+/// The table's id (oid), when the schema has a table of that name.
+async fn table_oid(client: &Client, schema: &str, table: &str) -> Result<Option<u32>, SingerError> {
+    Ok(client
+        .query_opt(
+            "SELECT c.oid::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = \
+             c.relnamespace WHERE n.nspname = $1 AND c.relname = $2",
+            &[&schema, &table],
+        )
+        .await
+        .map_err(|e| db_error("looking up the stream's table", &e))?
+        .map(|row| u32::try_from((row.get::<_, i64>(0)).max(0)).unwrap_or(u32::MAX)))
+}
+
+/// A TRUNCATE of the stream's table: said, since it is not replicated.
+fn warn_truncate(
+    body: &[u8],
+    relations: &HashMap<u32, Relation>,
+    schema: &str,
+    table: &str,
+    log: Log<'_>,
+) -> Result<(), SingerError> {
+    let mut reader = Reader { data: body, at: 0 };
+    let count = reader.u32()?;
+    let _options = reader.u8()?;
+    for _ in 0..count {
+        let id = reader.u32()?;
+        if relations
+            .get(&id)
+            .is_some_and(|r| r.namespace == schema && r.name == table)
+        {
+            log(
+                "WARNING",
+                "TRUNCATE is not replicated; truncate the destination table too.",
+                PyValue::Dict(Vec::new()),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// An insert, update or delete of the stream's table, decoded; None for other tables.
+fn change_of(
+    kind: u8,
+    body: &[u8],
+    relations: &HashMap<u32, Relation>,
+    schema: &str,
+    table: &str,
+) -> Result<Option<Change>, SingerError> {
+    let mut reader = Reader { data: body, at: 0 };
+    let id = reader.u32()?;
+    let Some(relation) = relations.get(&id) else {
+        return Ok(None);
+    };
+    if relation.namespace != schema || relation.name != table {
+        return Ok(None);
+    }
+    let mut old = None;
+    let mut tag = reader.u8()?;
+    if kind != b'I' && (tag == b'K' || tag == b'O') {
+        let which = if tag == b'K' { Old::Key } else { Old::Full };
+        old = Some((which, values(relation, reader.tuple()?, table)?));
+        if kind == b'U' {
+            tag = reader.u8()?;
+        }
+    }
+    Ok(Some(match kind {
+        b'I' | b'U' if tag != b'N' => return Err(malformed()),
+        b'I' => Change::Insert(values(relation, reader.tuple()?, table)?),
+        b'U' => Change::Update {
+            old,
+            new: values(relation, reader.tuple()?, table)?,
+        },
+        _ => Change::Delete(old),
+    }))
 }
 
 /// `__payloads`: the rows a change writes, and whether each is a deletion.
