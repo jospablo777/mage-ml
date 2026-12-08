@@ -79,7 +79,8 @@ replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 colum
 - It connects with TLS when the server offers it, as the Python source does.
 - Discovery (the streams and their columns), record counts, sample data and connection
   tests run on the engine too, and streams with `auto_add_new_fields` are discovered again
-  at the start of each sync, their new columns added and selected. Sample data shows each
+  at the start of each sync, their new columns added and selected. A discovery that fails on something
+  that may pass (a deadlock, a lost connection) is tried again like a read. Sample data shows each
   value as the sync writes it (dates and decimals as their text and numbers, JSON columns
   as objects); the Python source's sample failed on `uuid` and `bytea` columns.
 - `conn_kwargs` takes mysql-connector's arguments: TLS (`ssl_ca`, `ssl_cert`, `ssl_key`,

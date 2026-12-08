@@ -82,4 +82,86 @@ impl RetryPolicy {
         let factor = 2u32.saturating_pow(attempt.saturating_sub(1).min(16));
         self.first_wait.saturating_mul(factor).min(self.max_wait)
     }
+
+    /// Runs `work`, and again after each retryable failure, up to `retries` times.
+    /// `retrying` hears each such failure with the retry's number and the wait before it.
+    pub fn run<T>(
+        &self,
+        mut work: impl FnMut() -> Result<T, SingerError>,
+        mut retrying: impl FnMut(&SingerError, u32, std::time::Duration),
+    ) -> Result<T, SingerError> {
+        let mut attempt = 0;
+        loop {
+            match work() {
+                Err(error) if error.is_retryable() && attempt < self.retries => {
+                    attempt += 1;
+                    let wait = self.wait(attempt);
+                    retrying(&error, attempt, wait);
+                    std::thread::sleep(wait);
+                }
+                result => return result,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RetryPolicy, SingerError};
+    use std::time::Duration;
+
+    fn policy(retries: u32) -> RetryPolicy {
+        RetryPolicy {
+            retries,
+            first_wait: Duration::ZERO,
+            max_wait: Duration::ZERO,
+        }
+    }
+
+    #[test]
+    fn a_retryable_failure_is_tried_again_until_the_work_succeeds() {
+        let mut calls = 0;
+        let mut heard = Vec::new();
+        let result = policy(5).run(
+            || {
+                calls += 1;
+                if calls < 3 {
+                    Err(SingerError::Retryable("deadlock victim".into()))
+                } else {
+                    Ok(calls)
+                }
+            },
+            |error, attempt, _| heard.push((attempt, error.to_string())),
+        );
+        assert_eq!(result.ok(), Some(3));
+        assert_eq!(
+            heard,
+            [(1, "deadlock victim".into()), (2, "deadlock victim".into())]
+        );
+    }
+
+    #[test]
+    fn other_failures_and_the_last_retry_end_the_work() {
+        let mut calls = 0;
+        let invalid = policy(5).run(
+            || -> Result<(), SingerError> {
+                calls += 1;
+                Err(SingerError::Invalid("no such table".into()))
+            },
+            |_, _, _| {},
+        );
+        assert!(matches!(invalid, Err(SingerError::Invalid(_))));
+        assert_eq!(calls, 1);
+
+        let mut calls = 0;
+        let lost = policy(2).run(
+            || -> Result<(), SingerError> {
+                calls += 1;
+                Err(SingerError::Retryable("lost".into()))
+            },
+            |_, _, _| {},
+        );
+        assert!(lost.is_err_and(|e| e.is_retryable()));
+        assert_eq!(calls, 3);
+    }
 }

@@ -520,7 +520,7 @@ fn source(
         return file_source(args, lines, &config, selected.as_deref(), handle);
     }
     if args.test_connection {
-        return source_mode(name, &handle, &config, &Mode::TestConnection);
+        return source_mode(name, &handle, &config, &Mode::TestConnection, lines);
     }
     if args.discover {
         let mode = if args.discover_streams {
@@ -528,7 +528,7 @@ fn source(
         } else {
             Mode::Catalog(selected.as_deref())
         };
-        return source_mode(name, &handle, &config, &mode);
+        return source_mode(name, &handle, &config, &mode, lines);
     }
     let mut catalog = args.catalog()?.ok_or_else(|| {
         SingerError::Invalid("The source needs a catalog (--catalog or --catalog_json).".into())
@@ -536,8 +536,7 @@ fn source(
     // auto_add_new_fields: the streams that ask are discovered again and gain new columns.
     let adding = mage_singer::discovery::streams_adding_fields(&catalog);
     if !adding.is_empty() {
-        let (discover, _) = source_programs(name);
-        let rows = discover(&handle, &config, Some(&adding))?;
+        let rows = discovered(name, &handle, &config, Some(&adding), lines)?;
         mage_singer::discovery::add_new_fields(
             &mut catalog,
             &mage_singer::discovery::catalog(&rows),
@@ -1252,19 +1251,58 @@ fn source_programs(name: &str) -> (Discover, TestConnection) {
     }
 }
 
+/// Runs `work` with the source's retries: a failure that may pass (a deadlock victim, a
+/// lost connection, a database failing over) is tried again after a pause, and said.
+fn with_retries<T>(
+    doing: &str,
+    lines: &mut Lines,
+    work: impl FnMut() -> Result<T, SingerError>,
+) -> Result<T, SingerError> {
+    let policy = mage_singer::RetryPolicy::from_env();
+    policy.run(work, |error, attempt, wait| {
+        lines.log(
+            "WARNING",
+            &format!(
+                "{doing} failed and is tried again in {:.1} s (retry {attempt} of {}): {error}",
+                wait.as_secs_f64(),
+                policy.retries
+            ),
+            PyValue::Dict(Vec::new()),
+        );
+    })
+}
+
+/// The discovery query's rows, for the named streams or all, with the source's retries:
+/// SQL Server chose it as a deadlock victim while other sessions changed tables (I-1027).
+fn discovered(
+    name: &str,
+    handle: &tokio::runtime::Handle,
+    config: &PyValue,
+    streams: Option<&[String]>,
+    lines: &mut Lines,
+) -> Result<Vec<mage_singer::discovery::ColumnRow>, SingerError> {
+    let (discover, _) = source_programs(name);
+    with_retries("Discovering the tables", lines, || {
+        discover(handle, config, streams)
+    })
+}
+
 /// Runs `mode`, printing what the Python source prints on standard output.
 fn source_mode(
     name: &str,
     handle: &tokio::runtime::Handle,
     config: &PyValue,
     mode: &Mode<'_>,
+    lines: &mut Lines,
 ) -> Result<(), SingerError> {
     use mage_singer::discovery::{catalog, dumps_indented, stream_list};
-    let (discover, test) = source_programs(name);
     let text = match mode {
-        Mode::TestConnection => return test(handle, config),
-        Mode::Catalog(streams) => dumps_indented(&catalog(&discover(handle, config, *streams)?)),
-        Mode::Streams => stream_list(&discover(handle, config, None)?).dumps(),
+        // Not retried: a connection test answers at once, a host that does not answer too.
+        Mode::TestConnection => return source_programs(name).1(handle, config),
+        Mode::Catalog(streams) => dumps_indented(&catalog(&discovered(
+            name, handle, config, *streams, lines,
+        )?)),
+        Mode::Streams => stream_list(&discovered(name, handle, config, None, lines)?).dumps(),
     };
     let mut stdout = std::io::stdout().lock();
     // Ended by a newline: log lines may follow it on standard output (--log_to_stdout).

@@ -48,7 +48,9 @@ driver; its behavior was ported from that program's code.
 
 - Discovery lists the schema's tables and their columns in column order, the primary key as
   the stream's key. Integers, `bit` (boolean), numbers (`decimal`, `numeric`, `money`,
-  `float`, `real`), dates and times (date-time), other types as text.
+  `float`, `real`), dates and times (date-time), other types as text. A discovery chosen as
+  a deadlock victim, or cut by a lost connection, is tried again after 1, 2, 4, 8 and 16
+  seconds, each retry a WARNING line (`MAGE_SINGER_RETRIES`, `MAGE_SINGER_RETRY_SECONDS`).
 - `FULL_TABLE`, `INCREMENTAL` and `LOG_BASED` ([below](#log-based-replication)) streams. A
   stream is one query; its rows stream in as the server sends them. A read cut short by a lost connection continues after its last row
   when the stream has a key.
