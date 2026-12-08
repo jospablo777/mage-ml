@@ -6,7 +6,7 @@ from pathlib import Path
 import typer
 
 CLI = Path(__file__).resolve().parents[2] / 'cli'
-NOT_COMMANDS = {'__init__', 'app', 'main', 'utils'}
+NOT_COMMANDS = {'__init__', 'app', 'main', 'utils', 'reference'}
 
 
 class CommandModulesTest(unittest.TestCase):

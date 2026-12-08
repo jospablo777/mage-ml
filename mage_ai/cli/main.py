@@ -447,6 +447,11 @@ def clean_old_logs(
     project_path: str = CLEAN_LOGS_PROJECT_PATH_DEFAULT,
     pipeline_uuid: str = CLEAN_LOGS_PIPELINE_UUID_DEFAULT,
 ):
+    """
+    Remove run logs older than the project's log retention period (retention_period under
+    logging_config in metadata.yaml, such as 7d), for one pipeline or all of them. Without a
+    retention period nothing is removed.
+    """
     from mage_ai.settings.repo import set_repo_path
 
     project_path = os.path.abspath(project_path)
@@ -493,6 +498,7 @@ import mage_ai.cli.workers  # noqa: E402,F401
 import mage_ai.cli.golden  # noqa: E402,F401
 import mage_ai.cli.storage  # noqa: E402,F401
 import mage_ai.cli.feature_stores  # noqa: E402,F401
+import mage_ai.cli.help  # noqa: E402,F401
 # isort: on
 
 if __name__ == '__main__':

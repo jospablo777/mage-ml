@@ -1,0 +1,163 @@
+"""
+The CLI's reference, from the commands themselves: every command's purpose, usage, arguments
+and options, and the curated examples of examples.yaml (with their real output). The docs
+pages (scripts/docs/cli_reference.py) and `mage help <command>` both come from here, so the
+reference cannot drift from the code (CLI1 in the plan).
+"""
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import yaml
+
+EXAMPLES = Path(__file__).with_name('examples.yaml')
+
+# The docs pages, in order, and the commands each holds (a group name holds its commands).
+PAGES = [
+    ('projects-and-runs', 'Projects and runs', 'Create a project, start the server, run '
+     'pipelines and look into their runs.', [
+         'init', 'start', 'run', 'run-timeline', 'run-diff', 'reproduce', 'reproduce-run',
+         'partitions', 'preview', 'verify-fusion', 'golden', 'approvals', 'approve', 'openapi',
+     ]),
+    ('environments', 'Environments', 'The Python workers, R and Rust environments blocks run '
+     'in, and the disk they use.', ['workers', 'r', 'rust', 'storage']),
+    ('services-and-sharing', 'Services, exports and sharing', 'Run pipelines without MageML, '
+     'move them between projects, and share apps, reports and tables.', [
+         'service', 'export', 'spark-stream', 'project-export', 'project-import', 'promote',
+         'promotions', 'apps', 'reports', 'shares',
+     ]),
+    ('data-and-quality', 'Data and quality', 'Development data, example datasets, data '
+     'contracts and monitors.', [
+         'data', 'examples', 'contract-draft', 'contract-check', 'contract-compat',
+         'monitor-status', 'monitor-silence',
+     ]),
+    ('models', 'Models and features', 'Model releases and the Feast feature store.', [
+        'release-status', 'release-promote', 'release-rollback', 'feature-store',
+    ]),
+    ('maintenance', 'Maintenance', 'Clean stored outputs and logs, and cloud clusters.', [
+        'clean-cached-variables', 'clean-old-logs', 'create-spark-cluster', 'help',
+    ]),
+]
+
+
+@dataclass
+class Param:
+    name: str
+    kind: str  # argument or option
+    help: str
+    default: Optional[str]
+    required: bool
+
+
+@dataclass
+class Command:
+    path: str
+    help: str
+    usage: str
+    params: List[Param] = field(default_factory=list)
+    hidden: bool = False
+
+    @property
+    def purpose(self) -> str:
+        return paragraphs(self.help)[0] if self.help.strip() else ''
+
+
+def paragraphs(text: str) -> List[str]:
+    text = (text or '').replace('\b', '')
+    blocks = [re.sub(r'\s*\n\s*', ' ', b).strip() for b in re.split(r'\n\s*\n', text)]
+    return [b for b in blocks if b] or ['']
+
+
+def root_command():
+    from typer.main import get_command
+
+    from mage_ai.cli.main import app
+
+    return get_command(app)
+
+
+def commands(root=None) -> Dict[str, Command]:
+    """Every command, by its path (`workers list`), groups left out."""
+    root = root or root_command()
+    # Typer carries its own click: its classes, not the installed click's.
+    context_class = type(click_context(root))
+    found: Dict[str, Command] = {}
+
+    def walk(group, prefix: List[str], parent):
+        for name, command in sorted(group.commands.items()):
+            path = prefix + [name]
+            context = context_class(command, info_name=name, parent=parent)
+            if hasattr(command, 'commands'):
+                walk(command, path, context)
+                continue
+            params = []
+            for param in command.params:
+                if param.name in ('help',) or getattr(param, 'hidden', False):
+                    continue
+                if param.param_type_name == 'option':
+                    names = ', '.join(param.opts + param.secondary_opts)
+                    default = None
+                    if param.default not in (None, False, (), '') and not callable(param.default):
+                        default = str(param.default)
+                    params.append(Param(names, 'option', param.help or '', default,
+                                        bool(param.required)))
+                else:
+                    params.append(Param(param.human_readable_name, 'argument',
+                                        getattr(param, 'help', '') or '', None,
+                                        bool(param.required)))
+            pieces = re.sub(r'\{(\w+)\}', lambda m: m.group(1).upper(),
+                            ' '.join(command.collect_usage_pieces(context)))
+            found[' '.join(path)] = Command(
+                path=' '.join(path),
+                help=command.help or '',
+                usage=f'mage {" ".join(path)} {pieces}'.strip(),
+                params=params,
+                hidden=bool(getattr(command, 'hidden', False)),
+            )
+
+    walk(root, [], click_context(root))
+    return found
+
+
+def click_context(root):
+    return root.make_context('mage', [], resilient_parsing=True)
+
+
+def page_of(path: str) -> Optional[str]:
+    first = path.split(' ')[0]
+    for slug, _, _, members in PAGES:
+        if path in members or first in members:
+            return slug
+    return None
+
+
+def examples() -> Dict[str, List[Dict]]:
+    with open(EXAMPLES, encoding='utf-8') as file:
+        return yaml.safe_load(file) or {}
+
+
+def text(path: str, found: Optional[Dict[str, Command]] = None) -> str:
+    """A command's reference as plain text, for `mage help <command>`."""
+    found = found or commands()
+    command = found[path]
+    lines = [f'mage {path}', '', *[p for p in paragraphs(command.help)], '',
+             f'Usage: {command.usage}']
+    arguments = [p for p in command.params if p.kind == 'argument']
+    options = [p for p in command.params if p.kind == 'option']
+    for title, params in (('Arguments', arguments), ('Options', options)):
+        if params:
+            lines += ['', f'{title}:']
+            for param in params:
+                extra = []
+                if param.required:
+                    extra.append('required')
+                if param.default is not None:
+                    extra.append(f'default {param.default}')
+                suffix = f' ({", ".join(extra)})' if extra else ''
+                lines.append(f'  {param.name}  {param.help}{suffix}'.rstrip())
+    for example in examples().get(path, []):
+        lines += ['', f'Example: {example["title"]}', f'  $ {example["run"]}']
+        for line in (example.get('output') or '').rstrip().splitlines():
+            lines.append(f'  {line}')
+    return '\n'.join(lines).rstrip() + '\n'

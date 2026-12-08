@@ -175,6 +175,16 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [CLI Commands Reference](development/cli-commands.md)
 - [Project metadata.yaml](development/project/metadata.md)
 
+### CLI
+
+- [CLI reference](cli/index.md)
+- [Projects and runs](cli/projects-and-runs.md)
+- [Environments](cli/environments.md)
+- [Services, exports and sharing](cli/services-and-sharing.md)
+- [Data and quality](cli/data-and-quality.md)
+- [Models and features](cli/models.md)
+- [Maintenance](cli/maintenance.md)
+
 ### Contributing
 
 - [Contributing](contributing/overview.md)

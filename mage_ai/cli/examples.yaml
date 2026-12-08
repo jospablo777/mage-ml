@@ -1,0 +1,97 @@
+# Examples of the CLI reference (mage_ai/cli/reference.py): the docs' CLI pages and mage help
+# show them. By command path: a title, the command line, and its real output, recorded in a
+# fresh project (mage init demo). runs: true marks the ones mage_ai/tests/cli/test_cli_reference.py
+# runs again, in order, in a fresh project, and requires to succeed.
+init:
+- title: Create a project
+  run: mage init demo
+  output: |
+    Initialized MageML project at
+    /home/me/projects/demo
+  runs: true
+run:
+- title: Run a pipeline, with its blocks' tests
+  run: mage run demo example_pipeline
+  output: |
+    --------------------------------------------------------------
+    1/1 tests passed.
+    --------------------------------------------------------------
+    1/1 tests passed.
+    Block                    Seconds  Tests
+    load_titanic                1.01  1/1 passed
+    fill_in_missing_values      0.01  1/1 passed
+    export_titanic_clean        0.00  -
+    2 tests in 3 blocks, all passed.
+    Recorded as pipeline run 1 (mage run-diff, mage reproduce).
+    Pipeline run completed.
+  runs: true
+- title: Run it again
+  run: mage run demo example_pipeline
+  output: |
+    --------------------------------------------------------------
+    1/1 tests passed.
+    --------------------------------------------------------------
+    1/1 tests passed.
+    Block                    Seconds  Tests
+    load_titanic                1.03  1/1 passed
+    fill_in_missing_values      0.01  1/1 passed
+    export_titanic_clean        0.00  -
+    2 tests in 3 blocks, all passed.
+    Recorded as pipeline run 2 (mage run-diff, mage reproduce).
+    Pipeline run completed.
+  runs: true
+run-timeline:
+- title: How long each block of run 1 waited and ran
+  run: mage run-timeline demo 1
+  output: |
+    Run 1 of example_pipeline: completed, 1.3 s; blocks waited 0.2 s, queued 0.0 s, ran 1.0 s; no block ran for 0.3 s.
+    block                   status              waited    queued       ran
+    load_titanic            completed            0.1 s               1.0 s
+    fill_in_missing_values  completed            0.0 s               0.0 s
+    export_titanic_clean    completed            0.0 s               0.0 s
+  runs: true
+run-diff:
+- title: What changed between two runs
+  run: mage run-diff demo example_pipeline 1 2
+  output: |
+    Pipeline runs 1 and 2:
+    - Code: the same.
+    - Environment: the same.
+    - Variables: the same.
+    - Output of export_titanic_clean: same
+    - Output of fill_in_missing_values: same
+    - Output of load_titanic: same
+  runs: true
+golden record:
+- title: Record run 2 as the expected outputs
+  run: mage golden record demo example_pipeline
+  output: |
+    golden/example_pipeline.yaml: run 2, 3 blocks, 2 outputs, 0 effects.
+  runs: true
+golden compare:
+- title: Compare the last run with them
+  run: mage golden compare demo example_pipeline
+  output: |
+    example_pipeline: run 2 against the golden file (recorded from run 2).
+      export_titanic_clean    equal
+      fill_in_missing_values  equal
+      load_titanic            equal
+    Equal.
+  runs: true
+workers list:
+- title: The project's Python workers
+  run: mage workers list -p demo
+  output: |
+    No Python workers: add one with mage workers new <name> --template feast, or a uv project in python_workers/<name>/.
+  runs: true
+help:
+- title: A command's reference in the terminal
+  run: mage help workers list
+  output: |
+    mage workers list
+    The project's Python workers and whether each is prepared for its lock.
+    Usage: mage workers list [OPTIONS]
+    Options:
+      --project, -p  path of the MageML project. (default .)
+  runs: true
+
