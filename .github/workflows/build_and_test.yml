@@ -14,6 +14,10 @@ on:
       - "scripts/run_app.sh"
       - "scripts/release/unchanged_sources.py"
       - "scripts/release/reuse_wheels.py"
+      # The scripts the jobs run: a change to one started no run (I-1038).
+      - "scripts/ci/**"
+      - "scripts/compose_states.py"
+      - "scripts/junit_annotations.py"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/build_and_test.yml"
@@ -29,6 +33,10 @@ on:
       - "scripts/run_app.sh"
       - "scripts/release/unchanged_sources.py"
       - "scripts/release/reuse_wheels.py"
+      # The scripts the jobs run: a change to one started no run (I-1038).
+      - "scripts/ci/**"
+      - "scripts/compose_states.py"
+      - "scripts/junit_annotations.py"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/build_and_test.yml"

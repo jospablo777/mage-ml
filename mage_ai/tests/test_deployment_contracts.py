@@ -327,6 +327,27 @@ class IntegrationGroupsTest(unittest.TestCase):
             'only with MAGE_TEST_WORKER_BENCHMARK=1',
     }
 
+    def test_a_change_to_a_script_the_jobs_run_starts_a_run(self):
+        """scripts/ci/ was not in the push paths: a fix to a CI script ran nowhere (I-1038)."""
+        import fnmatch
+
+        import yaml
+
+        text = (REPO_ROOT / '.github/workflows/build_and_test.yml').read_text(encoding='utf-8')
+        triggers = yaml.safe_load(text)[True]
+        scripts = {m.rstrip('.') for m in re.findall(r'scripts/[A-Za-z0-9_./-]+', text)}
+        scripts = {s for s in scripts if (REPO_ROOT / s).is_file()}
+        self.assertIn('scripts/ci/wait_for_artifact.sh', scripts)
+        for event in ('push', 'pull_request'):
+            paths = triggers[event]['paths']
+            for script in sorted(scripts):
+                with self.subTest(event=event, script=script):
+                    self.assertTrue(
+                        any(fnmatch.fnmatch(script, pattern.replace('**', '*'))
+                            for pattern in paths),
+                        f'{script} is not under the {event} paths',
+                    )
+
     def test_the_linux_campaign_runs_the_groups_ci_runs(self):
         """scripts/linux/campaign.py reads the workflow's groups: each has what it uses."""
         import importlib.util
