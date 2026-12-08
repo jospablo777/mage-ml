@@ -1,6 +1,39 @@
 # Release notes
 
-## Unreleased
+## MageML 0.9.0 (2026-12-08)
+
+### A `mage` command in Rust
+
+- `mage` is a Rust program now, the `mageml-cli` package that MageML installs. Help and the
+  commands that read state answer themselves: `mage runs list` takes 24 ms instead of
+  402 ms, `mage help` 24 ms instead of 96. Commands that need Python start it, as before;
+  `MAGE_CLI=python` runs every command in Python.
+- New commands: `mage pipelines list, show, graph and validate`, `mage triggers list, show,
+  create, edit, on, off and run`, `mage runs list, show, wait, retry and cancel`, `mage logs`,
+  `mage backfills list, create, run and cancel`, `mage secrets list, set and delete`,
+  `mage variables list, set and unset`, `mage health`, `mage status`, `mage doctor`,
+  `mage config`, `mage upgrade-check`, `mage tui` (a terminal dashboard) and shell
+  completions.
+- An error says what went wrong and what to run next, and links the command's help and its
+  section of the reference. A mistyped command or subcommand gets a suggestion.
+- A reference written from the commands, with examples and their real output:
+  [CLI reference](../cli/index.md). Tutorial:
+  [Watch pipelines from the terminal](../guides/pipelines/watch-from-the-terminal.md).
+- In a project whose server never started, `mage triggers create`, `on` and `run` create the
+  database first, and `mage runs list` says there are no runs (I-1035). Output into a pipe
+  or a log keeps whole lines instead of cutting them at 80 columns (I-1033).
+- Setting and deleting a pipeline's variables work for a project other than the default
+  one (I-1032); a secret set before key ids can be deleted (I-1021); a backfill that never
+  started can be cancelled (I-1024).
+
+### Data files open as tables
+
+- CSV, TSV, Parquet, Arrow, JSON lines, JSON arrays and their gzip or zstd copies, and
+  Excel or OpenDocument workbooks, open in Column Atlas from the file tree: the rows, each
+  column's type, and a summary of each column over the whole file, instead of the raw
+  text. A folder of Parquet files, partitioned or not, opens as one table (Open as table in
+  its menu). Tutorial: [Explore data files](../guides/pipelines/explore-data-files.md).
+- A file that fails to convert leaves nothing beside the cache (I-1036).
 
 ### Block outputs that store, show and reach the next block as they were
 
@@ -45,6 +78,39 @@
 
 ### Smaller fixes
 
+- `mage help` from the Python CLI failed on a fresh install, which resolves typer 0.29
+  (I-1044).
+- `MAGE_SERVICE_LOG_LEVEL=debug` stopped a stream's Python worker at start; the level is
+  read in any case now (I-1040).
+- Running a block in the editor clears its earlier output at once; it stayed until the run
+  sent something (I-1042).
+- **Data apps can no longer act as their reader.** An app's page ran on MageML's origin
+  with the reader's session: its scripts could call the API as an admin who opened it.
+  Each app answer now limits where its scripts connect, and the app's server can no longer
+  set the session cookie or origin-wide headers (I-1007).
+- Copies of personal data stay masked: a column derived from a `pii` column (an email in
+  lower case, a phone formatted again) whose values look like emails, phones, card numbers
+  or national ids is masked as `pii`. Pipelines run only by their schedule are checked too
+  (I-1004).
+- Rich output reads in the editor: rich writes for a terminal 100 columns wide in the
+  output's colors, without broken boxes or escape codes; running a block no longer shows
+  "Unsaved changes" (I-1008, I-1009).
+- Charts redraw after their upstream block runs in the editor; they showed a NameError
+  (I-1005). HTML outputs, such as a scikit-learn diagram, draw every update, and a script
+  that does not parse no longer breaks the page (I-1006).
+- In the editor's table, a pandas `Period` column shows as pandas shows it (2026-01), not
+  as a count since 1970 (I-1000).
+- On phone screens side panels start collapsed, the navigation is at the bottom, and a run's
+  timeline fits.
+- The editor's kernel no longer takes its 5-second usage check for the end of a block run
+  (I-1030).
+- SQL Server, MySQL and PostgreSQL sources retry discovery after a failure that may pass,
+  such as SQL Server choosing the catalog query as a deadlock victim (I-1027).
+- Kafka Avro timestamps outside the years 1677 to 2262 are an error naming the value, not a
+  wrong time (I-1016). A short or corrupt PostgreSQL NUMERIC fails a Rust block with a
+  message instead of a panic (I-1018).
+- Messages continued over lines no longer keep the next line's indentation, among them the
+  HTTP source's user agent (I-1031).
 - Output previews show decimals and integers past 2**53 exactly: a Decimal(38, 9) showed as
   1.2345678901234567e+19, and Int128 or large Int64 IDs were rounded by the browser (I-993).
 - Python stream blocks: messages go to the worker without being parsed again, 93 ns per

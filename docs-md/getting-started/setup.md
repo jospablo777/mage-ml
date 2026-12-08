@@ -62,9 +62,9 @@ uv lock --upgrade-package mage-ml
 uv sync
 ```
 
-Read the release notes before upgrading across a minor version: 0.8.0's
-[upgrade notes](https://github.com/jospablo777/mage-ml/releases/tag/v0.8.0) list what
-changes for a project upgraded from 0.7.
+Read the release notes before upgrading across a minor version: 0.9.0's
+[upgrade notes](https://github.com/jospablo777/mage-ml/releases/tag/v0.9.0) list what
+changes for a project upgraded from 0.8.
 
 </details>
 
@@ -78,7 +78,7 @@ name = "my-pipelines"
 version = "0.1.0"
 requires-python = ">=3.12,<3.15"
 dependencies = [
-    "mage-ml[postgres]==0.8.0",
+    "mage-ml[postgres]==0.9.0",
 ]
 ```
 
@@ -148,7 +148,7 @@ For data integration pipelines, install `"mage-ml[integrations]"`, and a Python
 connector's own extra when it has one (`"mage-integrations[snowflake]"`; see
 [Connector extras](../data-integrations/overview.md#connector-extras)). To pin MageML's own
 packages to a release's files and their SHA-256 hashes, install from its requirements
-file: `-r https://jospablo777.github.io/mage-ml/install/v0.8.0/base.txt` (or
+file: `-r https://jospablo777.github.io/mage-ml/install/v0.9.0/base.txt` (or
 `integrations.txt`), with extras next to it: `-r .../base.txt "mage-ml[postgres]"`.
 
 </details>
@@ -165,7 +165,7 @@ empty folder:
 ```dockerfile
 FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
-RUN uv pip install --system --no-cache "mage-ml==0.8.0"
+RUN uv pip install --system --no-cache "mage-ml==0.9.0"
 WORKDIR /home/src
 EXPOSE 6789
 CMD ["mage", "start", "my_project"]
@@ -179,7 +179,7 @@ docker run -it -p 6789:6789 -v "$(pwd)":/home/src mageml
 ```
 
 Add extras or block packages to the `uv pip install` line, for example
-`"mage-ml[postgres]==0.8.0" scikit-learn`.
+`"mage-ml[postgres]==0.9.0" scikit-learn`.
 
 ### The full image from the repository
 
@@ -328,7 +328,7 @@ uv add "mage-ml[postgres,s3,dbt]"
 ```
 ```toml
 dependencies = [
-    "mage-ml[postgres,s3,dbt]==0.8.0",
+    "mage-ml[postgres,s3,dbt]==0.9.0",
 ]
 ```
 ```bash

@@ -12,7 +12,7 @@ Open the `requirements.txt` file in the root directory of your Airflow project, 
 MageML with the extras your blocks use:
 
 ```
-mage-ml[postgres]==0.8.0
+mage-ml[postgres]==0.9.0
 ```
 
 (`mage-ai` on PyPI is upstream Mage.) MageML runs on Python 3.12 to 3.14, so Airflow must
