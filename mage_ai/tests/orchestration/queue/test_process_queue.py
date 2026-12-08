@@ -293,7 +293,10 @@ class WorkerPoolTests(TestCase):
         queue = queue_module.Queue()
         for job_id in jobs:
             queue.put([job_id, run_block, (), {}])
+        # The pool runs in the test process here: no parent watcher, which would outlive
+        # the test.
         with patch.object(process_queue, 'Worker', FakeWorker), \
+                patch.object(process_queue, 'exit_with_parent'), \
                 patch.object(process_queue.time, 'sleep'), \
                 patch('builtins.print') as printed:
             process_queue.poll_job_and_execute(queue, size, {}, None, None)
@@ -377,6 +380,7 @@ class JobAliasTests(TestCase):
             client_id='client_a',
         )
         with patch.object(process_queue, 'init_redis_client', return_value=redis), \
+                patch.object(process_queue, 'exit_with_parent'), \
                 patch.object(process_queue, 'start_session_and_run',
                              side_effect=lambda target, *a, **k: target(*a, **k)):
             worker.redis_url = 'redis://fake'

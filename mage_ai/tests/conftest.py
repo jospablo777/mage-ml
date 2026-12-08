@@ -114,6 +114,27 @@ _RUN_FILES = re.compile(
 _entries_at_start = set()
 
 
+def _parent_watchers() -> int:
+    import threading
+
+    return sum(thread.name == 'exit-with-parent' for thread in threading.enumerate())
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    """
+    Fails a test that started a parent watcher (shared/processes.exit_with_parent) in the
+    test process: meant for child processes, it stayed for the rest of the run and would
+    end the whole worker once its parent went (I-1023).
+    """
+    before = _parent_watchers()
+    outcome = yield
+    if outcome.excinfo is None and _parent_watchers() > before:
+        raise AssertionError(
+            'The test started exit_with_parent in the test process; patch it out.'
+        )
+
+
 def pytest_sessionstart(session):
     _entries_at_start.update(os.listdir())
 
