@@ -4990,6 +4990,138 @@
    ]
   },
   {
+   "path": "variables list",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "List a pipeline's global variables with their values and types.",
+   "paragraphs": [
+    "List a pipeline's global variables with their values and types."
+   ],
+   "usage": "mage variables list [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "the pipeline's UUID.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print the variables as JSON.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "A pipeline's global variables, with their types",
+     "run": "mage variables list demo example_pipeline",
+     "output": "NAME        TYPE  VALUE\nlimit       int   500\nstore_code  str   042\n"
+    }
+   ]
+  },
+  {
+   "path": "variables set",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Set a global variable of a pipeline: a new one, or a new value. A variable with a declared type (variable_types) is checked against it.",
+   "paragraphs": [
+    "Set a global variable of a pipeline: a new one, or a new value. A variable with a declared type (variable_types) is checked against it."
+   ],
+   "usage": "mage variables set [OPTIONS] PROJECT_PATH PIPELINE_UUID NAME VALUE",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "the pipeline's UUID.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "the variable's name, as blocks read it from kwargs.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "value",
+     "kind": "argument",
+     "help": "the value: JSON when it reads as JSON (42, true, null, [1, 2], {\"a\": 1}), text otherwise; quote it (\"\\\"042\\\"\") to keep a number as text.",
+     "default": null,
+     "required": true
+    }
+   ],
+   "examples": [
+    {
+     "title": "A number, a flag and a list; text otherwise",
+     "run": "mage variables set demo example_pipeline limit 500",
+     "output": "Set example_pipeline.limit = 500 (int).\n"
+    },
+    {
+     "title": "Keep a number as text by quoting it",
+     "run": "mage variables set demo example_pipeline store_code '\"042\"'",
+     "output": "Set example_pipeline.store_code = 042 (str).\n"
+    }
+   ]
+  },
+  {
+   "path": "variables unset",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Remove a global variable of a pipeline. Blocks that read it get None.",
+   "paragraphs": [
+    "Remove a global variable of a pipeline. Blocks that read it get None."
+   ],
+   "usage": "mage variables unset [OPTIONS] PROJECT_PATH PIPELINE_UUID NAME",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "the pipeline's UUID.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "the variable's name, as blocks read it from kwargs.",
+     "default": null,
+     "required": true
+    }
+   ],
+   "examples": [
+    {
+     "title": "Remove one",
+     "run": "mage variables unset demo example_pipeline limit",
+     "output": "Unset example_pipeline.limit.\n"
+    }
+   ]
+  },
+  {
    "path": "verify-fusion",
    "page": "projects-and-runs",
    "hidden": false,

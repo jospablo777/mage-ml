@@ -77,6 +77,9 @@ stateDiagram-v2
 | [`mage triggers run`](#mage-triggers-run) | Start a run of the trigger now, as the UI's Run now does. The server's scheduler runs it; `mage runs show` follows it. |
 | [`mage triggers show`](#mage-triggers-show) | Show one trigger: its schedule, status, next run, last run and whether it is in code. |
 | [`mage tui`](#mage-tui) | Every pipeline of the project at a glance, in the terminal: its state, last runs, 7-day success, p50 duration and triggers. Enter opens a pipeline's health, g its graph, r reads again, q quits. |
+| [`mage variables list`](#mage-variables-list) | List a pipeline's global variables with their values and types. |
+| [`mage variables set`](#mage-variables-set) | Set a global variable of a pipeline: a new one, or a new value. A variable with a declared type (variable_types) is checked against it. |
+| [`mage variables unset`](#mage-variables-unset) | Remove a global variable of a pipeline. Blocks that read it get None. |
 | [`mage verify-fusion`](#mage-verify-fusion) | Run a pipeline block by block, then with block fusion, and compare every block's stored outputs. Names the first block whose output differs. Both runs execute the whole pipeline, so exporters write twice. |
 
 ## mage approvals
@@ -1019,6 +1022,79 @@ mage tui [OPTIONS] [PROJECT_PATH]
 | --- | --- |
 | `PROJECT_PATH` | path of the MageML project (the current folder by default). |
 | `--light` | colors for a light terminal. |
+
+## mage variables list
+
+List a pipeline's global variables with their values and types.
+
+```text
+mage variables list [OPTIONS] PROJECT_PATH PIPELINE_UUID
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PIPELINE_UUID` | the pipeline's UUID. (required) |
+| `--json` | print the variables as JSON. |
+
+**A pipeline's global variables, with their types**
+
+```bash
+$ mage variables list demo example_pipeline
+NAME        TYPE  VALUE
+limit       int   500
+store_code  str   042
+```
+
+## mage variables set
+
+Set a global variable of a pipeline: a new one, or a new value. A variable with a declared type (variable_types) is checked against it.
+
+```text
+mage variables set [OPTIONS] PROJECT_PATH PIPELINE_UUID NAME VALUE
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PIPELINE_UUID` | the pipeline's UUID. (required) |
+| `NAME` | the variable's name, as blocks read it from kwargs. (required) |
+| `VALUE` | the value: JSON when it reads as JSON (42, true, null, [1, 2], \{"a": 1\}), text otherwise; quote it ("\"042\"") to keep a number as text. (required) |
+
+**A number, a flag and a list; text otherwise**
+
+```bash
+$ mage variables set demo example_pipeline limit 500
+Set example_pipeline.limit = 500 (int).
+```
+
+**Keep a number as text by quoting it**
+
+```bash
+$ mage variables set demo example_pipeline store_code '"042"'
+Set example_pipeline.store_code = 042 (str).
+```
+
+## mage variables unset
+
+Remove a global variable of a pipeline. Blocks that read it get None.
+
+```text
+mage variables unset [OPTIONS] PROJECT_PATH PIPELINE_UUID NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PIPELINE_UUID` | the pipeline's UUID. (required) |
+| `NAME` | the variable's name, as blocks read it from kwargs. (required) |
+
+**Remove one**
+
+```bash
+$ mage variables unset demo example_pipeline limit
+Unset example_pipeline.limit.
+```
 
 ## mage verify-fusion
 

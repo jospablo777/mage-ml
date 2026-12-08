@@ -398,6 +398,31 @@ secrets delete:
   output: |
     Deleted secret api_key.
   runs: true
+variables set:
+- title: A number, a flag and a list; text otherwise
+  run: mage variables set demo example_pipeline limit 500
+  output: |
+    Set example_pipeline.limit = 500 (int).
+  runs: true
+- title: Keep a number as text by quoting it
+  run: mage variables set demo example_pipeline store_code '"042"'
+  output: |
+    Set example_pipeline.store_code = 042 (str).
+  runs: true
+variables list:
+- title: A pipeline's global variables, with their types
+  run: mage variables list demo example_pipeline
+  output: |
+    NAME        TYPE  VALUE
+    limit       int   500
+    store_code  str   042
+  runs: true
+variables unset:
+- title: Remove one
+  run: mage variables unset demo example_pipeline limit
+  output: |
+    Unset example_pipeline.limit.
+  runs: true
 triggers edit:
 - title: Change a trigger's schedule and variables
   run: mage triggers edit demo morning --schedule @hourly --var region=south

@@ -18,7 +18,7 @@ PAGES = [
     ('projects-and-runs', 'Projects and runs', 'Create a project, start the server, run '
      'pipelines and look into their runs.', [
          'init', 'start', 'run', 'tui', 'pipelines', 'triggers', 'runs', 'logs', 'health',
-         'secrets', 'backfills',
+         'secrets', 'variables', 'backfills',
          'run-timeline',
          'run-diff',
          'reproduce',

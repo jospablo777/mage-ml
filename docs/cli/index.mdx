@@ -92,6 +92,9 @@ Create a project, start the server, run pipelines and look into their runs.
 - `mage triggers run`: Start a run of the trigger now, as the UI's Run now does. The server's scheduler runs it; `mage runs show` follows it.
 - `mage triggers show`: Show one trigger: its schedule, status, next run, last run and whether it is in code.
 - `mage tui`: Every pipeline of the project at a glance, in the terminal: its state, last runs, 7-day success, p50 duration and triggers. Enter opens a pipeline's health, g its graph, r reads again, q quits.
+- `mage variables list`: List a pipeline's global variables with their values and types.
+- `mage variables set`: Set a global variable of a pipeline: a new one, or a new value. A variable with a declared type (variable_types) is checked against it.
+- `mage variables unset`: Remove a global variable of a pipeline. Blocks that read it get None.
 - `mage verify-fusion`: Run a pipeline block by block, then with block fusion, and compare every block's stored outputs. Names the first block whose output differs. Both runs execute the whole pipeline, so exporters write twice.
 
 ## [Environments](/cli/environments)
