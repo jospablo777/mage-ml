@@ -5,10 +5,10 @@ import decimal
 import errno
 import io
 import os
-from collections.abc import Iterator
 import shutil
 import traceback
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union

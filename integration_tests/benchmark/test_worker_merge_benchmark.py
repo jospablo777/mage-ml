@@ -133,7 +133,6 @@ def _run(pipeline):
 
 def test_worker_setups(project, tmp_path):
     from mage_ai.data_preparation import warm_workers
-
     from mage_ai.data_preparation.environments import merges
 
     alternating = ['bench-a', 'bench-b', 'bench-a', 'bench-b']
