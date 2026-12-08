@@ -26,3 +26,22 @@ class PrintedOutputTest(unittest.TestCase):
             parsed = kernel_output_parser.parse_output_message(stdout_message(50))
         self.assertEqual(parsed['data'][-1], '... (output truncated)')
         self.assertEqual(len(parsed['data']), 11)
+
+
+class RunMessagesTest(unittest.TestCase):
+    def status(self, parent_type):
+        return dict(
+            content=dict(execution_state='idle'),
+            header=dict(msg_type='status'),
+            parent_header=dict(msg_id='session_1_0', msg_type=parent_type) if parent_type else {},
+        )
+
+    def test_only_messages_of_runs_or_of_no_request_reach_the_editor(self):
+        """
+        The kernel answers the editor's usage requests with busy and idle under their ids,
+        which repeated runs' ids: their idle ended a run in the editor (I-1030).
+        """
+        self.assertTrue(kernel_output_parser.for_runs(self.status('execute_request')))
+        self.assertTrue(kernel_output_parser.for_runs(self.status(None)))
+        for other in ('usage_request', 'kernel_info_request', 'interrupt_request'):
+            self.assertFalse(kernel_output_parser.for_runs(self.status(other)), other)

@@ -81,3 +81,23 @@ class RequestUsageTest(unittest.TestCase):
 
         self.assertFalse(client.context.closed)
         client.context.destroy(linger=0)
+
+
+class UsageRequestIdTest(unittest.TestCase):
+    def test_a_usage_request_never_has_a_run_s_id(self):
+        """
+        The kernel manager's session and the run client's count from the same session id:
+        usage request n and run n had the same id (I-1030).
+        """
+        from jupyter_client.session import Session
+
+        from mage_ai.kernels.models import with_own_id
+
+        manager = Session()
+        runs = manager.clone()
+        run_ids = {runs.msg('execute_request', {})['header']['msg_id'] for _ in range(5)}
+        usage = [with_own_id(manager.msg('usage_request', {})) for _ in range(5)]
+        for message in usage:
+            self.assertEqual(message['msg_id'], message['header']['msg_id'])
+            self.assertNotIn(message['header']['msg_id'], run_ids)
+        self.assertEqual(len({m['msg_id'] for m in usage}), 5)

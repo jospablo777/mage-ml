@@ -13,6 +13,7 @@ import time
 from typing import Callable, Iterable, Optional, Tuple
 
 from mage_ai.server.active_kernel import get_active_kernel, restart_kernel
+from mage_ai.server.kernel_output_parser import RUN_REQUESTS
 from mage_ai.server.logger import Logger
 
 logger = Logger().new_server_logger(__name__)
@@ -42,10 +43,6 @@ INTERRUPT_CAUSE = (
     'it did not recover from the interrupt: it stayed busy with the interrupted block and sent '
     'nothing for {seconds:.0f} seconds, so the runs after it could not start'
 )
-
-# The requests whose messages tell about block runs; the others (usage, kernel info,
-# comms) are answered even by a kernel that no longer takes runs.
-RUN_REQUESTS = frozenset({'execute_request'})
 
 # When the editor last interrupted the kernel (time.monotonic), from interrupted().
 _interrupted_at: Optional[float] = None

@@ -22,6 +22,21 @@ COMMS_MESSAGE_TYPES = [
 ]
 
 
+# The requests whose messages tell about block runs; the others (usage, kernel info,
+# comms) are answered even by a kernel that no longer takes runs.
+RUN_REQUESTS = frozenset({'execute_request'})
+
+
+def for_runs(message: dict) -> bool:
+    """
+    Whether a kernel message belongs to a run, or to no request (the kernel starting). The
+    kernel also answers the editor's usage requests, with busy and idle under their ids;
+    those ids repeated runs' ids, and their idle ended a run in the editor (I-1030).
+    """
+    parent = (message.get('parent_header') or {}).get('msg_type')
+    return not parent or parent in RUN_REQUESTS
+
+
 def parse_output_message(message: dict) -> dict:
     data_content = None
     data_type = None

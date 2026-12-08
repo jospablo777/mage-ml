@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from dataclasses import dataclass
 from inspect import isawaitable
 from multiprocessing import Process
@@ -75,11 +76,25 @@ def close_client(client) -> None:
         context.destroy(linger=0)
 
 
+def with_own_id(message: Dict) -> Dict:
+    """
+    A request with an id no run has. The kernel manager's session and the run client's each
+    count their requests from the same session id, so the usage request and a block run got
+    the same id, and the kernel's busy and idle for the usage request read as the run's: it
+    showed finished before it ran, or as dropped (I-1030).
+    """
+    msg_id = uuid.uuid4().hex
+    if isinstance(message.get('header'), dict):
+        message['header'] = dict(message['header'], msg_id=msg_id)
+    message['msg_id'] = msg_id
+    return message
+
+
 def _usage_exchange(kernel) -> Optional[Dict]:
     client = kernel.client()
     try:
         control_channel = client.control_channel
-        control_channel.send(kernel.session.msg('usage_request', {}))
+        control_channel.send(with_own_id(kernel.session.msg('usage_request', {})))
         return control_channel.get_msg(timeout=USAGE_TIMEOUT_SECONDS)
     finally:
         close_client(client)

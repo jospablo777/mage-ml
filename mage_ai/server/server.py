@@ -81,7 +81,7 @@ from mage_ai.server.constants import DATA_PREP_SERVER_PORT
 from mage_ai.server.docs_server import run_docs_server
 from mage_ai.server.events.stream import EventStreamHandler
 from mage_ai.server.file_observer import watch_metadata
-from mage_ai.server.kernel_output_parser import parse_output_message
+from mage_ai.server.kernel_output_parser import for_runs, parse_output_message
 from mage_ai.server.kernel_watch import KernelWatch
 from mage_ai.server.logger import Logger
 from mage_ai.server.scheduler_manager import (
@@ -911,10 +911,12 @@ async def main(
             f.write('')
     watch_metadata(metadata_file)
 
+    def on_kernel_message(message: dict) -> None:
+        if for_runs(message):
+            WebSocketServer.send_message(parse_output_message(message))
+
     await get_messages(
-        lambda content: WebSocketServer.send_message(
-            parse_output_message(content),
-        ),
+        on_kernel_message,
         watch=KernelWatch(
             lambda: list(dict.fromkeys([*WebSocketServer.running_blocks,
                                         *WebSocketServer.sent_runs])),
