@@ -59,7 +59,11 @@ class RichLoggerTest(unittest.TestCase):
     def test_messages_are_written_once_by_rich(self):
         import logging
 
+        import rich
         from rich.logging import RichHandler
+
+        # RichHandler writes with rich's global console; its file is set below.
+        self.addCleanup(setattr, rich, '_console', rich._console)
 
         from mage_ai.shared.rich_output import rich_logger
 

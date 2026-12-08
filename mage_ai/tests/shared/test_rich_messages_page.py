@@ -15,7 +15,11 @@ class RichMessagesPageTest(unittest.TestCase):
     def test_the_example_block_runs(self):
         import logging
 
+        import rich
         from rich.logging import RichHandler
+
+        # RichHandler writes with rich's global console; its file is set below.
+        self.addCleanup(setattr, rich, '_console', rich._console)
 
         code = re.search(r'```python rich_report.py\n(.*?)\n```', PAGE.read_text(),
                          re.DOTALL).group(1)
