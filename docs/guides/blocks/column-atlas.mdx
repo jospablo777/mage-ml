@@ -11,7 +11,9 @@ millions of rows stay fast and never load the output into the web server.
 
 It opens for pandas, Polars and GeoDataFrame outputs, in the notebook and on the block
 runs of a pipeline run. Geometry columns show as WKT text, such as `POINT (-84.09 9.93)`,
-with their geometry type in the header. Other outputs, and outputs stored on S3 or GCS, show the
+with their geometry type in the header. pandas Period columns show as pandas prints them
+(`2026-01`, `2026Q1`, `2026-01-05/2026-01-11`), days as dates and hours or shorter as
+times, so sorting, filters and summaries work on the periods. Other outputs, and outputs stored on S3 or GCS, show the
 plain table as before. Printed text and errors show above the output, in full, as
 always.
 

@@ -17,6 +17,7 @@ pub mod monitor;
 pub mod mssql;
 #[cfg(feature = "mysql")]
 pub mod mysql;
+pub mod period;
 #[cfg(feature = "postgres")]
 pub mod postgres;
 pub mod schema;

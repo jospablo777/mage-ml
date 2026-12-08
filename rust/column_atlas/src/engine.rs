@@ -80,6 +80,8 @@ fn allow_extension_types() {
 
 pub struct Table {
     path: String,
+    /// Period columns shown as pandas shows them (period.rs), applied by scan.
+    periods: Vec<Expr>,
     columns: Vec<ColumnInfo>,
     row_count: u64,
     orders: Mutex<OrderCache>,
@@ -112,11 +114,13 @@ impl Table {
         }
         let mut table = Table {
             path: path.to_string(),
+            periods: Vec::new(),
             columns: Vec::new(),
             row_count: 0,
             orders: Mutex::new(OrderCache::new(order_cache_bytes)),
         };
         allow_extension_types();
+        table.periods = crate::period::period_exprs(&table.file_metadata("pandas"));
         let schema = table
             .scan()?
             .collect_schema()
@@ -128,8 +132,25 @@ impl Table {
 
     /// The GeoParquet metadata of the file, empty when it has none.
     fn geo_metadata(&self) -> String {
+        self.file_metadata("geo")
+    }
+
+    /// A key of the file's metadata: Parquet's key-value metadata, or an Arrow IPC file's
+    /// schema metadata; empty when it has none.
+    fn file_metadata(&self, key: &str) -> String {
         if is_ipc(&self.path) {
-            return String::new();
+            let Ok(mut file) = std::fs::File::open(&self.path) else {
+                return String::new();
+            };
+            let Ok(metadata) = polars_arrow::io::ipc::read::read_file_metadata(&mut file) else {
+                return String::new();
+            };
+            return metadata
+                .custom_schema_metadata
+                .as_ref()
+                .and_then(|entries| entries.get(key))
+                .map(|value| value.to_string())
+                .unwrap_or_default();
         }
         let Ok(file) = std::fs::File::open(&self.path) else {
             return String::new();
@@ -142,7 +163,7 @@ impl Table {
             .key_value_metadata
             .iter()
             .flatten()
-            .find(|entry| entry.key == "geo")
+            .find(|entry| entry.key == key)
             .and_then(|entry| entry.value.clone())
             .unwrap_or_default()
     }
@@ -152,6 +173,14 @@ impl Table {
     }
 
     pub(crate) fn scan(&self) -> Result<LazyFrame, AtlasError> {
+        let frame = self.scan_stored()?;
+        if self.periods.is_empty() {
+            return Ok(frame);
+        }
+        Ok(frame.with_columns(self.periods.clone()))
+    }
+
+    fn scan_stored(&self) -> Result<LazyFrame, AtlasError> {
         if is_ipc(&self.path) {
             // Arrow IPC files: the outputs of exported services.
             return LazyFrame::scan_ipc(

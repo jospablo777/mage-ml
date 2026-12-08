@@ -542,3 +542,70 @@ fn the_order_cache_respects_its_budget() {
             .collect::<Vec<_>>()
     );
 }
+
+/// I-1000: pandas stores Period columns as an Arrow extension over int64, which Polars loads
+/// as plain integers: a month of 2026-01 showed as 672, typed Int64. The file's pandas
+/// metadata names the frequencies, and the table shows the periods as pandas does.
+#[test]
+fn pandas_periods_show_as_pandas_shows_them() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/golden/pandas_periods.parquet"
+    );
+    let table = Table::open(path, DEFAULT_ORDER_CACHE_BYTES).unwrap();
+    let spec = view(json!({}));
+    let values = |name: &str| {
+        let id = id_of(&table, name);
+        table
+            .rows(&spec, 0, 3, &[id])
+            .unwrap()
+            .rows
+            .into_iter()
+            .map(|mut row| row.remove(0))
+            .collect::<Vec<_>>()
+    };
+    let some = |items: &[&str]| {
+        items
+            .iter()
+            .map(|s| Some(s.to_string()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        values("month"),
+        vec![
+            Some("2025-12".to_string()),
+            None,
+            Some("2026-02".to_string())
+        ]
+    );
+    assert_eq!(values("quarter"), some(&["2026Q1", "2026Q2", "2026Q3"]));
+    assert_eq!(
+        values("week"),
+        some(&[
+            "2026-01-05/2026-01-11",
+            "2026-01-12/2026-01-18",
+            "2026-01-19/2026-01-25"
+        ]),
+    );
+    assert_eq!(
+        values("day"),
+        some(&["2026-01-01", "2026-01-02", "2026-01-03"])
+    );
+    assert_eq!(values("id"), some(&["1", "2", "3"]));
+    // Days are dates and hours are times, so sorting and summaries treat them as such.
+    let kinds: Vec<String> = table
+        .columns()
+        .iter()
+        .map(|column| format!("{}:{}", column.name, column.dtype))
+        .collect();
+    assert!(kinds.contains(&"day:date".to_string()), "{kinds:?}");
+    assert!(
+        kinds.iter().any(|k| k.starts_with("hour:datetime")),
+        "{kinds:?}"
+    );
+    assert!(kinds.contains(&"month:str".to_string()), "{kinds:?}");
+    // A filter on the text works as on any text column.
+    let id = id_of(&table, "quarter");
+    let filtered = view(json!({"filters": [{"column_id": id, "op": "eq", "value": "2026Q2"}]}));
+    assert_eq!(table.count(&filtered).unwrap(), 1);
+}
