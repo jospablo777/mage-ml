@@ -32,3 +32,13 @@ class CommandModulesTest(unittest.TestCase):
         self.assertEqual(names[:3], ['init', 'start', 'run'])
         self.assertLess(names.index('export'), names.index('service'))
         self.assertIn('deploy', command.get_command(None, 'service').list_commands(None))
+
+    def test_no_module_shadows_the_standard_library(self):
+        # `python mage_ai/cli/main.py` puts this folder first on sys.path: a secrets.py here
+        # replaced the standard `secrets` for every import after it, and the server did not
+        # start (I-1022).
+        import sys
+
+        shadows = sorted(p.name for p in CLI.glob('*.py')
+                         if p.stem in sys.stdlib_module_names)
+        self.assertEqual(shadows, [])

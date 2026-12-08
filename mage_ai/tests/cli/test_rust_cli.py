@@ -112,6 +112,8 @@ class RustCliTest(unittest.TestCase):
             (['runs', 'lst'], 'No command lst. Did you mean: list?', 'runs'),
             (['pipelines', 'zzzzzz', 'p'],
              'No command zzzzzz. Its commands: graph, list, validate.', 'pipelines'),
+            # A group the Python CLI runs: answered here too.
+            (['secrets', 'lst', 'p'], 'No command lst. Did you mean: list, set?', 'secrets'),
         ]
         for words, message, group in cases:
             with self.subTest(words=words):
@@ -122,6 +124,8 @@ class RustCliTest(unittest.TestCase):
                 self.assertEqual(lines[0], f'✖ mage {group}: {message}')
                 self.assertEqual(lines[1].split(), ['→', 'help:', 'mage', 'help', group])
                 self.assertIn('docs-md/cli/projects-and-runs.md#mage-' + group, lines[2])
+        # A word after a command, not a group, still reaches Python (mage run's project).
+        self.assertNotIn('No command', self.cli('run', 'nosuchproject', env=env).stderr)
         # A known command with a mistyped option still reaches Python, which explains it.
         answer = self.cli('triggers', 'list', '--nosuch', env={'NO_COLOR': '1'})
         self.assertEqual(answer.returncode, 2)

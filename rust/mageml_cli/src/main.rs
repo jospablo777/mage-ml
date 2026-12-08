@@ -229,14 +229,12 @@ fn help(words: &[&str]) -> i32 {
     2
 }
 
-/// `mage triggers shw`: a word that is no command of a native group. The error names the
-/// close ones and links the group's docs, exit 2 as a usage error, without starting Python.
+/// `mage triggers shw`: a word that is no command of a group (commands.json lists them all,
+/// from the same release). The error names the close ones and links the group's docs, exit 2
+/// as a usage error, without starting Python.
 fn unknown_subcommand(words: &[&str]) -> Option<i32> {
     let reference = reference();
-    if words.len() < 2
-        || !NATIVE_TOP.contains(&words[0])
-        || reference.longest_command(words).is_some()
-    {
+    if words.len() < 2 || reference.longest_command(words).is_some() {
         return None;
     }
     let depth = (1..words.len())

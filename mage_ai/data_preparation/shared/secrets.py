@@ -240,7 +240,11 @@ def delete_secret(
     if entity == Entity.GLOBAL and not secret:
         secret = Secret.query.filter(
             Secret.name == name,
-            Secret.repo_name == repo_name or Project().repo_path_for_database_query('secrets')[0],
+            # The value, not the expression, is the fallback: `column == None or ...` took
+            # the expression's truth and filtered by a bare string.
+            Secret.repo_name == (
+                repo_name or Project().repo_path_for_database_query('secrets')[0]
+            ),
             Secret.key_uuid.is_(None),
         ).one_or_none()
 

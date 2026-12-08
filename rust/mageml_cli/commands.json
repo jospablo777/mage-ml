@@ -3006,6 +3006,124 @@
    ]
   },
   {
+   "path": "secrets delete",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Delete a secret. Blocks that read it fail until it is set again.",
+   "paragraphs": [
+    "Delete a secret. Blocks that read it fail until it is set again."
+   ],
+   "usage": "mage secrets delete [OPTIONS] PROJECT_PATH NAME",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "the secret's name, as blocks ask for it.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--yes",
+     "kind": "option",
+     "help": "delete without asking.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Delete a secret without the question",
+     "run": "mage secrets delete demo api_key --yes",
+     "output": "Deleted secret api_key.\n"
+    }
+   ]
+  },
+  {
+   "path": "secrets list",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "List the project's secrets by name, with when each was set. Values are not shown.",
+   "paragraphs": [
+    "List the project's secrets by name, with when each was set. Values are not shown."
+   ],
+   "usage": "mage secrets list [OPTIONS] PROJECT_PATH",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (names and times) instead of a table.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "The project's secrets by name; values are never shown",
+     "run": "mage secrets list demo",
+     "output": "NAME     SET AT\napi_key  2026-12-08T09:40:00Z\n"
+    }
+   ]
+  },
+  {
+   "path": "secrets set",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Set a secret: the value from standard input (echo \"$TOKEN\" | mage secrets set ...), the hidden prompt, or --value. A secret of the same name is replaced.",
+   "paragraphs": [
+    "Set a secret: the value from standard input (echo \"$TOKEN\" | mage secrets set ...), the hidden prompt, or --value. A secret of the same name is replaced."
+   ],
+   "usage": "mage secrets set [OPTIONS] PROJECT_PATH NAME",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "the secret's name, as blocks ask for it.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--value",
+     "kind": "option",
+     "help": "the value (it stays in the shell's history: prefer standard input or the prompt).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "A secret from standard input (the value stays out of the shell's history)",
+     "run": "echo \"$WAREHOUSE_TOKEN\" | mage secrets set demo warehouse_token",
+     "output": "Set secret warehouse_token (40 characters).\n"
+    },
+    {
+     "title": "From --value, in a script",
+     "run": "mage secrets set demo api_key --value demo-key",
+     "output": "The value given with --value stays in the shell's history; standard input or the prompt does not.\nSet secret api_key (8 characters).\n"
+    }
+   ]
+  },
+  {
    "path": "service build",
    "page": "services-and-sharing",
    "hidden": false,

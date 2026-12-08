@@ -354,6 +354,30 @@ triggers create:
   output: |
     Created trigger example_pipeline/hourly_refresh (id 3, time, @hourly, inactive).
     It is inactive: mage triggers on <project> 3 starts it.
+secrets set:
+- title: A secret from standard input (the value stays out of the shell's history)
+  run: echo "$WAREHOUSE_TOKEN" | mage secrets set demo warehouse_token
+  output: |
+    Set secret warehouse_token (40 characters).
+- title: From --value, in a script
+  run: mage secrets set demo api_key --value demo-key
+  output: |
+    The value given with --value stays in the shell's history; standard input or the prompt does not.
+    Set secret api_key (8 characters).
+  runs: true
+secrets list:
+- title: The project's secrets by name; values are never shown
+  run: mage secrets list demo
+  output: |
+    NAME     SET AT
+    api_key  2026-12-08T09:40:00Z
+  runs: true
+secrets delete:
+- title: Delete a secret without the question
+  run: mage secrets delete demo api_key --yes
+  output: |
+    Deleted secret api_key.
+  runs: true
 triggers edit:
 - title: Change a trigger's schedule and variables
   run: mage triggers edit demo morning --schedule @hourly --var region=south

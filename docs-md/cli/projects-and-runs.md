@@ -61,6 +61,9 @@ stateDiagram-v2
 | [`mage runs retry`](#mage-runs-retry) | Run a run's blocks again, as the UI's Retry does: those that did not complete, or a block and those after it with --from-block. The server's scheduler runs them. |
 | [`mage runs show`](#mage-runs-show) | Show a run: its trigger, status, times and each block run with its duration. |
 | [`mage runs wait`](#mage-runs-wait) | Wait for a run to end, with its blocks' progress, and exit 0 when it completed, 1 when it failed or was cancelled: for scripts and CI after mage triggers run. |
+| [`mage secrets delete`](#mage-secrets-delete) | Delete a secret. Blocks that read it fail until it is set again. |
+| [`mage secrets list`](#mage-secrets-list) | List the project's secrets by name, with when each was set. Values are not shown. |
+| [`mage secrets set`](#mage-secrets-set) | Set a secret: the value from standard input (echo "$TOKEN" \| mage secrets set ...), the hidden prompt, or --value. A secret of the same name is replaced. |
 | [`mage start`](#mage-start) | Start the MageML server and UI. |
 | [`mage triggers create`](#mage-triggers-create) | Create a trigger for a pipeline from options, or every trigger of a YAML file in the form of triggers.yaml. It is created inactive unless --status active: mage triggers on starts it. The API's checks apply (the cron, run variables, after-run loops). |
 | [`mage triggers edit`](#mage-triggers-edit) | Change a trigger: its name, schedule, first run time, variables, description or landing time. Each change is printed before and after; mage triggers on and off change status. |
@@ -652,6 +655,77 @@ mage runs wait [OPTIONS] PROJECT_PATH RUN_ID
 ```bash
 $ mage runs wait demo 2
 Run 2 completed in 1s (3/3 blocks).
+```
+
+## mage secrets delete
+
+Delete a secret. Blocks that read it fail until it is set again.
+
+```text
+mage secrets delete [OPTIONS] PROJECT_PATH NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `NAME` | the secret's name, as blocks ask for it. (required) |
+| `--yes` | delete without asking. |
+
+**Delete a secret without the question**
+
+```bash
+$ mage secrets delete demo api_key --yes
+Deleted secret api_key.
+```
+
+## mage secrets list
+
+List the project's secrets by name, with when each was set. Values are not shown.
+
+```text
+mage secrets list [OPTIONS] PROJECT_PATH
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `--json` | print JSON (names and times) instead of a table. |
+
+**The project's secrets by name; values are never shown**
+
+```bash
+$ mage secrets list demo
+NAME     SET AT
+api_key  2026-12-08T09:40:00Z
+```
+
+## mage secrets set
+
+Set a secret: the value from standard input (echo "$TOKEN" | mage secrets set ...), the hidden prompt, or --value. A secret of the same name is replaced.
+
+```text
+mage secrets set [OPTIONS] PROJECT_PATH NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `NAME` | the secret's name, as blocks ask for it. (required) |
+| `--value` | the value (it stays in the shell's history: prefer standard input or the prompt). |
+
+**A secret from standard input (the value stays out of the shell's history)**
+
+```bash
+$ echo "$WAREHOUSE_TOKEN" | mage secrets set demo warehouse_token
+Set secret warehouse_token (40 characters).
+```
+
+**From --value, in a script**
+
+```bash
+$ mage secrets set demo api_key --value demo-key
+The value given with --value stays in the shell's history; standard input or the prompt does not.
+Set secret api_key (8 characters).
 ```
 
 ## mage start

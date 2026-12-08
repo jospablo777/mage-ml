@@ -93,7 +93,7 @@ class CliContractTest(unittest.TestCase):
              'project-export', 'project-import', 'help', 'logs', 'health', 'config',
              'status', 'doctor', 'completions', 'tui', 'r',
              'rust', 'examples', 'export', 'service', 'data', 'workers', 'golden',
-             'storage', 'feature-store', 'triggers', 'runs', 'pipelines'],
+             'storage', 'feature-store', 'triggers', 'secrets', 'runs', 'pipelines'],
         )
 
     def test_rust_commands(self):

@@ -71,6 +71,9 @@ Create a project, start the server, run pipelines and look into their runs.
 - `mage runs retry`: Run a run's blocks again, as the UI's Retry does: those that did not complete, or a block and those after it with --from-block. The server's scheduler runs them.
 - `mage runs show`: Show a run: its trigger, status, times and each block run with its duration.
 - `mage runs wait`: Wait for a run to end, with its blocks' progress, and exit 0 when it completed, 1 when it failed or was cancelled: for scripts and CI after mage triggers run.
+- `mage secrets delete`: Delete a secret. Blocks that read it fail until it is set again.
+- `mage secrets list`: List the project's secrets by name, with when each was set. Values are not shown.
+- `mage secrets set`: Set a secret: the value from standard input (echo "$TOKEN" | mage secrets set ...), the hidden prompt, or --value. A secret of the same name is replaced.
 - `mage start`: Start the MageML server and UI.
 - `mage triggers create`: Create a trigger for a pipeline from options, or every trigger of a YAML file in the form of triggers.yaml. It is created inactive unless --status active: mage triggers on starts it. The API's checks apply (the cron, run variables, after-run loops).
 - `mage triggers edit`: Change a trigger: its name, schedule, first run time, variables, description or landing time. Each change is printed before and after; mage triggers on and off change status.
