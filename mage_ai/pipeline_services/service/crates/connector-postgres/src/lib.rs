@@ -378,64 +378,12 @@ impl PgSink {
         if settings.table.contains('{') {
             return self.write_routed(client, values).await;
         }
-        // Mirror mode: each row's change operation, kept apart from its columns.
-        let mut ops: Vec<String> = Vec::new();
-        // The messages' fields, their columns, and the types the values ask for.
-        let mut keys: BTreeMap<String, String> = BTreeMap::new();
-        let mut kinds: BTreeMap<String, Option<Kind>> = BTreeMap::new();
-        let mut rows: Vec<BTreeMap<String, Box<RawValue>>> = Vec::with_capacity(values.len());
-        if let Some(rescue) = &settings.rescue {
-            // The column is there for every batch; rows get a value only when rescued.
-            keys.insert(settings.column(rescue), rescue.clone());
-            kinds.insert(settings.column(rescue), Some(Kind::Json));
-        }
-        for (row, value) in values.iter().enumerate() {
-            let text = std::str::from_utf8(value).map_err(|_| {
-                ConnectorError::fatal(format!("PostgreSQL: row {row} is not UTF-8"))
-            })?;
-            let mut fields: BTreeMap<String, Box<RawValue>> =
-                serde_json::from_str(text).map_err(|_| {
-                    ConnectorError::fatal(format!(
-                        "PostgreSQL: row {row} is not a JSON object; the sink writes objects"
-                    ))
-                })?;
-            if settings.mirror.is_some() {
-                ops.push(
-                    fields
-                        .get(mirror::OPERATION)
-                        .and_then(|v| serde_json::from_str::<String>(v.get()).ok())
-                        .unwrap_or_default(),
-                );
-                for name in mirror::NOT_COLUMNS {
-                    fields.remove(name);
-                }
-            }
-            for (key, raw) in &fields {
-                let column = settings.column(key);
-                match keys.get(&column) {
-                    Some(other) if other != key => {
-                        return Err(ConnectorError::fatal(format!(
-                            "PostgreSQL: fields {other:?} and {key:?} both become column \
-                             {column}; rename one, or set auto_clean_name: false"
-                        )));
-                    }
-                    _ => {
-                        keys.insert(column.clone(), key.clone());
-                    }
-                }
-                let kind = exact(
-                    Kind::of(raw.get()),
-                    raw.get(),
-                    settings.mirror.is_some() || settings.history.is_some(),
-                );
-                let entry = kinds.entry(column).or_insert(None);
-                *entry = match (*entry, kind) {
-                    (Some(a), Some(b)) => Some(a.merge(b)),
-                    (a, b) => a.or(b),
-                };
-            }
-            rows.push(fields);
-        }
+        let BatchFields {
+            ops,
+            keys,
+            kinds,
+            mut rows,
+        } = BatchFields::read(settings, values)?;
         for unique in &settings.unique {
             if !keys.contains_key(&settings.column(unique)) && !keys.contains_key(unique) {
                 return Err(ConnectorError::fatal(format!(
@@ -449,7 +397,49 @@ impl PgSink {
                 .to_vec(),
             None => settings.unique.clone(),
         };
-        let mut columns = Self::columns(client, settings).await?;
+        let columns = Self::table_with(client, settings, &kinds, &unique).await?;
+        if let Some(history) = &settings.history {
+            return self
+                .write_history(client, history, columns, &keys, &rows, values)
+                .await;
+        }
+        if let Some(mirror) = &settings.mirror {
+            return self
+                .write_mirror(client, mirror, &columns, &keys, &rows, values, &ops)
+                .await;
+        }
+        let names: Vec<&String> = keys.keys().collect();
+        let types: Vec<&str> = names
+            .iter()
+            .map(|column| columns.get(*column).map_or("text", String::as_str))
+            .collect();
+        if !types.iter().any(|t| t.ends_with("[]")) {
+            return self
+                .copy_rows(client, &names, &types, &keys, &mut rows)
+                .await;
+        }
+        // Array columns: the rows as one JSON array, read by an INSERT ... SELECT.
+        let sql = insert_from_json(settings, &names, &columns, &keys);
+        let statement = client
+            .prepare_typed(&sql, &[Type::TEXT])
+            .await
+            .map_err(|e| classify(&format!("preparing the write to {}", settings.label()), &e))?;
+        client
+            .execute(&statement, &[&json_array(values)])
+            .await
+            .map_err(|e| classify(&format!("writing to {}", settings.label()), &e))?;
+        Ok(())
+    }
+
+    /// The table's columns, after it is created for the batch's columns (with its unique
+    /// key) or given the columns it lacks.
+    async fn table_with(
+        client: &Client,
+        settings: &Settings,
+        kinds: &BTreeMap<String, Option<Kind>>,
+        unique: &[String],
+    ) -> Result<BTreeMap<String, String>, ConnectorError> {
+        let columns = Self::columns(client, settings).await?;
         if columns.is_empty() {
             let definitions: Vec<String> = kinds
                 .iter()
@@ -485,125 +475,195 @@ impl PgSink {
                 ))
                 .await
                 .map_err(|e| classify(&format!("creating {}", settings.label()), &e))?;
-            columns = Self::columns(client, settings).await?;
-        } else {
-            let missing: Vec<String> = kinds
-                .iter()
-                .filter(|(column, _)| !columns.contains_key(*column))
-                .map(|(column, kind)| {
-                    format!(
-                        "ADD COLUMN IF NOT EXISTS {} {}",
-                        quote(column),
-                        pg_type(kind.unwrap_or(Kind::Text))
-                    )
-                })
-                .collect();
-            if !missing.is_empty() {
-                client
-                    .batch_execute(&format!(
-                        "ALTER TABLE {} {}",
-                        settings.full_table(),
-                        missing.join(", ")
-                    ))
-                    .await
-                    .map_err(|e| classify("adding columns", &e))?;
-                columns = Self::columns(client, settings).await?;
-            }
+            return Self::columns(client, settings).await;
         }
-        if let Some(history) = &settings.history {
-            return self
-                .write_history(client, history, columns, &keys, &rows, values)
-                .await;
-        }
-        if let Some(mirror) = &settings.mirror {
-            return self
-                .write_mirror(client, mirror, &columns, &keys, &rows, values, &ops)
-                .await;
-        }
-        let names: Vec<&String> = keys.keys().collect();
-        let types: Vec<&str> = names
+        let missing: Vec<String> = kinds
             .iter()
-            .map(|column| columns.get(*column).map_or("text", String::as_str))
-            .collect();
-        if !types.iter().any(|t| t.ends_with("[]")) {
-            return self
-                .copy_rows(client, &names, &types, &keys, &mut rows)
-                .await;
-        }
-        let expressions: Vec<String> = names
-            .iter()
-            .map(|column| {
-                let column_type = columns.get(*column).map_or("text", String::as_str);
+            .filter(|(column, _)| !columns.contains_key(*column))
+            .map(|(column, kind)| {
                 format!(
-                    "{} AS {}",
-                    read_expression(&keys[*column], column_type),
-                    quote(column)
+                    "ADD COLUMN IF NOT EXISTS {} {}",
+                    quote(column),
+                    pg_type(kind.unwrap_or(Kind::Text))
                 )
             })
             .collect();
-        let target: Vec<String> = names.iter().map(|c| quote(c)).collect();
-        let unique: Vec<String> = settings
-            .unique
-            .iter()
-            .map(|u| quote(&settings.column(u)))
-            .collect();
-        let mut sql = if unique.is_empty() {
-            format!(
-                "INSERT INTO {} ({}) SELECT {} FROM jsonb_array_elements($1::jsonb) AS e",
-                settings.full_table(),
-                target.join(", "),
-                expressions.join(", ")
-            )
-        } else {
-            // A key twice in one batch: the last message wins, as it would one by one.
-            format!(
-                "INSERT INTO {table} ({cols}) SELECT {cols} FROM (SELECT DISTINCT ON ({keys}) * \
-                 FROM (SELECT {exprs}, n FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY \
-                 AS m(e, n)) AS r ORDER BY {keys}, n DESC) AS d",
-                table = settings.full_table(),
-                cols = target.join(", "),
-                keys = unique.join(", "),
-                exprs = expressions.join(", ")
-            )
-        };
-        if !unique.is_empty() {
-            let updates: Vec<String> = target
-                .iter()
-                .filter(|c| !unique.contains(c))
-                .map(|c| format!("{c} = EXCLUDED.{c}"))
-                .collect();
-            if settings.update && !updates.is_empty() {
-                let _ = write!(
-                    sql,
-                    " ON CONFLICT ({}) DO UPDATE SET {}",
-                    unique.join(", "),
-                    updates.join(", ")
-                );
-            } else {
-                let _ = write!(sql, " ON CONFLICT ({}) DO NOTHING", unique.join(", "));
-            }
+        if missing.is_empty() {
+            return Ok(columns);
         }
-        // The messages as one JSON array, the bytes as the blocks made them.
-        let mut array = Vec::with_capacity(values.iter().map(|v| v.len() + 1).sum::<usize>() + 2);
-        array.push(b'[');
-        for (index, value) in values.iter().enumerate() {
-            if index > 0 {
-                array.push(b',');
-            }
-            array.extend_from_slice(value);
-        }
-        array.push(b']');
-        let payload = String::from_utf8(array).expect("checked UTF-8 rows");
-        let statement = client
-            .prepare_typed(&sql, &[Type::TEXT])
-            .await
-            .map_err(|e| classify(&format!("preparing the write to {}", settings.label()), &e))?;
         client
-            .execute(&statement, &[&payload])
+            .batch_execute(&format!(
+                "ALTER TABLE {} {}",
+                settings.full_table(),
+                missing.join(", ")
+            ))
             .await
-            .map_err(|e| classify(&format!("writing to {}", settings.label()), &e))?;
+            .map_err(|e| classify("adding columns", &e))?;
+        Self::columns(client, settings).await
+    }
+}
+
+/// A batch's messages read as objects: their fields, the column each becomes, the type
+/// the values ask for, and in mirror mode each row's change operation.
+struct BatchFields {
+    ops: Vec<String>,
+    /// Column to field.
+    keys: BTreeMap<String, String>,
+    kinds: BTreeMap<String, Option<Kind>>,
+    rows: Vec<BTreeMap<String, Box<RawValue>>>,
+}
+
+impl BatchFields {
+    fn read(settings: &Settings, values: &[Vec<u8>]) -> Result<BatchFields, ConnectorError> {
+        let mut batch = BatchFields {
+            ops: Vec::new(),
+            keys: BTreeMap::new(),
+            kinds: BTreeMap::new(),
+            rows: Vec::with_capacity(values.len()),
+        };
+        if let Some(rescue) = &settings.rescue {
+            // The column is there for every batch; rows get a value only when rescued.
+            batch.keys.insert(settings.column(rescue), rescue.clone());
+            batch
+                .kinds
+                .insert(settings.column(rescue), Some(Kind::Json));
+        }
+        for (row, value) in values.iter().enumerate() {
+            let text = std::str::from_utf8(value).map_err(|_| {
+                ConnectorError::fatal(format!("PostgreSQL: row {row} is not UTF-8"))
+            })?;
+            let mut fields: BTreeMap<String, Box<RawValue>> =
+                serde_json::from_str(text).map_err(|_| {
+                    ConnectorError::fatal(format!(
+                        "PostgreSQL: row {row} is not a JSON object; the sink writes objects"
+                    ))
+                })?;
+            if settings.mirror.is_some() {
+                batch.ops.push(
+                    fields
+                        .get(mirror::OPERATION)
+                        .and_then(|v| serde_json::from_str::<String>(v.get()).ok())
+                        .unwrap_or_default(),
+                );
+                for name in mirror::NOT_COLUMNS {
+                    fields.remove(name);
+                }
+            }
+            for (key, raw) in &fields {
+                batch.field(settings, key, raw)?;
+            }
+            batch.rows.push(fields);
+        }
+        Ok(batch)
+    }
+
+    /// A field of a message: its column, which no other field may take, and its type,
+    /// widened over the batch.
+    fn field(
+        &mut self,
+        settings: &Settings,
+        key: &str,
+        raw: &RawValue,
+    ) -> Result<(), ConnectorError> {
+        let column = settings.column(key);
+        match self.keys.get(&column) {
+            Some(other) if other != key => {
+                return Err(ConnectorError::fatal(format!(
+                    "PostgreSQL: fields {other:?} and {key:?} both become column {column}; \
+                     rename one, or set auto_clean_name: false"
+                )));
+            }
+            _ => {
+                self.keys.insert(column.clone(), key.to_string());
+            }
+        }
+        let kind = exact(
+            Kind::of(raw.get()),
+            raw.get(),
+            settings.mirror.is_some() || settings.history.is_some(),
+        );
+        let entry = self.kinds.entry(column).or_insert(None);
+        *entry = match (*entry, kind) {
+            (Some(a), Some(b)) => Some(a.merge(b)),
+            (a, b) => a.or(b),
+        };
         Ok(())
     }
+}
+
+/// The INSERT of rows given as one JSON array (`$1`), each column read as its type; with a
+/// unique key, the last message of a key in the batch wins, and conflicts update or skip.
+fn insert_from_json(
+    settings: &Settings,
+    names: &[&String],
+    columns: &BTreeMap<String, String>,
+    keys: &BTreeMap<String, String>,
+) -> String {
+    let expressions: Vec<String> = names
+        .iter()
+        .map(|column| {
+            let column_type = columns.get(*column).map_or("text", String::as_str);
+            format!(
+                "{} AS {}",
+                read_expression(&keys[*column], column_type),
+                quote(column)
+            )
+        })
+        .collect();
+    let target: Vec<String> = names.iter().map(|c| quote(c)).collect();
+    let unique: Vec<String> = settings
+        .unique
+        .iter()
+        .map(|u| quote(&settings.column(u)))
+        .collect();
+    if unique.is_empty() {
+        return format!(
+            "INSERT INTO {} ({}) SELECT {} FROM jsonb_array_elements($1::jsonb) AS e",
+            settings.full_table(),
+            target.join(", "),
+            expressions.join(", ")
+        );
+    }
+    // A key twice in one batch: the last message wins, as it would one by one.
+    let mut sql = format!(
+        "INSERT INTO {table} ({cols}) SELECT {cols} FROM (SELECT DISTINCT ON ({keys}) * \
+         FROM (SELECT {exprs}, n FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY \
+         AS m(e, n)) AS r ORDER BY {keys}, n DESC) AS d",
+        table = settings.full_table(),
+        cols = target.join(", "),
+        keys = unique.join(", "),
+        exprs = expressions.join(", ")
+    );
+    let updates: Vec<String> = target
+        .iter()
+        .filter(|c| !unique.contains(c))
+        .map(|c| format!("{c} = EXCLUDED.{c}"))
+        .collect();
+    if settings.update && !updates.is_empty() {
+        let _ = write!(
+            sql,
+            " ON CONFLICT ({}) DO UPDATE SET {}",
+            unique.join(", "),
+            updates.join(", ")
+        );
+    } else {
+        let _ = write!(sql, " ON CONFLICT ({}) DO NOTHING", unique.join(", "));
+    }
+    sql
+}
+
+/// The messages as one JSON array, the bytes as the blocks made them (checked UTF-8).
+fn json_array(values: &[Vec<u8>]) -> String {
+    let mut array = Vec::with_capacity(values.iter().map(|v| v.len() + 1).sum::<usize>() + 2);
+    array.push(b'[');
+    for (index, value) in values.iter().enumerate() {
+        if index > 0 {
+            array.push(b',');
+        }
+        array.extend_from_slice(value);
+    }
+    array.push(b']');
+    String::from_utf8(array).expect("checked UTF-8 rows")
 }
 
 impl PgSink {
