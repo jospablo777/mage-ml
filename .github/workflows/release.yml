@@ -651,7 +651,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [mage-ml, mageml-engine, column-atlas-native, mage-integrations, mageml-singer-python]
+        package: [mage-ml, mageml-engine, column-atlas-native, mageml-cli, mage-integrations, mageml-singer-python]
     runs-on: ubuntu-24.04
     environment:
       name: pypi-${{ matrix.package }}

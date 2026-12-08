@@ -9,7 +9,10 @@ RUN pip install --no-cache-dir uv==0.11.29 \
 COPY . /tmp/mage-ml
 # The Rust extension from PyPI, not built here (a Rust toolchain and a Polars build on every
 # run): the newest published version, even when the repository is a version ahead of it.
-RUN echo "column-atlas-native==${COLUMN_ATLAS_NATIVE:-0.2.3}" > /tmp/overrides.txt \
+# Without mageml-cli (the mage command's Rust front end, not on PyPI before 0.9.0): an
+# override that never applies drops it, and mage runs the Python CLI (mage_ai/cli/launch.py).
+RUN printf '%s\n' "column-atlas-native==${COLUMN_ATLAS_NATIVE:-0.2.3}" \
+       "mageml-cli; python_version < '0'" > /tmp/overrides.txt \
     && uv pip install --python /opt/mage/bin/python --no-cache --no-sources \
        --override /tmp/overrides.txt "/tmp/mage-ml[postgres]" \
     && rm -rf /tmp/mage-ml /tmp/overrides.txt \

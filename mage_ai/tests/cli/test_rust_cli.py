@@ -6,6 +6,7 @@ and the launcher (mage_ai/cli/launch.py) finds it or falls back to Python.
 """
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -90,9 +91,10 @@ class RustCliTest(unittest.TestCase):
     def test_other_commands_reach_the_python_cli(self):
         answer = self.cli('nosuch-command')
         self.assertEqual(answer.returncode, 2)
-        # Typer's message, with the program named mage.
-        self.assertIn("No such command 'nosuch-command'", answer.stderr)
-        self.assertIn('Usage: mage', answer.stderr)
+        # Typer's message, with the program named mage (colored where CI forces color).
+        stderr = re.sub(r'\x1b\[[0-9;]*m', '', answer.stderr)
+        self.assertIn("No such command 'nosuch-command'", stderr)
+        self.assertIn('Usage: mage', stderr)
         # Arguments arrive unchanged: an option after `--` is not taken as --help.
         answer = self.cli('help', '--', '--help')
         self.assertNotEqual(answer.stdout, reference.listing(self.found))
