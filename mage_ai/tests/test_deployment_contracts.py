@@ -170,7 +170,9 @@ class PublishWorkflowTest(unittest.TestCase):
         pypi = workflow['jobs']['pypi']
         self.assertIn('publish', pypi['needs'])
         self.assertEqual(pypi['environment']['name'], 'pypi-${{ matrix.package }}')
-        self.assertEqual(len(pypi['strategy']['matrix']['package']), 5)
+        self.assertEqual(sorted(pypi['strategy']['matrix']['package']), [
+            'column-atlas-native', 'mage-integrations', 'mage-ml', 'mageml-cli', 'mageml-engine',
+            'mageml-singer-python'])
         self.assertEqual(pypi['permissions'], {'id-token': 'write'})
         self.assertNotIn('secrets.', str(pypi))
         self.assertNotIn('password', str(pypi))
