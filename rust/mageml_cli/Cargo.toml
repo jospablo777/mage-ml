@@ -14,6 +14,15 @@ path = "src/main.rs"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+croner = "3"
+yaml-rust2 = "0.13"
+# The metadata database: SQLite (bundled, read-only) and PostgreSQL (rustls).
+rusqlite = { version = "0.37", features = ["bundled"] }
+postgres = "0.19"
+tokio-postgres-rustls = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 
 [profile.release]
 lto = "thin"

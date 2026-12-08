@@ -549,13 +549,14 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
 
         return current_execution_date
 
-    def next_execution_date(self) -> datetime:
+    def next_execution_date(self, now: datetime = None) -> datetime:
         """
         When the schedule runs next, as should_schedule decides: never on an execution date
         before start_time, and a landing time still ahead today (this hour, week or month)
-        is the next one.
+        is the next one. now: for tests (the Rust CLI's port is checked against this).
         """
-        now = datetime.now(timezone.utc)
+        if now is None:
+            now = datetime.now(timezone.utc)
         current_execution_date = self.current_execution_date(now)
 
         if current_execution_date is None or self.schedule_interval in [

@@ -20,6 +20,11 @@ Create a project, start the server, run pipelines and look into their runs.
 | [`mage run-diff`](#mage-run-diff) | Compare what two runs of a pipeline ran with: code (with a diff of each changed file), Python, MageML and package versions, variables, and which blocks' outputs differ. |
 | [`mage run-timeline`](#mage-run-timeline) | Show how long each block of a run waited, sat in the queue and ran. |
 | [`mage start`](#mage-start) | Start the MageML server and UI. |
+| [`mage triggers list`](#mage-triggers-list) | List a project's triggers: pipeline, name, type, schedule, status, next run (active time triggers) and the last run's status. |
+| [`mage triggers off`](#mage-triggers-off) | Turn triggers off (inactive): no new runs start; runs in progress go on. |
+| [`mage triggers on`](#mage-triggers-on) | Turn triggers on (active): the scheduler runs them from its next pass. |
+| [`mage triggers run`](#mage-triggers-run) | Start a run of the trigger now, as the UI's Run now does. The server's scheduler runs it; `mage runs show` follows it. |
+| [`mage triggers show`](#mage-triggers-show) | Show one trigger: its schedule, status, next run, last run and whether it is in code. |
 | [`mage verify-fusion`](#mage-verify-fusion) | Run a pipeline block by block, then with block fusion, and compare every block's stored outputs. Names the first block whose output differs. Both runs execute the whole pipeline, so exporters write twice. |
 
 ## mage approvals
@@ -390,6 +395,82 @@ mage start [OPTIONS] [PROJECT_PATH]
 | `--project-type` | create project of this type if does not exist, options are main, sub, or standalone (default `standalone`) |
 | `--cluster-type` | type of instance to create for workspace management |
 | `--project-uuid` | set project uuid for the repo that is being started |
+
+## mage triggers list
+
+List a project's triggers: pipeline, name, type, schedule, status, next run (active time triggers) and the last run's status.
+
+```text
+mage triggers list [OPTIONS] PROJECT_PATH
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `--pipeline` | only this pipeline's triggers. |
+| `--status` | only active or inactive triggers. |
+| `--type` | only triggers of this type: time, api, event or after_run. |
+| `--json` | print JSON (documented keys) instead of a table. |
+
+## mage triggers off
+
+Turn triggers off (inactive): no new runs start; runs in progress go on.
+
+```text
+mage triggers off [OPTIONS] PROJECT_PATH TRIGGERS...
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `TRIGGERS` | triggers by id, or by name (with --pipeline when two pipelines share it). (required) |
+| `--pipeline` | only this pipeline's triggers. |
+| `--yes` | change several triggers without asking. |
+
+## mage triggers on
+
+Turn triggers on (active): the scheduler runs them from its next pass.
+
+```text
+mage triggers on [OPTIONS] PROJECT_PATH TRIGGERS...
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `TRIGGERS` | triggers by id, or by name (with --pipeline when two pipelines share it). (required) |
+| `--pipeline` | only this pipeline's triggers. |
+| `--yes` | change several triggers without asking. |
+
+## mage triggers run
+
+Start a run of the trigger now, as the UI's Run now does. The server's scheduler runs it; `mage runs show` follows it.
+
+```text
+mage triggers run [OPTIONS] PROJECT_PATH TRIGGER
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `TRIGGER` | the trigger, by id or by name. (required) |
+| `--pipeline` | only this pipeline's triggers. |
+| `--var` | a run variable, key=value (repeatable). |
+
+## mage triggers show
+
+Show one trigger: its schedule, status, next run, last run and whether it is in code.
+
+```text
+mage triggers show [OPTIONS] PROJECT_PATH TRIGGER
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `TRIGGER` | the trigger, by id or by name. (required) |
+| `--pipeline` | only this pipeline's triggers. |
+| `--json` | print JSON (documented keys) instead of a table. |
 
 ## mage verify-fusion
 

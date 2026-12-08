@@ -1,0 +1,316 @@
+"""
+`mage triggers`: a project's triggers from the terminal (CLI3). list and show read them;
+on, off and run change them through the same code as the API (PipelineScheduleResource,
+PipelineRunResource), so a trigger defined in triggers.yaml is updated there too and a run
+starts as the UI's Run now starts it.
+
+The Rust front end (rust/mageml_cli) answers list and show itself, without Python, with
+the same output; these are its fallback and the reference its tests compare it with.
+"""
+import json
+import os
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
+
+import typer
+
+from mage_ai.cli.app import _e, app
+
+triggers_app = typer.Typer(help='List, show, turn on and off, and run triggers.')
+app.add_typer(triggers_app, name='triggers')
+
+PROJECT = typer.Argument(..., help='path of the MageML project.')
+PIPELINE_FILTER = typer.Option(None, '--pipeline', help="only this pipeline's triggers.")
+STATUS_FILTER = typer.Option(None, '--status', help='only active or inactive triggers.')
+TYPE_FILTER = typer.Option(None, '--type', help='only triggers of this type: time, api, event '
+                           'or after_run.')
+JSON_OUTPUT = typer.Option(False, '--json', help='print JSON (documented keys) instead of a '
+                           'table.')
+TRIGGERS = typer.Argument(..., help='triggers by id, or by name (with --pipeline when two '
+                          'pipelines share it).')
+TRIGGER = typer.Argument(..., help='the trigger, by id or by name.')
+YES = typer.Option(False, '--yes', help='change several triggers without asking.')
+VARIABLES = typer.Option(None, '--var', help='a run variable, key=value (repeatable).')
+
+
+def _setup(project_path: str) -> str:
+    from mage_ai.settings.repo import add_project_to_sys_path, set_repo_path
+
+    project_path = os.path.abspath(project_path)
+    if not os.path.isdir(project_path):
+        typer.echo(f'No project at {project_path}.', err=True)
+        raise typer.Exit(code=4)
+    set_repo_path(project_path)
+    add_project_to_sys_path(project_path)
+    # Importing the models binds the database of the project set above.
+    from mage_ai.orchestration.db import db_connection
+
+    db_connection.start_session()
+    return project_path
+
+
+def _iso(value: Optional[datetime]) -> Optional[str]:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _in_code(project_path: str, pipeline_uuid: str) -> List[str]:
+    """Names of the triggers in the pipeline's triggers.yaml."""
+    import yaml
+
+    path = os.path.join(project_path, 'pipelines', pipeline_uuid, 'triggers.yaml')
+    try:
+        with open(path, encoding='utf-8') as file:
+            content = yaml.safe_load(file) or {}
+    except (OSError, yaml.YAMLError):
+        return []
+    return [str(t.get('name')) for t in (content.get('triggers') or [])
+            if isinstance(t, dict) and t.get('name')]
+
+
+def describe(schedule, project_path: str, now: Optional[datetime] = None,
+             code_names: Optional[Dict[str, List[str]]] = None) -> Dict:
+    """A trigger as `mage triggers list --json` prints it. The Rust CLI prints the same."""
+    from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+    last = (PipelineRun.query.filter(PipelineRun.pipeline_schedule_id == schedule.id)
+            .order_by(PipelineRun.id.desc()).first())
+    names = (code_names or {}).get(schedule.pipeline_uuid)
+    if names is None:
+        names = _in_code(project_path, schedule.pipeline_uuid)
+    status = str(schedule.status.value if schedule.status else '')
+    schedule_type = str(schedule.schedule_type.value if schedule.schedule_type else '')
+    next_run = None
+    if status == 'active' and schedule_type == 'time' and schedule.schedule_interval:
+        try:
+            next_run = _iso(schedule.next_execution_date(now=now))
+        except Exception:
+            next_run = None
+    return dict(
+        id=schedule.id,
+        name=schedule.name,
+        pipeline=schedule.pipeline_uuid,
+        type=schedule_type,
+        schedule=schedule.schedule_interval,
+        status=status,
+        start_time=_iso(schedule.start_time),
+        next_run=next_run,
+        last_run=None if last is None else dict(
+            id=last.id,
+            status=str(last.status.value if last.status else ''),
+            execution_date=_iso(last.execution_date),
+            completed_at=_iso(last.completed_at),
+        ),
+        in_code=schedule.name in names,
+        description=schedule.description,
+    )
+
+
+def _select(project_path: str, pipeline: Optional[str] = None, status: Optional[str] = None,
+            schedule_type: Optional[str] = None):
+    from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+    query = PipelineSchedule.repo_query
+    if pipeline:
+        query = query.filter(PipelineSchedule.pipeline_uuid == pipeline)
+    found = query.order_by(PipelineSchedule.pipeline_uuid, PipelineSchedule.name,
+                           PipelineSchedule.id).all()
+    if status:
+        found = [s for s in found if s.status and s.status.value == status]
+    if schedule_type:
+        found = [s for s in found if s.schedule_type and s.schedule_type.value == schedule_type]
+    return found
+
+
+def _check_choice(value: Optional[str], choices, name: str) -> None:
+    if value is not None and value not in choices:
+        typer.echo(f'{name} is one of {", ".join(choices)}, not {value}.', err=True)
+        raise typer.Exit(code=2)
+
+
+def table(rows: List[Dict]) -> str:
+    """The list as a table; shared wording with the Rust CLI's (tests compare them)."""
+    if not rows:
+        return 'No triggers.\n'
+    headers = ['ID', 'PIPELINE', 'NAME', 'TYPE', 'SCHEDULE', 'STATUS', 'NEXT RUN', 'LAST RUN']
+    lines = []
+    for row in rows:
+        last = row['last_run']
+        lines.append([
+            str(row['id']), row['pipeline'] or '', row['name'] or '', row['type'],
+            row['schedule'] or '', row['status'],
+            (row['next_run'] or '').replace('T', ' ').replace('Z', ''),
+            f'{last["status"]} (run {last["id"]})' if last else '',
+        ])
+    widths = [max(len(h), *(len(line[i]) for line in lines)) for i, h in enumerate(headers)]
+    out = ['  '.join(h.ljust(w) for h, w in zip(headers, widths)).rstrip()]
+    for line in lines:
+        out.append('  '.join(c.ljust(w) for c, w in zip(line, widths)).rstrip())
+    return '\n'.join(out) + '\n'
+
+
+@triggers_app.command('list')
+def list_triggers(
+    project_path: str = PROJECT,
+    pipeline: Optional[str] = PIPELINE_FILTER,
+    status: Optional[str] = STATUS_FILTER,
+    schedule_type: Optional[str] = TYPE_FILTER,
+    as_json: bool = JSON_OUTPUT,
+):
+    """
+    List a project's triggers: pipeline, name, type, schedule, status, next run (active time
+    triggers) and the last run's status.
+    """
+    _check_choice(status, ('active', 'inactive'), '--status')
+    _check_choice(schedule_type, ('time', 'api', 'event', 'after_run'), '--type')
+    project_path = _setup(project_path)
+    found = _select(project_path, pipeline, status, schedule_type)
+    code = {}
+    rows = []
+    for schedule in found:
+        if schedule.pipeline_uuid not in code:
+            code[schedule.pipeline_uuid] = _in_code(project_path, schedule.pipeline_uuid)
+        rows.append(describe(schedule, project_path, code_names=code))
+    if as_json:
+        typer.echo(json.dumps(dict(triggers=rows), indent=2, ensure_ascii=False))
+    else:
+        typer.echo(table(rows), nl=False)
+
+
+def _find(project_path: str, key: str, pipeline: Optional[str]):
+    from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+    query = PipelineSchedule.repo_query
+    if key.isdigit():
+        found = query.filter(PipelineSchedule.id == int(key)).all()
+    else:
+        found = query.filter(PipelineSchedule.name == key).all()
+    if pipeline:
+        found = [s for s in found if s.pipeline_uuid == pipeline]
+    if not found:
+        typer.echo(f'No trigger {key}' + (f' in pipeline {pipeline}' if pipeline else '')
+                   + '. mage triggers list shows them.', err=True)
+        raise typer.Exit(code=4)
+    if len(found) > 1:
+        pipelines = ', '.join(sorted({s.pipeline_uuid for s in found}))
+        typer.echo(f'{len(found)} triggers are named {key} (pipelines {pipelines}): give '
+                   '--pipeline or the id.', err=True)
+        raise typer.Exit(code=2)
+    return found[0]
+
+
+@triggers_app.command('show')
+def show_trigger(
+    project_path: str = PROJECT,
+    trigger: str = TRIGGER,
+    pipeline: Optional[str] = PIPELINE_FILTER,
+    as_json: bool = JSON_OUTPUT,
+):
+    """Show one trigger: its schedule, status, next run, last run and whether it is in code."""
+    project_path = _setup(project_path)
+    row = describe(_find(project_path, trigger, pipeline), project_path)
+    if as_json:
+        typer.echo(json.dumps(row, indent=2, ensure_ascii=False))
+        return
+    typer.echo(show_text(row), nl=False)
+
+
+def show_text(row: Dict) -> str:
+    last = row['last_run']
+    pairs = [
+        ('Trigger', f'{row["name"]} (id {row["id"]})'),
+        ('Pipeline', row['pipeline']),
+        ('Type', row['type']),
+        ('Schedule', row['schedule'] or ''),
+        ('Status', row['status']),
+        ('Start time', row['start_time'] or ''),
+        ('Next run', row['next_run'] or ''),
+        ('Last run', f'{last["status"]} (run {last["id"]}, execution date '
+                     f'{last["execution_date"]})' if last else 'none'),
+        ('Defined in', 'triggers.yaml and the database' if row['in_code'] else 'the database'),
+    ]
+    if row['description']:
+        pairs.append(('Description', row['description']))
+    return ''.join(f'{key + ":":<12} {value}\n' for key, value in pairs)
+
+
+def _set_status(project_path: str, keys: List[str], pipeline: Optional[str], status: str,
+                yes: bool) -> None:
+    from mage_ai.api.resources.PipelineScheduleResource import PipelineScheduleResource
+
+    project_path = _setup(project_path)
+    schedules = [_find(project_path, key, pipeline) for key in keys]
+    if len(schedules) > 1 and not yes:
+        names = ', '.join(f'{s.pipeline_uuid}/{s.name}' for s in schedules)
+        if not typer.confirm(f'Turn {status == "active" and "on" or "off"} {len(schedules)} '
+                             f'triggers ({names})?'):
+            raise typer.Exit(code=1)
+    for schedule in schedules:
+        before = schedule.status.value if schedule.status else ''
+        if before == status:
+            typer.echo(f'{schedule.pipeline_uuid}/{schedule.name} is already {status}.')
+            continue
+        # The API's update: last_enabled_at, triggers.yaml, compilation for active ones.
+        PipelineScheduleResource(schedule, None).update(dict(status=status))
+        typer.echo(f'{schedule.pipeline_uuid}/{schedule.name}: {before} -> {status}.')
+
+
+@triggers_app.command('on')
+def turn_on(
+    project_path: str = PROJECT,
+    triggers: List[str] = TRIGGERS,
+    pipeline: Optional[str] = PIPELINE_FILTER,
+    yes: bool = YES,
+):
+    """Turn triggers on (active): the scheduler runs them from its next pass."""
+    _set_status(project_path, triggers, pipeline, 'active', yes)
+
+
+@triggers_app.command('off')
+def turn_off(
+    project_path: str = PROJECT,
+    triggers: List[str] = TRIGGERS,
+    pipeline: Optional[str] = PIPELINE_FILTER,
+    yes: bool = YES,
+):
+    """Turn triggers off (inactive): no new runs start; runs in progress go on."""
+    _set_status(project_path, triggers, pipeline, 'inactive', yes)
+
+
+@triggers_app.command('run')
+def run_now(
+    project_path: str = PROJECT,
+    trigger: str = TRIGGER,
+    pipeline: Optional[str] = PIPELINE_FILTER,
+    var: Optional[List[str]] = VARIABLES,
+):
+    """
+    Start a run of the trigger now, as the UI's Run now does. The server's scheduler runs it;
+    `mage runs show` follows it.
+    """
+    from mage_ai.api.errors import ApiError
+    from mage_ai.api.resources.PipelineRunResource import PipelineRunResource
+    from mage_ai.cli.utils import parse_var_options
+
+    project_path = _setup(project_path)
+    schedule = _find(project_path, trigger, pipeline)
+    try:
+        variables = parse_var_options(var) if var else {}
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=2)
+    payload = dict(pipeline_schedule_id=schedule.id, pipeline_uuid=schedule.pipeline_uuid,
+                   variables=variables)
+    try:
+        resource = PipelineRunResource.create(payload, None, parent_model=schedule)
+    except ApiError as error:
+        message = (error.to_dict() if hasattr(error, 'to_dict') else {}).get('message') \
+            or str(error)
+        typer.echo(f'The run was not created: {_e(message)}', err=True)
+        raise typer.Exit(code=1)
+    run = resource.model
+    typer.echo(f'Run {run.id} of {schedule.pipeline_uuid} created ({run.status.value}); the '
+               "server's scheduler starts it.")

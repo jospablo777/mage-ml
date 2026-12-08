@@ -2,8 +2,13 @@
 //! that read state (triggers, runs, logs, health) itself, without starting Python; every
 //! other command goes to the Python CLI with its arguments unchanged.
 
+mod args;
+mod db;
+mod project;
 mod python;
 mod reference;
+mod schedule;
+mod triggers;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -13,6 +18,50 @@ use reference::{group_listing, listing, reference, text};
 
 /// Commands this binary runs itself. The rest are the Python CLI's.
 const NATIVE: &[&str] = &["help"];
+
+/// How a native command ended when it printed nothing to stdout.
+#[derive(Debug)]
+pub enum Outcome {
+    /// It needs Python (a setting only Python resolves, an option this binary does not
+    /// know): the Python CLI answers the whole command. Why, with MAGE_CLI_DEBUG=1.
+    Python(String),
+    /// It failed; the message is printed to stderr.
+    Exit(i32),
+}
+
+/// Prints an error, as the Python CLI does (stderr), and ends with its code.
+pub fn fail(code: i32, message: &str) -> Outcome {
+    eprintln!("{message}");
+    Outcome::Exit(code)
+}
+
+pub fn open_project(given: &str) -> Result<project::Project, Outcome> {
+    use project::ProjectError;
+    project::Project::open(given).map_err(|error| match error {
+        ProjectError::NotFound(path) => fail(4, &format!("No project at {}.", path.display())),
+        ProjectError::NeedsPython(why) | ProjectError::Unsupported(why) => Outcome::Python(why),
+    })
+}
+
+/// A native command: its words after the command's path.
+fn native(path: &str, rest: &[String]) -> Option<Result<String, Outcome>> {
+    let parsed = |valued: &[&str], flags: &[&str]| args::Args::parse(rest, valued, flags);
+    match path {
+        "triggers list" => Some(
+            parsed(&["--pipeline", "--status", "--type"], &["--json"])
+                .map_or(Err(Outcome::Python("an option".into())), |a| {
+                    triggers::list(&a)
+                }),
+        ),
+        "triggers show" => Some(
+            parsed(&["--pipeline"], &["--json"])
+                .map_or(Err(Outcome::Python("an option".into())), |a| {
+                    triggers::show(&a)
+                }),
+        ),
+        _ => None,
+    }
+}
 
 fn print(out: &str) -> i32 {
     let mut stdout = std::io::stdout().lock();
@@ -67,6 +116,11 @@ fn run(args: Vec<OsString>) -> i32 {
     if text_args.is_empty() {
         return print(&listing(reference()));
     }
+    // For tests (mage_ai/tests/cli/test_rust_cli_triggers.py): next runs of schedules read
+    // as JSON from stdin, so the port is compared with Python's over a matrix.
+    if text_args[0] == "__next-runs" {
+        return next_runs();
+    }
     if text_args[0] == "--cli-version" {
         return print(&format!("mage-cli {}\n", env!("CARGO_PKG_VERSION")));
     }
@@ -89,7 +143,54 @@ fn run(args: Vec<OsString>) -> i32 {
         let rest: Vec<&str> = text_args[1..].iter().map(String::as_str).collect();
         return help(&rest);
     }
+    if std::env::var("MAGE_CLI_NATIVE").as_deref() != Ok("0")
+        && let Some((command, used)) = reference().longest_command(&words)
+        && let Some(result) = native(&command.path, &text_args[used..])
+    {
+        match result {
+            Ok(out) => return print(&out),
+            Err(Outcome::Exit(code)) => return code,
+            Err(Outcome::Python(why)) => {
+                if std::env::var("MAGE_CLI_DEBUG").is_ok_and(|v| !v.is_empty() && v != "0") {
+                    eprintln!("mage-cli: {} goes to the Python CLI: {why}", command.path);
+                }
+            }
+        }
+    }
     python::hand_over(&args)
+}
+
+fn next_runs() -> i32 {
+    use std::io::Read;
+    let mut input = String::new();
+    if std::io::stdin().read_to_string(&mut input).is_err() {
+        return 2;
+    }
+    let Ok(cases) = serde_json::from_str::<Vec<serde_json::Value>>(&input) else {
+        eprintln!("__next-runs reads a JSON list of {{interval, start_time, landing, now}}");
+        return 2;
+    };
+    let answers: Vec<serde_json::Value> = cases
+        .iter()
+        .map(|case| {
+            let time = |key: &str| case[key].as_str().and_then(db::parse_time);
+            let Some(now) = time("now") else {
+                return serde_json::Value::String("no now".into());
+            };
+            let schedule = schedule::Schedule {
+                interval: case["interval"].as_str().unwrap_or_default().to_string(),
+                start_time: time("start_time"),
+                landing_time: case["landing"].as_bool().unwrap_or(false),
+                is_time: true,
+            };
+            match schedule.next_execution_date(now) {
+                Ok(Some(next)) => next.format("%Y-%m-%dT%H:%M:%SZ").to_string().into(),
+                Ok(None) => serde_json::Value::Null,
+                Err(_) => "unsupported".into(),
+            }
+        })
+        .collect();
+    print(&(serde_json::Value::Array(answers).to_string() + "\n"))
 }
 
 fn main() -> ExitCode {

@@ -3663,6 +3663,218 @@
    "examples": []
   },
   {
+   "path": "triggers list",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "List a project's triggers: pipeline, name, type, schedule, status, next run (active time triggers) and the last run's status.",
+   "paragraphs": [
+    "List a project's triggers: pipeline, name, type, schedule, status, next run (active time triggers) and the last run's status."
+   ],
+   "usage": "mage triggers list [OPTIONS] PROJECT_PATH",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "only this pipeline's triggers.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--status",
+     "kind": "option",
+     "help": "only active or inactive triggers.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--type",
+     "kind": "option",
+     "help": "only triggers of this type: time, api, event or after_run.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys) instead of a table.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "triggers off",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Turn triggers off (inactive): no new runs start; runs in progress go on.",
+   "paragraphs": [
+    "Turn triggers off (inactive): no new runs start; runs in progress go on."
+   ],
+   "usage": "mage triggers off [OPTIONS] PROJECT_PATH TRIGGERS...",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "triggers",
+     "kind": "argument",
+     "help": "triggers by id, or by name (with --pipeline when two pipelines share it).",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "only this pipeline's triggers.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--yes",
+     "kind": "option",
+     "help": "change several triggers without asking.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "triggers on",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Turn triggers on (active): the scheduler runs them from its next pass.",
+   "paragraphs": [
+    "Turn triggers on (active): the scheduler runs them from its next pass."
+   ],
+   "usage": "mage triggers on [OPTIONS] PROJECT_PATH TRIGGERS...",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "triggers",
+     "kind": "argument",
+     "help": "triggers by id, or by name (with --pipeline when two pipelines share it).",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "only this pipeline's triggers.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--yes",
+     "kind": "option",
+     "help": "change several triggers without asking.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "triggers run",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Start a run of the trigger now, as the UI's Run now does. The server's scheduler runs it; `mage runs show` follows it.",
+   "paragraphs": [
+    "Start a run of the trigger now, as the UI's Run now does. The server's scheduler runs it; `mage runs show` follows it."
+   ],
+   "usage": "mage triggers run [OPTIONS] PROJECT_PATH TRIGGER",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "trigger",
+     "kind": "argument",
+     "help": "the trigger, by id or by name.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "only this pipeline's triggers.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--var",
+     "kind": "option",
+     "help": "a run variable, key=value (repeatable).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "triggers show",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Show one trigger: its schedule, status, next run, last run and whether it is in code.",
+   "paragraphs": [
+    "Show one trigger: its schedule, status, next run, last run and whether it is in code."
+   ],
+   "usage": "mage triggers show [OPTIONS] PROJECT_PATH TRIGGER",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "trigger",
+     "kind": "argument",
+     "help": "the trigger, by id or by name.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "only this pipeline's triggers.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys) instead of a table.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
    "path": "verify-fusion",
    "page": "projects-and-runs",
    "hidden": false,
