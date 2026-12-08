@@ -573,34 +573,7 @@ fn plan_stream(
     let stream_bookmarks = state
         .and_then(|s| s.get("bookmarks"))
         .and_then(|b| b.get(&tap_stream_id));
-    // `_replication_method`: a LOG_BASED stream without a log position reads its table.
-    let log = if method == "LOG_BASED" {
-        if matches!(dialect, SqlDialect::MsSql { .. }) {
-            // The SQL Server source reads LOG_BASED streams from change data capture itself
-            // and plans them as FULL_TABLE (connector-mssql singer_log).
-            return Err(invalid(format!(
-                "Stream {tap_stream_id}: a SQL Server LOG_BASED stream is read from change \
-                 data capture by the SQL Server source, not planned here."
-            )));
-        }
-        Some(match stream_bookmarks.and_then(|b| b.get(LSN_COLUMN)) {
-            Some(PyValue::Int(digits)) if digits.parse::<u64>().is_ok_and(|n| n > 0) => {
-                LogMode::Changes {
-                    after: digits.parse().expect("checked"),
-                }
-            }
-            None | Some(PyValue::Null) => LogMode::Initial,
-            Some(PyValue::Int(_)) => LogMode::Initial,
-            Some(other) => {
-                return Err(invalid(format!(
-                    "Stream {tap_stream_id}: the lsn bookmark {} is not a log position.",
-                    other.dumps()
-                )));
-            }
-        })
-    } else {
-        None
-    };
+    let log = log_mode(&tap_stream_id, &method, stream_bookmarks, dialect)?;
     // The table is read as INCREMENTAL or FULL_TABLE in the initial read.
     let read_method = match log {
         Some(LogMode::Initial) if !replication_key(entry).is_empty() => "INCREMENTAL",
@@ -612,41 +585,7 @@ fn plan_stream(
         .get("properties")
         .cloned()
         .unwrap_or(PyValue::Dict(Vec::new()));
-    // extract_selected_columns: in the metadata's order.
-    let columns: Vec<String> = metadata
-        .iter()
-        .filter_map(|m| {
-            let breadcrumb = m.get("breadcrumb")?.as_list()?;
-            if breadcrumb.len() != 2 || breadcrumb[0].as_str() != Some("properties") {
-                return None;
-            }
-            let selected = m
-                .get("metadata")?
-                .get("selected")
-                .is_some_and(PyValue::truthy);
-            selected
-                .then(|| breadcrumb[1].as_str().map(str::to_string))
-                .flatten()
-        })
-        .collect();
-    let selected_properties: Vec<(String, PyValue)> = columns
-        .iter()
-        .filter_map(|c| properties.get(c).map(|p| (c.clone(), p.clone())))
-        .collect();
-    let mut selected_properties = selected_properties;
-    if log.is_some() {
-        // internal_column_schema
-        selected_properties.push((
-            DELETED_COLUMN.into(),
-            PyValue::parse(r#"{"format": "date-time", "type": ["null", "string"]}"#)?,
-        ));
-        selected_properties.push((
-            LSN_COLUMN.into(),
-            PyValue::parse(r#"{"type": ["null", "integer"]}"#)?,
-        ));
-    }
-    let mut schema = normalized.clone();
-    schema.set("properties", PyValue::Dict(selected_properties));
+    let columns = selected_columns(metadata);
     let bookmark_properties: Vec<String> = match (read_method, log) {
         (_, Some(LogMode::Changes { .. })) => vec![LSN_COLUMN.into()],
         ("INCREMENTAL", _) => replication_key(entry),
@@ -661,73 +600,46 @@ fn plan_stream(
             ));
         }
     };
-    let mut line: Vec<(String, PyValue)> = vec![
-        ("type".into(), PyValue::Str("SCHEMA".into())),
-        ("stream".into(), PyValue::Str(tap_stream_id.clone())),
-        ("schema".into(), schema),
-        ("key_properties".into(), key_properties.clone()),
-    ];
-    if !bookmark_properties.is_empty() {
-        line.push((
-            "bookmark_properties".into(),
-            PyValue::List(
-                bookmark_properties
-                    .iter()
-                    .cloned()
-                    .map(PyValue::Str)
-                    .collect(),
-            ),
-        ));
+    let schema_line = SchemaLine {
+        entry,
+        tap_stream_id: &tap_stream_id,
+        method: &method,
+        normalized,
+        properties: &properties,
+        columns: &columns,
+        logged: log.is_some(),
+        bookmark_properties: &bookmark_properties,
+        key_properties: &key_properties,
     }
-    if let Some(value) = entry
-        .get("disable_column_type_check")
-        .filter(|v| !v.is_null())
-    {
-        line.push(("disable_column_type_check".into(), value.clone()));
-    }
-    for key in ["partition_keys"] {
-        if let Some(value) = entry.get(key).filter(|v| v.truthy()) {
-            line.push((key.into(), value.clone()));
-        }
-    }
-    line.push(("replication_method".into(), PyValue::Str(method.clone())));
-    for key in ["unique_conflict_method", "unique_constraints"] {
-        if let Some(value) = entry.get(key).filter(|v| v.truthy()) {
-            line.push((key.into(), value.clone()));
-        }
-    }
-    let schema_line = PyValue::Dict(line).simplejson();
+    .dumps()?;
 
     let key_columns = strings(Some(&key_properties)).unwrap_or_default();
     let unique: Option<Vec<String>> = strings(entry.get("unique_constraints"));
-    let mut order_by: Vec<String> = Vec::new();
-    for column in bookmark_properties
-        .iter()
-        .chain(&key_columns)
-        .chain(unique.iter().flatten())
-    {
-        if !order_by.contains(column) {
-            order_by.push(column.clone());
-        }
-    }
-    let full_properties = normalize_schema(entry.get("schema").unwrap_or(&PyValue::Null))?
-        .get("properties")
-        .cloned()
-        .unwrap_or(PyValue::Dict(Vec::new()));
-    if order_by.is_empty() {
-        for column in &columns {
-            let Some(property) = full_properties.get(column) else {
-                continue;
-            };
-            let types = property.get("type").ok_or_else(|| {
-                invalid(format!("Column {column} has no type to order the rows by."))
-            })?;
-            if crate::schema::types_of(Some(types))
-                .iter()
-                .any(|t| ["boolean", "integer", "number", "string"].contains(&t.as_str()))
-            {
-                order_by.push(column.clone());
-            }
+    let order_by = order_columns(
+        &bookmark_properties,
+        &key_columns,
+        unique.as_deref(),
+        &columns,
+        &properties,
+    )?;
+    // The bookmarks the table's read starts from (a LOG_BASED stream's initial read, as
+    // INCREMENTAL, continues from its replication key's).
+    let bookmarks = if read_method == "INCREMENTAL" {
+        stream_bookmarks
+    } else {
+        None
+    };
+    let mut conditions = bookmark_conditions(
+        entry,
+        bookmarks,
+        &bookmark_properties,
+        unique.as_deref(),
+        dialect,
+        &properties,
+    )?;
+    for (column, value) in query.as_dict().unwrap_or_default() {
+        if columns.contains(column) {
+            conditions.push(comparison(dialect, column, value, &properties, "=")?);
         }
     }
     let mut sql = format!(
@@ -739,37 +651,6 @@ fn plan_stream(
             .join("\n, "),
         dialect.table(&tap_stream_id)
     );
-    let mut conditions: Vec<String> = Vec::new();
-    // The bookmarks the table's read starts from (a LOG_BASED stream's initial read, as
-    // INCREMENTAL, continues from its replication key's).
-    let bookmarks = if read_method == "INCREMENTAL" {
-        stream_bookmarks
-    } else {
-        None
-    };
-    let operators = entry.get("bookmark_property_operators");
-    for (column, value) in bookmarks.and_then(PyValue::as_dict).unwrap_or_default() {
-        if !bookmark_properties.contains(column) || value.is_null() {
-            continue;
-        }
-        let operator = match operators.and_then(|o| o.get(column)).filter(|v| v.truthy()) {
-            Some(name) => predicate(name.as_str().unwrap_or_default())?,
-            None if unique.as_ref().is_some_and(|u| u.contains(column)) => ">",
-            None => ">=",
-        };
-        conditions.push(comparison(
-            dialect,
-            column,
-            value,
-            &full_properties,
-            operator,
-        )?);
-    }
-    for (column, value) in query.as_dict().unwrap_or_default() {
-        if columns.contains(column) {
-            conditions.push(comparison(dialect, column, value, &full_properties, "=")?);
-        }
-    }
     let mut count_query = format!(
         "SELECT\nCOUNT(*) AS number_of_records\nFROM {}",
         dialect.table(&tap_stream_id)
@@ -784,7 +665,7 @@ fn plan_stream(
         let quoted: Vec<String> = order_by.iter().map(|c| dialect.column(c)).collect();
         let _ = write!(sql, "\nORDER BY {}", quoted.join(", "));
     }
-    let object_columns: Vec<String> = full_properties
+    let object_columns: Vec<String> = properties
         .as_dict()
         .unwrap_or_default()
         .iter()
@@ -813,6 +694,207 @@ fn plan_stream(
         key_columns,
         render: std::sync::OnceLock::new(),
     })
+}
+
+/// `_replication_method`: how a `LOG_BASED` stream reads, from its log position; None for the
+/// other methods. Without a log position it reads its table.
+fn log_mode(
+    tap_stream_id: &str,
+    method: &str,
+    stream_bookmarks: Option<&PyValue>,
+    dialect: &SqlDialect,
+) -> Result<Option<LogMode>, SingerError> {
+    if method != "LOG_BASED" {
+        return Ok(None);
+    }
+    if matches!(dialect, SqlDialect::MsSql { .. }) {
+        // The SQL Server source reads LOG_BASED streams from change data capture itself
+        // and plans them as FULL_TABLE (connector-mssql singer_log).
+        return Err(invalid(format!(
+            "Stream {tap_stream_id}: a SQL Server LOG_BASED stream is read from change \
+             data capture by the SQL Server source, not planned here."
+        )));
+    }
+    Ok(Some(
+        match stream_bookmarks.and_then(|b| b.get(LSN_COLUMN)) {
+            Some(PyValue::Int(digits)) if digits.parse::<u64>().is_ok_and(|n| n > 0) => {
+                LogMode::Changes {
+                    after: digits.parse().expect("checked"),
+                }
+            }
+            None | Some(PyValue::Null | PyValue::Int(_)) => LogMode::Initial,
+            Some(other) => {
+                return Err(invalid(format!(
+                    "Stream {tap_stream_id}: the lsn bookmark {} is not a log position.",
+                    other.dumps()
+                )));
+            }
+        },
+    ))
+}
+
+/// `extract_selected_columns`: the selected columns, in the metadata's order.
+fn selected_columns(metadata: &[PyValue]) -> Vec<String> {
+    metadata
+        .iter()
+        .filter_map(|m| {
+            let breadcrumb = m.get("breadcrumb")?.as_list()?;
+            if breadcrumb.len() != 2 || breadcrumb[0].as_str() != Some("properties") {
+                return None;
+            }
+            let selected = m
+                .get("metadata")?
+                .get("selected")
+                .is_some_and(PyValue::truthy);
+            selected
+                .then(|| breadcrumb[1].as_str().map(str::to_string))
+                .flatten()
+        })
+        .collect()
+}
+
+/// What a stream's SCHEMA message says.
+struct SchemaLine<'a> {
+    entry: &'a PyValue,
+    tap_stream_id: &'a str,
+    method: &'a str,
+    normalized: PyValue,
+    properties: &'a PyValue,
+    columns: &'a [String],
+    /// `LOG_BASED`: the deleted-at and log position columns are added.
+    logged: bool,
+    bookmark_properties: &'a [String],
+    key_properties: &'a PyValue,
+}
+
+impl SchemaLine<'_> {
+    /// The message as the Python source writes it.
+    fn dumps(self) -> Result<String, SingerError> {
+        let mut selected_properties: Vec<(String, PyValue)> = self
+            .columns
+            .iter()
+            .filter_map(|c| self.properties.get(c).map(|p| (c.clone(), p.clone())))
+            .collect();
+        if self.logged {
+            // internal_column_schema
+            selected_properties.push((
+                DELETED_COLUMN.into(),
+                PyValue::parse(r#"{"format": "date-time", "type": ["null", "string"]}"#)?,
+            ));
+            selected_properties.push((
+                LSN_COLUMN.into(),
+                PyValue::parse(r#"{"type": ["null", "integer"]}"#)?,
+            ));
+        }
+        let mut schema = self.normalized;
+        schema.set("properties", PyValue::Dict(selected_properties));
+        let mut line: Vec<(String, PyValue)> = vec![
+            ("type".into(), PyValue::Str("SCHEMA".into())),
+            (
+                "stream".into(),
+                PyValue::Str(self.tap_stream_id.to_string()),
+            ),
+            ("schema".into(), schema),
+            ("key_properties".into(), self.key_properties.clone()),
+        ];
+        if !self.bookmark_properties.is_empty() {
+            line.push((
+                "bookmark_properties".into(),
+                PyValue::List(
+                    self.bookmark_properties
+                        .iter()
+                        .cloned()
+                        .map(PyValue::Str)
+                        .collect(),
+                ),
+            ));
+        }
+        if let Some(value) = self
+            .entry
+            .get("disable_column_type_check")
+            .filter(|v| !v.is_null())
+        {
+            line.push(("disable_column_type_check".into(), value.clone()));
+        }
+        if let Some(value) = self.entry.get("partition_keys").filter(|v| v.truthy()) {
+            line.push(("partition_keys".into(), value.clone()));
+        }
+        line.push((
+            "replication_method".into(),
+            PyValue::Str(self.method.to_string()),
+        ));
+        for key in ["unique_conflict_method", "unique_constraints"] {
+            if let Some(value) = self.entry.get(key).filter(|v| v.truthy()) {
+                line.push((key.into(), value.clone()));
+            }
+        }
+        Ok(PyValue::Dict(line).simplejson())
+    }
+}
+
+/// The columns the rows are read in the order of: the bookmarks, the key, the unique
+/// columns; without any, every selected column of a type that sorts.
+fn order_columns(
+    bookmark_properties: &[String],
+    key_columns: &[String],
+    unique: Option<&[String]>,
+    columns: &[String],
+    properties: &PyValue,
+) -> Result<Vec<String>, SingerError> {
+    let mut order_by: Vec<String> = Vec::new();
+    for column in bookmark_properties
+        .iter()
+        .chain(key_columns)
+        .chain(unique.into_iter().flatten())
+    {
+        if !order_by.contains(column) {
+            order_by.push(column.clone());
+        }
+    }
+    if !order_by.is_empty() {
+        return Ok(order_by);
+    }
+    for column in columns {
+        let Some(property) = properties.get(column) else {
+            continue;
+        };
+        let types = property
+            .get("type")
+            .ok_or_else(|| invalid(format!("Column {column} has no type to order the rows by.")))?;
+        if crate::schema::types_of(Some(types))
+            .iter()
+            .any(|t| ["boolean", "integer", "number", "string"].contains(&t.as_str()))
+        {
+            order_by.push(column.clone());
+        }
+    }
+    Ok(order_by)
+}
+
+/// The conditions an incremental read starts from: each bookmark column past its value,
+/// with the stream's `bookmark_property_operators`, `>` for a unique column, `>=` else.
+fn bookmark_conditions(
+    entry: &PyValue,
+    bookmarks: Option<&PyValue>,
+    bookmark_properties: &[String],
+    unique: Option<&[String]>,
+    dialect: &SqlDialect,
+    properties: &PyValue,
+) -> Result<Vec<String>, SingerError> {
+    let operators = entry.get("bookmark_property_operators");
+    let mut conditions = Vec::new();
+    for (column, value) in bookmarks.and_then(PyValue::as_dict).unwrap_or_default() {
+        if !bookmark_properties.contains(column) || value.is_null() {
+            continue;
+        }
+        let operator = match operators.and_then(|o| o.get(column)).filter(|v| v.truthy()) {
+            Some(name) => predicate(name.as_str().unwrap_or_default())?,
+            None if unique.is_some_and(|u| u.contains(column)) => ">",
+            None => ">=",
+        };
+        conditions.push(comparison(dialect, column, value, properties, operator)?);
+    }
+    Ok(conditions)
 }
 
 /// `_get_replication_key`: the stream's `replication_key`, else its `bookmark_properties`.
