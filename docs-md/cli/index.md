@@ -2,9 +2,22 @@
 
 *Every mage command: what it does, its options and examples.*
 
-Every command of the `mage` CLI, by what it is for. `mage help <command>` shows the
-same reference in the terminal, and `mage <command> --help` the usage and options.
+Every command of the `mage` CLI, by what it is for. `mage help <command>` and
+`mage <command> --help` show the same reference in the terminal, with the examples.
 In a uv project, run them as `uv run mage ...`.
+
+## How `mage` runs
+
+`mage` is a Rust program (the `mageml-cli` package, installed with MageML). It answers
+help, and the commands that read state, itself, in milliseconds; every other command
+goes to the Python CLI with its arguments, output and exit code unchanged.
+
+| Variable | What it does |
+| --- | --- |
+| `MAGE_CLI=python` | Run every command in the Python CLI, without the Rust front end |
+| `MAGE_CLI_PYTHON` | The Python interpreter the front end hands commands to; `mage` sets it to the one MageML is installed in |
+
+`mage-cli --cli-version` prints the front end's version.
 
 ## [Projects and runs](projects-and-runs.md)
 

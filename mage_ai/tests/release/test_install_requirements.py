@@ -41,12 +41,16 @@ def records() -> list[dict]:
         artifact('mage-integrations', '1.0.0'),
         artifact('mageml-singer-python', '5.13.0.post1'),
     ]
-    for platform in (
+    platforms = (
         'manylinux_2_28_x86_64',
         'manylinux_2_28_aarch64',
         'macosx_12_0_arm64',
         'macosx_12_0_x86_64',
-    ):
+    )
+    for platform in platforms:
+        result.append(artifact('mageml-cli', '0.1.0', 'py3-none-' + platform))
+    # Last: the tests below take the native wheels from the end.
+    for platform in platforms:
         result.append(artifact('column-atlas-native', '0.2.0', 'cp312-abi3-' + platform))
     return result
 
@@ -120,6 +124,22 @@ class InstallerTests(unittest.TestCase):
         ]
         self.assertEqual(len(active), 1)
         self.assertIsNone(active[0].url)
+
+    def test_the_rust_cli_is_chosen_per_target_with_its_guard(self) -> None:
+        text = installer.render(records(), **dict(OPTIONS, cli_version='0.1.0'))['base.txt']
+        lines = [line for line in text.splitlines() if line.startswith('mageml-cli')]
+        self.assertEqual(len(lines), len(installer.TARGETS) + 1)
+        self.assertTrue(lines[-1].startswith('mageml-cli<0,>=0 ; '))
+        for line in lines[:-1]:
+            Requirement(line)
+            self.assertIn('py3-none-', line)
+        # Without its version (releases before 0.9.0) it is not listed.
+        self.assertNotIn('mageml-cli', installer.render(records(), **OPTIONS)['base.txt'])
+        # An extension-style wheel of the CLI, or one target missing, is refused.
+        wrong = [dict(r) for r in records() if r['project'] != 'mageml-cli']
+        wrong.append(artifact('mageml-cli', '0.1.0', 'cp312-abi3-manylinux_2_28_x86_64'))
+        with self.assertRaises(ValidationError):
+            installer.render(wrong, **dict(OPTIONS, cli_version='0.1.0'))
 
     def test_reuses_original_release_urls_by_explicit_version(self) -> None:
         text = installer.render(records(), **OPTIONS)['base.txt']

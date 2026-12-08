@@ -20,16 +20,7 @@ def help_command(command: Optional[List[str]] = COMMAND):
 
     found = reference.commands()
     if not command:
-        for slug, title, _, _ in reference.PAGES:
-            members = [c for c in found.values() if reference.page_of(c.path) == slug
-                       and not c.hidden]
-            if not members:
-                continue
-            print(f'\n{title}')
-            for item in members:
-                print(f'  {item.path:<28} {item.purpose[:90]}')
-        print('\nmage help <command> shows one, as `mage <command> --help` does, with '
-              'examples.')
+        print(reference.listing(found), end='')
         return
     path = ' '.join(command)
     if path not in found:

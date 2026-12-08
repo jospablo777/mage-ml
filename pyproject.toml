@@ -23,6 +23,8 @@ dependencies = [
   "click>=8.3.3",
   # ColumnAtlas, the block output explorer: a Rust extension built from rust/column_atlas.
   "column-atlas-native==0.2.8",
+  # The mage command's Rust front end (rust/mageml_cli, mage_ai/cli/launch.py).
+  "mageml-cli==0.1.0",
   "Faker>=40.41",
   "GitPython>=3.2,<4",
   "Jinja2>=3.1.6",
@@ -93,7 +95,7 @@ Changelog = "https://github.com/jospablo777/mage-ml/blob/main/docs/development/r
 Issues = "https://github.com/jospablo777/mage-ml/issues"
 
 [project.scripts]
-mage = "mage_ai.cli.main:app"
+mage = "mage_ai.cli.launch:main"
 
 # Tags MLflow runs that blocks start with the Mage run (mage_ai/orchestration/experiments.py).
 [project.entry-points."mlflow.run_context_provider"]
@@ -378,11 +380,12 @@ constraint-dependencies = [
 ]
 
 [tool.uv.workspace]
-members = ["mage_integrations", "vendor/singer-python", "rust/column_atlas", "packages/mageml-engine"]
+members = ["mage_integrations", "vendor/singer-python", "rust/column_atlas", "rust/mageml_cli", "packages/mageml-engine"]
 exclude = ["runtimes/*"]
 
 [tool.uv.sources]
 column-atlas-native = { workspace = true }
+mageml-cli = { workspace = true }
 mageml-engine = { workspace = true }
 mage-integrations = { workspace = true }
 mageml-singer-python = { workspace = true }

@@ -208,6 +208,7 @@ jobs:
           # groups' caches, I-629); the block SDK's release build (Polars) is cached again.
           workspaces: |
             rust/column_atlas -> target
+            rust/mageml_cli -> target
             mage_ai/pipeline_services/service -> target
             mage_ai/data_preparation/models/block/rust/sdk -> target
       - name: Format
@@ -216,6 +217,16 @@ jobs:
         run: cargo clippy --all-targets --features "python postgres mysql mssql" -- -D warnings
       - name: Test
         run: cargo test --features "postgres mysql mssql"
+      # The mage command's Rust front end (rust/mageml_cli).
+      - name: CLI format
+        working-directory: rust/mageml_cli
+        run: cargo fmt --check
+      - name: CLI clippy
+        working-directory: rust/mageml_cli
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: CLI tests
+        working-directory: rust/mageml_cli
+        run: cargo test --locked
       # The `mage` crate that Rust blocks build with.
       - name: Block SDK format
         working-directory: mage_ai/data_preparation/models/block/rust/sdk
@@ -292,7 +303,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: rust/column_atlas -> target
+          workspaces: |
+            rust/column_atlas -> target
+            rust/mageml_cli -> target
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -341,7 +354,9 @@ jobs:
           # 433 MB of the repository's 10 GB of caches).
           shared-key: column-atlas
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: rust/column_atlas -> target
+          workspaces: |
+            rust/column_atlas -> target
+            rust/mageml_cli -> target
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -477,6 +492,7 @@ jobs:
           save-if: ${{ matrix.id == 'pipelines' && github.ref == 'refs/heads/main' }}
           workspaces: |
             rust/column_atlas -> target
+            rust/mageml_cli -> target
             mage_ai/pipeline_services/service -> target
       # The engine with the data checks builds Polars, which would grow the cache past the
       # repository's 10 GB; it builds outside the cached target.
@@ -883,7 +899,9 @@ jobs:
         with:
           shared-key: column-atlas
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: rust/column_atlas -> target
+          workspaces: |
+            rust/column_atlas -> target
+            rust/mageml_cli -> target
       # The Rust block tests compile Polars into Mage's shared target directory; keep the
       # compiled dependencies between runs (not the incremental data or block binaries).
       - uses: actions/cache/restore@v5

@@ -162,3 +162,49 @@ def text(path: str, found: Optional[Dict[str, Command]] = None) -> str:
         for line in (example.get('output') or '').rstrip().splitlines():
             lines.append(f'  {line}')
     return '\n'.join(lines).rstrip() + '\n'
+
+
+def export(found: Optional[Dict[str, Command]] = None) -> Dict:
+    """The reference as data, for the Rust front end (rust/mageml_cli/commands.json): it
+    prints help and completes commands from this without starting Python. The help text it
+    prints is text() and the listing of `mage help`, byte for byte (a test compares them)."""
+    found = found or commands()
+    all_examples = examples()
+    return dict(
+        version=1,
+        pages=[dict(slug=slug, title=title, description=description)
+               for slug, title, description, _ in PAGES],
+        commands=[
+            dict(
+                path=command.path,
+                page=page_of(command.path),
+                hidden=command.hidden,
+                purpose=command.purpose,
+                paragraphs=paragraphs(command.help),
+                usage=command.usage,
+                params=[dict(name=p.name, kind=p.kind, help=p.help, default=p.default,
+                             required=p.required) for p in command.params],
+                examples=[dict(title=e['title'], run=e['run'],
+                               output=e.get('output') or '')
+                          for e in all_examples.get(command.path, [])],
+            )
+            # In the order of commands(): `mage help` lists and suggests in this order.
+            for command in found.values()
+        ],
+    )
+
+
+def listing(found: Optional[Dict[str, Command]] = None) -> str:
+    """`mage help` without a command: every command by group with its purpose."""
+    found = found or commands()
+    lines = []
+    for slug, title, _, _ in PAGES:
+        members = [c for c in found.values() if page_of(c.path) == slug and not c.hidden]
+        if not members:
+            continue
+        lines += ['', title]
+        for item in members:
+            lines.append(f'  {item.path:<28} {item.purpose[:90]}')
+    lines += ['', 'mage help <command> shows one, as `mage <command> --help` does, with '
+              'examples.']
+    return '\n'.join(lines) + '\n'

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "mageml-cli"
+version = "0.1.0"
+description = "The MageML command line in Rust: help, triggers, runs, logs and health without starting Python"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+
+[tool.maturin]
+# An executable: the wheel installs mage-cli next to Python; the mage command of mage-ml
+# runs it (mage_ai/cli/launch.py).
+bindings = "bin"
+profile = "release"
+strip = true
+
+[tool.uv]
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "Cargo.toml" },
+  { file = "Cargo.lock" },
+  { file = "commands.json" },
+  { file = "src/**/*.rs" },
+]

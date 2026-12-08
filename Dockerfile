@@ -94,10 +94,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       --extra all --extra integrations-all --extra services \
       --reinstall-package mage-ml --reinstall-package mage-integrations \
       --reinstall-package mageml-singer-python --reinstall-package column-atlas-native \
-      --reinstall-package mageml-engine && \
+      --reinstall-package mageml-cli --reinstall-package mageml-engine && \
     uv pip check --python /opt/mage/bin/python && \
     /opt/mage/bin/python scripts/check_installed_source.py mage_ai && \
     /opt/mage/bin/python -c 'import column_atlas_native' && \
+    /opt/mage/bin/mage-cli --cli-version && /opt/mage/bin/mage help run > /dev/null && \
     /opt/mage/bin/mage-service jobs --help > /dev/null && \
     uv export --locked --no-default-groups --extra all --extra integrations-all \
       --no-emit-workspace --no-hashes --no-header --output-file "$MAGE_RUNTIME_CONSTRAINTS"

@@ -54,18 +54,42 @@ def universal(artifacts: list[dict], project: str, version: str) -> dict:
     return found[0]
 
 
-def native_target(item: dict) -> str:
+# The extension targets the stable ABI from Python 3.12 (pyo3 abi3-py312); an executable's
+# wheel (mageml-cli, maturin bindings = "bin") any Python.
+EXTENSION_ABI = 'cp312-abi3'
+EXECUTABLE_ABI = 'py3-none'
+
+
+def native_target(item: dict, abi: str = EXTENSION_ABI) -> str:
     targets = set()
     for tag in item['tags']:
         match = re.fullmatch(
-            # The native wheel targets the stable ABI from Python 3.12 (pyo3 abi3-py312).
-            r'cp312-abi3-(manylinux_2_28_(x86_64|aarch64)|macosx_[0-9]+_[0-9]+_(x86_64|arm64))', tag
+            re.escape(abi)
+            + r'-(manylinux_2_28_(x86_64|aarch64)|macosx_[0-9]+_[0-9]+_(x86_64|arm64))', tag
         )
         require(match is not None, f'unsupported native wheel tag for installer generation: {tag}')
         assert match is not None
         targets.add('linux-' + match[2] if match[2] else 'macos-' + match[3])
     require(len(targets) == 1, 'native wheel must describe exactly one target')
     return next(iter(targets))
+
+
+def platform_lines(artifacts: list[dict], project: str, version: str, targets: list[str],
+                   abi: str) -> list[str]:
+    """One requirement per target with its marker, and a guard for every other host."""
+    found = {}
+    for item in select(artifacts, project, version):
+        target = native_target(item, abi)
+        require(target not in found, f'ambiguous {project} wheel for {target}')
+        found[target] = item
+    require(set(targets) <= found.keys(),
+            f'a qualified target is missing its native wheel ({project})')
+    selected = sorted(targets)
+    lines = [reference(found[target]) + ' ; ' + marker(target) for target in selected]
+    complement = ' and '.join('(' + marker(target, inverse=True) + ')' for target in selected)
+    # The empty version intersection prevents unsupported hosts from resolving a fallback wheel.
+    lines.append(f'{project}<0,>=0 ; ' + complement)
+    return lines
 
 
 def render(
@@ -75,6 +99,7 @@ def render(
     targets: list[str],
     integrations_version: str | None = None,
     singer_version: str | None = None,
+    cli_version: str | None = None,
 ) -> dict[str, str]:
     require(
         bool(targets) and len(targets) == len(set(targets)),
@@ -86,17 +111,11 @@ def render(
         'integrations and Singer versions must be supplied together',
     )
     main = universal(artifacts, 'mage-ml', version)
-    native = {}
-    for item in select(artifacts, 'column-atlas-native', native_version):
-        target = native_target(item)
-        require(target not in native, f'ambiguous native wheel for {target}')
-        native[target] = item
-    require(set(targets) <= native.keys(), 'a qualified target is missing its native wheel')
-    selected = sorted(targets)
-    native_lines = [reference(native[target]) + ' ; ' + marker(target) for target in selected]
-    complement = ' and '.join('(' + marker(target, inverse=True) + ')' for target in selected)
-    # The empty version intersection prevents unsupported hosts from resolving a fallback wheel.
-    native_lines.append('column-atlas-native<0,>=0 ; ' + complement)
+    native_lines = platform_lines(artifacts, 'column-atlas-native', native_version, targets,
+                                  EXTENSION_ABI)
+    if cli_version:
+        native_lines += platform_lines(artifacts, 'mageml-cli', cli_version, targets,
+                                       EXECUTABLE_ABI)
     header = (
         '# Generated from inspected release artifacts. '
         'Third-party dependencies resolve separately.\n'
@@ -157,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('manifest', type=Path)
     parser.add_argument('--version', required=True)
     parser.add_argument('--native-version', required=True)
+    # mageml-cli, the mage command's Rust front end (from 0.9.0).
+    parser.add_argument('--cli-version')
     parser.add_argument('--integrations-version')
     parser.add_argument('--singer-version')
     parser.add_argument('--targets', nargs='+', choices=sorted(TARGETS), required=True)
@@ -168,6 +189,7 @@ def main(argv: list[str] | None = None) -> int:
             args.output,
             version=args.version,
             native_version=args.native_version,
+            cli_version=args.cli_version,
             targets=args.targets,
             integrations_version=args.integrations_version,
             singer_version=args.singer_version,

@@ -33,6 +33,7 @@ from pathlib import Path
 
 MAINTAINED = (
     'mage-ml', 'mage-integrations', 'mageml-singer-python', 'column-atlas-native',
+    'mageml-cli',
 )
 IMPORT_CHECK = '''
 import json, tempfile, os
@@ -116,6 +117,17 @@ class Qualification:
     def imports(self) -> None:
         self.run('imports and native query', [self.python, '-c', IMPORT_CHECK])
 
+    def front_end(self) -> None:
+        """mage runs the Rust front end (mageml-cli): help answers from it."""
+        bin_dir = self.mage.parent
+        cli = bin_dir / ('mage-cli.exe' if os.name == 'nt' else 'mage-cli')
+        self.run('the Rust CLI starts', [cli, '--cli-version'])
+        native = self.run('mage help from the Rust CLI', [self.mage, 'help', 'run']).stdout
+        python = self.run('mage help from the Python CLI', [self.mage, 'help', 'run'],
+                          env=dict(os.environ, MAGE_CLI='python')).stdout
+        if native != python or not native.startswith('mage run'):
+            raise RuntimeError(f'mage help differs between the CLIs:\n{native}\n{python}')
+
     def pipeline(self) -> Path:
         self.run('mage init', [self.mage, 'init', 'project'])
         self.run('mage run example_pipeline', [self.mage, 'run', 'project', 'example_pipeline'])
@@ -182,6 +194,7 @@ def main() -> int:
     try:
         qualification.install()
         qualification.imports()
+        qualification.front_end()
         qualification.pipeline()
         qualification.server()
     except Exception as exc:  # recorded in the report

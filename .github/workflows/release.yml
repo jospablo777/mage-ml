@@ -90,10 +90,10 @@ jobs:
           {
             echo "tag: $TAG"
             echo "commit: $(git rev-parse HEAD)"
-            for f in pyproject.toml mage_integrations/pyproject.toml vendor/singer-python/pyproject.toml rust/column_atlas/pyproject.toml; do
+            for f in pyproject.toml mage_integrations/pyproject.toml vendor/singer-python/pyproject.toml rust/column_atlas/pyproject.toml rust/mageml_cli/pyproject.toml; do
               python3 -c "import tomllib,sys; p=tomllib.load(open(sys.argv[1],'rb'))['project']; print(f\"{p['name']}: {p['version']}\")" "$f"
             done
-            sha256sum uv.lock rust/column_atlas/Cargo.lock mage_ai/frontend/yarn.lock
+            sha256sum uv.lock rust/column_atlas/Cargo.lock rust/mageml_cli/Cargo.lock mage_ai/frontend/yarn.lock
           } | tee build-receipt.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -190,6 +190,54 @@ jobs:
         with:
           name: wheels-native-${{ matrix.id }}
           path: rust/column_atlas/dist/*.whl
+          if-no-files-found: error
+
+  # The mage command's Rust front end (rust/mageml_cli, CLI_RUST): an executable, small and
+  # quick to build, so it is built every release; an unchanged one keeps its published wheel
+  # (release_index --reuse-published, checked by unchanged_sources).
+  cli:
+    name: mageml-cli (${{ matrix.id }})
+    needs: contract
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: linux-x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            manylinux: '2_28'
+          - id: linux-aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            manylinux: '2_28'
+          - id: macos-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            manylinux: auto
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.contract.outputs.commit }}
+          persist-credentials: false
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          working-directory: rust/mageml_cli
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          rust-toolchain: ${{ env.RUST_TOOLCHAIN }}
+          args: --release --locked --out dist
+      - name: The CLI starts
+        run: |
+          python3 -m venv /tmp/cli-check
+          /tmp/cli-check/bin/pip install rust/mageml_cli/dist/*.whl
+          /tmp/cli-check/bin/mage-cli --cli-version
+          /tmp/cli-check/bin/mage-cli help run | head -3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels-cli-${{ matrix.id }}
+          path: rust/mageml_cli/dist/*.whl
           if-no-files-found: error
 
   # The service engine as a platform wheel (ADR-0017): mage service run uses it, and exported
@@ -322,6 +370,7 @@ jobs:
             -o "sbom/mage-ml-$VERSION-all-extras.cdx.json"
           engine=$(python3 -c "import tomllib; print(tomllib.load(open('packages/mageml-engine/pyproject.toml','rb'))['project']['version'])")
           native=$(python3 -c "import tomllib; print(tomllib.load(open('rust/column_atlas/pyproject.toml','rb'))['project']['version'])")
+          cli=$(python3 -c "import tomllib; print(tomllib.load(open('rust/mageml_cli/pyproject.toml','rb'))['project']['version'])")
           # The features each wheel builds with (their pyproject.toml's [tool.maturin]), one
           # SBOM per platform a wheel is built for: the crates differ by target.
           for platform in linux-x86_64:x86_64-unknown-linux-gnu linux-aarch64:aarch64-unknown-linux-gnu macos-arm64:aarch64-apple-darwin; do
@@ -333,6 +382,9 @@ jobs:
             cargo cyclonedx -q --manifest-path rust/column_atlas/Cargo.toml \
               -F extension-module,postgres,mysql,mssql -f json --spec-version 1.5 --target "$target" --override-filename sbom
             mv rust/column_atlas/sbom.json "sbom/column-atlas-native-$native-$name.cdx.json"
+            cargo cyclonedx -q --manifest-path rust/mageml_cli/Cargo.toml \
+              -f json --spec-version 1.5 --target "$target" --override-filename sbom
+            mv rust/mageml_cli/sbom.json "sbom/mageml-cli-$cli-$name.cdx.json"
           done
           for file in sbom/*.json; do
             python3 -c "import json, sys; d = json.load(open(sys.argv[1])); assert d['components'], sys.argv[1]; print(sys.argv[1], len(d['components']), 'components')" "$file"
@@ -347,7 +399,7 @@ jobs:
     # The engine wheels too: publish takes every wheel, so they must be done. A package's
     # wheels come from its build jobs or, unchanged, from the reused job; the other is
     # skipped, which is not a failure.
-    needs: [contract, python, native, engine, reused]
+    needs: [contract, python, native, cli, engine, reused]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     strategy:
       fail-fast: false
@@ -461,10 +513,11 @@ jobs:
           rm site/REUSED
           mkdir -p site/install
           native=$(python3 -c "import tomllib; print(tomllib.load(open('rust/column_atlas/pyproject.toml','rb'))['project']['version'])")
+          cli=$(python3 -c "import tomllib; print(tomllib.load(open('rust/mageml_cli/pyproject.toml','rb'))['project']['version'])")
           integrations=$(python3 -c "import tomllib; print(tomllib.load(open('mage_integrations/pyproject.toml','rb'))['project']['version'])")
           singer=$(python3 -c "import tomllib; print(tomllib.load(open('vendor/singer-python/pyproject.toml','rb'))['project']['version'])")
           python3 scripts/release/install_requirements.py site/release-manifest.json \
-            --version "$VERSION" --native-version "$native" \
+            --version "$VERSION" --native-version "$native" --cli-version "$cli" \
             --integrations-version "$integrations" --singer-version "$singer" \
             --targets linux-x86_64 linux-aarch64 macos-arm64 --output "site/install/$TAG"
           tar -czf release-site.tar.gz site

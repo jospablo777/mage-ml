@@ -1,0 +1,134 @@
+"""
+The Rust front end of the mage command (rust/mageml_cli, CLI_RUST.md): its command reference
+is current, its help is the Python CLI's text byte for byte for every command, commands it
+does not run itself reach the Python CLI with their arguments and exit code, it starts fast,
+and the launcher (mage_ai/cli/launch.py) finds it or falls back to Python.
+"""
+import importlib.util
+import os
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+
+from mage_ai.cli import launch, reference
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def binary():
+    configured = os.getenv('MAGE_CLI_BINARY')
+    if configured:
+        return configured
+    candidate = Path(sys.executable).parent / launch.RUST_CLI
+    return str(candidate) if candidate.is_file() else None
+
+
+def writer():
+    spec = importlib.util.spec_from_file_location(
+        'write_commands_json', ROOT / 'scripts' / 'cli' / 'write_commands_json.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class CommandsJsonTest(unittest.TestCase):
+    def test_the_rust_cli_reference_is_current(self):
+        written = (ROOT / 'rust' / 'mageml_cli' / 'commands.json').read_text(encoding='utf-8')
+        self.assertEqual(written, writer().text(),
+                         'run: uv run python scripts/cli/write_commands_json.py')
+
+
+class RustCliTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.binary = binary()
+        if cls.binary is None:
+            if os.getenv('CI'):
+                raise AssertionError('mage-cli is not installed (rust/mageml_cli)')
+            raise unittest.SkipTest('mage-cli is not built (uv sync builds it)')
+        cls.found = reference.commands()
+
+    def cli(self, *args, **kwargs):
+        env = dict(os.environ, MAGE_CLI_PYTHON=sys.executable)
+        env.update(kwargs.pop('env', {}))
+        return subprocess.run([self.binary, *args], capture_output=True, text=True, env=env,
+                              timeout=kwargs.pop('timeout', 120), **kwargs)
+
+    def test_help_is_the_python_reference_for_every_command(self):
+        listing = self.cli('help')
+        self.assertEqual((listing.returncode, listing.stdout),
+                         (0, reference.listing(self.found)))
+        for path in self.found:
+            with self.subTest(path=path):
+                expected = reference.text(path, self.found)
+                answer = self.cli('help', *path.split(' '))
+                self.assertEqual((answer.returncode, answer.stdout), (0, expected))
+                flag = self.cli(*path.split(' '), '--help')
+                self.assertEqual(flag.stdout, expected)
+
+    def test_an_unknown_help_topic_suggests_as_python_does(self):
+        from typer.testing import CliRunner
+
+        from mage_ai.cli.main import app
+
+        for words in (['nosuch'], ['work'], ['workers'], ['run', 'x']):
+            with self.subTest(words=words):
+                python = CliRunner().invoke(app, ['help', *words])
+                rust = self.cli('help', *words)
+                self.assertEqual((rust.returncode, rust.stdout),
+                                 (python.exit_code, python.stdout))
+
+    def test_a_group_lists_its_commands(self):
+        answer = self.cli('workers', '--help')
+        self.assertEqual(answer.returncode, 0)
+        self.assertIn('workers list', answer.stdout)
+
+    def test_other_commands_reach_the_python_cli(self):
+        answer = self.cli('nosuch-command')
+        self.assertEqual(answer.returncode, 2)
+        # Typer's message, with the program named mage.
+        self.assertIn("No such command 'nosuch-command'", answer.stderr)
+        self.assertIn('Usage: mage', answer.stderr)
+        # Arguments arrive unchanged: an option after `--` is not taken as --help.
+        answer = self.cli('help', '--', '--help')
+        self.assertNotEqual(answer.stdout, reference.listing(self.found))
+
+    def test_a_missing_interpreter_is_said(self):
+        answer = self.cli('nosuch-command', env=dict(MAGE_CLI_PYTHON='/nonexistent/python'))
+        self.assertEqual(answer.returncode, 127)
+        self.assertIn('MAGE_CLI_PYTHON', answer.stderr)
+
+    def test_help_answers_without_python(self):
+        self.cli('help')
+        started = time.perf_counter()
+        for _ in range(5):
+            self.cli('help', 'run')
+        per_call = (time.perf_counter() - started) / 5
+        # The Python CLI takes 1 to 2 s; measured about 5 ms on a laptop.
+        self.assertLess(per_call, 0.25)
+
+
+class LauncherTest(unittest.TestCase):
+    def test_python_when_asked(self):
+        previous = os.environ.get('MAGE_CLI')
+        os.environ['MAGE_CLI'] = 'python'
+        try:
+            self.assertIsNone(launch.rust_cli())
+        finally:
+            if previous is None:
+                os.environ.pop('MAGE_CLI')
+            else:
+                os.environ['MAGE_CLI'] = previous
+
+    def test_the_mage_command_runs_the_front_end_when_installed(self):
+        script = Path(sys.executable).parent / 'mage'
+        if binary() is None or not script.is_file():
+            self.skipTest('mage-cli or the mage script is not installed')
+        answer = subprocess.run([str(script), 'help', 'run'], capture_output=True, text=True,
+                                timeout=120)
+        self.assertEqual(answer.stdout, reference.text('run'))
+        python = subprocess.run([str(script), 'help', 'run'], capture_output=True, text=True,
+                                timeout=120, env=dict(os.environ, MAGE_CLI='python'))
+        self.assertEqual(python.stdout, answer.stdout)

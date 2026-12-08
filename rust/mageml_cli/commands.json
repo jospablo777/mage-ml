@@ -1,0 +1,3876 @@
+{
+ "version": 1,
+ "pages": [
+  {
+   "slug": "projects-and-runs",
+   "title": "Projects and runs",
+   "description": "Create a project, start the server, run pipelines and look into their runs."
+  },
+  {
+   "slug": "environments",
+   "title": "Environments",
+   "description": "The Python workers, R and Rust environments blocks run in, and the disk they use."
+  },
+  {
+   "slug": "services-and-sharing",
+   "title": "Services, exports and sharing",
+   "description": "Run pipelines without MageML, move them between projects, and share apps, reports and tables."
+  },
+  {
+   "slug": "data-and-quality",
+   "title": "Data and quality",
+   "description": "Development data, example datasets, data contracts and monitors."
+  },
+  {
+   "slug": "models",
+   "title": "Models and features",
+   "description": "Model releases and the Feast feature store."
+  },
+  {
+   "slug": "maintenance",
+   "title": "Maintenance",
+   "description": "Clean stored outputs and logs, and cloud clusters."
+  }
+ ],
+ "commands": [
+  {
+   "path": "approvals",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "List the block runs that wait for an approval.",
+   "paragraphs": [
+    "List the block runs that wait for an approval."
+   ],
+   "usage": "mage approvals [OPTIONS] PROJECT_PATH",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "only this pipeline's runs.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Block runs waiting for an approval",
+     "run": "mage approvals demo",
+     "output": "No block run waits for an approval.\n"
+    }
+   ]
+  },
+  {
+   "path": "approve",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Approve a block run that waits for an approval, or reject it with --reject.",
+   "paragraphs": [
+    "Approve a block run that waits for an approval, or reject it with --reject."
+   ],
+   "usage": "mage approve [OPTIONS] PROJECT_PATH BLOCK_RUN_ID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "block_run_id",
+     "kind": "argument",
+     "help": "the block run that waits (mage approvals).",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--reject, --no-reject",
+     "kind": "option",
+     "help": "reject it instead: the block fails.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--comment",
+     "kind": "option",
+     "help": "why, kept with the decision.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "apps",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "List a project's data apps (apps/<name>/app.yaml), or run one at http://127.0.0.1:<port>/ until Ctrl+C, with dataset() reading the project's data.",
+   "paragraphs": [
+    "List a project's data apps (apps/<name>/app.yaml), or run one at http://127.0.0.1:<port>/ until Ctrl+C, with dataset() reading the project's data."
+   ],
+   "usage": "mage apps [OPTIONS] PROJECT_PATH [NAME]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "an app, to run it.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--port",
+     "kind": "option",
+     "help": "the port to run the app on, at 127.0.0.1.",
+     "default": "8600",
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "The project's data apps",
+     "run": "mage apps demo",
+     "output": "No apps: add apps/<name>/app.yaml and app.py.\n"
+    }
+   ]
+  },
+  {
+   "path": "clean-cached-variables",
+   "page": "maintenance",
+   "hidden": false,
+   "purpose": "Remove stored block outputs: scheduled runs' partitions, and outputs of editor and mage run runs, older than the retention period or --older-than.",
+   "paragraphs": [
+    "Remove stored block outputs: scheduled runs' partitions, and outputs of editor and mage run runs, older than the retention period or --older-than."
+   ],
+   "usage": "mage clean-cached-variables [OPTIONS] PROJECT_PATH",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project to clean variables.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipeline-uuid",
+     "kind": "option",
+     "help": "uuid of the pipeline to clean.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--older-than",
+     "kind": "option",
+     "help": "remove stored outputs older than this, such as 12h or 7d (0d removes all); the project's variables_retention_period by default.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--dry-run, --no-dry-run",
+     "kind": "option",
+     "help": "list what would be removed, with sizes, and remove nothing.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Remove every stored output",
+     "run": "mage clean-cached-variables demo --older-than 0d",
+     "output": "Removing stored outputs older than 0d.\nRemoving /home/me/projects/data/demo/pipelines/example_pipeline/.variables/fill_in_missing_values (0.0 MB)\nRemoving /home/me/projects/data/demo/pipelines/example_pipeline/.variables/load_titanic (0.1 MB)\nRemoving /home/me/projects/data/demo/pipelines/example_pipeline/.variables/3/20261208T030920_751247 (0.1 MB)\nRemoving /home/me/projects/data/demo/pipelines/example_pipeline/.variables/2/20261208T030920_751247 (0.1 MB)\nRemoved 4 folders, 0.2 MB.\n"
+    }
+   ]
+  },
+  {
+   "path": "clean-old-logs",
+   "page": "maintenance",
+   "hidden": false,
+   "purpose": "Remove run logs older than the project's log retention period (retention_period under logging_config in metadata.yaml, such as 7d), for one pipeline or all of them. Without a retention period nothing is removed.",
+   "paragraphs": [
+    "Remove run logs older than the project's log retention period (retention_period under logging_config in metadata.yaml, such as 7d), for one pipeline or all of them. Without a retention period nothing is removed."
+   ],
+   "usage": "mage clean-old-logs [OPTIONS] PROJECT_PATH",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project to clean old logs.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipeline-uuid",
+     "kind": "option",
+     "help": "uuid of the pipeline to clean.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "contract-check",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Check a block's stored output against its data contract. Exits with 1 when the output breaks it, 2 when the check cannot run.",
+   "paragraphs": [
+    "Check a block's stored output against its data contract. Exits with 1 when the output breaks it, 2 when the check cannot run."
+   ],
+   "usage": "mage contract-check [OPTIONS] PROJECT_PATH PIPELINE_UUID BLOCK_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "block_uuid",
+     "kind": "argument",
+     "help": "uuid of the block with a contract.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--partition",
+     "kind": "option",
+     "help": "a pipeline run's execution partition; the notebook output by default.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "contract-compat",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Compare a contract with its version at a git revision: the changes, which ones break what readers rely on, and whether the version number fits. Exits with 1 when a breaking change keeps the major version or a change keeps the version, 2 when the comparison cannot run.",
+   "paragraphs": [
+    "Compare a contract with its version at a git revision: the changes, which ones break what readers rely on, and whether the version number fits. Exits with 1 when a breaking change keeps the major version or a change keeps the version, 2 when the comparison cannot run."
+   ],
+   "usage": "mage contract-compat [OPTIONS] PROJECT_PATH NAME",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "name of the contract (contracts/<name>.yaml).",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--base",
+     "kind": "option",
+     "help": "the git revision to compare with, such as origin/main in CI.",
+     "default": "HEAD",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "contract-draft",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Draft a data contract from a block's stored output (run the block first): its columns, types and which columns have no missing values. Add ranges, allowed values and unique keys, then set the contract in the block's settings.",
+   "paragraphs": [
+    "Draft a data contract from a block's stored output (run the block first): its columns, types and which columns have no missing values. Add ranges, allowed values and unique keys, then set the contract in the block's settings."
+   ],
+   "usage": "mage contract-draft [OPTIONS] PROJECT_PATH PIPELINE_UUID BLOCK_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "block_uuid",
+     "kind": "argument",
+     "help": "uuid of the block whose output to describe.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--name",
+     "kind": "option",
+     "help": "contract name; the block uuid by default.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--write, --no-write",
+     "kind": "option",
+     "help": "save it as contracts/<name>.yaml.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--force, --no-force",
+     "kind": "option",
+     "help": "replace an existing contract file.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Draft a contract from a block's stored output",
+     "run": "mage contract-draft demo example_pipeline load_titanic",
+     "output": "name: load_titanic\nversion: 1.0.0\ncolumns:\n  PassengerId:\n    type: integer\n    nullable: false\n  Survived:\n    type: integer\n    nullable: false\n  Pclass:\n    type: integer\n    nullable: false\n  Name:\n    type: string\n    nullable: false\n  Sex:\n    type: string\n    nullable: false\n  Age:\n    type: float\n  SibSp:\n    type: integer\n    nullable: false\n  Parch:\n    type: integer\n    nullable: false\n  Ticket:\n    type: string\n    nullable: false\n  Fare:\n    type: float\n    nullable: false\n  Cabin:\n    type: string\n  Embarked:\n    type: string\n"
+    }
+   ]
+  },
+  {
+   "path": "create-spark-cluster",
+   "page": "maintenance",
+   "hidden": false,
+   "purpose": "Create EMR cluster for MageML project.",
+   "paragraphs": [
+    "Create EMR cluster for MageML project."
+   ],
+   "usage": "mage create-spark-cluster [OPTIONS] PROJECT_PATH",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project that contains the EMR config.",
+     "default": null,
+     "required": true
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "data sample",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Copies a masked sample of production tables to .mage/dev_data/<name>/.",
+   "paragraphs": [
+    "Copies a masked sample of production tables to .mage/dev_data/<name>/."
+   ],
+   "usage": "mage data sample [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "the sample, data_samples/<name>.yaml.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "examples amplitude-kafka",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Write events to a Kafka topic as Amplitude's Confluent Kafka REST destination does: each event as JSON, keyed by user_id.",
+   "paragraphs": [
+    "Write events to a Kafka topic as Amplitude's Confluent Kafka REST destination does: each event as JSON, keyed by user_id."
+   ],
+   "usage": "mage examples amplitude-kafka [OPTIONS]",
+   "params": [
+    {
+     "name": "--topic",
+     "kind": "option",
+     "help": "the topic to write.",
+     "default": "amplitude-events",
+     "required": false
+    },
+    {
+     "name": "--bootstrap",
+     "kind": "option",
+     "help": "Kafka servers; KAFKA_BOOTSTRAP.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--count",
+     "kind": "option",
+     "help": "events to write.",
+     "default": "100",
+     "required": false
+    },
+    {
+     "name": "--rate",
+     "kind": "option",
+     "help": "events per second.",
+     "default": "10",
+     "required": false
+    },
+    {
+     "name": "--compression",
+     "kind": "option",
+     "help": "zstd, lz4 or gzip, for the producer batches.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "examples amplitude-server",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Run a local Amplitude with a demo music app's events, for the Amplitude tutorials: the Export, Dashboard REST, Taxonomy, Annotations and Cohorts APIs, and the Batch Event Upload API that takes events and user properties, without an account.",
+   "paragraphs": [
+    "Run a local Amplitude with a demo music app's events, for the Amplitude tutorials: the Export, Dashboard REST, Taxonomy, Annotations and Cohorts APIs, and the Batch Event Upload API that takes events and user properties, without an account."
+   ],
+   "usage": "mage examples amplitude-server [OPTIONS]",
+   "params": [
+    {
+     "name": "--port",
+     "kind": "option",
+     "help": "the port to answer on.",
+     "default": "18765",
+     "required": false
+    },
+    {
+     "name": "--days",
+     "kind": "option",
+     "help": "days of events it holds, up to now.",
+     "default": "7",
+     "required": false
+    },
+    {
+     "name": "--host",
+     "kind": "option",
+     "help": "the address to answer on.",
+     "default": "127.0.0.1",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "examples amplitude-webhook",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Send events to a stream as Amplitude's Webhook destination does: one event per request, in Amplitude's event format, some sent again.",
+   "paragraphs": [
+    "Send events to a stream as Amplitude's Webhook destination does: one event per request, in Amplitude's event format, some sent again."
+   ],
+   "usage": "mage examples amplitude-webhook [OPTIONS]",
+   "params": [
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "a stream running on the local engine (its Run tab).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project",
+     "kind": "option",
+     "help": "the project of that stream.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--url",
+     "kind": "option",
+     "help": "a service's messages URL: https://<service>/v1/streams/<pipeline>/messages.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--token",
+     "kind": "option",
+     "help": "the service's ingest token; MAGE_SERVICE_INGEST_TOKEN.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--count",
+     "kind": "option",
+     "help": "events to send.",
+     "default": "100",
+     "required": false
+    },
+    {
+     "name": "--rate",
+     "kind": "option",
+     "help": "events per second.",
+     "default": "10",
+     "required": false
+    },
+    {
+     "name": "--retry-share",
+     "kind": "option",
+     "help": "share of events sent twice, as Amplitude retries them.",
+     "default": "0.05",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "examples generate",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Send synthetic messages to a stream example's source.",
+   "paragraphs": [
+    "Send synthetic messages to a stream example's source."
+   ],
+   "usage": "mage examples generate [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "the example; mage examples streams lists them.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--rate",
+     "kind": "option",
+     "help": "messages per second.",
+     "default": "50",
+     "required": false
+    },
+    {
+     "name": "--seconds",
+     "kind": "option",
+     "help": "how long to send.",
+     "default": "60",
+     "required": false
+    },
+    {
+     "name": "--count",
+     "kind": "option",
+     "help": "send this many, at the rate.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--seed",
+     "kind": "option",
+     "help": "repeat the same messages.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--bootstrap",
+     "kind": "option",
+     "help": "Kafka servers; KAFKA_BOOTSTRAP.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--nats-url",
+     "kind": "option",
+     "help": "the NATS server; NATS_URL.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--target",
+     "kind": "option",
+     "help": "another topic or subject; a folder for the files example.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project",
+     "kind": "option",
+     "help": "the project, for a webhook example.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "the running pipeline, for a webhook example; <name>_stream.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "examples retail",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Write a shop's customers and a year of orders into <project>/data/shop as Parquet, for the retail tutorials in Python, R, Rust and SQL.",
+   "paragraphs": [
+    "Write a shop's customers and a year of orders into <project>/data/shop as Parquet, for the retail tutorials in Python, R, Rust and SQL."
+   ],
+   "usage": "mage examples retail [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Write the retail example dataset into the project",
+     "run": "mage examples retail demo",
+     "output": "Wrote 2,000 customers and 30,300 order rows (300 of them duplicated) to\n/home/me/projects/demo/data/shop.\n"
+    }
+   ]
+  },
+  {
+   "path": "examples stream",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Write a stream example into a project: its pipeline, files and a sample.",
+   "paragraphs": [
+    "Write a stream example into a project: its pipeline, files and a sample."
+   ],
+   "usage": "mage examples stream [OPTIONS] NAME [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "the example; mage examples streams lists them.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "the pipeline name; <name>_stream.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "examples streams",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "The stream examples there are, and what each teaches.",
+   "paragraphs": [
+    "The stream examples there are, and what each teaches."
+   ],
+   "usage": "mage examples streams [OPTIONS]",
+   "params": [],
+   "examples": [
+    {
+     "title": "The stream examples there are",
+     "run": "mage examples streams",
+     "output": "orders  Order events to clean facts: Parse and validate orders; a broken order goes to dead letters with its\nerror and the others flow on; replay after the fix.\niot  IoT telemetry with branches: A NATS JetStream source, two branches after one block, and a sink on each.\npayments  Real-time payment risk scoring: A model loaded once per worker and kept, scoring each batch in one\ncall.\nclickstream  Clickstream to PostgreSQL: Upserts by an event id: a replayed batch writes nothing twice, so the\nsink is idempotent and replicas can scale out.\ncdc  Database change capture to Kafka: Changes of a PostgreSQL table by logical replication, transactions kept\nwhole, the slot holding the position.\nfiles  Landed files to PostgreSQL: New CSV files in a folder or bucket, each read once; rows and positions\ncommit together, so a crash writes no row twice.\nwebhooks  Webhooks to a queue: Senders answered once the queue took their events; an Idempotency-Key makes a\nretry safe; a send-only token.\nmultilang  Multi-language stream: A Python block and a Rust block: two runs of one language each, one boundary\nwhere messages cross as JSON (see the Compile panel).\n"
+    }
+   ]
+  },
+  {
+   "path": "export compare",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "What changed between two exports of a service: MageML, Python and uv, the packages of uv.lock, the models and the files, from their manifest.json. For a change review.",
+   "paragraphs": [
+    "What changed between two exports of a service: MageML, Python and uv, the packages of uv.lock, the models and the files, from their manifest.json. For a change review."
+   ],
+   "usage": "mage export compare [OPTIONS] OLD NEW",
+   "params": [
+    {
+     "name": "old",
+     "kind": "argument",
+     "help": "the earlier export folder.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "new",
+     "kind": "argument",
+     "help": "the later export folder.",
+     "default": null,
+     "required": true
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "export service",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Export pipelines as a standalone Docker service: an HTTP API, schedules, run history and logs, without MageML. Writes a build context with a Dockerfile, compose.yaml and a README that shows how to run and call it.",
+   "paragraphs": [
+    "Export pipelines as a standalone Docker service: an HTTP API, schedules, run history and logs, without MageML. Writes a build context with a Dockerfile, compose.yaml and a README that shows how to run and call it."
+   ],
+   "usage": "mage export service [OPTIONS] PROJECT_PATH [PIPELINES]...",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipelines",
+     "kind": "argument",
+     "help": "uuids of the pipelines to export; optional with --service.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--out, -o",
+     "kind": "option",
+     "help": "directory for the Docker build context.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--name",
+     "kind": "option",
+     "help": "service name; defaults to the pipeline.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--max-runs",
+     "kind": "option",
+     "help": "runs of each pipeline at once; defaults to the pipeline setting or 1.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--build, --no-build",
+     "kind": "option",
+     "help": "also build the Docker image.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--tag",
+     "kind": "option",
+     "help": "image tag for --build; defaults to the name.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--force, --no-force",
+     "kind": "option",
+     "help": "replace a non-empty output directory.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--model, -m",
+     "kind": "option",
+     "help": "an MLflow model to embed, NAME=URI (models:/name/3, models:/name@alias, runs:/<run id>/model); repeat for more. Calls to load_model(\"name\", uri=\"...\") in the blocks are found without it.",
+     "default": "[]",
+     "required": false
+    },
+    {
+     "name": "--include, -i",
+     "kind": "option",
+     "help": "a project file or folder to put in the image, such as a model the blocks load by a computed path; repeat for more. Paths named in the blocks are found without it.",
+     "default": "[]",
+     "required": false
+    },
+    {
+     "name": "--service, -s",
+     "kind": "option",
+     "help": "a service saved in the project (services/<name>/service.yaml, the Services page): its pipelines, settings and included files.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--platform",
+     "kind": "option",
+     "help": "platforms to build for with --build, such as linux/amd64,linux/arm64; uses docker buildx. Several platforms need --push.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--push",
+     "kind": "option",
+     "help": "with --build, push the image to the registry its --tag names, such as icr.io/team/scoring:1.0 or docker.io/team/scoring:1.0; log in first.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "export spark-stream",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Export a streaming pipeline to run on Spark Structured Streaming without MageML: its plan, the runner that starts and watches the query, the worker code and a Dockerfile.",
+   "paragraphs": [
+    "Export a streaming pipeline to run on Spark Structured Streaming without MageML: its plan, the runner that starts and watches the query, the worker code and a Dockerfile."
+   ],
+   "usage": "mage export spark-stream [OPTIONS] PROJECT_PATH PIPELINE_UUID OUTPUT",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the streaming pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "output",
+     "kind": "argument",
+     "help": "the folder to write.",
+     "default": null,
+     "required": true
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "feature-store compare",
+   "page": "models",
+   "hidden": false,
+   "purpose": "What changed in the feature service since the signature was saved; 1 when anything did.",
+   "paragraphs": [
+    "What changed in the feature service since the signature was saved; 1 when anything did."
+   ],
+   "usage": "mage feature-store compare [OPTIONS] SIGNATURE [PROJECT]",
+   "params": [
+    {
+     "name": "signature",
+     "kind": "argument",
+     "help": "a saved signature file.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "project",
+     "kind": "argument",
+     "help": "the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--repo",
+     "kind": "option",
+     "help": "the folder with feature_store.yaml (feature_store.repo in metadata.yaml).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--worker",
+     "kind": "option",
+     "help": "the Python worker with Feast (feature_store.worker in metadata.yaml).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "feature-store registry",
+   "page": "models",
+   "hidden": false,
+   "purpose": "The registry, read with Feast's SDK: its views, services and digest.",
+   "paragraphs": [
+    "The registry, read with Feast's SDK: its views, services and digest."
+   ],
+   "usage": "mage feature-store registry [OPTIONS] [PROJECT]",
+   "params": [
+    {
+     "name": "project",
+     "kind": "argument",
+     "help": "the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--repo",
+     "kind": "option",
+     "help": "the folder with feature_store.yaml (feature_store.repo in metadata.yaml).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--worker",
+     "kind": "option",
+     "help": "the Python worker with Feast (feature_store.worker in metadata.yaml).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "feature-store signature",
+   "page": "models",
+   "hidden": false,
+   "purpose": "What a model trained on the feature service depends on, now.",
+   "paragraphs": [
+    "What a model trained on the feature service depends on, now."
+   ],
+   "usage": "mage feature-store signature [OPTIONS] SERVICE [PROJECT]",
+   "params": [
+    {
+     "name": "service",
+     "kind": "argument",
+     "help": "the feature service.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "project",
+     "kind": "argument",
+     "help": "the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--repo",
+     "kind": "option",
+     "help": "the folder with feature_store.yaml (feature_store.repo in metadata.yaml).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--worker",
+     "kind": "option",
+     "help": "the Python worker with Feast (feature_store.worker in metadata.yaml).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--save",
+     "kind": "option",
+     "help": "write it to this file, to keep with a model.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--keep",
+     "kind": "option",
+     "help": "keep it in the project's feature_signatures/, where the Feature stores page compares with it.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "feature-store skew",
+   "page": "models",
+   "hidden": false,
+   "purpose": "The service's values online against the offline store now; 1 when they differ.",
+   "paragraphs": [
+    "The service's values online against the offline store now; 1 when they differ."
+   ],
+   "usage": "mage feature-store skew [OPTIONS] SERVICE [PROJECT]",
+   "params": [
+    {
+     "name": "service",
+     "kind": "argument",
+     "help": "the feature service.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--entity",
+     "kind": "option",
+     "help": "key=value,value; repeat for composite keys.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "project",
+     "kind": "argument",
+     "help": "the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--repo",
+     "kind": "option",
+     "help": "the folder with feature_store.yaml (feature_store.repo in metadata.yaml).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--worker",
+     "kind": "option",
+     "help": "the Python worker with Feast (feature_store.worker in metadata.yaml).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "feature-store training-set",
+   "page": "models",
+   "hidden": false,
+   "purpose": "The service's features point in time, by when each row happened and was written.",
+   "paragraphs": [
+    "The service's features point in time, by when each row happened and was written."
+   ],
+   "usage": "mage feature-store training-set [OPTIONS] SERVICE [PROJECT]",
+   "params": [
+    {
+     "name": "service",
+     "kind": "argument",
+     "help": "the feature service.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--entities",
+     "kind": "option",
+     "help": "Parquet with the entity keys and event_timestamp.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--out",
+     "kind": "option",
+     "help": "the training set, Parquet.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "project",
+     "kind": "argument",
+     "help": "the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--repo",
+     "kind": "option",
+     "help": "the folder with feature_store.yaml (feature_store.repo in metadata.yaml).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--worker",
+     "kind": "option",
+     "help": "the Python worker with Feast (feature_store.worker in metadata.yaml).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "golden compare",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Compare a run with golden/<pipeline>.yaml: each block equal or different (rows, columns, values), and each effect count. Exits with 1 when anything differs.",
+   "paragraphs": [
+    "Compare a run with golden/<pipeline>.yaml: each block equal or different (rows, columns, values), and each effect count. Exits with 1 when anything differs."
+   ],
+   "usage": "mage golden compare [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--run",
+     "kind": "option",
+     "help": "id of the pipeline run; the latest completed one by default.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--ordered, --no-ordered",
+     "kind": "option",
+     "help": "count a different row order as different.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print the comparison as JSON.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Compare the last run with them",
+     "run": "mage golden compare demo example_pipeline",
+     "output": "example_pipeline: run 2 against the golden file (recorded from run 2).\n  export_titanic_clean    equal\n  fill_in_missing_values  equal\n  load_titanic            equal\nEqual.\n"
+    }
+   ]
+  },
+  {
+   "path": "golden record",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Write golden/<pipeline>.yaml from a completed run: a fingerprint of each block's outputs and the counts of the effect probes the file declares.",
+   "paragraphs": [
+    "Write golden/<pipeline>.yaml from a completed run: a fingerprint of each block's outputs and the counts of the effect probes the file declares."
+   ],
+   "usage": "mage golden record [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--run",
+     "kind": "option",
+     "help": "id of the pipeline run; the latest completed one by default.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Record run 2 as the expected outputs",
+     "run": "mage golden record demo example_pipeline",
+     "output": "golden/example_pipeline.yaml: run 2, 3 blocks, 2 outputs, 0 effects.\n"
+    }
+   ]
+  },
+  {
+   "path": "help",
+   "page": "maintenance",
+   "hidden": false,
+   "purpose": "Show a command's reference: what it does, its usage, arguments and options, and examples with their output. Without a command, every command by group with its purpose.",
+   "paragraphs": [
+    "Show a command's reference: what it does, its usage, arguments and options, and examples with their output. Without a command, every command by group with its purpose."
+   ],
+   "usage": "mage help [OPTIONS] [COMMAND]...",
+   "params": [
+    {
+     "name": "command",
+     "kind": "argument",
+     "help": "The command, such as run or workers list; none lists every command.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "A command's reference in the terminal",
+     "run": "mage help workers list",
+     "output": "mage workers list\nThe project's Python workers and whether each is prepared for its lock.\nUsage: mage workers list [OPTIONS]\nOptions:\n  --project, -p  path of the MageML project. (default .)\nExample: The project's Python workers\n  $ mage workers list -p demo\n  No Python workers: add one with mage workers new <name> --template feast, or a uv project in python_workers/<name>/.\n"
+    }
+   ]
+  },
+  {
+   "path": "init",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Initialize MageML project.",
+   "paragraphs": [
+    "Initialize MageML project."
+   ],
+   "usage": "mage init [OPTIONS] PROJECT_PATH",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project to be created.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--project-type",
+     "kind": "option",
+     "help": "type of project to create, options are main, sub, or standalone",
+     "default": "standalone",
+     "required": false
+    },
+    {
+     "name": "--cluster-type",
+     "kind": "option",
+     "help": "type of instance to create for workspace management",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project-uuid",
+     "kind": "option",
+     "help": "project uuid for the new project",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Create a project",
+     "run": "mage init demo",
+     "output": "Initialized MageML project at\n/home/me/projects/demo\n"
+    }
+   ]
+  },
+  {
+   "path": "monitor-silence",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Silence a monitor's notifications for a while, a known failure being worked on. Its checks still run and fail_block still fails the block.",
+   "paragraphs": [
+    "Silence a monitor's notifications for a while, a known failure being worked on. Its checks still run and fail_block still fails the block."
+   ],
+   "usage": "mage monitor-silence [OPTIONS] PROJECT_PATH MONITOR",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "monitor",
+     "kind": "argument",
+     "help": "name of the monitor (monitors/<name>.yaml).",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--hours",
+     "kind": "option",
+     "help": "how long its notifications stop, at most 720 hours.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--reason",
+     "kind": "option",
+     "help": "why, shown with the silence.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--clear",
+     "kind": "option",
+     "help": "end the silence now.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "monitor-status",
+   "page": "data-and-quality",
+   "hidden": false,
+   "purpose": "Show a monitor's checks for the latest pipeline runs it watched.",
+   "paragraphs": [
+    "Show a monitor's checks for the latest pipeline runs it watched."
+   ],
+   "usage": "mage monitor-status [OPTIONS] PROJECT_PATH MONITOR",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "monitor",
+     "kind": "argument",
+     "help": "name of the monitor (monitors/<name>.yaml).",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--runs",
+     "kind": "option",
+     "help": "how many of the latest runs to show.",
+     "default": "10",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "openapi",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables.",
+   "paragraphs": [
+    "Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables."
+   ],
+   "usage": "mage openapi [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "the pipeline whose API triggers it describes.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--output",
+     "kind": "option",
+     "help": "write it to this file, not stdout.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--server-url",
+     "kind": "option",
+     "help": "the server's base URL in the document.",
+     "default": "/",
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Describe a pipeline's API triggers",
+     "run": "mage openapi demo example_pipeline",
+     "output": "{\n  \"openapi\": \"3.1.0\",\n  \"info\": {\n    \"title\": \"example_pipeline triggers\",\n    \"version\": \"1\"\n  },\n  \"servers\": [\n    {\n      \"url\": \"/\"\n    }\n  ],\n  \"paths\": {\n    \"/api/pipeline_schedules/1/api_trigger\": {\n      \"post\": {\n        \"operationId\": \"run_example_pipeline_1\",\n        \"summary\": \"Run example_pipeline (Command line)\",\n        \"description\": \"Runs started with mage run.\",\n        \"security\": [\n          {\n            \"triggerToken\": []\n          }\n        ],\n        \"requestBody\": {\n          \"content\": {\n            \"application/json\": {\n              \"schema\": {\n                \"type\": \"object\",\n                \"properties\": {\n                  \"pipeline_run\": {\n                    \"type\": \"object\",\n                    \"properties\": {\n                      \"variables\": {\n                        \"type\": \"object\",\n                        \"properties\": {},\n                        \"additionalProperties\": true\n                      }\n                    }\n                  }\n                }\n              }\n"
+    }
+   ]
+  },
+  {
+   "path": "partitions",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Show the state of a pipeline's partitions, and run or accept them (ADR-0039): a partition is missing, queued, running, failed, stale (its code, or a declared upstream pipeline's same partition, changed after it ran) or done.",
+   "paragraphs": [
+    "Show the state of a pipeline's partitions, and run or accept them (ADR-0039): a partition is missing, queued, running, failed, stale (its code, or a declared upstream pipeline's same partition, changed after it ran) or done."
+   ],
+   "usage": "mage partitions [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the partitioned pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--state",
+     "kind": "option",
+     "help": "only partitions in this state: missing, queued, running, failed, stale, done.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--run",
+     "kind": "option",
+     "help": "queue runs of the missing, stale or failed partitions, or of a list (comma-separated).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--accept-code",
+     "kind": "option",
+     "help": "mark these stale partitions (stale, or a comma-separated list) done with the current code, without running them.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "preview",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters, sensors and SQL blocks never run, so nothing reaches a destination.",
+   "paragraphs": [
+    "Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters, sensors and SQL blocks never run, so nothing reaches a destination."
+   ],
+   "usage": "mage preview [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--run",
+     "kind": "option",
+     "help": "the completed run to compare with; the latest by default.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--key",
+     "kind": "option",
+     "help": "a block's key columns, as block=column,column; repeatable.",
+     "default": "[]",
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print the preview as JSON.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "project-export",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Export pipelines as one zip: each pipeline's folder (metadata.yaml, triggers.yaml, README), its blocks' files and the data contracts they name, with a manifest. io_config.yaml and secrets are not included.",
+   "paragraphs": [
+    "Export pipelines as one zip: each pipeline's folder (metadata.yaml, triggers.yaml, README), its blocks' files and the data contracts they name, with a manifest. io_config.yaml and secrets are not included."
+   ],
+   "usage": "mage project-export [OPTIONS] PROJECT_PATH OUTPUT",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "output",
+     "kind": "argument",
+     "help": "the zip to write.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipelines",
+     "kind": "option",
+     "help": "pipelines to export, comma separated; all if empty.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Export every pipeline as one zip",
+     "run": "mage project-export demo demo-pipelines.zip",
+     "output": "Wrote demo-pipelines.zip (2,843 bytes).\n"
+    }
+   ]
+  },
+  {
+   "path": "project-import",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Import pipelines exported with mage project-export. Each file is new, the same as the project's, or different. With skip, the project's pipelines stay as they are and the import stops if it would change a block file the project has.",
+   "paragraphs": [
+    "Import pipelines exported with mage project-export. Each file is new, the same as the project's, or different. With skip, the project's pipelines stay as they are and the import stops if it would change a block file the project has."
+   ],
+   "usage": "mage project-import [OPTIONS] PROJECT_PATH ARCHIVE",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "archive",
+     "kind": "argument",
+     "help": "a zip made by mage project-export.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--mode",
+     "kind": "option",
+     "help": "skip: leave pipelines the project has; replace: overwrite them.",
+     "default": "skip",
+     "required": false
+    },
+    {
+     "name": "--dry-run, --no-dry-run",
+     "kind": "option",
+     "help": "print what would change, and write nothing.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "promote",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Propose a pipeline to another environment (environments.yaml); it waits there for an approval unless that project does not ask for one.",
+   "paragraphs": [
+    "Propose a pipeline to another environment (environments.yaml); it waits there for an approval unless that project does not ask for one."
+   ],
+   "usage": "mage promote [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project to promote from.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "the pipeline to promote.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--to",
+     "kind": "option",
+     "help": "the environment, as named in environments.yaml.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--note",
+     "kind": "option",
+     "help": "what the change is, for whoever approves it.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "promotions",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "List the promotions a project received, show one with its diff, or decide one.",
+   "paragraphs": [
+    "List the promotions a project received, show one with its diff, or decide one."
+   ],
+   "usage": "mage promotions [OPTIONS] PROJECT_PATH [PROMOTION_ID]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project promoted to.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "promotion_id",
+     "kind": "argument",
+     "help": "a promotion, to show or decide.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "only this pipeline's promotions.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--diff, --no-diff",
+     "kind": "option",
+     "help": "print each file's diff.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--approve, --no-approve",
+     "kind": "option",
+     "help": "write the promoted files.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--reject, --no-reject",
+     "kind": "option",
+     "help": "write nothing.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--rollback, --no-rollback",
+     "kind": "option",
+     "help": "write back what an applied promotion replaced.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--comment",
+     "kind": "option",
+     "help": "why, kept with the decision.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "r add",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Add R packages to an R environment, once its rproject.toml resolves, and install them.",
+   "paragraphs": [
+    "Add R packages to an R environment, once its rproject.toml resolves, and install them."
+   ],
+   "usage": "mage r add [OPTIONS] PACKAGES...",
+   "params": [
+    {
+     "name": "packages",
+     "kind": "argument",
+     "help": "R packages: CRAN names such as xgboost, or GitHub repositories such as tidyverse/dplyr@v1.1.4.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--project",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--environment, -e",
+     "kind": "option",
+     "help": "a named environment (r_environments/<name> or rust_environments/<name>); the project's default environment when left out.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--snapshot",
+     "kind": "option",
+     "help": "CRAN as on this date (Posit Package Manager), such as 2026-10-12: rv pins versions by snapshot.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--sync, --no-sync",
+     "kind": "option",
+     "help": "install them now (rv sync).",
+     "default": "True",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "r init",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Create an R environment with rv and install its packages: the project's default in <project>/r, or a named one in <project>/r_environments/<name> with --environment.",
+   "paragraphs": [
+    "Create an R environment with rv and install its packages: the project's default in <project>/r, or a named one in <project>/r_environments/<name> with --environment."
+   ],
+   "usage": "mage r init [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--package, -p",
+     "kind": "option",
+     "help": "an R package to install; repeat for more. Defaults to the tidyverse.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--r-version",
+     "kind": "option",
+     "help": "the R version of the environment.",
+     "default": "4.6",
+     "required": false
+    },
+    {
+     "name": "--install-r",
+     "kind": "option",
+     "help": "install the R version with rig (https://github.com/r-lib/rig) when it is missing.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--environment, -e",
+     "kind": "option",
+     "help": "a named environment (r_environments/<name> or rust_environments/<name>); the project's default environment when left out.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "r setup",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Check the tools R blocks need, R, rv and rig, and print how to install the missing ones.",
+   "paragraphs": [
+    "Check the tools R blocks need, R, rv and rig, and print how to install the missing ones."
+   ],
+   "usage": "mage r setup [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--r-version",
+     "kind": "option",
+     "help": "the R version of the environment.",
+     "default": "4.6",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "r status",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Check that R blocks can run: the R version, the library and the packages MageML needs.",
+   "paragraphs": [
+    "Check that R blocks can run: the R version, the library and the packages MageML needs."
+   ],
+   "usage": "mage r status [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--environment, -e",
+     "kind": "option",
+     "help": "a named environment (r_environments/<name> or rust_environments/<name>); the project's default environment when left out.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "r sync",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Install the packages of an R environment, as rv.lock pins them.",
+   "paragraphs": [
+    "Install the packages of an R environment, as rv.lock pins them."
+   ],
+   "usage": "mage r sync [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--environment, -e",
+     "kind": "option",
+     "help": "a named environment (r_environments/<name> or rust_environments/<name>); the project's default environment when left out.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "release-promote",
+   "page": "models",
+   "hidden": false,
+   "purpose": "Evaluate a version against the model's release policy and, if it passes, move the policy's alias to it.",
+   "paragraphs": [
+    "Evaluate a version against the model's release policy and, if it passes, move the policy's alias to it."
+   ],
+   "usage": "mage release-promote [OPTIONS] PROJECT_PATH MODEL VERSION",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "model",
+     "kind": "argument",
+     "help": "name of the registered model.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "version",
+     "kind": "argument",
+     "help": "the version to promote.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--force, --no-force",
+     "kind": "option",
+     "help": "promote even if the release check does not pass.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "release-rollback",
+   "page": "models",
+   "hidden": false,
+   "purpose": "Give the model's alias back to the version that held it before the last promotion.",
+   "paragraphs": [
+    "Give the model's alias back to the version that held it before the last promotion."
+   ],
+   "usage": "mage release-rollback [OPTIONS] PROJECT_PATH MODEL",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "model",
+     "kind": "argument",
+     "help": "name of the registered model.",
+     "default": null,
+     "required": true
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "release-status",
+   "page": "models",
+   "hidden": false,
+   "purpose": "Show a model's release policy, the version holding its alias and its release log; with --version, evaluate that version against the policy and the current champion.",
+   "paragraphs": [
+    "Show a model's release policy, the version holding its alias and its release log; with --version, evaluate that version against the policy and the current champion."
+   ],
+   "usage": "mage release-status [OPTIONS] PROJECT_PATH MODEL",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "model",
+     "kind": "argument",
+     "help": "name of the registered model.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--version",
+     "kind": "option",
+     "help": "evaluate this version now.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "reports",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "List a project's reports (reports/<name>/report.yaml), show one's renders, or render one now.",
+   "paragraphs": [
+    "List a project's reports (reports/<name>/report.yaml), show one's renders, or render one now."
+   ],
+   "usage": "mage reports [OPTIONS] PROJECT_PATH [NAME]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "a report, to show its renders.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--render, --no-render",
+     "kind": "option",
+     "help": "render the report now and wait for it.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "The project's reports",
+     "run": "mage reports demo",
+     "output": "No reports: add reports/<name>/report.yaml and a notebook or .qmd.\n"
+    }
+   ]
+  },
+  {
+   "path": "reproduce",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Run a pipeline run again with the code it ran with (restored from its run record), its variables and its execution date, then compare every block's outputs with the original run's. The pipeline runs in full, so exporters write again.",
+   "paragraphs": [
+    "Run a pipeline run again with the code it ran with (restored from its run record), its variables and its execution date, then compare every block's outputs with the original run's. The pipeline runs in full, so exporters write again."
+   ],
+   "usage": "mage reproduce [OPTIONS] PROJECT_PATH PIPELINE_UUID RUN_ID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "run_id",
+     "kind": "argument",
+     "help": "id of the pipeline run to reproduce.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--yes, -y",
+     "kind": "option",
+     "help": "run without asking first.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--report",
+     "kind": "option",
+     "help": "also write the result as JSON here.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--keep, --no-keep",
+     "kind": "option",
+     "help": "keep the restored copy of the project.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "reproduce-run",
+   "page": "projects-and-runs",
+   "hidden": true,
+   "purpose": "The second half of `mage reproduce`, run in the restored copy of the project.",
+   "paragraphs": [
+    "The second half of `mage reproduce`, run in the restored copy of the project."
+   ],
+   "usage": "mage reproduce-run [OPTIONS] PROJECT_PATH PIPELINE_UUID RUN_ID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the restored project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "run_id",
+     "kind": "argument",
+     "help": "id of the original pipeline run.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--report",
+     "kind": "option",
+     "help": "where to write the new run id.",
+     "default": null,
+     "required": true
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "run",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Run pipeline.",
+   "paragraphs": [
+    "Run pipeline."
+   ],
+   "usage": "mage run [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project that contains the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the pipeline to be run.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--test, --no-test",
+     "kind": "option",
+     "help": "run each block's tests, as triggered runs do; --no-test skips them.",
+     "default": "True",
+     "required": false
+    },
+    {
+     "name": "--block-uuid",
+     "kind": "option",
+     "help": "uuid of the block to be run.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--execution-partition",
+     "kind": "option",
+     "help": "",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--executor-type",
+     "kind": "option",
+     "help": "",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--callback-url",
+     "kind": "option",
+     "help": "",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--block-run-id",
+     "kind": "option",
+     "help": "",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--pipeline-run-id",
+     "kind": "option",
+     "help": "",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--runtime-vars",
+     "kind": "option",
+     "help": "specify runtime variables. These will overwrite the pipeline global variables.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--skip-sensors, --no-skip-sensors",
+     "kind": "option",
+     "help": "specify if the sensors should be skipped.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--template-runtime-configuration",
+     "kind": "option",
+     "help": "runtime configuration of data integration block runs.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--max-parallel",
+     "kind": "option",
+     "help": "most stages that run at once (default: the pipeline's block_run_limit, else no limit).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--clean-after-success, --no-clean-after-success",
+     "kind": "option",
+     "help": "remove the outputs the run stored once it succeeds (a failed run keeps them for debugging).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--var",
+     "kind": "option",
+     "help": "a runtime variable, key=value; repeat for more. Values that read as JSON keep their type (2, true, [1, 2]); others are text. Overrides --runtime-vars.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--record, --no-record",
+     "kind": "option",
+     "help": "record the run as a pipeline run of the \"Command line\" trigger when it ends, with its run record, for mage run-diff and mage reproduce.",
+     "default": "True",
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Run a pipeline, with its blocks' tests",
+     "run": "mage run demo example_pipeline",
+     "output": "--------------------------------------------------------------\n1/1 tests passed.\n--------------------------------------------------------------\n1/1 tests passed.\nBlock                    Seconds  Tests\nload_titanic                1.20  1/1 passed\nfill_in_missing_values      0.01  1/1 passed\nexport_titanic_clean        0.00  -\n2 tests in 3 blocks, all passed.\nRecorded as pipeline run 1 (mage run-diff, mage reproduce).\nPipeline run completed.\n"
+    },
+    {
+     "title": "Run it again",
+     "run": "mage run demo example_pipeline",
+     "output": "--------------------------------------------------------------\n1/1 tests passed.\n--------------------------------------------------------------\n1/1 tests passed.\nBlock                    Seconds  Tests\nload_titanic                0.66  1/1 passed\nfill_in_missing_values      0.01  1/1 passed\nexport_titanic_clean        0.00  -\n2 tests in 3 blocks, all passed.\nRecorded as pipeline run 2 (mage run-diff, mage reproduce).\nPipeline run completed.\n"
+    }
+   ]
+  },
+  {
+   "path": "run-diff",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Compare what two runs of a pipeline ran with: code (with a diff of each changed file), Python, MageML and package versions, variables, and which blocks' outputs differ.",
+   "paragraphs": [
+    "Compare what two runs of a pipeline ran with: code (with a diff of each changed file), Python, MageML and package versions, variables, and which blocks' outputs differ."
+   ],
+   "usage": "mage run-diff [OPTIONS] PROJECT_PATH PIPELINE_UUID FIRST_RUN_ID SECOND_RUN_ID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "first_run_id",
+     "kind": "argument",
+     "help": "id of the earlier pipeline run.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "second_run_id",
+     "kind": "argument",
+     "help": "id of the later pipeline run.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print the comparison as JSON.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "What changed between two runs",
+     "run": "mage run-diff demo example_pipeline 1 2",
+     "output": "Pipeline runs 1 and 2:\n- Code: the same.\n- Environment: the same.\n- Variables: the same.\n- Output of export_titanic_clean: same\n- Output of fill_in_missing_values: same\n- Output of load_titanic: same\n"
+    }
+   ]
+  },
+  {
+   "path": "run-timeline",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Show how long each block of a run waited, sat in the queue and ran.",
+   "paragraphs": [
+    "Show how long each block of a run waited, sat in the queue and ran."
+   ],
+   "usage": "mage run-timeline [OPTIONS] PROJECT_PATH PIPELINE_RUN_ID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_run_id",
+     "kind": "argument",
+     "help": "the pipeline run.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print the timeline as JSON.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "How long each block of run 1 waited and ran",
+     "run": "mage run-timeline demo 1",
+     "output": "Run 1 of example_pipeline: completed, 1.5 s; blocks waited 0.1 s, queued 0.0 s, ran 1.2 s; no block ran for 0.3 s.\nblock                   status              waited    queued       ran\nload_titanic            completed            0.1 s               1.2 s\nfill_in_missing_values  completed            0.0 s               0.0 s\nexport_titanic_clean    completed            0.0 s               0.0 s\n"
+    }
+   ]
+  },
+  {
+   "path": "rust add",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Add crates to a Rust environment, once its Cargo.toml resolves (cargo metadata).",
+   "paragraphs": [
+    "Add crates to a Rust environment, once its Cargo.toml resolves (cargo metadata)."
+   ],
+   "usage": "mage rust add [OPTIONS] CRATES...",
+   "params": [
+    {
+     "name": "crates",
+     "kind": "argument",
+     "help": "crates: regex, regex@1.11 or polars@0.55\\[lazy,sql]; without a version, the newest on crates.io.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--project",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--environment, -e",
+     "kind": "option",
+     "help": "a named environment (r_environments/<name> or rust_environments/<name>); the project's default environment when left out.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--toolchain",
+     "kind": "option",
+     "help": "also set the Rust version blocks build with.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "rust build",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Build every Rust block of the project, so runs start without compiling. Use it when deploying, or to compile the dependencies once.",
+   "paragraphs": [
+    "Build every Rust block of the project, so runs start without compiling. Use it when deploying, or to compile the dependencies once."
+   ],
+   "usage": "mage rust build [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "rust init",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Create a Rust environment, the crates Rust blocks use: the project's default in <project>/rust, or a named one in <project>/rust_environments/<name> with --environment.",
+   "paragraphs": [
+    "Create a Rust environment, the crates Rust blocks use: the project's default in <project>/rust, or a named one in <project>/rust_environments/<name> with --environment."
+   ],
+   "usage": "mage rust init [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--environment, -e",
+     "kind": "option",
+     "help": "a named environment (r_environments/<name> or rust_environments/<name>); the project's default environment when left out.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--crate, -c",
+     "kind": "option",
+     "help": "a crate every Rust block can use: regex, regex@1.11 or polars@0.55\\[lazy,sql]; without a version, the newest on crates.io. Repeat for more.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--toolchain",
+     "kind": "option",
+     "help": "the Rust version blocks build with, such as 1.98.0.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "rust status",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Check that Rust blocks can build: cargo, rustc, the workspace and its crates.",
+   "paragraphs": [
+    "Check that Rust blocks can build: cargo, rustc, the workspace and its crates."
+   ],
+   "usage": "mage rust status [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--environment, -e",
+     "kind": "option",
+     "help": "a named environment (r_environments/<name> or rust_environments/<name>); the project's default environment when left out.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Whether Rust blocks can build",
+     "run": "mage rust status demo",
+     "output": "cargo: cargo 1.98.0 (797e8a9bc 2026-08-05)\nrustc: rustc 1.98.0 (88d9e12ae 2026-08-18)\nworkspace: not created\ntarget directory: /home/me/.cache/mage/rust/target\nRust blocks: 0\nRust blocks can build.\n"
+    }
+   ]
+  },
+  {
+   "path": "service build",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Writes the build to .mage/build/<name>/ and updates services/<name>/service.lock.",
+   "paragraphs": [
+    "Writes the build to .mage/build/<name>/ and updates services/<name>/service.lock."
+   ],
+   "usage": "mage service build [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--image",
+     "kind": "option",
+     "help": "also build the Docker image.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--tag",
+     "kind": "option",
+     "help": "image tag; defaults to the service name.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--platform",
+     "kind": "option",
+     "help": "platforms to build for with --build, such as linux/amd64,linux/arm64; uses docker buildx. Several platforms need --push.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--push",
+     "kind": "option",
+     "help": "with --build, push the image to the registry its --tag names, such as icr.io/team/scoring:1.0 or docker.io/team/scoring:1.0; log in first.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--allow-breaking",
+     "kind": "option",
+     "help": "accept a change to a declared output that breaks its consumers; the reason is recorded in service.lock.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service call",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Runs a pipeline of the service and prints each block's status and the result.",
+   "paragraphs": [
+    "Runs a pipeline of the service and prints each block's status and the result."
+   ],
+   "usage": "mage service call [OPTIONS] NAME [PIPELINE]",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline",
+     "kind": "argument",
+     "help": "the pipeline; optional when the service has one.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--env",
+     "kind": "option",
+     "help": "a deployed environment; without it, the local `mage service run`.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--var",
+     "kind": "option",
+     "help": "a run variable (JSON values allowed); repeatable.",
+     "default": "[]",
+     "required": false
+    },
+    {
+     "name": "--block",
+     "kind": "option",
+     "help": "the block whose output to print; the last one with an output by default.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--wait",
+     "kind": "option",
+     "help": "seconds to wait for the run.",
+     "default": "120",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service check",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "What would stop the service from building, and what to know about it.",
+   "paragraphs": [
+    "What would stop the service from building, and what to know about it."
+   ],
+   "usage": "mage service check [OPTIONS] [NAME]",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--affected",
+     "kind": "option",
+     "help": "check the services that changed files touch, for CI.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--base",
+     "kind": "option",
+     "help": "with --affected, the Git ref the changes are against.",
+     "default": "origin/main",
+     "required": false
+    },
+    {
+     "name": "--locked",
+     "kind": "option",
+     "help": "also fail when service.lock is not the build's, for CI.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--tests",
+     "kind": "option",
+     "help": "also run the service tests, as deploy does first.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service ci",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Writes a GitHub Actions workflow that checks pull requests and deploys by rule.",
+   "paragraphs": [
+    "Writes a GitHub Actions workflow that checks pull requests and deploys by rule."
+   ],
+   "usage": "mage service ci [OPTIONS]",
+   "params": [
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--deploy",
+     "kind": "option",
+     "help": "deploy the services that define ENV on a push to BRANCH or a tag; repeatable.",
+     "default": "[]",
+     "required": false
+    },
+    {
+     "name": "--promote",
+     "kind": "option",
+     "help": "ENV's rule deploys the image SOURCE runs instead of building; repeatable.",
+     "default": "[]",
+     "required": false
+    },
+    {
+     "name": "--force, --no-force",
+     "kind": "option",
+     "help": "replace the workflow.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service deploy",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Builds, deploys to the environment's target, waits for health, rolls back on failure.",
+   "paragraphs": [
+    "Builds, deploys to the environment's target, waits for health, rolls back on failure."
+   ],
+   "usage": "mage service deploy [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--env",
+     "kind": "option",
+     "help": "the environment to deploy to.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--timeout",
+     "kind": "option",
+     "help": "seconds to wait for the service to be healthy.",
+     "default": "120",
+     "required": false
+    },
+    {
+     "name": "--allow-uncommitted",
+     "kind": "option",
+     "help": "deploy uncommitted changes; the reason is recorded on the deployment.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--if-changed",
+     "kind": "option",
+     "help": "do nothing when the environment already runs this lock with these values.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--from",
+     "kind": "option",
+     "help": "promote: deploy the image ENV runs, tested there, without building.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--allow-breaking",
+     "kind": "option",
+     "help": "accept a change to a declared output that breaks its consumers; the reason is recorded in service.lock.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--skip-tests",
+     "kind": "option",
+     "help": "deploy without running the service tests; the reason is recorded.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--savepoint, --no-savepoint",
+     "kind": "option",
+     "help": "take a savepoint of the running deployment's Kafka streams first.",
+     "default": "True",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service diff",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "The service's files the repository changed since the deployed commit.",
+   "paragraphs": [
+    "The service's files the repository changed since the deployed commit."
+   ],
+   "usage": "mage service diff [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--env",
+     "kind": "option",
+     "help": "the environment to deploy to.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service export",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Writes the build context to a folder, for a team that builds elsewhere.",
+   "paragraphs": [
+    "Writes the build context to a folder, for a team that builds elsewhere."
+   ],
+   "usage": "mage service export [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--out, -o",
+     "kind": "option",
+     "help": "folder for the build context.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--force, --no-force",
+     "kind": "option",
+     "help": "replace a non-empty folder.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service list",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "The project's services, their pipelines and where each is saved.",
+   "paragraphs": [
+    "The project's services, their pipelines and where each is saved."
+   ],
+   "usage": "mage service list [OPTIONS]",
+   "params": [
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--env",
+     "kind": "option",
+     "help": "only the services that define this environment.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "as JSON, for CI.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "The services saved in the project",
+     "run": "mage service list -p demo",
+     "output": "No services yet. Create one with: mage service new <name> --pipelines <uuid>\n"
+    }
+   ]
+  },
+  {
+   "path": "service logs",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "A run's log, or with --engine the deployed engine's own log.",
+   "paragraphs": [
+    "A run's log, or with --engine the deployed engine's own log."
+   ],
+   "usage": "mage service logs [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--env",
+     "kind": "option",
+     "help": "a deployed environment; without it, the local `mage service run`.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--run",
+     "kind": "option",
+     "help": "the run; the latest by default.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--block",
+     "kind": "option",
+     "help": "only this block's lines.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--tail",
+     "kind": "option",
+     "help": "only the last lines.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--engine",
+     "kind": "option",
+     "help": "the engine's own log (start-up, schedules, streams).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--follow, -f",
+     "kind": "option",
+     "help": "with --engine, keep printing.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service migrate",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Moves the services of pipeline_services.yaml to their own folders.",
+   "paragraphs": [
+    "Moves the services of pipeline_services.yaml to their own folders."
+   ],
+   "usage": "mage service migrate [OPTIONS]",
+   "params": [
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service models",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Each model of the service: the version built, the registry's now, its challengers.",
+   "paragraphs": [
+    "Each model of the service: the version built, the registry's now, its challengers."
+   ],
+   "usage": "mage service models [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service new",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Creates services/<name>/ with service.yaml and a dev environment.",
+   "paragraphs": [
+    "Creates services/<name>/ with service.yaml and a dev environment."
+   ],
+   "usage": "mage service new [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "service name: lowercase letters, digits and -.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--pipelines",
+     "kind": "option",
+     "help": "pipeline uuids, separated by commas.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--description",
+     "kind": "option",
+     "help": "what the service does.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service promote",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Makes a model version the one the service embeds, records who did it and when in services/<name>/promotions.yaml, and with --env deploys it (with the checks and the rollback of `mage service deploy`).",
+   "paragraphs": [
+    "Makes a model version the one the service embeds, records who did it and when in services/<name>/promotions.yaml, and with --env deploys it (with the checks and the rollback of `mage service deploy`)."
+   ],
+   "usage": "mage service promote [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--model",
+     "kind": "option",
+     "help": "the model, by its name in service.yaml.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--challenger",
+     "kind": "option",
+     "help": "promote this challenger's version.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--version",
+     "kind": "option",
+     "help": "promote this version.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--move-alias",
+     "kind": "option",
+     "help": "move the uri's alias to the version in the registry.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--reason",
+     "kind": "option",
+     "help": "recorded with it.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--env",
+     "kind": "option",
+     "help": "then build, test and deploy to this environment.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service rollback",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Runs the previous deployment of the environment again.",
+   "paragraphs": [
+    "Runs the previous deployment of the environment again."
+   ],
+   "usage": "mage service rollback [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--env",
+     "kind": "option",
+     "help": "the environment to deploy to.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service rollout",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "A model rollout's state, or pause, resume, promote or roll it back.",
+   "paragraphs": [
+    "A model rollout's state, or pause, resume, promote or roll it back."
+   ],
+   "usage": "mage service rollout [OPTIONS] NAME [ACTION] [MODEL]",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "action",
+     "kind": "argument",
+     "help": "status, or pause, resume, promote or rollback.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "model",
+     "kind": "argument",
+     "help": "the model; every one for status.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--env",
+     "kind": "option",
+     "help": "a deployed environment; without it, the local `mage service run`.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service run",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Runs the service on this machine's engine, without Docker, until Ctrl+C.",
+   "paragraphs": [
+    "Runs the service on this machine's engine, without Docker, until Ctrl+C."
+   ],
+   "usage": "mage service run [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--env",
+     "kind": "option",
+     "help": "the environment whose values to use.",
+     "default": "dev",
+     "required": false
+    },
+    {
+     "name": "--port",
+     "kind": "option",
+     "help": "the port of the service API.",
+     "default": "6790",
+     "required": false
+    },
+    {
+     "name": "--reload",
+     "kind": "option",
+     "help": "start it again, from a new build, when its files change.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service runs",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "The service's latest runs: status, source, duration and error.",
+   "paragraphs": [
+    "The service's latest runs: status, source, duration and error."
+   ],
+   "usage": "mage service runs [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--env",
+     "kind": "option",
+     "help": "a deployed environment; without it, the local `mage service run`.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    },
+    {
+     "name": "--pipeline",
+     "kind": "option",
+     "help": "only this pipeline's runs.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--status",
+     "kind": "option",
+     "help": "queued, running, completed, failed or cancelled.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--limit",
+     "kind": "option",
+     "help": "the most recent runs to show.",
+     "default": "20",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service status",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Per environment: what runs, its health, and whether it is the repository version.",
+   "paragraphs": [
+    "Per environment: what runs, its health, and whether it is the repository version."
+   ],
+   "usage": "mage service status [OPTIONS] [NAME]",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "service test",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Runs the service's stream samples through its blocks, as deploy does first.",
+   "paragraphs": [
+    "Runs the service's stream samples through its blocks, as deploy does first."
+   ],
+   "usage": "mage service test [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "shares",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "List the shares (shares.yaml) with their tables and recipients; `token` makes a recipient's token and prints its profile file (shown once); `revoke` removes a recipient's tokens.",
+   "paragraphs": [
+    "List the shares (shares.yaml) with their tables and recipients; `token` makes a recipient's token and prints its profile file (shown once); `revoke` removes a recipient's tokens."
+   ],
+   "usage": "mage shares [OPTIONS] PROJECT_PATH [ACTION] [SHARE] [RECIPIENT]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "action",
+     "kind": "argument",
+     "help": "token or revoke.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "share",
+     "kind": "argument",
+     "help": "the share, as in shares.yaml.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "recipient",
+     "kind": "argument",
+     "help": "a recipient of the share.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--days",
+     "kind": "option",
+     "help": "how long a new token lasts.",
+     "default": "365",
+     "required": false
+    },
+    {
+     "name": "--endpoint",
+     "kind": "option",
+     "help": "the server address recipients reach, ending in /delta-sharing (default: MAGE_PUBLIC_HOST/delta-sharing).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--output",
+     "kind": "option",
+     "help": "write the profile file here.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "The tables shared from the project",
+     "run": "mage shares demo",
+     "output": "No shares: add shares.yaml (see the Delta Sharing docs).\n"
+    }
+   ]
+  },
+  {
+   "path": "spark-stream",
+   "page": "services-and-sharing",
+   "hidden": false,
+   "purpose": "Run a streaming pipeline on Spark Structured Streaming over Spark Connect: its Kafka source, Python stream blocks (by the engine's own worker code) and Kafka sink. Positions live in the checkpoint. Prints the query's progress until it fails or Ctrl-C stops it.",
+   "paragraphs": [
+    "Run a streaming pipeline on Spark Structured Streaming over Spark Connect: its Kafka source, Python stream blocks (by the engine's own worker code) and Kafka sink. Positions live in the checkpoint. Prints the query's progress until it fails or Ctrl-C stops it."
+   ],
+   "usage": "mage spark-stream [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the streaming pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--remote",
+     "kind": "option",
+     "help": "the Spark Connect server, sc://host:15002.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--checkpoint",
+     "kind": "option",
+     "help": "where Spark keeps the positions: a durable path it writes.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--env",
+     "kind": "option",
+     "help": "a variable the settings read, as NAME=value; repeatable.",
+     "default": "[]",
+     "required": false
+    },
+    {
+     "name": "--check",
+     "kind": "option",
+     "help": "say what differs, then stop.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--every",
+     "kind": "option",
+     "help": "seconds between progress lines.",
+     "default": "10",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "start",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Start the MageML server and UI.",
+   "paragraphs": [
+    "Start the MageML server and UI."
+   ],
+   "usage": "mage start [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project to be loaded.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--host",
+     "kind": "option",
+     "help": "specify the host.",
+     "default": "localhost",
+     "required": false
+    },
+    {
+     "name": "--port",
+     "kind": "option",
+     "help": "specify the port.",
+     "default": "6789",
+     "required": false
+    },
+    {
+     "name": "--manage-instance",
+     "kind": "option",
+     "help": "",
+     "default": "0",
+     "required": false
+    },
+    {
+     "name": "--dbt-docs-instance",
+     "kind": "option",
+     "help": "",
+     "default": "0",
+     "required": false
+    },
+    {
+     "name": "--instance-type",
+     "kind": "option",
+     "help": "specify the instance type.",
+     "default": "server_and_scheduler",
+     "required": false
+    },
+    {
+     "name": "--project-type",
+     "kind": "option",
+     "help": "create project of this type if does not exist, options are main, sub, or standalone",
+     "default": "standalone",
+     "required": false
+    },
+    {
+     "name": "--cluster-type",
+     "kind": "option",
+     "help": "type of instance to create for workspace management",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project-uuid",
+     "kind": "option",
+     "help": "set project uuid for the repo that is being started",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "storage clean",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Removes what can go: what a running build, run or worker holds is left.",
+   "paragraphs": [
+    "Removes what can go: what a running build, run or worker holds is left."
+   ],
+   "usage": "mage storage clean [OPTIONS]",
+   "params": [
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "a MageML project, for its engine folders and block outputs too.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--older-than",
+     "kind": "option",
+     "help": "days without use after which an item can go.",
+     "default": "14.0",
+     "required": false
+    },
+    {
+     "name": "--all",
+     "kind": "option",
+     "help": "also the dependencies Rust blocks share (they build again).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--area",
+     "kind": "option",
+     "help": "only these areas (repeat): rust_builds, environments, project_run, project_triggers, ..., block_outputs.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--dry-run",
+     "kind": "option",
+     "help": "say what would go; remove nothing.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "storage show",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "How much room each area takes, and how much of it can go.",
+   "paragraphs": [
+    "How much room each area takes, and how much of it can go."
+   ],
+   "usage": "mage storage show [OPTIONS]",
+   "params": [
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "a MageML project, for its engine folders and block outputs too.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--older-than",
+     "kind": "option",
+     "help": "days without use after which an item can go.",
+     "default": "14.0",
+     "required": false
+    },
+    {
+     "name": "--all",
+     "kind": "option",
+     "help": "also the dependencies Rust blocks share (they build again).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--items",
+     "kind": "option",
+     "help": "list each area's items.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "verify-fusion",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Run a pipeline block by block, then with block fusion, and compare every block's stored outputs. Names the first block whose output differs. Both runs execute the whole pipeline, so exporters write twice.",
+   "paragraphs": [
+    "Run a pipeline block by block, then with block fusion, and compare every block's stored outputs. Names the first block whose output differs. Both runs execute the whole pipeline, so exporters write twice."
+   ],
+   "usage": "mage verify-fusion [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "uuid of the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--runtime-vars",
+     "kind": "option",
+     "help": "specify runtime variables. These will overwrite the pipeline global variables.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--yes, -y",
+     "kind": "option",
+     "help": "run without asking first.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--report",
+     "kind": "option",
+     "help": "also write the result as JSON here.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--exact, --no-exact",
+     "kind": "option",
+     "help": "count floats that differ only by rounding as a difference.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Check that fused blocks give the outputs they give one by one",
+     "run": "mage verify-fusion demo example_pipeline --yes",
+     "output": "Verify fusion: block by block: pipeline run 3.\nVerify fusion: fused: pipeline run 4.\nStage 1: load_titanic -> fill_in_missing_values -> export_titanic_clean\n  load_titanic            same\n  fill_in_missing_values  same\n  export_titanic_clean    same\nFusion verified: every output is the same. (Verify fusion: block by block completed, Verify fusion: fused completed)\nINFO:example_pipeline/2/20261208T030920_751247:{\"cpu\": 2.1025390625, \"cpu_total\": 14, \"cpu_usage\": 0.15018136160714285, \"memory\": 16099.75, \"memory_total\": 24576.0, \"memory_usage\": 0.6551005045572916, \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"level\": \"INFO\", \"message\": \"Pipeline example_pipeline for run 3 in schedule 2 is alive.\", \"timestamp\": 1796699360.83604, \"uuid\": \"ad6580d18cb84de0961964a8320babde\"}\nINFO:example_pipeline/2/20261208T030920_751247:{\"block_run_id\": 7, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"level\": \"INFO\", \"message\": \"Execute PipelineRun 3, BlockRun 7: pipeline example_pipeline block load_titanic\", \"timestamp\": 1796699361.16221, \"uuid\": \"19d857cd504f4b8da7f0b0bf67667e78\"}\nINFO:example_pipeline/2/20261208T030920_751247/load_titanic:{\"block_run_id\": 7, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"block_type\": \"data_loader\", \"level\": \"INFO\", \"message\": \"Start executing block with BlockExecutor.\", \"timestamp\": 1796699361.166444, \"uuid\": \"f700f39526ec4f6080c82030181f5e81\"}\nINFO:example_pipeline/2/20261208T030920_751247/load_titanic:{\"block_run_id\": 7, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"block_type\": \"data_loader\", \"level\": \"INFO\", \"message\": \"--------------------------------------------------------------\", \"timestamp\": 1796699361.80801, \"uuid\": \"bf94a56844254834940fa7ae4066e7f8\"}\nINFO:example_pipeline/2/20261208T030920_751247/load_titanic:{\"block_run_id\": 7, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"block_type\": \"data_loader\", \"level\": \"INFO\", \"message\": \"1/1 tests passed.\", \"timestamp\": 1796699361.808138, \"uuid\": \"3e45ee9709114fc0974dfede3ddbed00\"}\nINFO:example_pipeline/2/20261208T030920_751247/load_titanic:{\"block_run_id\": 7, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"block_type\": \"data_loader\", \"level\": \"INFO\", \"message\": \"Finish executing block with BlockExecutor.\", \"timestamp\": 1796699361.813727, \"uuid\": \"48613fd7f3724071b084b707b91640b9\"}\nINFO:example_pipeline/2/20261208T030920_751247:{\"block_run_id\": 7, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"level\": \"INFO\", \"message\": \"BlockRun 7 (block_uuid: load_titanic) completes.\", \"timestamp\": 1796699361.816195, \"uuid\": \"f8c7649e406448369aee65649671da06\"}\nINFO:example_pipeline/2/20261208T030920_751247:{\"cpu\": 2.1025390625, \"cpu_total\": 14, \"cpu_usage\": 0.15018136160714285, \"memory\": 16076.703125, \"memory_total\": 24576.0, \"memory_usage\": 0.6541627248128256, \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"level\": \"INFO\", \"message\": \"Pipeline example_pipeline for run 3 in schedule 2 is alive.\", \"timestamp\": 1796699361.945218, \"uuid\": \"3b0d8b7b69b241c5a7d6d0bf8a783ebf\"}\nINFO:example_pipeline/2/20261208T030920_751247:{\"block_run_id\": 8, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"level\": \"INFO\", \"message\": \"Execute PipelineRun 3, BlockRun 8: pipeline example_pipeline block fill_in_missing_values\", \"timestamp\": 1796699362.268898, \"uuid\": \"477f369f57ed4f91afb2cd51e23fdd92\"}\nINFO:example_pipeline/2/20261208T030920_751247/fill_in_missing_values:{\"block_run_id\": 8, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"block_type\": \"transformer\", \"level\": \"INFO\", \"message\": \"Start executing block with BlockExecutor.\", \"timestamp\": 1796699362.272785, \"uuid\": \"c9c07677d24644a686b7787ec46a5d1b\"}\nINFO:example_pipeline/2/20261208T030920_751247/fill_in_missing_values:{\"block_run_id\": 8, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"block_type\": \"transformer\", \"level\": \"INFO\", \"message\": \"--------------------------------------------------------------\", \"timestamp\": 1796699362.55908, \"uuid\": \"f46c092d27b747038284277c78f71104\"}\nINFO:example_pipeline/2/20261208T030920_751247/fill_in_missing_values:{\"block_run_id\": 8, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"block_type\": \"transformer\", \"level\": \"INFO\", \"message\": \"1/1 tests passed.\", \"timestamp\": 1796699362.559173, \"uuid\": \"6262ca4e14a948b1a07c13c2a4a58915\"}\nINFO:example_pipeline/2/20261208T030920_751247/fill_in_missing_values:{\"block_run_id\": 8, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"block_type\": \"transformer\", \"level\": \"INFO\", \"message\": \"Finish executing block with BlockExecutor.\", \"timestamp\": 1796699362.564267, \"uuid\": \"765bbf81f62d412ebef046bec66adffd\"}\nINFO:example_pipeline/2/20261208T030920_751247:{\"block_run_id\": 8, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"level\": \"INFO\", \"message\": \"BlockRun 8 (block_uuid: fill_in_missing_values) completes.\", \"timestamp\": 1796699362.566498, \"uuid\": \"ec9efcb17608454fa75ba1d719eca883\"}\nINFO:example_pipeline/2/20261208T030920_751247:{\"cpu\": 2.1025390625, \"cpu_total\": 14, \"cpu_usage\": 0.15018136160714285, \"memory\": 16082.265625, \"memory_total\": 24576.0, \"memory_usage\": 0.6543890635172526, \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"level\": \"INFO\", \"message\": \"Pipeline example_pipeline for run 3 in schedule 2 is alive.\", \"timestamp\": 1796699362.682946, \"uuid\": \"a269c7d04c874d468c8d004060d89571\"}\nINFO:example_pipeline/2/20261208T030920_751247:{\"block_run_id\": 9, \"block_uuid\": \"export_titanic_clean\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"level\": \"INFO\", \"message\": \"Execute PipelineRun 3, BlockRun 9: pipeline example_pipeline block export_titanic_clean\", \"timestamp\": 1796699362.997545, \"uuid\": \"13999934662441679232e0d8b0112fad\"}\nINFO:example_pipeline/2/20261208T030920_751247/export_titanic_clean:{\"block_run_id\": 9, \"block_uuid\": \"export_titanic_clean\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"block_type\": \"data_exporter\", \"level\": \"INFO\", \"message\": \"Start executing block with BlockExecutor.\", \"timestamp\": 1796699363.001408, \"uuid\": \"d161d153b6cc4d31a3f4227e3a294a97\"}\nINFO:example_pipeline/2/20261208T030920_751247/export_titanic_clean:{\"block_run_id\": 9, \"block_uuid\": \"export_titanic_clean\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"block_type\": \"data_exporter\", \"level\": \"INFO\", \"message\": \"Finish executing block with BlockExecutor.\", \"timestamp\": 1796699363.25131, \"uuid\": \"603b212afce546fbbf26caada44c1446\"}\nINFO:example_pipeline/2/20261208T030920_751247:{\"block_run_id\": 9, \"block_uuid\": \"export_titanic_clean\", \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"level\": \"INFO\", \"message\": \"BlockRun 9 (block_uuid: export_titanic_clean) completes.\", \"timestamp\": 1796699363.253683, \"uuid\": \"58f3c9fa9afe4d8ba082129b545e4f09\"}\nINFO:example_pipeline/2/20261208T030920_751247:{\"cpu\": 2.1025390625, \"cpu_total\": 14, \"cpu_usage\": 0.15018136160714285, \"memory\": 16120.0, \"memory_total\": 24576.0, \"memory_usage\": 0.6559244791666666, \"pipeline_run_id\": 3, \"pipeline_schedule_id\": 2, \"pipeline_uuid\": \"example_pipeline\", \"level\": \"INFO\", \"message\": \"Pipeline example_pipeline for run 3 in schedule 2 is alive.\", \"timestamp\": 1796699363.366609, \"uuid\": \"bc675b282eeb409b8accb2c0aad6c8fb\"}\nINFO:example_pipeline/3/20261208T030920_751247:{\"cpu\": 2.1025390625, \"cpu_total\": 14, \"cpu_usage\": 0.15018136160714285, \"memory\": 16119.65625, \"memory_total\": 24576.0, \"memory_usage\": 0.6559104919433594, \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"level\": \"INFO\", \"message\": \"Pipeline example_pipeline for run 4 in schedule 3 is alive.\", \"timestamp\": 1796699363.375929, \"uuid\": \"d7d51685e2b9470a84e98d7c460c7060\"}\nINFO:example_pipeline/3/20261208T030920_751247:{\"block_run_id\": 10, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"level\": \"INFO\", \"message\": \"Execute PipelineRun 4, BlockRun 10: pipeline example_pipeline block load_titanic, in stage 4_10\", \"timestamp\": 1796699363.703551, \"uuid\": \"96257d4af65c40d2b4ad2d77782e8bc2\"}\nINFO:example_pipeline/3/20261208T030920_751247/load_titanic:{\"block_run_id\": 10, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"block_type\": \"data_loader\", \"level\": \"INFO\", \"message\": \"Start executing block with BlockExecutor.\", \"timestamp\": 1796699363.704451, \"uuid\": \"991add647bba412198e17bb44aee819e\"}\nINFO:example_pipeline/3/20261208T030920_751247/load_titanic:{\"block_run_id\": 10, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"block_type\": \"data_loader\", \"level\": \"INFO\", \"message\": \"--------------------------------------------------------------\", \"timestamp\": 1796699364.330298, \"uuid\": \"dcfa3802af1140c7abafb5a29c05fb1d\"}\nINFO:example_pipeline/3/20261208T030920_751247/load_titanic:{\"block_run_id\": 10, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"block_type\": \"data_loader\", \"level\": \"INFO\", \"message\": \"1/1 tests passed.\", \"timestamp\": 1796699364.330399, \"uuid\": \"eb96eea99dc04031bb946e1af83ef822\"}\nINFO:example_pipeline/3/20261208T030920_751247/load_titanic:{\"block_run_id\": 10, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"block_type\": \"data_loader\", \"level\": \"INFO\", \"message\": \"Finish executing block with BlockExecutor.\", \"timestamp\": 1796699364.335411, \"uuid\": \"247d199e1a3a4e8689457c58e1828761\"}\nINFO:example_pipeline/3/20261208T030920_751247:{\"block_run_id\": 10, \"block_uuid\": \"load_titanic\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"level\": \"INFO\", \"message\": \"BlockRun 10 (block_uuid: load_titanic) completes.\", \"timestamp\": 1796699364.337435, \"uuid\": \"9a1cb8e27e4d486dbb9d88210c2a5623\"}\nINFO:example_pipeline/3/20261208T030920_751247:{\"block_run_id\": 11, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"level\": \"INFO\", \"message\": \"Execute PipelineRun 4, BlockRun 11: pipeline example_pipeline block fill_in_missing_values, in stage 4_10\", \"timestamp\": 1796699364.362031, \"uuid\": \"d297fde35a764132a6760d718e9a45b3\"}\nINFO:example_pipeline/3/20261208T030920_751247/fill_in_missing_values:{\"block_run_id\": 11, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"block_type\": \"transformer\", \"level\": \"INFO\", \"message\": \"Start executing block with BlockExecutor.\", \"timestamp\": 1796699364.362797, \"uuid\": \"0fd80d53d8c8428ebc9e30a67c1bb1a4\"}\nINFO:example_pipeline/3/20261208T030920_751247/fill_in_missing_values:{\"block_run_id\": 11, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"block_type\": \"transformer\", \"level\": \"INFO\", \"message\": \"--------------------------------------------------------------\", \"timestamp\": 1796699364.371215, \"uuid\": \"8413767cafb54d7da3bf975e4aeeb86e\"}\nINFO:example_pipeline/3/20261208T030920_751247/fill_in_missing_values:{\"block_run_id\": 11, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"block_type\": \"transformer\", \"level\": \"INFO\", \"message\": \"1/1 tests passed.\", \"timestamp\": 1796699364.371279, \"uuid\": \"6b70ce727ff2468c9ee34e279df8fdeb\"}\nINFO:example_pipeline/3/20261208T030920_751247/fill_in_missing_values:{\"block_run_id\": 11, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"block_type\": \"transformer\", \"level\": \"INFO\", \"message\": \"Finish executing block with BlockExecutor.\", \"timestamp\": 1796699364.371612, \"uuid\": \"c4b25c9ea1d74a85a3725afc41f198e1\"}\nINFO:example_pipeline/3/20261208T030920_751247:{\"block_run_id\": 11, \"block_uuid\": \"fill_in_missing_values\", \"pipeline_run_id\": 4, \"pipeline_schedule_id\": 3, \"pipeline_uuid\": \"example_pipeline\", \"stage\": \"4_10\", \"level\": \"INFO\", \"message\": \"BlockRun 11 (block_uuid: fill_in_missing_values) completes.\", \"timestamp\": 1796699364.372735, \"uuid\": \"cc915fa893cf476a8f1378b91979a037\"}\n"
+    }
+   ]
+  },
+  {
+   "path": "workers assign",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Sets the Python worker of several blocks, or of a whole chain, at once.",
+   "paragraphs": [
+    "Sets the Python worker of several blocks, or of a whole chain, at once."
+   ],
+   "usage": "mage workers assign [OPTIONS] WORKER PIPELINE_UUID",
+   "params": [
+    {
+     "name": "worker",
+     "kind": "argument",
+     "help": "a worker, mage for MageML's Python, or pipeline for the pipeline's.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--blocks",
+     "kind": "option",
+     "help": "the blocks, comma separated.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--chain",
+     "kind": "option",
+     "help": "a block: every block of its chain, as compiling plans it.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "workers list",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "The project's Python workers and whether each is prepared for its lock.",
+   "paragraphs": [
+    "The project's Python workers and whether each is prepared for its lock."
+   ],
+   "usage": "mage workers list [OPTIONS]",
+   "params": [
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "The project's Python workers",
+     "run": "mage workers list -p demo",
+     "output": "No Python workers: add one with mage workers new <name> --template feast, or a uv project in python_workers/<name>/.\n"
+    }
+   ]
+  },
+  {
+   "path": "workers new",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Adds a Python worker in python_workers/<name>/ from a template, locked and prepared.",
+   "paragraphs": [
+    "Adds a Python worker in python_workers/<name>/ from a template, locked and prepared."
+   ],
+   "usage": "mage workers new [OPTIONS] NAME",
+   "params": [
+    {
+     "name": "name",
+     "kind": "argument",
+     "help": "its name in YAML, such as feast.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--template",
+     "kind": "option",
+     "help": "what it starts with: empty, feast, mlflow, ml-inference or polars.",
+     "default": "empty",
+     "required": false
+    },
+    {
+     "name": "--label",
+     "kind": "option",
+     "help": "the name the editor shows, such as \"Feast worker\"; the template's by default.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--prepare, --no-prepare",
+     "kind": "option",
+     "help": "lock and prepare it now.",
+     "default": "True",
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "workers prepare",
+   "page": "environments",
+   "hidden": false,
+   "purpose": "Builds each worker's environment from its uv.lock (uv sync --locked).",
+   "paragraphs": [
+    "Builds each worker's environment from its uv.lock (uv sync --locked)."
+   ],
+   "usage": "mage workers prepare [OPTIONS] [NAMES]...",
+   "params": [
+    {
+     "name": "names",
+     "kind": "argument",
+     "help": "the workers; all of them by default.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--project, -p",
+     "kind": "option",
+     "help": "path of the MageML project.",
+     "default": ".",
+     "required": false
+    }
+   ],
+   "examples": []
+  }
+ ]
+}

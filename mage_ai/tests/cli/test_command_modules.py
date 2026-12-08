@@ -6,7 +6,8 @@ from pathlib import Path
 import typer
 
 CLI = Path(__file__).resolve().parents[2] / 'cli'
-NOT_COMMANDS = {'__init__', 'app', 'main', 'utils', 'reference'}
+# launch and python_cli start the CLI; they register no commands.
+NOT_COMMANDS = {'__init__', 'app', 'main', 'utils', 'reference', 'launch', 'python_cli'}
 
 
 class CommandModulesTest(unittest.TestCase):

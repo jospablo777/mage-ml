@@ -18,6 +18,7 @@ members = [
     "column-atlas-native",
     "mage-integrations",
     "mage-ml",
+    "mageml-cli",
     "mageml-engine",
     "mageml-singer-python",
 ]
@@ -4764,6 +4765,7 @@ dependencies = [
     { name = "jupyter-client" },
     { name = "jupyter-server" },
     { name = "ldap3" },
+    { name = "mageml-cli" },
     { name = "memory-profiler" },
     { name = "nbconvert" },
     { name = "newrelic" },
@@ -5170,6 +5172,7 @@ requires-dist = [
     { name = "mage-ml", extras = ["spark"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["streaming"], marker = "extra == 'all'" },
     { name = "mage-ml", extras = ["trino"], marker = "extra == 'all'" },
+    { name = "mageml-cli", editable = "rust/mageml_cli" },
     { name = "mageml-engine", marker = "extra == 'integrations'", editable = "packages/mageml-engine" },
     { name = "mageml-engine", marker = "extra == 'services'", editable = "packages/mageml-engine" },
     { name = "memory-profiler" },
@@ -5273,6 +5276,11 @@ dev = [
     { name = "pytest-xdist" },
     { name = "ruff" },
 ]
+
+[[package]]
+name = "mageml-cli"
+version = "0.1.0"
+source = { editable = "rust/mageml_cli" }
 
 [[package]]
 name = "mageml-engine"
