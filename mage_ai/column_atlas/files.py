@@ -356,7 +356,7 @@ class _FileLock:
         self.handle = None
 
     def __enter__(self):
-        self.handle = open(self.path, 'a+')
+        self.handle = open(self.path, 'a+', encoding='utf-8')
         # A lock in use is never old enough for _make_room to delete.
         os.utime(self.path)
         try:
