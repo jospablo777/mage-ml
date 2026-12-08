@@ -1,0 +1,32 @@
+name: Cache janitor
+
+# Deletes Actions caches that a newer entry of the same cache replaced, so usage stays under
+# the budget above which new caches do not save (scripts/ci/cache_janitor.py). Fails, with
+# the largest caches named, when the newest entries alone exceed it.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_run:
+    workflows: ["Build and test"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: cache-janitor
+  cancel-in-progress: false
+
+jobs:
+  janitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Delete superseded caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/cache_janitor.py --repo "${{ github.repository }}" --budget-gb 9.5
