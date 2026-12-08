@@ -9,11 +9,26 @@
 set -euo pipefail
 name=$1
 folder=$2
-run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=10" \
-  -q '[.artifacts[] | select(.expired == false)][0].workflow_run.id // empty')
+# A failed request to GitHub's API (a 502 now and then) is asked again before building.
+run=""
+for attempt in 1 2 3; do
+  if run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=10" \
+      -q '[.artifacts[] | select(.expired == false)][0].workflow_run.id // empty'); then
+    break
+  fi
+  run=""
+  sleep $((attempt * 10))
+done
 if [ -z "$run" ]; then
   echo "No earlier build named $name: building it."
   exit 1
 fi
-gh run download "$run" -n "$name" -D "$folder"
-echo "Reused $name from run $run."
+for attempt in 1 2 3; do
+  if gh run download "$run" -n "$name" -D "$folder"; then
+    echo "Reused $name from run $run."
+    exit 0
+  fi
+  sleep $((attempt * 10))
+done
+echo "Downloading $name failed: building it."
+exit 1
