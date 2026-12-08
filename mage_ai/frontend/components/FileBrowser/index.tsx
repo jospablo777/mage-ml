@@ -30,7 +30,6 @@ import PopupMenu from '@oracle/components/PopupMenu';
 import Text from '@oracle/elements/Text';
 import UploadFiles from './UploadFiles';
 import api from '@api';
-import useProject from '@utils/models/project/useProject';
 import useStatus from '@utils/models/status/useStatus';
 import {
   CUSTOM_EVENT_NAME_FOLDER_EXPAND,
@@ -38,7 +37,6 @@ import {
 import { ContainerStyle } from './index.style';
 import { ContextAreaProps } from '@components/ContextMenu';
 import { DEBUG } from '@utils/environment';
-import { DBT } from '@oracle/icons';
 import { HEADER_Z_INDEX } from '@components/constants';
 import { ProjectTypeEnum } from '@interfaces/ProjectType';
 import { UNIT } from '@oracle/styles/units/spacing';
@@ -88,14 +86,27 @@ export enum FileContextEnum {
   PIPELINE = 'pipeline',
 }
 
+// Whether the folder may hold Parquet files: one is in the tree as loaded, or a subfolder is
+// not loaded yet (the tree loads nested folders as they open). The server says when a folder
+// holds none.
+function holdsParquetFiles(folder: FileType): boolean {
+  if (!folder?.children?.length) {
+    return true;
+  }
+  return folder.children.some((child: FileType) => {
+    if ('children' in child) {
+      return !child.children?.length || holdsParquetFiles(child);
+    }
+    return String(child?.name || '').toLowerCase().endsWith('.parquet');
+  });
+}
+
 function FileBrowser({
   // eslint-disable-next-line react/prop-types
   allowDbtModelSelect,  // included in FolderSharedProps
   addNewBlock,
-  blocks = [],
   deleteWidget,
   disableContextMenu,
-  fetchAutocompleteItems,
   fetchFiles: fetchFileTree,
   fetchPipeline,
   files,
@@ -109,8 +120,6 @@ function FileBrowser({
   onSelectBlockFile,  // included in FolderSharedProps
   // eslint-disable-next-line react/prop-types
   openFile,           // included in FolderSharedProps
-  // eslint-disable-next-line react/prop-types
-  openSidekickView,   // included in FolderSharedProps
   pipeline,
   renderAfterContent,
   showError,
@@ -119,7 +128,6 @@ function FileBrowser({
   showHiddenFiles,
   showHiddenFilesSetting,
   uuid: uuidFileBrowser,
-  widgets = [],
 }: FileBrowserProps, ref) {
   const renderRef = useRef(0);
   DEBUG(() => {
@@ -129,7 +137,6 @@ function FileBrowser({
 
   const cursorRef = useRef(null);
   const timeout = useRef(null);
-  const refView = useRef(null);
   const themeContext = useContext(ThemeContext);
   const [coordinates, setCoordinates] = useState<{
     x: number;
@@ -138,7 +145,6 @@ function FileBrowser({
   const [draggingFile, setDraggingFile] = useState<FileType>(null);
   const [selectedFile, setSelectedFile] = useState<FileType>(null);
   const [reloadCount, setReloadCount] = useState(0);
-  const [highlightedMenuIndex, setHighlightedMenuIndex] = useState(null);
 
   useEffect(() => {
     setReloadCount(prev => prev + 1);
@@ -148,11 +154,6 @@ function FileBrowser({
     selectedFile,
   ]);
 
-  const {
-    featureEnabled,
-    featureUUIDs,
-    project,
-  } = useProject();
   const { status } = useStatus();
 
   const [downloadFile] = useMutation(
@@ -210,8 +211,6 @@ function FileBrowser({
   const [deleteBlockFile] = useMutation(
     ({
       block: {
-        language,
-        type,
         uuid,
       },
       file,
@@ -525,6 +524,17 @@ function FileBrowser({
     }
 
     const items = [];
+    if (selectedFolder && holdsParquetFiles(selectedFolder)) {
+      // A partitioned dataset (year=2026/month=01/...parquet) as one table in Column Atlas.
+      items.push({
+        label: () => 'Open as table',
+        onClick: () => {
+          const fp = getFullPath(selectedFolder);
+          onClickFile(`${fp}${osPath.sep}`, selectedFolder);
+        },
+        uuid: 'open_folder_as_table',
+      });
+    }
     if (selectedFolder) {
       items.push(...[
         {
@@ -734,6 +744,9 @@ function FileBrowser({
     if (y + menuHeight >= window.innerHeight) {
       yFinal = y - menuHeight;
     }
+    // Inside the window: a tall menu opened low in the tree went above its top, and its
+    // first items could not be reached.
+    yFinal = Math.max(UNIT, Math.min(yFinal, window.innerHeight - menuHeight - UNIT));
 
     return (
       createPortal(

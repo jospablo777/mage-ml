@@ -15,9 +15,16 @@ function endsWithAny(path: string | null | undefined, extensions: string[]): boo
   return extensions.some(extension => lower.endsWith(extension));
 }
 
+// A folder of Parquet files (a partitioned dataset), opened from the file tree's menu: its
+// path ends with a slash.
+export function isDataFolderPath(path?: string | null): boolean {
+  return decodeURIComponent(path || '').endsWith('/');
+}
+
 // Opens as a table first.
 export function isDataFilePath(path?: string | null): boolean {
-  return endsWithAny(path, [...DIRECT, ...TEXT, ...COMPRESSED, ...WORKBOOKS]);
+  return isDataFolderPath(path)
+    || endsWithAny(path, [...DIRECT, ...TEXT, ...COMPRESSED, ...WORKBOOKS]);
 }
 
 // Has text a reader may open instead.

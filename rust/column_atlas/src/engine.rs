@@ -102,6 +102,39 @@ pub(crate) fn has_extension(path: &str, extensions: &[&str]) -> bool {
         .is_some_and(|found| extensions.iter().any(|e| found.eq_ignore_ascii_case(e)))
 }
 
+/// The first Parquet file under `folder`, depth first in name order; None when it holds
+/// none. A folder of Parquet files (`year=2026/month=01/part-0.parquet`, as Spark, Hive and
+/// Polars write a partitioned dataset) opens as one table, its `key=value` folders as columns.
+pub(crate) fn first_parquet_file(folder: &std::path::Path) -> Option<std::path::PathBuf> {
+    fn visit(folder: &std::path::Path, depth: usize) -> Option<std::path::PathBuf> {
+        if depth > 16 {
+            return None;
+        }
+        let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(folder)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| {
+                // Hidden and temporary files (_SUCCESS, .crc) are not data.
+                path.file_name()
+                    .and_then(std::ffi::OsStr::to_str)
+                    .is_some_and(|name| !name.starts_with(['.', '_']))
+            })
+            .collect();
+        entries.sort();
+        for path in &entries {
+            if path.is_file() && has_extension(&path.to_string_lossy(), &["parquet"]) {
+                return Some(path.clone());
+            }
+        }
+        entries
+            .iter()
+            .filter(|path| path.is_dir())
+            .find_map(|path| visit(path, depth + 1))
+    }
+    visit(folder, 0)
+}
+
 /// Whether a file is Arrow IPC (by its extension), not Parquet.
 pub(crate) fn is_ipc(path: &str) -> bool {
     has_extension(path, &["arrow", "ipc", "feather"])
@@ -116,7 +149,11 @@ impl Table {
 
     fn open_unguarded(path: &str, order_cache_bytes: usize) -> Result<Self, AtlasError> {
         let file = std::path::Path::new(path);
-        if !file.is_file() {
+        if file.is_dir() {
+            if first_parquet_file(file).is_none() {
+                return Err(AtlasError::invalid("The folder holds no Parquet files"));
+            }
+        } else if !file.is_file() {
             return Err(AtlasError::invalid("The output file does not exist"));
         }
         let mut table = Table {
@@ -159,7 +196,14 @@ impl Table {
                 .map(polars::prelude::PlSmallStr::to_string)
                 .unwrap_or_default();
         }
-        let Ok(file) = std::fs::File::open(&self.path) else {
+        // A folder's: its first file's, as its files share one schema.
+        let folder = std::path::Path::new(&self.path);
+        let first = if folder.is_dir() {
+            first_parquet_file(folder)
+        } else {
+            Some(folder.to_path_buf())
+        };
+        let Some(Ok(file)) = first.map(std::fs::File::open) else {
             return String::new();
         };
         let mut reader = ParquetReader::new(file);
@@ -196,6 +240,33 @@ impl Table {
                 UnifiedScanArgs::default(),
             )
             .map_err(|error| self.error(error));
+        }
+        if std::path::Path::new(&self.path).is_dir() {
+            // Its Parquet files, by a glob: a directory scan took marker files too (Spark's
+            // .crc) and refused the mix of extensions. Hive folders become columns.
+            let folder = std::path::Path::new(&self.path);
+            let pattern = folder.join("**").join("*.parquet");
+            let frame = LazyFrame::scan_parquet(
+                PlRefPath::from(pattern.to_string_lossy().as_ref()),
+                ScanArgsParquet {
+                    hive_options: HiveOptions::new_enabled(),
+                    glob: true,
+                    ..ScanArgsParquet::default()
+                },
+            )
+            .map_err(|error| self.error(error))?;
+            // Polars reads key=value folders above the dataset too (a project in a folder
+            // named team=data): those are not its partitions.
+            let above: Vec<PlSmallStr> = folder
+                .components()
+                .filter_map(|part| part.as_os_str().to_str()?.split_once('=').map(|(k, _)| k))
+                .map(PlSmallStr::from)
+                .collect();
+            return Ok(if above.is_empty() {
+                frame
+            } else {
+                frame.drop(by_name(above, false, false))
+            });
         }
         LazyFrame::scan_parquet(
             PlRefPath::from(self.path.as_str()),

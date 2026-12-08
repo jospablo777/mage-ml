@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import {
   isDataFilePath,
+  isDataFolderPath,
   isTableFilePath,
   isTextDataFilePath,
 } from '../../components/ColumnAtlas/paths.ts';
@@ -28,4 +29,12 @@ test('text is offered for uncompressed text formats only', () => {
   for (const path of ['a.csv.gz', 'a.xlsx', 'a.parquet']) {
     assert.ok(!isTextDataFilePath(path), path);
   }
+});
+
+test('a folder path ends with a slash, encoded or not, and opens as a table', () => {
+  assert.ok(isDataFolderPath('data/sales/'));
+  assert.ok(isDataFolderPath(encodeURIComponent('data/sales/')));
+  assert.ok(isDataFilePath('data/sales/'));
+  assert.ok(!isDataFolderPath('data/sales'));
+  assert.ok(!isDataFolderPath(null));
 });

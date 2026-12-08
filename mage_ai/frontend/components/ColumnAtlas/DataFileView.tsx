@@ -182,7 +182,7 @@ export function DataFileView({ filePath: encodedPath, onOpenText }: DataFileView
     return () => window.removeEventListener('resize', measure);
   }, [state.kind]);
 
-  const name = filePath.split('/').pop();
+  const name = filePath.replace(/\/+$/, '').split('/').pop();
   const bytes = state.kind === 'ready'
     ? state.metadata.file_bytes
     : state.kind === 'reading' ? state.reading.bytes : null;

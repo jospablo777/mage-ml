@@ -259,6 +259,37 @@ class SourceTest(DBTestCase):
         self.assertEqual(resolved.path, os.path.realpath(self.data / 'out.parquet'))
         self.assertEqual(resolved.label, 'out.parquet')
 
+    def test_a_folder_of_parquet_files_is_one_table(self):
+        import json
+
+        import pandas as pd
+        from column_atlas_native import NativeTable
+
+        for year, ids in ((2025, [1, 2]), (2026, [3])):
+            folder = self.data / 'sales' / f'year={year}'
+            folder.mkdir(parents=True)
+            pd.DataFrame(dict(id=ids)).to_parquet(folder / 'part-0.parquet')
+        (self.data / 'sales' / '_SUCCESS').write_text('')
+        source = files.parse_file_source(dict(file_path='f1_data/sales/'))
+        resolved = files.resolve(source)
+        self.assertEqual(resolved.path, os.path.realpath(self.data / 'sales'))
+        self.assertEqual(resolved.label, 'sales')
+        metadata = json.loads(NativeTable(resolved.path).metadata())
+        self.assertEqual(metadata['row_count'], 3)
+        self.assertEqual([c['name'] for c in metadata['columns']], ['id', 'year'])
+        # A new partition is a new generation: the table is read again.
+        folder = self.data / 'sales' / 'year=2027'
+        folder.mkdir()
+        pd.DataFrame(dict(id=[4])).to_parquet(folder / 'part-0.parquet')
+        self.assertNotEqual(files.resolve(source).generation, resolved.generation)
+
+        (self.data / 'empty').mkdir()
+        with self.assertRaises(AtlasInvalidRequest):
+            files.resolve(files.FileSource('f1_data/empty/'))
+        # Without the slash, a folder is not a file source.
+        with self.assertRaises(AtlasInvalidRequest):
+            files.parse_file_source(dict(file_path='f1_data/sales'))
+
     def test_files_outside_the_project_or_missing_are_not_found(self):
         outside = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, outside, True)

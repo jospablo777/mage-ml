@@ -80,6 +80,21 @@ def is_data_file(path: str) -> bool:
     return str(path).lower().endswith(EXTENSIONS)
 
 
+def is_folder_path(path: str) -> bool:
+    """A folder source: its path ends with a slash (the file tree sends it so)."""
+    return str(path).endswith('/')
+
+
+def parquet_files(folder: str):
+    """The folder's Parquet files, recursively, without hidden and marker files (_SUCCESS,
+    .crc), as the engine reads a partitioned dataset."""
+    for root, folders, names in os.walk(folder):
+        folders[:] = sorted(f for f in folders if not f.startswith(('.', '_')))
+        for name in sorted(names):
+            if name.lower().endswith('.parquet') and not name.startswith(('.', '_')):
+                yield os.path.join(root, name)
+
+
 def parse_file_source(payload: Any) -> FileSource:
     path = payload.get('file_path') if isinstance(payload, dict) else None
     if not isinstance(path, str) or not path.strip() or len(path) > MAX_PATH_CHARS \
@@ -87,10 +102,10 @@ def parse_file_source(payload: Any) -> FileSource:
         raise AtlasInvalidRequest('Invalid file path')
     if '..' in path.replace('\\', '/').split('/'):
         raise AtlasInvalidRequest('Invalid file path')
-    if not is_data_file(path):
+    if not is_data_file(path) and not is_folder_path(path):
         raise AtlasInvalidRequest(
             'Column Atlas opens Parquet, Arrow, CSV, TSV, JSON, JSON lines and Excel files, '
-            'and the text ones compressed with gzip or zstd',
+            'the text ones compressed with gzip or zstd, and folders of Parquet files',
         )
     return FileSource(file_path=path)
 
@@ -121,7 +136,15 @@ def _full_path(source: FileSource) -> str:
         raise AtlasUnavailable(missing)
     full = os.path.realpath(candidate)
     # Symlinks resolved: a link inside the project to a file outside it is refused.
-    if os.path.commonpath([root, full]) != root or not os.path.isfile(full):
+    if os.path.commonpath([root, full]) != root:
+        raise AtlasUnavailable(missing)
+    if is_folder_path(source.file_path):
+        if not os.path.isdir(full):
+            raise AtlasUnavailable(missing)
+        if next(parquet_files(full), None) is None:
+            raise AtlasInvalidRequest('The folder holds no Parquet files')
+        return full
+    if not os.path.isfile(full):
         raise AtlasUnavailable(missing)
     if not is_data_file(full):
         raise AtlasInvalidRequest('The file is not a data file')
@@ -130,6 +153,15 @@ def _full_path(source: FileSource) -> str:
 
 def resolve(source: FileSource) -> ResolvedSource:
     full = _full_path(source)
+    if os.path.isdir(full):
+        # The folder's generation: its files, their sizes and times; a new partition or a
+        # rewritten file is a new table.
+        files = [(path, os.stat(path)) for path in parquet_files(full)]
+        size = sum(stat.st_size for _, stat in files)
+        newest = max(stat.st_mtime_ns for _, stat in files)
+        generation = f'folder-{len(files)}-{size}-{newest}'
+        label = os.path.basename(source.file_path.rstrip('/'))
+        return ResolvedSource(path=full, generation=generation, label=label, size=size)
     stat = os.stat(full)
     generation = f'{stat.st_ino}-{stat.st_size}-{stat.st_mtime_ns}'
     label = os.path.basename(source.file_path.rstrip('/'))

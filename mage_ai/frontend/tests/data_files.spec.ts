@@ -46,6 +46,9 @@ def load_data(*args, **kwargs):
     os.makedirs(folder, exist_ok=True)
     frame.to_parquet(os.path.join(folder, 'scores.parquet'))
     frame.to_csv(os.path.join(folder, 'scores.csv.gz'), index=False, compression='gzip')
+    # A partitioned dataset, as Spark or pandas write one: bucket=0/..., bucket=1/...
+    frame.assign(bucket=frame.index % 2).to_parquet(
+        os.path.join(folder, 'scores_parts'), partition_cols=['bucket'], index=False)
     with pd.ExcelWriter(os.path.join(folder, 'scores.xlsx')) as book:
         frame.head(30).to_excel(book, sheet_name='scores', index=False)
         frame.tail(5).to_excel(book, sheet_name='tail', index=False)
@@ -177,4 +180,19 @@ test('a JSON file opens as text, and as a table on request', async ({ page }) =>
   await expect(view.getByText('Quito', { exact: true }).first()).toBeVisible();
   await view.getByRole('button', { name: 'Open as text' }).click();
   await expect(page.locator('.monaco-editor').getByText('"Lima"').first()).toBeVisible();
+});
+
+test('a folder of Parquet files opens as one table from its menu', async ({ page }) => {
+  await page.goto(`/pipelines/${pipelineUUID}/edit`);
+  const folder = page.getByText(FOLDER, { exact: true }).first();
+  await folder.scrollIntoViewIfNeeded();
+  if (!(await page.getByText('scores_parts', { exact: true }).first().isVisible())) {
+    await folder.click();
+  }
+  await page.getByText('scores_parts', { exact: true }).first().click({ button: 'right' });
+  await page.getByText('Open as table', { exact: true }).click();
+  const view = page.getByTestId('data-file-view');
+  await expect(view.getByText('1,000 rows', { exact: false })).toBeVisible({ timeout: 60_000 });
+  // The partition column, from the folders' names.
+  await expect(view.getByText('bucket', { exact: true }).first()).toBeVisible();
 });

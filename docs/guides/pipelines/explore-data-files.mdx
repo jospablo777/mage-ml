@@ -48,6 +48,10 @@ def write_orders(*args, **kwargs):
     os.makedirs(folder, exist_ok=True)
     orders.to_csv(os.path.join(folder, 'orders.csv'), index=False)
     orders.to_parquet(os.path.join(folder, 'orders.parquet'), index=False)
+    # The same orders as a folder of Parquet files, one subfolder per store.
+    orders.to_parquet(
+        os.path.join(folder, 'orders_by_store'), partition_cols=['store'], index=False,
+    )
     # A workbook with a sheet per store, its first 1,000 orders each.
     with pd.ExcelWriter(os.path.join(folder, 'stores.xlsx')) as book:
         for store, part in orders.groupby('store'):
@@ -55,8 +59,9 @@ def write_orders(*args, **kwargs):
     return orders
 ```
 
-Run the block. The folder `data/` now holds `orders.csv` (about 2 MB), `orders.parquet`
-and `stores.xlsx`.
+Run the block. The folder `data/` now holds `orders.csv` (about 2 MB), `orders.parquet`,
+`stores.xlsx` and the folder `orders_by_store`, with a subfolder per store
+(`store=east`, `store=north`, ...).
 
 ## 2. Open the CSV
 
@@ -85,6 +90,12 @@ Click `orders.parquet`. It opens the same way, at once: Parquet is read as it is
 Click `stores.xlsx`. Its first sheet opens: `1,000 rows × 5 columns`, with the same types
 as the CSV, and above the table "Sheet east, the first of 4 (east, north, south, west)".
 
+## 5. Open a folder of Parquet files
+
+Right-click `orders_by_store` and choose **Open as table**. Its files open as one table:
+`50,000 rows × 5 columns`. The subfolder names give the `store` column back, as the last
+column.
+
 ## What opens as a table
 
 | Format | Extensions |
@@ -95,6 +106,7 @@ as the CSV, and above the table "Sheet east, the first of 4 (east, north, south,
 | Parquet | `.parquet`, `.pq` |
 | Arrow IPC (Feather) | `.arrow`, `.feather`, `.ipc` |
 | The text formats, compressed | gzip or zstd: `.csv.gz`, `.jsonl.zst`, `.json.gz`, ... |
+| A folder of Parquet files | right-click the folder, **Open as table** |
 
 A `.json` file opens as text, since it is as often a settings file as data. When it holds an
 array of rows (`[{"city": "Lima", "visits": 3}, ...]`), **Open as table** above the
@@ -110,6 +122,11 @@ after thousands of numbers), the whole file is read as text and the view says wh
 and column, so no value turns into an empty cell without notice. A file that cannot be
 read (a row with more fields than the header, text that is not UTF-8) says why, and Open
 as text still shows it.
+
+A folder opens as one table when it holds Parquet files, in it or in its subfolders, all
+with the same columns. A subfolder named `key=value`, as Spark, pandas and Polars write
+partitions, adds the column `key`. Files whose names start with `.` or `_` (`_SUCCESS`,
+`.part-0.crc`) are left out.
 
 A compressed file is decompressed to disk while it is read; one that would decompress to
 more than the cache of converted files holds is refused, saying so, rather than filling
