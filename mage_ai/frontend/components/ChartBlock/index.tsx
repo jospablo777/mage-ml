@@ -864,6 +864,7 @@ function ChartBlock(
                     compact
                     inline
                     onClick={() => saveAndRun(block)}
+                    title="Run chart block"
                     uuid={`ChartBlock/run/${block.uuid}`}
                   >
                     <PlayButtonFilled size={UNIT * 2} />

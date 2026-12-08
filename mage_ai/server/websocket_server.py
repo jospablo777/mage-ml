@@ -168,6 +168,28 @@ def publish_pipeline_message(
     )
 
 
+def downstream_chart_messages(block, message: Dict, pipeline_uuid: str) -> List[Dict]:
+    """
+    The messages that run a block's charts after it, in the notebook. They had no
+    upstream_blocks, which is what gives a chart its upstream outputs (df_1), so every chart
+    re-run after its block failed with "NameError: name 'df_1' is not defined" (G10).
+    """
+    messages = []
+    for downstream_block in block.downstream_blocks:
+        if BlockType.CHART != downstream_block.type:
+            continue
+        messages.append(dict(
+            api_key=message.get('api_key'),
+            code=downstream_block.file.content(),
+            pipeline_uuid=pipeline_uuid,
+            token=message.get('token'),
+            type=downstream_block.type,
+            upstream_blocks=list(downstream_block.upstream_block_uuids or []),
+            uuid=downstream_block.uuid,
+        ))
+    return messages
+
+
 class WebSocketServer(tornado.websocket.WebSocketHandler):
     """Simple WebSocket handler to serve clients."""
 
@@ -784,22 +806,8 @@ db_connection.start_session()
 
             if run_downstream:
                 # This will only run downstream blocks that are charts/widgets
-                for downstream_block in block.downstream_blocks:
-                    if BlockType.CHART != downstream_block.type:
-                        continue
-
-                    await self.on_message(
-                        json.dumps(
-                            dict(
-                                api_key=message.get('api_key'),
-                                code=downstream_block.file.content(),
-                                pipeline_uuid=pipeline_uuid,
-                                token=message.get('token'),
-                                type=downstream_block.type,
-                                uuid=downstream_block.uuid,
-                            )
-                        )
-                    )
+                for chart_message in downstream_chart_messages(block, message, pipeline_uuid):
+                    await self.on_message(json.dumps(chart_message))
 
     def __unconfirmed_sinks(self, pipeline: Pipeline, message: Dict):
         from mage_ai.streaming.development import sinks_written
