@@ -759,7 +759,7 @@ jobs:
         if: matrix.e2e != ''
         uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
       - name: Run the e2e specs that need services
         if: matrix.e2e != ''
         env:
@@ -1000,7 +1000,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
         if: matrix.python-version == '3.12'
       # The app as users run it: ENV=test_mage is the unit tests' mode (their SQLite
       # database in the working directory, data in the checkout), not a server's.

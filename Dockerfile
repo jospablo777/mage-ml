@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim AS frontend
+FROM node:26-bookworm-slim AS frontend
 WORKDIR /build/mage_ai/frontend
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY mage_ai/frontend/package.json mage_ai/frontend/yarn.lock ./

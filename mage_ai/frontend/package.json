@@ -121,7 +121,7 @@
     "@types/js-cookie": "^3.0.6",
     "@types/lodash": "4.14.112",
     "@types/lodash-es": "4.14.2",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.0.0",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@types/styled-components": "^5.1.25",
@@ -141,7 +141,7 @@
     "webpack": "^5.104.1"
   },
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=26 <27"
   },
   "packageManager": "yarn@1.22.22",
   "resolutions": {

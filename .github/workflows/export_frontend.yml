@@ -7,7 +7,7 @@ jobs:
   export-frontend:
     runs-on: ubuntu-latest
     env:
-      NODE_VERSION: '24'
+      NODE_VERSION: '26'
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - name: Checkout repository

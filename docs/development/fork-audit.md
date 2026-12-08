@@ -234,7 +234,7 @@ An in-place upgrade ran end to end. A project, its users and a loader-transforme
 
 The browser suite gained four tests in `mage_ai/frontend/tests`: a wrong password on the sign-in page, a shell command in the terminal (terminado 0.18), a block run in the notebook editor with its output table, and the output of a block run started by a trigger. The last two create their own pipeline through the API and need no network access. All ten browser tests passed twice in a row against the old and the new server.
 
-The production frontend build and ESLint give the same results on Node 24.21 and Node 26.11, and `tsc --noEmit` passes on Node 26.11. Node 26 becomes LTS on 2026-10-28 and Node 24 stays supported until 2028-04-30, so CI, the Dockerfile and `engines` stay on Node 24.
+MageML builds and tests its frontend on Node 26 (Active LTS since 2026-10-28) since 0.9.0: CI, the Dockerfile, the release builds and `engines` (`>=26 <27`). Measured on the move: every JavaScript chunk of the production build is byte-identical on Node 24.21 and 26.14, `tsc --noEmit` and the frontend unit tests pass, and the docs link check runs on 26. Node 24 stays supported upstream until 2028-04-30.
 
 ### Held back by other packages
 
