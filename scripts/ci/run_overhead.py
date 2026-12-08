@@ -117,12 +117,32 @@ def _measure_side(base: str, runs: int) -> list:
         return json.load(file)['runs_ms']
 
 
-def compare(base: str, rounds: int, runs: int) -> dict:
+def compare(base: str, rounds: int, runs: int, measure_side=None) -> dict:
+    """
+    Both sides, a round at a time, the first side alternating: the side measured second ran
+    slower on a runner whatever its code (base 71 and 75 ms, the same code 87 and 91 ms, then
+    91 against 85 with the order of results reversed; 2026-12-08). A regression is measured
+    again for as many rounds before it fails the check, so one slow stretch of the runner
+    does not.
+    """
+    measure_side = measure_side or _measure_side
     sides = dict(base=[], head=[])
-    for _ in range(rounds):
-        sides['base'] += _measure_side(base, runs)
-        sides['head'] += _measure_side('', runs)
-    return dict(verdict(sides['base'], sides['head']), runs=sides)
+    done = [0]
+
+    def measure_rounds(count: int) -> None:
+        for _ in range(count):
+            order = ('base', 'head') if done[0] % 2 == 0 else ('head', 'base')
+            for side in order:
+                sides[side] += measure_side(base if side == 'base' else '', runs)
+            done[0] += 1
+
+    measure_rounds(rounds)
+    result = verdict(sides['base'], sides['head'])
+    if result['regressed']:
+        first = result
+        measure_rounds(rounds)
+        result = dict(verdict(sides['base'], sides['head']), first_measure=first)
+    return dict(result, runs=sides)
 
 
 def verdict(base_runs: list, head_runs: list) -> dict:

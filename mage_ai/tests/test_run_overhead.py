@@ -38,3 +38,30 @@ class RunOverheadTest(TestCase):
             result = json.loads(out.read_text())
         self.assertEqual(len(result['runs_ms']), 1)
         self.assertGreater(result['median_ms'], 0)
+
+
+class CompareTest(TestCase):
+    def test_the_side_measured_first_alternates(self):
+        calls = []
+
+        def side(base, runs):
+            calls.append('base' if base else 'head')
+            return [50.0] * runs
+
+        run_overhead.compare('/base', rounds=3, runs=2, measure_side=side)
+        self.assertEqual(calls, ['base', 'head', 'head', 'base', 'base', 'head'])
+
+    def test_a_slow_stretch_of_the_runner_is_measured_again_before_it_fails(self):
+        # The first rounds make the head look 20% slower; the rounds measured again do not.
+        times = iter([[70.0] * 3, [86.0] * 3] + [[78.0] * 3] * 20)
+
+        result = run_overhead.compare('/base', rounds=1, runs=3,
+                                      measure_side=lambda base, runs: next(times))
+        self.assertTrue(result['first_measure']['regressed'])
+        self.assertFalse(result['regressed'])
+
+    def test_a_real_regression_still_fails(self):
+        result = run_overhead.compare(
+            '/base', rounds=2, runs=3,
+            measure_side=lambda base, runs: [50.0] * runs if base else [70.0] * runs)
+        self.assertTrue(result['regressed'])
