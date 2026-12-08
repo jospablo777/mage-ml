@@ -37,6 +37,17 @@ impl From<postgres::Error> for DbError {
     }
 }
 
+/// A query on a table the database does not have: a project whose server never started
+/// (its tables are made by the server's migrations, or by `mage run`).
+fn missing_table_sqlite(error: &rusqlite::Error) -> bool {
+    matches!(error, rusqlite::Error::SqliteFailure(_, Some(message))
+        if message.starts_with("no such table"))
+}
+
+fn missing_table_postgres(error: &postgres::Error) -> bool {
+    error.code() == Some(&postgres::error::SqlState::UNDEFINED_TABLE)
+}
+
 pub fn connect(database: &Database) -> Result<Connection, DbError> {
     match database {
         Database::Sqlite(path) => {
@@ -152,11 +163,17 @@ pub fn text_column(connection: &Connection, column: &str, is_time: bool) -> Stri
 }
 
 impl Connection {
-    /// Rows of text. Parameters are text too; `?` marks them in either database.
+    /// Rows of text. Parameters are text too; `?` marks them in either database. A table the
+    /// database does not have yet holds no rows: the commands that read a project whose
+    /// server never started say it has nothing, instead of failing (I-1035).
     pub fn query(&mut self, sql: &str, params: &[String]) -> Result<Vec<Row>, DbError> {
         match self {
             Connection::Sqlite(connection) => {
-                let mut statement = connection.prepare(sql)?;
+                let mut statement = match connection.prepare(sql) {
+                    Ok(statement) => statement,
+                    Err(error) if missing_table_sqlite(&error) => return Ok(Vec::new()),
+                    Err(error) => return Err(error.into()),
+                };
                 let columns = statement.column_count();
                 let rows =
                     statement.query_map(rusqlite::params_from_iter(params.iter()), |row| {
@@ -192,7 +209,11 @@ impl Connection {
                     .iter()
                     .map(|p| p as &(dyn postgres::types::ToSql + Sync))
                     .collect();
-                let rows = client.query(&numbered, &values)?;
+                let rows = match client.query(&numbered, &values) {
+                    Ok(rows) => rows,
+                    Err(error) if missing_table_postgres(&error) => return Ok(Vec::new()),
+                    Err(error) => return Err(error.into()),
+                };
                 Ok(rows
                     .iter()
                     .map(|row| {
@@ -228,6 +249,20 @@ pub fn parse_time(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_table_the_database_does_not_have_holds_no_rows() {
+        let mut connection = Connection::Sqlite(rusqlite::Connection::open_in_memory().unwrap());
+        let rows = connection
+            .query(
+                "SELECT id FROM pipeline_run WHERE status = ?",
+                &["failed".into()],
+            )
+            .unwrap();
+        assert!(rows.is_empty());
+        let wrong = connection.query("SELEC nothing", &[]);
+        assert!(wrong.is_err(), "other errors still fail");
+    }
 
     #[test]
     fn times_in_every_stored_form() {

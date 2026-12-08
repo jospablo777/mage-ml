@@ -44,8 +44,15 @@ def _setup(project_path: str, command: str = 'triggers list') -> str:
     set_repo_path(project_path)
     add_project_to_sys_path(project_path)
     # Importing the models binds the database of the project set above.
-    from mage_ai.orchestration.db import db_connection
+    import logging
 
+    from mage_ai.orchestration.db import db_connection
+    from mage_ai.orchestration.db.database_manager import database_manager
+
+    # A project whose server never started has a database without tables: creating a
+    # trigger failed with SQLAlchemy's traceback (I-1035). Its tables, as the server and
+    # mage run make them (a no-op when they are current).
+    database_manager.run_migrations(log_level=logging.WARNING)
     db_connection.start_session()
     return project_path
 
