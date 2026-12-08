@@ -415,3 +415,42 @@ health:
     Triggers:
       Command line (api, -, inactive)
   runs: true
+doctor:
+- title: Check the setup; each problem comes with its fix (exit 1 when one must be fixed)
+  run: mage doctor demo
+  output: |
+    ✔ Project    /home/me/projects/demo
+    ✔ Database   sqlite:////home/me/projects/mage.db
+    ✔ Disk       74.9 GB free where outputs go
+    ✔ Python     /home/me/projects/.venv/bin/python3 3.12.11
+    ✔ MageML     mage-ml 0.8.0 imports
+    ✔ CLI        mage-cli 0.1.0
+    ✔ uv         /home/me/.local/bin/uv
+    ✔ Rust       /home/me/.cargo/bin/cargo
+    ✔ R          /usr/local/bin/Rscript
+    ✔ Docker     /usr/local/bin/docker
+    ✔ Port 6789  free for mage start
+
+    Everything MageML needs is in place.
+  runs: true
+status:
+- title: What runs now
+  run: mage status demo
+  output: |
+    demo status  /home/me/projects/demo
+      [off]     Server     nothing answers on port 6789 (mage start demo; --port for another)
+      [off]     Scheduler  not running: no server schedules this project (mage start runs one)
+      [off]     Runs       0 running, 0 waiting to start
+      [ok]      Database   sqlite:////home/me/projects/mage.db (220.0 KB)
+      [off]     Engine     not installed (streams and services in Rust: uv pip install "mage-ml[services]")
+  runs: true
+config:
+- title: The settings, and where each comes from
+  run: mage config demo
+  output: |
+    project        /home/me/projects/demo  (argument)
+    variables_dir  /home/me/projects/data/demo  (MAGE_DATA_DIR)
+    database       sqlite:////home/me/projects/mage.db  (MAGE_DATABASE_CONNECTION_URL)
+    logs_dir       /home/me/projects/data/demo  (variables_dir)
+    python         /home/me/projects/.venv/bin/python3  (MAGE_CLI_PYTHON, set by mage)
+  runs: true

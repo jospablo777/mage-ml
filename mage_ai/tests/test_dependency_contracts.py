@@ -90,9 +90,10 @@ class CliContractTest(unittest.TestCase):
              'preview', 'approvals', 'approve', 'openapi', 'run-timeline', 'promote',
              'promotions', 'reports', 'apps', 'shares', 'spark-stream',
              'verify-fusion',
-             'project-export', 'project-import', 'help', 'logs', 'health', 'r',
+             'project-export', 'project-import', 'help', 'logs', 'health', 'config',
+             'status', 'doctor', 'completions', 'r',
              'rust', 'examples', 'export', 'service', 'data', 'workers', 'golden',
-             'storage', 'feature-store', 'triggers', 'runs'],
+             'storage', 'feature-store', 'triggers', 'runs', 'pipelines'],
         )
 
     def test_rust_commands(self):

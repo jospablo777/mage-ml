@@ -3,14 +3,17 @@
 //! other command goes to the Python CLI with its arguments unchanged.
 
 mod args;
+mod completions;
 mod db;
 mod health;
+mod pipelines;
 mod project;
 mod python;
 mod reference;
 mod runs;
 mod schedule;
 mod style;
+mod system;
 mod triggers;
 mod tui;
 
@@ -23,7 +26,18 @@ use reference::{group_listing, listing, reference, text};
 /// Commands this binary runs itself. The rest are the Python CLI's.
 const NATIVE: &[&str] = &["help"];
 /// The first words of the commands native() answers, with help.
-const NATIVE_TOP: &[&str] = &["help", "triggers", "runs", "logs", "health"];
+const NATIVE_TOP: &[&str] = &[
+    "help",
+    "triggers",
+    "runs",
+    "logs",
+    "health",
+    "status",
+    "doctor",
+    "config",
+    "completions",
+    "pipelines",
+];
 
 /// How a native command ended when it printed nothing to stdout.
 #[derive(Debug)]
@@ -87,6 +101,43 @@ fn native(path: &str, rest: &[String]) -> Option<Result<String, Outcome>> {
             )
             .map_or(Err(Outcome::Python("an option".into())), |a| runs::logs(&a)),
         ),
+        "status" => Some(
+            parsed(&["--port"], &["--json"])
+                .map_or(Err(Outcome::Python("an option".into())), |a| {
+                    system::status(&a)
+                }),
+        ),
+        "doctor" => Some(
+            parsed(&[], &["--json"]).map_or(Err(Outcome::Python("an option".into())), |a| {
+                system::doctor(&a)
+            }),
+        ),
+        "config" => Some(
+            parsed(&[], &["--json"]).map_or(Err(Outcome::Python("an option".into())), |a| {
+                system::config(&a)
+            }),
+        ),
+        "completions" => Some(
+            parsed(&[], &[]).map_or(Err(Outcome::Python("an option".into())), |a| {
+                completions::completions(&a)
+            }),
+        ),
+        "pipelines list" => Some(
+            parsed(&[], &["--json"]).map_or(Err(Outcome::Python("an option".into())), |a| {
+                pipelines::list(&a)
+            }),
+        ),
+        "pipelines graph" => Some(
+            parsed(&[], &["--status", "--json"])
+                .map_or(Err(Outcome::Python("an option".into())), |a| {
+                    pipelines::graph(&a)
+                }),
+        ),
+        "pipelines validate" => Some(
+            parsed(&[], &[]).map_or(Err(Outcome::Python("an option".into())), |a| {
+                pipelines::validate(&a)
+            }),
+        ),
         "health" => Some(
             parsed(&[], &["--once", "--json", "--light"])
                 .map_or(Err(Outcome::Python("an option".into())), |a| {
@@ -109,11 +160,11 @@ pub fn print(out: &str) -> i32 {
 fn help(words: &[&str]) -> i32 {
     let reference = reference();
     if words.is_empty() {
-        return print(&listing(reference));
+        return print(&style::help_text(&listing(reference)));
     }
     let path = words.join(" ");
     if let Some(command) = reference.find(&path) {
-        return print(&text(command));
+        return print(&style::help_text(&text(command)));
     }
     let close = reference.close_to(words[0]);
     let hint = if close.is_empty() {
@@ -148,7 +199,7 @@ fn run(args: Vec<OsString>) -> i32 {
         return python::hand_over(&args);
     };
     if text_args.is_empty() {
-        return print(&listing(reference()));
+        return print(&style::help_text(&listing(reference())));
     }
     // For tests (mage_ai/tests/cli/test_rust_cli_triggers.py): next runs of schedules read
     // as JSON from stdin, so the port is compared with Python's over a matrix.
@@ -169,13 +220,16 @@ fn run(args: Vec<OsString>) -> i32 {
     if before_separator.iter().any(|a| *a == "--help") {
         let reference = reference();
         if let Some((command, _)) = reference.longest_command(&words) {
-            return print(&text(command));
+            return print(&style::help_text(&text(command)));
         }
         if reference.is_group(&words) {
-            return print(&group_listing(reference, &words.join(" ")));
+            return print(&style::help_text(&group_listing(
+                reference,
+                &words.join(" "),
+            )));
         }
         if words.is_empty() {
-            return print(&listing(reference));
+            return print(&style::help_text(&listing(reference)));
         }
     }
     if NATIVE.contains(&text_args[0].as_str()) {

@@ -15,6 +15,9 @@ Create a project, start the server, run pipelines and look into their runs.
 | [`mage logs`](#mage-logs) | Print a run's logs, its blocks' and the scheduler's, in time order, every line in full; with filters by block, level and text, and -f to follow a run that is going on. |
 | [`mage openapi`](#mage-openapi) | Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables. |
 | [`mage partitions`](#mage-partitions) | Show the state of a pipeline's partitions, and run or accept them (ADR-0039): a partition is missing, queued, running, failed, stale (its code, or a declared upstream pipeline's same partition, changed after it ran) or done. |
+| [`mage pipelines graph`](#mage-pipelines-graph) | Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type or, with --status, by how they ended in the last run. |
+| [`mage pipelines list`](#mage-pipelines-list) | List a project's pipelines: type, blocks, triggers (active of all) and the last run. |
+| [`mage pipelines validate`](#mage-pipelines-validate) | Check a pipeline: every upstream block exists, no cycle, every block's file is there; each problem with its fix. Exits with 1 when there is one. |
 | [`mage preview`](#mage-preview) | Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters, sensors and SQL blocks never run, so nothing reaches a destination. |
 | [`mage reproduce`](#mage-reproduce) | Run a pipeline run again with the code it ran with (restored from its run record), its variables and its execution date, then compare every block's outputs with the original run's. The pipeline runs in full, so exporters write again. |
 | [`mage reproduce-run`](#mage-reproduce-run) | The second half of `mage reproduce`, run in the restored copy of the project. |
@@ -285,6 +288,47 @@ mage partitions [OPTIONS] PROJECT_PATH PIPELINE_UUID
 | `--state` | only partitions in this state: missing, queued, running, failed, stale, done. |
 | `--run` | queue runs of the missing, stale or failed partitions, or of a list (comma-separated). |
 | `--accept-code` | mark these stale partitions (stale, or a comma-separated list) done with the current code, without running them. |
+
+## mage pipelines graph
+
+Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type or, with --status, by how they ended in the last run.
+
+```text
+mage pipelines graph [OPTIONS] [PROJECT_PATH] PIPELINE
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project (the current folder by default). |
+| `PIPELINE` | the pipeline. (required) |
+| `--status` | color the blocks by the last run's statuses. |
+| `--json` | print JSON (documented keys). |
+
+## mage pipelines list
+
+List a project's pipelines: type, blocks, triggers (active of all) and the last run.
+
+```text
+mage pipelines list [OPTIONS] [PROJECT_PATH]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project (the current folder by default). |
+| `--json` | print JSON (documented keys). |
+
+## mage pipelines validate
+
+Check a pipeline: every upstream block exists, no cycle, every block's file is there; each problem with its fix. Exits with 1 when there is one.
+
+```text
+mage pipelines validate [OPTIONS] [PROJECT_PATH] PIPELINE
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project (the current folder by default). |
+| `PIPELINE` | the pipeline. (required) |
 
 ## mage preview
 

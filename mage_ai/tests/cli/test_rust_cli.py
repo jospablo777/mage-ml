@@ -6,8 +6,10 @@ and the launcher (mage_ai/cli/launch.py) finds it or falls back to Python.
 """
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -98,6 +100,28 @@ class RustCliTest(unittest.TestCase):
     def test_the_launcher_sends_the_native_commands_here(self):
         answer = self.cli('__native')
         self.assertEqual(answer.stdout.split(), list(launch.NATIVE))
+
+    @unittest.skipUnless(shutil.which('bash'), 'bash')
+    def test_bash_completes_commands_subcommands_and_options(self):
+        script = self.cli('completions', 'bash')
+        self.assertEqual(script.returncode, 0)
+        path = os.path.join(tempfile.mkdtemp(), 'mage.bash')
+        with open(path, 'w', encoding='utf-8') as file:
+            file.write(script.stdout)
+        cases = ((['mage', 'work'], 1, 'workers'), (['mage', 'triggers', 'list', '.', '--pi'], 4,
+                 '--pipeline'), (['mage', 'runs', "''"], 2, 'cancel list retry show wait'))
+        for words, index, expected in cases:
+            with self.subTest(words=words):
+                answer = subprocess.run(
+                    ['bash', '-c', f'source {path}; COMP_WORDS=({" ".join(words)}); '
+                     f'COMP_CWORD={index}; _mage; echo "${{COMPREPLY[@]}}"'],
+                    capture_output=True, text=True)
+                self.assertEqual(answer.stdout.strip(), expected)
+        for shell in ('zsh', 'fish'):
+            self.assertEqual(self.cli('completions', shell).returncode, 0)
+        wrong = self.cli('completions', 'tcsh')
+        self.assertEqual(wrong.returncode, 2)
+        self.assertIn('mage help completions', wrong.stderr)
 
     def test_a_missing_interpreter_is_said(self):
         answer = self.cli('nosuch-command', env=dict(MAGE_CLI_PYTHON='/nonexistent/python'))

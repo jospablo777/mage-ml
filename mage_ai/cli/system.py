@@ -1,0 +1,141 @@
+"""
+`mage config`, `mage status` and `mage doctor` (CLI4). The Rust front end answers them
+(rust/mageml_cli/src/system.rs), without starting MageML's Python, which is when they help
+most. `mage config` here resolves the settings as MageML does, and is what the tests compare
+the Rust resolution with; status and doctor need the Rust CLI.
+"""
+import json
+import os
+from typing import Dict, Optional
+from urllib.parse import urlparse
+
+import typer
+
+from mage_ai.cli.app import app
+from mage_ai.cli.messages import error
+
+PROJECT = typer.Argument('.', help='path of the MageML project (the current folder by '
+                         'default).')
+JSON_OUTPUT = typer.Option(False, '--json', help='print JSON (documented keys).')
+
+
+def masked(url: str) -> str:
+    """A database URL without its password; postgresql+psycopg2:// reads postgresql://."""
+    for prefix in ('postgresql+psycopg2://', 'postgresql+psycopg://', 'postgres://'):
+        if url.startswith(prefix):
+            url = 'postgresql://' + url[len(prefix):]
+    if url.startswith('sqlite:///'):
+        return 'sqlite:///' + os.path.abspath(url[len('sqlite:///'):])
+    parsed = urlparse(url)
+    if parsed.password is None:
+        return url
+    scheme, rest = url.split('://', 1)
+    credentials, host = rest.rsplit('@', 1)
+    return f'{scheme}://{credentials.split(":", 1)[0]}:***@{host}'
+
+
+def resolved(project_path: str) -> Dict[str, Optional[str]]:
+    """The settings as MageML resolves them for the project."""
+    from mage_ai.settings.repo import get_variables_dir, set_repo_path
+
+    project_path = os.path.abspath(project_path)
+    set_repo_path(project_path)
+    from mage_ai.orchestration.db import db_connection_url
+
+    variables = get_variables_dir(repo_path=project_path)
+    return dict(project=project_path, variables_dir=variables,
+                database=masked(db_connection_url),
+                logs_dir=os.getenv('LOGS_DIR_PATH') or variables)
+
+
+@app.command('config')
+def config(project_path: str = PROJECT, as_json: bool = JSON_OUTPUT):
+    """
+    Show the settings a project runs with and where each comes from: the folder for outputs
+    and logs, the metadata database (password hidden), the Python the CLI uses.
+    """
+    if not os.path.isdir(project_path):
+        error(f'No project at {os.path.abspath(project_path)}.', 'config')
+        raise typer.Exit(code=4)
+    found = resolved(project_path)
+    if as_json:
+        typer.echo(json.dumps({k: dict(value=v) for k, v in found.items()}, indent=2))
+        return
+    width = max(len(k) for k in found)
+    for key, value in found.items():
+        typer.echo(f'{key:<{width}}  {value}')
+
+
+def _needs_rust(command: str) -> None:
+    error(f'mage {command} is part of the Rust CLI (mageml-cli, installed with MageML); it is '
+          'not installed in this environment, or MAGE_CLI=python is set.', command)
+    raise typer.Exit(code=1)
+
+
+@app.command('status')
+def status(
+    project_path: str = PROJECT,
+    port: int = typer.Option(6789, '--port', help="the server's port."),
+    as_json: bool = JSON_OUTPUT,
+):
+    """
+    Show what runs now: whether the server answers, which host's scheduler holds the project
+    (and its last heartbeat), runs running and waiting, the database and the engine.
+    """
+    _needs_rust('status')
+
+
+@app.command('doctor')
+def doctor(project_path: str = PROJECT, as_json: bool = JSON_OUTPUT):
+    """
+    Check what MageML needs (the project, its database, disk space, Python and MageML, the
+    CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem.
+    Exits with 1 when something must be fixed.
+    """
+    _needs_rust('doctor')
+
+
+@app.command('completions')
+def completions(shell: str = typer.Argument(..., help='bash, zsh or fish.')):
+    """
+    Print shell completion for mage: commands, subcommands and options. For bash:
+    mage completions bash > ~/.local/share/bash-completion/completions/mage; zsh: mage
+    completions zsh > "${fpath[1]}/_mage"; fish: mage completions fish >
+    ~/.config/fish/completions/mage.fish.
+    """
+    _needs_rust('completions')
+
+
+pipelines_app = typer.Typer(help='List, show, draw and validate pipelines.')
+app.add_typer(pipelines_app, name='pipelines')
+PIPELINE = typer.Argument(..., help='the pipeline.')
+
+
+@pipelines_app.command('list')
+def pipelines_list(project_path: str = PROJECT, as_json: bool = JSON_OUTPUT):
+    """List a project's pipelines: type, blocks, triggers (active of all) and the last run."""
+    _needs_rust('pipelines list')
+
+
+@pipelines_app.command('graph')
+def pipelines_graph(
+    project_path: str = PROJECT,
+    pipeline: str = PIPELINE,
+    status: bool = typer.Option(False, '--status', help="color the blocks by the last run's "
+                                'statuses.'),
+    as_json: bool = JSON_OUTPUT,
+):
+    """
+    Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type
+    or, with --status, by how they ended in the last run.
+    """
+    _needs_rust('pipelines graph')
+
+
+@pipelines_app.command('validate')
+def pipelines_validate(project_path: str = PROJECT, pipeline: str = PIPELINE):
+    """
+    Check a pipeline: every upstream block exists, no cycle, every block's file is there;
+    each problem with its fix. Exits with 1 when there is one.
+    """
+    _needs_rust('pipelines validate')

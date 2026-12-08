@@ -17,7 +17,8 @@ EXAMPLES = Path(__file__).with_name('examples.yaml')
 PAGES = [
     ('projects-and-runs', 'Projects and runs', 'Create a project, start the server, run '
      'pipelines and look into their runs.', [
-         'init', 'start', 'run', 'triggers', 'runs', 'logs', 'health', 'run-timeline',
+         'init', 'start', 'run', 'pipelines', 'triggers', 'runs', 'logs', 'health',
+         'run-timeline',
          'run-diff',
          'reproduce',
          'reproduce-run',
@@ -38,9 +39,12 @@ PAGES = [
     ('models', 'Models and features', 'Model releases and the Feast feature store.', [
         'release-status', 'release-promote', 'release-rollback', 'feature-store',
     ]),
-    ('maintenance', 'Maintenance', 'Clean stored outputs and logs, and cloud clusters.', [
-        'clean-cached-variables', 'clean-old-logs', 'create-spark-cluster', 'help',
-    ]),
+    ('maintenance', 'Maintenance', 'Check the setup, see what runs, clean stored outputs and '
+     'logs, and cloud clusters.', [
+         'doctor', 'status', 'config', 'completions', 'clean-cached-variables',
+         'clean-old-logs',
+         'create-spark-cluster', 'help',
+     ]),
 ]
 
 

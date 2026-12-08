@@ -193,6 +193,50 @@ pub fn timeline(start: f64, length: f64, total: f64, width: usize) -> String {
     )
 }
 
+/// `mage help` on a terminal: titles bold, command names and example commands in color.
+/// The text is the Python CLI's; only escapes are added, line by line.
+pub fn help_text(text: &str) -> String {
+    if !color() {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches('\n');
+        let newline = &line[body.len()..];
+        let styled = if body.starts_with("mage ") && !body.contains("  ") {
+            paint(body, "1;95")
+        } else if let Some(rest) = body.strip_prefix("Usage: ") {
+            format!("{} {}", paint("Usage:", "1"), paint(rest, "96"))
+        } else if matches!(body, "Arguments:" | "Options:") || body.starts_with("Example: ") {
+            paint(body, "1")
+        } else if let Some(command) = body.strip_prefix("  $ ") {
+            format!("  {} {}", paint("$", "2"), paint(command, "96"))
+        } else if body.starts_with("  ") && !body.starts_with("   ") {
+            // A listed command or a parameter: its name in color, the rest as it is.
+            let inner = &body[2..];
+            match inner.find("  ") {
+                Some(end) if end > 0 => {
+                    format!("  {}{}", paint(&inner[..end], "96"), &inner[end..])
+                }
+                _ => body.to_string(),
+            }
+        } else if !body.is_empty()
+            && !body.starts_with(' ')
+            && !body.contains("  ")
+            && body.len() < 40
+            && !body.ends_with('.')
+        {
+            // A group title of the listing.
+            paint(body, "1")
+        } else {
+            body.to_string()
+        };
+        out.push_str(&styled);
+        out.push_str(newline);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

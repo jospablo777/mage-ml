@@ -29,7 +29,7 @@
   {
    "slug": "maintenance",
    "title": "Maintenance",
-   "description": "Clean stored outputs and logs, and cloud clusters."
+   "description": "Check the setup, see what runs, clean stored outputs and logs, and cloud clusters."
   }
  ],
  "commands": [
@@ -222,6 +222,59 @@
    "examples": []
   },
   {
+   "path": "completions",
+   "page": "maintenance",
+   "hidden": false,
+   "purpose": "Print shell completion for mage: commands, subcommands and options. For bash: mage completions bash > ~/.local/share/bash-completion/completions/mage; zsh: mage completions zsh > \"${fpath[1]}/_mage\"; fish: mage completions fish > ~/.config/fish/completions/mage.fish.",
+   "paragraphs": [
+    "Print shell completion for mage: commands, subcommands and options. For bash: mage completions bash > ~/.local/share/bash-completion/completions/mage; zsh: mage completions zsh > \"${fpath[1]}/_mage\"; fish: mage completions fish > ~/.config/fish/completions/mage.fish."
+   ],
+   "usage": "mage completions [OPTIONS] SHELL",
+   "params": [
+    {
+     "name": "shell",
+     "kind": "argument",
+     "help": "bash, zsh or fish.",
+     "default": null,
+     "required": true
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "config",
+   "page": "maintenance",
+   "hidden": false,
+   "purpose": "Show the settings a project runs with and where each comes from: the folder for outputs and logs, the metadata database (password hidden), the Python the CLI uses.",
+   "paragraphs": [
+    "Show the settings a project runs with and where each comes from: the folder for outputs and logs, the metadata database (password hidden), the Python the CLI uses."
+   ],
+   "usage": "mage config [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project (the current folder by default).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "The settings, and where each comes from",
+     "run": "mage config demo",
+     "output": "project        /home/me/projects/demo  (argument)\nvariables_dir  /home/me/projects/data/demo  (MAGE_DATA_DIR)\ndatabase       sqlite:////home/me/projects/mage.db  (MAGE_DATABASE_CONNECTION_URL)\nlogs_dir       /home/me/projects/data/demo  (variables_dir)\npython         /home/me/projects/.venv/bin/python3  (MAGE_CLI_PYTHON, set by mage)\n"
+    }
+   ]
+  },
+  {
    "path": "contract-check",
    "page": "data-and-quality",
    "hidden": false,
@@ -403,6 +456,39 @@
     }
    ],
    "examples": []
+  },
+  {
+   "path": "doctor",
+   "page": "maintenance",
+   "hidden": false,
+   "purpose": "Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed.",
+   "paragraphs": [
+    "Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed."
+   ],
+   "usage": "mage doctor [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project (the current folder by default).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "Check the setup; each problem comes with its fix (exit 1 when one must be fixed)",
+     "run": "mage doctor demo",
+     "output": "✔ Project    /home/me/projects/demo\n✔ Database   sqlite:////home/me/projects/mage.db\n✔ Disk       74.9 GB free where outputs go\n✔ Python     /home/me/projects/.venv/bin/python3 3.12.11\n✔ MageML     mage-ml 0.8.0 imports\n✔ CLI        mage-cli 0.1.0\n✔ uv         /home/me/.local/bin/uv\n✔ Rust       /home/me/.cargo/bin/cargo\n✔ R          /usr/local/bin/Rscript\n✔ Docker     /usr/local/bin/docker\n✔ Port 6789  free for mage start\n\nEverything MageML needs is in place.\n"
+    }
+   ]
   },
   {
    "path": "examples amplitude-kafka",
@@ -1588,6 +1674,101 @@
      "help": "mark these stale partitions (stale, or a comma-separated list) done with the current code, without running them.",
      "default": null,
      "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "pipelines graph",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type or, with --status, by how they ended in the last run.",
+   "paragraphs": [
+    "Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type or, with --status, by how they ended in the last run."
+   ],
+   "usage": "mage pipelines graph [OPTIONS] [PROJECT_PATH] PIPELINE",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project (the current folder by default).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "pipeline",
+     "kind": "argument",
+     "help": "the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--status",
+     "kind": "option",
+     "help": "color the blocks by the last run's statuses.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "pipelines list",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "List a project's pipelines: type, blocks, triggers (active of all) and the last run.",
+   "paragraphs": [
+    "List a project's pipelines: type, blocks, triggers (active of all) and the last run."
+   ],
+   "usage": "mage pipelines list [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project (the current folder by default).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "pipelines validate",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Check a pipeline: every upstream block exists, no cycle, every block's file is there; each problem with its fix. Exits with 1 when there is one.",
+   "paragraphs": [
+    "Check a pipeline: every upstream block exists, no cycle, every block's file is there; each problem with its fix. Exits with 1 when there is one."
+   ],
+   "usage": "mage pipelines validate [OPTIONS] [PROJECT_PATH] PIPELINE",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project (the current folder by default).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "pipeline",
+     "kind": "argument",
+     "help": "the pipeline.",
+     "default": null,
+     "required": true
     }
    ],
    "examples": []
@@ -3912,6 +4093,46 @@
     }
    ],
    "examples": []
+  },
+  {
+   "path": "status",
+   "page": "maintenance",
+   "hidden": false,
+   "purpose": "Show what runs now: whether the server answers, which host's scheduler holds the project (and its last heartbeat), runs running and waiting, the database and the engine.",
+   "paragraphs": [
+    "Show what runs now: whether the server answers, which host's scheduler holds the project (and its last heartbeat), runs running and waiting, the database and the engine."
+   ],
+   "usage": "mage status [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project (the current folder by default).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--port",
+     "kind": "option",
+     "help": "the server's port.",
+     "default": "6789",
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "What runs now",
+     "run": "mage status demo",
+     "output": "demo status  /home/me/projects/demo\n  [off]     Server     nothing answers on port 6789 (mage start demo; --port for another)\n  [off]     Scheduler  not running: no server schedules this project (mage start runs one)\n  [off]     Runs       0 running, 0 waiting to start\n  [ok]      Database   sqlite:////home/me/projects/mage.db (220.0 KB)\n  [off]     Engine     not installed (streams and services in Rust: uv pip install \"mage-ml[services]\")\n"
+    }
+   ]
   },
   {
    "path": "storage clean",

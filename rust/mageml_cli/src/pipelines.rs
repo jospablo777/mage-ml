@@ -1,0 +1,731 @@
+//! `mage pipelines`: a project's pipelines from their metadata.yaml, natively (CLI4).
+//! list (with their triggers and last run), show (the blocks), graph (the blocks as a
+//! diagram in layers, colored by type, or by the last run's statuses with --status) and
+//! validate (unknown upstream blocks, cycles, missing block files, each with its fix).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use yaml_rust2::Yaml;
+
+use crate::args::Args;
+use crate::db::{self, Connection, text_column};
+use crate::project::Project;
+use crate::style;
+use crate::{Outcome, fail};
+
+#[derive(Debug, Serialize, Clone)]
+pub struct Block {
+    pub uuid: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub language: String,
+    pub upstream: Vec<String>,
+    pub dynamic: bool,
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct Pipeline {
+    pub uuid: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub description: Option<String>,
+    pub blocks: Vec<Block>,
+}
+
+fn text(value: &Yaml) -> Option<String> {
+    match value {
+        Yaml::String(s) => Some(s.clone()),
+        Yaml::Integer(i) => Some(i.to_string()),
+        Yaml::Real(r) => Some(r.clone()),
+        Yaml::Boolean(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+pub fn read(project: &Path, uuid: &str) -> Result<Pipeline, String> {
+    let path = project.join("pipelines").join(uuid).join("metadata.yaml");
+    let content = std::fs::read_to_string(&path)
+        .map_err(|_| format!("pipelines/{uuid}/metadata.yaml is missing"))?;
+    let documents = yaml_rust2::YamlLoader::load_from_str(&content)
+        .map_err(|e| format!("pipelines/{uuid}/metadata.yaml is not YAML: {e}"))?;
+    let document = documents.first().cloned().unwrap_or(Yaml::Null);
+    let blocks = document["blocks"]
+        .as_vec()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let uuid = text(&item["uuid"]).or_else(|| text(&item["name"]))?;
+                    Some(Block {
+                        uuid,
+                        kind: text(&item["type"]).unwrap_or_default(),
+                        language: text(&item["language"]).unwrap_or_else(|| "python".into()),
+                        upstream: item["upstream_blocks"]
+                            .as_vec()
+                            .map(|u| u.iter().filter_map(text).collect())
+                            .unwrap_or_default(),
+                        dynamic: item["configuration"]["dynamic"].as_bool().unwrap_or(false),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Pipeline {
+        uuid: uuid.to_string(),
+        name: text(&document["name"]).unwrap_or_else(|| uuid.to_string()),
+        kind: text(&document["type"]).unwrap_or_else(|| "python".into()),
+        description: text(&document["description"]).filter(|d| !d.is_empty()),
+        blocks,
+    })
+}
+
+pub fn uuids(project: &Path) -> Vec<String> {
+    let mut found: Vec<String> = std::fs::read_dir(project.join("pipelines"))
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok())
+                .filter(|e| e.path().join("metadata.yaml").is_file())
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    found
+}
+
+/// Each block's layer: 0 for blocks without upstream ones, else one more than the deepest
+/// upstream block. Blocks in a cycle, or below one, get none.
+pub fn layers(pipeline: &Pipeline) -> HashMap<String, usize> {
+    let by_uuid: HashMap<&str, &Block> = pipeline
+        .blocks
+        .iter()
+        .map(|b| (b.uuid.as_str(), b))
+        .collect();
+    let mut depth: HashMap<String, usize> = HashMap::new();
+    fn visit(
+        uuid: &str,
+        by_uuid: &HashMap<&str, &Block>,
+        depth: &mut HashMap<String, usize>,
+        visiting: &mut HashSet<String>,
+    ) -> Option<usize> {
+        if let Some(found) = depth.get(uuid) {
+            return Some(*found);
+        }
+        if !visiting.insert(uuid.to_string()) {
+            return None;
+        }
+        let block = by_uuid.get(uuid)?;
+        let mut deepest = 0;
+        for up in &block.upstream {
+            if by_uuid.contains_key(up.as_str()) {
+                deepest = deepest.max(visit(up, by_uuid, depth, visiting)? + 1);
+            }
+        }
+        visiting.remove(uuid);
+        depth.insert(uuid.to_string(), deepest);
+        Some(deepest)
+    }
+    for block in &pipeline.blocks {
+        let mut visiting = HashSet::new();
+        visit(&block.uuid, &by_uuid, &mut depth, &mut visiting);
+    }
+    depth
+}
+
+/// The problems of a pipeline, each with its fix.
+pub fn problems(project: &Path, pipeline: &Pipeline) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let names: HashSet<&str> = pipeline.blocks.iter().map(|b| b.uuid.as_str()).collect();
+    let mut seen = HashSet::new();
+    for block in &pipeline.blocks {
+        if !seen.insert(block.uuid.as_str()) {
+            found.push((
+                format!("block {} is listed twice", block.uuid),
+                "Keep one entry in metadata.yaml.".into(),
+            ));
+        }
+        for up in &block.upstream {
+            if !names.contains(up.as_str()) {
+                found.push((
+                    format!(
+                        "{} waits for {up}, which is not a block of the pipeline",
+                        block.uuid
+                    ),
+                    format!("Add {up} to the pipeline or remove it from upstream_blocks."),
+                ));
+            }
+        }
+        if let Some(path) = block_file(project, block)
+            && !path.is_file()
+        {
+            found.push((
+                format!(
+                    "{}'s file {} is missing",
+                    block.uuid,
+                    relative(project, &path)
+                ),
+                "Restore the file, or delete the block in the editor.".into(),
+            ));
+        }
+    }
+    let depth = layers(pipeline);
+    let cyclic: Vec<&str> = pipeline
+        .blocks
+        .iter()
+        .filter(|b| !depth.contains_key(&b.uuid))
+        .map(|b| b.uuid.as_str())
+        .collect();
+    if !cyclic.is_empty() {
+        found.push((
+            format!("blocks in a cycle, or after one: {}", cyclic.join(", ")),
+            "A block cannot wait for itself through others: remove one upstream link.".into(),
+        ));
+    }
+    found
+}
+
+fn relative(project: &Path, path: &Path) -> String {
+    path.strip_prefix(project)
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+
+/// A block's code file, as the editor names it; None for kinds without one.
+pub fn block_file(project: &Path, block: &Block) -> Option<PathBuf> {
+    let folder = match block.kind.as_str() {
+        "data_loader" => "data_loaders",
+        "transformer" => "transformers",
+        "data_exporter" => "data_exporters",
+        "sensor" => "sensors",
+        "custom" => "custom",
+        "scratchpad" => "scratchpads",
+        "markdown" => "markdowns",
+        _ => return None,
+    };
+    let extension = match block.language.as_str() {
+        "python" => "py",
+        "sql" => "sql",
+        "r" => "r",
+        "rust" => "rs",
+        "yaml" => "yaml",
+        "markdown" => "md",
+        _ => return None,
+    };
+    Some(
+        project
+            .join(folder)
+            .join(format!("{}.{extension}", block.uuid)),
+    )
+}
+
+fn kind_word(kind: &str) -> &'static str {
+    // Colors by type, through the status palette: loaders blue-ish (inactive dim is
+    // too faint), so a distinct code is used in graph().
+    match kind {
+        "data_loader" => "loader",
+        "transformer" => "transformer",
+        "data_exporter" => "exporter",
+        "sensor" => "sensor",
+        "custom" => "custom",
+        "scratchpad" => "scratchpad",
+        "markdown" => "markdown",
+        "chart" => "chart",
+        _ => "block",
+    }
+}
+
+fn kind_color(kind: &str) -> &'static str {
+    match kind {
+        "data_loader" => "94",
+        "transformer" => "95",
+        "data_exporter" => "92",
+        "sensor" => "93",
+        _ => "96",
+    }
+}
+
+fn paint(text: &str, code: &str) -> String {
+    if style::color() {
+        format!("\x1b[{code}m{text}\x1b[0m")
+    } else {
+        text.to_string()
+    }
+}
+
+fn last_run_statuses(
+    connection: &mut Connection,
+    project: &Project,
+    pipeline: &str,
+) -> Option<(i64, String, HashMap<String, String>)> {
+    let forms = project.path_forms();
+    let id = text_column(connection, "r.id", false);
+    let status = text_column(connection, "r.status", false);
+    let rows = connection
+        .query(
+            &format!(
+                "SELECT {id}, {status} FROM pipeline_run r LEFT JOIN pipeline_schedule s ON \
+                 s.id = r.pipeline_schedule_id WHERE r.pipeline_uuid = ? AND \
+                 (s.repo_path IN (?, ?) OR s.repo_path IS NULL) ORDER BY r.id DESC LIMIT 1"
+            ),
+            &[
+                pipeline.to_string(),
+                forms[0].clone(),
+                forms.get(1).cloned().unwrap_or_else(|| forms[0].clone()),
+            ],
+        )
+        .ok()?;
+    let row = rows.first()?;
+    let run_id: i64 = row.first().cloned().flatten()?.parse().ok()?;
+    let run_status = row.get(1).cloned().flatten()?.to_lowercase();
+    let block_status = text_column(connection, "status", false);
+    let run_column = text_column(connection, "pipeline_run_id", false);
+    let blocks = connection
+        .query(
+            &format!(
+                "SELECT block_uuid, {block_status} FROM block_run WHERE {run_column} = ? \
+                 ORDER BY id"
+            ),
+            &[run_id.to_string()],
+        )
+        .ok()?;
+    let statuses = blocks
+        .into_iter()
+        .filter_map(|r| {
+            Some((
+                r.first().cloned().flatten()?,
+                r.get(1).cloned().flatten()?.to_lowercase(),
+            ))
+        })
+        .collect();
+    Some((run_id, run_status, statuses))
+}
+
+/// The diagram: blocks in layers, each with the blocks it waits for.
+pub fn graph_text(
+    pipeline: &Pipeline,
+    statuses: Option<&(i64, String, HashMap<String, String>)>,
+) -> String {
+    let depth = layers(pipeline);
+    let mut by_layer: BTreeMap<usize, Vec<&Block>> = BTreeMap::new();
+    let mut cyclic = Vec::new();
+    for block in &pipeline.blocks {
+        match depth.get(&block.uuid) {
+            Some(layer) => by_layer.entry(*layer).or_default().push(block),
+            None => cyclic.push(block),
+        }
+    }
+    let name_width = pipeline
+        .blocks
+        .iter()
+        .map(|b| b.uuid.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut out = format!(
+        "{}  {}\n\n",
+        style::bold(&pipeline.uuid),
+        style::dim(&format!(
+            "{} · {} block{} · {} layer{}",
+            pipeline.kind,
+            pipeline.blocks.len(),
+            if pipeline.blocks.len() == 1 { "" } else { "s" },
+            by_layer.len(),
+            if by_layer.len() == 1 { "" } else { "s" },
+        ))
+    );
+    if pipeline.blocks.is_empty() {
+        out.push_str("  No blocks yet: add them in the editor.\n");
+        return out;
+    }
+    let detail_of = |block: &Block| {
+        let mut detail = format!("{} · {}", kind_word(&block.kind), block.language);
+        if block.dynamic {
+            detail.push_str(" · dynamic");
+        }
+        detail
+    };
+    let detail_width = pipeline
+        .blocks
+        .iter()
+        .map(|b| detail_of(b).chars().count())
+        .max()
+        .unwrap_or(0);
+    let status_width = statuses
+        .map(|s| s.2.values().map(|v| v.len()).max().unwrap_or(0))
+        .unwrap_or(0);
+    let count = by_layer.len();
+    for (index, (layer, blocks)) in by_layer.iter().enumerate() {
+        for (position, block) in blocks.iter().enumerate() {
+            let rail = match (index, position) {
+                (0, 0) if count == 1 => "─",
+                (0, 0) => "┬",
+                (i, 0) if i + 1 == count => "┴",
+                (_, 0) => "┼",
+                _ => "│",
+            };
+            let label = if position == 0 {
+                format!("{:>3}", layer + 1)
+            } else {
+                "   ".into()
+            };
+            let (mark, mark_color) = match statuses.and_then(|s| s.2.get(&block.uuid)) {
+                Some(status) => ("●", status.as_str()),
+                None if statuses.is_some() => ("○", "inactive"),
+                None => ("◆", ""),
+            };
+            let mark = if mark_color.is_empty() {
+                paint(mark, kind_color(&block.kind))
+            } else {
+                style::status_as(mark, mark_color)
+            };
+            let detail = detail_of(block);
+            let detail = format!(
+                "{detail}{}",
+                " ".repeat(detail_width - detail.chars().count())
+            );
+            let waits = if block.upstream.is_empty() {
+                String::new()
+            } else {
+                format!("  ← {}", block.upstream.join(", "))
+            };
+            let status_text = statuses
+                .and_then(|s| s.2.get(&block.uuid))
+                .map(|s| format!("  {}", style::status(&format!("{s:<status_width$}"))))
+                .unwrap_or_else(|| {
+                    if statuses.is_some() {
+                        format!("  {}", " ".repeat(status_width))
+                    } else {
+                        String::new()
+                    }
+                });
+            out.push_str(&format!(
+                "{} {} {} {:<name_width$}  {}{}{}\n",
+                style::dim(&label),
+                style::dim(rail),
+                mark,
+                block.uuid,
+                style::dim(&detail),
+                status_text,
+                style::dim(&waits),
+            ));
+        }
+        if index + 1 < count {
+            out.push_str(&format!("    {}\n", style::dim("│")));
+        }
+    }
+    if !cyclic.is_empty() {
+        let names: Vec<&str> = cyclic.iter().map(|b| b.uuid.as_str()).collect();
+        out.push_str(&format!(
+            "\n  {} In a cycle, not drawn: {} (mage pipelines validate)\n",
+            style::status_as("✖", "failed"),
+            names.join(", ")
+        ));
+    }
+    if let Some((run, status, _)) = statuses {
+        out.push_str(&format!(
+            "\n  {}\n",
+            style::dim(&format!(
+                "Statuses of run {run} ({status}); ○ did not run in it."
+            ))
+        ));
+    }
+    out
+}
+
+fn open_pipeline(args: &Args, command: &str) -> Result<(Project, Pipeline), Outcome> {
+    if args.positional_count() != 2 {
+        return Err(Outcome::Python("the arguments".into()));
+    }
+    let project = crate::open_project(args.positional(0))?;
+    let uuid = args.positional(1);
+    match read(&project.path, uuid) {
+        Ok(pipeline) => Ok((project, pipeline)),
+        Err(error) => {
+            let names = uuids(&project.path);
+            let close = style::close_names(uuid, &names);
+            let suggestion = if close.is_empty() {
+                format!(" mage pipelines list {} shows them.", args.positional(0))
+            } else {
+                format!(" Did you mean: {}?", close.join(", "))
+            };
+            let _ = command;
+            Err(fail(
+                4,
+                &format!("No pipeline {uuid}: {error}.{suggestion}"),
+            ))
+        }
+    }
+}
+
+pub fn graph(args: &Args) -> Result<String, Outcome> {
+    let (project, pipeline) = open_pipeline(args, "pipelines graph")?;
+    let statuses = if args.flag("--status") {
+        db::connect(&project.database)
+            .ok()
+            .and_then(|mut c| last_run_statuses(&mut c, &project, &pipeline.uuid))
+    } else {
+        None
+    };
+    if args.flag("--json") {
+        let depth = layers(&pipeline);
+        let blocks: Vec<serde_json::Value> = pipeline
+            .blocks
+            .iter()
+            .map(|b| {
+                serde_json::json!({
+                    "uuid": b.uuid, "type": b.kind, "language": b.language,
+                    "upstream": b.upstream, "layer": depth.get(&b.uuid).map(|d| d + 1),
+                    "status": statuses.as_ref().and_then(|s| s.2.get(&b.uuid)),
+                })
+            })
+            .collect();
+        return Ok(serde_json::to_string_pretty(&serde_json::json!({
+            "pipeline": pipeline.uuid, "blocks": blocks,
+        }))
+        .expect("graph serializes")
+            + "\n");
+    }
+    Ok(graph_text(&pipeline, statuses.as_ref()))
+}
+
+pub fn validate(args: &Args) -> Result<String, Outcome> {
+    let (project, pipeline) = open_pipeline(args, "pipelines validate")?;
+    let found = problems(&project.path, &pipeline);
+    if found.is_empty() {
+        crate::print(&format!(
+            "{} {} is valid: {} blocks, every upstream block found, no cycle, every file \
+             there.\n",
+            style::status_as("✔", "completed"),
+            pipeline.uuid,
+            pipeline.blocks.len()
+        ));
+        return Err(Outcome::Exit(0));
+    }
+    let mut out = format!(
+        "{} {}: {} problem{}\n",
+        style::status_as("✖", "failed"),
+        pipeline.uuid,
+        found.len(),
+        if found.len() == 1 { "" } else { "s" }
+    );
+    for (problem, fix) in &found {
+        out.push_str(&format!(
+            "  • {problem}\n    {}\n",
+            style::dim(&format!("→ {fix}"))
+        ));
+    }
+    crate::print(&out);
+    Err(Outcome::Exit(1))
+}
+
+#[derive(Serialize)]
+struct Listed {
+    pipeline: String,
+    #[serde(rename = "type")]
+    kind: String,
+    blocks: usize,
+    triggers_active: i64,
+    triggers: i64,
+    last_run: Option<serde_json::Value>,
+    error: Option<String>,
+}
+
+fn trigger_counts(connection: &mut Connection, project: &Project) -> HashMap<String, (i64, i64)> {
+    let status = text_column(connection, "status", false);
+    let forms = project.path_forms();
+    let rows = connection
+        .query(
+            &format!(
+                "SELECT pipeline_uuid, {status} FROM pipeline_schedule WHERE repo_path IN \
+                 (?, ?) OR repo_path IS NULL"
+            ),
+            &[
+                forms[0].clone(),
+                forms.get(1).cloned().unwrap_or_else(|| forms[0].clone()),
+            ],
+        )
+        .unwrap_or_default();
+    let mut counts: HashMap<String, (i64, i64)> = HashMap::new();
+    for row in rows {
+        let pipeline = row.first().cloned().flatten().unwrap_or_default();
+        let active = row
+            .get(1)
+            .cloned()
+            .flatten()
+            .is_some_and(|s| s.eq_ignore_ascii_case("active"));
+        let entry = counts.entry(pipeline).or_default();
+        entry.1 += 1;
+        entry.0 += i64::from(active);
+    }
+    counts
+}
+
+pub fn list(args: &Args) -> Result<String, Outcome> {
+    if args.positional_count() != 1 {
+        return Err(Outcome::Python("the arguments".into()));
+    }
+    let project = crate::open_project(args.positional(0))?;
+    let mut connection = db::connect(&project.database).ok();
+    let counts = connection
+        .as_mut()
+        .map(|c| trigger_counts(c, &project))
+        .unwrap_or_default();
+    let mut rows = Vec::new();
+    for uuid in uuids(&project.path) {
+        let last = connection
+            .as_mut()
+            .and_then(|c| last_run_statuses(c, &project, &uuid));
+        let (active, total) = counts.get(&uuid).copied().unwrap_or((0, 0));
+        match read(&project.path, &uuid) {
+            Ok(pipeline) => rows.push(Listed {
+                pipeline: uuid,
+                kind: pipeline.kind,
+                blocks: pipeline.blocks.len(),
+                triggers_active: active,
+                triggers: total,
+                last_run: last
+                    .map(|(id, status, _)| serde_json::json!({"id": id, "status": status})),
+                error: None,
+            }),
+            Err(error) => rows.push(Listed {
+                pipeline: uuid,
+                kind: String::new(),
+                blocks: 0,
+                triggers_active: active,
+                triggers: total,
+                last_run: None,
+                error: Some(error),
+            }),
+        }
+    }
+    if args.flag("--json") {
+        return Ok(
+            serde_json::to_string_pretty(&serde_json::json!({"pipelines": rows}))
+                .expect("pipelines serialize")
+                + "\n",
+        );
+    }
+    if rows.is_empty() {
+        return Ok(
+            "No pipelines in this project yet: make one in the editor, or with mage \
+                   init and its example_pipeline.\n"
+                .into(),
+        );
+    }
+    let headers = ["PIPELINE", "TYPE", "BLOCKS", "TRIGGERS", "LAST RUN"];
+    let lines: Vec<Vec<String>> = rows
+        .iter()
+        .map(|r| {
+            vec![
+                r.pipeline.clone(),
+                if r.error.is_some() {
+                    "?".into()
+                } else {
+                    r.kind.clone()
+                },
+                r.blocks.to_string(),
+                if r.triggers == 0 {
+                    "-".into()
+                } else {
+                    format!("{}/{} active", r.triggers_active, r.triggers)
+                },
+                match (&r.error, &r.last_run) {
+                    (Some(error), _) => error.clone(),
+                    (None, Some(run)) => format!(
+                        "{} (run {})",
+                        run["status"].as_str().unwrap_or_default(),
+                        run["id"]
+                    ),
+                    (None, None) => "never ran".into(),
+                },
+            ]
+        })
+        .collect();
+    let widths: Vec<usize> = headers
+        .iter()
+        .enumerate()
+        .map(|(i, h)| {
+            lines
+                .iter()
+                .map(|l| l[i].chars().count())
+                .chain([h.len()])
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let out = crate::triggers::out_table(&headers, lines, &widths, &[4]);
+    style::hint(&format!(
+        "mage pipelines graph {project} <pipeline> draws one; mage health {project} \
+         <pipeline> shows how it runs.",
+        project = args.positional(0)
+    ));
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(uuid: &str, upstream: &[&str]) -> Block {
+        Block {
+            uuid: uuid.into(),
+            kind: "transformer".into(),
+            language: "python".into(),
+            upstream: upstream.iter().map(|s| s.to_string()).collect(),
+            dynamic: false,
+        }
+    }
+
+    fn pipeline(blocks: Vec<Block>) -> Pipeline {
+        Pipeline {
+            uuid: "p".into(),
+            name: "p".into(),
+            kind: "python".into(),
+            description: None,
+            blocks,
+        }
+    }
+
+    #[test]
+    fn layers_follow_the_longest_path() {
+        let p = pipeline(vec![
+            block("a", &[]),
+            block("b", &["a"]),
+            block("c", &["a", "b"]),
+            block("d", &[]),
+        ]);
+        let depth = layers(&p);
+        assert_eq!(
+            (depth["a"], depth["b"], depth["c"], depth["d"]),
+            (0, 1, 2, 0)
+        );
+    }
+
+    #[test]
+    fn cycles_and_unknown_blocks_are_problems() {
+        let dir = std::env::temp_dir();
+        let p = pipeline(vec![
+            block("a", &["b"]),
+            block("b", &["a"]),
+            block("c", &["x"]),
+        ]);
+        let found = problems(&dir, &p);
+        let text: Vec<&str> = found.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(text.iter().any(|t| t.contains("waits for x")), "{text:?}");
+        assert!(text.iter().any(|t| t.contains("cycle")), "{text:?}");
+        let drawn = graph_text(&p, None);
+        assert!(drawn.contains("In a cycle, not drawn: a, b"), "{drawn}");
+    }
+
+    #[test]
+    fn the_graph_names_each_block_with_what_it_waits_for() {
+        let p = pipeline(vec![block("load", &[]), block("clean", &["load"])]);
+        let drawn = graph_text(&p, None);
+        assert!(drawn.contains("2 block"));
+        assert!(drawn.contains("clean"));
+        assert!(drawn.contains("← load"));
+    }
+}

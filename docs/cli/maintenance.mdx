@@ -1,18 +1,22 @@
 ---
 title: "Maintenance"
-description: "Clean stored outputs and logs, and cloud clusters."
+description: "Check the setup, see what runs, clean stored outputs and logs, and cloud clusters."
 ---
 
 {/* Written by scripts/docs/cli_reference.py from the commands: do not edit. */}
 
-Clean stored outputs and logs, and cloud clusters.
+Check the setup, see what runs, clean stored outputs and logs, and cloud clusters.
 
 | Command | What it does |
 | --- | --- |
 | [`mage clean-cached-variables`](#mage-clean-cached-variables) | Remove stored block outputs: scheduled runs' partitions, and outputs of editor and mage run runs, older than the retention period or --older-than. |
 | [`mage clean-old-logs`](#mage-clean-old-logs) | Remove run logs older than the project's log retention period (retention_period under logging_config in metadata.yaml, such as 7d), for one pipeline or all of them. Without a retention period nothing is removed. |
+| [`mage completions`](#mage-completions) | Print shell completion for mage: commands, subcommands and options. For bash: mage completions bash > ~/.local/share/bash-completion/completions/mage; zsh: mage completions zsh > "$\{fpath[1]\}/_mage"; fish: mage completions fish > ~/.config/fish/completions/mage.fish. |
+| [`mage config`](#mage-config) | Show the settings a project runs with and where each comes from: the folder for outputs and logs, the metadata database (password hidden), the Python the CLI uses. |
 | [`mage create-spark-cluster`](#mage-create-spark-cluster) | Create EMR cluster for MageML project. |
+| [`mage doctor`](#mage-doctor) | Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed. |
 | [`mage help`](#mage-help) | Show a command's reference: what it does, its usage, arguments and options, and examples with their output. Without a command, every command by group with its purpose. |
+| [`mage status`](#mage-status) | Show what runs now: whether the server answers, which host's scheduler holds the project (and its last heartbeat), runs running and waiting, the database and the engine. |
 
 ## mage clean-cached-variables
 
@@ -54,6 +58,42 @@ mage clean-old-logs [OPTIONS] PROJECT_PATH
 | `PROJECT_PATH` | path of the MageML project to clean old logs. (required) |
 | `--pipeline-uuid` | uuid of the pipeline to clean. |
 
+## mage completions
+
+Print shell completion for mage: commands, subcommands and options. For bash: mage completions bash > ~/.local/share/bash-completion/completions/mage; zsh: mage completions zsh > "$\{fpath[1]\}/_mage"; fish: mage completions fish > ~/.config/fish/completions/mage.fish.
+
+```text
+mage completions [OPTIONS] SHELL
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `SHELL` | bash, zsh or fish. (required) |
+
+## mage config
+
+Show the settings a project runs with and where each comes from: the folder for outputs and logs, the metadata database (password hidden), the Python the CLI uses.
+
+```text
+mage config [OPTIONS] [PROJECT_PATH]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project (the current folder by default). |
+| `--json` | print JSON (documented keys). |
+
+**The settings, and where each comes from**
+
+```bash
+$ mage config demo
+project        /home/me/projects/demo  (argument)
+variables_dir  /home/me/projects/data/demo  (MAGE_DATA_DIR)
+database       sqlite:////home/me/projects/mage.db  (MAGE_DATABASE_CONNECTION_URL)
+logs_dir       /home/me/projects/data/demo  (variables_dir)
+python         /home/me/projects/.venv/bin/python3  (MAGE_CLI_PYTHON, set by mage)
+```
+
 ## mage create-spark-cluster
 
 Create EMR cluster for MageML project.
@@ -65,6 +105,38 @@ mage create-spark-cluster [OPTIONS] PROJECT_PATH
 | Argument or option | What it is |
 | --- | --- |
 | `PROJECT_PATH` | path of the MageML project that contains the EMR config. (required) |
+
+## mage doctor
+
+Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed.
+
+```text
+mage doctor [OPTIONS] [PROJECT_PATH]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project (the current folder by default). |
+| `--json` | print JSON (documented keys). |
+
+**Check the setup; each problem comes with its fix (exit 1 when one must be fixed)**
+
+```bash
+$ mage doctor demo
+✔ Project    /home/me/projects/demo
+✔ Database   sqlite:////home/me/projects/mage.db
+✔ Disk       74.9 GB free where outputs go
+✔ Python     /home/me/projects/.venv/bin/python3 3.12.11
+✔ MageML     mage-ml 0.8.0 imports
+✔ CLI        mage-cli 0.1.0
+✔ uv         /home/me/.local/bin/uv
+✔ Rust       /home/me/.cargo/bin/cargo
+✔ R          /usr/local/bin/Rscript
+✔ Docker     /usr/local/bin/docker
+✔ Port 6789  free for mage start
+
+Everything MageML needs is in place.
+```
 
 ## mage help
 
@@ -90,4 +162,30 @@ Options:
 Example: The project's Python workers
   $ mage workers list -p demo
   No Python workers: add one with mage workers new <name> --template feast, or a uv project in python_workers/<name>/.
+```
+
+## mage status
+
+Show what runs now: whether the server answers, which host's scheduler holds the project (and its last heartbeat), runs running and waiting, the database and the engine.
+
+```text
+mage status [OPTIONS] [PROJECT_PATH]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project (the current folder by default). |
+| `--port` | the server's port. (default `6789`) |
+| `--json` | print JSON (documented keys). |
+
+**What runs now**
+
+```bash
+$ mage status demo
+demo status  /home/me/projects/demo
+  [off]     Server     nothing answers on port 6789 (mage start demo; --port for another)
+  [off]     Scheduler  not running: no server schedules this project (mage start runs one)
+  [off]     Runs       0 running, 0 waiting to start
+  [ok]      Database   sqlite:////home/me/projects/mage.db (220.0 KB)
+  [off]     Engine     not installed (streams and services in Rust: uv pip install "mage-ml[services]")
 ```

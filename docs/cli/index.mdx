@@ -37,6 +37,9 @@ Create a project, start the server, run pipelines and look into their runs.
 - `mage logs`: Print a run's logs, its blocks' and the scheduler's, in time order, every line in full; with filters by block, level and text, and -f to follow a run that is going on.
 - `mage openapi`: Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables.
 - `mage partitions`: Show the state of a pipeline's partitions, and run or accept them (ADR-0039): a partition is missing, queued, running, failed, stale (its code, or a declared upstream pipeline's same partition, changed after it ran) or done.
+- `mage pipelines graph`: Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type or, with --status, by how they ended in the last run.
+- `mage pipelines list`: List a project's pipelines: type, blocks, triggers (active of all) and the last run.
+- `mage pipelines validate`: Check a pipeline: every upstream block exists, no cycle, every block's file is there; each problem with its fix. Exits with 1 when there is one.
 - `mage preview`: Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters, sensors and SQL blocks never run, so nothing reaches a destination.
 - `mage reproduce`: Run a pipeline run again with the code it ran with (restored from its run record), its variables and its execution date, then compare every block's outputs with the original run's. The pipeline runs in full, so exporters write again.
 - `mage run`: Run pipeline.
@@ -143,9 +146,13 @@ Model releases and the Feast feature store.
 
 ## [Maintenance](/cli/maintenance)
 
-Clean stored outputs and logs, and cloud clusters.
+Check the setup, see what runs, clean stored outputs and logs, and cloud clusters.
 
 - `mage clean-cached-variables`: Remove stored block outputs: scheduled runs' partitions, and outputs of editor and mage run runs, older than the retention period or --older-than.
 - `mage clean-old-logs`: Remove run logs older than the project's log retention period (retention_period under logging_config in metadata.yaml, such as 7d), for one pipeline or all of them. Without a retention period nothing is removed.
+- `mage completions`: Print shell completion for mage: commands, subcommands and options. For bash: mage completions bash > ~/.local/share/bash-completion/completions/mage; zsh: mage completions zsh > "$\{fpath[1]\}/_mage"; fish: mage completions fish > ~/.config/fish/completions/mage.fish.
+- `mage config`: Show the settings a project runs with and where each comes from: the folder for outputs and logs, the metadata database (password hidden), the Python the CLI uses.
 - `mage create-spark-cluster`: Create EMR cluster for MageML project.
+- `mage doctor`: Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed.
 - `mage help`: Show a command's reference: what it does, its usage, arguments and options, and examples with their output. Without a command, every command by group with its purpose.
+- `mage status`: Show what runs now: whether the server answers, which host's scheduler holds the project (and its last heartbeat), runs running and waiting, the database and the engine.
