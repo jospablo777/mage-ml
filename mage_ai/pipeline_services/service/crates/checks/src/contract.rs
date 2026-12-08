@@ -936,25 +936,47 @@ fn shown(value: Option<&Value>) -> String {
     }
 }
 
+/// The changes found between two versions of a contract.
+#[derive(Default)]
+struct Changes(Vec<Change>);
+
+impl Changes {
+    fn push(&mut self, breaking: bool, column: Option<&str>, message: String) {
+        self.0.push(Change {
+            breaking,
+            column: column.map(str::to_string),
+            message,
+        });
+    }
+
+    /// A bound that changed: breaking unless it accepts more.
+    fn bound<T: PartialEq>(
+        &mut self,
+        column: Option<&str>,
+        (was, is): (Option<&T>, Option<&T>),
+        lower: bool,
+        order: impl Fn(&T, &T) -> Option<std::cmp::Ordering>,
+        message: impl FnOnce() -> String,
+    ) {
+        if was != is {
+            self.push(widened(was, is, lower, order), column, message());
+        }
+    }
+}
+
 /// The differences between two versions of a contract, each JSON as MageML loads it, and
 /// whether the new version number fits them.
 pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> {
     let old = Contract::parse(old)?;
     let new = Contract::parse(new)?;
-    let mut changes = Vec::new();
-    let mut change = |breaking: bool, column: Option<&str>, message: String| {
-        changes.push(Change {
-            breaking,
-            column: column.map(str::to_string),
-            message,
-        });
-    };
+    let mut changes = Changes::default();
     let columns: std::collections::HashMap<&str, &ColumnRule> =
         new.columns.iter().map(|c| (c.name.as_str(), c)).collect();
     for before in &old.columns {
         let name = before.name.as_str();
-        let Some(after) = columns.get(name) else {
-            change(
+        match columns.get(name) {
+            Some(after) => column_changes(before, after, &mut changes),
+            None => changes.push(
                 before.required,
                 Some(name),
                 format!(
@@ -965,130 +987,7 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
                         "; it was optional"
                     }
                 ),
-            );
-            continue;
-        };
-        if before.dtype != after.dtype {
-            change(
-                true,
-                Some(name),
-                format!(
-                    "the type of {name} changed from {} to {}",
-                    before.dtype.as_deref().unwrap_or("any"),
-                    after.dtype.as_deref().unwrap_or("any")
-                ),
-            );
-        }
-        if before.required != after.required {
-            change(
-                before.required,
-                Some(name),
-                format!(
-                    "{name} is {} required",
-                    if after.required { "now" } else { "no longer" }
-                ),
-            );
-        }
-        if before.nullable != after.nullable {
-            change(
-                after.nullable,
-                Some(name),
-                format!(
-                    "{name} {} missing values",
-                    if after.nullable {
-                        "now allows"
-                    } else {
-                        "no longer allows"
-                    }
-                ),
-            );
-        }
-        if before.unique != after.unique {
-            change(
-                before.unique,
-                Some(name),
-                format!(
-                    "{name} values are {} unique",
-                    if after.unique { "now" } else { "no longer" }
-                ),
-            );
-        }
-        for (rule, lower) in [("min", true), ("max", false)] {
-            let (was, is) = if lower {
-                (&before.min, &after.min)
-            } else {
-                (&before.max, &after.max)
-            };
-            if was == is {
-                continue;
-            }
-            change(
-                widened(was.as_ref(), is.as_ref(), lower, ordered),
-                Some(name),
-                format!(
-                    "the {rule} of {name} changed from {} to {}",
-                    shown(was.as_ref()),
-                    shown(is.as_ref())
-                ),
-            );
-        }
-        if before.values != after.values {
-            let breaking = match (&before.values, &after.values) {
-                (Some(_), None) => true,
-                (None, Some(_)) => false,
-                (Some(was), Some(is)) => is.iter().any(|v| !was.contains(v)),
-                (None, None) => false,
-            };
-            let message = match (&before.values, &after.values) {
-                (Some(was), Some(is)) => {
-                    let added: Vec<String> = is
-                        .iter()
-                        .filter(|v| !was.contains(v))
-                        .map(|v| shown(Some(v)))
-                        .collect();
-                    if added.is_empty() {
-                        format!("{name} allows fewer values")
-                    } else {
-                        format!("{name} allows new values: {}", added.join(", "))
-                    }
-                }
-                (Some(_), None) => format!("{name} allows any value"),
-                _ => format!("{name} allows only listed values"),
-            };
-            change(breaking, Some(name), message);
-        }
-        for (rule, was, is, lower) in [
-            ("min_length", before.min_length, after.min_length, true),
-            ("max_length", before.max_length, after.max_length, false),
-        ] {
-            if was == is {
-                continue;
-            }
-            change(
-                widened(
-                    was.as_ref(),
-                    is.as_ref(),
-                    lower,
-                    std::cmp::PartialOrd::partial_cmp,
-                ),
-                Some(name),
-                format!(
-                    "the {rule} of {name} changed from {} to {}",
-                    shown_bound(was),
-                    shown_bound(is)
-                ),
-            );
-        }
-        if before.pattern != after.pattern {
-            change(
-                before.pattern.is_some(),
-                Some(name),
-                format!(
-                    "the pattern of {name} changed from {} to {}",
-                    before.pattern.as_deref().unwrap_or("none"),
-                    after.pattern.as_deref().unwrap_or("none")
-                ),
-            );
+            ),
         }
     }
     let previous: std::collections::HashSet<&str> =
@@ -1098,7 +997,7 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
         .iter()
         .filter(|c| !previous.contains(c.name.as_str()))
     {
-        change(
+        changes.push(
             false,
             Some(&added.name),
             format!(
@@ -1108,11 +1007,149 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
             ),
         );
     }
+    table_changes(&old, &new, &mut changes);
+    let changes = changes.0;
+    let breaking = changes.iter().any(|c| c.breaking);
+    let problem = (!changes.is_empty())
+        .then(|| version_problem(&old, &new, breaking))
+        .flatten();
+    Ok(Compatibility {
+        contract: new.name,
+        old_version: old.version,
+        new_version: new.version,
+        changes,
+        problem,
+    })
+}
+
+/// How a column kept in the new version changed.
+fn column_changes(before: &ColumnRule, after: &ColumnRule, changes: &mut Changes) {
+    let name = Some(before.name.as_str());
+    let column = before.name.as_str();
+    if before.dtype != after.dtype {
+        changes.push(
+            true,
+            name,
+            format!(
+                "the type of {column} changed from {} to {}",
+                before.dtype.as_deref().unwrap_or("any"),
+                after.dtype.as_deref().unwrap_or("any")
+            ),
+        );
+    }
+    if before.required != after.required {
+        changes.push(
+            before.required,
+            name,
+            format!(
+                "{column} is {} required",
+                if after.required { "now" } else { "no longer" }
+            ),
+        );
+    }
+    if before.nullable != after.nullable {
+        changes.push(
+            after.nullable,
+            name,
+            format!(
+                "{column} {} missing values",
+                if after.nullable {
+                    "now allows"
+                } else {
+                    "no longer allows"
+                }
+            ),
+        );
+    }
+    if before.unique != after.unique {
+        changes.push(
+            before.unique,
+            name,
+            format!(
+                "{column} values are {} unique",
+                if after.unique { "now" } else { "no longer" }
+            ),
+        );
+    }
+    for (rule, was, is, lower) in [
+        ("min", &before.min, &after.min, true),
+        ("max", &before.max, &after.max, false),
+    ] {
+        changes.bound(name, (was.as_ref(), is.as_ref()), lower, ordered, || {
+            format!(
+                "the {rule} of {column} changed from {} to {}",
+                shown(was.as_ref()),
+                shown(is.as_ref())
+            )
+        });
+    }
+    if let Some((breaking, message)) = values_change(column, before, after) {
+        changes.push(breaking, name, message);
+    }
+    for (rule, was, is, lower) in [
+        ("min_length", before.min_length, after.min_length, true),
+        ("max_length", before.max_length, after.max_length, false),
+    ] {
+        changes.bound(
+            name,
+            (was.as_ref(), is.as_ref()),
+            lower,
+            std::cmp::PartialOrd::partial_cmp,
+            || {
+                format!(
+                    "the {rule} of {column} changed from {} to {}",
+                    shown_bound(was),
+                    shown_bound(is)
+                )
+            },
+        );
+    }
+    if before.pattern != after.pattern {
+        changes.push(
+            before.pattern.is_some(),
+            name,
+            format!(
+                "the pattern of {column} changed from {} to {}",
+                before.pattern.as_deref().unwrap_or("none"),
+                after.pattern.as_deref().unwrap_or("none")
+            ),
+        );
+    }
+}
+
+/// A change of a column's allowed values: breaking when it allows a value it did not.
+fn values_change(column: &str, before: &ColumnRule, after: &ColumnRule) -> Option<(bool, String)> {
+    if before.values == after.values {
+        return None;
+    }
+    Some(match (&before.values, &after.values) {
+        (Some(was), Some(is)) => {
+            let added: Vec<String> = is
+                .iter()
+                .filter(|v| !was.contains(v))
+                .map(|v| shown(Some(v)))
+                .collect();
+            if added.is_empty() {
+                (false, format!("{column} allows fewer values"))
+            } else {
+                (
+                    true,
+                    format!("{column} allows new values: {}", added.join(", ")),
+                )
+            }
+        }
+        (Some(_), None) => (true, format!("{column} allows any value")),
+        _ => (false, format!("{column} allows only listed values")),
+    })
+}
+
+/// How the rules on the whole table changed: its unique key, extra columns, row counts.
+fn table_changes(old: &Contract, new: &Contract, changes: &mut Changes) {
     if old.unique != new.unique {
         // A key that is a superset of the old one guarantees less.
         let breaking = !old.unique.is_empty()
             && (new.unique.is_empty() || !new.unique.iter().all(|c| old.unique.contains(c)));
-        change(
+        changes.push(
             breaking,
             None,
             format!(
@@ -1123,12 +1160,13 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
         );
     }
     if old.extra_columns != new.extra_columns {
-        change(
-            new.extra_columns == ExtraColumns::Allow,
+        let allowed = new.extra_columns == ExtraColumns::Allow;
+        changes.push(
+            allowed,
             None,
             format!(
                 "extra columns are {}",
-                if new.extra_columns == ExtraColumns::Allow {
+                if allowed {
                     "now allowed"
                 } else {
                     "no longer allowed"
@@ -1140,29 +1178,25 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
         ("min_rows", old.min_rows, new.min_rows, true),
         ("max_rows", old.max_rows, new.max_rows, false),
     ] {
-        if was == is {
-            continue;
-        }
-        change(
-            widened(
-                was.as_ref(),
-                is.as_ref(),
-                lower,
-                std::cmp::PartialOrd::partial_cmp,
-            ),
+        changes.bound(
             None,
-            format!(
-                "{rule} changed from {} to {}",
-                shown_bound(was),
-                shown_bound(is)
-            ),
+            (was.as_ref(), is.as_ref()),
+            lower,
+            std::cmp::PartialOrd::partial_cmp,
+            || {
+                format!(
+                    "{rule} changed from {} to {}",
+                    shown_bound(was),
+                    shown_bound(is)
+                )
+            },
         );
     }
+}
 
-    let breaking = changes.iter().any(|c| c.breaking);
-    let problem = if changes.is_empty() {
-        None
-    } else if old.version == new.version {
+/// What is wrong with the new version number, for a contract that changed.
+fn version_problem(old: &Contract, new: &Contract, breaking: bool) -> Option<String> {
+    if old.version == new.version {
         Some(format!(
             "the contract changed but its version is still {}; {}",
             new.version.as_deref().unwrap_or("unset"),
@@ -1181,19 +1215,81 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
         ))
     } else {
         None
-    };
-    Ok(Compatibility {
-        contract: new.name,
-        old_version: old.version,
-        new_version: new.version,
-        changes,
-        problem,
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compatibility_names_each_change_and_the_version_it_needs() {
+        let old = r#"{"name": "scores", "version": "1.0.0", "max_rows": 100,
+            "unique": ["id"], "extra_columns": "forbid", "columns": [
+            {"name": "id", "type": "integer", "nullable": false},
+            {"name": "score", "type": "float", "min": 0, "max": 1},
+            {"name": "tier", "values": ["a", "b"]},
+            {"name": "code", "max_length": 4},
+            {"name": "note", "required": false}]}"#;
+        let new = r#"{"name": "scores", "version": "1.1.0", "max_rows": 50,
+            "unique": ["id"], "extra_columns": "forbid", "columns": [
+            {"name": "id", "type": "integer", "nullable": true},
+            {"name": "score", "type": "float", "min": 0, "max": 0.5},
+            {"name": "tier", "values": ["a", "b", "c"]},
+            {"name": "code", "max_length": 8},
+            {"name": "extra", "required": false}]}"#;
+        let found = compatibility(old, new).unwrap();
+        let changes: Vec<(bool, Option<&str>, &str)> = found
+            .changes
+            .iter()
+            .map(|c| (c.breaking, c.column.as_deref(), c.message.as_str()))
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                (true, Some("id"), "id now allows missing values"),
+                (
+                    false,
+                    Some("score"),
+                    "the max of score changed from 1 to 0.5"
+                ),
+                (true, Some("tier"), "tier allows new values: c"),
+                (
+                    true,
+                    Some("code"),
+                    "the max_length of code changed from 4 to 8"
+                ),
+                (
+                    false,
+                    Some("note"),
+                    "column note was removed; it was optional"
+                ),
+                (false, Some("extra"), "column extra was added, optional"),
+                (false, None, "max_rows changed from 100 to 50"),
+            ]
+        );
+        assert_eq!(
+            found.problem.as_deref(),
+            Some("a breaking change needs a new major version; 1.0.0 to 1.1.0 keeps major 1")
+        );
+
+        let unchanged = compatibility(old, old).unwrap();
+        assert!(unchanged.changes.is_empty() && unchanged.problem.is_none());
+        let same_version = compatibility(old, &new.replace("1.1.0", "1.0.0")).unwrap();
+        assert_eq!(
+            same_version.problem.as_deref(),
+            Some(
+                "the contract changed but its version is still 1.0.0; a breaking change needs \
+                 a new major version"
+            )
+        );
+        assert!(
+            compatibility(old, &new.replace("1.1.0", "2.0.0"))
+                .unwrap()
+                .problem
+                .is_none()
+        );
+    }
 
     fn write(frame: &mut DataFrame) -> tempfile::NamedTempFile {
         let file = tempfile::Builder::new()
