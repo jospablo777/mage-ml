@@ -4,6 +4,7 @@ const {
   cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync,
 } = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 // Files that do not change the build: tests, docs, Storybook. Keep in step with
 // mage_ai/tests/server/test_frontend_builds.py, which checks both builds against the sources.
@@ -81,6 +82,26 @@ const output = path.join(frontend, 'out');
 if (!existsSync(path.join(output, 'index.html'))) {
   throw new Error('Static export did not produce index.html');
 }
+// Webpack writes import.meta.url as the module's absolute file URL on the build machine
+// (vscode, monaco-editor-wrapper and @codingame use it as a fallback when there is no
+// page address). That put the builder's folders, user name included, in every installed
+// MageML, and made builds differ by where they ran. The same text, from any folder:
+// file:///mageml/frontend/... (I-999).
+const BUILD_FOLDER = pathToFileURL(frontend).href;
+function neutralize(dir) {
+  readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      neutralize(full);
+    } else if (/\.(js|html|css|json|map|txt)$/.test(entry.name)) {
+      const text = readFileSync(full, 'utf8');
+      if (text.includes(BUILD_FOLDER)) {
+        writeFileSync(full, text.split(BUILD_FOLDER).join('file:///mageml/frontend'));
+      }
+    }
+  });
+}
+neutralize(output);
 rmSync(destination, { recursive: true, force: true });
 cpSync(output, destination, { recursive: true });
 writeFileSync(path.join(destination, 'source-digest.txt'), `${sourceDigest(frontend)}\n`);

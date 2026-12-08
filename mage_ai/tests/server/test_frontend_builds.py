@@ -46,6 +46,22 @@ class FrontendBuildsTest(unittest.TestCase):
             )
 
 
+class NoBuildMachinePathsTest(unittest.TestCase):
+    def test_the_builds_do_not_hold_the_build_machines_folders(self):
+        # Webpack wrote import.meta.url as the module's absolute file URL: the builder's
+        # folders, user name included, shipped in every installed MageML (I-999).
+        own = FRONTEND.resolve().as_uri()
+        markers = (own, 'file:///Users/', 'file:///home/', 'file:///C:/')
+        found = []
+        for build in ('frontend_dist', 'frontend_dist_base_path_template'):
+            for path in (SERVER / build).rglob('*'):
+                if path.suffix not in ('.js', '.html', '.css', '.json', '.map', '.txt'):
+                    continue
+                text = path.read_text(encoding='utf-8', errors='replace')
+                found += [f'{path.relative_to(SERVER)}: {m}' for m in markers if m in text]
+        self.assertEqual(found, [], 'rebuild with yarn export_prod && yarn export_prod_base_path')
+
+
 class DigestWithoutGitTest(unittest.TestCase):
     def test_the_digest_is_made_where_git_is_not(self):
         # The image's frontend stage has no git: the build stopped with
