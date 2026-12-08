@@ -9,7 +9,7 @@
 //! A commit first reads the table's latest version and refuses when a partition's position
 //! moved since (another instance committed it), and commits on that version: when another
 //! commit sets the same partition's position in between, Delta refuses this one
-//! (ConcurrentTransaction). So two instances never both commit a partition's rows.
+//! (`ConcurrentTransaction`). So two instances never both commit a partition's rows.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -136,7 +136,7 @@ impl Transaction for DeltaTransaction {
             table
                 .update_state()
                 .await
-                .map_err(|e| table::classify("reading the table", e))?;
+                .map_err(|e| table::classify("reading the table", &e))?;
             let expected = self
                 .expected
                 .lock()
@@ -181,7 +181,7 @@ impl Transaction for DeltaTransaction {
                          its last commit were not committed",
                     ));
                 }
-                return Err(table::classify("committing", error));
+                return Err(table::classify("committing", &error));
             }
             {
                 let mut expected = self

@@ -1,4 +1,4 @@
-//! The rows a stream's lookup block reads from PostgreSQL (service/src/stream_lookup.rs):
+//! The rows a stream's lookup block reads from PostgreSQL (`service/src/stream_lookup.rs`):
 //! one query per batch for the keys its cache does not hold, with `$1` the keys as a text
 //! array, such as `SELECT id, name FROM products WHERE id::text = ANY($1)`.
 //!
@@ -27,10 +27,10 @@ pub struct PgLookup {
     query: String,
     match_column: String,
     client: Mutex<Option<(Client, Statement)>>,
-    /// A history table: its quoted name and its name in mageml_history_progress.
+    /// A history table: its quoted name and its name in `mageml_history_progress`.
     history: Option<(String, String)>,
     /// For [`PgLookup::history_or_table`]: the query of a plain table's rows, and whether
-    /// the table is one (no valid_to column), found at the first connection.
+    /// the table is one (no `valid_to` column), found at the first connection.
     plain: Option<(String, std::sync::OnceLock<bool>)>,
 }
 
@@ -130,7 +130,7 @@ impl PgLookup {
             .is_some_and(|(_, plain)| plain.get().copied().unwrap_or(false))
     }
 
-    /// The query a connection prepares: a plain table's when its columns have no valid_to.
+    /// The query a connection prepares: a plain table's when its columns have no `valid_to`.
     async fn query_for(&self, client: &Client) -> Result<&str, ConnectorError> {
         let Some((rows, plain)) = &self.plain else {
             return Ok(&self.query);
@@ -145,7 +145,7 @@ impl PgLookup {
                     &[&schema, &name, &crate::history::VALID_TO],
                 )
                 .await
-                .map_err(|e| classify("reading the table's columns", e))?
+                .map_err(|e| classify("reading the table's columns", &e))?
                 .get(0);
             let _ = plain.set(!history);
         }
@@ -180,7 +180,7 @@ impl PgLookup {
                     &[Type::TEXT_ARRAY],
                 )
                 .await
-                .map_err(|e| classify("preparing the lookup query", e))?;
+                .map_err(|e| classify("preparing the lookup query", &e))?;
             *guard = Some((client, statement));
         }
         Ok(guard)
@@ -224,7 +224,7 @@ impl PgLookup {
         let rows = match result {
             Ok(rows) => rows,
             Err(error) => {
-                let error = classify("reading the history", error);
+                let error = classify("reading the history", &error);
                 if error.retryable {
                     *guard = None;
                 }
@@ -235,7 +235,7 @@ impl PgLookup {
         for row in rows {
             let n: i64 = row.get(0);
             let text: String = row.get(1);
-            if let Some(slot) = found.get_mut((n - 1) as usize)
+            if let Some(slot) = found.get_mut(usize::try_from(n - 1).unwrap_or(0))
                 && slot.is_none()
             {
                 *slot = Some(RawValue::from_string(text).map_err(|e| {
@@ -247,7 +247,7 @@ impl PgLookup {
     }
 
     /// Whether the history is through the latest of `times`: every change up to then is in
-    /// it (mageml_history_progress).
+    /// it (`mageml_history_progress`).
     pub async fn covers(&self, times: &[String]) -> Result<bool, ConnectorError> {
         self.as_of_needs_history().await?;
         let (_, label) = self.history_table()?;
@@ -277,7 +277,7 @@ impl PgLookup {
                 Ok(false)
             }
             Err(error) => {
-                let error = classify("reading the history's progress", error);
+                let error = classify("reading the history's progress", &error);
                 if error.retryable {
                     *guard = None;
                 }
@@ -286,7 +286,7 @@ impl PgLookup {
         }
     }
 
-    /// The history table's columns and their types (information_schema's data_type), in
+    /// The history table's columns and their types (`information_schema`'s `data_type`), in
     /// order: the columns of a SQL block's temporal join, there in every batch.
     pub async fn columns(&self) -> Result<Vec<(String, String)>, ConnectorError> {
         let (_, label) = self.history_table()?;
@@ -303,7 +303,7 @@ impl PgLookup {
         match result {
             Ok(rows) => Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect()),
             Err(error) => {
-                let error = classify("reading the history's columns", error);
+                let error = classify("reading the history's columns", &error);
                 if error.retryable {
                     *guard = None;
                 }
@@ -324,7 +324,7 @@ impl PgLookup {
         let rows = match result {
             Ok(rows) => rows,
             Err(error) => {
-                let error = classify("running the lookup query", error);
+                let error = classify("running the lookup query", &error);
                 if error.retryable {
                     *guard = None;
                 }

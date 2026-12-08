@@ -1,6 +1,6 @@
 //! Python workers' locks: what a worker installs, how large it is on a platform, and what
 //! combining workers into one environment would change. MageML runs uv to resolve (the
-//! `Resolver` of WORKERS_V2.md); this module reads what uv wrote, so the checks are exact
+//! `Resolver` of `WORKERS_V2.md`); this module reads what uv wrote, so the checks are exact
 //! and cost no network.
 //!
 //! A worker's size on a platform is the sum of the wheels its lock installs there: for each

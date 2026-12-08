@@ -7,7 +7,7 @@
 //!   deletes: delete
 //! ```
 //!
-//! The table is a ReplacingMergeTree on the key, versioned by `_mage_version` (the change's
+//! The table is a `ReplacingMergeTree` on the key, versioned by `_mage_version` (the change's
 //! commit time in microseconds; 0 for copied rows) with `_mage_is_deleted`: ClickHouse keeps
 //! each key's latest change and drops a deleted key, at merges and in `SELECT ... FINAL`. Of a
 //! key's changes in one batch, the last is written. The change capture's own fields
@@ -131,8 +131,7 @@ fn version(change: &Change) -> u64 {
     };
     match serde_json::from_str::<Value>(raw.get()) {
         Ok(Value::String(text)) => chrono::DateTime::parse_from_rfc3339(&text)
-            .map(|t| t.timestamp_micros().max(0) as u64)
-            .unwrap_or(0),
+            .map_or(0, |t| t.timestamp_micros().max(0).cast_unsigned()),
         Ok(Value::Number(millis)) => millis.as_u64().map_or(0, |m| m.saturating_mul(1000)),
         _ => 0,
     }
@@ -167,12 +166,11 @@ pub(crate) fn rows(changes: Vec<Change>, key: &[String]) -> Result<Vec<Change>, 
         }
         change.insert(VERSION.into(), raw(&version.to_string()));
         change.insert(DELETED.into(), raw(if deleted { "1" } else { "0" }));
-        match by_key.get(&identity) {
-            Some(index) => out[*index] = change,
-            None => {
-                by_key.insert(identity, out.len());
-                out.push(change);
-            }
+        if let Some(index) = by_key.get(&identity) {
+            out[*index] = change;
+        } else {
+            by_key.insert(identity, out.len());
+            out.push(change);
         }
     }
     Ok(out)
@@ -222,7 +220,7 @@ mod tests {
                           "_mage_commit_time": "2026-11-28T10:00:00.000001+00:00"}),
             ),
             change(json!({"id": 2, "item": "cake", "_mage_operation": "delete",
-                          "_mage_commit_time": 1795860000000u64,
+                          "_mage_commit_time": 1_795_860_000_000_u64,
                           "_mage_deleted_at": "2026-11-28T10:00:00+00:00"})),
         ];
         let rows = rows(changes, &["id".to_string()]).unwrap();
@@ -234,10 +232,10 @@ mod tests {
             rows,
             [
                 json!({"id": 1, "item": "green tea", "_mage_commit_time":
-                       "2026-11-28T10:00:00.000001+00:00", "_mage_version": 1795860000000001u64,
+                       "2026-11-28T10:00:00.000001+00:00", "_mage_version": 1_795_860_000_000_001_u64,
                        "_mage_is_deleted": 0}),
-                json!({"id": 2, "item": "cake", "_mage_commit_time": 1795860000000u64,
-                       "_mage_version": 1795860000000000u64, "_mage_is_deleted": 1}),
+                json!({"id": 2, "item": "cake", "_mage_commit_time": 1_795_860_000_000_u64,
+                       "_mage_version": 1_795_860_000_000_000_u64, "_mage_is_deleted": 1}),
             ]
         );
         let missing = super::rows(vec![change(json!({"item": "x"}))], &["id".to_string()]);

@@ -42,7 +42,7 @@ fn position_text(position: &Position) -> String {
         Position::Offset(o) => o.to_string(),
         Position::Lsn(l) => format!("{l:016X}"),
         Position::Tag(t) => t.to_string(),
-        Position::Opaque(b) => b.iter().map(|x| format!("{x:02x}")).collect(),
+        Position::Opaque(b) => mage_num::hex(b),
     }
 }
 
@@ -95,7 +95,7 @@ impl Shared {
                         .add_columns()
                         .with_fields(added)
                         .await
-                        .map_err(|e| table::classify("adding columns", e))?;
+                        .map_err(|e| table::classify("adding columns", &e))?;
                     *table = changed;
                 }
             }
@@ -209,7 +209,7 @@ async fn commit(
             // The batches are written again against the table as it is now (another writer
             // may have changed it).
             let _ = table.update_state().await;
-            Err(table::classify("committing", error))
+            Err(table::classify("committing", &error))
         }
     }
 }
@@ -275,10 +275,7 @@ pub async fn check(config: &Value) -> Result<String, ConnectorError> {
     let table = settings.load().await?;
     match table.version() {
         Some(version) => {
-            let columns = table
-                .snapshot()
-                .map(|s| s.schema().fields().count())
-                .unwrap_or(0);
+            let columns = table.snapshot().map_or(0, |s| s.schema().fields().count());
             Ok(format!(
                 "table {} at version {version} with {columns} columns",
                 settings.label()

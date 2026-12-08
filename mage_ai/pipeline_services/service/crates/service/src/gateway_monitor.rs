@@ -1,6 +1,6 @@
-//! GET /api/monitor_stats/<stats type>: the overview's and the monitor pages' counts and
-//! times, as MonitorStatResource and MonitorStats answer them
-//! (mage_ai/orchestration/monitor/monitor_stats.py).
+//! GET `/api/monitor_stats`/<stats type>: the overview's and the monitor pages' counts and
+//! times, as `MonitorStatResource` and `MonitorStats` answer them
+//! (`mage_ai/orchestration/monitor/monitor_stats.py`).
 //!
 //! - `pipeline_run_count`: per trigger, per day, runs by status, or by pipeline type and
 //!   status with `group_by_pipeline_type`.
@@ -29,7 +29,7 @@ pub const STATS_TYPES: &[&str] = &[
     "pipeline_run_time",
 ];
 
-/// The stats type of /api/monitor_stats/<type>.
+/// The stats type of /`api/monitor_stats`/<type>.
 pub fn stats_type(path: &str) -> Option<&str> {
     let kind = path
         .trim_end_matches('/')
@@ -92,7 +92,7 @@ fn sqlite_text(at: NaiveDateTime) -> String {
     at.format("%Y-%m-%d %H:%M:%S%.6f").to_string()
 }
 
-/// Why the gateway leaves a monitor_stats query to the server; None when it answers it.
+/// Why the gateway leaves a `monitor_stats` query to the server; None when it answers it.
 /// A stats type it does not know is found when it answers (the server gives no stats).
 pub fn unsupported(query: &Query, repo_path: Option<&Path>) -> Option<&'static str> {
     if repo_path.is_none() {
@@ -113,7 +113,7 @@ pub fn unsupported(query: &Query, repo_path: Option<&Path>) -> Option<&'static s
     None
 }
 
-/// The answer of GET /api/monitor_stats/<type>.
+/// The answer of GET `/api/monitor_stats`/<type>.
 pub async fn monitor_stats(
     metadata: &Metadata,
     repo_path: &Path,
@@ -170,7 +170,7 @@ struct Filter<'a> {
 }
 
 /// The WHERE clauses on the runs (`r`) of this project's triggers, and their parameters.
-/// `times` is the column the range applies to: the run's or the block run's created_at.
+/// `times` is the column the range applies to: the run's or the block run's `created_at`.
 fn clauses(metadata: &Metadata, filter: &Filter, times: &str) -> (String, Vec<Raw>) {
     let mut params = vec![Raw::Text(filter.repo_path.display().to_string())];
     let mut clauses = vec![
@@ -193,7 +193,7 @@ fn clauses(metadata: &Metadata, filter: &Filter, times: &str) -> (String, Vec<Ra
     (clauses.join(" AND "), params)
 }
 
-/// The day of a created_at column, as the server's format_datetime gives it.
+/// The day of a `created_at` column, as the server's `format_datetime` gives it.
 fn day(metadata: &Metadata, column: &str) -> String {
     match metadata {
         Metadata::Postgres(_) => format!("to_char({column}, 'YYYY-MM-DD')"),
@@ -239,12 +239,12 @@ async fn pipeline_run_count(
             _ => "no_pipeline_schedule_id".to_string(),
         };
         let name = if matches!(row[0], Raw::Int(_)) {
-            text(&row[3]).map(Value::from).unwrap_or(Value::Null)
+            text(&row[3]).map_or(Value::Null, Value::from)
         } else {
             Value::from("no_pipeline_schedule_name")
         };
         let pipeline = text(&row[1]).unwrap_or_default();
-        let ds = text(&row[4]).map(Value::from).unwrap_or(Value::Null);
+        let ds = text(&row[4]).map_or(Value::Null, Value::from);
         let ds_key = ds.as_str().unwrap_or("null").to_string();
         let entry = stats
             .entry(schedule)
@@ -307,7 +307,7 @@ fn micros_between(start: &Raw, end: &Raw) -> Option<i64> {
     (read(end)? - read(start)?).num_microseconds()
 }
 
-/// The mean of the positive times, in seconds as timedelta.total_seconds gives them; 0
+/// The mean of the positive times, in seconds as `timedelta.total_seconds` gives them; 0
 /// (an integer, as the server writes it) without any.
 fn mean_seconds(times: &[i64]) -> Value {
     let positive: Vec<f64> = times
@@ -339,11 +339,7 @@ async fn pipeline_run_time(metadata: &Metadata, filter: &Filter<'_>) -> Result<V
         .into_iter()
         .map(|(ds, times)| (ds, mean_seconds(&times)))
         .collect();
-    let name = filter
-        .pipeline
-        .clone()
-        .map(Value::from)
-        .unwrap_or(Value::Null);
+    let name = filter.pipeline.clone().map_or(Value::Null, Value::from);
     let key = filter.pipeline.clone().unwrap_or_else(|| "null".into());
     Ok(json!({ key: {"data": data, "name": name} }))
 }
@@ -469,7 +465,7 @@ mod tests {
         assert_eq!(mean_seconds(&[]), json!(0));
         assert_eq!(mean_seconds(&[-5, 0]), json!(0));
         assert_eq!(mean_seconds(&[1_500_000, 2_500_000, -1]), json!(2.0));
-        assert_eq!(mean_seconds(&[1]), json!(0.000001));
+        assert_eq!(mean_seconds(&[1]), json!(0.000_001));
     }
 
     #[test]

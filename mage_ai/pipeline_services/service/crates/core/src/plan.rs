@@ -18,7 +18,7 @@
 //! between. Blocks are planned in topological order; the first block of a line starts it.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -55,7 +55,7 @@ pub struct BlockFacts {
     /// one. A chain runs in one R session or one Rust program, so it stays in one.
     #[serde(default)]
     pub environment: Option<String>,
-    /// The connection profile the block uses (io_config profile of a Rust block, the data
+    /// The connection profile the block uses (`io_config` profile of a Rust block, the data
     /// provider profile of a SQL block).
     #[serde(default)]
     pub profile: Option<String>,
@@ -81,13 +81,13 @@ pub struct BlockFacts {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Options {
     pub target: Target,
-    /// Groups at all (MageML: block fusion on; services: MAGE_SERVICE_CHAINS not off).
+    /// Groups at all (MageML: block fusion on; services: `MAGE_SERVICE_CHAINS` not off).
     #[serde(default = "yes")]
     pub groups: bool,
-    /// Segments (MageML: MAGE_COMPILED_CHAINS not off).
+    /// Segments (MageML: `MAGE_COMPILED_CHAINS` not off).
     #[serde(default = "yes")]
     pub segments: bool,
-    /// Rust chains in services (MAGE_SERVICE_RUST_CHAINS not off).
+    /// Rust chains in services (`MAGE_SERVICE_RUST_CHAINS` not off).
     #[serde(default = "yes")]
     pub rust_chains: bool,
 }
@@ -170,7 +170,7 @@ pub enum PlanError {
 
 /// Why `block` and `next` do not chain; None when they do. `first` is the line's first
 /// block, `profile` the connection profile the line uses so far.
-type Rule<'a> = dyn Fn(&BlockFacts, &BlockFacts, &BlockFacts, &Option<String>) -> Option<(&'static str, String)>
+type Rule<'a> = dyn Fn(&BlockFacts, &BlockFacts, &BlockFacts, Option<&String>) -> Option<(&'static str, String)>
     + 'a;
 
 pub fn plan(blocks: &[BlockFacts], options: &Options) -> Result<Plan, PlanError> {
@@ -313,7 +313,7 @@ fn service_kind(block: &BlockFacts, options: &Options) -> Option<ServiceKind> {
 fn service_rule(
     first: &BlockFacts,
     next: &BlockFacts,
-    profile: &Option<String>,
+    profile: Option<&String>,
     options: &Options,
 ) -> Option<(&'static str, String)> {
     let kind = service_kind(first, options)?;
@@ -357,7 +357,7 @@ fn segment_rule(
     first: &BlockFacts,
     block: &BlockFacts,
     next: &BlockFacts,
-    profile: &Option<String>,
+    profile: Option<&String>,
 ) -> Option<(&'static str, String)> {
     let kind = segment_kind(first)?;
     if next.language != first.language {
@@ -519,7 +519,7 @@ fn lines(
             (upstream.count() == 1).then_some(next)
         };
         while let Some(next) = only_next(last) {
-            let refused = rule(first, last, next, &profile);
+            let refused = rule(first, last, next, profile.as_ref());
             if let Some((code, reason)) = &refused {
                 findings.push(Finding {
                     level,
@@ -533,7 +533,7 @@ fn lines(
                 break;
             }
             if profile.is_none() {
-                profile = next.profile.clone();
+                profile.clone_from(&next.profile);
             }
             assigned.insert(next.uuid.as_str());
             line.push(next.uuid.clone());
@@ -569,20 +569,19 @@ fn topological(blocks: &[BlockFacts]) -> Result<Vec<String>, PlanError> {
             }
         }
     }
-    let mut ready: BTreeMap<usize, ()> = pending
+    let mut ready: std::collections::BTreeSet<usize> = pending
         .iter()
         .enumerate()
         .filter(|(_, n)| **n == 0)
-        .map(|(i, _)| (i, ()))
+        .map(|(i, _)| i)
         .collect();
     let mut order = Vec::with_capacity(blocks.len());
-    while let Some((&i, _)) = ready.iter().next() {
-        ready.remove(&i);
+    while let Some(i) = ready.pop_first() {
         order.push(blocks[i].uuid.clone());
         for &child in &children[i] {
             pending[child] -= 1;
             if pending[child] == 0 {
-                ready.insert(child, ());
+                ready.insert(child);
             }
         }
     }
@@ -619,7 +618,10 @@ mod tests {
         BlockFacts {
             uuid: uuid.into(),
             language: Some(language),
-            upstream: upstream.iter().map(|u| u.to_string()).collect(),
+            upstream: upstream
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect(),
             compiled: true,
             ..Default::default()
         }

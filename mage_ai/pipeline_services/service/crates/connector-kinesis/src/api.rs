@@ -24,8 +24,8 @@ pub const PROTOCOL: Protocol = Protocol {
     ],
 };
 
-/// The region and endpoint boto3 uses: the settings', else AWS_REGION, AWS_DEFAULT_REGION,
-/// and AWS_ENDPOINT_URL_KINESIS or AWS_ENDPOINT_URL (an emulator, a VPC endpoint).
+/// The region and endpoint boto3 uses: the settings', else `AWS_REGION`, `AWS_DEFAULT_REGION`,
+/// and `AWS_ENDPOINT_URL_KINESIS` or `AWS_ENDPOINT_URL` (an emulator, a VPC endpoint).
 pub fn region_and_endpoint(
     region: Option<String>,
     endpoint: Option<String>,

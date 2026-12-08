@@ -1,7 +1,13 @@
 //! Serving: the service started with its stores and loops, its token, signals and the health
 //! check.
 
-use super::*;
+use super::{
+    Arc, Common, Config, Duration, ExitCode, Ledger, Path, PythonConfig, PythonPool, ServeArgs,
+    Service, SocketAddr, Switch, TriggerKind, Value, alerts, api, data_dir, environment, ledger,
+    ledger_location, lineage, listen_port, load_manifest, load_secrets, log, scheduler, service,
+    streams, traces,
+};
+use std::collections::BTreeMap;
 
 /// When the Python worker starts: before the service accepts runs (serve, so a broken
 /// Python fails at start-up), or alongside a one-shot run of a pipeline that needs it.
@@ -124,7 +130,10 @@ pub(crate) async fn start_service(
         ));
     }
     // A stream's SQL blocks run in the engine; other SQL blocks in the Python worker.
-    let needs_python = manifest.pipelines.iter().any(|p| p.needs_python());
+    let needs_python = manifest
+        .pipelines
+        .iter()
+        .any(mage_service_core::manifest::Pipeline::needs_python);
     let python = if needs_python {
         let worker = common.worker.clone().unwrap_or_else(|| {
             common
@@ -137,9 +146,7 @@ pub(crate) async fn start_service(
                 worker.display()
             ));
         }
-        let cpus = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(2);
+        let cpus = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
         Some(PythonConfig {
             executable: common.python.clone(),
             worker_script: worker,
@@ -198,7 +205,7 @@ pub(crate) async fn start_service(
                 (alias.clone(), pool)
             })
             .collect(),
-        None => Default::default(),
+        None => BTreeMap::default(),
     };
     let python = python.map(PythonPool::new);
     let audit_shipper =
@@ -233,7 +240,7 @@ pub(crate) async fn start_service(
                 let needs_python = service
                     .manifest
                     .pipeline(&pipeline)
-                    .is_some_and(|p| p.needs_python());
+                    .is_some_and(mage_service_core::manifest::Pipeline::needs_python);
                 if needs_python {
                     python.warm_in_background().await;
                 }
@@ -371,7 +378,7 @@ pub(crate) async fn serve(common: Common, args: ServeArgs) -> Result<ExitCode, S
         crate::http_serve::header_timeout(),
         async move {
             tokio::select! {
-                _ = shutdown_signal(terminate) => {}
+                () = shutdown_signal(terminate) => {}
                 (pipeline, error) = stream_stopped(watched) => {
                     log::error(&format!(
                         "Stopping: stream {pipeline} stopped ({error}), and \
@@ -396,7 +403,7 @@ pub(crate) async fn serve(common: Common, args: ServeArgs) -> Result<ExitCode, S
         result = server => {
             result.map_err(|e| format!("The server failed: {e}"))?;
         }
-        _ = bounded => log::warn("Stopping with connections still open, past the deadline."),
+        () = bounded => log::warn("Stopping with connections still open, past the deadline."),
     }
     let _ = tokio::time::timeout(Duration::from_secs(15), dispatcher).await;
     for stream in streams {
@@ -425,7 +432,7 @@ pub(crate) fn stopped_streams(service: &Service) -> Vec<(String, String)> {
     service
         .streams
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .iter()
         .filter_map(|(name, status)| {
             let status = status.lock().ok()?;
@@ -442,7 +449,7 @@ pub(crate) fn stopped_streams(service: &Service) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Resolves when a stream has stopped on an error, when MAGE_SERVICE_EXIT_ON_STREAM_FAILURE
+/// Resolves when a stream has stopped on an error, when `MAGE_SERVICE_EXIT_ON_STREAM_FAILURE`
 /// is on: a service MageML started for a triggered run stops with it, so the run fails with
 /// the stream's error (and its retries apply) instead of showing as running while nothing
 /// moves (I-789).
@@ -528,19 +535,19 @@ pub(crate) async fn shutdown_signal(terminate: Option<tokio::signal::unix::Signa
     let Some(mut terminate) = terminate else {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
-            _ = parent_gone() => {}
+            () = parent_gone() => {}
         }
         return;
     };
     tokio::select! {
         _ = terminate.recv() => {}
         _ = tokio::signal::ctrl_c() => {}
-        _ = parent_gone() => {}
+        () = parent_gone() => {}
     }
 }
 
 /// The process that started the service, when it asks to be followed
-/// (MAGE_SERVICE_PARENT_PID, its pid): resolves once the service's parent is another process
+/// (`MAGE_SERVICE_PARENT_PID`, its pid): resolves once the service's parent is another process
 /// (the starter died and the service was given to init), so a service a killed run started
 /// stops as on SIGTERM instead of running on alone. The parent is compared, not probed by
 /// pid, as a pid is reused.
@@ -642,8 +649,7 @@ pub(crate) fn rollout_command(
             "{}",
             body["error"]
                 .as_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| status.to_string())
+                .map_or_else(|| status.to_string(), str::to_string)
         );
         return ExitCode::FAILURE;
     }
@@ -679,7 +685,7 @@ pub(crate) fn rollout_command(
             rollout["model"].as_str().unwrap_or("?"),
             state["challenger"].as_str().unwrap_or("?"),
             state["status"].as_str().unwrap_or("not started"),
-            state["step"].as_u64().map(|s| s + 1).unwrap_or(1),
+            state["step"].as_u64().map_or(1, |s| s + 1),
         );
         if let Some(reason) = state["reason"].as_str() {
             print!(" ({reason})");
@@ -694,8 +700,7 @@ pub(crate) fn rollout_command(
                 step["fallback_rows"],
                 step["error_rate"]
                     .as_f64()
-                    .map(|r| format!("{:.2} %", r * 100.0))
-                    .unwrap_or_else(|| "none yet".into()),
+                    .map_or_else(|| "none yet".into(), |r| format!("{:.2} %", r * 100.0)),
                 step["challenger_ms_p95"],
                 step["champion_ms_p95"],
             );
@@ -704,12 +709,12 @@ pub(crate) fn rollout_command(
     ExitCode::SUCCESS
 }
 
-/// Moves the models' rollouts on every MAGE_SERVICE_ROLLOUT_TICK_SECONDS (rollout.rs). With
+/// Moves the models' rollouts on every `MAGE_SERVICE_ROLLOUT_TICK_SECONDS` (rollout.rs). With
 /// a PostgreSQL run history the replicas share them, and the holder of a lease decides.
 pub(crate) async fn rollout_loop(service: Arc<Service>) {
     let every = crate::rollout::interval();
     // Another replica takes over after three missed ticks, and not sooner than 30 seconds.
-    let lease_seconds = (every.as_secs_f64() * 3.0).ceil().max(30.0) as i64;
+    let lease_seconds = mage_num::f64_to_i64((every.as_secs_f64() * 3.0).ceil().max(30.0));
     let mut deciding = false;
     loop {
         let (data, models) = (service.data_dir.clone(), service.manifest.models.clone());
@@ -805,7 +810,7 @@ fn report_rollout(service: &Service, tick: &crate::rollout::Tick) {
     }
 }
 
-/// Copies the audit records every MAGE_SERVICE_AUDIT_SHIP_SECONDS.
+/// Copies the audit records every `MAGE_SERVICE_AUDIT_SHIP_SECONDS`.
 pub(crate) async fn audit_ship_loop(shipper: Arc<crate::audit_ship::Shipper>) {
     let every = crate::audit_ship::interval();
     let mut failing = false;

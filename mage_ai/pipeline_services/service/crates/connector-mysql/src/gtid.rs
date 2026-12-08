@@ -17,12 +17,11 @@ pub(crate) struct GtidSet {
 }
 
 fn interval(part: &str) -> Option<(u64, u64)> {
-    match part.split_once('-') {
-        Some((a, b)) => Some((a.trim().parse().ok()?, b.trim().parse().ok()?)),
-        None => {
-            let n = part.trim().parse().ok()?;
-            Some((n, n))
-        }
+    if let Some((a, b)) = part.split_once('-') {
+        Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+    } else {
+        let n = part.trim().parse().ok()?;
+        Some((n, n))
     }
 }
 
@@ -111,7 +110,7 @@ impl GtidSet {
 
 /// A GTID event's source uuid as MySQL writes it.
 pub(crate) fn uuid(bytes: [u8; 16]) -> String {
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let hex: String = mage_num::hex(&bytes);
     format!(
         "{}-{}-{}-{}-{}",
         &hex[..8],

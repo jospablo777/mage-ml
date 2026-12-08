@@ -1,7 +1,7 @@
 //! Alerts a service sends (manifest `alerts`): a failed run, a run running too long, a
 //! stream that stopped or fell behind, a failed monitor. Each message says what happened,
 //! where (pipeline, block, run), the error's first lines, a link when
-//! MAGE_SERVICE_PUBLIC_URL is set, and what to do.
+//! `MAGE_SERVICE_PUBLIC_URL` is set, and what to do.
 //!
 //! A channel's URL comes from the environment variable it names, read when sending; it is
 //! never logged. Sending happens off the run's path, with three attempts. The same alert
@@ -9,6 +9,7 @@
 //! sent says how many were held.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -66,7 +67,7 @@ impl Alerter {
 
     /// Sends the alert unless the same one went out within the cooldown; returns whether
     /// it was sent.
-    pub fn notify(&self, event: Event) -> bool {
+    pub fn notify(&self, event: &Event) -> bool {
         let Some(kind) = event.kind else {
             return false;
         };
@@ -75,7 +76,10 @@ impl Alerter {
         }
         let key = format!("{}|{}", kind.as_str(), event.pipeline);
         let held = {
-            let mut held = self.held.lock().unwrap_or_else(|p| p.into_inner());
+            let mut held = self
+                .held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             match held.get_mut(&key) {
                 Some((last, count)) if last.elapsed() < self.cooldown() => {
                     *count += 1;
@@ -93,7 +97,7 @@ impl Alerter {
                 }
             }
         };
-        let message = self.message(&event, held);
+        let message = self.message(event, held);
         for channel in self.config.channels.clone() {
             if channel.kind == ChannelKind::Email {
                 let message = message.clone();
@@ -154,7 +158,7 @@ impl Alerter {
 
     /// A run that failed; `block` is the block that failed, when one did.
     pub fn run_failed(&self, pipeline: &str, run_id: &str, block: Option<&str>, error: &str) {
-        self.notify(Event {
+        self.notify(&Event {
             kind: Some(AlertKind::RunFailed),
             pipeline: pipeline.to_string(),
             run_id: Some(run_id.to_string()),
@@ -172,7 +176,7 @@ impl Alerter {
         if let Some(minutes) = self.config.run_minutes
             && self.wants(AlertKind::RunLate)
         {
-            let limit = chrono::Duration::milliseconds((minutes * 60_000.0) as i64);
+            let limit = chrono::Duration::milliseconds(mage_num::f64_to_i64(minutes * 60_000.0));
             let now = chrono::Utc::now();
             let running = service
                 .ledger
@@ -194,12 +198,12 @@ impl Alerter {
                 if !self
                     .late
                     .lock()
-                    .unwrap_or_else(|p| p.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(run.id.clone())
                 {
                     continue;
                 }
-                self.notify(Event {
+                self.notify(&Event {
                     kind: Some(AlertKind::RunLate),
                     pipeline: run.pipeline.clone(),
                     run_id: Some(run.id.clone()),
@@ -220,7 +224,7 @@ impl Alerter {
         let statuses: Vec<(String, crate::stream::StreamStatus)> = service
             .streams
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .filter_map(|(name, status)| Some((name.clone(), status.lock().ok()?.clone())))
             .collect();
@@ -228,12 +232,15 @@ impl Alerter {
             let stopped = matches!(status.state, crate::stream::StreamState::Failed);
             let lag: i64 = status.lag.values().sum();
             let behind = self.config.stream_lag.is_some_and(|limit| lag > limit);
-            let mut seen = self.streams.lock().unwrap_or_else(|p| p.into_inner());
+            let mut seen = self
+                .streams
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let stopped_key = format!("stopped|{pipeline}");
             let lag_key = format!("lag|{pipeline}");
             if stopped && seen.insert(stopped_key.clone()) {
                 drop(seen);
-                self.notify(Event {
+                self.notify(&Event {
                     kind: Some(AlertKind::StreamStopped),
                     pipeline: pipeline.clone(),
                     title: format!("stream {pipeline} stopped"),
@@ -244,13 +251,16 @@ impl Alerter {
                         .into(),
                     ..Event::default()
                 });
-                seen = self.streams.lock().unwrap_or_else(|p| p.into_inner());
+                seen = self
+                    .streams
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             } else if !stopped {
                 seen.remove(&stopped_key);
             }
             if behind && seen.insert(lag_key.clone()) {
                 drop(seen);
-                self.notify(Event {
+                self.notify(&Event {
                     kind: Some(AlertKind::StreamLag),
                     pipeline: pipeline.clone(),
                     title: format!("stream {pipeline} is {lag} messages behind"),
@@ -268,7 +278,7 @@ impl Alerter {
     /// A monitor that failed on a block's output (monitors run with the checks feature).
     #[cfg_attr(not(feature = "checks"), allow(dead_code))]
     pub fn monitor_failed(&self, pipeline: &str, block: &str, run_id: &str, summary: &str) {
-        self.notify(Event {
+        self.notify(&Event {
             kind: Some(AlertKind::MonitorFailed),
             pipeline: pipeline.to_string(),
             run_id: Some(run_id.to_string()),
@@ -286,7 +296,7 @@ impl Alerter {
 impl Alerter {
     /// A model rollout rolled back, promoted, or waiting for a decision (rollout.rs).
     pub fn model_rollout(&self, model: &str, title: &str, reason: &str, hint: &str) {
-        self.notify(Event {
+        self.notify(&Event {
             kind: Some(AlertKind::ModelRollout),
             pipeline: format!("model {model}"),
             run_id: None,
@@ -499,12 +509,13 @@ fn email(mailbox: &Mailbox, message: &Message) -> Result<lettre::Message, String
     }
     let mut body = message.body.clone();
     if let Some(link) = &message.link {
-        body.push_str(&format!("\n\n{link}"));
+        let _ = write!(body, "\n\n{link}");
     }
-    body.push_str(&format!(
+    let _ = write!(
+        body,
         "\n\nService {}, pipeline {}.",
         message.service, message.pipeline
-    ));
+    );
     builder
         .header(lettre::message::header::ContentType::TEXT_PLAIN)
         .body(body)
@@ -583,21 +594,21 @@ mod tests {
             pipeline: "etl".into(),
             ..Event::default()
         };
-        assert!(alerts.notify(event()));
-        assert!(!alerts.notify(event()));
-        assert!(!alerts.notify(event()));
+        assert!(alerts.notify(&event()));
+        assert!(!alerts.notify(&event()));
+        assert!(!alerts.notify(&event()));
         // Another pipeline is another alert; a kind not asked for is never sent.
-        assert!(alerts.notify(Event {
+        assert!(alerts.notify(&Event {
             pipeline: "other".into(),
             ..event()
         }));
-        assert!(!alerts.notify(Event {
+        assert!(!alerts.notify(&Event {
             kind: Some(AlertKind::StreamLag),
             ..event()
         }));
         let zero = alerter(0);
-        assert!(zero.notify(event()));
-        assert!(zero.notify(event()));
+        assert!(zero.notify(&event()));
+        assert!(zero.notify(&event()));
     }
 
     #[test]

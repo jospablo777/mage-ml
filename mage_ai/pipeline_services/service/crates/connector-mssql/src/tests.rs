@@ -7,7 +7,7 @@ use crate::values::{datetime_milliseconds, end_of_day, scaled_text, value as rea
 
 #[test]
 fn numbers_keep_their_scale() {
-    assert_eq!(scaled_text(123456, 4), "12.3456");
+    assert_eq!(scaled_text(123_456, 4), "12.3456");
     assert_eq!(scaled_text(-5, 2), "-0.05");
     assert_eq!(scaled_text(32500, 4), "3.2500");
     assert_eq!(scaled_text(7, 0), "7");

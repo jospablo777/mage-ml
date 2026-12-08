@@ -1,19 +1,19 @@
 //! A stream's window block as a [`TransformSession`]: the engine keeps each partition's open
-//! windows (mage_stream_core::window) and emits a message for each window its partition's
+//! windows (`mage_stream_core::window`) and emits a message for each window its partition's
 //! watermark closes, with the key, the window's start and end and the aggregates. Pattern
-//! blocks (stream_pattern.rs) run in the same session over their own matching.
+//! blocks (`stream_pattern.rs`) run in the same session over their own matching.
 //!
 //! State is saved with the positions it reflects. After each batch the session keeps the
 //! windows the batch changed or closed, as of its last position; before the source commits
 //! a position, the changes through it are applied to the saved windows and written to
 //! `<data>/state/<pipeline>/<block>/partition-<n>.json`, as a change log beside it
 //! (`partition-<n>.changes/`) folded into the whole file as keyed state's is
-//! (keyed_state.rs), so a restart resumes windows and positions from the same point. A
+//! (`keyed_state.rs`), so a restart resumes windows and positions from the same point. A
 //! snapshot of every window after each batch, and the whole file at each commit, cost 800 ms
-//! a batch and 2.7 s a commit with a million open windows; patterns (stream_pattern.rs)
+//! a batch and 2.7 s a commit with a million open windows; patterns (`stream_pattern.rs`)
 //! are kept the same way, and so are exactly-once streams: each save is a change file kept
 //! as unconfirmed until its transaction commits, and recovery drops the change files of
-//! transactions that did not commit (as keyed state does, keyed_state.rs). With offsets
+//! transactions that did not commit (as keyed state does, `keyed_state.rs`). With offsets
 //! (Kafka, change capture) a restarted stream
 //! skips the messages its saved windows already hold, which the source may read again when
 //! it stopped between saving and committing; queues redeliver only what they did not
@@ -23,14 +23,15 @@
 //! With exactly-once delivery, windows the file holds may be of a transaction that did not
 //! commit; skipping their messages would lose the outputs the transaction discarded. The file
 //! then also keeps the windows of the last committed transaction, and the first message read
-//! in a partition after a load picks which stand, as keyed state does (keyed_state.rs).
+//! in a partition after a load picks which stand, as keyed state does (`keyed_state.rs`).
 //!
 //! With `idle_ms` on the event time, a partition quiet that long moves its event time on with
-//! the clock at the engine's timer batches (mage_stream_core::idle_latest), so its last
+//! the clock at the engine's timer batches (`mage_stream_core::idle_latest`), so its last
 //! windows close and absent pattern steps are found without a next message. The clock counts
 //! from the last message, or from the load after a restart.
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use mage_service_core::manifest::EventTime;
 use mage_stream_core::window::{WindowSpec, Windows, key_of};
@@ -330,9 +331,10 @@ fn position_number(position: &Position) -> Option<i64> {
 }
 
 pub(crate) fn iso(millis: i64) -> String {
-    chrono::DateTime::from_timestamp_millis(millis)
-        .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
-        .unwrap_or_else(|| millis.to_string())
+    chrono::DateTime::from_timestamp_millis(millis).map_or_else(
+        || millis.to_string(),
+        |t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    )
 }
 
 impl WindowSession {
@@ -373,7 +375,7 @@ impl<L: Logic> EventSession<L> {
             logic,
             time: time.unwrap_or(EventTime {
                 field: None,
-                format: Default::default(),
+                format: mage_service_core::manifest::TimeFormat::default(),
                 lateness_ms: 0,
                 on_late: mage_service_core::manifest::LatePolicy::Pass,
                 idle_ms: None,
@@ -388,7 +390,7 @@ impl<L: Logic> EventSession<L> {
             exactly_once: false,
             committed: BTreeMap::new(),
             saved_since: BTreeMap::new(),
-            reconciled: Default::default(),
+            reconciled: BTreeSet::default(),
             now: Box::new(crate::stream_time::now_ms),
         }
     }
@@ -566,7 +568,8 @@ impl<L: Logic> EventSession<L> {
                     || log.files.len() >= MAX_CHANGE_FILES
                     || log.bytes > MIN_CHANGE_LOG_BYTES.max(log.whole_bytes / 2);
                 // A fold that fails is tried again at the next commit; the log holds it all.
-                let folded = applied.and_then(|_| if long { self.fold(partition) } else { Ok(()) });
+                let folded =
+                    applied.and_then(|()| if long { self.fold(partition) } else { Ok(()) });
                 if let Err(error) = folded {
                     crate::log::warn(&format!(
                         "{}: folding the saved {} failed, tried again at the next commit: {error}",
@@ -711,9 +714,11 @@ impl<L: Logic> EventSession<L> {
     fn apply(&mut self, batch: &RecordBatch) -> Result<RecordBatch, String> {
         let messages = read_envelope(batch).map_err(|e| e.to_string())?;
         let mut out = EnvelopeBuilder::new();
-        let lateness = self.time.lateness_ms as i64;
+        let lateness = self.time.lateness_ms.cast_signed();
         let time_settings = self.time.clone();
-        let idle = time_settings.idle_ms.map(|i| i.min(i64::MAX as u64) as i64);
+        let idle = time_settings
+            .idle_ms
+            .map(|i| (i.min(i64::MAX as u64)).cast_signed());
         let now = (self.now)();
         let stable = self.stable_positions;
         let mut touched = Vec::new();
@@ -1041,7 +1046,7 @@ impl<L: Logic> TransformSession for EventSession<L> {
                 block: self.block.clone(),
                 messages_in: rows_in,
                 messages_out: emitted.num_rows() as u64,
-                micros: started.elapsed().as_micros() as u64,
+                micros: u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
             });
             output.outputs.insert(self.block.clone(), emitted);
             Ok(output)
@@ -1297,7 +1302,7 @@ mod tests {
     async fn the_window_change_log_is_folded_into_the_whole_file() {
         let dir = tempfile::tempdir().unwrap();
         let mut windows = session(dir.path());
-        let rounds = MAX_CHANGE_FILES as i64 + 5;
+        let rounds = i64::try_from(MAX_CHANGE_FILES).unwrap_or(i64::MAX) + 5;
         for position in 0..=rounds {
             windows
                 .transform(batch(&[(position, 1, "a", 1.0)]))
@@ -1599,7 +1604,7 @@ mod tests {
         // holds before it is folded; the restart reads again from the save not committed.
         let dir = tempfile::tempdir().unwrap();
         let mut windows = session(dir.path()).exactly_once(true);
-        let last = MAX_CHANGE_FILES as i64 + 40;
+        let last = i64::try_from(MAX_CHANGE_FILES).unwrap_or(i64::MAX) + 40;
         for position in 0..=last {
             windows
                 .transform(batch(&[(position, 1, "a", 1.0)]))
@@ -1769,7 +1774,7 @@ mod window_save_cost {
                 .unwrap(),
                 headers: vec![],
                 partition: 0,
-                position: Some(start + i as i64),
+                position: Some(start + i64::try_from(i).unwrap_or(i64::MAX)),
                 timestamp: None,
             });
         }
@@ -1777,7 +1782,7 @@ mod window_save_cost {
     }
 
     #[tokio::test]
-    #[ignore]
+    #[ignore = "a measurement: run with --release -- --ignored --nocapture"]
     async fn a_batch_costs_the_same_with_more_open_windows() {
         for (open, exactly_once) in [
             (10_000usize, false),
@@ -1813,9 +1818,15 @@ mod window_save_cost {
                 position: Position::Offset(p),
             };
             windows.transform(batch(0, 0..open)).await.unwrap();
-            windows.committed(&[c(open as i64 - 1)]).await.unwrap();
-            TransformSession::transaction_committed(&mut windows, &[c(open as i64 - 1)]);
-            let mut at = open as i64;
+            windows
+                .committed(&[c(i64::try_from(open).unwrap_or(i64::MAX) - 1)])
+                .await
+                .unwrap();
+            TransformSession::transaction_committed(
+                &mut windows,
+                &[c(i64::try_from(open).unwrap_or(i64::MAX) - 1)],
+            );
+            let mut at = i64::try_from(open).unwrap_or(i64::MAX);
             let (mut transforms, mut saves) = (Vec::new(), Vec::new());
             for _ in 0..5 {
                 let t = std::time::Instant::now();

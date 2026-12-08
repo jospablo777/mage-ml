@@ -4,7 +4,7 @@
 //!
 //! Settings: `host`, `port` (1433), `database`, `username`, `password`, `schema`;
 //! `encrypt` (true: TLS, as the Python programs' `ENCRYPT=yes`; `optional`: TLS when the
-//! server offers it, as FreeTDS; false for a server without TLS),
+//! server offers it, as `FreeTDS`; false for a server without TLS),
 //! `trust_server_certificate` (true, as their
 //! `TrustServerCertificate=yes`). SQL Server logins only: `authentication` other than
 //! `SqlPassword` is refused (the ODBC driver's Azure AD modes need it).
@@ -131,9 +131,9 @@ pub(crate) fn retryable(e: &tiberius::error::Error) -> bool {
 }
 
 /// An error of `doing`, retryable when trying again can succeed.
-pub(crate) fn error(doing: &str, e: tiberius::error::Error) -> SingerError {
+pub(crate) fn error(doing: &str, e: &tiberius::error::Error) -> SingerError {
     let message = format!("SQL Server, {doing}: {e}");
-    if retryable(&e) {
+    if retryable(e) {
         SingerError::Retryable(message)
     } else {
         SingerError::Invalid(message)
@@ -161,10 +161,10 @@ pub async fn open(settings: &Settings) -> Result<Connection, SingerError> {
         let _ = socket2::SockRef::from(&tcp).set_tcp_keepalive(&keepalive);
         // The sign-in too has a deadline: a server that took the connection and answered
         // nothing held it without end.
-        let signing_in = tokio::time::timeout(
+        let signing_in = Box::pin(tokio::time::timeout(
             CONNECT_TIMEOUT,
             Client::connect(config.clone(), tcp.compat_write()),
-        )
+        ))
         .await
         .map_err(|_| {
             SingerError::Retryable(format!(
@@ -177,7 +177,7 @@ pub async fn open(settings: &Settings) -> Result<Connection, SingerError> {
                 config.host(&host);
                 config.port(port);
             }
-            Err(e) => return Err(error(&format!("connecting to {address}"), e)),
+            Err(e) => return Err(error(&format!("connecting to {address}"), &e)),
         }
     }
     Err(invalid(

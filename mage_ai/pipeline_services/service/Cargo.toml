@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/stream-core", "crates/stream-ports", "crates/singer", "crates/pg", "crates/log", "crates/log-window", "crates/ledger", "crates/connector-local", "crates/connector-kafka", "crates/connector-http", "crates/connector-rabbitmq", "crates/connector-nats", "crates/connector-mongodb", "crates/connector-ibmmq", "crates/connector-objectstore", "crates/connector-postgres", "crates/connector-mysql", "crates/ssh-tunnel", "crates/aws", "crates/connector-sftp", "crates/connector-trino", "crates/connector-dynamodb", "crates/connector-mssql", "crates/connector-clickhouse", "crates/connector-sqs", "crates/connector-kinesis", "crates/connector-pubsub", "crates/connector-activemq", "crates/connector-search", "crates/connector-influxdb", "crates/connector-iceberg", "crates/connector-delta", "crates/checks", "crates/llm", "crates/service", "crates/console", "crates/brand"]
+members = ["crates/core", "crates/stream-core", "crates/stream-ports", "crates/singer", "crates/pg", "crates/log", "crates/log-window", "crates/ledger", "crates/connector-local", "crates/connector-kafka", "crates/connector-http", "crates/connector-rabbitmq", "crates/connector-nats", "crates/connector-mongodb", "crates/connector-ibmmq", "crates/connector-objectstore", "crates/connector-postgres", "crates/connector-mysql", "crates/ssh-tunnel", "crates/aws", "crates/connector-sftp", "crates/connector-trino", "crates/connector-dynamodb", "crates/connector-mssql", "crates/connector-clickhouse", "crates/connector-sqs", "crates/connector-kinesis", "crates/connector-pubsub", "crates/connector-activemq", "crates/connector-search", "crates/connector-influxdb", "crates/connector-iceberg", "crates/connector-delta", "crates/checks", "crates/llm", "crates/service", "crates/console", "crates/brand", "crates/num"]
 resolver = "3"
 # A patched copy of a crates.io dependency (connector-mssql's tiberius), not a member.
 exclude = ["vendor/tiberius"]
@@ -15,6 +15,36 @@ publish = false
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
 thiserror = "2"
+
+# Idiomatic Rust, enforced in every crate (`[lints] workspace = true`): CI runs clippy with
+# -D warnings, so a finding fails the build. An exception is an #[allow] with a reason, next
+# to the code.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Each unsafe block says why it is sound (// SAFETY: ...).
+undocumented_unsafe_blocks = "warn"
+# Counts, sizes and durations shown or compared as f64 stay far below 2^52.
+cast_precision_loss = "allow"
+# Errors are each crate's error enum, documented there, the same for every function.
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+# Pairs like `row`/`rows` and `start`/`stop` read clearly; the lint flags them.
+similar_names = "allow"
+# Manifest and option structs mirror their YAML keys, flags included.
+struct_excessive_bools = "allow"
+# State machines, dispatchers and validators read best whole; the longest are a TD1 item
+# (TASKS.md) to split where a piece has a name of its own.
+too_many_lines = "allow"
+# The engine's expect() calls hold invariants checked just before, and say which; panics
+# on input or I/O are errors instead (a test helper may unwrap).
+missing_panics_doc = "allow"
+# Methods that do not read `self` stay on their type, where callers look for them.
+unused_self = "allow"
+# Arms that name different cases stay apart though their bodies match today.
+match_same_arms = "allow"
 
 [profile.release]
 lto = "thin"

@@ -216,23 +216,20 @@ pub async fn run(args: JobsArgs) -> Result<ExitCode, String> {
         // Jobs go to idle workers; more workers start while jobs wait and there is room,
         // and enough to keep `warm` of them idle.
         while let Some((job_id, payload)) = queue.pop_front() {
-            match idle.pop().map(|(worker, _)| worker) {
-                Some(worker) => {
-                    running.insert(job_id.clone(), worker.pid);
-                    let _ = events
-                        .send(json!({"event": "started", "job_id": job_id, "pid": worker.pid}));
-                    tokio::spawn(run_job(
-                        worker,
-                        job_id,
-                        payload,
-                        events.clone(),
-                        finished_tx.clone(),
-                    ));
-                }
-                None => {
-                    queue.push_front((job_id, payload));
-                    break;
-                }
+            if let Some(worker) = idle.pop().map(|(worker, _)| worker) {
+                running.insert(job_id.clone(), worker.pid);
+                let _ =
+                    events.send(json!({"event": "started", "job_id": job_id, "pid": worker.pid}));
+                tokio::spawn(run_job(
+                    worker,
+                    job_id,
+                    payload,
+                    events.clone(),
+                    finished_tx.clone(),
+                ));
+            } else {
+                queue.push_front((job_id, payload));
+                break;
             }
         }
         let total = idle.len() + running.len() + starting;
@@ -376,36 +373,32 @@ async fn run_job(
             }
         }
     }
-    let done = match outcome {
-        Some((ok, error, retire)) => {
-            worker.jobs_served += 1;
-            let worker = if retire {
-                tokio::spawn(self::retire(worker));
-                None
-            } else {
-                Some(worker)
-            };
-            Finished {
-                job_id,
-                ok,
-                error,
-                worker,
-            }
+    let done = if let Some((ok, error, retire)) = outcome {
+        worker.jobs_served += 1;
+        let worker = if retire {
+            tokio::spawn(self::retire(worker));
+            None
+        } else {
+            Some(worker)
+        };
+        Finished {
+            job_id,
+            ok,
+            error,
+            worker,
         }
-        None => {
-            // Killed, or the process ended during the job.
-            kill_group(worker.pid);
-            let status =
-                match tokio::time::timeout(Duration::from_secs(5), worker.child.wait()).await {
-                    Ok(Ok(status)) => describe_exit(status),
-                    _ => String::new(),
-                };
-            Finished {
-                job_id,
-                ok: false,
-                error: Some(format!("the job process stopped{status}")),
-                worker: None,
-            }
+    } else {
+        // Killed, or the process ended during the job.
+        kill_group(worker.pid);
+        let status = match tokio::time::timeout(Duration::from_secs(5), worker.child.wait()).await {
+            Ok(Ok(status)) => describe_exit(status),
+            _ => String::new(),
+        };
+        Finished {
+            job_id,
+            ok: false,
+            error: Some(format!("the job process stopped{status}")),
+            worker: None,
         }
     };
     let _ = finished.send(done);
@@ -558,7 +551,7 @@ mod tests {
     #[test]
     fn idle_workers_past_the_limit_end_and_the_warm_ones_stay() {
         let now = std::time::Instant::now();
-        let ago = |s| now - Duration::from_secs(s);
+        let ago = |s| now.checked_sub(Duration::from_secs(s)).unwrap();
         let limit = Duration::from_secs(60);
         // Five idle, oldest first; two stay warm whatever their age.
         let idle = [ago(300), ago(120), ago(61), ago(10), ago(1)];

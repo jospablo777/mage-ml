@@ -8,14 +8,14 @@
 //!
 //! Discovery types each top-level field by the BSON types of its values over every document
 //! (or a `$sample`); a sync writes the tap's lines: a STATE with the stream syncing, its
-//! SCHEMA, then FULL_TABLE (every document by `_id`, resumable from `last_id_fetched` up to
-//! the `max_id_value` it started with, versions and ACTIVATE_VERSION) or INCREMENTAL (from
+//! SCHEMA, then `FULL_TABLE` (every document by `_id`, resumable from `last_id_fetched` up to
+//! the `max_id_value` it started with, versions and `ACTIVATE_VERSION`) or INCREMENTAL (from
 //! the `replication_key_value` bookmark, `$gte`), a STATE every 1,000 documents, and a last
-//! STATE. Values as the tap wrote them: ObjectIds as hex, dates as
+//! STATE. Values as the tap wrote them: `ObjectIds` as hex, dates as
 //! `YYYY-MM-DDTHH:MM:SS.ffffffZ`, binary as base64, Decimal128 as its exact decimal, regular
-//! expressions, code and DBRefs as objects; MinKey and MaxKey fields left out.
+//! expressions, code and `DBRefs` as objects; `MinKey` and `MaxKey` fields left out.
 //!
-//! LOG_BASED reads the collection's change stream (the Python source failed on it, I-725):
+//! `LOG_BASED` reads the collection's change stream (the Python source failed on it, I-725):
 //! the first run copies the collection and keeps the stream's position, the next ones read
 //! the changes after it.
 
@@ -35,10 +35,10 @@ use tokio::runtime::Handle;
 /// Documents between STATE lines (`UPDATE_BOOKMARK_PERIOD`).
 const STATE_EVERY: u64 = 1_000;
 
-/// A LOG_BASED stream's bookmark: its change stream's resume token (`_data`).
+/// A `LOG_BASED` stream's bookmark: its change stream's resume token (`_data`).
 const TOKEN: &str = "resume_token";
 
-/// A LOG_BASED change that deleted its document: when (the column the PostgreSQL source
+/// A `LOG_BASED` change that deleted its document: when (the column the PostgreSQL source
 /// writes too).
 const DELETED_COLUMN: &str = mage_singer::source::DELETED_COLUMN;
 
@@ -48,7 +48,7 @@ fn invalid(message: String) -> SingerError {
     SingerError::Invalid(message)
 }
 
-fn driver(doing: &str, e: mongodb::error::Error) -> SingerError {
+fn driver(doing: &str, e: &mongodb::error::Error) -> SingerError {
     SingerError::Invalid(format!("MongoDB, {doing}: {e}"))
 }
 
@@ -170,7 +170,7 @@ impl MongoSource {
             options
                 .server_selection_timeout
                 .get_or_insert(Duration::from_secs(30));
-            Client::with_options(options).map_err(|e| driver("connecting", e))
+            Client::with_options(options).map_err(|e| driver("connecting", &e))
         })?;
         let database = client.database(&database_name);
         Ok(MongoSource {
@@ -186,7 +186,7 @@ impl MongoSource {
         self.handle
             .block_on(async { self.database.run_command(doc! {"buildInfo": 1}).await })
             .map(|_| ())
-            .map_err(|e| driver("connecting", e))
+            .map_err(|e| driver("connecting", &e))
     }
 
     fn collection_names(&self, streams: Option<&[String]>) -> Result<Vec<String>, SingerError> {
@@ -196,7 +196,7 @@ impl MongoSource {
         let names = self
             .handle
             .block_on(async { self.database.list_collection_names().await })
-            .map_err(|e| driver("listing the collections", e))?;
+            .map_err(|e| driver("listing the collections", &e))?;
         Ok(names
             .into_iter()
             .filter(|n| !n.starts_with("system."))
@@ -216,22 +216,22 @@ impl MongoSource {
             self.handle.block_on(async {
                 let mut cursor = if sample_size > 0 {
                     collection
-                        .aggregate([doc! {"$sample": {"size": sample_size as i64}}])
+                        .aggregate([doc! {"$sample": {"size": sample_size.cast_signed()}}])
                         .await
                 } else {
                     collection.find(doc! {}).await
                 }
-                .map_err(|e| driver(&format!("reading {name}"), e))?;
+                .map_err(|e| driver(&format!("reading {name}"), &e))?;
                 while let Some(document) = cursor.next().await {
-                    let document = document.map_err(|e| driver(&format!("reading {name}"), e))?;
+                    let document = document.map_err(|e| driver(&format!("reading {name}"), &e))?;
                     for (field, value) in &document {
                         let kind = type_name(value);
-                        let slot = match fields.iter_mut().position(|(f, _)| f == field) {
-                            Some(at) => at,
-                            None => {
-                                fields.push((field.clone(), Vec::new()));
-                                fields.len() - 1
-                            }
+                        let slot = if let Some(at) = fields.iter_mut().position(|(f, _)| f == field)
+                        {
+                            at
+                        } else {
+                            fields.push((field.clone(), Vec::new()));
+                            fields.len() - 1
                         };
                         let counts = &mut fields[slot].1;
                         match counts.iter_mut().find(|(k, _)| *k == kind) {
@@ -270,7 +270,7 @@ impl MongoSource {
     }
 
     /// `count_records`: the documents from the stream's bookmark (or the query's); 1 for a
-    /// LOG_BASED stream, as the Python source answered.
+    /// `LOG_BASED` stream, as the Python source answered.
     pub fn count(&self, stream: &PyValue, state: &PyValue) -> Result<u64, SingerError> {
         if stream.get("replication_method").and_then(PyValue::as_str) == Some("LOG_BASED") {
             return Ok(1);
@@ -280,7 +280,7 @@ impl MongoSource {
         let collection = self.database.collection::<Document>(&id);
         self.handle
             .block_on(async { collection.count_documents(filter).await })
-            .map_err(|e| driver(&format!("counting {id}"), e))
+            .map_err(|e| driver(&format!("counting {id}"), &e))
     }
 
     /// `load_data(sample_data=True)`: the first 100 documents from the bookmark, as records.
@@ -293,10 +293,10 @@ impl MongoSource {
                 .find(filter)
                 .limit(100)
                 .await
-                .map_err(|e| driver(&format!("reading {id}"), e))?;
+                .map_err(|e| driver(&format!("reading {id}"), &e))?;
             let mut records = Vec::new();
             while let Some(document) = cursor.next().await {
-                let document = document.map_err(|e| driver(&format!("reading {id}"), e))?;
+                let document = document.map_err(|e| driver(&format!("reading {id}"), &e))?;
                 // pandas wrote the Decimals of a frame as format(d, 'f') text.
                 records.push(fixed_decimals(record(&document, &id)?));
             }
@@ -382,9 +382,9 @@ impl MongoSource {
         write_line(out, &state_message(state))?;
         write_line(out, &self.schema_message(stream))?;
         let written = match method.as_str() {
-            "FULL_TABLE" => self.full_table(stream, &id, state, projection, out, log)?,
-            "INCREMENTAL" => self.incremental(stream, &id, state, projection, out, log)?,
-            "LOG_BASED" => self.log_based(stream, &id, state, projection, out, log)?,
+            "FULL_TABLE" => self.full_table(stream, &id, state, projection.as_ref(), out, log)?,
+            "INCREMENTAL" => self.incremental(stream, &id, state, projection.as_ref(), out, log)?,
+            "LOG_BASED" => self.log_based(stream, &id, state, projection.as_ref(), out, log)?,
             other => {
                 return Err(invalid(format!(
                     "only FULL_TABLE, LOG_BASED, and INCREMENTAL replication methods are \
@@ -397,16 +397,15 @@ impl MongoSource {
         Ok(written)
     }
 
-    /// `write_schema_message`: the stream's schema as the catalog has it. A LOG_BASED
+    /// `write_schema_message`: the stream's schema as the catalog has it. A `LOG_BASED`
     /// stream's records also say when their document was deleted (`_mage_deleted_at`), and
     /// are keyed by `_id` unless the catalog names keys: a change replaces its document.
     fn schema_message(&self, stream: &PyValue) -> PyValue {
         let log_based =
             stream.get("replication_method").and_then(PyValue::as_str) == Some("LOG_BASED");
-        let mut schema = stream
-            .get("schema")
-            .map(|s| mage_singer::source::normalize_schema(s).unwrap_or_else(|_| s.clone()))
-            .unwrap_or(PyValue::Null);
+        let mut schema = stream.get("schema").map_or(PyValue::Null, |s| {
+            mage_singer::source::normalize_schema(s).unwrap_or_else(|_| s.clone())
+        });
         if log_based && let Some(PyValue::Dict(properties)) = schema.get("properties").cloned() {
             let mut properties = properties;
             if !properties.iter().any(|(k, _)| k == DELETED_COLUMN) {
@@ -486,7 +485,7 @@ impl MongoSource {
         stream: &PyValue,
         id: &str,
         state: &mut PyValue,
-        projection: Option<Document>,
+        projection: Option<&Document>,
         out: &mut dyn Write,
         log: Log<'_>,
     ) -> Result<u64, SingerError> {
@@ -519,7 +518,7 @@ impl MongoSource {
             _ => self
                 .handle
                 .block_on(async { collection.find_one(doc! {}).sort(doc! {"_id": -1}).await })
-                .map_err(|e| driver(&format!("reading {id}"), e))?
+                .map_err(|e| driver(&format!("reading {id}"), &e))?
                 .and_then(|d| d.get("_id").cloned()),
         };
         let last_fetched = match (
@@ -560,7 +559,7 @@ impl MongoSource {
                     (None, None) => {}
                 }
                 let mut find = collection.find(doc! {"_id": range}).sort(doc! {"_id": 1});
-                if let Some(projection) = &projection {
+                if let Some(projection) = projection {
                     find = find.projection(projection.clone());
                 }
                 let failure = match find.await {
@@ -610,7 +609,7 @@ impl MongoSource {
                 failures += 1;
                 match again(&policy, failures, &failure, id, &mut log) {
                     Some(wait) => tokio::time::sleep(wait).await,
-                    None => return Err(driver(&format!("reading {id}"), failure)),
+                    None => return Err(driver(&format!("reading {id}"), &failure)),
                 }
             }
         })?;
@@ -643,7 +642,7 @@ impl MongoSource {
         stream: &PyValue,
         id: &str,
         state: &mut PyValue,
-        projection: Option<Document>,
+        projection: Option<&Document>,
         out: &mut dyn Write,
         log: Log<'_>,
     ) -> Result<u64, SingerError> {
@@ -685,7 +684,7 @@ impl MongoSource {
                     None => filter.clone(),
                 };
                 let mut find = collection.find(query).sort(doc! {key.as_str(): 1});
-                if let Some(projection) = &projection {
+                if let Some(projection) = projection {
                     find = find.projection(projection.clone());
                 }
                 let failure = match find.await {
@@ -704,7 +703,7 @@ impl MongoSource {
                             let value = document.get(&key).cloned();
                             let document_id = document
                                 .get("_id")
-                                .map(|v| v.to_string())
+                                .map(std::string::ToString::to_string)
                                 .unwrap_or_default();
                             if let (Some((last, seen)), Some(value)) = (&resume, &value)
                                 && last == value
@@ -763,7 +762,7 @@ impl MongoSource {
                 failures += 1;
                 match again(&policy, failures, &failure, id, &mut log) {
                     Some(wait) => tokio::time::sleep(wait).await,
-                    None => return Err(driver(&format!("reading {id}"), failure)),
+                    None => return Err(driver(&format!("reading {id}"), &failure)),
                 }
             }
         })?;
@@ -776,8 +775,8 @@ impl MongoSource {
         Ok(written)
     }
 
-    /// LOG_BASED: the collection's changes from its change stream. The first run takes the
-    /// stream's position, copies the collection (FULL_TABLE, with its versions), and keeps
+    /// `LOG_BASED`: the collection's changes from its change stream. The first run takes the
+    /// stream's position, copies the collection (`FULL_TABLE`, with its versions), and keeps
     /// the position; each later run reads the changes after it until it has caught up, and
     /// keeps the new one. Inserts, updates (their whole document now) and replacements are
     /// records; a delete is `{_id, _mage_deleted_at}`.
@@ -786,7 +785,7 @@ impl MongoSource {
         stream: &PyValue,
         id: &str,
         state: &mut PyValue,
-        projection: Option<Document>,
+        projection: Option<&Document>,
         out: &mut dyn Write,
         log: Log<'_>,
     ) -> Result<u64, SingerError> {
@@ -954,15 +953,13 @@ fn state_message(state: &PyValue) -> PyValue {
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 fn now_text() -> String {
     let micros = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_micros() as i64)
-        .unwrap_or(0);
+        .map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX));
     micros_text(micros).unwrap_or_default()
 }
 
@@ -1209,6 +1206,10 @@ fn token_text(token: &mongodb::change_stream::event::ResumeToken) -> Result<PyVa
 }
 
 /// A change stream that cannot open, with what it needs.
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "used as map_err(|e| change_stream_error(id, e))"
+)]
 fn change_stream_error(id: &str, e: mongodb::error::Error) -> SingerError {
     let text = e.to_string();
     if text.contains("replica set") || text.contains("$changeStream") {
@@ -1217,7 +1218,7 @@ fn change_stream_error(id: &str, e: mongodb::error::Error) -> SingerError {
              set or a sharded cluster: {text}"
         ))
     } else {
-        driver(&format!("reading the changes of {id}"), e)
+        driver(&format!("reading the changes of {id}"), &e)
     }
 }
 
@@ -1470,7 +1471,7 @@ fn is_dbref(document: &Document) -> bool {
     matches!(document.get("$ref"), Some(Bson::String(_))) && document.contains_key("$id")
 }
 
-/// `row_to_singer_record`: a document's fields as the tap wrote them, MinKey and MaxKey
+/// `row_to_singer_record`: a document's fields as the tap wrote them, `MinKey` and `MaxKey`
 /// fields left out.
 fn record(document: &Document, stream: &str) -> Result<PyValue, SingerError> {
     let mut fields = Vec::with_capacity(document.len());
@@ -1636,19 +1637,23 @@ fn fixed(text: &str) -> String {
     };
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     let digits = format!("{whole}{fraction}");
-    let exponent = exponent - fraction.len() as i64;
+    let exponent = exponent - i64::try_from(fraction.len()).unwrap_or(i64::MAX);
     let out = if exponent >= 0 {
-        format!("{digits}{}", "0".repeat(exponent as usize))
+        format!(
+            "{digits}{}",
+            "0".repeat(usize::try_from(exponent).unwrap_or(0))
+        )
     } else {
-        let point = digits.len() as i64 + exponent;
-        if point > 0 {
-            format!(
-                "{}.{}",
-                &digits[..point as usize],
-                &digits[point as usize..]
-            )
+        let point = i64::try_from(digits.len()).unwrap_or(i64::MAX) + exponent;
+        if let Ok(point) = usize::try_from(point)
+            && point > 0
+        {
+            format!("{}.{}", &digits[..point], &digits[point..])
         } else {
-            format!("0.{}{digits}", "0".repeat((-point) as usize))
+            format!(
+                "0.{}{digits}",
+                "0".repeat(usize::try_from(-point).unwrap_or(0))
+            )
         }
     };
     let out = match out.trim_start_matches('0') {

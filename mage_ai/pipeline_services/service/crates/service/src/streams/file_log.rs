@@ -1,4 +1,4 @@
-//! The file source's log in the pipeline's state (local folder or MAGE_SERVICE_STATE_URL):
+//! The file source's log in the pipeline's state (local folder or `MAGE_SERVICE_STATE_URL`):
 //! the files found, in order, and the next position the sinks took.
 //!
 //! Positions index the files by their place in the log, so the log only grows and its order
@@ -141,12 +141,11 @@ impl FileLog for StateFileLog {
             .last
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let number = match *last {
-            Some(number) => number + 1,
-            None => {
-                let (snapshot, segments) = self.layout()?;
-                segments.last().copied().or(snapshot).unwrap_or(0) + 1
-            }
+        let number = if let Some(number) = *last {
+            number + 1
+        } else {
+            let (snapshot, segments) = self.layout()?;
+            segments.last().copied().or(snapshot).unwrap_or(0) + 1
         };
         self.files
             .write(&Self::segment_name(number), &Self::encode(files)?)

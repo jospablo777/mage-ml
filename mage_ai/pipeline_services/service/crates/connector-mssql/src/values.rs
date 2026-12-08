@@ -18,6 +18,7 @@
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use mage_singer::PyValue;
+use std::fmt::Write as _;
 use tiberius::{ColumnData, ColumnType, FromSql};
 
 /// A number's text with `scale` digits after the point.
@@ -49,12 +50,12 @@ fn fraction(nanos: u32) -> String {
     }
 }
 
-fn time_text(time: &NaiveTime) -> String {
+fn time_text(time: NaiveTime) -> String {
     format!("{}{}", time.format("%H:%M:%S"), fraction(time.nanosecond()))
 }
 
 fn datetime_text(at: &NaiveDateTime) -> String {
-    format!("{}T{}", at.date().format("%Y-%m-%d"), time_text(&at.time()))
+    format!("{}T{}", at.date().format("%Y-%m-%d"), time_text(at.time()))
 }
 
 /// A `datetime` as SQL Server shows it: its 1/300 s ticks rounded to the millisecond
@@ -75,7 +76,7 @@ fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(2 + bytes.len() * 2);
     out.push_str("\\x");
     for b in bytes {
-        out.push_str(&format!("{b:02x}"));
+        let _ = write!(out, "{b:02x}");
     }
     out
 }
@@ -107,7 +108,7 @@ pub fn value(kind: ColumnType, data: &ColumnData<'_>) -> Result<PyValue, String>
             // DECIMAL(19, 4), as the source does): four decimals, exact up to 2**53
             // ten-thousandths.
             Some(f) if matches!(kind, ColumnType::Money | ColumnType::Money4) => {
-                PyValue::Decimal(scaled((f * 10_000.0).round() as i128, 4))
+                PyValue::Decimal(scaled(mage_num::f64_to_i128((f * 10_000.0).round()), 4))
             }
             Some(f) => PyValue::Float(*f),
         },
@@ -136,7 +137,7 @@ pub fn value(kind: ColumnType, data: &ColumnData<'_>) -> Result<PyValue, String>
         }
         ColumnData::Time(_) => NaiveTime::from_sql(data_timed)
             .map_err(fail)?
-            .map_or(PyValue::Null, |t| PyValue::Str(time_text(&t))),
+            .map_or(PyValue::Null, |t| PyValue::Str(time_text(t))),
         ColumnData::DateTime(_) => NaiveDateTime::from_sql(data_timed)
             .map_err(fail)?
             .map_or(PyValue::Null, |at| {

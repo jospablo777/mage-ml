@@ -293,6 +293,7 @@ impl MySqlCdcSource {
         }
     }
 
+    #[must_use]
     pub fn with_position_record(mut self, record: Arc<dyn PositionRecord>) -> MySqlCdcSource {
         self.record = Some(record);
         self
@@ -349,7 +350,7 @@ impl MySqlCdcSource {
         let mut conn = connect(&self.settings).await?;
         let log = LogSettings::read(&mut conn)
             .await
-            .map_err(|e| classify("reading the binary log settings", e))?;
+            .map_err(|e| classify("reading the binary log settings", &e))?;
         let problems = log.problems();
         if !problems.is_empty() {
             return Err(ConnectorError::fatal(format!(
@@ -370,55 +371,51 @@ impl MySqlCdcSource {
         self.ends.clear();
         self.end_gtids.clear();
         self.copy_last = None;
-        match saved {
-            Some(saved) => {
-                // Tables named since the position was saved: copied, then the log is read on
-                // from the position, which replays their changes since as the first copy's are.
-                let added: Vec<Name> = match &saved.tables {
-                    Some(before) if self.settings.snapshot => tables(&mut conn, &self.settings)
-                        .await?
-                        .into_iter()
-                        .filter(|t| !before.contains(&dotted(t)))
-                        .collect(),
-                    _ => Vec::new(),
-                };
-                self.saved = Some(saved.position.clone());
-                // Saved before the tables were kept: the tables named now were read.
-                self.saved_tables = saved.tables.or_else(|| self.named());
-                self.gtids = saved.gtids;
-                if !added.is_empty() {
-                    let names: Vec<String> = added.iter().map(dotted).collect();
-                    eprintln!(
-                        "MySQL stream source on {}: {} named since the last run",
-                        self.settings.label(),
-                        names.join(", ")
-                    );
-                    let (copy, progress) =
-                        self.begin_copy(&mut conn, &saved.position, added).await?;
-                    self.copy = Some(copy);
-                    self.copy_tables = progress;
-                }
-                self.start = Some(saved.position);
+        if let Some(saved) = saved {
+            // Tables named since the position was saved: copied, then the log is read on
+            // from the position, which replays their changes since as the first copy's are.
+            let added: Vec<Name> = match &saved.tables {
+                Some(before) if self.settings.snapshot => tables(&mut conn, &self.settings)
+                    .await?
+                    .into_iter()
+                    .filter(|t| !before.contains(&dotted(t)))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            self.saved = Some(saved.position.clone());
+            // Saved before the tables were kept: the tables named now were read.
+            self.saved_tables = saved.tables.or_else(|| self.named());
+            self.gtids = saved.gtids;
+            if !added.is_empty() {
+                let names: Vec<String> = added.iter().map(dotted).collect();
+                eprintln!(
+                    "MySQL stream source on {}: {} named since the last run",
+                    self.settings.label(),
+                    names.join(", ")
+                );
+                let (copy, progress) = self.begin_copy(&mut conn, &saved.position, added).await?;
+                self.copy = Some(copy);
+                self.copy_tables = progress;
             }
-            None => {
-                let status = log_status(&mut conn).await?;
-                let start = LogPosition {
-                    file: status.file,
-                    offset: status.offset,
-                };
-                self.gtids = status.gtids;
-                self.gtids_changed = true;
-                if self.settings.snapshot {
-                    let names = tables(&mut conn, &self.settings).await?;
-                    let (copy, progress) = self.begin_copy(&mut conn, &start, names).await?;
-                    self.copy = Some(copy);
-                    self.copy_tables = progress;
-                } else {
-                    // Nothing came before it: a restart may start here.
-                    self.save(start.clone())?;
-                }
-                self.start = Some(start);
+            self.start = Some(saved.position);
+        } else {
+            let status = log_status(&mut conn).await?;
+            let start = LogPosition {
+                file: status.file,
+                offset: status.offset,
+            };
+            self.gtids = status.gtids;
+            self.gtids_changed = true;
+            if self.settings.snapshot {
+                let names = tables(&mut conn, &self.settings).await?;
+                let (copy, progress) = self.begin_copy(&mut conn, &start, names).await?;
+                self.copy = Some(copy);
+                self.copy_tables = progress;
+            } else {
+                // Nothing came before it: a restart may start here.
+                self.save(start.clone())?;
             }
+            self.start = Some(start);
         }
         let _ = conn.disconnect().await;
         self.committed = self.delivered;
@@ -595,7 +592,7 @@ impl MySqlCdcSource {
             value,
             headers: Vec::new(),
             partition: PARTITION.0,
-            position: Some(position as i64),
+            position: Some(position.cast_signed()),
             timestamp: None,
         };
         self.batch.push(&envelope, position);
@@ -643,7 +640,7 @@ impl Source for MySqlCdcSource {
                         "MySQL acknowledges change positions",
                     ));
                 };
-                self.committed = self.committed.max(last as u64);
+                self.committed = self.committed.max(last.cast_unsigned());
             }
             // Every copied row is in the sinks: the log is read from the copy's start, saved.
             if let Some(last) = self.copy_last
@@ -728,13 +725,13 @@ async fn copy_tables(
 ) -> Result<(), ConnectorError> {
     conn.query_drop("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
         .await
-        .map_err(|e| classify("starting the initial copy", e))?;
+        .map_err(|e| classify("starting the initial copy", &e))?;
     for (index, (db, table)) in tables.iter().enumerate() {
         let doing = format!("copying {db}.{table}");
         let mut result = conn
             .query_iter(format!("SELECT * FROM {}.{}", quote(db), quote(table)))
             .await
-            .map_err(|e| classify(&doing, e))?;
+            .map_err(|e| classify(&doing, &e))?;
         let columns = result.columns().map(|c| c.to_vec()).unwrap_or_default();
         let keys: Vec<Vec<u8>> = columns.iter().map(|c| key(&c.name_str())).collect();
         let kinds: Vec<Kind> = columns.iter().map(kind_of).collect();
@@ -742,10 +739,10 @@ async fn copy_tables(
         let mut rows = result
             .stream::<mysql_async::Row>()
             .await
-            .map_err(|e| classify(&doing, e))?
+            .map_err(|e| classify(&doing, &e))?
             .ok_or_else(|| ConnectorError::fatal(format!("MySQL {doing}: no result")))?;
         while let Some(row) = rows.next().await {
-            let row = row.map_err(|e| classify(&doing, e))?;
+            let row = row.map_err(|e| classify(&doing, &e))?;
             let mut out = Vec::with_capacity(256);
             out.push(b'{');
             for (i, (key, kind)) in keys.iter().zip(&kinds).enumerate() {
@@ -755,12 +752,12 @@ async fn copy_tables(
                 out.extend_from_slice(key);
                 match row.as_ref(i) {
                     Some(mysql_async::Value::Bytes(bytes)) => {
-                        write_text(&mut out, kind, Some(bytes))
+                        write_text(&mut out, kind, Some(bytes));
                     }
                     Some(mysql_async::Value::NULL) | None => write_text(&mut out, kind, None),
                     Some(other) => {
                         let text = other.as_sql(true);
-                        write_text(&mut out, kind, Some(text.trim_matches('\'').as_bytes()))
+                        write_text(&mut out, kind, Some(text.trim_matches('\'').as_bytes()));
                     }
                 }
             }
@@ -774,7 +771,7 @@ async fn copy_tables(
     }
     conn.query_drop("COMMIT")
         .await
-        .map_err(|e| classify("ending the initial copy", e))?;
+        .map_err(|e| classify("ending the initial copy", &e))?;
     let _ = conn.disconnect().await;
     Ok(())
 }
@@ -916,7 +913,7 @@ async fn read_log(
         HEARTBEAT.as_nanos()
     ))
     .await
-    .map_err(|e| classify("asking for heartbeats", e))?;
+    .map_err(|e| classify("asking for heartbeats", &e))?;
     let server_id = settings.server_id.unwrap_or_else(random_server_id);
     // With GTIDs the server sends what the set lacks, on whichever server it is now.
     let request = match &gtids {
@@ -932,7 +929,7 @@ async fn read_log(
         _ => start.text(),
     };
     let mut stream = conn.get_binlog_stream(request).await.map_err(|e| {
-        let error = classify(&format!("reading the binary log from {from}"), e);
+        let error = classify(&format!("reading the binary log from {from}"), &e);
         if error.message.contains("1236") || error.message.contains("purged") {
             ConnectorError::fatal(format!(
                 "{} The saved position is no longer in the server's binary log (it keeps \
@@ -961,7 +958,7 @@ async fn read_log(
                 ));
             }
             Ok(None) => return Err(ConnectorError::retryable("MySQL closed the binary log")),
-            Ok(Some(Err(error))) => return Err(classify("reading the binary log", error)),
+            Ok(Some(Err(error))) => return Err(classify("reading the binary log", &error)),
             Ok(Some(Ok(event))) => event,
         };
         let header = event.header();
@@ -975,13 +972,13 @@ async fn read_log(
                 file = rotate.name().into_owned();
             }
             Some(EventData::GtidEvent(gtid)) => {
-                commit_micros =
-                    Some(gtid.immediate_commit_timestamp() as i64).filter(|micros| *micros > 0);
+                commit_micros = Some(gtid.immediate_commit_timestamp().cast_signed())
+                    .filter(|micros| *micros > 0);
                 transaction = Some((uuid(gtid.sid()), gtid.gno()));
             }
             Some(EventData::AnonymousGtidEvent(gtid)) => {
-                commit_micros =
-                    Some(gtid.0.immediate_commit_timestamp() as i64).filter(|micros| *micros > 0);
+                commit_micros = Some(gtid.0.immediate_commit_timestamp().cast_signed())
+                    .filter(|micros| *micros > 0);
                 transaction = None;
             }
             Some(EventData::QueryEvent(query)) => {
@@ -1130,8 +1127,7 @@ async fn read_log(
 pub(crate) fn random_server_id() -> u32 {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0);
+        .map_or(0, |d| d.subsec_nanos());
     (1 << 30) | ((nanos ^ std::process::id().rotate_left(16)) & ((1 << 30) - 1))
 }
 

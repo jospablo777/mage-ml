@@ -1,8 +1,12 @@
-//! GET /api/pipeline_runs: the runs list with its filters.
+//! GET `/api/pipeline_runs`: the runs list with its filters.
 
-use super::*;
+use super::{
+    BLOCK_RUN_FIELDS, BTreeMap, DEFAULT_LIMIT, Kind, Map, Metadata, PipelineConfig, Query,
+    RUN_EXECUTION_DATE, RUN_FIELDS, RUN_ID, Raw, Value, json, object, pipeline_config,
+    pipeline_names, read_rows, same_raw,
+};
 
-/// Why the gateway does not answer a GET /api/pipeline_runs query yet; None when it does.
+/// Why the gateway does not answer a GET `/api/pipeline_runs` query yet; None when it does.
 /// It answers the runs pages' queries: filters by pipeline, status, backfill and trigger
 /// scope, an order, pages, tags and the pipelines' names.
 pub(crate) fn pipeline_runs_unsupported(
@@ -35,7 +39,7 @@ pub(crate) fn pipeline_runs_unsupported(
     None
 }
 
-/// GET /api/pipeline_runs as PipelineRunResource and its LIST presenter answer it.
+/// GET `/api/pipeline_runs` as `PipelineRunResource` and its LIST presenter answer it.
 pub(crate) async fn pipeline_runs(
     metadata: &Metadata,
     repo_path: &std::path::Path,
@@ -172,9 +176,12 @@ pub(crate) async fn pipeline_runs(
         && !rows.is_empty()
         && query.get("disable_retries_grouping").is_none()
         && (query.get("pipeline_uuid").is_some() || schedule.is_some());
-    let has_next = rows.len() as i64 > limit;
+    let has_next = i64::try_from(rows.len()).unwrap_or(i64::MAX) > limit;
     let rows: Vec<Vec<Raw>> = if grouped {
-        let page: Vec<Vec<Raw>> = rows.into_iter().take(limit.max(0) as usize).collect();
+        let page: Vec<Vec<Raw>> = rows
+            .into_iter()
+            .take(usize::try_from(limit.max(0)).unwrap_or(0))
+            .collect();
         let same_date = |date: &Raw, params: &mut Vec<Raw>| match date {
             Raw::Null => "r.execution_date IS NULL".to_string(),
             date => {
@@ -225,7 +232,9 @@ pub(crate) async fn pipeline_runs(
             .chain(whole)
             .collect()
     } else {
-        rows.into_iter().take(limit.max(0) as usize).collect()
+        rows.into_iter()
+            .take(usize::try_from(limit.max(0)).unwrap_or(0))
+            .collect()
     };
 
     let ids: Vec<i64> = rows
@@ -256,10 +265,7 @@ pub(crate) async fn pipeline_runs(
         )
         .await?;
         for raws in blocks {
-            let run = match raws[3] {
-                Raw::Int(run) => run,
-                _ => continue,
-            };
+            let Raw::Int(run) = raws[3] else { continue };
             blocks_by_run
                 .entry(run)
                 .or_default()

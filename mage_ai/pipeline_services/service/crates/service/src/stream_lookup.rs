@@ -142,7 +142,7 @@ pub struct LookupSpec {
     pub missing: Missing,
 }
 
-/// A SQL block's temporal joins as the export compiles them (stream_sql.rs): the query it
+/// A SQL block's temporal joins as the export compiles them (`stream_sql.rs`): the query it
 /// runs, and the table each join reads, made each batch by a history lookup.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -328,7 +328,7 @@ impl LookupSession {
         Ok(())
     }
 
-    /// Waits until the history is through the latest of `times`, up to max_wait_seconds.
+    /// Waits until the history is through the latest of `times`, up to `max_wait_seconds`.
     async fn wait_for_history(&mut self, times: &[String]) -> Result<(), TransformError> {
         let deadline = Instant::now() + Duration::from_secs_f64(self.spec.max_wait_seconds);
         let mut pause = Duration::from_millis(100);
@@ -467,7 +467,7 @@ impl LookupSession {
     }
 
     /// The row of each message (a JSON object), found as a lookup block finds it: a SQL
-    /// block's temporal join reads them as a table (stream_sql.rs).
+    /// block's temporal join reads them as a table (`stream_sql.rs`).
     #[cfg_attr(not(feature = "sql"), allow(dead_code))]
     pub async fn rows_of(&mut self, values: &[&[u8]]) -> Result<Vec<Option<Row>>, TransformError> {
         let messages: Vec<Parsed> = values
@@ -621,7 +621,7 @@ impl TransformSession for LookupSession {
                 block: self.block.clone(),
                 messages_in: rows_in,
                 messages_out: rows_out,
-                micros: started.elapsed().as_micros() as u64,
+                micros: u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
             });
             Ok(output)
         })
@@ -854,7 +854,7 @@ mod tests {
     }
 
     /// Prices of product 1: 10 from 11-01, 12 from 11-03. The history reaches 11-03 after
-    /// `behind` checks, or never with u32::MAX.
+    /// `behind` checks, or never with `u32::MAX`.
     struct PriceHistory {
         behind: Arc<Mutex<u32>>,
     }

@@ -22,14 +22,14 @@ pub struct Parsed {
 impl Parsed {
     /// Microseconds since 1970, rounded down (as `// Timedelta(microseconds=1)`).
     pub fn floor_micros(&self) -> i64 {
-        self.seconds * 1_000_000 + (self.nanos / 1_000) as i64
+        self.seconds * 1_000_000 + i64::from(self.nanos / 1_000)
     }
 
     /// Nanoseconds since 1970, when they fit 64 bits.
     pub fn total_nanos(&self) -> Option<i64> {
         self.seconds
             .checked_mul(1_000_000_000)?
-            .checked_add(self.nanos as i64)
+            .checked_add(i64::from(self.nanos))
     }
 }
 
@@ -52,13 +52,13 @@ fn days_in_month(year: i64, month: u32) -> u32 {
     }
 }
 
-/// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's days_from_civil).
+/// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's `days_from_civil`).
 fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = (if y >= 0 { y } else { y - 399 }) / 400;
     let yoe = y - era * 400;
-    let m = month as i64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day as i64 - 1;
+    let m = i64::from(month);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(day) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
 }
@@ -80,7 +80,7 @@ impl Cursor<'_> {
     fn digit(&self) -> Option<u32> {
         self.peek()
             .filter(u8::is_ascii_digit)
-            .map(|c| (c - b'0') as u32)
+            .map(|c| u32::from(c - b'0'))
     }
 
     /// One digit, then a second when there is one (`exact` asks for two).
@@ -125,7 +125,7 @@ pub fn parse(text: &str) -> Result<Option<Parsed>, NotIso> {
     // The year: four digits.
     let mut year: i64 = 0;
     for _ in 0..4 {
-        year = year * 10 + c.digit().ok_or(NotIso)? as i64;
+        year = year * 10 + i64::from(c.digit().ok_or(NotIso)?);
         c.i += 1;
     }
     if negative {
@@ -267,7 +267,7 @@ pub fn parse(text: &str) -> Result<Option<Parsed>, NotIso> {
                 if hours >= 24 || minutes >= 60 {
                     return Err(NotIso);
                 }
-                let total = (hours * 3600 + minutes * 60) as i32;
+                let total = (hours * 3600 + minutes * 60).cast_signed();
                 offset = Some(if sign == b'-' { -total } else { total });
             }
             _ => return Err(NotIso),
@@ -278,9 +278,9 @@ pub fn parse(text: &str) -> Result<Option<Parsed>, NotIso> {
         }
     }
     let local =
-        days_from_civil(year, month, day) * 86_400 + (hour * 3600 + minute * 60 + second) as i64;
+        days_from_civil(year, month, day) * 86_400 + i64::from(hour * 3600 + minute * 60 + second);
     let parsed = Parsed {
-        seconds: local - offset.unwrap_or(0) as i64,
+        seconds: local - i64::from(offset.unwrap_or(0)),
         nanos,
         offset_seconds: offset,
         nanosecond_unit,

@@ -1,6 +1,9 @@
 //! The header: connection, control, sample age, and the logo.
 
-use super::*;
+use super::{
+    Alignment, App, Block, Borders, Color, Constraint, Frame, Layout, Line, Mode, Paragraph, Rect,
+    Span, clean, fit_text, palette, strong, style, unix_ms,
+};
 
 pub(crate) fn draw_header(frame: &mut Frame, area: Rect, app: &App, wide: bool) {
     let service = app
@@ -177,7 +180,8 @@ pub(crate) fn sample_age(app: &App) -> String {
 
 pub(crate) fn activity(app: &App) -> &'static str {
     if app.motion_active() {
-        ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"][app.animation_phase() as usize % 8]
+        ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"]
+            [usize::try_from(app.animation_phase() % 8).unwrap_or(0)]
     } else {
         "●"
     }

@@ -1,6 +1,6 @@
 //! The initial copy of the tables, and the record of what was copied.
 
-use super::*;
+use super::{Client, ConnectorError, SimpleQueryMessage, classify, qualified, write_value};
 
 /// Where a stream keeps that its initial copy is done, with the tables named then: the
 /// service's state files.
@@ -42,12 +42,12 @@ pub(crate) async fn copy_tables(
     client
         .batch_execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL TIME ZONE 'UTC'")
         .await
-        .map_err(|e| classify("starting the initial copy", e))?;
+        .map_err(|e| classify("starting the initial copy", &e))?;
     for (index, table) in tables.iter().enumerate() {
         let statement = client
             .prepare(&format!("SELECT * FROM {}", qualified(table)))
             .await
-            .map_err(|e| classify(&format!("reading {table} to copy it"), e))?;
+            .map_err(|e| classify(&format!("reading {table} to copy it"), &e))?;
         let columns: Vec<(Vec<u8>, u32)> = statement
             .columns()
             .iter()
@@ -69,12 +69,12 @@ pub(crate) async fn copy_tables(
                 qualified(table)
             ))
             .await
-            .map_err(|e| classify(&format!("copying {table}"), e))?;
+            .map_err(|e| classify(&format!("copying {table}"), &e))?;
         loop {
             let messages = client
                 .simple_query(&format!("FETCH {COPY_FETCH} FROM mage_copy"))
                 .await
-                .map_err(|e| classify(&format!("copying {table}"), e))?;
+                .map_err(|e| classify(&format!("copying {table}"), &e))?;
             let mut fetched = 0;
             for message in &messages {
                 let SimpleQueryMessage::Row(row) = message else {
@@ -106,10 +106,10 @@ pub(crate) async fn copy_tables(
         client
             .batch_execute("CLOSE mage_copy")
             .await
-            .map_err(|e| classify("copying", e))?;
+            .map_err(|e| classify("copying", &e))?;
     }
     client
         .batch_execute("COMMIT")
         .await
-        .map_err(|e| classify("ending the initial copy", e))
+        .map_err(|e| classify("ending the initial copy", &e))
 }

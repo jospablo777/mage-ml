@@ -1,6 +1,6 @@
 //! A block failure and the inputs blocks read, as Python and Rust take them.
 
-use super::*;
+use super::{Value, json};
 
 pub(crate) struct BlockFailure {
     pub(crate) message: String,

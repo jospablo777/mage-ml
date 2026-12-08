@@ -112,7 +112,7 @@ mod tests {
             },
             first: Position::Tag(first),
             last: Position::Tag(last),
-            records: (last - first + 1) as u32,
+            records: u32::try_from(last - first + 1).unwrap_or(u32::MAX),
             bytes: 0,
         }
     }

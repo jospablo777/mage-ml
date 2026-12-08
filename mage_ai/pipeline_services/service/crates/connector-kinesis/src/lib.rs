@@ -3,13 +3,13 @@
 //! The source ([`source`]) reads the stream's shards, positions saved after the sinks.
 //!
 //! The sink takes MageML's Kinesis sink settings (`stream_name`, `partition_key`) and writes
-//! each message (its JSON) as a record with PutRecords: at most 500 records and 5 MiB a
+//! each message (its JSON) as a record with `PutRecords`: at most 500 records and 5 MiB a
 //! call, as Kinesis allows, and the records a call refuses (throttled shards, internal
 //! failures) sent again with backoff until all are in. MageML's Python sink sent a batch in
 //! one call (more than 500 records failed) and dropped refused records.
 //!
-//! Credentials, region and endpoint come as boto3 finds them: AWS_ACCESS_KEY_ID and the
-//! rest of the AWS chain, AWS_REGION (or `region`), AWS_ENDPOINT_URL_KINESIS (or
+//! Credentials, region and endpoint come as boto3 finds them: `AWS_ACCESS_KEY_ID` and the
+//! rest of the AWS chain, `AWS_REGION` (or `region`), `AWS_ENDPOINT_URL_KINESIS` (or
 //! `endpoint_url`).
 
 pub mod api;
@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 
 use api::{Api, region_and_endpoint};
 
-/// Kinesis' limits for one PutRecords call and one record.
+/// Kinesis' limits for one `PutRecords` call and one record.
 const MAX_RECORDS: usize = 500;
 const MAX_CALL_BYTES: usize = 5 << 20;
 const MAX_RECORD_BYTES: usize = 1 << 20;

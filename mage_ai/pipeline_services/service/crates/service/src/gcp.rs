@@ -2,7 +2,7 @@
 //! Google SDK.
 //!
 //! References come from `MAGE_SERVICE_SECRETS` (see `secrets.rs`) or the manifest
-//! (`gcp_secret_var` in io_config.yaml):
+//! (`gcp_secret_var` in `io_config.yaml`):
 //!
 //! - `PGPASSWORD=gcp:<secret>`: the latest version, in the project `GOOGLE_CLOUD_PROJECT`
 //!   (or the credentials' or the metadata server's project);
@@ -106,12 +106,10 @@ fn access_token(status: u16, body: &Value, source: &str) -> Result<String, Strin
         let reason = body
             .get("error_description")
             .or_else(|| body.get("error"))
-            .map(|v| {
-                v.as_str()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| v.to_string())
-            })
-            .unwrap_or_else(|| "no reason given".into());
+            .map_or_else(
+                || "no reason given".into(),
+                |v| v.as_str().map_or_else(|| v.to_string(), str::to_string),
+            );
         return Err(format!(
             "{source} refused the credentials ({status}): {reason}"
         ));
@@ -175,8 +173,7 @@ pub fn token(environment: &BTreeMap<String, String>) -> Result<(String, Option<S
                 let token_uri = field("token_uri").unwrap_or(DEFAULT_TOKEN_URI);
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
+                    .map_or(0, |d| d.as_secs());
                 let assertion = service_account_assertion(
                     field("client_email").ok_or("the service account has no client_email")?,
                     field("private_key").ok_or("the service account has no private_key")?,

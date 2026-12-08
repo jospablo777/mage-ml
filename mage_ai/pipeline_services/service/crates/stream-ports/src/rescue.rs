@@ -1,7 +1,7 @@
 //! Rescued data for table sinks (`rescued_data_column`): the fields of a message that its
 //! table does not have, and the values its writer refuses, kept in one text column as a
 //! JSON object of those fields, instead of being left out or failing the batch.
-//! SCHEMA_EVOLUTION design: the writer decides what fits; these helpers move fields.
+//! `SCHEMA_EVOLUTION` design: the writer decides what fits; these helpers move fields.
 
 use serde_json::{Map, Value};
 

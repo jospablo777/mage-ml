@@ -1,4 +1,4 @@
-//! The PostgreSQL Singer source's LOG_BASED streams (`sources/postgresql`
+//! The PostgreSQL Singer source's `LOG_BASED` streams (`sources/postgresql`
 //! `load_data_from_logs` and `_after_load_data`): the changes of a table read from the
 //! write-ahead log through the logical replication slot (`replication_slot`, `mage_slot`)
 //! and publication (`publication_name`, `mage_pub`) with pgoutput, after the stream's `lsn`
@@ -75,7 +75,7 @@ pub(crate) async fn log_position(client: &Client, config: &PyValue) -> Result<u6
             &[&slot],
         )
         .await
-        .map_err(|e| db_error("reading the replication slot", e))?
+        .map_err(|e| db_error("reading the replication slot", &e))?
         .and_then(|row| row.get(0));
     let position = match confirmed.as_deref().and_then(parse_lsn) {
         Some(lsn) => lsn,
@@ -84,13 +84,13 @@ pub(crate) async fn log_position(client: &Client, config: &PyValue) -> Result<u6
     Ok(position.saturating_sub(1))
 }
 
-/// The log's insert position (pg_current_wal_lsn is the write position, which can be
-/// before transactions committed with synchronous_commit off).
+/// The log's insert position (`pg_current_wal_lsn` is the write position, which can be
+/// before transactions committed with `synchronous_commit` off).
 async fn current_position(client: &Client) -> Result<u64, SingerError> {
     let text: String = client
         .query_one("SELECT pg_current_wal_insert_lsn()::text", &[])
         .await
-        .map_err(|e| db_error("reading the log position", e))?
+        .map_err(|e| db_error("reading the log position", &e))?
         .get(0);
     parse_lsn(&text).ok_or_else(|| SingerError::Invalid(format!("A log position {text}?")))
 }
@@ -160,20 +160,18 @@ impl<'a> Reader<'a> {
         String::from_utf8(rest[..end].to_vec()).map_err(|_| malformed())
     }
 
-    /// A tuple's cells: None for an unchanged large value, Some(None) for null.
-    fn tuple(&mut self) -> Result<Vec<Option<Option<String>>>, SingerError> {
-        let count = self.i16()?.max(0) as usize;
+    /// A tuple's cells, as pgoutput sends them.
+    fn tuple(&mut self) -> Result<Vec<Cell>, SingerError> {
+        let count = usize::try_from(self.i16()?).unwrap_or(0);
         let mut cells = Vec::with_capacity(count);
         for _ in 0..count {
             cells.push(match self.u8()? {
-                b'n' => Some(None),
-                b'u' => None,
+                b'n' => Cell::Null,
+                b'u' => Cell::Unchanged,
                 b't' => {
                     let length = u32::from_be_bytes(self.bytes(4)?.try_into().expect("4"));
                     let text = self.bytes(length as usize)?;
-                    Some(Some(
-                        String::from_utf8(text.to_vec()).map_err(|_| malformed())?,
-                    ))
+                    Cell::Text(String::from_utf8(text.to_vec()).map_err(|_| malformed())?)
                 }
                 _ => return Err(malformed()),
             });
@@ -182,13 +180,21 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// A cell of a pgoutput tuple.
+enum Cell {
+    /// A large value (stored out of line) the change did not touch: it is not sent.
+    Unchanged,
+    Null,
+    Text(String),
+}
+
 fn relation(body: &[u8]) -> Result<(u32, Relation), SingerError> {
     let mut reader = Reader { data: body, at: 0 };
     let id = reader.u32()?;
     let namespace = reader.string()?;
     let name = reader.string()?;
     let _identity = reader.u8()?;
-    let count = reader.i16()?.max(0) as usize;
+    let count = usize::try_from(reader.i16()?).unwrap_or(0);
     let mut columns = Vec::with_capacity(count);
     for _ in 0..count {
         let flags = reader.u8()?;
@@ -212,19 +218,15 @@ fn relation(body: &[u8]) -> Result<(u32, Relation), SingerError> {
 }
 
 /// `__values`: a tuple's values by column name, cast as a full sync casts them.
-fn values(
-    relation: &Relation,
-    cells: Vec<Option<Option<String>>>,
-    stream: &str,
-) -> Result<Row, SingerError> {
+fn values(relation: &Relation, cells: Vec<Cell>, stream: &str) -> Result<Row, SingerError> {
     let mut row = Row::new();
     for (column, cell) in relation.columns.iter().zip(cells) {
         match cell {
-            None => {}
-            Some(None) => {
+            Cell::Unchanged => {}
+            Cell::Null => {
                 row.insert(column.name.clone(), PyValue::Null);
             }
-            Some(Some(text)) => {
+            Cell::Text(text) => {
                 let value = decode(caster(column.type_oid), &text).map_err(|e| {
                     SingerError::Invalid(format!(
                         "Stream {stream}, a change: column {}: {e}",
@@ -258,7 +260,7 @@ impl Types {
         let name: String = client
             .query_one("SELECT format_type($1::oid, NULL)", &[&oid])
             .await
-            .map_err(|e| db_error("reading a column's type", e))?
+            .map_err(|e| db_error("reading a column's type", &e))?
             .get(0);
         self.names.insert(oid, name.clone());
         Ok(name)
@@ -317,7 +319,7 @@ async fn read_back(
     let statement = client
         .prepare_typed(&query, &vec![Type::TEXT; parameters.len()])
         .await
-        .map_err(|e| db_error("reading unchanged values", e))?;
+        .map_err(|e| db_error("reading unchanged values", &e))?;
     let arguments: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = parameters
         .iter()
         .map(|p| p as &(dyn tokio_postgres::types::ToSql + Sync))
@@ -325,7 +327,7 @@ async fn read_back(
     let Some(found) = client
         .query_opt(&statement, &arguments)
         .await
-        .map_err(|e| db_error("reading unchanged values", e))?
+        .map_err(|e| db_error("reading unchanged values", &e))?
     else {
         return Ok(Row::new());
     };
@@ -404,7 +406,7 @@ pub(crate) async fn read_changes(
     let publication = setting(config, "publication_name").unwrap_or_else(|| "mage_pub".into());
     let poll = match config.get("logical_poll_total_seconds") {
         Some(PyValue::Int(n)) => n.parse::<u64>().ok().filter(|n| *n > 0),
-        Some(PyValue::Float(f)) if *f > 0.0 => Some(*f as u64),
+        Some(PyValue::Float(f)) if *f > 0.0 => Some(mage_num::f64_to_u64(*f)),
         _ => None,
     }
     .map_or(Duration::from_secs(60), Duration::from_secs);
@@ -412,7 +414,7 @@ pub(crate) async fn read_changes(
     let version: i32 = client
         .query_one("SELECT current_setting('server_version_num')::int", &[])
         .await
-        .map_err(|e| db_error("reading the server version", e))?
+        .map_err(|e| db_error("reading the server version", &e))?
         .get(0);
     let marker = if version >= 140_000 {
         let marker = format!("mage-cdc-{}", marker_id());
@@ -422,7 +424,7 @@ pub(crate) async fn read_changes(
                 &[&MARKER_PREFIX, &marker],
             )
             .await
-            .map_err(|e| db_error("marking where the run stops", e))?;
+            .map_err(|e| db_error("marking where the run stops", &e))?;
         Some(marker)
     } else {
         None
@@ -437,8 +439,8 @@ pub(crate) async fn read_changes(
             &[&schema, &stream.tap_stream_id],
         )
         .await
-        .map_err(|e| db_error("looking up the stream's table", e))?
-        .map(|row| row.get::<_, i64>(0) as u32);
+        .map_err(|e| db_error("looking up the stream's table", &e))?
+        .map(|row| u32::try_from((row.get::<_, i64>(0)).max(0)).unwrap_or(u32::MAX));
     let missing = table_id.is_none();
     log(
         "INFO",

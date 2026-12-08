@@ -25,6 +25,7 @@
 //! database file and syncs it, which held the ledger's lock for 0.2 to 0.9 s and stalled
 //! the runs behind it. A background thread checkpoints on its own connection instead.
 
+use std::fmt::Write as _;
 pub mod sql;
 
 use std::path::{Path, PathBuf};
@@ -41,7 +42,7 @@ use crate::sql::{Db, Postgres, Row, cells};
 
 /// SQLite's schema at version 1, the first versioned one. Ledgers from 0.2 (version 0) have
 /// these tables without the later columns, which version 1 adds in place.
-const SQLITE_SCHEMA: &str = r#"
+const SQLITE_SCHEMA: &str = r"
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY,
     pipeline TEXT NOT NULL,
@@ -93,7 +94,7 @@ CREATE TABLE IF NOT EXISTS instances (
     started_at TEXT NOT NULL,
     expires_at TEXT NOT NULL
 );
-"#;
+";
 
 /// The columns version 1 adds to a 0.2 ledger's runs.
 const SQLITE_V1_COLUMNS: &[(&str, &str)] = &[
@@ -114,7 +115,7 @@ pub const SQLITE_VERSION: i64 = 1;
 /// state one controller decides (`rollout_states`) and each replica's tally of the step
 /// (`rollout_tallies`).
 const POSTGRES_MIGRATIONS: &[&str] = &[
-    r#"
+    r"
 CREATE TABLE runs (
     id TEXT PRIMARY KEY,
     pipeline TEXT NOT NULL,
@@ -172,16 +173,16 @@ CREATE TABLE instances (
 CREATE TABLE service (
     name TEXT NOT NULL
 );
-"#,
-    r#"
+",
+    r"
 CREATE TABLE run_logs (
     run_id TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
     seq BIGINT NOT NULL,
     line TEXT NOT NULL,
     PRIMARY KEY (run_id, seq)
 );
-"#,
-    r#"
+",
+    r"
 CREATE TABLE run_outputs (
     run_id TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
     block TEXT NOT NULL,
@@ -189,8 +190,8 @@ CREATE TABLE run_outputs (
     data BYTEA NOT NULL,
     PRIMARY KEY (run_id, block, idx)
 );
-"#,
-    r#"
+",
+    r"
 CREATE TABLE rollout_states (
     model TEXT PRIMARY KEY,
     state TEXT NOT NULL,
@@ -205,7 +206,7 @@ CREATE TABLE rollout_tallies (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (model, replica)
 );
-"#,
+",
 ];
 
 /// An instance's lease, and how often it is renewed: an instance silent for this long is
@@ -221,10 +222,10 @@ fn parse_time(text: &str) -> Option<DateTime<Utc>> {
         .map(|t| t.with_timezone(&Utc))
 }
 
-fn duration_ms(start: &Option<String>, end: &Option<String>) -> Option<u64> {
-    let start = parse_time(start.as_deref()?)?;
-    let end = parse_time(end.as_deref()?)?;
-    Some((end - start).num_milliseconds().max(0) as u64)
+fn duration_ms(start: Option<&String>, end: Option<&String>) -> Option<u64> {
+    let start = parse_time(start?)?;
+    let end = parse_time(end?)?;
+    Some(((end - start).num_milliseconds().max(0)).cast_unsigned())
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -312,7 +313,9 @@ impl Store {
 fn lock(connection: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
     // A panic while holding the lock leaves a consistent database: every write is a single
     // statement or transaction.
-    connection.lock().unwrap_or_else(|p| p.into_inner())
+    connection
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[derive(Clone)]
@@ -376,7 +379,7 @@ pub struct PostgresVersion {
 /// Brings the schema to the newest version this engine knows, with `apply`; otherwise only
 /// checks it. Serialized across instances by an advisory lock.
 fn migrate_postgres(db: &mut dyn Db, schema: &str, apply: bool) -> Result<PostgresVersion> {
-    let known = POSTGRES_MIGRATIONS.len() as i64;
+    let known = i64::try_from(POSTGRES_MIGRATIONS.len()).unwrap_or(i64::MAX);
     db.lock("migrate")?;
     let exists = db
         .query_one(
@@ -425,12 +428,12 @@ fn migrate_postgres(db: &mut dyn Db, schema: &str, apply: bool) -> Result<Postgr
         for (index, sql) in POSTGRES_MIGRATIONS
             .iter()
             .enumerate()
-            .skip(current as usize)
+            .skip(usize::try_from(current).unwrap_or(0))
         {
             db.batch(sql)?;
             db.execute(
                 "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, db_now())",
-                cells![index as i64 + 1],
+                cells![i64::try_from(index).unwrap_or(i64::MAX) + 1],
             )?;
         }
     }
@@ -645,14 +648,14 @@ impl Ledger {
     /// returns the earlier run and false, unless that run failed or was cancelled: then the
     /// new run takes the key and records the earlier one in `retry_of`. A key used to return
     /// a failed run forever, so a caller's retry could never run the pipeline again.
-    pub fn create_run(&self, new: NewRun) -> Result<(String, bool)> {
-        let owned = OwnedRun::from(&new)?;
+    pub fn create_run(&self, new: &NewRun) -> Result<(String, bool)> {
+        let owned = OwnedRun::from(new)?;
         self.store.transaction(move |db| create_run_in(db, &owned))
     }
 
     /// Creates the run of a schedule occurrence once; None when it exists already.
-    pub fn create_occurrence_run(&self, trigger_key: &str, new: NewRun) -> Result<Option<String>> {
-        let owned = OwnedRun::from(&new)?;
+    pub fn create_occurrence_run(&self, trigger_key: &str, new: &NewRun) -> Result<Option<String>> {
+        let owned = OwnedRun::from(new)?;
         let key = trigger_key.to_string();
         self.store.transaction(move |db| {
             db.lock(&format!("occurrence:{key}"))?;
@@ -926,14 +929,15 @@ impl Ledger {
     pub fn count(&self, pipeline: &str, status: RunStatus) -> Result<u64> {
         let pipeline = pipeline.to_string();
         self.store.run(move |db| {
-            Ok(db
+            Ok((db
                 .query_one(
                     "SELECT COUNT(*) FROM runs WHERE pipeline = ?1 AND status = ?2",
                     cells![pipeline, status.as_str()],
                 )?
                 .map(|row| row.int(0))
                 .transpose()?
-                .unwrap_or(0) as u64)
+                .unwrap_or(0))
+            .cast_unsigned())
         })
     }
 
@@ -984,8 +988,8 @@ impl Ledger {
                     Ok(BlockRunSummary {
                         block: row.text(0)?,
                         status: BlockStatus::parse(&row.text(1)?).unwrap_or(BlockStatus::Pending),
-                        attempts: row.int(2)? as u32,
-                        duration_ms: duration_ms(&started_at, &finished_at),
+                        attempts: u32::try_from(row.int(2)?.max(0)).unwrap_or(u32::MAX),
+                        duration_ms: duration_ms(started_at.as_ref(), finished_at.as_ref()),
                         started_at,
                         finished_at,
                         error: row.opt_text(5)?,
@@ -1018,7 +1022,7 @@ impl Ledger {
                     let finished = row.opt_text(1)?;
                     Ok((
                         finished.clone().unwrap_or_default(),
-                        duration_ms(&started, &finished).unwrap_or(0),
+                        duration_ms(started.as_ref(), finished.as_ref()).unwrap_or(0),
                     ))
                 })
                 .collect::<Result<Vec<_>>>()?;
@@ -1046,7 +1050,7 @@ impl Ledger {
     }
 
     pub fn running_count(&self, pipeline: &str) -> Result<u32> {
-        Ok(self.count(pipeline, RunStatus::Running)? as u32)
+        Ok(u32::try_from(self.count(pipeline, RunStatus::Running)?).unwrap_or(u32::MAX))
     }
 
     /// Takes or renews a named lease; false while another owner holds it.
@@ -1206,9 +1210,9 @@ impl Ledger {
                         sql.push_str(", ");
                     }
                     let n = index * 3;
-                    sql.push_str(&format!("(?{}, ?{}, ?{})", n + 1, n + 2, n + 3));
+                    let _ = write!(sql, "(?{}, ?{}, ?{})", n + 1, n + 2, n + 3);
                     params.push(crate::sql::Cell::from(run_id.as_str()));
-                    params.push(crate::sql::Cell::Int(*seq as i64));
+                    params.push(crate::sql::Cell::Int((*seq).cast_signed()));
                     params.push(crate::sql::Cell::from(line.as_str()));
                 }
                 sql.push_str(" ON CONFLICT DO NOTHING");
@@ -1248,7 +1252,12 @@ impl Ledger {
             db.execute(
                 "INSERT INTO run_outputs (run_id, block, idx, data) VALUES (?1, ?2, ?3, ?4) \
                  ON CONFLICT (run_id, block, idx) DO UPDATE SET data = excluded.data",
-                cells![run_id, block, index as i64, data],
+                cells![
+                    run_id,
+                    block,
+                    i64::try_from(index).unwrap_or(i64::MAX),
+                    data
+                ],
             )?;
             Ok(())
         })
@@ -1263,7 +1272,7 @@ impl Ledger {
         self.store.run(move |db| {
             db.query_one(
                 "SELECT data FROM run_outputs WHERE run_id = ?1 AND block = ?2 AND idx = ?3",
-                cells![run_id, block, index as i64],
+                cells![run_id, block, i64::try_from(index).unwrap_or(i64::MAX)],
             )?
             .map(|row| row.bytes(0))
             .transpose()
@@ -1399,7 +1408,11 @@ fn create_run_in(db: &mut dyn Db, new: &OwnedRun) -> Result<(String, bool)> {
         db.execute(
             "INSERT INTO block_runs (run_id, block, position, status) \
              VALUES (?1, ?2, ?3, 'pending')",
-            cells![id.as_str(), block.as_str(), position as i64],
+            cells![
+                id.as_str(),
+                block.as_str(),
+                i64::try_from(position).unwrap_or(i64::MAX)
+            ],
         )?;
     }
     Ok((id, true))
@@ -1420,8 +1433,8 @@ fn settings_in(db: &mut dyn Db, pipeline: &str, default_max: u32) -> Result<Sett
         .ok_or_else(|| LedgerError::Data(format!("no settings for {pipeline}")))?;
     Ok(Settings {
         paused: row.int(0)? != 0,
-        max_concurrent_runs: row.int(1)? as u32,
-        revision: row.int(2)? as u64,
+        max_concurrent_runs: u32::try_from(row.int(1)?.max(0)).unwrap_or(u32::MAX),
+        revision: row.int(2)?.cast_unsigned(),
     })
 }
 
@@ -1434,7 +1447,7 @@ fn run_summary(row: &Row) -> Result<RunSummary> {
         status: RunStatus::parse(&row.text(2)?).unwrap_or(RunStatus::Failed),
         source: row.text(3)?,
         created_at: row.text(4)?,
-        duration_ms: duration_ms(&started_at, &finished_at),
+        duration_ms: duration_ms(started_at.as_ref(), finished_at.as_ref()),
         started_at,
         finished_at,
         error: row.opt_text(7)?,
@@ -1552,7 +1565,7 @@ fn start_checkpoints(connection: Connection, wal: PathBuf, ledger: Weak<Store>) 
 /// Copies committed pages from the log into the database. PASSIVE never waits for writers;
 /// a log over `limit` bytes is truncated, so it cannot grow without bound under load.
 fn checkpoint(connection: &Connection, wal: &Path, limit: u64) -> rusqlite::Result<()> {
-    let size = std::fs::metadata(wal).map(|m| m.len()).unwrap_or(0);
+    let size = std::fs::metadata(wal).map_or(0, |m| m.len());
     let mode = if size > limit { "TRUNCATE" } else { "PASSIVE" };
     connection.query_row(&format!("PRAGMA wal_checkpoint({mode})"), [], |_| Ok(()))
 }
@@ -1611,7 +1624,7 @@ mod tests {
         let vars = Map::new();
         let blocks = vec!["a".to_string(), "b".to_string()];
         for _ in 0..50 {
-            ledger.create_run(new_run(&vars, None, &blocks)).unwrap();
+            ledger.create_run(&new_run(&vars, None, &blocks)).unwrap();
         }
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while std::fs::metadata(&path).unwrap().len() <= empty {
@@ -1631,7 +1644,7 @@ mod tests {
         let vars = Map::new();
         let blocks = vec!["a".to_string()];
         for _ in 0..20 {
-            ledger.create_run(new_run(&vars, None, &blocks)).unwrap();
+            ledger.create_run(&new_run(&vars, None, &blocks)).unwrap();
         }
         let wal = folder.path().join("runs.db-wal");
         let other = Connection::open(&path).unwrap();
@@ -1645,15 +1658,15 @@ mod tests {
         let vars = Map::new();
         let blocks = vec!["a".to_string()];
         let (first, created) = ledger
-            .create_run(new_run(&vars, Some("k"), &blocks))
+            .create_run(&new_run(&vars, Some("k"), &blocks))
             .unwrap();
         assert!(created);
         let (second, created) = ledger
-            .create_run(new_run(&vars, Some("k"), &blocks))
+            .create_run(&new_run(&vars, Some("k"), &blocks))
             .unwrap();
         assert!(!created);
         assert_eq!(first, second);
-        let (third, _) = ledger.create_run(new_run(&vars, None, &blocks)).unwrap();
+        let (third, _) = ledger.create_run(&new_run(&vars, None, &blocks)).unwrap();
         assert_ne!(first, third);
     }
 
@@ -1665,12 +1678,12 @@ mod tests {
         for status in [RunStatus::Failed, RunStatus::Cancelled] {
             let key = format!("key-{}", status.as_str());
             let (first, _) = ledger
-                .create_run(new_run(&vars, Some(&key), &blocks))
+                .create_run(&new_run(&vars, Some(&key), &blocks))
                 .unwrap();
             ledger.finish_run(&first, status, Some("boom")).unwrap();
 
             let (retry, created) = ledger
-                .create_run(new_run(&vars, Some(&key), &blocks))
+                .create_run(&new_run(&vars, Some(&key), &blocks))
                 .unwrap();
 
             assert!(created, "{status:?}");
@@ -1681,7 +1694,7 @@ mod tests {
             );
             // The key now names the retry.
             let (again, created) = ledger
-                .create_run(new_run(&vars, Some(&key), &blocks))
+                .create_run(&new_run(&vars, Some(&key), &blocks))
                 .unwrap();
             assert!(!created);
             assert_eq!(again, retry);
@@ -1694,14 +1707,14 @@ mod tests {
         let vars = Map::new();
         let blocks = vec!["a".to_string()];
         let (first, _) = ledger
-            .create_run(new_run(&vars, Some("k"), &blocks))
+            .create_run(&new_run(&vars, Some("k"), &blocks))
             .unwrap();
         ledger
             .finish_run(&first, RunStatus::Completed, None)
             .unwrap();
 
         let (second, created) = ledger
-            .create_run(new_run(&vars, Some("k"), &blocks))
+            .create_run(&new_run(&vars, Some("k"), &blocks))
             .unwrap();
 
         assert!(!created);
@@ -1726,7 +1739,7 @@ mod tests {
         let ledger = Ledger::open(&path).unwrap();
         let vars = Map::new();
         let blocks = vec!["a".to_string()];
-        let (id, _) = ledger.create_run(new_run(&vars, None, &blocks)).unwrap();
+        let (id, _) = ledger.create_run(&new_run(&vars, None, &blocks)).unwrap();
         assert_eq!(ledger.run(&id).unwrap().unwrap().run.retry_of, None);
         assert_eq!(
             ledger.recover_interrupted().unwrap(),
@@ -1747,8 +1760,8 @@ mod tests {
         let ledger = Ledger::in_memory().unwrap();
         let vars = Map::new();
         let blocks = vec!["a".to_string()];
-        let (a, _) = ledger.create_run(new_run(&vars, None, &blocks)).unwrap();
-        let (b, _) = ledger.create_run(new_run(&vars, None, &blocks)).unwrap();
+        let (a, _) = ledger.create_run(&new_run(&vars, None, &blocks)).unwrap();
+        let (b, _) = ledger.create_run(&new_run(&vars, None, &blocks)).unwrap();
         assert_eq!(ledger.claim_next("etl", 100).unwrap(), Some(a.clone()));
         assert_eq!(ledger.claim_next("etl", 100).unwrap(), Some(b));
         assert_eq!(ledger.claim_next("etl", 100).unwrap(), None);
@@ -1762,7 +1775,7 @@ mod tests {
         let ledger = Ledger::in_memory().unwrap();
         let vars = Map::new();
         let blocks = vec!["a".to_string(), "b".to_string()];
-        let (id, _) = ledger.create_run(new_run(&vars, None, &blocks)).unwrap();
+        let (id, _) = ledger.create_run(&new_run(&vars, None, &blocks)).unwrap();
         ledger.claim_next("etl", 100).unwrap();
         ledger.start_block(&id, "a", 1).unwrap();
         // The process stopped: a live instance's runs are left alone.
@@ -1783,14 +1796,14 @@ mod tests {
         let first = ledger
             .create_occurrence_run(
                 "etl/daily/2026-10-10T00:00:00Z",
-                new_run(&vars, None, &blocks),
+                &new_run(&vars, None, &blocks),
             )
             .unwrap();
         assert!(first.is_some());
         let again = ledger
             .create_occurrence_run(
                 "etl/daily/2026-10-10T00:00:00Z",
-                new_run(&vars, None, &blocks),
+                &new_run(&vars, None, &blocks),
             )
             .unwrap();
         assert!(again.is_none());
@@ -1853,7 +1866,7 @@ mod tests {
         let variables = Map::new();
         let blocks = vec!["load".to_string()];
         let (id, _) = first
-            .create_run(new_run(&variables, None, &blocks))
+            .create_run(&new_run(&variables, None, &blocks))
             .unwrap();
         assert_eq!(
             first.claim_next("etl", 100).unwrap().as_deref(),
@@ -1877,7 +1890,7 @@ mod tests {
         let variables = Map::new();
         let blocks = vec!["load".to_string()];
         let (id, _) = first
-            .create_run(new_run(&variables, None, &blocks))
+            .create_run(&new_run(&variables, None, &blocks))
             .unwrap();
         first.claim_next("etl", 100).unwrap();
         first.start_block(&id, "load", 1).unwrap();
@@ -1897,7 +1910,7 @@ mod tests {
         assert!(!first.heartbeat().unwrap());
         assert!(first.heartbeat().unwrap());
         let (next, _) = first
-            .create_run(new_run(&variables, Some("next"), &blocks))
+            .create_run(&new_run(&variables, Some("next"), &blocks))
             .unwrap();
         first.claim_next("etl", 100).unwrap();
         assert!(second.recover_interrupted().unwrap().is_empty());
@@ -1910,14 +1923,14 @@ mod tests {
         let variables = Map::new();
         let blocks = vec!["load".to_string()];
         let (old, _) = first
-            .create_run(new_run(&variables, None, &blocks))
+            .create_run(&new_run(&variables, None, &blocks))
             .unwrap();
         first.sql(
             "UPDATE runs SET status = 'running', owner = NULL WHERE id = ?1",
             cells![old.as_str()],
         );
         let (mine, _) = first
-            .create_run(new_run(&variables, Some("k"), &blocks))
+            .create_run(&new_run(&variables, Some("k"), &blocks))
             .unwrap();
         first.claim_next("etl", 100).unwrap();
         first.claim_next("etl", 100).unwrap();
@@ -1932,7 +1945,7 @@ mod tests {
         let variables = Map::new();
         let blocks = vec!["load".to_string()];
         let (queued, _) = first
-            .create_run(new_run(&variables, None, &blocks))
+            .create_run(&new_run(&variables, None, &blocks))
             .unwrap();
         assert!(
             second
@@ -1944,7 +1957,7 @@ mod tests {
                 .unwrap()
         );
         let (claimed, _) = first
-            .create_run(new_run(&variables, Some("other"), &blocks))
+            .create_run(&new_run(&variables, Some("other"), &blocks))
             .unwrap();
         first.claim_next("etl", 100).unwrap();
         assert!(
@@ -1974,7 +1987,7 @@ mod tests {
             ("other", 999_999_999),
         ] {
             let old = Ledger::open_on(&path, host).unwrap();
-            let (id, _) = old.create_run(new_run(&variables, None, &blocks)).unwrap();
+            let (id, _) = old.create_run(&new_run(&variables, None, &blocks)).unwrap();
             old.claim_next("etl", 100).unwrap();
             let pid = if pid == -1 {
                 i64::from(std::process::id())
@@ -2002,7 +2015,7 @@ mod tests {
         let blocks = vec!["load".to_string()];
         for _ in 0..3 {
             first
-                .create_run(new_run(&variables, None, &blocks))
+                .create_run(&new_run(&variables, None, &blocks))
                 .unwrap();
         }
         let a = first.claim_next("etl", 2).unwrap().unwrap();
@@ -2020,7 +2033,7 @@ mod tests {
         let variables = Map::new();
         let blocks = vec!["load".to_string()];
         let (id, _) = first
-            .create_run(new_run(&variables, None, &blocks))
+            .create_run(&new_run(&variables, None, &blocks))
             .unwrap();
         assert!(
             !second.request_cancel(&id).unwrap(),
@@ -2041,8 +2054,8 @@ mod tests {
     }
 }
 
-/// The run history on PostgreSQL, with `MAGE_TEST_POSTGRES_URL` (integration_tests/compose.yaml
-/// serves one: postgres://postgres:test@localhost:15432/test). Each test has its own schema.
+/// The run history on PostgreSQL, with `MAGE_TEST_POSTGRES_URL` (`integration_tests/compose.yaml`
+/// serves one: <postgres://postgres:test@localhost:15432/test>). Each test has its own schema.
 #[cfg(test)]
 mod postgres_tests {
     use std::collections::BTreeSet;
@@ -2166,7 +2179,7 @@ mod postgres_tests {
         let other = open(&url, &schema, "second");
         let variables = Map::new();
         let blocks = vec!["load".to_string()];
-        me.create_run(run(&variables, None, &blocks)).unwrap();
+        me.create_run(&run(&variables, None, &blocks)).unwrap();
         // The other instance ends this one's connections, as a failover or an administrator
         // would.
         other.sql(
@@ -2178,7 +2191,7 @@ mod postgres_tests {
         );
         std::thread::sleep(std::time::Duration::from_millis(300));
         // The next call works on a new connection.
-        let (id, created) = me.create_run(run(&variables, None, &blocks)).unwrap();
+        let (id, created) = me.create_run(&run(&variables, None, &blocks)).unwrap();
         assert!(created && !id.is_empty());
         drop_schema(&other, &schema);
     }
@@ -2193,12 +2206,12 @@ mod postgres_tests {
         let blocks = vec!["load".to_string(), "save".to_string()];
 
         let (id, created) = ledger
-            .create_run(run(&variables, Some("k"), &blocks))
+            .create_run(&run(&variables, Some("k"), &blocks))
             .unwrap();
         assert!(created);
         assert_eq!(
             ledger
-                .create_run(run(&variables, Some("k"), &blocks))
+                .create_run(&run(&variables, Some("k"), &blocks))
                 .unwrap(),
             (id.clone(), false)
         );
@@ -2246,7 +2259,7 @@ mod postgres_tests {
 
         // A failed run's key starts a new run, which records the old one.
         let (retry, created) = ledger
-            .create_run(run(&variables, Some("k"), &blocks))
+            .create_run(&run(&variables, Some("k"), &blocks))
             .unwrap();
         assert!(created);
         assert_eq!(
@@ -2271,13 +2284,13 @@ mod postgres_tests {
         let key = "etl/daily/2026-10-21T00:00:00Z";
         assert!(
             ledger
-                .create_occurrence_run(key, run(&variables, None, &blocks))
+                .create_occurrence_run(key, &run(&variables, None, &blocks))
                 .unwrap()
                 .is_some()
         );
         assert!(
             ledger
-                .create_occurrence_run(key, run(&variables, None, &blocks))
+                .create_occurrence_run(key, &run(&variables, None, &blocks))
                 .unwrap()
                 .is_none()
         );
@@ -2324,8 +2337,8 @@ mod postgres_tests {
         let second = open(&url, &schema, "second");
         let variables = Map::new();
         let blocks = vec!["load".to_string()];
-        let (id, _) = first.create_run(run(&variables, None, &blocks)).unwrap();
-        first.create_run(run(&variables, None, &blocks)).unwrap();
+        let (id, _) = first.create_run(&run(&variables, None, &blocks)).unwrap();
+        first.create_run(&run(&variables, None, &blocks)).unwrap();
         assert_eq!(
             first.claim_next("etl", 1).unwrap().as_deref(),
             Some(id.as_str())
@@ -2374,7 +2387,7 @@ mod postgres_tests {
         for _ in 0..40 {
             all.insert(
                 instances[0]
-                    .create_run(run(&variables, None, &blocks))
+                    .create_run(&run(&variables, None, &blocks))
                     .unwrap()
                     .0,
             );
@@ -2422,7 +2435,7 @@ mod postgres_tests {
                     let blocks = &blocks;
                     scope.spawn(move || {
                         ledger
-                            .create_run(run(variables, Some("same"), blocks))
+                            .create_run(&run(variables, Some("same"), blocks))
                             .unwrap()
                             .0
                     })
@@ -2440,7 +2453,7 @@ mod postgres_tests {
         let schema = schema();
         let ledger = open(&url, &schema, "a");
         let variables = Map::new();
-        let (id, _) = ledger.create_run(run(&variables, None, &[])).unwrap();
+        let (id, _) = ledger.create_run(&run(&variables, None, &[])).unwrap();
         assert!(ledger.keeps_logs());
         assert_eq!(ledger.logs(&id).unwrap(), None);
 
@@ -2474,7 +2487,7 @@ mod postgres_tests {
         let schema = schema();
         let ledger = open(&url, &schema, "a");
         let variables = Map::new();
-        let (id, _) = ledger.create_run(run(&variables, None, &[])).unwrap();
+        let (id, _) = ledger.create_run(&run(&variables, None, &[])).unwrap();
         assert_eq!(ledger.output(&id, "load", 0).unwrap(), None);
         let bytes: Vec<u8> = (0..=255).cycle().take(70_000).collect();
         ledger.put_output(&id, "load", 0, vec![1, 2]).unwrap();
@@ -2498,7 +2511,10 @@ mod postgres_tests {
         let version = postgres_version(&url, &schema, true).unwrap();
         assert_eq!(
             (version.current, version.known),
-            (0, POSTGRES_MIGRATIONS.len() as i64)
+            (
+                0,
+                i64::try_from(POSTGRES_MIGRATIONS.len()).unwrap_or(i64::MAX)
+            )
         );
         let version = postgres_version(&url, &schema, true).unwrap();
         assert_eq!(version.current, version.known);
@@ -2532,7 +2548,7 @@ mod postgres_tests {
             let local = Ledger::open(&path).unwrap();
             for key in ["a", "b", "c"] {
                 let (id, _) = local
-                    .create_run(run(&variables, Some(key), &blocks))
+                    .create_run(&run(&variables, Some(key), &blocks))
                     .unwrap();
                 local.claim_next("etl", 5).unwrap();
                 local.finish_run(&id, RunStatus::Completed, None).unwrap();
@@ -2552,7 +2568,7 @@ mod postgres_tests {
         assert_eq!(ledger.settings("etl", 1).unwrap().max_concurrent_runs, 3);
         // The keys came along: a repeated request returns the imported run.
         let (_, created) = ledger
-            .create_run(run(&variables, Some("a"), &blocks))
+            .create_run(&run(&variables, Some("a"), &blocks))
             .unwrap();
         assert!(!created);
         drop_schema(&ledger, &schema);
@@ -2584,7 +2600,7 @@ pub(crate) mod rule_conformance {
     fn run_in(me: &Ledger, other: &Ledger, status: RunStatus, holder: Holder) -> String {
         let (variables, blocks) = (Map::new(), vec!["a".to_string(), "b".to_string()]);
         let (id, _) = me
-            .create_run(NewRun {
+            .create_run(&NewRun {
                 pipeline: "rules",
                 source: "api",
                 variables: &variables,
@@ -2725,7 +2741,7 @@ mod simulation {
         }
 
         fn below(&mut self, n: usize) -> usize {
-            (self.next() % n as u64) as usize
+            usize::try_from(self.next() % n as u64).unwrap_or(0)
         }
 
         fn pick<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T> {
@@ -2830,7 +2846,7 @@ mod simulation {
                     let variables = Map::new();
                     let (id, created) = self.processes[p]
                         .ledger
-                        .create_run(NewRun {
+                        .create_run(&NewRun {
                             pipeline,
                             source: "api",
                             variables: &variables,
@@ -3048,7 +3064,7 @@ mod simulation {
             self.any()
                 .recover_interrupted()
                 .map_err(|e| e.to_string())?;
-            for _ in 0..self.runs.len() + 1 {
+            for _ in 0..=self.runs.len() {
                 for p in 0..self.processes.len() {
                     for id in std::mem::take(&mut self.processes[p].running) {
                         self.processes[p]
@@ -3110,7 +3126,7 @@ mod simulation {
     }
 
     /// The same schedules on PostgreSQL (advisory locks, the database's clock), with
-    /// MAGE_TEST_POSTGRES_URL; each seed in a schema of its own.
+    /// `MAGE_TEST_POSTGRES_URL`; each seed in a schema of its own.
     #[test]
     fn instances_sharing_a_postgresql_run_history_keep_its_rules_under_any_schedule() {
         let Ok(url) = std::env::var("MAGE_TEST_POSTGRES_URL") else {

@@ -61,7 +61,7 @@ pub(crate) struct Settings {
 /// `expire_snapshots: {older_than: 1d, keep: 100, every: 10m}`: after a commit, at most once
 /// per `every`, snapshots older than `older_than` leave the table's metadata, but for the
 /// newest `keep`. Data and manifest files are not deleted (the catalog's or Spark's
-/// remove_orphan_files does that).
+/// `remove_orphan_files` does that).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Expire {
     pub older_than: std::time::Duration,
@@ -81,7 +81,7 @@ pub(crate) fn duration(text: &str, what: &str) -> Result<std::time::Duration, Co
         "m" => 60,
         "h" => 3600,
         "d" => 86400,
-        "w" => 604800,
+        "w" => 604_800,
         _ => 0,
     };
     match number.parse::<u64>() {
@@ -123,8 +123,8 @@ fn expire_settings(value: Option<&Value>) -> Result<Option<Expire>, ConnectorErr
         Some(v) => v
             .as_u64()
             .filter(|n| *n >= 1)
-            .ok_or_else(|| fatal("Iceberg expire_snapshots keep: a whole number, 1 or more."))?
-            as usize,
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| fatal("Iceberg expire_snapshots keep: a whole number, 1 or more."))?,
     };
     let every = match object.get("every").and_then(Value::as_str) {
         None => std::time::Duration::from_secs(600),
@@ -143,7 +143,7 @@ fn fatal(message: impl Into<String>) -> ConnectorError {
 
 /// An iceberg error as the stream treats it: the catalog or the storage unreachable is
 /// retried; anything else stops the stream.
-pub(crate) fn classify(doing: &str, error: iceberg::Error) -> ConnectorError {
+pub(crate) fn classify(doing: &str, error: &iceberg::Error) -> ConnectorError {
     let message = format!("Iceberg: {doing}: {error}");
     match error.kind() {
         ErrorKind::DataInvalid
@@ -281,10 +281,14 @@ impl Settings {
                     .with_storage_factory(Arc::new(ObjectStorageFactory))
                     .load("mageml", self.props.clone())
                     .await
-                    .map_err(|e| classify("connecting to the catalog", e))?;
+                    .map_err(|e| classify("connecting to the catalog", &e))?;
                 Ok(Arc::new(catalog))
             }
             CatalogKind::Memory => {
+                // Catalogs run their work on the runtime they were made in; a claim makes
+                // one in a runtime of its own that ends with it.
+                static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+
                 static CATALOGS: OnceLock<Mutex<HashMap<String, Arc<dyn Catalog>>>> =
                     OnceLock::new();
                 let warehouse = self
@@ -301,9 +305,6 @@ impl Settings {
                 if let Some(catalog) = existing {
                     return Ok(catalog);
                 }
-                // Catalogs run their work on the runtime they were made in; a claim makes
-                // one in a runtime of its own that ends with it.
-                static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
                 let runtime = RUNTIME.get_or_init(|| {
                     tokio::runtime::Builder::new_multi_thread()
                         .worker_threads(2)
@@ -323,7 +324,7 @@ impl Settings {
                             )]),
                         )
                         .await
-                        .map_err(|e| classify("making the memory catalog", e))?,
+                        .map_err(|e| classify("making the memory catalog", &e))?,
                 );
                 Ok(CATALOGS
                     .get_or_init(Default::default)
@@ -416,7 +417,7 @@ impl Version {
         let schema = table.metadata().current_schema().clone();
         let arrow = Arc::new(
             schema_to_arrow_schema(&schema)
-                .map_err(|e| classify("reading the table's schema", e))?,
+                .map_err(|e| classify("reading the table's schema", &e))?,
         );
         let spec = table.metadata().default_partition_spec().clone();
         let splitter = if spec.is_unpartitioned() {
@@ -424,7 +425,7 @@ impl Version {
         } else {
             Some(Arc::new(
                 RecordBatchPartitionSplitter::try_new_with_computed_values(schema, spec)
-                    .map_err(|e| classify("reading the table's partitions", e))?,
+                    .map_err(|e| classify("reading the table's partitions", &e))?,
             ))
         };
         // Every column must decode from JSON; a type that cannot stops here, not at a batch.
@@ -489,7 +490,7 @@ impl Version {
         if let Ok(batch) = self.decode(&kept) {
             return Ok(batch);
         }
-        for value in kept.iter_mut() {
+        for value in &mut kept {
             if self.decode(std::slice::from_ref(value)).is_ok() {
                 continue;
             }
@@ -585,7 +586,7 @@ impl Version {
     ) -> Result<Vec<DataFile>, ConnectorError> {
         let metadata = self.table.metadata();
         let location = DefaultLocationGenerator::new(metadata)
-            .map_err(|e| classify("placing data files", e))?;
+            .map_err(|e| classify("placing data files", &e))?;
         let names = DefaultFileNameGenerator::new(
             "mageml".to_string(),
             Some(format!(
@@ -621,7 +622,9 @@ impl Version {
                 }
             }
         };
-        writing.await.map_err(|e| classify("writing data files", e))
+        writing
+            .await
+            .map_err(|e| classify("writing data files", &e))
     }
 }
 
@@ -675,7 +678,7 @@ pub(crate) async fn open(
                 settings.ident
             )));
         }
-        Err(e) => return Err(classify("loading the table", e)),
+        Err(e) => return Err(classify("loading the table", &e)),
     }
     let schema = inferred_schema(settings, first)?;
     let mut spec = PartitionSpec::builder(schema.clone());
@@ -704,12 +707,12 @@ pub(crate) async fn open(
     if !catalog
         .namespace_exists(&namespace)
         .await
-        .map_err(|e| classify("reading the namespace", e))?
+        .map_err(|e| classify("reading the namespace", &e))?
     {
         match catalog.create_namespace(&namespace, HashMap::new()).await {
             Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::NamespaceAlreadyExists => {}
-            Err(e) => return Err(classify("creating the namespace", e)),
+            Err(e) => return Err(classify("creating the namespace", &e)),
         }
     }
     let creation = TableCreation::builder()
@@ -723,8 +726,8 @@ pub(crate) async fn open(
         Err(e) if e.kind() == ErrorKind::TableAlreadyExists => catalog
             .load_table(&settings.ident)
             .await
-            .map_err(|e| classify("loading the table", e)),
-        Err(e) => Err(classify("creating the table", e)),
+            .map_err(|e| classify("loading the table", &e)),
+        Err(e) => Err(classify("creating the table", &e)),
     }
 }
 
@@ -751,7 +754,7 @@ fn kinds(values: &[Vec<u8>]) -> Result<Vec<(String, PrimitiveType)>, ConnectorEr
                 Some((_, known))
                     if matches!((&*known, &t), (PrimitiveType::Long, PrimitiveType::Double)) =>
                 {
-                    *known = PrimitiveType::Double
+                    *known = PrimitiveType::Double;
                 }
                 Some((_, known))
                     if matches!((&*known, &t), (PrimitiveType::Double, PrimitiveType::Long)) => {}
@@ -795,10 +798,10 @@ pub(crate) async fn add_columns(
     }
     let tx = update
         .apply(tx)
-        .map_err(|e| classify("preparing the new columns", e))?;
+        .map_err(|e| classify("preparing the new columns", &e))?;
     tx.commit(catalog)
         .await
-        .map_err(|e| classify("adding columns", e))
+        .map_err(|e| classify("adding columns", &e))
 }
 
 fn inferred_schema(settings: &Settings, first: &[Vec<u8>]) -> Result<Schema, ConnectorError> {
@@ -821,7 +824,12 @@ fn inferred_schema(settings: &Settings, first: &[Vec<u8>]) -> Result<Schema, Con
                 Some(declared) => primitive(&name, declared)?,
                 None => t,
             };
-            Ok(NestedField::optional(i as i32 + 1, name, Type::Primitive(t)).into())
+            Ok(NestedField::optional(
+                i32::try_from(i).unwrap_or(i32::MAX) + 1,
+                name,
+                Type::Primitive(t),
+            )
+            .into())
         })
         .collect::<Result<Vec<_>, ConnectorError>>()?;
     Schema::builder()
@@ -846,7 +854,7 @@ pub(crate) async fn append(
             .add_data_files(files)
             .set_snapshot_properties(summary)
             .apply(tx)
-            .map_err(|e| classify("preparing the commit", e))?;
+            .map_err(|e| classify("preparing the commit", &e))?;
     }
     if !properties.is_empty() {
         let mut update = tx.update_table_properties();
@@ -855,14 +863,14 @@ pub(crate) async fn append(
         }
         tx = update
             .apply(tx)
-            .map_err(|e| classify("preparing the commit", e))?;
+            .map_err(|e| classify("preparing the commit", &e))?;
     }
     tx.commit(catalog)
         .await
-        .map_err(|e| classify("committing", e))
+        .map_err(|e| classify("committing", &e))
 }
 
-/// Expires the snapshots `expire` selects (iceberg-rust's ExpireSnapshotsAction); returns
+/// Expires the snapshots `expire` selects (iceberg-rust's `ExpireSnapshotsAction`); returns
 /// the table after the commit.
 pub(crate) async fn expire_snapshots(
     catalog: &dyn Catalog,
@@ -871,18 +879,18 @@ pub(crate) async fn expire_snapshots(
 ) -> Result<Table, ConnectorError> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64);
-    let cutoff = now - expire.older_than.as_millis() as i64;
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    let cutoff = now - i64::try_from(expire.older_than.as_millis()).unwrap_or(i64::MAX);
     let tx = Transaction::new(table);
     let tx = tx
         .expire_snapshots()
         .expire_older_than_ms(cutoff)
         .retain_last(expire.keep)
         .apply(tx)
-        .map_err(|e| classify("preparing the snapshot expiry", e))?;
+        .map_err(|e| classify("preparing the snapshot expiry", &e))?;
     tx.commit(catalog)
         .await
-        .map_err(|e| classify("expiring snapshots", e))
+        .map_err(|e| classify("expiring snapshots", &e))
 }
 
 #[cfg(test)]

@@ -1,5 +1,9 @@
 //! What a stream runs with: its runner settings, sink scopes and the parts (source, sinks,
 //! transform session) of a stream without a transaction.
+#![allow(
+    clippy::wildcard_imports,
+    reason = "which parent items exist depends on the features"
+)]
 
 use super::*;
 
@@ -8,7 +12,9 @@ pub(crate) fn in_flight_bytes(stream: &mage_service_core::manifest::Stream) -> u
 }
 
 fn runner_config(stream: &mage_service_core::manifest::Stream) -> RunnerConfig {
-    let sinks: Vec<SinkId> = (0..stream.sinks.len()).map(|i| SinkId(i as u16)).collect();
+    let sinks: Vec<SinkId> = (0..stream.sinks.len())
+        .map(|i| SinkId(u16::try_from(i).unwrap_or(u16::MAX)))
+        .collect();
     let errors = &stream.errors;
     let delay = Duration::from_secs_f64(errors.delay_seconds);
     let max_delay = Duration::from_secs_f64(errors.max_delay_seconds);
@@ -118,7 +124,7 @@ pub(crate) fn parts(
 }
 
 /// Whether the stream keeps the last messages at each tap point for the editor's tap
-/// (MAGE_SERVICE_TAP=on): development runs only.
+/// (`MAGE_SERVICE_TAP=on`): development runs only.
 pub(crate) fn tap_on() -> bool {
     std::env::var("MAGE_SERVICE_TAP").is_ok_and(|v| v == "on" || v == "1")
 }

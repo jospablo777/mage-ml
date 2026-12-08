@@ -1,6 +1,9 @@
-//! Rust blocks: their inputs, the compiled program run, and the io_config they read.
+//! Rust blocks: their inputs, the compiled program run, and the `io_config` they read.
 
-use super::*;
+use super::{
+    Arc, BLOCK_MARKER, Block, BlockFailure, CancellationToken, Duration, Path, RunLog, Service,
+    Stdio, Value, io_config, rust_input,
+};
 
 /// A Rust block's inputs for its job.json: the upstream outputs' files.
 pub(crate) fn rust_inputs(
@@ -12,11 +15,7 @@ pub(crate) fn rust_inputs(
         items.push(rust_input(records).map_err(|reason| {
             BlockFailure::fatal(format!(
                 "upstream {} of this Rust block {reason}",
-                block
-                    .upstream
-                    .get(position)
-                    .map(String::as_str)
-                    .unwrap_or("?")
+                block.upstream.get(position).map_or("?", String::as_str)
             ))
         })?);
     }
@@ -85,10 +84,15 @@ pub(crate) async fn run_rust_binary(
                 let mut lines = tokio::io::BufReader::new(stream).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     if let Some(block) = line.strip_prefix(BLOCK_MARKER) {
-                        *current.lock().unwrap_or_else(|p| p.into_inner()) = block.to_string();
+                        *current
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) = block.to_string();
                         continue;
                     }
-                    let block = current.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                    let block = current
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .clone();
                     log.write("info", Some(&block), Some(name), &line);
                 }
             }));
@@ -104,7 +108,7 @@ pub(crate) async fn run_rust_binary(
     };
     let status = tokio::select! {
         status = waited => status,
-        _ = cancel.cancelled() => {
+        () = cancel.cancelled() => {
             crate::python::kill_group(pid);
             return Err(BlockFailure::fatal("the run was cancelled"));
         }
@@ -130,7 +134,7 @@ pub(crate) async fn run_rust_binary(
     Ok(status)
 }
 
-/// A block's connection profile with its variables filled in, as MAGE_IO_CONFIG holds it.
+/// A block's connection profile with its variables filled in, as `MAGE_IO_CONFIG` holds it.
 pub(crate) fn rendered_io_config(service: &Service, profile: Option<&Value>) -> Option<String> {
     let extra = &service.extra_env;
     let lookup = |name: &str| {

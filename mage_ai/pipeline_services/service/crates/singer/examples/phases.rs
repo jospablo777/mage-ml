@@ -15,6 +15,8 @@ struct Envelope {
 }
 
 fn main() {
+    use std::io::Write;
+
     let path = std::env::args().nth(1).expect("a file");
     let text = std::fs::read_to_string(path).unwrap();
     let lines: Vec<&str> = text.lines().collect();
@@ -49,7 +51,6 @@ fn main() {
     }
     println!("take + prepare  {:?}", t.elapsed());
 
-    use std::io::Write;
     let mut out = std::io::BufWriter::new(
         std::fs::File::create(std::env::args().nth(2).expect("an output file")).unwrap(),
     );

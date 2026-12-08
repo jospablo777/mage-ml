@@ -49,7 +49,10 @@ pub(crate) struct KafkaPositions {
 
 impl PositionNames for KafkaPositions {
     fn named(&self, commits: &[Commit]) -> Result<Vec<(String, i64)>, ConnectorError> {
-        let table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+        let table = self
+            .table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Ok(table
             .next_offsets(commits)?
             .into_iter()
@@ -58,7 +61,10 @@ impl PositionNames for KafkaPositions {
     }
 
     fn committed(&self, named: &[(String, i64)]) {
-        let mut table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+        let mut table = self
+            .table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (name, next) in named {
             if let Some((topic, partition)) = name.rsplit_once('/')
                 && let Ok(partition) = partition.parse::<i32>()
@@ -105,7 +111,10 @@ impl KafkaTransaction {
 
     /// The offsets to commit: the next offset to read after each position.
     fn offsets(&self, commits: &[Commit]) -> Result<TopicPartitionList, ConnectorError> {
-        let table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+        let table = self
+            .table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut list = TopicPartitionList::new();
         for (topic, partition, next) in table.next_offsets(commits)? {
             list.add_partition_offset(topic, partition, Offset::Offset(next))
@@ -140,7 +149,10 @@ impl Transaction for KafkaTransaction {
                 // The broker has the offsets: the source reads on past them, as after its
                 // own confirmed commits. Not `committed`, which the source would commit
                 // again outside the transaction.
-                let mut table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+                let mut table = self
+                    .table
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 for entry in committed.elements() {
                     if let Offset::Offset(next) = entry.offset() {
                         table.confirm(entry.topic(), entry.partition(), next);

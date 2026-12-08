@@ -1,8 +1,15 @@
-//! The LLM gateway for pipeline blocks (LLM_GATEWAY.md): a chat request in OpenAI's form
+//! The LLM gateway for pipeline blocks (`LLM_GATEWAY.md`): a chat request in OpenAI's form
 //! names a model of the project's routes; the gateway checks the run's and the pipeline's
 //! spending, redacts what the settings name, answers from the cache when the request is
 //! deterministic, and tries the model's providers in order, the next on 429, 5xx or a
 //! timeout. Each call's tokens and cost are recorded with its run, pipeline and block.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::float_cmp,
+        reason = "tests compare exact, deterministic results"
+    )
+)]
 
 pub mod metrics;
 pub mod providers;
@@ -61,8 +68,7 @@ pub struct Gateway {
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 impl Gateway {
@@ -96,9 +102,9 @@ impl Gateway {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (tokens, at) = buckets
             .entry(route.label())
-            .or_insert((per_minute as f64, Instant::now()));
-        let refill = at.elapsed().as_secs_f64() * per_minute as f64 / 60.0;
-        *tokens = (*tokens + refill).min(per_minute as f64);
+            .or_insert((f64::from(per_minute), Instant::now()));
+        let refill = at.elapsed().as_secs_f64() * f64::from(per_minute) / 60.0;
+        *tokens = (*tokens + refill).min(f64::from(per_minute));
         *at = Instant::now();
         if *tokens >= 1.0 {
             *tokens -= 1.0;
@@ -211,7 +217,7 @@ impl Gateway {
                     completion_tokens: completion,
                     cost_usd: cost,
                     cached,
-                    latency_ms: started.elapsed().as_millis() as u64,
+                    latency_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                     status: status.to_string(),
                 });
                 // The answer still goes back; the run's spending is unknown to its limit.
@@ -224,7 +230,7 @@ impl Gateway {
                 }
             };
         if let (Some(key), Some(ttl)) = (&cache_key, self.settings.cache_ttl_seconds)
-            && let Ok(Some(text)) = self.store.cached(key, now_ms() - ttl as i64 * 1000)
+            && let Ok(Some(text)) = self.store.cached(key, now_ms() - ttl.cast_signed() * 1000)
             && let Ok(mut answer) = serde_json::from_str::<Value>(&text)
         {
             restore(&mut answer, &redacted);
@@ -265,7 +271,7 @@ impl Gateway {
                             key,
                             &answer.body.to_string(),
                             now_ms(),
-                            now_ms() - ttl as i64 * 1000,
+                            now_ms() - ttl.cast_signed() * 1000,
                         )
                     {
                         mage_log::warn(&format!("An LLM answer was not cached: {problem}"));

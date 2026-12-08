@@ -7,12 +7,12 @@
 //! that already exists counts as written) or `update` (the message's fields update the
 //! document). `_source` names a key to wrap each message under.
 //!
-//! Settings: `engine` (elasticsearch or opensearch, from MageML's connector_type), `host`
+//! Settings: `engine` (elasticsearch or opensearch, from MageML's `connector_type`), `host`
 //! (a URL; without a scheme, https), `index_name`, `verify_certs` (true), `ca_cert` (a file
 //! or PEM), and for Elasticsearch `api_key`; for OpenSearch `http_auth`, `user:password` or
 //! `@awsauth` (MageML's default: SigV4 with the AWS credentials the S3 sink uses, service
 //! `aws_service`, es by default, aoss for OpenSearch Serverless, region `region` or
-//! AWS_REGION).
+//! `AWS_REGION`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -277,7 +277,7 @@ fn first_failure(answer: &Value, op_type: &str) -> Option<(u16, String)> {
     }
     for item in answer.get("items")?.as_array()? {
         let result = item.as_object()?.values().next()?;
-        let status = result.get("status")?.as_u64()? as u16;
+        let status = u16::try_from(result.get("status")?.as_u64()?).unwrap_or(u16::MAX);
         if status < 300 || (status == 409 && op_type == "create") {
             continue;
         }
@@ -328,14 +328,14 @@ impl Sink for SearchSink {
 mod tests {
     use super::*;
 
-    fn sink(config: Value) -> SearchSink {
-        SearchSink::new(&config).unwrap()
+    fn sink(config: &Value) -> SearchSink {
+        SearchSink::new(config).unwrap()
     }
 
     #[test]
     fn bulk_bodies_name_the_index_and_ids() {
         let s = sink(
-            json!({"host": "http://localhost:9200", "index_name": "orders",
+            &json!({"host": "http://localhost:9200", "index_name": "orders",
                             "_id": "order"}),
         );
         let bodies = s
@@ -350,12 +350,12 @@ mod tests {
 
     #[test]
     fn updates_and_named_sources_wrap_the_message() {
-        let s = sink(json!({"host": "h", "index_name": "i", "_id": "k", "_op_type": "update"}));
+        let s = sink(&json!({"host": "h", "index_name": "i", "_id": "k", "_op_type": "update"}));
         let text =
             String::from_utf8(s.bodies(&[br#"{"k":"a"}"#.to_vec()]).unwrap()[0].clone()).unwrap();
         assert!(text.ends_with("{\"doc\":{\"k\":\"a\"}}\n"), "{text}");
         assert_eq!(s.url, "https://h");
-        let s = sink(json!({"host": "h", "index_name": "i", "_source": "payload"}));
+        let s = sink(&json!({"host": "h", "index_name": "i", "_source": "payload"}));
         let text =
             String::from_utf8(s.bodies(&[br#"{"k":1}"#.to_vec()]).unwrap()[0].clone()).unwrap();
         assert!(text.ends_with("{\"payload\":{\"k\":1}}\n"), "{text}");
@@ -367,7 +367,7 @@ mod tests {
 
     #[test]
     fn large_batches_split_into_several_requests() {
-        let s = sink(json!({"host": "h", "index_name": "i"}));
+        let s = sink(&json!({"host": "h", "index_name": "i"}));
         let values = vec![br#"{"n":1}"#.to_vec(); MAX_DOCUMENTS + 1];
         assert_eq!(s.bodies(&values).unwrap().len(), 2);
     }
@@ -400,6 +400,6 @@ mod tests {
             Some("12345678901234567890".into())
         );
         assert_eq!(document_id(br#"{"id": null}"#, "id"), None);
-        assert_eq!(document_id(br#"[1]"#, "id"), None);
+        assert_eq!(document_id(br"[1]", "id"), None);
     }
 }

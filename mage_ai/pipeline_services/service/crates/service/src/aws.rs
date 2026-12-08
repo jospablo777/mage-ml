@@ -6,7 +6,7 @@
 //! - `PGPASSWORD=aws:<secret name or ARN>`: the secret's string;
 //! - `PGUSER=aws:<secret>#username`: one key of a JSON secret, such as an RDS secret;
 //! - `aws:<secret>`: a JSON secret; each key becomes a variable;
-//! - `API_KEY=aws-ssm:/path/to/parameter`: a parameter, decrypted when it is a SecureString.
+//! - `API_KEY=aws-ssm:/path/to/parameter`: a parameter, decrypted when it is a `SecureString`.
 //!
 //! The region comes from the ARN, or `AWS_REGION` or `AWS_DEFAULT_REGION`. Credentials come
 //! from the first of these that is set up, as the AWS SDKs do:
@@ -17,12 +17,13 @@
 //! 3. container credentials: `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` (ECS task roles) or
 //!    `AWS_CONTAINER_CREDENTIALS_FULL_URI` with `AWS_CONTAINER_AUTHORIZATION_TOKEN[_FILE]`
 //!    (EKS Pod Identity);
-//! 4. the EC2 instance role, through IMDSv2, unless `AWS_EC2_METADATA_DISABLED=true`.
+//! 4. the EC2 instance role, through `IMDSv2`, unless `AWS_EC2_METADATA_DISABLED=true`.
 //!
 //! `AWS_ENDPOINT_URL_SECRETS_MANAGER`, `AWS_ENDPOINT_URL_SSM`, `AWS_ENDPOINT_URL_STS` and
 //! `AWS_ENDPOINT_URL` point the requests elsewhere, such as a VPC endpoint.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use ring::{digest, hmac};
@@ -110,7 +111,7 @@ pub struct Credentials {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    mage_num::hex(bytes)
 }
 
 fn sha256_hex(data: &[u8]) -> String {
@@ -143,7 +144,10 @@ pub fn sign(
         headers.push(("x-amz-security-token", token.clone()));
     }
     headers.push(("x-amz-target", target.to_string()));
-    let canonical_headers: String = headers.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
+    let canonical_headers: String = headers.iter().fold(String::new(), |mut out, (k, v)| {
+        let _ = writeln!(out, "{k}:{v}");
+        out
+    });
     let signed_headers = headers
         .iter()
         .map(|(k, _)| *k)
@@ -250,8 +254,10 @@ pub fn credentials(
         let session = setting(environment, "AWS_ROLE_SESSION_NAME").unwrap_or("mage-service");
         let endpoint = setting(environment, "AWS_ENDPOINT_URL_STS")
             .or_else(|| setting(environment, "AWS_ENDPOINT_URL"))
-            .map(|e| e.trim_end_matches('/').to_string())
-            .unwrap_or_else(|| format!("https://sts.{region}.amazonaws.com"));
+            .map_or_else(
+                || format!("https://sts.{region}.amazonaws.com"),
+                |e| e.trim_end_matches('/').to_string(),
+            );
         let url = format!(
             "{endpoint}/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn={}\
              &RoleSessionName={}&WebIdentityToken={}",
@@ -321,8 +327,7 @@ pub fn credentials(
         return Err(no_credentials());
     }
     let imds = setting(environment, "AWS_EC2_METADATA_SERVICE_ENDPOINT")
-        .map(|e| e.trim_end_matches('/').to_string())
-        .unwrap_or_else(|| IMDS.to_string());
+        .map_or_else(|| IMDS.to_string(), |e| e.trim_end_matches('/').to_string());
     // Off EC2 nothing answers, so the timeout is short.
     let agent = agent(Duration::from_secs(2));
     let token = agent
@@ -382,8 +387,10 @@ fn call(
 ) -> Result<Value, String> {
     let endpoint = setting(environment, store.endpoint_variable())
         .or_else(|| setting(environment, "AWS_ENDPOINT_URL"))
-        .map(|e| e.trim_end_matches('/').to_string())
-        .unwrap_or_else(|| format!("https://{}.{region}.amazonaws.com", store.service()));
+        .map_or_else(
+            || format!("https://{}.{region}.amazonaws.com", store.service()),
+            |e| e.trim_end_matches('/').to_string(),
+        );
     if !endpoint.starts_with("https://")
         && !endpoint.starts_with("http://127.0.0.1")
         && !endpoint.starts_with("http://localhost")
@@ -392,8 +399,9 @@ fn call(
     }
     let host = endpoint
         .split_once("://")
-        .map(|(_, rest)| rest.split('/').next().unwrap_or(rest))
-        .unwrap_or(&endpoint)
+        .map_or(endpoint.as_str(), |(_, rest)| {
+            rest.split('/').next().unwrap_or(rest)
+        })
         .to_string();
     let text = body.to_string();
     let mut request = agent(Duration::from_secs(30)).post(format!("{endpoint}/"));
@@ -556,6 +564,8 @@ pub fn fetch(
 }
 
 fn secret_string(answer: &Value, what: &str) -> Result<String, String> {
+    use base64::Engine as _;
+
     if let Some(text) = answer.get("SecretString").and_then(Value::as_str) {
         return Ok(text.to_string());
     }
@@ -563,7 +573,6 @@ fn secret_string(answer: &Value, what: &str) -> Result<String, String> {
         .get("SecretBinary")
         .and_then(Value::as_str)
         .ok_or(format!("{what} has no value"))?;
-    use base64::Engine as _;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(binary)
         .map_err(|e| format!("{what} has an invalid binary value: {e}"))?;
@@ -598,7 +607,7 @@ mod tests {
         .1
     }
 
-    /// The expected values come from botocore's SigV4Auth for the same request.
+    /// The expected values come from botocore's `SigV4Auth` for the same request.
     #[test]
     fn requests_are_signed_as_the_aws_sdks_sign_them() {
         assert_eq!(
@@ -697,8 +706,7 @@ mod tests {
                 }
                 let length = headers
                     .get("content-length")
-                    .map(|l| l.parse().unwrap())
-                    .unwrap_or(0);
+                    .map_or(0, |l| l.parse().unwrap());
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).unwrap();
                 let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);

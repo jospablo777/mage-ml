@@ -41,7 +41,7 @@ pub struct Envelope {
 }
 
 /// The header of the one envelope of a timer batch: no message, only the partition whose
-/// due timers fire (see mage_stream_core::BatchId::is_timer).
+/// due timers fire (see `mage_stream_core::BatchId::is_timer`).
 pub const TIMER_TICK_HEADER: &str = "mage-timer-tick";
 
 /// The envelope of a timer batch for a partition.

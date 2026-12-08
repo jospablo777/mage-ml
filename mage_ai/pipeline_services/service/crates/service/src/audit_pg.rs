@@ -1,5 +1,5 @@
-//! The audit store on PostgreSQL: MAGE_SERVICE_AUDIT_URL `postgres://...`. Each record of
-//! a copied piece of a file (audit_ship.rs) is a row of MAGE_SERVICE_AUDIT_TABLE
+//! The audit store on PostgreSQL: `MAGE_SERVICE_AUDIT_URL` `postgres://...`. Each record of
+//! a copied piece of a file (`audit_ship.rs`) is a row of `MAGE_SERVICE_AUDIT_TABLE`
 //! (`mage_audit_records`), keyed by service, instance, model, file and line number, so a
 //! copy repeated after a crash adds nothing. `record` holds the line as written, so a
 //! file's chain checks on the rows in line order; `record::jsonb` queries its fields.
@@ -84,7 +84,10 @@ impl PgStore {
             .unwrap_or_else(|p| p.into_inner())
             .send(Box::new(move |runtime, client| {
                 // Connects when there is no connection or it closed.
-                if client.as_ref().is_none_or(|c| c.is_closed()) {
+                if client
+                    .as_ref()
+                    .is_none_or(tokio_postgres::Client::is_closed)
+                {
                     match runtime.block_on(mage_pg::connect_url(&url, "mage-service-audit")) {
                         Ok(connected) => *client = Some(connected),
                         Err(error) => {
@@ -118,7 +121,7 @@ impl crate::audit_ship::Store for PgStore {
         let mut keys = Vec::new();
         let mut records = Vec::new();
         for (offset, line) in text.lines().enumerate() {
-            lines.push(first + offset as i64);
+            lines.push(first + i64::try_from(offset).unwrap_or(i64::MAX));
             keys.push(
                 serde_json::from_str::<serde_json::Value>(line)
                     .ok()

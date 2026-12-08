@@ -89,7 +89,7 @@ pub(crate) struct Settings {
     pub init_commands: Vec<String>,
     /// A Unix socket to connect through instead of TCP.
     pub unix_socket: Option<String>,
-    /// mysql_clear_password allowed (`auth_plugin`).
+    /// `mysql_clear_password` allowed (`auth_plugin`).
     pub cleartext: bool,
     /// A statement that leaves warnings fails (`raise_on_warnings`).
     pub raise_on_warnings: bool,
@@ -220,8 +220,8 @@ impl Settings {
             None | Some("prefer") => SslMode::Prefer,
             Some("disable") => SslMode::Disable,
             Some("require") => SslMode::Require,
-            Some("verify-ca") | Some("verify_ca") => SslMode::VerifyCa,
-            Some("verify-full") | Some("verify_identity") => SslMode::VerifyFull,
+            Some("verify-ca" | "verify_ca") => SslMode::VerifyCa,
+            Some("verify-full" | "verify_identity") => SslMode::VerifyFull,
             Some(other) => {
                 return Err(ConnectorError::fatal(format!(
                     "MySQL sslmode is disable, prefer, require, verify-ca or verify-full, not \
@@ -423,7 +423,7 @@ pub(crate) async fn connect(s: &Settings) -> Result<Conn, ConnectorError> {
                         s.connect_timeout.as_secs()
                     ))
                 })?
-                .map_err(|e| classify(&format!("connecting to {}", s.label()), e))
+                .map_err(|e| classify(&format!("connecting to {}", s.label()), &e))
         }
     };
     let mut result = match attempt(s.ssl()).await {
@@ -458,7 +458,7 @@ pub(crate) async fn connect(s: &Settings) -> Result<Conn, ConnectorError> {
                     other.connect_timeout.as_secs()
                 ))
             })
-            .and_then(|r| r.map_err(|e| classify(&format!("connecting to {}", other.label()), e)));
+            .and_then(|r| r.map_err(|e| classify(&format!("connecting to {}", other.label()), &e)));
         }
     }
     // Through a tunnel, a closed connection may stand for a channel the bastion refused.
@@ -478,7 +478,7 @@ pub(crate) async fn connect(s: &Settings) -> Result<Conn, ConnectorError> {
 
 /// A server error that retrying cannot fix (access, a missing table, bad settings) is fatal;
 /// the rest (I/O, a lost connection) are retried.
-pub(crate) fn classify(doing: &str, error: mysql_async::Error) -> ConnectorError {
+pub(crate) fn classify(doing: &str, error: &mysql_async::Error) -> ConnectorError {
     let message = format!("MySQL {doing}: {error}");
     match &error {
         mysql_async::Error::Server(server) => {
@@ -584,7 +584,7 @@ pub(crate) async fn log_status(conn: &mut Conn) -> Result<LogStatus, ConnectorEr
     let gtid_mode: Option<String> = conn
         .query_first("SELECT @@gtid_mode")
         .await
-        .map_err(|e| classify("reading gtid_mode", e))?;
+        .map_err(|e| classify("reading gtid_mode", &e))?;
     let (file, offset, executed) = log_position_and_gtids(conn).await?;
     let gtids = if gtid_mode.as_deref() == Some("ON") {
         Some(
@@ -613,8 +613,8 @@ async fn log_position_and_gtids(conn: &mut Conn) -> Result<(String, u64, String)
         Err(mysql_async::Error::Server(server)) if server.code == 1064 => conn
             .query_first("SHOW MASTER STATUS")
             .await
-            .map_err(|e| classify("reading the binary log position", e))?,
-        Err(error) => return Err(classify("reading the binary log position", error)),
+            .map_err(|e| classify("reading the binary log position", &e))?,
+        Err(error) => return Err(classify("reading the binary log position", &error)),
     };
     let row = row
         .ok_or_else(|| ConnectorError::fatal("MySQL has no binary log position: is log_bin on?"))?;
@@ -646,7 +646,7 @@ pub(crate) async fn tables(
         (s.database.clone(),),
     )
     .await
-    .map_err(|e| classify("listing the tables", e))
+    .map_err(|e| classify("listing the tables", &e))
 }
 
 /// What the stream would find: the server's binary log settings, the user's privileges, the
@@ -679,12 +679,12 @@ pub async fn check_source(config: &Value) -> ConnectionReport {
         }
     }
     match log_position(&mut conn).await {
-        Ok((file, position)) => report = report.fact("binary log", format!("{file}:{position}")),
+        Ok((file, position)) => report = report.fact("binary log", &format!("{file}:{position}")),
         Err(error) => {
             report = report.fail(format!(
                 "{} The user needs REPLICATION CLIENT.",
                 error.message
-            ))
+            ));
         }
     }
     let grants: Vec<String> = conn
@@ -700,7 +700,7 @@ pub async fn check_source(config: &Value) -> ConnectionReport {
     }
     match tables(&mut conn, &settings).await {
         Ok(found) => {
-            report = report.fact("tables", found.len());
+            report = report.fact("tables", &found.len());
             if found.is_empty() {
                 report = report.fail(format!("{} has no tables to read.", settings.database));
             }
@@ -715,7 +715,7 @@ pub async fn check_source(config: &Value) -> ConnectionReport {
 pub(crate) mod tests {
     use super::*;
 
-    /// The test server's settings from MAGE_TEST_MYSQL_URL (mysql://user:password@host:port/db).
+    /// The test server's settings from `MAGE_TEST_MYSQL_URL` (mysql://user:password@host:port/db).
     pub fn server() -> Option<Value> {
         let url = std::env::var("MAGE_TEST_MYSQL_URL").ok()?;
         let rest = url.strip_prefix("mysql://")?;

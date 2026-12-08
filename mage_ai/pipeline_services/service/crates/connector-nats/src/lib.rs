@@ -180,7 +180,7 @@ pub async fn check(config: &Value, source: bool) -> mage_stream_ports::check::Co
         }
         return match context.stream_by_subject(connection.subject.clone()).await {
             Ok(stream) => report
-                .fact("stream", stream)
+                .fact("stream", &stream)
                 .fact("subject", &connection.subject),
             Err(error) => report.fail(format!(
                 "No stream takes subject {}: {error}",
@@ -200,8 +200,8 @@ pub async fn check(config: &Value, source: bool) -> mage_stream_ports::check::Co
     let info = stream.cached_info();
     report = report
         .fact("stream", &name)
-        .fact("subjects", info.config.subjects.join(", "))
-        .fact("messages", info.state.messages);
+        .fact("subjects", &info.config.subjects.join(", "))
+        .fact("messages", &info.state.messages);
     if !source {
         return report;
     }
@@ -209,8 +209,8 @@ pub async fn check(config: &Value, source: bool) -> mage_stream_ports::check::Co
     match stream.consumer_info(&consumer).await {
         Ok(info) => report
             .fact("consumer", &consumer)
-            .fact("not delivered", info.num_pending)
-            .fact("not acknowledged", info.num_ack_pending),
+            .fact("not delivered", &info.num_pending)
+            .fact("not acknowledged", &info.num_ack_pending),
         Err(error) if error.to_string().contains("not found") => report.warn(format!(
             "Consumer {consumer} does not exist; the stream's first start makes it and reads \
              from the stream's first message."
@@ -223,7 +223,7 @@ struct Live {
     client: async_nats::Client,
     /// One pull that goes on for the connection's life: a pull per batch that expired while
     /// the server was still delivering lost those messages to an inbox nobody read, and
-    /// they came again only after ack_wait (I-90).
+    /// they came again only after `ack_wait` (I-90).
     messages: pull::Stream,
 }
 
@@ -279,7 +279,8 @@ impl NatsSource {
             durable_name: Some(self.consumer.clone()),
             filter_subject: self.connection.subject.clone(),
             ack_policy: jetstream::consumer::AckPolicy::Explicit,
-            max_ack_pending: (self.batch.limits().max_records as i64)
+            max_ack_pending: i64::try_from(self.batch.limits().max_records)
+                .unwrap_or(i64::MAX)
                 .saturating_mul(10)
                 .clamp(1_000, 1_000_000),
             ..Default::default()
@@ -318,7 +319,7 @@ impl NatsSource {
         }
     }
 
-    fn add(&mut self, message: async_nats::Message, acker: jetstream::message::Acker) {
+    fn add(&mut self, message: &async_nats::Message, acker: jetstream::message::Acker) {
         self.delivered += 1;
         let position = self.delivered;
         let headers = message
@@ -341,7 +342,7 @@ impl NatsSource {
             value: message.payload.to_vec(),
             headers,
             partition: PARTITION.0,
-            position: Some(position as i64),
+            position: Some(position.cast_signed()),
             timestamp: None,
         };
         self.batch.push(&envelope, position);
@@ -369,16 +370,16 @@ impl Source for NatsSource {
                 match tokio::time::timeout(wait, live.messages.next()).await {
                     Ok(Some(Ok(message))) => {
                         let (message, acker) = message.split();
-                        self.add(message, acker);
+                        self.add(&message, acker);
                         // What has already arrived, without a timer per message.
                         while !self.batch.full() {
                             let live = self.live.as_mut().expect("connected");
                             match live.messages.next().now_or_never() {
                                 Some(Some(Ok(message))) => {
                                     let (message, acker) = message.split();
-                                    self.add(message, acker);
+                                    self.add(&message, acker);
                                 }
-                                Some(Some(Err(_))) | Some(None) => return Ok(self.lose()),
+                                Some(Some(Err(_)) | None) => return Ok(self.lose()),
                                 None => break,
                             }
                         }
@@ -386,7 +387,7 @@ impl Source for NatsSource {
                             return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                         }
                     }
-                    Ok(Some(Err(_))) | Ok(None) => return Ok(self.lose()),
+                    Ok(Some(Err(_)) | None) => return Ok(self.lose()),
                     Err(_) => {
                         return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                     }
@@ -625,15 +626,21 @@ mod tests {
         let (payload, headers) =
             mage_message(br#"{"data": {"n": 1}, "metadata": {"source": "web", "n": 2}}"#);
         assert_eq!(&payload[..], br#"{"n":1}"#);
-        assert_eq!(headers.get("source").map(|v| v.as_str()), Some("web"));
-        assert_eq!(headers.get("n").map(|v| v.as_str()), Some("2"));
+        assert_eq!(
+            headers.get("source").map(async_nats::HeaderValue::as_str),
+            Some("web")
+        );
+        assert_eq!(
+            headers.get("n").map(async_nats::HeaderValue::as_str),
+            Some("2")
+        );
         let (payload, headers) = mage_message(br#"{"data": 1}"#);
         assert_eq!(&payload[..], br#"{"data": 1}"#);
         assert!(headers.is_empty());
     }
 
-    /// Against a server (`MAGE_TEST_NATS`, a URL; integration_tests/compose.yaml serves
-    /// nats://localhost:14222).
+    /// Against a server (`MAGE_TEST_NATS`, a URL; `integration_tests/compose.yaml` serves
+    /// <nats://localhost:14222>).
     #[tokio::test]
     async fn a_check_reports_the_stream_and_the_consumer_without_making_them() {
         use mage_stream_ports::check::CheckResult;

@@ -8,7 +8,7 @@
 //! after a restart is dropped by ClickHouse on replicated tables and on the tables this sink
 //! makes (`non_replicated_deduplication_window`).
 //!
-//! A missing table is made from the first batch (MergeTree, nullable columns typed from the
+//! A missing table is made from the first batch (`MergeTree`, nullable columns typed from the
 //! values, objects and lists as JSON text), and a new field adds a column. Column names
 //! follow MageML's Python sinks.
 //!
@@ -93,7 +93,7 @@ fn position_text(position: &Position) -> String {
         Position::Offset(o) => o.to_string(),
         Position::Lsn(l) => format!("{l:X}"),
         Position::Tag(t) => t.to_string(),
-        Position::Opaque(b) => b.iter().map(|x| format!("{x:02x}")).collect(),
+        Position::Opaque(b) => mage_num::hex(b),
     }
 }
 
@@ -324,7 +324,7 @@ impl Client {
         let mirrored = settings.mirror.is_some();
         let mut kinds: BTreeMap<String, Option<Kind>> = BTreeMap::new();
         // Columns with a number written with an exponent: a float's, never an exact decimal.
-        let mut exponents: std::collections::BTreeSet<String> = Default::default();
+        let mut exponents: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         let mut names: BTreeMap<String, String> = BTreeMap::new();
         let mut body = Vec::with_capacity(rows.len() * 128);
         for fields in rows {
@@ -528,7 +528,7 @@ impl Sink for ClickHouseSink {
     }
 }
 
-/// Whether a ClickHouse exception is worth another try: TOO_MANY_PARTS, memory limits,
+/// Whether a ClickHouse exception is worth another try: `TOO_MANY_PARTS`, memory limits,
 /// timeouts, the network, and a query a shutting down server cancelled.
 pub fn retryable_answer(text: &str) -> bool {
     [

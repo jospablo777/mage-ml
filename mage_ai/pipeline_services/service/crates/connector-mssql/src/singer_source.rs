@@ -1,6 +1,6 @@
-//! The SQL Server Singer source (ADR-0050): what `sources/mssql` read for FULL_TABLE and
+//! The SQL Server Singer source (ADR-0050): what `sources/mssql` read for `FULL_TABLE` and
 //! INCREMENTAL streams, with one query per stream whose rows stream in as the server sends
-//! them; LOG_BASED streams read change data capture ([`crate::singer_log`]). The query and the lines come from [`mage_singer::source`] ([`SqlDialect::MsSql`]);
+//! them; `LOG_BASED` streams read change data capture ([`crate::singer_log`]). The query and the lines come from [`mage_singer::source`] ([`SqlDialect::MsSql`]);
 //! values as [`crate::values`] reads them.
 //!
 //! Discovery runs the Python source's query (columns of `schema`, their keys from the
@@ -14,6 +14,7 @@
 //! A `sql_variant` or CLR column fails its stream with the column's name (tiberius cannot
 //! read them; pyodbc failed on `sql_variant` too).
 
+use std::fmt::Write as _;
 use std::io::Write;
 use std::panic::AssertUnwindSafe;
 
@@ -52,15 +53,15 @@ fn dialect(config: &PyValue) -> Result<SqlDialect, SingerError> {
 /// A connection with the session the reads need: `text`, `ntext` and `image` values whole
 /// (a TDS session's default cuts them at 4 KB).
 async fn session(settings: &Settings) -> Result<Connection, SingerError> {
-    let mut conn = open(settings).await?;
+    let mut conn = Box::pin(open(settings)).await?;
     if let Ok(stream) = conn.simple_query("SET TEXTSIZE 2147483647").await {
         let _ = stream.into_results().await;
     }
     Ok(conn)
 }
 
-/// The catalog with its LOG_BASED streams as FULL_TABLE (the shared planner reads no SQL
-/// Server log), and the LOG_BASED streams' ids.
+/// The catalog with its `LOG_BASED` streams as `FULL_TABLE` (the shared planner reads no SQL
+/// Server log), and the `LOG_BASED` streams' ids.
 fn as_full_table(catalog: &PyValue) -> (PyValue, std::collections::HashSet<String>) {
     let mut catalog = catalog.clone();
     let mut log_based = std::collections::HashSet::new();
@@ -88,11 +89,11 @@ fn as_full_table(catalog: &PyValue) -> (PyValue, std::collections::HashSet<Strin
 
 /// Syncs the selected streams: their SCHEMA, RECORD and STATE lines into `out`, through
 /// [`mage_singer::source::sync`] (retries, and reads that continue after their last row).
-/// A LOG_BASED stream reads its table the first time, then its change data capture table
+/// A `LOG_BASED` stream reads its table the first time, then its change data capture table
 /// ([`crate::singer_log`]).
 pub fn sync(
     handle: &Handle,
-    request: SourceRequest<'_>,
+    request: &SourceRequest<'_>,
     out: &mut dyn Write,
     log: Log<'_>,
 ) -> Result<Counts, SingerError> {
@@ -111,7 +112,7 @@ pub fn sync(
         handle,
         settings: settings.clone(),
         conn: None,
-        money: Default::default(),
+        money: std::collections::HashMap::default(),
     };
     let mut counts = Counts::new();
     for mut plan in plans {
@@ -130,7 +131,7 @@ pub fn sync(
         let table = format!("{}.{}", bracketed(&schema), bracketed(&id));
         if crate::singer_log::reads_changes(request.state, &id) {
             let written = handle.block_on(async {
-                let mut conn = self::session(&settings).await?;
+                let mut conn = Box::pin(self::session(&settings)).await?;
                 let money = money_columns(&mut conn, &table).await?;
                 let variants = typed_columns(&mut conn, &table, &["sql_variant"]).await?;
                 crate::singer_log::changes(
@@ -149,7 +150,7 @@ pub fn sync(
         }
         // Where the log ends, before the table: changes made while it is read come again.
         let (instance, end) = handle.block_on(async {
-            let mut conn = self::session(&settings).await?;
+            let mut conn = Box::pin(self::session(&settings)).await?;
             crate::singer_log::before_table(&mut conn, &schema, &plan).await
         })?;
         plan.schema_line = crate::singer_log::schema_line(&plan)?;
@@ -170,12 +171,12 @@ struct Session<'a> {
     handle: &'a Handle,
     settings: Settings,
     conn: Option<Connection>,
-    /// Each table's money and smallmoney columns, and its sql_variant columns, read once.
+    /// Each table's money and smallmoney columns, and its `sql_variant` columns, read once.
     money: std::collections::HashMap<String, (Vec<String>, Vec<String>)>,
 }
 
-/// A sql_variant column's families of base types, each read as a type tiberius reads
-/// (tiberius cannot read sql_variant, nor could pyodbc): a decimal as its text, with every
+/// A `sql_variant` column's families of base types, each read as a type tiberius reads
+/// (tiberius cannot read `sql_variant`, nor could pyodbc): a decimal as its text, with every
 /// digit; money as DECIMAL(19, 4); dates and times as the widest of their kind.
 const VARIANT_FAMILIES: [(&[&str], &str); 12] = [
     (
@@ -201,10 +202,10 @@ const VARIANT_FAMILIES: [(&[&str], &str); 12] = [
     (&["uniqueidentifier"], "CAST({} AS UNIQUEIDENTIFIER)"),
 ];
 
-/// The cells a sql_variant column takes in a row: its base type, then a family each.
+/// The cells a `sql_variant` column takes in a row: its base type, then a family each.
 const VARIANT_CELLS: usize = 1 + VARIANT_FAMILIES.len();
 
-/// The query with each sql_variant column of its select list as its base type and one
+/// The query with each `sql_variant` column of its select list as its base type and one
 /// cast per family.
 pub(crate) fn variant_columns(query: &str, variants: &[String]) -> String {
     if variants.is_empty() {
@@ -227,7 +228,7 @@ pub(crate) fn variant_columns(query: &str, variants: &[String]) -> String {
     format!("SELECT\n{}{}", rewritten.join("\n, "), &query[from..])
 }
 
-/// A sql_variant column (`item`, as a select list names it) as its base type and one cast
+/// A `sql_variant` column (`item`, as a select list names it) as its base type and one cast
 /// per family.
 pub(crate) fn variant_select(item: &str) -> String {
     let base = format!("CAST(SQL_VARIANT_PROPERTY({item}, 'BaseType') AS NVARCHAR(128))");
@@ -243,7 +244,7 @@ pub(crate) fn variant_select(item: &str) -> String {
     parts.join(", ")
 }
 
-/// A row's values for `columns` from its cells, a sql_variant column's taking
+/// A row's values for `columns` from its cells, a `sql_variant` column's taking
 /// [`VARIANT_CELLS`]; or the index of the column a value failed in.
 pub(crate) fn decode_row(
     cells: &[(&tiberius::Column, &tiberius::ColumnData<'_>)],
@@ -273,7 +274,7 @@ pub(crate) fn decode_row(
     Ok(values)
 }
 
-/// A sql_variant value from its base type and its family's cell.
+/// A `sql_variant` value from its base type and its family's cell.
 fn variant_value(
     cells: &[(&tiberius::Column, &tiberius::ColumnData<'_>)],
 ) -> Result<PyValue, String> {
@@ -367,17 +368,16 @@ impl SourceSession for Session<'_> {
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
             handle.block_on(read_rows(conn, stream, rows, money, variants))
         }));
-        match result {
-            Ok(result) => result,
-            Err(_) => {
-                self.conn = None;
-                Err(SingerError::Invalid(format!(
-                    "Stream {}: a column of a type the engine cannot read (a CLR type such as \
-                     geography or hierarchyid): leave it out of the stream, or select a CAST \
-                     of it in a view.",
-                    stream.tap_stream_id
-                )))
-            }
+        if let Ok(result) = result {
+            result
+        } else {
+            self.conn = None;
+            Err(SingerError::Invalid(format!(
+                "Stream {}: a column of a type the engine cannot read (a CLR type such as \
+                 geography or hierarchyid): leave it out of the stream, or select a CAST \
+                 of it in a view.",
+                stream.tap_stream_id
+            )))
         }
     }
 }
@@ -407,10 +407,10 @@ async fn typed_columns(
     let rows = conn
         .simple_query(query)
         .await
-        .map_err(|e| error("reading the table's money columns", e))?
+        .map_err(|e| error("reading the table's money columns", &e))?
         .into_first_result()
         .await
-        .map_err(|e| error("reading the table's money columns", e))?;
+        .map_err(|e| error("reading the table's money columns", &e))?;
     Ok(rows
         .iter()
         .filter_map(|row| {
@@ -438,12 +438,12 @@ async fn read_rows(
     let mut results = conn
         .simple_query(query)
         .await
-        .map_err(|e| error("reading the rows", e))?
+        .map_err(|e| error("reading the rows", &e))?
         .into_row_stream();
     while let Some(row) = results
         .try_next()
         .await
-        .map_err(|e| error("reading the rows", e))?
+        .map_err(|e| error("reading the rows", &e))?
     {
         let cells: Vec<_> = row.cells().collect();
         let values = decode_row(&cells, &stream.columns, variants);
@@ -493,7 +493,7 @@ AND NOT EXISTS (
     );
     if let Some(streams) = streams.filter(|s| !s.is_empty()) {
         let names: Vec<String> = streams.iter().map(|s| literal(s)).collect();
-        query.push_str(&format!("\nAND c.table_name IN ({})", names.join(", ")));
+        let _ = write!(query, "\nAND c.table_name IN ({})", names.join(", "));
     }
     query.push_str("\nORDER BY c.table_name, c.ordinal_position");
     query
@@ -519,14 +519,14 @@ pub fn discover_rows(
     let settings = Settings::new(config, "source")?;
     let query = discovery_query(&schema_of(config)?, streams);
     handle.block_on(async {
-        let mut conn = open(&settings).await?;
+        let mut conn = Box::pin(open(&settings)).await?;
         let rows = conn
             .simple_query(query)
             .await
-            .map_err(|e| error("discovering the tables", e))?
+            .map_err(|e| error("discovering the tables", &e))?
             .into_first_result()
             .await
-            .map_err(|e| error("discovering the tables", e))?;
+            .map_err(|e| error("discovering the tables", &e))?;
         Ok(rows
             .into_iter()
             .map(|row| {
@@ -553,13 +553,13 @@ pub fn discover_rows(
 pub fn test_connection(handle: &Handle, config: &PyValue) -> Result<(), SingerError> {
     let settings = Settings::new(config, "source")?;
     handle.block_on(async {
-        let mut conn = open(&settings).await?;
+        let mut conn = Box::pin(open(&settings)).await?;
         conn.simple_query("SELECT 1")
             .await
-            .map_err(|e| error("testing the connection", e))?
+            .map_err(|e| error("testing the connection", &e))?
             .into_results()
             .await
-            .map_err(|e| error("testing the connection", e))?;
+            .map_err(|e| error("testing the connection", &e))?;
         Ok(())
     })
 }
@@ -567,7 +567,7 @@ pub fn test_connection(handle: &Handle, config: &PyValue) -> Result<(), SingerEr
 /// `--count_records`: each selected stream's rows, as its sync would read them.
 pub fn count_records(
     handle: &Handle,
-    request: SourceRequest<'_>,
+    request: &SourceRequest<'_>,
 ) -> Result<Vec<(String, u64)>, SingerError> {
     let settings = Settings::new(request.config, "source")?;
     let (catalog, log_based) = as_full_table(request.catalog);
@@ -580,7 +580,7 @@ pub fn count_records(
         Batch::from_query(request.query),
     )?;
     handle.block_on(async {
-        let mut conn = open(&settings).await?;
+        let mut conn = Box::pin(open(&settings)).await?;
         let mut counts = Vec::new();
         for stream in &plans {
             // As the other sources: a LOG_BASED stream counts 1.
@@ -591,10 +591,10 @@ pub fn count_records(
             let row = conn
                 .simple_query(stream.count_query.as_str())
                 .await
-                .map_err(|e| error("counting the rows", e))?
+                .map_err(|e| error("counting the rows", &e))?
                 .into_row()
                 .await
-                .map_err(|e| error("counting the rows", e))?;
+                .map_err(|e| error("counting the rows", &e))?;
             let count = row
                 .and_then(|r| r.try_get::<i32, usize>(0).ok().flatten())
                 .map_or(0, |n| u64::try_from(n).unwrap_or(0));
@@ -623,7 +623,7 @@ pub fn sample(
         handle,
         settings,
         conn: None,
-        money: Default::default(),
+        money: std::collections::HashMap::default(),
     };
     mage_singer::source::sample(
         &plans,

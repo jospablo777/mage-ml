@@ -1,7 +1,7 @@
 //! Stream delivery without I/O: what a stream reads, which batches are in flight, when a
 //! source position may be acknowledged, and what the runner does next.
 //!
-//! The rules (NEXT_RELEASE.md section 4.3, ADR-0029, ADR-0030):
+//! The rules (`NEXT_RELEASE.md` section 4.3, ADR-0029, ADR-0030):
 //!
 //! - Every assignment of a partition has an epoch; work of an older epoch never commits.
 //! - A batch is done when every required sink confirmed it, or when its rows went to the

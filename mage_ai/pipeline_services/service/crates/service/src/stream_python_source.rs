@@ -1,7 +1,7 @@
 //! Stream sources written in Python (`@streaming_source` blocks): the block's class runs in a
 //! Python worker of its own, as MageML's executor runs it (`batch_read`, `read` or
 //! `read_async` with a handler), on a thread; the engine asks the worker for the messages
-//! the handler was given (`op: stream_source` in mage_ai/pipeline_services/runtime/worker.py)
+//! the handler was given (`op: stream_source` in `mage_ai/pipeline_services/runtime/worker.py`)
 //! and batches them as any source's.
 //!
 //! Such a source keeps its own place (a consumer group, a cursor it saves): the engine has no
@@ -148,7 +148,7 @@ impl PythonSource {
                 value: message.get().as_bytes().to_vec(),
                 headers: Vec::new(),
                 partition: PARTITION.0,
-                position: Some(position as i64),
+                position: Some(position.cast_signed()),
                 timestamp: None,
             };
             self.batch.push(&envelope, position);

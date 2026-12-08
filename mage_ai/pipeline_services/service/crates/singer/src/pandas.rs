@@ -4,13 +4,14 @@
 //! types for object columns, their `parquet_frame` (text for what pyarrow cannot type), the
 //! S3 program's date-time columns (`datetime_column`) and header case. Then the pandas
 //! metadata of its Parquet file, the text of its CSV file
-//! (`nested_values_as_json(df).to_csv(index=False)`), and the sources' sample data
-//! (`df.to_json(date_format='iso', date_unit='us')`).
+//! (`nested_values_as_json(df).to_csv(index=False`)), and the sources' sample data
+//! (`df.to_json(date_format='iso', date_unit='us'`)).
 //!
 //! connector-objectstore's `tests/golden` holds what those Python functions gave, recorded
 //! while they existed; it is the specification now.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use crate::{PyValue, SingerError};
 
@@ -63,7 +64,7 @@ impl Inferred {
 
     /// Two values' types as one, as pyarrow unifies them; None when it cannot.
     fn unify(self, other: Inferred) -> Option<Inferred> {
-        use Inferred::*;
+        use Inferred::{Float, Int, List, Null, Struct};
         Some(match (self, other) {
             (Null, x) | (x, Null) => x,
             (Int, Float) | (Float, Int) => Float,
@@ -113,7 +114,7 @@ impl Inferred {
 /// A column's values and pandas dtype.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Data {
-    /// pandas Int64 (frame_from_records' integer columns).
+    /// pandas Int64 (`frame_from_records`' integer columns).
     NullableInt(Vec<Option<i64>>),
     /// numpy int64.
     Int(Vec<i64>),
@@ -121,7 +122,7 @@ pub enum Data {
     /// NaN is a null.
     Float(Vec<f64>),
     Bool(Vec<bool>),
-    /// pandas str (large_string in Parquet).
+    /// pandas str (`large_string` in Parquet).
     Text(Vec<Option<String>>),
     /// An object column: pyarrow's type for it, or None when it is written as text.
     Objects(Vec<Option<PyValue>>, Option<Inferred>),
@@ -135,7 +136,7 @@ pub struct Column {
     pub data: Data,
 }
 
-/// Python's int() of text, for the digits it shares with ASCII: whitespace around, a sign,
+/// Python's `int()` of text, for the digits it shares with ASCII: whitespace around, a sign,
 /// digits with single underscores between them. Different on purpose: other Unicode digits
 /// are not read as numbers.
 fn python_int(text: &str) -> Option<i64> {
@@ -168,10 +169,9 @@ fn nullable_ints(values: &[Option<PyValue>]) -> Option<Vec<Option<i64>>> {
             None => Some(None),
             Some(PyValue::Int(digits)) => digits.parse::<i64>().ok().map(Some),
             Some(PyValue::Float(f)) if f.is_nan() => Some(None),
-            Some(PyValue::Float(f)) => {
-                (f.fract() == 0.0 && *f >= -TWO_63 && *f < TWO_63).then_some(Some(*f as i64))
-            }
-            Some(PyValue::Bool(b)) => Some(Some(*b as i64)),
+            Some(PyValue::Float(f)) => (f.fract() == 0.0 && *f >= -TWO_63 && *f < TWO_63)
+                .then_some(Some(mage_num::f64_to_i64(*f))),
+            Some(PyValue::Bool(b)) => Some(Some(i64::from(*b))),
             Some(PyValue::Str(s)) => python_int(s).map(Some),
             _ => None,
         })
@@ -186,7 +186,7 @@ fn fits_u64(digits: &str) -> bool {
     digits.parse::<u64>().is_ok()
 }
 
-/// pyarrow's type of an object column (NaN floats are nulls, as from_pandas reads them).
+/// pyarrow's type of an object column (NaN floats are nulls, as `from_pandas` reads them).
 fn object_type(values: &[Option<PyValue>]) -> Option<Inferred> {
     let mut t = Inferred::Null;
     for value in values.iter().flatten() {
@@ -203,7 +203,7 @@ fn objects(values: Vec<Option<PyValue>>) -> Data {
     Data::Objects(values, t)
 }
 
-/// pandas' type for a column of Python values (lib.maybe_convert_objects).
+/// pandas' type for a column of Python values (`lib.maybe_convert_objects`).
 fn pandas_infer(values: Vec<Option<PyValue>>) -> Data {
     let (mut ints, mut floats, mut bools, mut strs, mut others, mut nulls) = (0, 0, 0, 0, 0, 0);
     for value in &values {
@@ -313,7 +313,7 @@ fn schema_types(properties: Option<&PyValue>, name: &str) -> Vec<String> {
     }
 }
 
-/// frame_from_records' column for `name`.
+/// `frame_from_records`' column for `name`.
 fn column(name: &str, values: Vec<Option<PyValue>>, properties: Option<&PyValue>) -> Data {
     let types = schema_types(properties, name);
     let present: Vec<&PyValue> = values.iter().flatten().collect();
@@ -362,14 +362,13 @@ impl Collector {
     pub fn push(&mut self, record: PyValue) {
         if let PyValue::Dict(fields) = record {
             for (name, value) in fields {
-                let position = match self.index.get(&name) {
-                    Some(position) => *position,
-                    None => {
-                        self.cells.push(vec![None; self.rows]);
-                        self.names.push(name.clone());
-                        self.index.insert(name, self.names.len() - 1);
-                        self.names.len() - 1
-                    }
+                let position = if let Some(position) = self.index.get(&name) {
+                    *position
+                } else {
+                    self.cells.push(vec![None; self.rows]);
+                    self.names.push(name.clone());
+                    self.index.insert(name, self.names.len() - 1);
+                    self.names.len() - 1
                 };
                 self.cells[position][self.row] = (!value.is_null()).then_some(value);
             }
@@ -377,7 +376,7 @@ impl Collector {
         self.row += 1;
     }
 
-    /// frame_from_records' columns.
+    /// `frame_from_records`' columns.
     pub fn finish(self, properties: Option<&PyValue>) -> Vec<Column> {
         self.names
             .into_iter()
@@ -489,7 +488,7 @@ fn dates(name: &str, data: &Data) -> Result<Data, SingerError> {
     Ok(Data::Dates(parsed, utc, unit))
 }
 
-/// Text for a value pyarrow cannot type: JSON for dicts and lists, str() for the rest.
+/// Text for a value pyarrow cannot type: JSON for dicts and lists, `str()` for the rest.
 pub fn as_text(value: &PyValue) -> String {
     match value {
         PyValue::List(_) | PyValue::Dict(_) => value.dumps(),
@@ -498,7 +497,7 @@ pub fn as_text(value: &PyValue) -> String {
 }
 
 impl Column {
-    /// pandas_type, numpy_type and metadata in pyarrow's pandas metadata.
+    /// `pandas_type`, `numpy_type` and metadata in pyarrow's pandas metadata.
     pub fn pandas_types(&self) -> (String, String, serde_json::Value) {
         let (pandas, numpy) = match &self.data {
             Data::NullableInt(_) => ("int64".to_string(), "Int64"),
@@ -527,7 +526,6 @@ impl Column {
 
     /// Row `row`'s CSV cell, pandas' text of the value (empty for a null), into `out`.
     fn csv_cell(&self, row: usize, naive: &NaiveFormat, out: &mut String) {
-        use std::fmt::Write;
         match &self.data {
             Data::NullableInt(values) => {
                 if let Some(n) = values[row] {
@@ -597,7 +595,7 @@ impl NaiveFormat {
 
 fn civil(seconds: i64) -> (i64, u32, u32, u32, u32, u32) {
     let days = seconds.div_euclid(86_400);
-    let rest = seconds.rem_euclid(86_400) as u32;
+    let rest = u32::try_from(seconds.rem_euclid(86_400).max(0)).unwrap_or(u32::MAX);
     // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
     let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
@@ -605,8 +603,8 @@ fn civil(seconds: i64) -> (i64, u32, u32, u32, u32, u32) {
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    let day = u32::try_from((doy - (153 * mp + 2) / 5 + 1).max(0)).unwrap_or(u32::MAX);
+    let month = u32::try_from((if mp < 10 { mp + 3 } else { mp - 9 }).max(0)).unwrap_or(u32::MAX);
     let year = yoe + era * 400 + i64::from(month <= 2);
     (year, month, day, rest / 3600, rest / 60 % 60, rest % 60)
 }
@@ -620,15 +618,13 @@ fn year_text(year: i64) -> String {
 }
 
 fn date_time_text(seconds: i64, out: &mut String) {
-    use std::fmt::Write;
     let (y, mo, d, h, mi, s) = civil(seconds);
     let _ = write!(out, "{}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}", year_text(y));
 }
 
-/// str() of a pandas Timestamp in UTC: microseconds when there are any, nanoseconds when
+/// `str()` of a pandas Timestamp in UTC: microseconds when there are any, nanoseconds when
 /// there are those.
 fn timestamp_text(p: &Parsed, out: &mut String) {
-    use std::fmt::Write;
     date_time_text(p.seconds, out);
     if !p.nanos.is_multiple_of(1_000) {
         let _ = write!(out, ".{:09}", p.nanos);
@@ -639,7 +635,6 @@ fn timestamp_text(p: &Parsed, out: &mut String) {
 }
 
 fn naive_text(p: &Parsed, format: &NaiveFormat, out: &mut String) {
-    use std::fmt::Write;
     if format.dates_only {
         let (y, mo, d, ..) = civil(p.seconds);
         let _ = write!(out, "{}-{mo:02}-{d:02}", year_text(y));
@@ -654,7 +649,7 @@ fn naive_text(p: &Parsed, format: &NaiveFormat, out: &mut String) {
     };
 }
 
-/// A CSV field as Python's csv module writes it (QUOTE_MINIMAL).
+/// A CSV field as Python's csv module writes it (`QUOTE_MINIMAL`).
 fn csv_field(text: &str, alone: bool, out: &mut String) {
     let quote = text.contains([',', '"', '\n', '\r']) || (alone && text.is_empty());
     if quote {
@@ -700,7 +695,7 @@ pub fn csv(columns: &[Column], rows: usize) -> String {
     out
 }
 
-/// pyarrow's pandas metadata for the frame (a RangeIndex of `rows`).
+/// pyarrow's pandas metadata for the frame (a `RangeIndex` of `rows`).
 pub fn pandas_metadata(columns: &[Column], rows: usize) -> serde_json::Value {
     let described: Vec<serde_json::Value> = columns
         .iter()
@@ -728,6 +723,8 @@ pub fn pandas_metadata(columns: &[Column], rows: usize) -> serde_json::Value {
 /// A double as pandas' JSON writer (ujson's `modp_dtoa2`, 10 decimals) writes it; None for
 /// NaN and infinities, which it writes as null.
 pub fn json_double(value: f64) -> Option<String> {
+    const SCALE: u64 = 10_000_000_000;
+
     if !value.is_finite() {
         return None;
     }
@@ -736,11 +733,14 @@ pub fn json_double(value: f64) -> Option<String> {
     if magnitude > 1e16 || (magnitude != 0.0 && magnitude < 1e-15) {
         return Some(general(value));
     }
-    const SCALE: u64 = 10_000_000_000;
-    let mut whole = magnitude as u64;
+    let mut whole = mage_num::f64_to_u64(magnitude);
     let scaled = (magnitude - whole as f64) * SCALE as f64;
-    let mut frac = scaled as u64;
+    let mut frac = mage_num::f64_to_u64(scaled);
     let diff = scaled - frac as f64;
+    #[allow(
+        clippy::float_cmp,
+        reason = "exactly half rounds to even, as Python rounds"
+    )]
     if diff > 0.5 || (diff == 0.5 && (frac == 0 || frac & 1 == 1)) {
         frac += 1;
         if frac >= SCALE {
@@ -774,7 +774,6 @@ fn general(value: f64) -> String {
 
 /// A string as pandas' JSON writer escapes it: ASCII only, `/` escaped.
 fn json_string(text: &str, out: &mut String) {
-    use std::fmt::Write;
     out.push('"');
     for c in text.chars() {
         match c {
@@ -842,7 +841,7 @@ impl Column {
             Data::Int(values) => out.push_str(&values[row].to_string()),
             Data::UInt(values) => out.push_str(&values[row].to_string()),
             Data::Float(values) => {
-                out.push_str(json_double(values[row]).as_deref().unwrap_or("null"))
+                out.push_str(json_double(values[row]).as_deref().unwrap_or("null"));
             }
             Data::Bool(values) => out.push_str(if values[row] { "true" } else { "false" }),
             Data::Text(values) => match &values[row] {
@@ -858,7 +857,7 @@ impl Column {
                 Some(p) => {
                     let mut text = String::new();
                     timestamp_text(p, &mut text);
-                    json_string(&text, out)
+                    json_string(&text, out);
                 }
                 None => null(out),
             },
@@ -879,7 +878,7 @@ pub fn to_json(columns: &[Column], rows: usize) -> String {
             if row > 0 {
                 out.push(',');
             }
-            out.push_str(&format!("\"{row}\":"));
+            let _ = write!(out, "\"{row}\":");
             column.json_cell(row, &mut out);
         }
         out.push('}');

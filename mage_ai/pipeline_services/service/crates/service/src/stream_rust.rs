@@ -1,6 +1,6 @@
 //! A stream's Rust or R blocks as a [`TransformSession`]: one resident program runs them in
-//! order on each batch: for Rust the service's `mage-blocks` with MAGE_STREAM=1
-//! (mage::serve_stream), for R `Rscript` with mageml::serve_stream, started as the Python
+//! order on each batch: for Rust the service's `mage-blocks` with `MAGE_STREAM=1`
+//! (`mage::serve_stream`), for R `Rscript` with `mageml::serve_stream`, started as the Python
 //! worker says (the R setup lives there). User code stays out of the engine process
 //! (ADR-0020); the program is started on the first batch and again after it stops.
 //!
@@ -13,7 +13,7 @@
 //!
 //! Blocks with keyed state (`state_key`) get the values of the batch's keys in the batch's
 //! header (`state`) and send back what changed in the answer's (`state_updates`); the
-//! engine keeps and saves the state (keyed_state.rs).
+//! engine keeps and saves the state (`keyed_state.rs`).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -38,11 +38,11 @@ use crate::log::RunLog;
 use crate::python::PythonPool;
 use crate::service::Service;
 
-/// The frames' version; mage::protocol::STREAM_PROTOCOL in the block SDK.
+/// The frames' version; `mage::protocol::STREAM_PROTOCOL` in the block SDK.
 const PROTOCOL: u64 = 1;
 /// How long a started program has to connect and say it is ready.
 const START_WITHIN: Duration = Duration::from_secs(60);
-/// The marker the SDK prints before each block's output (mage::runtime::BLOCK_MARKER).
+/// The marker the SDK prints before each block's output (`mage::runtime::BLOCK_MARKER`).
 const BLOCK_MARKER: &str = "\u{1e}mage-block ";
 
 static SOCKETS: AtomicU64 = AtomicU64::new(0);
@@ -132,7 +132,7 @@ impl RustStreamSession {
         self.state.views()
     }
 
-    /// The blocks must form one chain (each reads the one before) and share one io_config
+    /// The blocks must form one chain (each reads the one before) and share one `io_config`
     /// profile, as the program runs them in order with one environment.
     pub fn new(
         service: Arc<Service>,
@@ -329,10 +329,10 @@ impl RustStreamSession {
                         Ok(status) => format!("it exited at start ({})", crate::python::describe_exit(status)),
                         Err(e) => e.to_string(),
                     }),
-                    _ = tokio::time::sleep(START_WITHIN) => {
+                    () = tokio::time::sleep(START_WITHIN) => {
                         Err(format!("it did not connect within {} seconds", START_WITHIN.as_secs()))
                     }
-                    _ = self.cancel.cancelled() => Err("the stream stopped".to_string()),
+                    () = self.cancel.cancelled() => Err("the stream stopped".to_string()),
                 };
                 match accepted {
                     Ok((read, write)) => {
@@ -440,13 +440,14 @@ impl RustStreamSession {
             return "it stopped".into();
         };
         drop(live.writer);
-        match tokio::time::timeout(Duration::from_millis(500), live.child.wait()).await {
-            Ok(Ok(status)) => format!("it exited ({})", crate::python::describe_exit(status)),
-            _ => {
-                crate::python::kill_group(live.pid);
-                let _ = live.child.wait().await;
-                "it was stopped".into()
-            }
+        if let Ok(Ok(status)) =
+            tokio::time::timeout(Duration::from_millis(500), live.child.wait()).await
+        {
+            format!("it exited ({})", crate::python::describe_exit(status))
+        } else {
+            crate::python::kill_group(live.pid);
+            let _ = live.child.wait().await;
+            "it was stopped".into()
         }
     }
 
@@ -465,7 +466,7 @@ impl RustStreamSession {
             header["fired"] = state.fired.clone();
             header["watermark"] = json!(state.watermark);
         }
-        let header = with_broadcast(header, &live.broadcast, broadcast);
+        let header = with_broadcast(&header, live.broadcast.as_ref(), broadcast);
         write_frame(&mut live.writer, header.as_bytes()).await?;
         live.broadcast = Some(broadcast.clone());
         for value in values {
@@ -570,12 +571,12 @@ fn rand_u64() -> u64 {
     hasher.write_u64(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos() as u64),
+            .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX)),
     );
     hasher.finish()
 }
 
-/// How the Python worker says to start R (mage_ai's r/stream.py).
+/// How the Python worker says to start R (`mage_ai`'s r/stream.py).
 async fn r_command(
     pool: &PythonPool,
     environment: Option<&str>,
@@ -655,10 +656,15 @@ fn forward(
         let mut lines = tokio::io::BufReader::new(stream).lines();
         while let Ok(Some(line)) = lines.next_line().await {
             if let Some(block) = line.strip_prefix(BLOCK_MARKER) {
-                *current.lock().unwrap_or_else(|p| p.into_inner()) = block.to_string();
+                *current
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = block.to_string();
                 continue;
             }
-            let block = current.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            let block = current
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
             log.write("info", Some(&block), Some(name), &line);
         }
     });
@@ -701,8 +707,8 @@ fn to_batch(messages: Vec<Vec<u8>>, partition: u32) -> Result<RecordBatch, Trans
 /// A batch's header as text, with `broadcast` (the values, exact, and their versions) when
 /// they differ from those the program has.
 fn with_broadcast(
-    header: Value,
-    sent: &Option<Arc<crate::broadcast::Snapshot>>,
+    header: &Value,
+    sent: Option<&Arc<crate::broadcast::Snapshot>>,
     current: &Arc<crate::broadcast::Snapshot>,
 ) -> String {
     let text = header.to_string();
@@ -774,7 +780,7 @@ impl TransformSession for RustStreamSession {
                         None => Ok(self.exchange(id, &values, state.as_ref(), &snapshot).await),
                     }
                 } => result,
-                _ = cancel.cancelled() => {
+                () = cancel.cancelled() => {
                     self.stop().await;
                     return Err(TransformError::Crash("the stream stopped".into()));
                 }
@@ -818,7 +824,7 @@ impl TransformSession for RustStreamSession {
                     &reply.timer_updates,
                 )
                 .map_err(TransformError::Crash)?;
-            let micros = started.elapsed().as_micros() as u64;
+            let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
             let mut outputs = BTreeMap::new();
             for (output, messages) in reply.outputs.iter().zip(reply.messages) {
                 outputs.insert(output.block_uuid.clone(), to_batch(messages, partition)?);
@@ -905,7 +911,7 @@ mod tests {
         // A stream without values sends none.
         let empty = broadcast.current();
         assert_eq!(
-            with_broadcast(header(), &None, &empty),
+            with_broadcast(&header(), None, &empty),
             header().to_string()
         );
         let value = serde_json::value::RawValue::from_string("0.12345678901234567890".into());
@@ -913,7 +919,7 @@ mod tests {
             .put("threshold", value.unwrap(), None, None)
             .unwrap();
         let first = broadcast.current();
-        let text = with_broadcast(header(), &None, &first);
+        let text = with_broadcast(&header(), None, &first);
         let parsed: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(
             parsed["state"],
@@ -927,14 +933,14 @@ mod tests {
         );
         // The program has them: not sent again.
         assert_eq!(
-            with_broadcast(header(), &Some(first.clone()), &first),
+            with_broadcast(&header(), Some(&first), &first),
             header().to_string()
         );
         // All removed: the program is told it has none.
         broadcast.remove("threshold", None, None).unwrap();
         let none = broadcast.current();
         let parsed: Value =
-            serde_json::from_str(&with_broadcast(header(), &Some(first), &none)).unwrap();
+            serde_json::from_str(&with_broadcast(&header(), Some(&first), &none)).unwrap();
         assert_eq!(parsed["broadcast"]["versions"], json!({}));
     }
 

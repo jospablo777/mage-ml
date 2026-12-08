@@ -42,7 +42,7 @@ fn text(config: &PyValue, key: &str) -> Option<String> {
 struct Trino;
 
 impl Dialect for Trino {
-    fn string_type(&self) -> &str {
+    fn string_type(&self) -> &'static str {
         "VARCHAR"
     }
 
@@ -69,7 +69,7 @@ impl Dialect for Trino {
 struct Lake;
 
 impl Dialect for Lake {
-    fn string_type(&self) -> &str {
+    fn string_type(&self) -> &'static str {
         "VARCHAR"
     }
 

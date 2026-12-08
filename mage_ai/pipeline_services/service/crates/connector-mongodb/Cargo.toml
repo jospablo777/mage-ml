@@ -20,3 +20,6 @@ base64 = "0.22"
 
 [dev-dependencies]
 tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "time", "sync"] }
+
+[lints]
+workspace = true

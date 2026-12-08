@@ -1,9 +1,9 @@
-//! Copies the audit records (audit.rs) to an object store, MAGE_SERVICE_AUDIT_URL
+//! Copies the audit records (audit.rs) to an object store, `MAGE_SERVICE_AUDIT_URL`
 //! (`s3://bucket/prefix`, `gs://`, `az://`, `file:///path`), or to a PostgreSQL table
-//! (`postgres://`, audit_pg.rs). The files are on the instance's disk, which a container
+//! (`postgres://`, `audit_pg.rs`). The files are on the instance's disk, which a container
 //! loses when it restarts or moves.
 //!
-//! Every MAGE_SERVICE_AUDIT_SHIP_SECONDS (30) and when the service stops, the complete lines
+//! Every `MAGE_SERVICE_AUDIT_SHIP_SECONDS` (30) and when the service stops, the complete lines
 //! added to each file since the last copy go up as one object,
 //! `<service>/<instance>/<model>/<file>/<first line>.jsonl`, the first line counted from 0
 //! and padded so the names sort in order. Joined in that order, a file's objects are the
@@ -52,7 +52,7 @@ pub struct Shipper {
     prefix: String,
 }
 
-/// The shipper of MAGE_SERVICE_AUDIT_URL; None without it.
+/// The shipper of `MAGE_SERVICE_AUDIT_URL`; None without it.
 pub fn open(audit_dir: PathBuf, service: &str, instance: &str) -> Result<Option<Shipper>, String> {
     let Some(url) = std::env::var("MAGE_SERVICE_AUDIT_URL")
         .ok()
@@ -98,7 +98,7 @@ pub fn open(audit_dir: PathBuf, service: &str, instance: &str) -> Result<Option<
     }
 }
 
-/// How often the records are copied: MAGE_SERVICE_AUDIT_SHIP_SECONDS, 30 by default.
+/// How often the records are copied: `MAGE_SERVICE_AUDIT_SHIP_SECONDS`, 30 by default.
 pub fn interval() -> std::time::Duration {
     let seconds = std::env::var("MAGE_SERVICE_AUDIT_SHIP_SECONDS")
         .ok()
@@ -126,7 +126,7 @@ fn write_progress(file: &Path, progress: &Progress) -> Result<(), String> {
     let temporary = path.with_extension("shipped.tmp");
     let bytes = serde_json::to_vec(progress).map_err(|e| e.to_string())?;
     std::fs::write(&temporary, bytes)
-        .and_then(|_| std::fs::rename(&temporary, &path))
+        .and_then(|()| std::fs::rename(&temporary, &path))
         .map_err(|e| format!("saving {}: {e}", path.display()))
 }
 
@@ -206,6 +206,7 @@ impl Shipper {
             if bytes.is_empty() {
                 return Ok(());
             }
+            #[allow(clippy::naive_bytecount, reason = "no crate for a newline count")]
             let lines = bytes.iter().filter(|b| **b == b'\n').count() as u64;
             let length = bytes.len() as u64;
             let key = format!(
@@ -227,7 +228,7 @@ impl Shipper {
 /// Whether every complete line of `file` is copied; true without a copy record only for a
 /// file with none.
 pub fn is_shipped(file: &Path) -> bool {
-    let size = std::fs::metadata(file).map(|m| m.len()).unwrap_or(0);
+    let size = std::fs::metadata(file).map_or(0, |m| m.len());
     read_progress(file).bytes >= size
 }
 

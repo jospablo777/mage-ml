@@ -1,6 +1,6 @@
 //! Route parsing: query parameters, route names, and what a route does not support.
 
-use super::*;
+use super::{BTreeMap, pipeline_runs_unsupported};
 
 /// The query string as Tornado reads it: each name's first value.
 pub(crate) struct Query(pub(crate) BTreeMap<String, String>);
@@ -35,8 +35,8 @@ impl Query {
     }
 }
 
-/// The query names each route reads, besides api_key. The server refuses any other name a
-/// caller who is not an owner sends (BasePolicy.authorize_query), and meta names such as
+/// The query names each route reads, besides `api_key`. The server refuses any other name a
+/// caller who is not an owner sends (`BasePolicy.authorize_query`), and meta names such as
 /// _format change the answer, so a query with another name is left to the server.
 pub(crate) fn route_names(route: &str) -> &'static [&'static str] {
     match route {
@@ -108,7 +108,7 @@ pub(crate) fn route_names(route: &str) -> &'static [&'static str] {
     }
 }
 
-/// The trigger of /api/pipeline_schedules/<id>/pipeline_runs, the trigger page's runs.
+/// The trigger of /`api/pipeline_schedules`/<id>/`pipeline_runs`, the trigger page's runs.
 pub(crate) fn schedule_runs(path: &str) -> Option<i64> {
     let id = path
         .trim_end_matches('/')
@@ -164,7 +164,7 @@ pub(crate) fn unsupported(
 }
 
 /// Why the gateway leaves a run's detail to the server: the server's trace link
-/// (MAGE_TRACE_URL) and the run's LLM calls (the project's llm.db, MAGE_GATEWAY_LLM_DB) are
+/// (`MAGE_TRACE_URL`) and the run's LLM calls (the project's llm.db, `MAGE_GATEWAY_LLM_DB`) are
 /// not made here. Without either, both are null in the server's answer too.
 pub(crate) fn run_detail_unsupported(
     trace_template: Option<&str>,

@@ -72,9 +72,7 @@ mod tests {
         }));
         assert!(failed.unwrap_err().contains("index out of bounds"));
         let failed = block_on(connector_call("the sink", async {
-            if index > 0 {
-                panic!("bad row {index}");
-            }
+            assert!(index == 0, "bad row {index}");
             Ok(())
         }));
         let error = failed.unwrap_err();

@@ -1,5 +1,5 @@
 //! MageML's mark and colors for terminal interfaces: the pipeline console of exported
-//! services (crates/console) and the `mage` CLI's dashboards (rust/mageml_cli). No
+//! services (crates/console) and the `mage` CLI's dashboards (`rust/mageml_cli`). No
 //! dependencies: each interface maps [`Rgb`] to its own color type.
 
 /// A color as red, green and blue.
@@ -73,7 +73,7 @@ pub mod logo {
         &[
             (11.9692, 0.0),
             (8.03164, 0.0),
-            (0.736328, 14.0),
+            (0.736_328, 14.0),
             (4.67383, 14.0),
             (8.03164, 7.55626),
             (8.03164, 14.0),
@@ -112,6 +112,11 @@ pub mod logo {
         let layer = SHAPES.iter().rposition(|polygon| inside(point, polygon))?;
         let t = f64::from(x) / f64::from(width.max(1));
         let opacity = if layer == 0 { 0.4 } else { 1.0 };
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a blend of two channels, 0 to 255"
+        )]
         let blend = |from: f64, to: f64, base: u8| {
             let base = f64::from(base);
             (base + ((from + (to - from) * t) - base) * opacity) as u8

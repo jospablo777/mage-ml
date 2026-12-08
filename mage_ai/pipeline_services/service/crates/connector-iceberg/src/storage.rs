@@ -1,4 +1,4 @@
-//! Iceberg's file IO on the engine's object_store (ADR-0042): S3 and compatible stores, Google
+//! Iceberg's file IO on the engine's `object_store` (ADR-0042): S3 and compatible stores, Google
 //! Cloud Storage, Azure, and local disk, with the credentials a REST catalog vends for a
 //! table (`s3.access-key-id`, `gcs.oauth2.token`, `adls.sas-token`, ...) or, without them,
 //! those of the environment as each cloud's tools read them.
@@ -28,7 +28,7 @@ impl StorageFactory for ObjectStorageFactory {
     fn build(&self, config: &StorageConfig) -> Result<Arc<dyn Storage>> {
         Ok(Arc::new(ObjectStorage {
             props: config.props().clone(),
-            stores: Default::default(),
+            stores: Mutex::default(),
         }))
     }
 }
@@ -49,7 +49,7 @@ impl ObjectStorage {
     fn prop(&self, keys: &[&str]) -> Option<&str> {
         keys.iter()
             .find_map(|k| self.props.get(*k))
-            .map(|v| v.as_str())
+            .map(std::string::String::as_str)
             .filter(|v| !v.is_empty())
     }
 

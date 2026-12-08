@@ -51,6 +51,7 @@ impl EventClock {
     }
 
     /// A partition without a message for `idle_ms` moves its event time on with the clock.
+    #[must_use]
     pub fn with_idle(mut self, idle_ms: Option<i64>) -> EventClock {
         self.idle_ms = idle_ms.map(|i| i.max(0));
         self

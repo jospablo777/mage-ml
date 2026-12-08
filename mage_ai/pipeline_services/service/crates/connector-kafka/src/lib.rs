@@ -60,19 +60,22 @@ mod source;
 mod start;
 mod transaction;
 
-use brokers::*;
-use committer::*;
+use brokers::{add_brokers, broker_answers, watch_brokers};
+use committer::{Committer, commit_within};
 pub use logs::*;
-use rebalance::*;
-use settings::*;
+use rebalance::{KafkaConsumer, RebalanceContext, claim_starts};
+use settings::{MessageDecoder, client_config, connector_error, message_decoder, text};
 pub use sink::*;
 pub use source::*;
-use start::*;
+use start::{Bound, all_partitions, assign_from, bounds_of, committed_offsets, stop_at};
 pub use transaction::*;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::brokers::BrokerChecks;
+    use crate::settings::REBOOTSTRAP_AFTER;
+    use crate::start::{StopAt, coordinator_not_ready};
 
     #[test]
     fn reading_runs_ahead_of_the_broker_confirmed_offsets_of_assigned_partitions_only() {
@@ -167,6 +170,14 @@ mod tests {
 
     #[test]
     fn kept_positions_start_their_partitions_and_others_start_as_before() {
+        struct Short;
+
+        impl StartPositions for Short {
+            fn claim(&self, _: &[String]) -> Result<Vec<Option<i64>>, ConnectorError> {
+                Ok(vec![])
+            }
+        }
+
         struct Kept(std::sync::Mutex<Vec<String>>);
         impl StartPositions for Kept {
             fn claim(&self, partitions: &[String]) -> Result<Vec<Option<i64>>, ConnectorError> {
@@ -185,15 +196,13 @@ mod tests {
         claim_starts(&kept, &mut list).unwrap();
 
         assert_eq!(*kept.0.lock().unwrap(), vec!["orders/0", "orders/1"]);
-        let offsets: Vec<Offset> = list.elements().iter().map(|e| e.offset()).collect();
+        let offsets: Vec<Offset> = list
+            .elements()
+            .iter()
+            .map(rdkafka::topic_partition_list::TopicPartitionListElem::offset)
+            .collect();
         assert_eq!(offsets, vec![Offset::Invalid, Offset::Offset(42)]);
 
-        struct Short;
-        impl StartPositions for Short {
-            fn claim(&self, _: &[String]) -> Result<Vec<Option<i64>>, ConnectorError> {
-                Ok(vec![])
-            }
-        }
         assert!(claim_starts(&Short, &mut list).is_err());
     }
 

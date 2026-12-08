@@ -1,8 +1,8 @@
 //! A stream's pattern block as a [`TransformSession`]: the engine matches each partition's
-//! events against the pattern (mage_stream_core::pattern) and emits a message for each match,
+//! events against the pattern (`mage_stream_core::pattern`) and emits a message for each match,
 //! with the key, the match's start and end and each step's event, or the key and the
 //! pattern's measures. Its state is saved and restored as a window block's is
-//! (stream_window.rs), exactly-once included.
+//! (`stream_window.rs`), exactly-once included.
 
 use mage_service_core::manifest::EventTime;
 use mage_stream_core::pattern::{How, PatternSpec, Patterns};
@@ -414,7 +414,7 @@ mod tests {
     /// 250 ms a batch and 15 / 100 / 1,000 ms its commit; with the expiry index and the change
     /// log, 1 to 2 ms a batch and 5 ms a commit at each.
     #[tokio::test]
-    #[ignore]
+    #[ignore = "a measurement: run with --release -- --ignored --nocapture"]
     async fn pattern_save_cost() {
         for open in [10_000i64, 100_000, 1_000_000] {
             let dir = tempfile::tempdir().unwrap();

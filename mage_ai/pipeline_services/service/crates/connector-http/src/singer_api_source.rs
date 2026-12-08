@@ -138,12 +138,11 @@ pub struct Types {
 impl Types {
     pub fn add(&mut self, row: &PyValue) {
         for (key, value) in row.as_dict().unwrap_or_default() {
-            let at = match self.columns.iter().position(|(k, _)| k == key) {
-                Some(at) => at,
-                None => {
-                    self.columns.push((key.clone(), Seen::default()));
-                    self.columns.len() - 1
-                }
+            let at = if let Some(at) = self.columns.iter().position(|(k, _)| k == key) {
+                at
+            } else {
+                self.columns.push((key.clone(), Seen::default()));
+                self.columns.len() - 1
             };
             self.columns[at].1.add(value);
         }
@@ -270,7 +269,7 @@ fn cell(data: &calamine::Data) -> Cell {
         Data::Empty => Cell::Empty,
         Data::Int(i) => Cell::Int(i.to_string()),
         Data::Float(f) if f.fract() == 0.0 && f.abs() < 9.0e15 => {
-            Cell::Int(format!("{}", *f as i64))
+            Cell::Int(format!("{}", mage_num::f64_to_i64(*f)))
         }
         Data::Float(f) => Cell::Float(*f),
         Data::Bool(b) => Cell::Bool(*b),
@@ -284,7 +283,7 @@ fn cell(data: &calamine::Data) -> Cell {
     }
 }
 
-/// A column of cells as pandas' read_excel typed it, as the Python values of its records.
+/// A column of cells as pandas' `read_excel` typed it, as the Python values of its records.
 fn excel_column(cells: &[Cell]) -> Vec<PyValue> {
     let present: Vec<&Cell> = cells.iter().filter(|c| **c != Cell::Empty).collect();
     let missing = present.len() < cells.len();
@@ -844,29 +843,28 @@ impl ApiSource {
             .is_some_and(|&(s, _)| !text[s..].starts_with('{'));
         let columns = if needs_columns {
             Some(
-                match self
+                if let Some(columns) = self
                     .config
                     .get("columns")
                     .and_then(PyValue::as_list)
                     .filter(|c| !c.is_empty())
                 {
-                    Some(columns) => columns.iter().map(PyValue::py_str_any).collect(),
-                    None => {
-                        let width = if text[spans[0].0..].starts_with('[') {
-                            spans
-                                .iter()
-                                .filter_map(|&(s, e)| {
-                                    serde_json::from_str::<Vec<&RawValue>>(&text[s..e])
-                                        .ok()
-                                        .map(|items| items.len())
-                                })
-                                .max()
-                                .unwrap_or(0)
-                        } else {
-                            1
-                        };
-                        (0..width).map(|i| format!("col{i}")).collect()
-                    }
+                    columns.iter().map(PyValue::py_str_any).collect()
+                } else {
+                    let width = if text[spans[0].0..].starts_with('[') {
+                        spans
+                            .iter()
+                            .filter_map(|&(s, e)| {
+                                serde_json::from_str::<Vec<&RawValue>>(&text[s..e])
+                                    .ok()
+                                    .map(|items| items.len())
+                            })
+                            .max()
+                            .unwrap_or(0)
+                    } else {
+                        1
+                    };
+                    (0..width).map(|i| format!("col{i}")).collect()
                 },
             )
         } else {
@@ -995,7 +993,7 @@ impl SourceSession for Session<'_> {
     }
 }
 
-/// The catalog entry the Python source made: FULL_TABLE, no keys, every column available.
+/// The catalog entry the Python source made: `FULL_TABLE`, no keys, every column available.
 fn catalog_entry(columns: &[(String, &'static str)]) -> PyValue {
     let str_ = |s: &str| PyValue::Str(s.into());
     let mut metadata = vec![PyValue::Dict(vec![

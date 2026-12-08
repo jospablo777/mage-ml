@@ -11,8 +11,8 @@
 //!
 //! References come from `MAGE_SERVICE_SECRETS` (see `secrets.rs`) with the `ibm:` provider:
 //!
-//! - `PGPASSWORD=ibm:<secret id>`: an arbitrary secret's payload, a username_password
-//!   secret's password, an iam_credentials secret's API key;
+//! - `PGPASSWORD=ibm:<secret id>`: an arbitrary secret's payload, a `username_password`
+//!   secret's password, an `iam_credentials` secret's API key;
 //! - `PGUSER=ibm:<secret id>#username`: one field of the secret;
 //! - `ibm:<secret id>`: a key-value secret; each key becomes a variable.
 
@@ -154,7 +154,7 @@ impl Client {
                     CR_TOKEN_PATHS
                         .iter()
                         .find(|p| std::path::Path::new(p).exists())
-                        .map(|p| p.to_string())
+                        .map(std::string::ToString::to_string)
                 })
                 .ok_or("no compute resource token is mounted; enable the trusted profile on the Code Engine app, or set MAGE_SERVICE_IBM_CR_TOKEN_FILE")?;
             let cr_token =
@@ -415,7 +415,7 @@ mod tests {
                 text.split_once('=')
                     .map(|(v, _)| format!("{v}="))
                     .unwrap_or_default(),
-                text.split_once('=').map(|(_, r)| r).unwrap_or(text)
+                text.split_once('=').map_or(text, |(_, r)| r)
             ))
             .unwrap()
             .remove(0)

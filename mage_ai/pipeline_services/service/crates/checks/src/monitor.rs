@@ -1,14 +1,15 @@
-//! Monitors: a block's output profiled on every run (crate::profile) and compared with a
+//! Monitors: a block's output profiled on every run (`crate::profile`) and compared with a
 //! baseline run's profile, check by check: row counts, missing values, drift of each
 //! column's distribution, the newest timestamp, and a model's performance where the output
 //! holds labels. Each check passes, warns, fails, or holds when there is too little data to
 //! decide.
 //!
-//! MageML runs (mage_ai/orchestration/monitors.py, through ColumnAtlas) and exported
+//! MageML runs (`mage_ai/orchestration/monitors.py`, through ColumnAtlas) and exported
 //! services use this one implementation; the settings are the monitor as MageML parsed
 //! its YAML file.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 
 use polars::prelude::*;
 use serde::Deserialize;
@@ -99,7 +100,7 @@ impl Default for Segments {
     }
 }
 
-/// A monitor's settings, as MageML's load_monitor gives them (its other settings, such as
+/// A monitor's settings, as MageML's `load_monitor` gives them (its other settings, such as
 /// the engines, are read and left alone).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -220,11 +221,12 @@ fn general(value: f64, precision: usize) -> String {
             text.to_string()
         }
     };
-    if exponent < -4 || exponent >= precision as i32 {
+    if exponent < -4 || exponent >= i32::try_from(precision).unwrap_or(i32::MAX) {
         let sign = if exponent < 0 { '-' } else { '+' };
         format!("{}e{sign}{:02}", trim(mantissa), exponent.abs())
     } else {
-        let decimals = (precision as i32 - 1 - exponent).max(0) as usize;
+        let decimals = usize::try_from(i32::try_from(precision).unwrap_or(i32::MAX) - 1 - exponent)
+            .unwrap_or(0);
         trim(&format!("{value:.decimals$}"))
     }
 }
@@ -241,11 +243,10 @@ fn worst<'a>(results: impl Iterator<Item = &'a str>) -> &'static str {
     results
         .filter_map(|r| RESULTS.iter().position(|known| *known == r))
         .max()
-        .map(|i| RESULTS[i])
-        .unwrap_or("pass")
+        .map_or("pass", |i| RESULTS[i])
 }
 
-fn check(name: &str, column: Option<&str>, value: Value, result: &str, detail: String) -> Value {
+fn check(name: &str, column: Option<&str>, value: &Value, result: &str, detail: &str) -> Value {
     json!({"check": name, "column": column, "value": value, "result": result, "detail": detail})
 }
 
@@ -265,7 +266,7 @@ pub fn jensen_shannon(first: &[f64], second: &[f64]) -> Option<f64> {
             .map(|(a, b)| a * (a / b).ln())
             .sum()
     };
-    Some(((kl(&p) + kl(&q)) / 2.0).max(0.0))
+    Some(f64::midpoint(kl(&p), kl(&q)).max(0.0))
 }
 
 /// Population stability index of two count vectors; an empty bin counts as 0.0001 of its
@@ -386,9 +387,9 @@ fn column_checks(
             checks.push(check(
                 "missing",
                 Some(name),
-                json!(round_to(share, 4)),
+                &json!(round_to(share, 4)),
                 if share > max { "fail" } else { "pass" },
-                format!("{} missing; at most {}", percent(share), percent(max)),
+                &format!("{} missing; at most {}", percent(share), percent(max)),
             ));
         }
         if let (Some(max_increase), Some(reference)) = (missing_rules.max_increase, reference) {
@@ -402,13 +403,13 @@ fn column_checks(
             checks.push(check(
                 "missing_increase",
                 Some(name),
-                json!(round_to(increase, 4)),
+                &json!(round_to(increase, 4)),
                 if increase > max_increase {
                     "fail"
                 } else {
                     "pass"
                 },
-                format!("{} missing against {}", percent(share), percent(before)),
+                &format!("{} missing against {}", percent(share), percent(before)),
             ));
         }
 
@@ -420,9 +421,9 @@ fn column_checks(
             checks.push(check(
                 "drift",
                 Some(name),
-                Value::Null,
+                &Value::Null,
                 "hold",
-                "no baseline for this column".into(),
+                "no baseline for this column",
             ));
             continue;
         };
@@ -430,9 +431,9 @@ fn column_checks(
             checks.push(check(
                 "drift",
                 Some(name),
-                Value::Null,
+                &Value::Null,
                 "hold",
-                format!(
+                &format!(
                     "too few rows to compare ({rows} now, {} in the baseline; {} needed)",
                     baseline_rows.unwrap_or(0),
                     monitor.min_rows
@@ -469,9 +470,9 @@ fn column_checks(
             checks.push(check(
                 "drift",
                 Some(name),
-                Value::Null,
+                &Value::Null,
                 "hold",
-                "no values to compare".into(),
+                "no values to compare",
             ));
             continue;
         };
@@ -485,9 +486,9 @@ fn column_checks(
         let mut entry = check(
             "drift",
             Some(name),
-            json!(round_to(divergence, 4)),
+            &json!(round_to(divergence, 4)),
             result,
-            format!("{} {divergence:.4}", divergence_name(method)),
+            &format!("{} {divergence:.4}", divergence_name(method)),
         );
         entry["method"] = json!(method);
         checks.push(entry);
@@ -544,9 +545,12 @@ pub fn compare(
         checks.push(check(
             "rows",
             None,
-            json!(rows),
+            &json!(rows),
             if (rows as f64) < min { "fail" } else { "pass" },
-            format!("{rows} rows; at least {}", min.trunc() as i64),
+            &format!(
+                "{rows} rows; at least {}",
+                mage_num::f64_to_i64(min.trunc())
+            ),
         ));
     }
     if let Some(max_change) = monitor.rows.max_change {
@@ -554,18 +558,18 @@ pub fn compare(
             None => checks.push(check(
                 "row_change",
                 None,
-                Value::Null,
+                &Value::Null,
                 "hold",
-                "no baseline rows to compare with".into(),
+                "no baseline rows to compare with",
             )),
             Some(before) => {
                 let change = (rows as f64 - before as f64).abs() / before as f64;
                 checks.push(check(
                     "row_change",
                     None,
-                    json!(round_to(change, 4)),
+                    &json!(round_to(change, 4)),
                     if change > max_change { "fail" } else { "pass" },
-                    format!("{rows} rows against {before} ({} change)", percent(change)),
+                    &format!("{rows} rows against {before} ({} change)", percent(change)),
                 ));
             }
         }
@@ -593,9 +597,9 @@ pub fn compare(
             None => checks.push(check(
                 "freshness",
                 Some(name),
-                Value::Null,
+                &Value::Null,
                 "hold",
-                "no timestamps to check".into(),
+                "no timestamps to check",
             )),
             Some(newest) => {
                 let age = (reference - newest).num_microseconds().unwrap_or(i64::MAX) as f64
@@ -604,9 +608,9 @@ pub fn compare(
                 checks.push(check(
                     "freshness",
                     Some(name),
-                    json!(age.round_ties_even() as i64),
+                    &json!(mage_num::f64_to_i64(age.round_ties_even())),
                     if age > max_age { "fail" } else { "pass" },
-                    format!("newest value {:.1} h before the run", age / 3600.0),
+                    &format!("newest value {:.1} h before the run", age / 3600.0),
                 ));
             }
         }
@@ -636,9 +640,9 @@ fn performance_checks(
         return vec![check(
             "performance",
             None,
-            Value::Null,
+            &Value::Null,
             "hold",
-            error.unwrap_or("no labeled rows").into(),
+            error.unwrap_or("no labeled rows"),
         )];
     };
     let mut checks = Vec::new();
@@ -647,9 +651,9 @@ fn performance_checks(
             checks.push(check(
                 metric,
                 None,
-                Value::Null,
+                &Value::Null,
                 "hold",
-                format!("{metric} could not be computed"),
+                &format!("{metric} could not be computed"),
             ));
             continue;
         };
@@ -686,14 +690,14 @@ fn performance_checks(
         let rows = current["rows"].as_u64().unwrap_or(0);
         let mut detail = format!("{metric} {} on {rows} labeled rows", general(value, 4));
         if !reasons.is_empty() {
-            detail.push_str(&format!("; {}", reasons.join("; ")));
+            let _ = write!(detail, "; {}", reasons.join("; "));
         }
         checks.push(check(
             metric,
             None,
-            json!(round_to(value, 6)),
+            &json!(round_to(value, 6)),
             result,
-            detail,
+            &detail,
         ));
     }
     checks
@@ -721,9 +725,14 @@ fn merge_profiles(profiles: &[&Value]) -> Value {
                 columns.insert(name, column.clone());
                 continue;
             };
-            merged["rows"] = json!(number(&merged["rows"]) as u64 + number(&column["rows"]) as u64);
-            merged["missing"] =
-                json!(number(&merged["missing"]) as u64 + number(&column["missing"]) as u64);
+            merged["rows"] = json!(
+                mage_num::f64_to_u64(number(&merged["rows"]))
+                    + mage_num::f64_to_u64(number(&column["rows"]))
+            );
+            merged["missing"] = json!(
+                mage_num::f64_to_u64(number(&merged["missing"]))
+                    + mage_num::f64_to_u64(number(&column["missing"]))
+            );
             let has_counts = column["counts"].as_array().is_some_and(|c| !c.is_empty());
             if has_counts && merged["edges"] == column["edges"] {
                 let summed: Vec<u64> = merged["counts"]
@@ -731,14 +740,14 @@ fn merge_profiles(profiles: &[&Value]) -> Value {
                     .into_iter()
                     .flatten()
                     .zip(column["counts"].as_array().into_iter().flatten())
-                    .map(|(a, b)| number(a) as u64 + number(b) as u64)
+                    .map(|(a, b)| mage_num::f64_to_u64(number(a)) + mage_num::f64_to_u64(number(b)))
                     .collect();
                 merged["counts"] = json!(summed);
             }
             if column.get("top").is_some() {
                 let mut tally: BTreeMap<String, u64> = BTreeMap::new();
                 for (value, count) in top_counts(merged).into_iter().chain(top_counts(column)) {
-                    *tally.entry(value).or_default() += count as u64;
+                    *tally.entry(value).or_default() += mage_num::f64_to_u64(count);
                 }
                 let mut top: Vec<(String, u64)> = tally.into_iter().collect();
                 top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -747,13 +756,15 @@ fn merge_profiles(profiles: &[&Value]) -> Value {
                         .map(|(value, count)| json!([value, count]))
                         .collect::<Vec<_>>()
                 );
-                merged["other"] =
-                    json!(number(&merged["other"]) as u64 + number(&column["other"]) as u64);
+                merged["other"] = json!(
+                    mage_num::f64_to_u64(number(&merged["other"]))
+                        + mage_num::f64_to_u64(number(&column["other"]))
+                );
             }
         }
     }
     json!({
-        "rows": profiles.iter().map(|p| number(&p["rows"]) as u64).sum::<u64>(),
+        "rows": profiles.iter().map(|p| mage_num::f64_to_u64(number(&p["rows"]))).sum::<u64>(),
         "columns": order.iter().map(|name| columns[name].clone()).collect::<Vec<_>>(),
     })
 }
@@ -899,7 +910,7 @@ fn distinct(values: &[&Label]) -> Vec<Label> {
     seen
 }
 
-/// Precision, recall and F1 of one class, 0 where undefined (sklearn's zero_division=0).
+/// Precision, recall and F1 of one class, 0 where undefined (sklearn's `zero_division=0`).
 fn class_scores(target: &[&Label], prediction: &[&Label], class: &Label) -> (f64, f64, f64) {
     let (mut tp, mut fp, mut fn_) = (0.0, 0.0, 0.0);
     for (t, p) in target.iter().zip(prediction) {
@@ -921,7 +932,7 @@ fn class_scores(target: &[&Label], prediction: &[&Label], class: &Label) -> (f64
 }
 
 /// The area under the ROC curve: the Mann-Whitney statistic, ties at half (sklearn's
-/// roc_auc_score). None with one class only.
+/// `roc_auc_score`). None with one class only.
 fn roc_auc(positive: &[bool], score: &[f64]) -> Option<f64> {
     let positives = positive.iter().filter(|p| **p).count() as f64;
     let negatives = positive.len() as f64 - positives;
@@ -934,6 +945,10 @@ fn roc_auc(positive: &[bool], score: &[f64]) -> Option<f64> {
     let mut i = 0;
     while i < order.len() {
         let mut j = i;
+        #[allow(
+            clippy::float_cmp,
+            reason = "ties: equal scores share a rank, as scipy ranks them"
+        )]
         while j + 1 < order.len() && score[order[j + 1]] == score[order[i]] {
             j += 1;
         }
@@ -1105,7 +1120,7 @@ fn performance_unguarded(settings: &Performance, path: &str) -> Result<Value, Er
 mod tests {
     use super::*;
 
-    fn monitor(settings: Value) -> Monitor {
+    fn monitor(settings: &Value) -> Monitor {
         Monitor::parse(&settings.to_string()).unwrap()
     }
 
@@ -1122,19 +1137,19 @@ mod tests {
 
     #[test]
     fn numbers_print_as_python_prints_them() {
-        assert_eq!(general(0.123456, 4), "0.1235");
+        assert_eq!(general(0.123_456, 4), "0.1235");
         assert_eq!(general(12345.0, 4), "1.234e+04");
-        assert_eq!(general(0.00001234, 4), "1.234e-05");
+        assert_eq!(general(0.000_012_34, 4), "1.234e-05");
         assert_eq!(general(2.0, 4), "2");
         assert_eq!(python_number(0.8), "0.8");
         assert_eq!(python_number(1.0), "1.0");
-        assert_eq!(round_to(0.12345678, 4), 0.1235);
+        assert_eq!(round_to(0.123_456_78, 4), 0.1235);
         assert_eq!(percent(0.0625), "6.2%");
     }
 
     #[test]
     fn rows_missing_and_drift_are_checked_against_the_baseline() {
-        let watcher = monitor(json!({
+        let watcher = monitor(&json!({
             "name": "scores", "min_rows": 2,
             "rows": {"min": 3, "max_change": 0.5},
             "missing": {"max": 0.2, "max_increase": 0.05},
@@ -1285,7 +1300,7 @@ mod tests {
         for name in ["US", "DE"] {
             for i in 0..200 {
                 country.push(name);
-                let base = (i % 20) as f64 / 20.0;
+                let base = f64::from(i % 20) / 20.0;
                 score.push(if shifted.contains(&name) {
                     base + 5.0
                 } else {
@@ -1298,7 +1313,7 @@ mod tests {
 
     #[test]
     fn segments_are_compared_one_by_one() {
-        let watcher = monitor(json!({
+        let watcher = monitor(&json!({
             "name": "orders", "min_rows": 10, "columns": ["score"],
             "segments": {"column": "country", "top": 5},
         }));

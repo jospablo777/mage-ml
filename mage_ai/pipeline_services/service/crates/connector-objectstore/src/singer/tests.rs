@@ -4,6 +4,7 @@ use arrow_array::{Array, ArrayRef};
 use arrow_schema::{DataType, TimeUnit};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::Value;
+use std::fmt::Write as _;
 
 use super::*;
 
@@ -29,7 +30,7 @@ fn iso_text_is_read_as_pandas_reads_it() {
                     "{text:?}"
                 );
                 assert_eq!(
-                    p.offset_seconds.map(|o| o as i64),
+                    p.offset_seconds.map(i64::from),
                     case["offset"].as_i64(),
                     "{text:?}: offset"
                 );
@@ -66,7 +67,7 @@ fn pyarrow_name(t: &DataType) -> String {
     }
 }
 
-/// datetime.isoformat() of microseconds since 1970.
+/// `datetime.isoformat()` of microseconds since 1970.
 fn isoformat(micros: i64, utc: bool) -> String {
     let seconds = micros.div_euclid(1_000_000);
     let fraction = micros.rem_euclid(1_000_000);
@@ -75,7 +76,7 @@ fn isoformat(micros: i64, utc: bool) -> String {
         .naive_utc();
     let mut out = time.format("%Y-%m-%dT%H:%M:%S").to_string();
     if fraction != 0 {
-        out.push_str(&format!(".{fraction:06}"));
+        let _ = write!(out, ".{fraction:06}");
     }
     if utc {
         out.push_str("+00:00");
@@ -83,7 +84,7 @@ fn isoformat(micros: i64, utc: bool) -> String {
     out
 }
 
-/// A value as the golden's plain() writes pyarrow's to_pylist() of it.
+/// A value as the golden's `plain()` writes pyarrow's `to_pylist()` of it.
 fn plain(array: &ArrayRef, row: usize) -> Value {
     if array.is_null(row) {
         return Value::Null;
@@ -256,7 +257,8 @@ fn settings_name_the_objects_as_python_does() {
     let time = chrono::DateTime::from_timestamp(1_796_300_000, 123_456_000).unwrap();
     let key = objects.key(&time).unwrap();
     assert!(
-        key.starts_with("raw/t/2026/12/03/20261203-") && key.ends_with(".csv"),
+        key.starts_with("raw/t/2026/12/03/20261203-")
+            && std::path::Path::new(&key).extension() == Some("csv".as_ref()),
         "{key}"
     );
     assert_eq!(

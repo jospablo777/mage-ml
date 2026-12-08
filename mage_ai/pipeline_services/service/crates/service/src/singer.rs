@@ -4,6 +4,7 @@
 //! the same JSON lines (`{"caller", "level", "message", "tags", "timestamp", "uuid",
 //! "type": "LOG"}`) on standard output with `--log_to_stdout`, standard error without.
 
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -104,7 +105,7 @@ pub(crate) struct SingerArgs {
     /// Check the connection and exit.
     #[arg(long = "test_connection")]
     test_connection: bool,
-    /// Destination: empty the table before a FULL_TABLE sync, and exit.
+    /// Destination: empty the table before a `FULL_TABLE` sync, and exit.
     #[arg(long = "truncate_table")]
     truncate_table: bool,
     /// Print the connector's config templates: refused, MageML reads them from the
@@ -150,13 +151,17 @@ impl Lines {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default();
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "the low 64 bits of the time seed the generator"
+        )]
         let mut x = (now.as_nanos() as u64) ^ (u64::from(std::process::id()) << 32) ^ self.counter;
         let mut out = String::with_capacity(32);
         for _ in 0..2 {
             x ^= x << 13;
             x ^= x >> 7;
             x ^= x << 17;
-            out.push_str(&format!("{x:016x}"));
+            let _ = write!(out, "{x:016x}");
         }
         out
     }
@@ -192,27 +197,24 @@ impl Output for Lines {
 
     fn state(&mut self, state: &PyValue) -> Result<(), SingerError> {
         let text = format!("{}\n", state.dumps());
-        match &self.state_path {
-            Some(path) => {
-                // Written whole and synced before the rename: a reader, or a restart after a
-                // power loss, finds the old state or the new one, never an empty file.
-                let temporary = path.with_extension("singer.tmp");
-                std::fs::File::create(&temporary)
-                    .and_then(|mut file| {
-                        file.write_all(text.as_bytes())?;
-                        file.sync_all()
-                    })
-                    .and_then(|_| std::fs::rename(&temporary, path))
-                    .map_err(|e| {
-                        SingerError::Invalid(format!("writing the state {}: {e}", path.display()))
-                    })
-            }
-            None => {
-                let mut out = std::io::stdout().lock();
-                out.write_all(text.as_bytes())
-                    .and_then(|_| out.flush())
-                    .map_err(|e| SingerError::Invalid(format!("writing the state: {e}")))
-            }
+        if let Some(path) = &self.state_path {
+            // Written whole and synced before the rename: a reader, or a restart after a
+            // power loss, finds the old state or the new one, never an empty file.
+            let temporary = path.with_extension("singer.tmp");
+            std::fs::File::create(&temporary)
+                .and_then(|mut file| {
+                    file.write_all(text.as_bytes())?;
+                    file.sync_all()
+                })
+                .and_then(|()| std::fs::rename(&temporary, path))
+                .map_err(|e| {
+                    SingerError::Invalid(format!("writing the state {}: {e}", path.display()))
+                })
+        } else {
+            let mut out = std::io::stdout().lock();
+            out.write_all(text.as_bytes())
+                .and_then(|()| out.flush())
+                .map_err(|e| SingerError::Invalid(format!("writing the state: {e}")))
         }
     }
 }
@@ -225,7 +227,7 @@ fn read_json_file(path: &PathBuf, what: &str) -> Result<PyValue, SingerError> {
     })
 }
 
-/// A YAML value as PyYAML's safe_load reads the settings: YAML 1.1's yes/no/on/off are
+/// A YAML value as `PyYAML`'s `safe_load` reads the settings: YAML 1.1's yes/no/on/off are
 /// booleans there.
 fn from_yaml(value: &yaml_rust2::Yaml) -> PyValue {
     use yaml_rust2::Yaml;
@@ -235,8 +237,7 @@ fn from_yaml(value: &yaml_rust2::Yaml) -> PyValue {
         Yaml::Integer(i) => PyValue::Int(i.to_string()),
         Yaml::Real(text) => text
             .parse::<f64>()
-            .map(PyValue::Float)
-            .unwrap_or_else(|_| PyValue::Str(text.clone())),
+            .map_or_else(|_| PyValue::Str(text.clone()), PyValue::Float),
         Yaml::String(s) => match s.as_str() {
             "yes" | "Yes" | "YES" | "on" | "On" | "ON" => PyValue::Bool(true),
             "no" | "No" | "NO" | "off" | "Off" | "OFF" => PyValue::Bool(false),
@@ -350,7 +351,7 @@ impl SingerArgs {
 }
 
 /// Runs the program; blocks, so call it off the runtime's worker threads.
-pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode {
+pub(crate) fn run(args: &SingerArgs, handle: tokio::runtime::Handle) -> ExitCode {
     if args.name == "list" {
         let names = match args.role {
             Role::Source => SOURCES,
@@ -360,7 +361,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
         return ExitCode::SUCCESS;
     }
     let caller = match (args.role, args.name.as_str()) {
-        (Role::Destination, "postgresql") | (Role::Source, "postgresql") => "PostgreSQL",
+        (Role::Destination | Role::Source, "postgresql") => "PostgreSQL",
         (Role::Destination, "amplitude") => "Amplitude",
         (Role::Destination, "trino") if DESTINATIONS.contains(&"trino") => "Trino",
         (Role::Source, "api") => "Api",
@@ -418,8 +419,8 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
     let empty = PyValue::Dict(Vec::new());
     lines.log("INFO", &format!("{caller} process started."), empty.clone());
     let result = match args.role {
-        Role::Destination => destination(&args, &mut lines, handle),
-        Role::Source => source(&args, &mut lines, handle),
+        Role::Destination => destination(args, &mut lines, handle),
+        Role::Source => source(args, &mut lines, handle),
     };
     // An SSH tunnel's unchecked host key, to be pinned.
     #[cfg(feature = "mysql")]
@@ -455,7 +456,7 @@ pub(crate) fn run(args: SingerArgs, handle: tokio::runtime::Handle) -> ExitCode 
     }
 }
 
-fn parse_json(text: &Option<String>, flag: &str) -> Result<Option<PyValue>, SingerError> {
+fn parse_json(text: Option<&String>, flag: &str) -> Result<Option<PyValue>, SingerError> {
     text.as_ref()
         .map(|t| {
             PyValue::parse(t).map_err(|e| SingerError::Invalid(format!("{flag} is not JSON: {e}")))
@@ -463,6 +464,18 @@ fn parse_json(text: &Option<String>, flag: &str) -> Result<Option<PyValue>, Sing
         .transpose()
 }
 
+#[cfg_attr(
+    not(any(
+        feature = "mongodb",
+        feature = "sftp",
+        feature = "dynamodb",
+        feature = "object-store"
+    )),
+    allow(
+        clippy::needless_pass_by_value,
+        reason = "the sources' builds move the handle"
+    )
+)]
 fn source(
     args: &SingerArgs,
     lines: &mut Lines,
@@ -474,15 +487,18 @@ fn source(
         ));
     }
     let config = args.config()?;
-    let selected: Option<Vec<String>> =
-        parse_json(&args.selected_streams_json, "--selected_streams_json")?.and_then(|s| {
-            s.as_list().map(|items| {
-                items
-                    .iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-        });
+    let selected: Option<Vec<String>> = parse_json(
+        args.selected_streams_json.as_ref(),
+        "--selected_streams_json",
+    )?
+    .and_then(|s| {
+        s.as_list().map(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+    });
     let name = args.name.as_str();
     #[cfg(feature = "mongodb")]
     if name == "mongodb" {
@@ -504,7 +520,7 @@ fn source(
         return file_source(args, lines, &config, selected.as_deref(), handle);
     }
     if args.test_connection {
-        return source_mode(name, &handle, &config, Mode::TestConnection);
+        return source_mode(name, &handle, &config, &Mode::TestConnection);
     }
     if args.discover {
         let mode = if args.discover_streams {
@@ -512,7 +528,7 @@ fn source(
         } else {
             Mode::Catalog(selected.as_deref())
         };
-        return source_mode(name, &handle, &config, mode);
+        return source_mode(name, &handle, &config, &mode);
     }
     let mut catalog = args.catalog()?.ok_or_else(|| {
         SingerError::Invalid("The source needs a catalog (--catalog or --catalog_json).".into())
@@ -530,9 +546,10 @@ fn source(
     // As parse_args: the --state file first, else --state_json.
     let state = match &args.state {
         Some(path) => Some(read_json_file(path, "state")?),
-        None => parse_json(&args.state_json, "--state_json")?,
+        None => parse_json(args.state_json.as_ref(), "--state_json")?,
     };
-    let query = parse_json(&args.query_json, "--query_json")?.unwrap_or(PyValue::Dict(Vec::new()));
+    let query =
+        parse_json(args.query_json.as_ref(), "--query_json")?.unwrap_or(PyValue::Dict(Vec::new()));
     let request = Request {
         config: &config,
         catalog: &catalog,
@@ -548,7 +565,7 @@ fn source(
     }
     if args.count_records {
         // As Python prints them: [{"count", "id", "stream"}, ...].
-        let counts = count_source(name, &handle, request)?;
+        let counts = count_source(name, &handle, &request)?;
         let list = PyValue::List(
             counts
                 .into_iter()
@@ -565,25 +582,22 @@ fn source(
         // A line of its own: log lines may follow it on standard output.
         return stdout
             .write_all(format!("{}\n", list.dumps()).as_bytes())
-            .and_then(|_| stdout.flush())
+            .and_then(|()| stdout.flush())
             .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")));
     }
     let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
-    let counts = match &args.output_file_path {
-        Some(path) => {
-            let file = std::fs::File::create(path)
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
-            let counts = sync_source(name, &handle, request, &mut out, &mut log)?;
-            out.flush()
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            counts
-        }
-        None => {
-            let stdout = std::io::stdout();
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
-            sync_source(name, &handle, request, &mut out, &mut log)?
-        }
+    let counts = if let Some(path) = &args.output_file_path {
+        let file = std::fs::File::create(path)
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+        let counts = sync_source(name, &handle, &request, &mut out, &mut log)?;
+        out.flush()
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        counts
+    } else {
+        let stdout = std::io::stdout();
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+        sync_source(name, &handle, &request, &mut out, &mut log)?
     };
     for (stream, count) in counts {
         lines.log(
@@ -599,7 +613,7 @@ fn source(
 }
 
 /// The sample lines: each stream's records as the frame Python made of them
-/// (`frame_from_records(rows, properties).to_json(...)`).
+/// (`frame_from_records(rows, properties).to_json(...`)).
 fn write_samples(
     catalog: &PyValue,
     samples: Vec<(String, Vec<PyValue>)>,
@@ -636,7 +650,7 @@ fn write_samples(
 }
 
 /// `--count_records` of a source whose Python program counted nothing (base.py's
-/// count_records): 0 for each selected stream named.
+/// `count_records`): 0 for each selected stream named.
 fn zero_counts(catalog: &PyValue, selected: Option<&[String]>) -> PyValue {
     let counts = catalog
         .get("streams")
@@ -689,7 +703,7 @@ fn api_source(
         let mut stdout = std::io::stdout().lock();
         stdout
             .write_all(format!("{text}\n").as_bytes())
-            .and_then(|_| stdout.flush())
+            .and_then(|()| stdout.flush())
             .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
     };
     let source = ApiSource::new(config)?;
@@ -729,7 +743,7 @@ fn api_source(
     }
     let state = match &args.state {
         Some(path) => Some(read_json_file(path, "state")?),
-        None => parse_json(&args.state_json, "--state_json")?,
+        None => parse_json(args.state_json.as_ref(), "--state_json")?,
     };
     if args.load_sample_data {
         let streams = selected.map(<[String]>::to_vec).unwrap_or_default();
@@ -739,21 +753,18 @@ fn api_source(
         return print(zero_counts(&catalog, selected).dumps());
     }
     let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
-    let counts = match &args.output_file_path {
-        Some(path) => {
-            let file = std::fs::File::create(path)
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
-            let counts = source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?;
-            out.flush()
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            counts
-        }
-        None => {
-            let stdout = std::io::stdout();
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
-            source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?
-        }
+    let counts = if let Some(path) = &args.output_file_path {
+        let file = std::fs::File::create(path)
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+        let counts = source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?;
+        out.flush()
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        counts
+    } else {
+        let stdout = std::io::stdout();
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+        source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?
     };
     for (stream, count) in counts {
         lines.log(
@@ -784,7 +795,7 @@ fn dynamodb_source(
         let mut stdout = std::io::stdout().lock();
         stdout
             .write_all(format!("{text}\n").as_bytes())
-            .and_then(|_| stdout.flush())
+            .and_then(|()| stdout.flush())
             .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
     };
     let source = DynamoSource::connect(handle, config)?;
@@ -815,7 +826,7 @@ fn dynamodb_source(
     }
     let state = match &args.state {
         Some(path) => Some(read_json_file(path, "state")?),
-        None => parse_json(&args.state_json, "--state_json")?,
+        None => parse_json(args.state_json.as_ref(), "--state_json")?,
     };
     if args.load_sample_data {
         let streams = selected.map(<[String]>::to_vec).unwrap_or_default();
@@ -826,21 +837,18 @@ fn dynamodb_source(
         return print(zero_counts(&catalog, selected).dumps());
     }
     let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
-    let counts = match &args.output_file_path {
-        Some(path) => {
-            let file = std::fs::File::create(path)
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
-            let counts = source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?;
-            out.flush()
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            counts
-        }
-        None => {
-            let stdout = std::io::stdout();
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
-            source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?
-        }
+    let counts = if let Some(path) = &args.output_file_path {
+        let file = std::fs::File::create(path)
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+        let counts = source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?;
+        out.flush()
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        counts
+    } else {
+        let stdout = std::io::stdout();
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+        source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?
     };
     for (stream, count) in counts {
         lines.log(
@@ -869,7 +877,7 @@ fn sftp_source(
         let mut stdout = std::io::stdout().lock();
         stdout
             .write_all(format!("{text}\n").as_bytes())
-            .and_then(|_| stdout.flush())
+            .and_then(|()| stdout.flush())
             .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
     };
     let source = SftpSource::connect(handle, config)?;
@@ -910,7 +918,7 @@ fn sftp_source(
     }
     let state = match &args.state {
         Some(path) => Some(read_json_file(path, "state")?),
-        None => parse_json(&args.state_json, "--state_json")?,
+        None => parse_json(args.state_json.as_ref(), "--state_json")?,
     };
     if args.load_sample_data {
         let streams = selected.map(<[String]>::to_vec).unwrap_or_default();
@@ -936,21 +944,18 @@ fn sftp_source(
         catalog.set("streams", PyValue::List(kept));
     }
     let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
-    let counts = match &args.output_file_path {
-        Some(path) => {
-            let file = std::fs::File::create(path)
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
-            let counts = source.sync(&catalog, state.as_ref(), &mut out, &mut log)?;
-            out.flush()
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            counts
-        }
-        None => {
-            let stdout = std::io::stdout();
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
-            source.sync(&catalog, state.as_ref(), &mut out, &mut log)?
-        }
+    let counts = if let Some(path) = &args.output_file_path {
+        let file = std::fs::File::create(path)
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+        let counts = source.sync(&catalog, state.as_ref(), &mut out, &mut log)?;
+        out.flush()
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        counts
+    } else {
+        let stdout = std::io::stdout();
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+        source.sync(&catalog, state.as_ref(), &mut out, &mut log)?
     };
     for (stream, count) in counts {
         lines.log(
@@ -987,7 +992,7 @@ fn file_source(
         let mut stdout = std::io::stdout().lock();
         stdout
             .write_all(format!("{text}\n").as_bytes())
-            .and_then(|_| stdout.flush())
+            .and_then(|()| stdout.flush())
             .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
     };
     if args.test_connection {
@@ -1025,7 +1030,7 @@ fn file_source(
     }
     let state = match &args.state {
         Some(path) => Some(read_json_file(path, "state")?),
-        None => parse_json(&args.state_json, "--state_json")?,
+        None => parse_json(args.state_json.as_ref(), "--state_json")?,
     };
     if args.load_sample_data {
         let streams = selected.map(<[String]>::to_vec).unwrap_or_default();
@@ -1036,21 +1041,18 @@ fn file_source(
         return print(zero_counts(&catalog, selected).dumps());
     }
     let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
-    let counts = match &args.output_file_path {
-        Some(path) => {
-            let file = std::fs::File::create(path)
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
-            let counts = source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?;
-            out.flush()
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            counts
-        }
-        None => {
-            let stdout = std::io::stdout();
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
-            source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?
-        }
+    let counts = if let Some(path) = &args.output_file_path {
+        let file = std::fs::File::create(path)
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+        let counts = source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?;
+        out.flush()
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        counts
+    } else {
+        let stdout = std::io::stdout();
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+        source.sync(&catalog, state.as_ref(), selected, &mut out, &mut log)?
     };
     for (stream, count) in counts {
         lines.log(
@@ -1081,7 +1083,7 @@ fn mongodb_source(
         let mut stdout = std::io::stdout().lock();
         stdout
             .write_all(format!("{text}\n").as_bytes())
-            .and_then(|_| stdout.flush())
+            .and_then(|()| stdout.flush())
             .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
     };
     if args.test_connection {
@@ -1105,9 +1107,9 @@ fn mongodb_source(
     })?;
     let state = match &args.state {
         Some(path) => Some(read_json_file(path, "state")?),
-        None => parse_json(&args.state_json, "--state_json")?,
+        None => parse_json(args.state_json.as_ref(), "--state_json")?,
     };
-    let query = parse_json(&args.query_json, "--query_json")?;
+    let query = parse_json(args.query_json.as_ref(), "--query_json")?;
     let empty = PyValue::Dict(Vec::new());
     let streams: Vec<&PyValue> = catalog
         .get("streams")
@@ -1188,21 +1190,18 @@ fn mongodb_source(
         ),
     );
     let mut log = |level: &str, message: &str, tags: PyValue| lines.log(level, message, tags);
-    let counts = match &args.output_file_path {
-        Some(path) => {
-            let file = std::fs::File::create(path)
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
-            let counts = source.sync(&chosen, state.as_ref(), &mut out, &mut log)?;
-            out.flush()
-                .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
-            counts
-        }
-        None => {
-            let stdout = std::io::stdout();
-            let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
-            source.sync(&chosen, state.as_ref(), &mut out, &mut log)?
-        }
+    let counts = if let Some(path) = &args.output_file_path {
+        let file = std::fs::File::create(path)
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+        let counts = source.sync(&chosen, state.as_ref(), &mut out, &mut log)?;
+        out.flush()
+            .map_err(|e| SingerError::Invalid(format!("writing {}: {e}", path.display())))?;
+        counts
+    } else {
+        let stdout = std::io::stdout();
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+        source.sync(&chosen, state.as_ref(), &mut out, &mut log)?
     };
     for (stream, count) in counts {
         lines.log(
@@ -1258,20 +1257,20 @@ fn source_mode(
     name: &str,
     handle: &tokio::runtime::Handle,
     config: &PyValue,
-    mode: Mode<'_>,
+    mode: &Mode<'_>,
 ) -> Result<(), SingerError> {
     use mage_singer::discovery::{catalog, dumps_indented, stream_list};
     let (discover, test) = source_programs(name);
     let text = match mode {
         Mode::TestConnection => return test(handle, config),
-        Mode::Catalog(streams) => dumps_indented(&catalog(&discover(handle, config, streams)?)),
+        Mode::Catalog(streams) => dumps_indented(&catalog(&discover(handle, config, *streams)?)),
         Mode::Streams => stream_list(&discover(handle, config, None)?).dumps(),
     };
     let mut stdout = std::io::stdout().lock();
     // Ended by a newline: log lines may follow it on standard output (--log_to_stdout).
     stdout
         .write_all(format!("{text}\n").as_bytes())
-        .and_then(|_| stdout.flush())
+        .and_then(|()| stdout.flush())
         .map_err(|e| SingerError::Invalid(format!("writing the output: {e}")))
 }
 
@@ -1308,7 +1307,7 @@ fn sample_source(
 fn count_source(
     name: &str,
     handle: &tokio::runtime::Handle,
-    r: Request<'_>,
+    r: &Request<'_>,
 ) -> Result<Vec<(String, u64)>, SingerError> {
     match name {
         #[cfg(feature = "mysql")]
@@ -1316,7 +1315,7 @@ fn count_source(
             use mage_connector_mysql::singer_source::{SourceRequest, count_records};
             count_records(
                 handle,
-                SourceRequest {
+                &SourceRequest {
                     config: r.config,
                     catalog: r.catalog,
                     state: r.state,
@@ -1330,7 +1329,7 @@ fn count_source(
             use mage_connector_mssql::singer_source::{SourceRequest, count_records};
             count_records(
                 handle,
-                SourceRequest {
+                &SourceRequest {
                     config: r.config,
                     catalog: r.catalog,
                     state: r.state,
@@ -1343,7 +1342,7 @@ fn count_source(
             use mage_connector_postgres::singer_source::{SourceRequest, count_records};
             count_records(
                 handle,
-                SourceRequest {
+                &SourceRequest {
                     config: r.config,
                     catalog: r.catalog,
                     state: r.state,
@@ -1358,7 +1357,7 @@ fn count_source(
 fn sync_source(
     name: &str,
     handle: &tokio::runtime::Handle,
-    r: Request<'_>,
+    r: &Request<'_>,
     out: &mut dyn Write,
     log: mage_singer::source::Log<'_>,
 ) -> Result<mage_singer::source::Counts, SingerError> {
@@ -1373,7 +1372,7 @@ fn sync_source(
                 query: r.query,
                 selected_streams: r.selected_streams,
             };
-            sync(handle, request, out, log)
+            sync(handle, &request, out, log)
         }
         #[cfg(feature = "mssql")]
         "mssql" => {
@@ -1385,7 +1384,7 @@ fn sync_source(
                 query: r.query,
                 selected_streams: r.selected_streams,
             };
-            sync(handle, request, out, log)
+            sync(handle, &request, out, log)
         }
         _ => {
             use mage_connector_postgres::singer_source::{SourceRequest, sync};
@@ -1396,7 +1395,7 @@ fn sync_source(
                 query: r.query,
                 selected_streams: r.selected_streams,
             };
-            sync(handle, request, out, log)
+            sync(handle, &request, out, log)
         }
     }
 }
@@ -1700,7 +1699,7 @@ fn write_destination<W: mage_singer::destination::Writer>(
             let file = std::fs::File::open(path).map_err(|e| {
                 SingerError::Invalid(format!("reading the input {}: {e}", path.display()))
             })?;
-            let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+            let size = file.metadata().map_or(0, |m| m.len());
             lines.log(
                 "INFO",
                 &format!(

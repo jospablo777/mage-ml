@@ -1,6 +1,9 @@
 //! Block outputs of a run: inline values, Arrow IPC frames as rows, and shared outputs.
 
-use super::*;
+use super::{
+    Access, ApiError, ApiResult, AppState, Deserialize, HeaderMap, IntoResponse, Json, Path, Query,
+    Response, RunDetail, State, StatusCode, Value, authorize, header, json,
+};
 
 /// Largest output a run's response carries; larger ones are read from `output_url`.
 pub(crate) const MAX_INLINE_OUTPUT: u64 = 8 * 1024 * 1024;
@@ -20,19 +23,16 @@ pub(crate) async fn inline_output(
         // endpoint reads it. It answered 403 (I-920); when the history has no copy (larger
         // than MAGE_SERVICE_SHARED_OUTPUT_MB), the run still completed: the URL says where.
         Err(error) if matches!(error.0, StatusCode::GONE | StatusCode::FORBIDDEN) => {
-            match shared_output(state, &detail.run.id, block, 0, record, error) {
-                Ok(path) => path,
-                Err(_) => {
-                    body["output_url"] = json!(url);
-                    return Ok(());
-                }
+            if let Ok(path) = shared_output(state, &detail.run.id, block, 0, record, error) {
+                path
+            } else {
+                body["output_url"] = json!(url);
+                return Ok(());
             }
         }
         Err(error) => return Err(error),
     };
-    let small = std::fs::metadata(&path)
-        .map(|m| m.len() <= MAX_INLINE_OUTPUT)
-        .unwrap_or(false);
+    let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_INLINE_OUTPUT);
     let rows = if small && is_ipc_frame(record) {
         let path = path.clone();
         tokio::task::spawn_blocking(move || ipc_rows_json(&path))
@@ -217,7 +217,7 @@ pub(crate) struct OutputQuery {
     format: Option<String>,
 }
 
-/// A block's stored output, as its file: JSON, an Arrow IPC file, Parquet or NumPy.
+/// A block's stored output, as its file: JSON, an Arrow IPC file, Parquet or `NumPy`.
 pub(crate) async fn output(
     State(state): State<AppState>,
     Path(id): Path<String>,

@@ -99,7 +99,9 @@ fn api_version(
         Some(other) => return Err(bad(other.to_string())),
     };
     if parts.is_empty() || parts.len() > 4 {
-        return Err(bad(value.map(|v| v.to_string()).unwrap_or_default()));
+        return Err(bad(value
+            .map(std::string::ToString::to_string)
+            .unwrap_or_default()));
     }
     if parts.as_slice() >= [0, 10].as_slice() {
         return Ok(Vec::new());
@@ -139,7 +141,11 @@ impl SingerKafka {
             .client()
             .fetch_metadata(Some(&self.topic), Duration::from_secs(30))
             .map_err(|e| SingerError::Retryable(format!("Kafka: {e}")))?;
-        match metadata.topics().first().and_then(|t| t.error()) {
+        match metadata
+            .topics()
+            .first()
+            .and_then(rdkafka::metadata::MetadataTopic::error)
+        {
             None => Ok(()),
             Some(e) => Err(invalid(format!("Kafka topic {}: {e:?}", self.topic))),
         }
@@ -176,7 +182,7 @@ fn encode_all(
 ) -> Result<Vec<Encoded>, SingerError> {
     let chunks = records.len().div_ceil(CHUNK);
     let workers = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
+        .map_or(4, std::num::NonZero::get)
         .clamp(1, 8)
         .min(chunks.max(1));
     let failed = AtomicBool::new(false);
@@ -214,6 +220,10 @@ fn encode_all(
 
 /// A failed delivery: a missing topic or a refused message fails at once; the rest (the
 /// broker gone, a timeout) is retried, which may send a batch's delivered messages again.
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "used as map_err(delivery_error)"
+)]
 fn delivery_error(error: KafkaError) -> SingerError {
     let message = format!("Kafka delivery: {error}");
     match error.rdkafka_error_code() {

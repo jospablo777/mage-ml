@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+mage-num = { path = "../num" }
 mage-stream-ports = { path = "../stream-ports" }
 mage-singer = { path = "../singer" }
 mage-ssh-tunnel = { path = "../ssh-tunnel" }
@@ -23,3 +24,6 @@ mysql_common = { version = "0.37", default-features = false, features = ["binlog
 [dev-dependencies]
 tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "time", "sync"] }
 tempfile = "3"
+
+[lints]
+workspace = true

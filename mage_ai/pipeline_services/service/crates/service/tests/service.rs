@@ -3,6 +3,7 @@
 //! Blocks here use only Python's standard library, so the tests need `python3` and nothing
 //! else. `MAGE_SERVICE_TEST_PYTHON` picks another interpreter.
 
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -258,8 +259,10 @@ impl Service {
     ) -> std::io::Result<(u16, Value)> {
         let extra: String = headers
             .iter()
-            .map(|(name, value)| format!("{name}: {value}\r\n"))
-            .collect();
+            .fold(String::new(), |mut out, (name, value)| {
+                let _ = write!(out, "{name}: {value}\r\n");
+                out
+            });
         let mut stream = TcpStream::connect(("127.0.0.1", self.port))?;
         stream.set_read_timeout(Some(Duration::from_secs(120)))?;
         let auth = token
@@ -274,19 +277,15 @@ impl Service {
         let mut response = String::new();
         stream.read_to_string(&mut response)?;
         let status = response[9..12].parse().unwrap_or(0);
-        let text = response
-            .split_once("\r\n\r\n")
-            .map(|(_, b)| b)
-            .unwrap_or("");
+        let text = response.split_once("\r\n\r\n").map_or("", |(_, b)| b);
         Ok((
             status,
             serde_json::from_str(text).unwrap_or(Value::String(text.into())),
         ))
     }
 
-    fn post(&self, path: &str, body: Value) -> (u16, Value) {
-        self.request("POST", path, Some(TOKEN), Some(&body))
-            .unwrap()
+    fn post(&self, path: &str, body: &Value) -> (u16, Value) {
+        self.request("POST", path, Some(TOKEN), Some(body)).unwrap()
     }
 
     fn get(&self, path: &str) -> (u16, Value) {
@@ -346,7 +345,7 @@ fn runs_complete_and_return_their_blocks_when_waited_for() {
 
     let (status, run) = service.post(
         "/v1/pipelines/sum/runs?wait=60",
-        json!({"variables": {"n": 5}}),
+        &json!({"variables": {"n": 5}}),
     );
     assert_eq!(status, 201, "{run}");
     assert_eq!(run["status"], "completed", "{run}");
@@ -396,14 +395,14 @@ fn runs_complete_and_return_their_blocks_when_waited_for() {
     // The same idempotency key returns the first run.
     let (first_status, first) = service.post(
         "/v1/pipelines/sum/runs?wait=60",
-        json!({"idempotency_key": "k1"}),
+        &json!({"idempotency_key": "k1"}),
     );
     let (again_status, again) =
-        service.post("/v1/pipelines/sum/runs", json!({"idempotency_key": "k1"}));
+        service.post("/v1/pipelines/sum/runs", &json!({"idempotency_key": "k1"}));
     assert_eq!((first_status, again_status), (201, 200));
     assert_eq!(first["id"], again["id"]);
 
-    let (status, _) = service.post("/v1/pipelines/missing/runs", json!({}));
+    let (status, _) = service.post("/v1/pipelines/missing/runs", &json!({}));
     assert_eq!(status, 404);
 }
 
@@ -445,7 +444,7 @@ fn a_run_answers_with_a_blocks_output() {
 
     let (status, run) = service.post(
         "/v1/pipelines/sum/runs?wait=60&output=total",
-        json!({"variables": {"n": 5}}),
+        &json!({"variables": {"n": 5}}),
     );
     assert_eq!(status, 201, "{run}");
     assert_eq!(run["output"], json!({"total": 10}), "{run}");
@@ -473,7 +472,7 @@ fn a_run_answers_with_a_blocks_output() {
     );
 
     // A pickled output is not served: the response points at it and the URL says why.
-    let (_, run) = service.post("/v1/pipelines/thing/runs?wait=60&output=thing", json!({}));
+    let (_, run) = service.post("/v1/pipelines/thing/runs?wait=60&output=thing", &json!({}));
     assert!(run.get("output").is_none(), "{run}");
     let url = run["output_url"].as_str().unwrap().to_string();
     let (status, error) = service.get(&url);
@@ -527,12 +526,12 @@ fn retries_recover_and_failures_stop_downstream_blocks() {
 
     let (_, run) = service.post(
         "/v1/pipelines/retry/runs?wait=60",
-        json!({"variables": {"marker_dir": markers}}),
+        &json!({"variables": {"marker_dir": markers}}),
     );
     assert_eq!(run["status"], "completed", "{run}");
     assert_eq!(run["blocks"][1]["attempts"], 3);
 
-    let (_, run) = service.post("/v1/pipelines/fails/runs?wait=60", json!({}));
+    let (_, run) = service.post("/v1/pipelines/fails/runs?wait=60", &json!({}));
     assert_eq!(run["status"], "failed");
     assert!(
         run["error"]
@@ -572,7 +571,7 @@ fn a_cancelled_run_stops_its_block_process() {
 
     let (_, run) = service.post(
         "/v1/pipelines/slow/runs",
-        json!({"variables": {"marker_dir": markers, "seconds": 60}}),
+        &json!({"variables": {"marker_dir": markers, "seconds": 60}}),
     );
     let id = run["id"].as_str().unwrap().to_string();
     let pid_file = markers.join("pid");
@@ -583,7 +582,7 @@ fn a_cancelled_run_stops_its_block_process() {
     }
     let pid = std::fs::read_to_string(&pid_file).unwrap();
 
-    let (status, body) = service.post(&format!("/v1/runs/{id}/cancel"), json!({}));
+    let (status, body) = service.post(&format!("/v1/runs/{id}/cancel"), &json!({}));
     assert_eq!((status, body["cancelling"].clone()), (200, json!(true)));
     let run = wait_status(&service, &id, "cancelled");
     assert_eq!(run["blocks"][1]["status"], "cancelled", "{run}");
@@ -595,7 +594,7 @@ fn a_cancelled_run_stops_its_block_process() {
     assert!(!alive, "the block's worker process is still running");
 
     // The service runs the next run normally.
-    let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", json!({}));
+    let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", &json!({}));
     assert_eq!(run["status"], "completed");
 }
 
@@ -604,13 +603,12 @@ fn footprint(pid: u32) -> (usize, u64) {
     let files = Command::new("lsof")
         .args(["-n", "-P", "-p", &pid.to_string()])
         .output()
-        .map(|o| {
+        .map_or(0, |o| {
             String::from_utf8_lossy(&o.stdout)
                 .lines()
                 .count()
                 .saturating_sub(1)
-        })
-        .unwrap_or(0);
+        });
     let rss = Command::new("ps")
         .args(["-o", "rss=", "-p", &pid.to_string()])
         .output()
@@ -627,7 +625,7 @@ fn many_runs_leave_no_files_open_and_memory_steady() {
     let pid = service.child.as_ref().unwrap().id();
     let run = |count: usize| {
         for _ in 0..count {
-            let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", json!({}));
+            let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", &json!({}));
             assert_eq!(run["status"], "completed", "{run}");
         }
     };
@@ -651,7 +649,7 @@ fn many_runs_leave_no_files_open_and_memory_steady() {
 #[test]
 fn a_long_stream_leaves_no_files_open_and_memory_steady() {
     let mut service = Service::with_manifest(
-        &webhook_manifest(json!({}), 1 << 20),
+        &webhook_manifest(&json!({}), 1 << 20),
         &[("transformers/tag.py", TAG_BLOCK)],
     );
     service.start(&[("MAGE_SERVICE_INGEST_TOKEN", "ingest-secret")]);
@@ -693,7 +691,7 @@ fn a_long_stream_leaves_no_files_open_and_memory_steady() {
     );
 }
 
-/// A full disk under the run history and outputs (MAGE_TEST_SMALL_DISK: a folder on a small
+/// A full disk under the run history and outputs (`MAGE_TEST_SMALL_DISK`: a folder on a small
 /// volume, as a disk image makes): runs fail and say why instead of hanging, the service keeps
 /// answering, and once there is room again runs complete.
 #[test]
@@ -706,7 +704,7 @@ fn a_full_disk_fails_runs_with_a_reason_and_the_service_recovers() {
     let _ = std::fs::remove_dir_all(&data);
     let mut service = Service::create(false);
     service.start(&[("MAGE_SERVICE_DATA", data.to_str().unwrap())]);
-    let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", json!({}));
+    let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", &json!({}));
     assert_eq!(run["status"], "completed", "{run}");
     // Fill the volume, leaving almost nothing.
     let filler = PathBuf::from(&disk).join("filler");
@@ -721,7 +719,7 @@ fn a_full_disk_fails_runs_with_a_reason_and_the_service_recovers() {
     let mut stuck = None;
     let mut refused = None;
     for _ in 0..30 {
-        let (status, run) = service.post("/v1/pipelines/sum/runs?wait=5", json!({}));
+        let (status, run) = service.post("/v1/pipelines/sum/runs?wait=5", &json!({}));
         if status >= 400 {
             refused = Some(run);
             break;
@@ -760,12 +758,12 @@ fn a_full_disk_fails_runs_with_a_reason_and_the_service_recovers() {
             std::thread::sleep(Duration::from_millis(500));
         }
     }
-    let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", json!({}));
+    let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", &json!({}));
     assert_eq!(run["status"], "completed", "{run}\n{}", log());
     let _ = std::fs::remove_dir_all(&data);
 }
 
-/// A stream sink writing files to a full disk (MAGE_TEST_SMALL_DISK): its writes fail and are
+/// A stream sink writing files to a full disk (`MAGE_TEST_SMALL_DISK`): its writes fail and are
 /// tried again, the service stays healthy, and once there is room the batch is written whole.
 #[test]
 fn a_stream_sink_on_a_full_disk_writes_its_batch_once_there_is_room() {
@@ -776,7 +774,7 @@ fn a_stream_sink_on_a_full_disk_writes_its_batch_once_there_is_room() {
     let out = PathBuf::from(&disk).join(format!("files_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out).unwrap();
-    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    let mut manifest = webhook_manifest(&json!({}), 1 << 20);
     manifest["pipelines"][0]["stream"]["sinks"][0] = json!({
         "name": "out", "kind": "object_storage", "after": "tag",
         "config": {"url": format!("file://{}", out.display()), "format": "jsonl"}
@@ -819,7 +817,7 @@ fn a_stream_sink_on_a_full_disk_writes_its_batch_once_there_is_room() {
                 }
             }
         }
-        ids.sort();
+        ids.sort_unstable();
         ids
     };
     let deadline = Instant::now() + Duration::from_secs(90);
@@ -844,7 +842,7 @@ fn a_killed_service_leaves_no_block_process_running() {
     let markers = service.markers();
     service.post(
         "/v1/pipelines/slow/runs",
-        json!({"variables": {"marker_dir": markers, "seconds": 120}}),
+        &json!({"variables": {"marker_dir": markers, "seconds": 120}}),
     );
     let pid_file = markers.join("pid");
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -881,7 +879,7 @@ fn a_killed_service_marks_its_running_run_failed_when_it_starts_again() {
     let markers = service.markers();
     let (_, run) = service.post(
         "/v1/pipelines/slow/runs",
-        json!({"variables": {"marker_dir": markers, "seconds": 60}}),
+        &json!({"variables": {"marker_dir": markers, "seconds": 60}}),
     );
     let id = run["id"].as_str().unwrap().to_string();
     wait_status(&service, &id, "running");
@@ -906,7 +904,7 @@ fn sigterm_lets_a_short_run_finish_and_stops_a_long_one() {
     let markers = service.markers();
     let (_, run) = service.post(
         "/v1/pipelines/slow/runs",
-        json!({"variables": {"marker_dir": markers, "seconds": 0.5}}),
+        &json!({"variables": {"marker_dir": markers, "seconds": 0.5}}),
     );
     let id = run["id"].as_str().unwrap().to_string();
     wait_status(&service, &id, "running");
@@ -917,7 +915,7 @@ fn sigterm_lets_a_short_run_finish_and_stops_a_long_one() {
 
     let (_, run) = service.post(
         "/v1/pipelines/slow/runs",
-        json!({"variables": {"marker_dir": markers, "seconds": 60}}),
+        &json!({"variables": {"marker_dir": markers, "seconds": 60}}),
     );
     let id = run["id"].as_str().unwrap().to_string();
     wait_status(&service, &id, "running");
@@ -962,6 +960,7 @@ fn a_service_stops_when_the_process_that_started_it_is_killed() {
     )
     .unwrap();
     let pid: libc::pid_t = line.trim().parse().unwrap();
+    // SAFETY: signal 0 only checks that the process exists; kill has no memory effects.
     let alive = |pid| unsafe { libc::kill(pid, 0) } == 0;
     let deadline = Instant::now() + Duration::from_secs(60);
     while listening_port(&std::fs::read_to_string(&log_path).unwrap_or_default()).is_none() {
@@ -977,6 +976,7 @@ fn a_service_stops_when_the_process_that_started_it_is_killed() {
     let deadline = Instant::now() + Duration::from_secs(10);
     while alive(pid) {
         if Instant::now() > deadline {
+            // SAFETY: kill of the service's pid, which this test started.
             unsafe { libc::kill(pid, libc::SIGKILL) };
             panic!("the service runs on after its starter was killed");
         }
@@ -996,7 +996,7 @@ fn a_condition_skips_its_block_and_the_blocks_after_it() {
 
     let (_, run) = service.post(
         "/v1/pipelines/gated/runs?wait=60",
-        json!({"variables": {"gate": "closed"}}),
+        &json!({"variables": {"gate": "closed"}}),
     );
     assert_eq!(run["status"], "completed", "{run}");
     let statuses: Vec<_> = run["blocks"]
@@ -1025,7 +1025,7 @@ fn a_condition_skips_its_block_and_the_blocks_after_it() {
     // With the gate open the Rust block's program runs, and this one fails.
     let (_, run) = service.post(
         "/v1/pipelines/gated/runs?wait=60",
-        json!({"variables": {"gate": "open"}}),
+        &json!({"variables": {"gate": "open"}}),
     );
     assert_eq!(run["status"], "failed", "{run}");
     assert_eq!(run["blocks"][1]["status"], "failed", "{run}");
@@ -1056,7 +1056,7 @@ fn a_finished_run_starts_the_pipelines_that_follow_it() {
     let mut service = Service::create(false);
     service.start(&[]);
 
-    let (status, run) = service.post("/v1/pipelines/thing/runs?wait=60", json!({}));
+    let (status, run) = service.post("/v1/pipelines/thing/runs?wait=60", &json!({}));
     assert_eq!(status, 201, "{run}");
     assert_eq!(run["status"], "completed");
     let followed = wait_for_runs(&service, "pipeline=follow&status=completed", 1);
@@ -1078,7 +1078,7 @@ fn a_finished_run_starts_the_pipelines_that_follow_it() {
     );
 
     // A failed run starts only the pipeline that follows failures.
-    let (_, failed) = service.post("/v1/pipelines/fails/runs?wait=60", json!({}));
+    let (_, failed) = service.post("/v1/pipelines/fails/runs?wait=60", &json!({}));
     assert_eq!(failed["status"], "failed");
     let after_failure = wait_for_runs(&service, "pipeline=on_failure", 1);
     assert_eq!(after_failure[0]["source"], "after:fails");
@@ -1144,7 +1144,7 @@ fn a_once_trigger_runs_once_when_schedules_are_on() {
 fn block_environment(service: &Service) -> Vec<String> {
     let (status, run) = service.post(
         "/v1/pipelines/environ/runs?wait=60&output=environ",
-        json!({}),
+        &json!({}),
     );
     assert_eq!(status, 201, "{run}");
     serde_json::from_value(run["output"]["names"].clone()).expect("a list of names")
@@ -1216,18 +1216,18 @@ fn a_block_cannot_read_or_reach_the_worker_protocol() {
     let mut service = Service::create(false);
     service.start(&[]);
 
-    let (status, run) = service.post("/v1/pipelines/probe/runs?wait=60&output=probe", json!({}));
+    let (status, run) = service.post("/v1/pipelines/probe/runs?wait=60&output=probe", &json!({}));
 
     assert_eq!(status, 201, "{run}");
     assert_eq!(run["output"], json!({"stdin": "eof", "child": 0}), "{run}");
     // The worker still serves the next run.
-    let (status, run) = service.post("/v1/pipelines/sum/runs?wait=60&output=total", json!({}));
+    let (status, run) = service.post("/v1/pipelines/sum/runs?wait=60&output=total", &json!({}));
     assert_eq!(status, 201, "{run}");
 }
 
 const TAG_BLOCK: &str = "@transformer\ndef tag(messages, *args, **kwargs):\n    return [dict(m, tagged=True) for m in messages]\n";
 
-fn webhook_manifest(source_config: Value, max_bytes: usize) -> Value {
+fn webhook_manifest(source_config: &Value, max_bytes: usize) -> Value {
     json!({
         "schema_version": 2,
         "service": {"name": "hooks", "project": "proj", "exported_at": "2026-10-13T00:00:00Z",
@@ -1263,7 +1263,7 @@ fn wait_for_stream(service: &Service, pipeline: &str) {
 
 /// A stream whose sink cannot be made (a PostgreSQL sink without settings).
 fn broken_stream_manifest() -> Value {
-    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    let mut manifest = webhook_manifest(&json!({}), 1 << 20);
     manifest["pipelines"][0]["stream"]["sinks"][0] =
         json!({"name": "out", "kind": "postgres", "after": "tag", "config": {}});
     manifest
@@ -1348,7 +1348,7 @@ fn a_service_asked_to_stop_with_its_stopped_stream_exits_1_and_says_why() {
 #[test]
 fn a_webhook_is_answered_once_its_messages_are_delivered_and_a_retry_writes_nothing() {
     let mut service = Service::with_manifest(
-        &webhook_manifest(json!({}), 1 << 20),
+        &webhook_manifest(&json!({}), 1 << 20),
         &[("transformers/tag.py", TAG_BLOCK)],
     );
     service.start(&[("MAGE_SERVICE_INGEST_TOKEN", "ingest-secret")]);
@@ -1400,18 +1400,14 @@ fn a_webhook_checks_its_signature_and_size() {
         "secret": {"$parts": [{"env": "WEBHOOK_SECRET"}]}
     }});
     let mut service = Service::with_manifest(
-        &webhook_manifest(config, 2048),
+        &webhook_manifest(&config, 2048),
         &[("transformers/tag.py", TAG_BLOCK)],
     );
     service.start(&[("WEBHOOK_SECRET", "shh")]);
     wait_for_stream(&service, "hooks");
     let body = r#"{"event": "opened"}"#;
     let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, b"shh");
-    let signature: String = ring::hmac::sign(&key, body.as_bytes())
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let signature: String = mage_num::hex(ring::hmac::sign(&key, body.as_bytes()).as_ref());
     let post = |body: &str, signature: &str| {
         service
             .request_with(
@@ -1457,7 +1453,7 @@ fn two_services_share_a_postgresql_run_history() {
     let mut b = Service::create(false);
     b.start(&env);
 
-    let (_, run) = a.post("/v1/pipelines/sum/runs?wait=60", json!({}));
+    let (_, run) = a.post("/v1/pipelines/sum/runs?wait=60", &json!({}));
     assert_eq!(run["status"], "completed", "{run}");
     let id = run["id"].as_str().unwrap().to_string();
     let (_, seen) = b.get(&format!("/v1/runs/{id}"));
@@ -1494,11 +1490,11 @@ fn two_services_share_a_postgresql_run_history() {
     let markers = a.markers();
     let (_, run) = a.post(
         "/v1/pipelines/slow/runs",
-        json!({"variables": {"marker_dir": markers, "seconds": 60}}),
+        &json!({"variables": {"marker_dir": markers, "seconds": 60}}),
     );
     let id = run["id"].as_str().unwrap().to_string();
     wait_status(&a, &id, "running");
-    let (status, body) = b.post(&format!("/v1/runs/{id}/cancel"), json!({}));
+    let (status, body) = b.post(&format!("/v1/runs/{id}/cancel"), &json!({}));
     assert_eq!((status, body["cancelling"].clone()), (200, json!(true)));
     wait_status(&a, &id, "cancelled");
 
@@ -1506,7 +1502,7 @@ fn two_services_share_a_postgresql_run_history() {
     b.signal("-TERM");
     let (_, run) = a.post(
         "/v1/pipelines/slow/runs",
-        json!({"variables": {"marker_dir": markers, "seconds": 60}}),
+        &json!({"variables": {"marker_dir": markers, "seconds": 60}}),
     );
     let id = run["id"].as_str().unwrap().to_string();
     wait_status(&a, &id, "running");
@@ -1564,7 +1560,7 @@ fn two_services_share_a_postgresql_run_history() {
     c.start(&small);
     let mut d = Service::create(false);
     d.start(&small);
-    let (_, run) = c.post("/v1/pipelines/sum/runs?wait=60", json!({}));
+    let (_, run) = c.post("/v1/pipelines/sum/runs?wait=60", &json!({}));
     let id = run["id"].as_str().unwrap().to_string();
     let mut answers: Vec<(u16, Value)> = [&c, &d]
         .iter()
@@ -1610,7 +1606,7 @@ fn a_waited_run_answers_its_output_whichever_instance_ran_it() {
     let markers = a.markers();
     let (_, slow) = a.post(
         "/v1/pipelines/slow/runs",
-        json!({"variables": {"marker_dir": markers, "seconds": 60}}),
+        &json!({"variables": {"marker_dir": markers, "seconds": 60}}),
     );
     let slow_id = slow["id"].as_str().unwrap().to_string();
     wait_status(&a, &slow_id, "running");
@@ -1618,12 +1614,12 @@ fn a_waited_run_answers_its_output_whichever_instance_ran_it() {
     b.start(&env);
 
     // Asked of a, run by b.
-    let (status, run) = a.post("/v1/pipelines/sum/runs?wait=60&output=total", json!({}));
+    let (status, run) = a.post("/v1/pipelines/sum/runs?wait=60&output=total", &json!({}));
     assert_eq!(status, 201, "{run}");
     assert_eq!(run["status"], "completed", "{run}");
     assert_eq!(run["output"], json!({"total": 6}), "{run}");
 
-    let (status, _) = a.post(&format!("/v1/runs/{slow_id}/cancel"), json!({}));
+    let (status, _) = a.post(&format!("/v1/runs/{slow_id}/cancel"), &json!({}));
     assert_eq!(status, 200);
     wait_status(&a, &slow_id, "cancelled");
 }
@@ -1646,7 +1642,7 @@ fn the_ledger_command_migrates_postgresql_and_imports_a_sqlite_history() {
     );
     let mut service = Service::create(false);
     service.start(&[]);
-    let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", json!({}));
+    let (_, run) = service.post("/v1/pipelines/sum/runs?wait=60", &json!({}));
     assert_eq!(run["status"], "completed");
     service.signal("-TERM");
 
@@ -1687,7 +1683,7 @@ fn the_ledger_command_migrates_postgresql_and_imports_a_sqlite_history() {
 /// failed. A PostgreSQL sink with a wrong password fails (with `MAGE_TEST_POSTGRES_URL`).
 #[test]
 fn check_connections_reports_each_connector_of_a_stream() {
-    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    let mut manifest = webhook_manifest(&json!({}), 1 << 20);
     let sinks = &mut manifest["pipelines"][0]["stream"]["sinks"];
     sinks
         .as_array_mut()
@@ -1764,9 +1760,9 @@ fn check_connections_reports_each_connector_of_a_stream() {
     );
 }
 
-/// A program that speaks the resident protocol (mage::serve_jobs) as the SDK does: it
+/// A program that speaks the resident protocol (`mage::serve_jobs`) as the SDK does: it
 /// counts the jobs it served, and fails, panics or sleeps when the run asks.
-const RESIDENT_PROGRAM: &str = r#"#!/usr/bin/env python3
+const RESIDENT_PROGRAM: &str = r"#!/usr/bin/env python3
 import json, os, sys, time
 
 served = 0
@@ -1800,7 +1796,7 @@ for line in sys.stdin:
         # (I-637).
         time.sleep(0.5)
         sys.exit(1)
-"#;
+";
 
 fn resident_service() -> Service {
     let manifest = json!({
@@ -1827,10 +1823,10 @@ fn resident_service() -> Service {
     service
 }
 
-fn score(service: &Service, variables: Value) -> Value {
+fn score(service: &Service, variables: &Value) -> Value {
     let (_, run) = service.post(
         "/v1/pipelines/score/runs?wait=60&output=score",
-        json!({"variables": variables}),
+        &json!({"variables": variables}),
     );
     run
 }
@@ -1840,8 +1836,8 @@ fn a_rust_program_stays_resident_between_runs_until_it_panics_or_is_stopped() {
     let mut service = resident_service();
     service.start(&[]);
 
-    let first = score(&service, json!({}));
-    let second = score(&service, json!({}));
+    let first = score(&service, &json!({}));
+    let second = score(&service, &json!({}));
     assert_eq!(first["status"], "completed", "{first}");
     let pid = first["output"]["pid"].clone();
     assert_eq!(
@@ -1853,14 +1849,14 @@ fn a_rust_program_stays_resident_between_runs_until_it_panics_or_is_stopped() {
     );
 
     // An error fails the run and keeps the program; a panic ends it.
-    let failed = score(&service, json!({"fail": true}));
+    let failed = score(&service, &json!({"fail": true}));
     assert_eq!(failed["status"], "failed");
     assert!(
         failed["error"].as_str().unwrap().contains("asked to error"),
         "{failed}"
     );
-    assert_eq!(score(&service, json!({}))["output"]["pid"], pid);
-    let panicked = score(&service, json!({"panic": true}));
+    assert_eq!(score(&service, &json!({}))["output"]["pid"], pid);
+    let panicked = score(&service, &json!({"panic": true}));
     assert!(
         panicked["error"]
             .as_str()
@@ -1868,7 +1864,7 @@ fn a_rust_program_stays_resident_between_runs_until_it_panics_or_is_stopped() {
             .contains("asked to panic"),
         "{panicked}"
     );
-    let after = score(&service, json!({}));
+    let after = score(&service, &json!({}));
     assert_ne!(after["output"]["pid"], pid);
     assert_eq!(after["output"]["served"], 1);
 
@@ -1881,14 +1877,14 @@ fn a_rust_program_stays_resident_between_runs_until_it_panics_or_is_stopped() {
     // A cancelled job takes its program with it.
     let (_, slow) = service.post(
         "/v1/pipelines/score/runs",
-        json!({"variables": {"sleep": 30}}),
+        &json!({"variables": {"sleep": 30}}),
     );
     let id = slow["id"].as_str().unwrap().to_string();
     wait_status(&service, &id, "running");
     std::thread::sleep(Duration::from_millis(300));
-    service.post(&format!("/v1/runs/{id}/cancel"), json!({}));
+    service.post(&format!("/v1/runs/{id}/cancel"), &json!({}));
     wait_status(&service, &id, "cancelled");
-    let fresh = score(&service, json!({}));
+    let fresh = score(&service, &json!({}));
     assert_eq!(fresh["output"]["served"], 1, "{fresh}");
 }
 
@@ -1896,8 +1892,8 @@ fn a_rust_program_stays_resident_between_runs_until_it_panics_or_is_stopped() {
 fn without_resident_programs_each_run_starts_its_own() {
     let mut service = resident_service();
     service.start(&[("MAGE_SERVICE_RUST_RESIDENT", "off")]);
-    let first = score(&service, json!({}));
-    let second = score(&service, json!({}));
+    let first = score(&service, &json!({}));
+    let second = score(&service, &json!({}));
     assert_eq!(first["status"], "completed", "{first}");
     assert_ne!(first["output"]["pid"], second["output"]["pid"]);
     assert_eq!(second["output"]["served"], 1);
@@ -1980,7 +1976,7 @@ fn a_failed_run_and_a_late_one_send_alerts_once_per_cooldown() {
         ("MAGE_SERVICE_ALERT_CHECK_SECONDS", "0.2"),
     ]);
 
-    let (_, run) = service.post("/v1/pipelines/fails/runs?wait=60", json!({}));
+    let (_, run) = service.post("/v1/pipelines/fails/runs?wait=60", &json!({}));
     assert_eq!(run["status"], "failed");
     let alerts = wait_for_alerts(&received, 1);
     let alert = &alerts[0];
@@ -2003,7 +1999,7 @@ fn a_failed_run_and_a_late_one_send_alerts_once_per_cooldown() {
     assert!(text.contains("What to do:"), "{text}");
 
     // The same failure again within the cooldown is held.
-    service.post("/v1/pipelines/fails/runs?wait=60", json!({}));
+    service.post("/v1/pipelines/fails/runs?wait=60", &json!({}));
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(
         received
@@ -2019,7 +2015,7 @@ fn a_failed_run_and_a_late_one_send_alerts_once_per_cooldown() {
     let markers = service.markers();
     let (_, slow) = service.post(
         "/v1/pipelines/slow/runs",
-        json!({"variables": {"marker_dir": markers, "seconds": 6}}),
+        &json!({"variables": {"marker_dir": markers, "seconds": 6}}),
     );
     let alerts = wait_for_alerts(&received, 2);
     let late = alerts
@@ -2041,7 +2037,7 @@ fn a_failed_run_and_a_late_one_send_alerts_once_per_cooldown() {
 
 #[test]
 fn a_stream_with_event_time_counts_late_messages_and_shows_its_watermark() {
-    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    let mut manifest = webhook_manifest(&json!({}), 1 << 20);
     manifest["pipelines"][0]["stream"]["time"] =
         json!({"field": "at", "format": "epoch_s", "lateness_ms": 1000, "on_late": "pass"});
     let mut service = Service::with_manifest(&manifest, &[("transformers/tag.py", TAG_BLOCK)]);
@@ -2257,7 +2253,7 @@ fn pattern_manifest() -> Value {
         "uuid": "small_then_large", "type": "transformer", "language": "pattern",
         "file": "transformers/small_then_large.yaml", "sha256": "0", "upstream": [],
         "pattern": {
-            "key": "card", "within_ms": 600000,
+            "key": "card", "within_ms": 600_000,
             "steps": [
                 {"name": "small", "when": [{"field": "amount", "op": "lt", "value": 1}]},
                 {"name": "large", "when": [{"field": "amount", "op": "gt", "value": 500}]}
@@ -2369,7 +2365,7 @@ fn a_pattern_block_emits_each_match_once_and_keeps_its_matches_over_a_restart() 
 
 const COUNT_BLOCK: &str = "@transformer\ndef count(messages, *args, **kwargs):\n    state = kwargs['state']\n    out = []\n    for m in messages:\n        state[m['card']] = state.get(m['card'], 0) + 1\n        out.append(dict(m, seen=state[m['card']]))\n    return out\n";
 
-/// Keyed state saved on a full disk (MAGE_TEST_SMALL_DISK): the commit waits for the state,
+/// Keyed state saved on a full disk (`MAGE_TEST_SMALL_DISK`): the commit waits for the state,
 /// so once there is room again, and after a restart, each message is counted once.
 #[test]
 fn keyed_state_on_a_full_disk_counts_each_message_once() {
@@ -2379,7 +2375,7 @@ fn keyed_state_on_a_full_disk_counts_each_message_once() {
     };
     let data = PathBuf::from(&disk).join(format!("state_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
-    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    let mut manifest = webhook_manifest(&json!({}), 1 << 20);
     manifest["pipelines"][0]["blocks"][0]["configuration"] = json!({"state_key": "card"});
     let mut service = Service::with_manifest(&manifest, &[("transformers/tag.py", COUNT_BLOCK)]);
     let env = [
@@ -2397,8 +2393,7 @@ fn keyed_state_on_a_full_disk_counts_each_message_once() {
                 r#"[{"card": "a"}]"#,
                 &[("Idempotency-Key", key)],
             )
-            .map(|(status, _)| status)
-            .unwrap_or(0)
+            .map_or(0, |(status, _)| status)
     };
     assert_eq!(send(&service, "1"), 200);
     let filler = PathBuf::from(&disk).join("filler_state");
@@ -2437,7 +2432,7 @@ fn keyed_state_on_a_full_disk_counts_each_message_once() {
 
 #[test]
 fn a_python_block_keeps_keyed_state_over_a_restart() {
-    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    let mut manifest = webhook_manifest(&json!({}), 1 << 20);
     let block = &mut manifest["pipelines"][0]["blocks"][0];
     block["configuration"] = json!({"state_key": "card"});
     let mut service = Service::with_manifest(&manifest, &[("transformers/tag.py", COUNT_BLOCK)]);
@@ -2529,7 +2524,7 @@ const SQL_BLOCK: &str = "-- High amounts, by the stream's threshold.\nSELECT car
 #[test]
 #[cfg(feature = "sql")]
 fn a_sql_block_runs_in_the_engine_with_the_broadcast_values() {
-    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    let mut manifest = webhook_manifest(&json!({}), 1 << 20);
     manifest["pipelines"][0]["blocks"][0] = json!({
         "uuid": "tag", "type": "transformer", "language": "sql",
         "file": "transformers/tag.sql", "sha256": "0", "upstream": []
@@ -2591,7 +2586,7 @@ const THRESHOLD_BLOCK: &str = "@transformer\ndef tag(messages, *args, **kwargs):
 
 #[test]
 fn a_broadcast_value_changed_through_the_api_applies_from_the_next_batch_on() {
-    let manifest = webhook_manifest(json!({}), 1 << 20);
+    let manifest = webhook_manifest(&json!({}), 1 << 20);
     let mut service =
         Service::with_manifest(&manifest, &[("transformers/tag.py", THRESHOLD_BLOCK)]);
     let env = [("MAGE_SERVICE_INGEST_TOKEN", "ingest-secret")];
@@ -2727,9 +2722,9 @@ fn a_broadcast_value_changed_through_the_api_applies_from_the_next_batch_on() {
     assert_eq!(values["values"], json!({}));
 }
 
-/// A program that speaks the stream protocol (mage::serve_stream) as the SDK does, with a
+/// A program that speaks the stream protocol (`mage::serve_stream`) as the SDK does, with a
 /// block that counts messages per key in its keyed state.
-const STATE_STREAM_PROGRAM: &str = r#"#!/usr/bin/env python3
+const STATE_STREAM_PROGRAM: &str = r"#!/usr/bin/env python3
 import json, os, socket, struct, sys
 
 job = json.load(open(os.path.join(sys.argv[1], 'stream.json')))
@@ -2770,11 +2765,11 @@ while True:
     for message in out:
         frame(message)
     stream.flush()
-"#;
+";
 
 #[test]
 fn a_rust_block_keeps_keyed_state_over_a_restart() {
-    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    let mut manifest = webhook_manifest(&json!({}), 1 << 20);
     manifest["pipelines"][0]["blocks"][0] = json!({
         "uuid": "tag", "type": "transformer", "language": "rust",
         "file": "transformers/tag.rs", "sha256": "0", "upstream": [],
@@ -2854,7 +2849,7 @@ const WATCH_BLOCK: &str = "@transformer\ndef watch(messages, *args, **kwargs):\n
 
 #[test]
 fn a_timer_fires_once_when_the_watermark_passes_it_and_survives_a_restart() {
-    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    let mut manifest = webhook_manifest(&json!({}), 1 << 20);
     manifest["pipelines"][0]["blocks"][0]["configuration"] = json!({"state_key": "device"});
     manifest["pipelines"][0]["stream"]["time"] =
         json!({"field": "at", "format": "epoch_ms", "on_late": "pass"});
@@ -2916,7 +2911,7 @@ const IDLE_WATCH_BLOCK: &str = "@transformer\ndef watch(messages, *args, **kwarg
 /// reported about 1.5 s later without another message, once, and not again after a restart.
 #[test]
 fn a_timer_fires_on_an_idle_stream_once_and_not_again_after_a_restart() {
-    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    let mut manifest = webhook_manifest(&json!({}), 1 << 20);
     manifest["pipelines"][0]["blocks"][0]["configuration"] = json!({"state_key": "device"});
     let mut service =
         Service::with_manifest(&manifest, &[("transformers/tag.py", IDLE_WATCH_BLOCK)]);
@@ -2966,7 +2961,7 @@ fn a_timer_fires_on_an_idle_stream_once_and_not_again_after_a_restart() {
     assert!(alerts(&service).is_empty(), "fired before the restart");
 }
 
-/// With MAGE_SERVICE_STATE_URL, keyed state lives in the object store, not the data
+/// With `MAGE_SERVICE_STATE_URL`, keyed state lives in the object store, not the data
 /// directory: another instance (here a second service with its own data directory) picks a
 /// key up where the first left it, as after a rebalance.
 #[cfg(feature = "object-store")]
@@ -2974,7 +2969,7 @@ fn a_timer_fires_on_an_idle_stream_once_and_not_again_after_a_restart() {
 fn keyed_state_in_an_object_store_follows_the_stream_to_another_instance() {
     let shared = tempfile::tempdir().unwrap();
     let url = format!("file://{}/state", shared.path().display());
-    let mut manifest = webhook_manifest(json!({}), 1 << 20);
+    let mut manifest = webhook_manifest(&json!({}), 1 << 20);
     manifest["pipelines"][0]["blocks"][0]["configuration"] = json!({"state_key": "card"});
     let env = [
         ("MAGE_SERVICE_INGEST_TOKEN", "ingest-secret"),
@@ -3128,7 +3123,7 @@ fn a_block_runs_in_the_python_worker_it_selects() {
     .unwrap();
     service.start(&[]);
 
-    let (status, run) = service.post("/v1/pipelines/mixed/runs?wait=60", json!({}));
+    let (status, run) = service.post("/v1/pipelines/mixed/runs?wait=60", &json!({}));
     assert_eq!(
         (status, run["status"].clone()),
         (201, json!("completed")),
@@ -3252,7 +3247,7 @@ fn a_stream_runs_each_block_in_its_python_worker() {
     }
 }
 
-/// With MAGE_SERVICE_AUDIT_URL, audit records leave the instance: what the workers wrote is
+/// With `MAGE_SERVICE_AUDIT_URL`, audit records leave the instance: what the workers wrote is
 /// copied while the service runs, and the last lines when it stops.
 #[cfg(feature = "object-store")]
 #[test]
@@ -3479,7 +3474,7 @@ fn a_retried_attempt_resumes_from_the_blocks_last_checkpoint() {
     );
     service.start(&[]);
 
-    let (status, run) = service.post("/v1/pipelines/pages/runs?wait=60&output=pages", json!({}));
+    let (status, run) = service.post("/v1/pipelines/pages/runs?wait=60&output=pages", &json!({}));
 
     assert_eq!(status, 201, "{run}");
     assert_eq!(run["status"], "completed", "{run}");
@@ -3498,7 +3493,7 @@ fn a_retried_attempt_resumes_from_the_blocks_last_checkpoint() {
 fn a_streams_batches_are_traced_with_their_transform_and_writes() {
     let (endpoint, spans) = collector();
     let mut service = Service::with_manifest(
-        &webhook_manifest(json!({}), 1 << 20),
+        &webhook_manifest(&json!({}), 1 << 20),
         &[("transformers/tag.py", TAG_BLOCK)],
     );
     service.start(&[

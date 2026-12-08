@@ -40,7 +40,7 @@ impl SignatureCheck {
     /// The header value for a body, for tests and clients.
     pub fn sign(&self, body: &[u8]) -> String {
         let tag = hmac::sign(&self.key, body);
-        let hex: String = tag.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+        let hex: String = mage_num::hex(tag.as_ref());
         format!("{}{hex}", self.prefix)
     }
 }

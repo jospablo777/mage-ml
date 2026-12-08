@@ -1,5 +1,5 @@
 //! Where a stream's state is saved (keyed state, windows): a folder of the service's data
-//! directory, or, with MAGE_SERVICE_STATE_URL, an object store (`s3://bucket/prefix`, `gs://`,
+//! directory, or, with `MAGE_SERVICE_STATE_URL`, an object store (`s3://bucket/prefix`, `gs://`,
 //! `az://`, `file:///path`) that every instance reads. A partition's state then follows the
 //! partition when a rebalance moves it to another instance; with a folder, it stays with
 //! the instance that had it.
@@ -23,7 +23,7 @@ impl From<PathBuf> for StateFiles {
     }
 }
 
-/// The store of MAGE_SERVICE_STATE_URL; None without it.
+/// The store of `MAGE_SERVICE_STATE_URL`; None without it.
 pub fn open_store() -> Result<Option<Arc<StoreHandle>>, String> {
     let Some(url) = std::env::var("MAGE_SERVICE_STATE_URL")
         .ok()

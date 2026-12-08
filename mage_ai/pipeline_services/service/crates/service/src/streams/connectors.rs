@@ -1,9 +1,13 @@
-//! A stream's sources and sinks, built from their connector settings (secrets filled in here,
+//! A stream's sources and sinks, built from their connector rendered (secrets filled in here,
 //! in the engine), and the files CDC sources keep their progress in.
+#![allow(
+    clippy::wildcard_imports,
+    reason = "which parent items exist depends on the features"
+)]
 
 use super::*;
 
-/// The batch limits a stream's settings give its source.
+/// The batch limits a stream's rendered give its source.
 // Every source feature reads its batch limits through it; a build with none does not.
 #[allow(dead_code)]
 pub(crate) fn limits(batch: &BatchPolicy) -> BatchLimits {
@@ -14,7 +18,7 @@ pub(crate) fn limits(batch: &BatchPolicy) -> BatchLimits {
     }
 }
 
-/// The environment variables connector settings read. Blocks do not get them unless a block
+/// The environment variables connector rendered read. Blocks do not get them unless a block
 /// reads them too (the manifest lists it).
 pub fn connector_variables(manifest: &Manifest) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
@@ -58,23 +62,23 @@ pub(crate) fn source(
     pipeline: &Pipeline,
     connector: &Connector,
 ) -> Result<Box<dyn Source>, ConnectorError> {
-    let _config = settings(service, connector);
+    let rendered = settings(service, connector);
     match connector.kind {
         #[cfg(feature = "kafka")]
         ConnectorKind::Kafka => {
             let starts = from_savepoint(service, pipeline)?;
-            Ok(Box::new(kafka_source(pipeline, _config, starts)?))
+            Ok(Box::new(kafka_source(pipeline, rendered, starts.as_ref())?))
         }
         #[cfg(feature = "object-store")]
         ConnectorKind::ObjectStorage => {
-            Ok(Box::new(file_source(service, pipeline, _config, None)?))
+            Ok(Box::new(file_source(service, pipeline, &rendered, None)?))
         }
         #[cfg(feature = "rabbitmq")]
         ConnectorKind::Rabbitmq => {
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_rabbitmq::RabbitSource::new(
-                &_config,
+                &rendered,
                 limits(batch),
             )?))
         }
@@ -83,7 +87,7 @@ pub(crate) fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_mongodb::MongoSource::new(
-                &_config,
+                &rendered,
                 limits(batch),
                 &pipeline.uuid,
             )?))
@@ -93,7 +97,7 @@ pub(crate) fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_activemq::ActiveMqSource::new(
-                &_config,
+                &rendered,
                 limits(batch),
             )?))
         }
@@ -102,7 +106,7 @@ pub(crate) fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_pubsub::PubSubSource::new(
-                &_config,
+                &rendered,
                 limits(batch),
             )?))
         }
@@ -111,7 +115,7 @@ pub(crate) fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_sqs::SqsSource::new(
-                &_config,
+                &rendered,
                 limits(batch),
             )?))
         }
@@ -120,7 +124,7 @@ pub(crate) fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(
-                mage_connector_postgres::cdc::PgCdcSource::new(&_config, limits(batch))?
+                mage_connector_postgres::cdc::PgCdcSource::new(&rendered, limits(batch))?
                     .with_copy_record(Arc::new(CopyRecordFiles(
                         service.state_files(&pipeline.uuid),
                     ))),
@@ -131,7 +135,7 @@ pub(crate) fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(
-                mage_connector_mysql::MySqlCdcSource::new(&_config, limits(batch))?
+                mage_connector_mysql::MySqlCdcSource::new(&rendered, limits(batch))?
                     .with_position_record(Arc::new(PositionFile(
                         service.state_files(&pipeline.uuid),
                     ))),
@@ -142,7 +146,7 @@ pub(crate) fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(
-                mage_connector_influxdb::InfluxDbSource::new(&_config, limits(batch))?
+                mage_connector_influxdb::InfluxDbSource::new(&rendered, limits(batch))?
                     .with_window_record(Arc::new(InfluxDbWindow(
                         service.state_files(&pipeline.uuid),
                     ))),
@@ -153,7 +157,7 @@ pub(crate) fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(
-                mage_connector_kinesis::KinesisSource::new(&_config, limits(batch))?
+                mage_connector_kinesis::KinesisSource::new(&rendered, limits(batch))?
                     .with_position_record(Arc::new(KinesisPositions(
                         service.state_files(&pipeline.uuid),
                     ))),
@@ -164,7 +168,7 @@ pub(crate) fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_nats::NatsSource::new(
-                &_config,
+                &rendered,
                 limits(batch),
             )?))
         }
@@ -173,14 +177,14 @@ pub(crate) fn source(
             let stream = pipeline.stream.as_ref().expect("a stream");
             let batch = &stream.batch;
             Ok(Box::new(mage_connector_ibmmq::MqSource::new(
-                &_config,
+                &rendered,
                 limits(batch),
             )?))
         }
         ConnectorKind::Http => {
             let stream = pipeline.stream.as_ref().expect("a stream");
             let seconds = |key: &str, default: u64| {
-                _config
+                rendered
                     .get(key)
                     .and_then(Value::as_u64)
                     .map_or(Duration::from_secs(default), Duration::from_secs)
@@ -190,10 +194,10 @@ pub(crate) fn source(
                 dedupe_window: seconds("dedupe_window_seconds", 24 * 3600),
                 ..mage_connector_http::HttpSourceConfig::default()
             };
-            let signature = match _config.get("signature") {
+            let signature = match rendered.get("signature") {
                 None | Some(Value::Null) => None,
-                Some(settings) => {
-                    let text = |key: &str| settings.get(key).and_then(Value::as_str);
+                Some(rendered) => {
+                    let text = |key: &str| rendered.get(key).and_then(Value::as_str);
                     let secret = text("secret").filter(|s| !s.is_empty()).ok_or_else(|| {
                         ConnectorError::fatal(
                             "the webhook's signature needs a secret (an environment variable)",
@@ -210,14 +214,14 @@ pub(crate) fn source(
             service
                 .ingest
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .insert(
                     pipeline.uuid.clone(),
                     Arc::new(HttpIngest {
                         handle,
                         signature,
                         max_bytes: stream.batch.max_bytes,
-                        key_field: _config
+                        key_field: rendered
                             .get("idempotency_key_field")
                             .and_then(Value::as_str)
                             .map(str::trim)
@@ -252,7 +256,7 @@ pub struct HttpIngest {
 pub(crate) fn kafka_source(
     pipeline: &Pipeline,
     config: Value,
-    starts: Option<Arc<dyn mage_stream_ports::StartPositions>>,
+    starts: Option<&Arc<dyn mage_stream_ports::StartPositions>>,
 ) -> Result<mage_connector_kafka::KafkaSource, ConnectorError> {
     let stream = pipeline.stream.as_ref().expect("a stream");
     let batch = &stream.batch;
@@ -272,7 +276,7 @@ pub(crate) fn kafka_source(
 pub(crate) fn file_source(
     service: &Service,
     pipeline: &Pipeline,
-    config: Value,
+    config: &Value,
     starts: Option<Arc<dyn mage_stream_ports::StartPositions>>,
 ) -> Result<mage_connector_objectstore::source::FileSource, ConnectorError> {
     let stream = pipeline.stream.as_ref().expect("a stream");
@@ -280,14 +284,14 @@ pub(crate) fn file_source(
         service.state_files(&pipeline.uuid).child("file-source"),
     );
     mage_connector_objectstore::source::FileSource::new(
-        &config,
+        config,
         limits(&stream.batch),
         Arc::new(log),
         starts,
     )
 }
 
-/// With MAGE_SERVICE_START_FROM_SAVEPOINT, the stream's state as the savepoint kept it, and
+/// With `MAGE_SERVICE_START_FROM_SAVEPOINT`, the stream's state as the savepoint kept it, and
 /// where its partitions start (savepoints.rs); None without it, or once it was restored.
 #[cfg_attr(not(feature = "kafka"), allow(dead_code))]
 pub(crate) fn from_savepoint(
@@ -304,7 +308,7 @@ pub(crate) fn from_savepoint(
         .map_err(|e| ConnectorError::fatal(format!("{}: {e}", crate::savepoints::START_FROM)))
 }
 
-/// With `MAGE_SERVICE_INSTANCE_ID` (a stable name per replica, such as a StatefulSet pod's),
+/// With `MAGE_SERVICE_INSTANCE_ID` (a stable name per replica, such as a `StatefulSet` pod's),
 /// the consumer is a static group member (I-39): a restart within the session timeout keeps
 /// its partitions instead of moving every partition of the group twice.
 #[cfg(feature = "kafka")]
@@ -316,10 +320,10 @@ fn static_membership(mut config: Value, pipeline: &str) -> Value {
     if instance.is_empty() {
         return config;
     }
-    if let Some(settings) = config.as_object_mut() {
-        let extra = settings
+    if let Some(rendered) = config.as_object_mut() {
+        let extra = rendered
             .entry("librdkafka")
-            .or_insert_with(|| Value::Object(Default::default()));
+            .or_insert_with(|| Value::Object(serde_json::Map::default()));
         if let Some(extra) = extra.as_object_mut() {
             extra
                 .entry("group.instance.id")
@@ -452,75 +456,75 @@ pub(crate) fn sink(
     scope: &str,
     connector: &Connector,
 ) -> Result<Arc<dyn Sink>, ConnectorError> {
-    let _config = settings(service, connector);
+    let rendered = settings(service, connector);
     match connector.kind {
         ConnectorKind::Stdout => Ok(Arc::new(StdoutSink)),
         ConnectorKind::Http => Ok(Arc::new(mage_connector_http::HttpSink::new(
-            &_config, scope,
+            &rendered, scope,
         )?)),
         ConnectorKind::Feast => Ok(Arc::new(mage_connector_http::FeastSink::new(
-            &_config, scope,
+            &rendered, scope,
         )?)),
         ConnectorKind::Amplitude => Ok(Arc::new(mage_connector_http::AmplitudeSink::new(
-            &_config, scope,
+            &rendered, scope,
         )?)),
         #[cfg(feature = "kafka")]
-        ConnectorKind::Kafka => Ok(Arc::new(mage_connector_kafka::KafkaSink::new(&_config)?)),
+        ConnectorKind::Kafka => Ok(Arc::new(mage_connector_kafka::KafkaSink::new(&rendered)?)),
         #[cfg(feature = "rabbitmq")]
         ConnectorKind::Rabbitmq => Ok(Arc::new(mage_connector_rabbitmq::RabbitSink::new(
-            &_config, scope,
+            &rendered, scope,
         )?)),
         #[cfg(feature = "clickhouse")]
         ConnectorKind::Clickhouse => Ok(Arc::new(mage_connector_clickhouse::ClickHouseSink::new(
-            &_config, scope,
+            &rendered, scope,
         )?)),
         #[cfg(feature = "postgres")]
-        ConnectorKind::Postgres => Ok(Arc::new(mage_connector_postgres::PgSink::new(&_config)?)),
+        ConnectorKind::Postgres => Ok(Arc::new(mage_connector_postgres::PgSink::new(&rendered)?)),
         #[cfg(feature = "mysql")]
         ConnectorKind::Mysql => Ok(Arc::new(mage_connector_mysql::sink::MySqlSink::new(
-            &_config,
+            &rendered,
         )?)),
         #[cfg(feature = "mssql")]
         ConnectorKind::Mssql => Ok(Arc::new(mage_connector_mssql::sink::MsSqlSink::new(
-            &_config,
+            &rendered,
         )?)),
         #[cfg(feature = "kinesis")]
         ConnectorKind::Kinesis => Ok(Arc::new(mage_connector_kinesis::KinesisSink::new(
-            &_config,
+            &rendered,
         )?)),
         #[cfg(feature = "object-store")]
         ConnectorKind::ObjectStorage => Ok(Arc::new(mage_connector_objectstore::ObjectSink::new(
-            &_config, scope,
+            &rendered, scope,
         )?)),
         #[cfg(feature = "mongodb")]
-        ConnectorKind::Mongodb => Ok(Arc::new(mage_connector_mongodb::MongoSink::new(&_config)?)),
+        ConnectorKind::Mongodb => Ok(Arc::new(mage_connector_mongodb::MongoSink::new(&rendered)?)),
         #[cfg(feature = "pubsub")]
-        ConnectorKind::Pubsub => Ok(Arc::new(mage_connector_pubsub::PubSubSink::new(&_config)?)),
+        ConnectorKind::Pubsub => Ok(Arc::new(mage_connector_pubsub::PubSubSink::new(&rendered)?)),
         #[cfg(feature = "search")]
-        ConnectorKind::Search => Ok(Arc::new(mage_connector_search::SearchSink::new(&_config)?)),
+        ConnectorKind::Search => Ok(Arc::new(mage_connector_search::SearchSink::new(&rendered)?)),
         #[cfg(feature = "influxdb")]
         ConnectorKind::Influxdb => Ok(Arc::new(mage_connector_influxdb::InfluxDbSink::new(
-            &_config,
+            &rendered,
         )?)),
         #[cfg(feature = "iceberg")]
         ConnectorKind::Iceberg => Ok(Arc::new(mage_connector_iceberg::IcebergSink::new(
-            &_config, scope,
+            &rendered, scope,
         )?)),
         #[cfg(feature = "delta")]
         ConnectorKind::Delta => Ok(Arc::new(mage_connector_delta::DeltaSink::new(
-            &_config, scope,
+            &rendered, scope,
         )?)),
         #[cfg(feature = "activemq")]
         ConnectorKind::Activemq => Ok(Arc::new(mage_connector_activemq::ActiveMqSink::new(
-            &_config,
+            &rendered,
         )?)),
         #[cfg(feature = "nats")]
         ConnectorKind::Nats => Ok(Arc::new(mage_connector_nats::NatsSink::new(
-            &_config, scope,
+            &rendered, scope,
         )?)),
         #[cfg(feature = "ibm-mq")]
         ConnectorKind::IbmMq => Ok(Arc::new(mage_connector_ibmmq::MqSink::new(
-            &_config, scope,
+            &rendered, scope,
         )?)),
         // Kafka without the kafka feature; with it, every kind has its own arm.
         #[allow(unreachable_patterns)]

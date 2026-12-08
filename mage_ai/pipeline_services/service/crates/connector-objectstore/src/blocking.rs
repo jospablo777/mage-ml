@@ -19,7 +19,7 @@ pub struct BlockingStore {
 
 impl BlockingStore {
     /// Opens the store; credentials come from the environment, and for S3-compatible
-    /// stores AWS_ENDPOINT_URL (or `endpoint`) and AWS_REGION.
+    /// stores `AWS_ENDPOINT_URL` (or `endpoint`) and `AWS_REGION`.
     pub fn open(url: &str, endpoint: Option<&str>) -> Result<BlockingStore, String> {
         let parsed = url::Url::parse(url).map_err(|e| format!("state url {url}: {e}"))?;
         let mut config = serde_json::Map::new();

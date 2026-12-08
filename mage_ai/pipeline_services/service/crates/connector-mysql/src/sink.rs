@@ -1,5 +1,5 @@
 //! MySQL sink for streams: each batch's JSON objects as rows of one table, in one
-//! transaction, as MageML's Python sink (`connector_type: mysql`, mage_ai.io.mysql's export)
+//! transaction, as MageML's Python sink (`connector_type: mysql`, `mage_ai.io.mysql`'s export)
 //! writes them: column names cleaned as Python cleans them (reserved words get a `_`),
 //! types from the values (BOOLEAN, BIGINT, DOUBLE, DECIMAL(65, 0) for integers past 64
 //! bits, JSON for objects and arrays, LONGTEXT for text; a unique key's text column
@@ -24,9 +24,9 @@ use tokio::sync::Mutex;
 
 use crate::{Settings, classify, connect, text};
 
-/// A unique key's text column: MySQL indexes a prefix of TEXT only (mage_ai.io.mysql).
+/// A unique key's text column: MySQL indexes a prefix of TEXT only (`mage_ai.io.mysql`).
 const KEY_VARCHAR_LENGTH: usize = 255;
-/// One INSERT statement's size, well under MySQL's default max_allowed_packet (64 MB).
+/// One INSERT statement's size, well under MySQL's default `max_allowed_packet` (64 MB).
 const STATEMENT_BYTES: usize = 4 << 20;
 
 fn quote(name: &str) -> String {
@@ -152,11 +152,11 @@ pub fn literal(raw: &str, column_type: &str, backslash_escapes: bool, out: &mut 
             let text: String = serde_json::from_str(raw).unwrap_or_else(|_| raw.to_string());
             mage_singer::mysql::string_literal(&text, backslash_escapes, out);
         }
-        Some(b't') | Some(b'f') if numeric => {
-            out.push_str(if raw == "true" { "TRUE" } else { "FALSE" })
+        Some(b't' | b'f') if numeric => {
+            out.push_str(if raw == "true" { "TRUE" } else { "FALSE" });
         }
-        Some(b'{') | Some(b'[') | Some(b't') | Some(b'f') => {
-            mage_singer::mysql::string_literal(raw, backslash_escapes, out)
+        Some(b'{' | b'[' | b't' | b'f') => {
+            mage_singer::mysql::string_literal(raw, backslash_escapes, out);
         }
         _ if numeric => out.push_str(raw),
         _ => mage_singer::mysql::string_literal(raw, backslash_escapes, out),
@@ -200,7 +200,7 @@ impl MySqlSink {
                 (&self.settings.database, &self.sink.table),
             )
             .await
-            .map_err(|e| classify("reading the table's columns", e))?;
+            .map_err(|e| classify("reading the table's columns", &e))?;
         Ok(rows
             .into_iter()
             .map(|(name, kind)| (name, kind.to_ascii_lowercase()))
@@ -282,30 +282,27 @@ impl MySqlSink {
                 definitions.join(", ")
             ))
             .await
-            .map_err(|e| classify(&format!("creating {}", self.table()), e))?;
+            .map_err(|e| classify(&format!("creating {}", self.table()), &e))?;
             columns = self.columns(conn).await?;
         }
         // Each field's column in the table, as Python matches them; new fields added.
         let mut target: BTreeMap<String, String> = BTreeMap::new();
         let mut missing: Vec<String> = Vec::new();
         for (field, kind) in &kinds {
-            match sink
+            if let Some(name) = sink
                 .candidates(field)
                 .into_iter()
                 .find(|name| columns.contains_key(name))
             {
-                Some(name) => {
-                    target.insert(field.clone(), name);
-                }
-                None => {
-                    let column = sink.column(field);
-                    missing.push(format!(
-                        "ADD COLUMN {} {} NULL",
-                        quote(&column),
-                        mysql_type(*kind, false)
-                    ));
-                    target.insert(field.clone(), column);
-                }
+                target.insert(field.clone(), name);
+            } else {
+                let column = sink.column(field);
+                missing.push(format!(
+                    "ADD COLUMN {} {} NULL",
+                    quote(&column),
+                    mysql_type(*kind, false)
+                ));
+                target.insert(field.clone(), column);
             }
         }
         if !missing.is_empty() {
@@ -315,7 +312,7 @@ impl MySqlSink {
                 missing.join(", ")
             ))
             .await
-            .map_err(|e| classify("adding columns", e))?;
+            .map_err(|e| classify("adding columns", &e))?;
             columns = self.columns(conn).await?;
         }
 
@@ -380,16 +377,16 @@ impl MySqlSink {
         // The batch in one transaction: all its rows or none.
         conn.query_drop("START TRANSACTION")
             .await
-            .map_err(|e| classify("starting a transaction", e))?;
+            .map_err(|e| classify("starting a transaction", &e))?;
         for statement in &statements {
             if let Err(error) = conn.query_drop(statement).await {
                 let _ = conn.query_drop("ROLLBACK").await;
-                return Err(classify(&format!("writing {}", self.table()), error));
+                return Err(classify(&format!("writing {}", self.table()), &error));
             }
         }
         conn.query_drop("COMMIT")
             .await
-            .map_err(|e| classify("committing", e))
+            .map_err(|e| classify("committing", &e))
     }
 }
 
@@ -427,7 +424,7 @@ impl Sink for MySqlSink {
                 let mode: Option<String> = conn
                     .query_first("SELECT @@SESSION.sql_mode")
                     .await
-                    .map_err(|e| classify("reading sql_mode", e))?;
+                    .map_err(|e| classify("reading sql_mode", &e))?;
                 let backslash_escapes = !mode
                     .unwrap_or_default()
                     .to_ascii_uppercase()

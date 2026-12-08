@@ -50,8 +50,16 @@ impl SharedLogs {
     }
 
     fn write(&self) {
-        let _writing = self.writing.lock().unwrap_or_else(|p| p.into_inner());
-        let lines = std::mem::take(&mut *self.held.lock().unwrap_or_else(|p| p.into_inner()));
+        let _writing = self
+            .writing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let lines = std::mem::take(
+            &mut *self
+                .held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         if lines.is_empty() {
             return;
         }
@@ -60,7 +68,10 @@ impl SharedLogs {
                 "Keeping {} run log line(s) in the run history failed, retrying: {error}",
                 lines.len()
             ));
-            let mut held = self.held.lock().unwrap_or_else(|p| p.into_inner());
+            let mut held = self
+                .held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let newer = std::mem::replace(&mut *held, lines);
             held.extend(newer);
             if held.len() > MAX_HELD {
@@ -73,11 +84,10 @@ impl SharedLogs {
 
 impl LineSink for SharedLogs {
     fn line(&self, run_id: &str, seq: u64, line: &str) {
-        self.held.lock().unwrap_or_else(|p| p.into_inner()).push((
-            run_id.to_string(),
-            seq,
-            line.to_string(),
-        ));
+        self.held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((run_id.to_string(), seq, line.to_string()));
     }
 
     fn flush(&self) {

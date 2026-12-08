@@ -666,6 +666,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Rust run engine for triggered runs](development/run-engine.md)
 - [Run records](development/run-records.md)
 - [Rust pipeline optimization](development/rust-pipeline-optimization.md)
+- [Rust style](development/rust-style.md)
 - [S3 with pandas and Polars](development/s3-integration.md)
 - [Scheduler soak test](development/scheduler-soak.md)
 - [Trino with pandas and Polars](development/trino-integration.md)

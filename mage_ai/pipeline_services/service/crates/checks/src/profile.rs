@@ -163,8 +163,7 @@ fn profile_unguarded(path: &str, request: &ProfileRequest) -> Result<Value, Atla
             request
                 .columns
                 .as_ref()
-                .map(|wanted| wanted.contains(&c.name))
-                .unwrap_or(true)
+                .is_none_or(|wanted| wanted.contains(&c.name))
         })
         .map(|c| (c.name.clone(), c.dtype.clone(), Kind::of(&c.dtype)))
         .collect();
@@ -206,7 +205,7 @@ fn profile_unguarded(path: &str, request: &ProfileRequest) -> Result<Value, Atla
         let mut segments = Vec::new();
         for value in values {
             let filter = key.clone().eq(lit(value.clone()));
-            let (mut part, _) = profile_rows(&table, &columns, request, Some(filter), &edges)?;
+            let (mut part, _) = profile_rows(&table, &columns, request, Some(&filter), &edges)?;
             part["value"] = json!(shorten(&value));
             segments.push(part);
         }
@@ -221,12 +220,12 @@ fn profile_rows(
     table: &Table,
     columns: &[(String, DataType, Kind)],
     request: &ProfileRequest,
-    filter: Option<Expr>,
+    filter: Option<&Expr>,
     given_edges: &HashMap<String, Vec<f64>>,
 ) -> Result<(Value, HashMap<String, Vec<f64>>), AtlasError> {
     let scan = || -> Result<LazyFrame, AtlasError> {
         let frame = table.scan()?;
-        Ok(match &filter {
+        Ok(match filter {
             Some(keep) => frame.filter(keep.clone()),
             None => frame,
         })
@@ -281,17 +280,16 @@ fn profile_rows(
         if *kind != Kind::Numeric {
             continue;
         }
-        let edges = match given_edges.get(name) {
-            Some(given) => clean_edges(given.clone()),
-            None => {
-                let mut found: Vec<f64> = (0..quantiles.len())
-                    .filter_map(|q| value_f64(&summary, &format!("__q_{index}_{q}")))
-                    .collect();
-                if let Some(min) = value_f64(&summary, &format!("__min_{index}")) {
-                    found.insert(0, min);
-                }
-                clean_edges(found)
+        let edges = if let Some(given) = given_edges.get(name) {
+            clean_edges(given.clone())
+        } else {
+            let mut found: Vec<f64> = (0..quantiles.len())
+                .filter_map(|q| value_f64(&summary, &format!("__q_{index}_{q}")))
+                .collect();
+            if let Some(min) = value_f64(&summary, &format!("__min_{index}")) {
+                found.insert(0, min);
             }
+            clean_edges(found)
         };
         let value = number(name, dtype);
         let present = finite(name, dtype);
@@ -391,8 +389,7 @@ fn profile_rows(
                         .ok()
                         .and_then(|c| c.get(0).ok())
                         .and_then(|v| v.get_str().map(str::to_string))
-                        .map(Value::String)
-                        .unwrap_or(Value::Null)
+                        .map_or(Value::Null, Value::String)
                 };
                 entry["min"] = text(format!("__tmin_{index}"));
                 entry["max"] = text(format!("__tmax_{index}"));

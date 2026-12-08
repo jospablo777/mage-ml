@@ -1,7 +1,7 @@
 //! The server's authorization of API requests as data (ROADMAP P3):
-//! contracts/policy_matrix.json, recorded from the policies, gives the roles that may take
-//! each resource's action in each DISABLE_NOTEBOOK_EDIT_ACCESS mode, the query names each role
-//! may send and the payload attributes each role may write. With MAGE_GATEWAY_AUTHZ_SHADOW=1
+//! `contracts/policy_matrix.json`, recorded from the policies, gives the roles that may take
+//! each resource's action in each `DISABLE_NOTEBOOK_EDIT_ACCESS` mode, the query names each role
+//! may send and the payload attributes each role may write. With `MAGE_GATEWAY_AUTHZ_SHADOW=1`
 //! the gateway decides every /api request with it and counts where it agrees with the
 //! server's answer: the measure for moving authorization to Rust.
 //!
@@ -37,7 +37,7 @@ pub struct Matrix {
     writes: BTreeMap<Key, Vec<NameRule>>,
 }
 
-/// The engine's copy of contracts/policy_matrix.json, written with it by
+/// The engine's copy of `contracts/policy_matrix.json`, written with it by
 /// scripts/contracts/record.py: exported services build the engine without the repository's
 /// contracts folder.
 static MATRIX: LazyLock<Matrix> = LazyLock::new(|| {
@@ -54,7 +54,7 @@ fn modes(value: &Value) -> Vec<u8> {
         .map(|m| {
             m.iter()
                 .filter_map(Value::as_u64)
-                .map(|m| m as u8)
+                .map(|m| u8::try_from(m).unwrap_or(u8::MAX))
                 .collect()
         })
         .unwrap_or_default()
@@ -215,7 +215,7 @@ impl Matrix {
     }
 
     /// A write: the action and its query names as `decide`, and every attribute of the
-    /// payload one the role may write (BasePolicy.authorize_attributes; an owner writes any).
+    /// payload one the role may write (`BasePolicy.authorize_attributes`; an owner writes any).
     pub fn decide_write(
         &self,
         resource: &str,
@@ -258,7 +258,7 @@ pub fn payload_attributes(body: &[u8]) -> Option<Vec<String>> {
 }
 
 /// The query names the policies check: Tornado's names with a value, without meta names
-/// (`_limit`, `_format`) and api_key.
+/// (`_limit`, `_format`) and `api_key`.
 pub fn checked_names(query: &BTreeMap<String, String>) -> Vec<&str> {
     query
         .iter()
@@ -267,8 +267,8 @@ pub fn checked_names(query: &BTreeMap<String, String>) -> Vec<&str> {
         .collect()
 }
 
-/// DISABLE_NOTEBOOK_EDIT_ACCESS as the server reads it, which it passes as
-/// MAGE_GATEWAY_DISABLE_NOTEBOOK_EDIT_ACCESS.
+/// `DISABLE_NOTEBOOK_EDIT_ACCESS` as the server reads it, which it passes as
+/// `MAGE_GATEWAY_DISABLE_NOTEBOOK_EDIT_ACCESS`.
 pub fn mode() -> u8 {
     std::env::var("MAGE_GATEWAY_DISABLE_NOTEBOOK_EDIT_ACCESS")
         .or_else(|_| std::env::var("DISABLE_NOTEBOOK_EDIT_ACCESS"))
@@ -279,13 +279,13 @@ pub fn mode() -> u8 {
 }
 
 /// Whether the gateway refuses, without the server, the API requests the recorded policies
-/// refuse (MAGE_GATEWAY_AUTHZ=enforce). The requests they allow, or have no rule for, go to
+/// refuse (`MAGE_GATEWAY_AUTHZ=enforce`). The requests they allow, or have no rule for, go to
 /// the server, which still decides them.
 pub fn enforce() -> bool {
     std::env::var("MAGE_GATEWAY_AUTHZ").as_deref() == Ok("enforce")
 }
 
-/// Whether the server has user permissions on (MAGE_GATEWAY_REQUIRE_USER_PERMISSIONS): the
+/// Whether the server has user permissions on (`MAGE_GATEWAY_REQUIRE_USER_PERMISSIONS`): the
 /// policies then read grants per entity, which the matrix does not record.
 pub fn user_permissions() -> bool {
     std::env::var("MAGE_GATEWAY_REQUIRE_USER_PERMISSIONS").as_deref() == Ok("1")

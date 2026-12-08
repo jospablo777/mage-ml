@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+mage-num = { path = "../num" }
 mage-stream-ports = { path = "../stream-ports" }
 mage-aws = { path = "../aws" }
 serde_json.workspace = true
@@ -15,3 +16,6 @@ base64 = "0.22"
 
 [dev-dependencies]
 tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "time", "sync"] }
+
+[lints]
+workspace = true

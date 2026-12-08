@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ fn limits(max_records: usize) -> BatchLimits {
     }
 }
 
-fn config(dir: &tempfile::TempDir, more: Value) -> Value {
+fn config(dir: &tempfile::TempDir, more: &Value) -> Value {
     let mut config = json!({
         "url": format!("file://{}", dir.path().display()),
         "settle_seconds": 0,
@@ -119,7 +120,7 @@ async fn files_of_each_format_are_read_once_in_the_order_they_came() {
     write(&dir, "notes.txt", b"not data");
     let log = Arc::new(MemoryFileLog::default());
     let mut source = FileSource::new(
-        &config(&dir, json!({"pattern": "*.*sv"})),
+        &config(&dir, &json!({"pattern": "*.*sv"})),
         limits(100),
         log.clone(),
         None,
@@ -138,12 +139,10 @@ async fn files_of_each_format_are_read_once_in_the_order_they_came() {
 
     let log = Arc::new(MemoryFileLog::default());
     let mut source =
-        FileSource::new(&config(&dir, json!({})), limits(100), log.clone(), None).unwrap();
+        FileSource::new(&config(&dir, &json!({})), limits(100), log.clone(), None).unwrap();
     let error = loop {
         match source.next_event().await {
-            Ok(SourceEvent::Batch { .. })
-            | Ok(SourceEvent::Assigned { .. })
-            | Ok(SourceEvent::Idle) => continue,
+            Ok(SourceEvent::Batch { .. } | SourceEvent::Assigned { .. } | SourceEvent::Idle) => {}
             Ok(other) => panic!("unexpected {other:?}"),
             Err(error) => break error,
         }
@@ -158,7 +157,7 @@ async fn files_of_each_format_are_read_once_in_the_order_they_came() {
     std::fs::remove_file(dir.path().join("notes.txt")).unwrap();
     let log = Arc::new(MemoryFileLog::default());
     let mut source =
-        FileSource::new(&config(&dir, json!({})), limits(100), log.clone(), None).unwrap();
+        FileSource::new(&config(&dir, &json!({})), limits(100), log.clone(), None).unwrap();
     let (rows, _) = read(&mut source, 5).await;
     let ids: Vec<i64> = rows.iter().map(|r| r["id"].as_i64().unwrap()).collect();
     assert_eq!(ids, vec![1, 2, 3, 4, 5]);
@@ -169,12 +168,15 @@ async fn files_of_each_format_are_read_once_in_the_order_they_came() {
 #[tokio::test]
 async fn a_restart_reads_on_from_the_committed_row_and_finds_new_files() {
     let dir = tempfile::tempdir().unwrap();
-    let body: String = (0..10).map(|i| format!("{{\"id\": {i}}}\n")).collect();
+    let body: String = (0..10).fold(String::new(), |mut out, i| {
+        let _ = writeln!(out, "{{\"id\": {i}}}");
+        out
+    });
     write(&dir, "landing/day1.jsonl", body.as_bytes());
     let log = Arc::new(MemoryFileLog::default());
     let settings = config(
         &dir,
-        json!({"pattern": "landing/*.jsonl", "file_column": "_file"}),
+        &json!({"pattern": "landing/*.jsonl", "file_column": "_file"}),
     );
     let mut source = FileSource::new(&settings, limits(4), log.clone(), None).unwrap();
     let (rows, lasts) = read(&mut source, 4).await;
@@ -201,7 +203,7 @@ async fn start_latest_leaves_the_files_already_there() {
     let dir = tempfile::tempdir().unwrap();
     write(&dir, "old.jsonl", b"{\"id\": 1}\n");
     let log = Arc::new(MemoryFileLog::default());
-    let settings = config(&dir, json!({"start": "latest"}));
+    let settings = config(&dir, &json!({"start": "latest"}));
     let mut source = FileSource::new(&settings, limits(100), log.clone(), None).unwrap();
     assert!(matches!(
         source.next_event().await.unwrap(),
@@ -227,7 +229,7 @@ async fn exactly_once_starts_where_the_sink_kept_the_position() {
     write(&dir, "a.jsonl", b"{\"id\": 1}\n{\"id\": 2}\n");
     write(&dir, "b.jsonl", b"{\"id\": 3}\n");
     let log = Arc::new(MemoryFileLog::default());
-    let settings = config(&dir, json!({}));
+    let settings = config(&dir, &json!({}));
     // Find both files first, as an earlier run did.
     let mut first = FileSource::new(&settings, limits(100), log.clone(), None).unwrap();
     read(&mut first, 3).await;
@@ -237,7 +239,7 @@ async fn exactly_once_starts_where_the_sink_kept_the_position() {
         &settings,
         limits(100),
         log.clone(),
-        Some(Arc::new(KeptAt(position_of(0, 1) as i64))),
+        Some(Arc::new(KeptAt((position_of(0, 1)).cast_signed()))),
     )
     .unwrap();
     let (rows, lasts) = read(&mut source, 2).await;
@@ -253,7 +255,10 @@ async fn exactly_once_starts_where_the_sink_kept_the_position() {
         .unwrap();
     assert_eq!(
         named,
-        vec![(PARTITION_NAME.to_string(), position_of(1, 1) as i64)]
+        vec![(
+            PARTITION_NAME.to_string(),
+            (position_of(1, 1)).cast_signed()
+        )]
     );
     commit(&mut source, *lasts.last().unwrap()).await;
     assert_eq!(log.committed().unwrap(), None);
@@ -265,7 +270,7 @@ async fn a_file_still_being_written_waits_and_a_bad_one_names_itself() {
     write(&dir, "fresh.jsonl", b"{\"id\": 1}\n");
     let log = Arc::new(MemoryFileLog::default());
     let mut source = FileSource::new(
-        &config(&dir, json!({"settle_seconds": 60})),
+        &config(&dir, &json!({"settle_seconds": 60})),
         limits(100),
         log.clone(),
         None,
@@ -282,7 +287,7 @@ async fn a_file_still_being_written_waits_and_a_bad_one_names_itself() {
     write(&dir, "broken.parquet", b"not parquet");
     let log = Arc::new(MemoryFileLog::default());
     let mut source = FileSource::new(
-        &config(&dir, json!({"pattern": "*.parquet"})),
+        &config(&dir, &json!({"pattern": "*.parquet"})),
         limits(100),
         log,
         None,
@@ -290,7 +295,7 @@ async fn a_file_still_being_written_waits_and_a_bad_one_names_itself() {
     .unwrap();
     let error = loop {
         match source.next_event().await {
-            Ok(_) => continue,
+            Ok(_) => {}
             Err(error) => break error,
         }
     };
@@ -333,11 +338,11 @@ async fn parquet_files_of_every_common_codec_are_read() {
         write(
             &dir,
             &format!("{name}.parquet"),
-            &parquet_with(&[(i as i64, name)], *codec),
+            &parquet_with(&[(i64::try_from(i).unwrap_or(i64::MAX), name)], *codec),
         );
     }
     let log = Arc::new(MemoryFileLog::default());
-    let mut source = FileSource::new(&config(&dir, json!({})), limits(100), log, None).unwrap();
+    let mut source = FileSource::new(&config(&dir, &json!({})), limits(100), log, None).unwrap();
     let (rows, _) = read(&mut source, codecs.len()).await;
     let names: Vec<&str> = rows.iter().map(|r| r["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["snappy", "zstd", "gzip", "lz4", "none"]);

@@ -1,5 +1,5 @@
 //! SASL OAUTHBEARER sign-in as Mage's Kafka source and sink do it: an OAuth 2.0 client
-//! credentials grant, a form POST of grant_type, client_id, client_secret and scope to
+//! credentials grant, a form POST of `grant_type`, `client_id`, `client_secret` and scope to
 //! `oauth_token_url`, and the token kept until 60 seconds before it expires (`expires_in`,
 //! 3600 seconds when the server leaves it out).
 //!
@@ -19,12 +19,12 @@ use serde_json::Value;
 
 use crate::settings::text;
 
-/// Python's token_expiry_buffer: a token this close to its end is fetched again.
+/// Python's `token_expiry_buffer`: a token this close to its end is fetched again.
 const EXPIRY_BUFFER: Duration = Duration::from_secs(60);
 /// Python's requests timeout for the token request.
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// sasl_config's OAuth settings, when its mechanism is OAUTHBEARER.
+/// `sasl_config`'s OAuth settings, when its mechanism is OAUTHBEARER.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct OAuth {
     pub(crate) token_url: String,
@@ -129,8 +129,7 @@ impl OAuth {
             lifetime_ms: token
                 .expires
                 .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or(0),
+                .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX)),
         })
     }
 }
@@ -245,10 +244,13 @@ mod tests {
         let token = oauth.oauth_token().unwrap();
         assert_eq!(token.token, "abc");
         assert_eq!(token.principal_name, "mage");
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as i64;
+        let now = i64::try_from(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap_or(i64::MAX);
         assert!((token.lifetime_ms - now - 300_000).abs() < 5_000);
         // A second client of the same settings gets the kept token.
         assert_eq!(oauth.oauth_token().unwrap().token, "abc");

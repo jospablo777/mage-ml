@@ -2,6 +2,7 @@
 //! connection strings with libpq's six `sslmode` values and an `sslrootcert` given as a
 //! file, PEM or base64 PEM (tokio-postgres alone knows three modes).
 
+use std::fmt::Write as _;
 pub mod tls;
 
 use std::time::Duration;
@@ -27,8 +28,8 @@ pub fn root_file(value: &str) -> Result<String, ConnectorError> {
                 )
             })?
     };
-    let digest: u64 = pem.bytes().fold(0xcbf29ce484222325, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    let digest: u64 = pem.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
     let path = std::env::temp_dir().join(format!("mage-ca-{digest:016x}.pem"));
     if !path.exists() {
@@ -46,11 +47,13 @@ pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
         .bytes()
         .filter(|c| !c.is_ascii_whitespace() && *c != b'=')
     {
-        let value = ALPHABET.iter().position(|a| *a == c)? as u32;
+        let value = u32::try_from(ALPHABET.iter().position(|a| *a == c)?).unwrap_or(u32::MAX);
         buffer = (buffer << 6) | value;
         bits += 6;
         if bits >= 8 {
             bits -= 8;
+            // The decoded byte: the 8 bits above the `bits` left over.
+            #[allow(clippy::cast_possible_truncation, reason = "the low byte, by design")]
             out.push((buffer >> bits) as u8);
             buffer &= (1 << bits) - 1;
         }
@@ -85,7 +88,7 @@ pub fn dead_peer_checks(config: &mut Config) {
     }
 }
 
-/// How long a whole connect may take: connect_timeout bounds only the TCP connect, so a
+/// How long a whole connect may take: `connect_timeout` bounds only the TCP connect, so a
 /// server, pooler or proxy that took the connection and then answered nothing held the
 /// startup, TLS and sign-in without end (I-782).
 pub fn handshake_timeout(config: &Config) -> Duration {
@@ -141,7 +144,7 @@ pub async fn connect_url(url: &str, application: &str) -> Result<Client, String>
         let mut message = format!("connecting to PostgreSQL at {}: {e}", hosts.join(","));
         let mut source = std::error::Error::source(&e);
         while let Some(cause) = source {
-            message.push_str(&format!(": {cause}"));
+            let _ = write!(message, ": {cause}");
             source = cause.source();
         }
         message

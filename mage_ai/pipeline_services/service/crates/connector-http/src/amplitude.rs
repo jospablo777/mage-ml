@@ -192,7 +192,7 @@ impl AmplitudeSink {
         Ok(events)
     }
 
-    /// One row as an event, by the rules of the Python client's amplitude_event.
+    /// One row as an event, by the rules of the Python client's `amplitude_event`.
     pub fn event(&self, mut row: Map<String, Value>) -> Result<Option<Value>, String> {
         let mut keys = self.key_columns.clone();
         for (field, column) in &self.columns {
@@ -201,7 +201,7 @@ impl AmplitudeSink {
             {
                 row.insert(field.clone(), value);
                 for key in keys.iter_mut().filter(|k| *k == column) {
-                    *key = field.clone();
+                    key.clone_from(field);
                 }
             }
         }
@@ -382,18 +382,17 @@ impl AmplitudeSink {
     }
 
     async fn explain(&self, status: u16, answer: &Value, events: &[Value]) -> ConnectorError {
-        let error = answer
-            .get("error")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| {
+        let error = answer.get("error").and_then(Value::as_str).map_or_else(
+            || {
                 answer
                     .as_str()
                     .unwrap_or_default()
                     .chars()
                     .take(300)
                     .collect()
-            });
+            },
+            str::to_string,
+        );
         let lower = error.to_lowercase();
         if lower.contains("api key") || lower.contains("api_key") {
             let other = if self.region == "US" { "EU" } else { "US" };
@@ -446,7 +445,7 @@ impl AmplitudeSink {
                 let first = indexes
                     .first()
                     .and_then(Value::as_u64)
-                    .and_then(|i| events.get(i as usize));
+                    .and_then(|i| events.get(usize::try_from(i).ok()?));
                 let who = first
                     .and_then(|e| e.get("user_id").or_else(|| e.get("device_id")))
                     .and_then(Value::as_str)
@@ -503,14 +502,13 @@ fn text_of(value: &Value) -> String {
 }
 
 /// The SHA-256 of `json.dumps(value, sort_keys=True, separators=(',', ':'))`, as the Python
-/// client's `_insert_id` hashed it: the same rows get the same insert_ids whichever sent
+/// client's `_insert_id` hashed it: the same rows get the same `insert_ids` whichever sent
 /// them, so Amplitude keeps one event of each.
 fn sha256(value: &Value) -> String {
     let text = mage_singer::PyValue::parse(&value.to_string())
-        .map(|v| v.compact_sorted_dumps())
-        .unwrap_or_else(|_| value.to_string());
+        .map_or_else(|_| value.to_string(), |v| v.compact_sorted_dumps());
     let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
-    digest.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+    mage_num::hex(digest.as_ref())
 }
 
 /// Milliseconds since the epoch, from epoch seconds or milliseconds, or an ISO 8601 time
@@ -523,9 +521,9 @@ pub fn epoch_millis(value: &Value) -> Result<i64, String> {
                 .ok_or_else(|| format!("time {number} is not a number of seconds"))?;
             // Seconds until the year 5138; milliseconds after.
             Ok(if seconds_or_millis.abs() < 1e11 {
-                (seconds_or_millis * 1000.0).round() as i64
+                mage_num::f64_to_i64((seconds_or_millis * 1000.0).round())
             } else {
-                seconds_or_millis as i64
+                mage_num::f64_to_i64(seconds_or_millis)
             })
         }
         Value::String(text) => {
@@ -633,7 +631,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(event["user_id"], "123456");
-        assert_eq!(event["time"], 1717236000000_i64);
+        assert_eq!(event["time"], 1_717_236_000_000_i64);
         assert_eq!(event["price"], 9.5);
         assert_eq!(event["event_properties"], json!({"sku": "merch-1"}));
         assert_eq!(event["insert_id"].as_str().unwrap().len(), 64);
@@ -644,7 +642,7 @@ mod tests {
     fn insert_ids_are_the_python_clients() {
         // hashlib.sha256(json.dumps(event, sort_keys=True, default=str,
         // separators=(',', ':')).encode()).hexdigest() for this event.
-        let event = json!({"user_id": "customer-2", "time": 1717236000000_i64,
+        let event = json!({"user_id": "customer-2", "time": 1_717_236_000_000_i64,
             "event_type": "Order Completed", "event_properties": {"order_id": 2,
             "amount": 21.5, "status": "paid", "note": "ñ \"q\""}});
         assert_eq!(
@@ -661,12 +659,12 @@ mod tests {
             json!("2024-06-01 10:00:00"),
             json!("2024-06-01 10:00:00.000000"),
             json!("2024-06-01T10:00"),
-            json!(1717236000),
-            json!(1717236000.0),
-            json!(1717236000000_i64),
+            json!(1_717_236_000),
+            json!(1_717_236_000.0),
+            json!(1_717_236_000_000_i64),
             json!("1717236000000"),
         ] {
-            assert_eq!(epoch_millis(&value), Ok(1717236000000), "{value}");
+            assert_eq!(epoch_millis(&value), Ok(1_717_236_000_000), "{value}");
         }
         assert!(epoch_millis(&json!("yesterday")).is_err());
         assert!(epoch_millis(&json!(true)).is_err());
@@ -693,7 +691,7 @@ mod tests {
             .unwrap();
         assert_eq!(first["event_type"], "Order Completed");
         assert_eq!(first["user_id"], "customer-1");
-        assert_eq!(first["time"], 1717236000000_i64);
+        assert_eq!(first["time"], 1_717_236_000_000_i64);
         assert_eq!(
             first["event_properties"],
             json!({"order_id": 7, "status": "paid"})

@@ -1,13 +1,13 @@
 //! Columns as the API writes them: each field kind, its raw value and its JSON.
 
-use super::*;
+use super::{Map, Metadata, Value, postgres_time, sqlite_time};
 
 /// How a column's value reads in an answer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Kind {
     Int,
     Text,
-    /// A datetime as `str(datetime)` writes it (BaseModel.to_dict).
+    /// A datetime as `str(datetime)` writes it (`BaseModel.to_dict`).
     Time,
     Json,
     /// An Enum stored by member name and shown by value, the name in lower case.
@@ -15,7 +15,7 @@ pub(crate) enum Kind {
     Bool,
 }
 
-/// PipelineRunPresenter's default attributes, the detail's fields besides block_runs.
+/// `PipelineRunPresenter`'s default attributes, the detail's fields besides `block_runs`.
 pub(crate) const RUN_FIELDS: &[(&str, Kind)] = &[
     ("backfill_id", Kind::Int),
     ("completed_at", Kind::Time),
@@ -34,7 +34,7 @@ pub(crate) const RUN_FIELDS: &[(&str, Kind)] = &[
     ("variables", Kind::Json),
 ];
 
-/// Where pipeline_schedule_id is in RUN_FIELDS.
+/// Where `pipeline_schedule_id` is in `RUN_FIELDS`.
 pub(crate) const RUN_SCHEDULE: usize = 9;
 
 pub(crate) const RUN_EXECUTION_DATE: usize = 4;
@@ -53,7 +53,7 @@ pub(crate) fn same_raw(a: &Raw, b: &Raw) -> bool {
     }
 }
 
-/// Every column of block_run, as BaseModel.to_dict gives them.
+/// Every column of `block_run`, as `BaseModel.to_dict` gives them.
 pub(crate) const BLOCK_RUN_FIELDS: &[(&str, Kind)] = &[
     ("id", Kind::Int),
     ("created_at", Kind::Time),

@@ -1,6 +1,9 @@
 //! Control commands and the snapshot of the service.
 
-use super::*;
+use super::{
+    Access, ApiError, ApiResult, AppState, ControlCommand, ControlReceipt, ControlRequest,
+    HeaderMap, Json, State, StatusCode, Value, authorize,
+};
 
 pub(crate) async fn snapshot(
     State(state): State<AppState>,
@@ -63,7 +66,7 @@ pub(crate) async fn control(
             .service
             .stream_pause
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&pipeline.uuid)
     {
         switch.send_replace(paused);

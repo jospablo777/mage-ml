@@ -7,13 +7,13 @@
 //! `json.dumps`, other values as `str()`). A value of another type fails the batch, as
 //! pyarrow refuses it. Writes follow `write_deltalake` as the Python program calls it:
 //!
-//! - a new table takes the batch's columns and the stream's partition_keys;
+//! - a new table takes the batch's columns and the stream's `partition_keys`;
 //! - an append adds the columns the table lacks, after its own (on a partitioned table the
 //!   partition columns then move behind the data columns, as delta-rs merges), and casts
 //!   values to the table's types as arrow casts them; a double into a long column is
 //!   refused;
 //! - `mode: overwrite` replaces the table on a stream's first batch of the sync, taking the
-//!   batch's columns; with partition_keys it replaces each partition the first time a
+//!   batch's columns; with `partition_keys` it replaces each partition the first time a
 //!   batch has rows in it, and the batch's columns must then be the table's.
 //!
 //! Different on purpose: a batch is one commit (Python made one for the replaced partitions
@@ -52,7 +52,7 @@ fn invalid(message: impl Into<String>) -> SingerError {
 }
 
 /// A delta-rs failure: storage out of reach and lost commit races are tried again.
-fn delta_error(doing: &str, error: DeltaTableError) -> SingerError {
+fn delta_error(doing: &str, error: &DeltaTableError) -> SingerError {
     let message = format!("Delta Lake: {doing}: {error}");
     match error {
         DeltaTableError::ObjectStore { .. }
@@ -110,7 +110,7 @@ fn table_url(uri: &str) -> Result<url::Url, SingerError> {
 }
 
 impl Place {
-    /// `delta_lake_s3`: s3://bucket/object_key_path/table, with the program's options.
+    /// `delta_lake_s3`: <s3://bucket/object_key_path/table>, with the program's options.
     pub fn s3(config: &PyValue) -> Result<Place, SingerError> {
         let program = "Delta Lake S3";
         let bucket = text(config, "bucket", program)?;
@@ -148,7 +148,7 @@ impl Place {
         })
     }
 
-    /// `delta_lake_azure`: the config's table_uri, with the account's name and key.
+    /// `delta_lake_azure`: the config's `table_uri`, with the account's name and key.
     pub fn azure(config: &PyValue) -> Result<Place, SingerError> {
         let program = "Delta Lake Azure";
         let uri = text(config, "table_uri", program)?;
@@ -187,12 +187,12 @@ enum Kind {
     Text,
 }
 
-/// A type or a list of them; a single type is one type (I-685: list() split it into letters).
+/// A type or a list of them; a single type is one type (I-685: `list()` split it into letters).
 fn listed(value: Option<&PyValue>, into: &mut Vec<Option<String>>) {
     match value {
         Some(PyValue::Str(one)) => into.push(Some(one.clone())),
         Some(PyValue::List(items)) => {
-            into.extend(items.iter().map(|t| t.as_str().map(str::to_string)))
+            into.extend(items.iter().map(|t| t.as_str().map(str::to_string)));
         }
         _ => {}
     }
@@ -304,7 +304,7 @@ impl Builder {
                     invalid(format!(
                         "Column {column}: {digits} is too large for a long column."
                     ))
-                })?)
+                })?);
             }
             (Builder::Long(b), PyValue::Float(f)) => {
                 if f.is_finite() && f.fract() != 0.0 {
@@ -317,7 +317,7 @@ impl Builder {
                 if !f.is_finite() || *f < i64::MIN as f64 || *f >= -(i64::MIN as f64) {
                     return Err(refused(column, value, "int64"));
                 }
-                b.append_value(*f as i64)
+                b.append_value(mage_num::f64_to_i64(*f));
             }
             (Builder::Long(_), PyValue::Bool(_)) => {
                 return Err(invalid(format!(
@@ -346,7 +346,7 @@ impl Builder {
             (Builder::Boolean(_), _) => return Err(refused(column, value, "boolean")),
             (Builder::Text(b), PyValue::Str(s)) => b.append_value(s),
             (Builder::Text(b), PyValue::List(_) | PyValue::Dict(_)) => {
-                b.append_value(value.dumps())
+                b.append_value(value.dumps());
             }
             (Builder::Text(b), scalar) => b.append_value(scalar.py_str_any()),
         }
@@ -413,7 +413,7 @@ fn table_of(records: &dyn Records, columns: &[(String, Kind)]) -> Result<RecordB
     ));
     let chunks = records.len().div_ceil(CHUNK);
     let workers = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
+        .map_or(4, std::num::NonZero::get)
         .clamp(1, 8)
         .min(chunks.max(1));
     let failed = AtomicBool::new(false);
@@ -552,7 +552,7 @@ fn partition_keys(
         .collect())
 }
 
-/// The predicate Python passes to write_deltalake for these partitions.
+/// The predicate Python passes to `write_deltalake` for these partitions.
 fn predicate(batch: &RecordBatch, keys: &[String], rows: &[Vec<Option<String>>]) -> String {
     let quoted: Vec<bool> = keys
         .iter()
@@ -608,7 +608,7 @@ impl SingerDelta {
         let overwrite = matches!(config.get("mode"), Some(PyValue::Str(m)) if m == "overwrite");
         let millis = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as i64);
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
         SingerDelta {
             handle,
             place,
@@ -632,7 +632,7 @@ impl SingerDelta {
             self.place.storage.clone(),
         )
         .await
-        .map_err(|e| delta_error("opening the table", e))
+        .map_err(|e| delta_error("opening the table", &e))
     }
 
     /// `--test_connection`: the bucket or container answers with these credentials.
@@ -648,7 +648,7 @@ impl SingerDelta {
         })
     }
 
-    /// The S3 program's check_and_create_delta_log: a table location without a Delta log is
+    /// The S3 program's `check_and_create_delta_log`: a table location without a Delta log is
     /// emptied of what an earlier write left there.
     async fn clear_without_log(&self, table: &DeltaTable) -> Result<(), SingerError> {
         let store = table.log_store().object_store(None);
@@ -698,7 +698,7 @@ impl SingerDelta {
             table = self.load().await?;
         }
         let app_id = format!("{APP_PREFIX}{stream}");
-        let version = self.run.saturating_add(number as i64);
+        let version = self.run.saturating_add(number.cast_signed());
         let row_keys = if keys.is_empty() {
             Vec::new()
         } else {
@@ -730,11 +730,11 @@ impl SingerDelta {
         } else {
             let snapshot = table
                 .snapshot()
-                .map_err(|e| delta_error("reading the table", e))?;
+                .map_err(|e| delta_error("reading the table", &e))?;
             if snapshot
                 .transaction_version(table.log_store().as_ref(), &app_id)
                 .await
-                .map_err(|e| delta_error("reading the table's transactions", e))?
+                .map_err(|e| delta_error("reading the table's transactions", &e))?
                 == Some(version)
             {
                 // Written before a failure that hid it: not again.
@@ -796,7 +796,7 @@ impl SingerDelta {
                         "Delta Lake: another writer created the table first ({error})"
                     )))
                 } else {
-                    Err(delta_error("creating the table", error))
+                    Err(delta_error("creating the table", &error))
                 }
             }
         }
@@ -815,7 +815,7 @@ impl SingerDelta {
     ) -> Result<(), SingerError> {
         let snapshot = table
             .snapshot()
-            .map_err(|e| delta_error("reading the table", e))?
+            .map_err(|e| delta_error("reading the table", &e))?
             .clone();
         let metadata = snapshot.metadata().clone();
         let table_partitions = metadata.partition_columns().to_vec();
@@ -930,7 +930,7 @@ impl SingerDelta {
                 },
             )
             .await
-            .map_err(|e| delta_error("committing", e))?;
+            .map_err(|e| delta_error("committing", &e))?;
         table.state = Some(finalized.snapshot());
         Ok(())
     }
@@ -949,15 +949,15 @@ impl SingerDelta {
             (!partitions.is_empty()).then(|| partitions.to_vec()),
             Some(self.place.storage.clone()),
         )
-        .map_err(|e| delta_error("preparing a write", e))?;
+        .map_err(|e| delta_error("preparing a write", &e))?;
         writer
             .write(batch.clone())
             .await
-            .map_err(|e| delta_error("writing data files", e))?;
+            .map_err(|e| delta_error("writing data files", &e))?;
         writer
             .flush()
             .await
-            .map_err(|e| delta_error("writing data files", e))
+            .map_err(|e| delta_error("writing data files", &e))
     }
 }
 

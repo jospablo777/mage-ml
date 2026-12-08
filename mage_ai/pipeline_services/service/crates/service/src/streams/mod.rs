@@ -7,6 +7,10 @@
 //! By concern: `connectors` builds sources and sinks, `checks` tests their connections,
 //! `parts` and `exactly_once` put together what a stream runs with, and `sessions` builds
 //! its transform sessions.
+#![allow(
+    clippy::wildcard_imports,
+    reason = "the parts modules' items, which depend on the features"
+)]
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
@@ -55,7 +59,7 @@ pub fn start(service: &Arc<Service>) -> Vec<JoinHandle<()>> {
         service
             .streams
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(pipeline.uuid.clone(), status.clone());
         let log = match stream_log(service, &pipeline.uuid) {
             Ok(log) => log,
@@ -74,13 +78,12 @@ pub fn start(service: &Arc<Service>) -> Vec<JoinHandle<()>> {
                 let paused = service
                     .ledger
                     .settings(&pipeline.uuid, pipeline.max_concurrent_runs)
-                    .map(|s| s.paused)
-                    .unwrap_or(false);
+                    .is_ok_and(|s| s.paused);
                 let (switch, receiver) = tokio::sync::watch::channel(paused);
                 service
                     .stream_pause
                     .lock()
-                    .unwrap_or_else(|p| p.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(pipeline.uuid.clone(), switch);
                 parts.pause = Some(receiver);
                 log::info(&format!("Stream {} starts.", pipeline.uuid));
@@ -159,8 +162,8 @@ async fn run_and_restart(
                 s.last_error = Some(note);
             }
             tokio::select! {
-                _ = stop.cancelled() => return,
-                _ = tokio::time::sleep(wait) => {}
+                () = stop.cancelled() => return,
+                () = tokio::time::sleep(wait) => {}
             }
             match restart_parts(&service, &pipeline) {
                 Ok(parts) => break parts,
@@ -194,9 +197,9 @@ fn restart_parts(service: &Arc<Service>, uuid: &str) -> Result<StreamParts, Stri
     parts.pause = service
         .stream_pause
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(uuid)
-        .map(|switch| switch.subscribe());
+        .map(tokio::sync::watch::Sender::subscribe);
     Ok(parts)
 }
 
@@ -211,8 +214,8 @@ async fn follow_broadcast(
     let mut failing = false;
     loop {
         tokio::select! {
-            _ = stop.cancelled() => return,
-            _ = tokio::time::sleep(std::time::Duration::from_secs(1)) => {}
+            () = stop.cancelled() => return,
+            () = tokio::time::sleep(std::time::Duration::from_secs(1)) => {}
         }
         let reading = broadcast.clone();
         match tokio::task::spawn_blocking(move || reading.refresh()).await {
@@ -256,7 +259,7 @@ fn fail(status: &SharedStatus, pipeline: &str, reason: &str) {
 mod tests {
     use super::*;
 
-    fn connector(kind: ConnectorKind, config: Value) -> Connector {
+    fn connector(kind: ConnectorKind, config: &Value) -> Connector {
         Connector {
             name: "source".into(),
             kind,
@@ -293,8 +296,8 @@ mod tests {
         // Two sinks writing to one NATS stream after different blocks made the same message
         // ids, and JetStream dropped the second sink's messages (I-189).
         let (mut clean, mut alerts) = (
-            connector(ConnectorKind::Stdout, serde_json::json!({})),
-            connector(ConnectorKind::Stdout, serde_json::json!({})),
+            connector(ConnectorKind::Stdout, &serde_json::json!({})),
+            connector(ConnectorKind::Stdout, &serde_json::json!({})),
         );
         clean.name = "readings_clean".into();
         alerts.name = "readings_alerts".into();
@@ -323,26 +326,26 @@ mod tests {
     #[test]
     fn a_source_without_serde_settings_hands_over_values() {
         // Indexing the settings map with a missing key panicked at start (I-89).
-        let kafka = connector(ConnectorKind::Kafka, serde_json::json!({"topic": "t"}));
+        let kafka = connector(ConnectorKind::Kafka, &serde_json::json!({"topic": "t"}));
         assert_eq!(source_shape(&kafka), MessageShape::Values);
         let raw = connector(
             ConnectorKind::Kafka,
-            serde_json::json!({"serde_config": {"serialization_method": "raw_value"}}),
+            &serde_json::json!({"serde_config": {"serialization_method": "raw_value"}}),
         );
         assert_eq!(source_shape(&raw), MessageShape::RawBytes);
-        let rabbit = connector(ConnectorKind::Rabbitmq, serde_json::json!({}));
+        let rabbit = connector(ConnectorKind::Rabbitmq, &serde_json::json!({}));
         assert_eq!(source_shape(&rabbit), MessageShape::RabbitmqPayload);
         let hubs = connector(
             ConnectorKind::Kafka,
-            serde_json::json!({"event_hubs_connection_string": {"$parts": ["x"]}}),
+            &serde_json::json!({"event_hubs_connection_string": {"$parts": ["x"]}}),
         );
         assert_eq!(source_shape(&hubs), MessageShape::EventHubsData);
         let sqs = connector(
             ConnectorKind::Sqs,
-            serde_json::json!({"serde_config": {"serialization_method": "RAW_VALUE"}}),
+            &serde_json::json!({"serde_config": {"serialization_method": "RAW_VALUE"}}),
         );
         assert_eq!(source_shape(&sqs), MessageShape::RawText);
-        let activemq = connector(ConnectorKind::Activemq, serde_json::json!({}));
+        let activemq = connector(ConnectorKind::Activemq, &serde_json::json!({}));
         assert_eq!(source_shape(&activemq), MessageShape::RawText);
     }
 

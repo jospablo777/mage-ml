@@ -1,4 +1,4 @@
-//! Broadcast values of a stream (BROADCAST_STATE.md): named JSON values every instance of a
+//! Broadcast values of a stream (`BROADCAST_STATE.md`): named JSON values every instance of a
 //! stream reads, such as thresholds, rules, flags or the model version a block scores with,
 //! changed while it runs through the service API, without a restart.
 //!
@@ -116,7 +116,11 @@ pub struct Pinned(Arc<Broadcast>);
 
 impl Drop for Pinned {
     fn drop(&mut self) {
-        *self.0.pinned.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        *self
+            .0
+            .pinned
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 }
 
@@ -189,14 +193,14 @@ impl Broadcast {
         if let Some(pinned) = self
             .pinned
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
         {
             return pinned.clone();
         }
         self.current
             .read()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -204,7 +208,10 @@ impl Broadcast {
     /// of a chain runs the batch with the same values. A stream runs one batch at a time.
     pub fn pin(self: &Arc<Self>) -> Pinned {
         let snapshot = self.current();
-        *self.pinned.lock().unwrap_or_else(|p| p.into_inner()) = Some(snapshot);
+        *self
+            .pinned
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(snapshot);
         Pinned(self.clone())
     }
 
@@ -222,12 +229,18 @@ impl Broadcast {
     /// Reads the values again; returns the new snapshot when they changed.
     pub fn refresh(&self) -> Result<Option<Arc<Snapshot>>, String> {
         let (bytes, entries) = self.entries()?;
-        let mut read = self.read.lock().unwrap_or_else(|p| p.into_inner());
+        let mut read = self
+            .read
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if *read == bytes {
             return Ok(None);
         }
         let snapshot = Arc::new(Snapshot::of(&entries)?);
-        *self.current.write().unwrap_or_else(|p| p.into_inner()) = snapshot.clone();
+        *self
+            .current
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot.clone();
         *read = bytes;
         Ok(Some(snapshot))
     }
@@ -310,7 +323,10 @@ impl Broadcast {
                 value.get().len()
             )));
         }
-        let _write = self.writes.lock().unwrap_or_else(|p| p.into_inner());
+        let _write = self
+            .writes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (_, mut entries) = self.entries().map_err(BroadcastError::Store)?;
         let others: usize = entries
             .iter()
@@ -346,7 +362,10 @@ impl Broadcast {
         reason: Option<String>,
     ) -> Result<Entry, BroadcastError> {
         check_name(name)?;
-        let _write = self.writes.lock().unwrap_or_else(|p| p.into_inner());
+        let _write = self
+            .writes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (_, mut entries) = self.entries().map_err(BroadcastError::Store)?;
         let Some(last) = entries.remove(name) else {
             return Err(BroadcastError::Missing(format!(

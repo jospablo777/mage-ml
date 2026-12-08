@@ -25,7 +25,7 @@ pub struct MySql;
 const DECIMAL: &str = "DECIMAL(65,30)";
 
 impl Dialect for MySql {
-    fn string_type(&self) -> &str {
+    fn string_type(&self) -> &'static str {
         "VARCHAR"
     }
 
@@ -315,7 +315,7 @@ fn number_literal(text: &str) -> bool {
     mantissa_ok && exponent_ok
 }
 
-fn refuse(column: &Column, why: String) -> SingerError {
+fn refuse(column: &Column, why: &str) -> SingerError {
     SingerError::Invalid(format!("Column {}: {why}", column.name))
 }
 
@@ -335,8 +335,9 @@ pub fn write_value(
         let evaluated;
         let value = match value {
             PyValue::Str(s) => {
-                evaluated = literal_eval(s)
-                    .map_err(|e| refuse(column, format!("{s:?} is not a Python literal ({e}).")))?;
+                evaluated = literal_eval(s).map_err(|e| {
+                    refuse(column, &format!("{s:?} is not a Python literal ({e})."))
+                })?;
                 &evaluated
             }
             other => other,
@@ -349,7 +350,7 @@ pub fn write_value(
             other => {
                 return Err(refuse(
                     column,
-                    format!("an array column; {} is not one.", other.dumps()),
+                    &format!("an array column; {} is not one.", other.dumps()),
                 ));
             }
         };
@@ -526,7 +527,7 @@ mod tests {
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
-    /// A schema of the fixture, its properties in their order (serde_json sorts them).
+    /// A schema of the fixture, its properties in their order (`serde_json` sorts them).
     fn schema_of(name: &str) -> PyValue {
         let path = format!(
             "{}/tests/golden/mysql_schemas.json",
@@ -674,20 +675,16 @@ mod tests {
         let (mut same, mut different) = (0, 0);
         for case in fixture("mysql_cells").as_array().unwrap() {
             let raw = case["json"].as_str().unwrap();
-            let (stream_schema, column_name, record) = match case["type"].as_str() {
-                Some(kind) => {
-                    let property = types.iter().find(|(k, _)| *k == kind).unwrap().1;
-                    let schema =
-                        PyValue::parse(&format!(r#"{{"properties": {{"v": {property}}}}}"#))
-                            .unwrap();
-                    let record = PyValue::parse(&format!(r#"{{"v": {raw}}}"#)).unwrap();
-                    (schema, "v".to_string(), record)
-                }
-                None => {
-                    let schema = schema_of(case["schema"].as_str().unwrap());
-                    let record = prepare(&PyValue::parse(raw).unwrap(), &schema, false).unwrap();
-                    (schema, case["column"].as_str().unwrap().to_string(), record)
-                }
+            let (stream_schema, column_name, record) = if let Some(kind) = case["type"].as_str() {
+                let property = types.iter().find(|(k, _)| *k == kind).unwrap().1;
+                let schema =
+                    PyValue::parse(&format!(r#"{{"properties": {{"v": {property}}}}}"#)).unwrap();
+                let record = PyValue::parse(&format!(r#"{{"v": {raw}}}"#)).unwrap();
+                (schema, "v".to_string(), record)
+            } else {
+                let schema = schema_of(case["schema"].as_str().unwrap());
+                let record = prepare(&PyValue::parse(raw).unwrap(), &schema, false).unwrap();
+                (schema, case["column"].as_str().unwrap().to_string(), record)
             };
             let columns = columns(&stream_schema, &MySql).unwrap();
             let column = columns.iter().find(|c| c.name == column_name).unwrap();

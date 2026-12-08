@@ -313,12 +313,18 @@ fn str_repr(text: &str, out: &mut String) {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                out.push_str(&format!("\\x{:02x}", c as u32));
+                let _ = write!(out, "\\x{:02x}", c as u32);
             }
             c if c.is_ascii() || crate::names::is_python_printable(c) => out.push(c),
-            c if (c as u32) <= 0xff => out.push_str(&format!("\\x{:02x}", c as u32)),
-            c if (c as u32) <= 0xffff => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push_str(&format!("\\U{:08x}", c as u32)),
+            c if (c as u32) <= 0xff => {
+                let _ = write!(out, "\\x{:02x}", c as u32);
+            }
+            c if (c as u32) <= 0xffff => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => {
+                let _ = write!(out, "\\U{:08x}", c as u32);
+            }
         }
     }
     out.push(quote);
@@ -328,20 +334,21 @@ fn str_repr(text: &str, out: &mut String) {
 /// the exponent is not positive and the adjusted exponent is -6 or more, scientific otherwise
 /// (`1E-7`, `1.00E+3`, `0E-9`).
 pub fn decimal_string(negative: bool, digits: &str, exponent: i64) -> String {
-    let adjusted = exponent + digits.len() as i64 - 1;
+    let adjusted = exponent + i64::try_from(digits.len()).unwrap_or(i64::MAX) - 1;
     let body = if exponent <= 0 && adjusted >= -6 {
         if exponent == 0 {
             digits.to_string()
         } else {
-            let point = digits.len() as i64 + exponent;
-            if point > 0 {
-                format!(
-                    "{}.{}",
-                    &digits[..point as usize],
-                    &digits[point as usize..]
-                )
+            let point = i64::try_from(digits.len()).unwrap_or(i64::MAX) + exponent;
+            if let Ok(point) = usize::try_from(point)
+                && point > 0
+            {
+                format!("{}.{}", &digits[..point], &digits[point..])
             } else {
-                format!("0.{}{digits}", "0".repeat((-point) as usize))
+                format!(
+                    "0.{}{digits}",
+                    "0".repeat(usize::try_from(-point).unwrap_or(0))
+                )
             }
         }
     } else {
@@ -401,15 +408,23 @@ fn float_repr(f: f64) -> String {
     if digits.is_empty() {
         return format!("{sign}0.0");
     }
-    let decpt = int_part.len() as i32 - leading as i32 + exponent;
-    let n = digits.len() as i32;
+    let decpt = i32::try_from(int_part.len()).unwrap_or(i32::MAX)
+        - i32::try_from(leading).unwrap_or(i32::MAX)
+        + exponent;
+    let n = i32::try_from(digits.len()).unwrap_or(i32::MAX);
     if -4 < decpt && decpt <= 16 {
         if decpt <= 0 {
-            format!("{sign}0.{}{digits}", "0".repeat((-decpt) as usize))
+            format!(
+                "{sign}0.{}{digits}",
+                "0".repeat(usize::try_from(-decpt).unwrap_or(0))
+            )
         } else if decpt >= n {
-            format!("{sign}{digits}{}.0", "0".repeat((decpt - n) as usize))
+            format!(
+                "{sign}{digits}{}.0",
+                "0".repeat(usize::try_from(decpt - n).unwrap_or(0))
+            )
         } else {
-            let (a, b) = digits.split_at(decpt as usize);
+            let (a, b) = digits.split_at(usize::try_from(decpt).unwrap_or(0));
             format!("{sign}{a}.{b}")
         }
     } else {
@@ -442,7 +457,7 @@ fn dumps_str(s: &str, out: &mut String) {
             _ => {
                 let mut units = [0u16; 2];
                 for unit in c.encode_utf16(&mut units) {
-                    let _ = write!(out, "\\u{:04x}", unit);
+                    let _ = write!(out, "\\u{unit:04x}");
                 }
             }
         }
@@ -664,15 +679,15 @@ impl Parser<'_> {
                                 let low = self.hex4()?;
                                 if (0xDC00..0xE000).contains(&low) {
                                     let code = 0x10000
-                                        + (((unit as u32) - 0xD800) << 10)
-                                        + ((low as u32) - 0xDC00);
+                                        + ((u32::from(unit) - 0xD800) << 10)
+                                        + (u32::from(low) - 0xDC00);
                                     char::from_u32(code)
                                 } else {
                                     self.at = save;
                                     None
                                 }
                             } else {
-                                char::from_u32(unit as u32)
+                                char::from_u32(u32::from(unit))
                             };
                             // A lone surrogate, which Python keeps and Rust cannot hold.
                             out.push(c.unwrap_or('\u{FFFD}'));
@@ -729,7 +744,7 @@ mod tests {
         }
     }
 
-    /// Parses Python's float.hex() form (`-0x1.8p+3`, `0x0.0p+0`).
+    /// Parses Python's `float.hex()` form (`-0x1.8p+3`, `0x0.0p+0`).
     fn from_hex(text: &str) -> f64 {
         let (sign, rest) = match text.strip_prefix('-') {
             Some(rest) => (-1.0, rest),
@@ -741,7 +756,7 @@ mod tests {
         let mut bits = u64::from_str_radix(int, 16).unwrap() as f64;
         let mut scale = 1.0 / 16.0;
         for digit in frac.chars() {
-            bits += digit.to_digit(16).unwrap() as f64 * scale;
+            bits += f64::from(digit.to_digit(16).unwrap()) * scale;
             scale /= 16.0;
         }
         let exponent: i32 = exponent.parse().unwrap();

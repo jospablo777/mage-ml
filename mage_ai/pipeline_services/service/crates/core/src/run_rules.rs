@@ -51,7 +51,7 @@ pub struct Admission {
     /// The pipeline's runs this instance runs, and how many it may run at once.
     pub pipeline_running: u32,
     pub pipeline_max: u32,
-    /// All runs this instance runs, and its limit (MAGE_SERVICE_MAX_RUNS).
+    /// All runs this instance runs, and its limit (`MAGE_SERVICE_MAX_RUNS`).
     pub service_running: u32,
     pub service_max: u32,
 }

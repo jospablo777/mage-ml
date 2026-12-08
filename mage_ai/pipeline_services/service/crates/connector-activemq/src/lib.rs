@@ -146,7 +146,7 @@ impl ActiveMqSource {
         }
     }
 
-    fn add(&mut self, frame: stomp::Frame, version_12: bool) {
+    fn add(&mut self, frame: &stomp::Frame, version_12: bool) {
         let id = if version_12 {
             frame.header("ack")
         } else {
@@ -163,7 +163,7 @@ impl ActiveMqSource {
             value: frame.body.to_vec(),
             headers: Vec::new(),
             partition: PARTITION.0,
-            position: Some(position as i64),
+            position: Some(position.cast_signed()),
             timestamp: frame.header("timestamp").and_then(|t| t.parse().ok()),
         };
         self.batch.push(&envelope, position);
@@ -190,7 +190,7 @@ impl Source for ActiveMqSource {
                 let version_12 = session.version_12;
                 match tokio::time::timeout(wait, session.reader.next()).await {
                     Ok(Ok(frame)) => match frame.command.as_str() {
-                        "MESSAGE" => self.add(frame, version_12),
+                        "MESSAGE" => self.add(&frame, version_12),
                         "ERROR" => {
                             let error = frame.error_text();
                             self.lose();
@@ -222,7 +222,7 @@ impl Source for ActiveMqSource {
                         "ActiveMQ acknowledges message positions",
                     ));
                 };
-                let later = self.acks.split_off(&(last as u64 + 1));
+                let later = self.acks.split_off(&(last.cast_unsigned() + 1));
                 let done = std::mem::replace(&mut self.acks, later);
                 if let Some((_, id)) = done.into_iter().next_back() {
                     last_id = Some(id);

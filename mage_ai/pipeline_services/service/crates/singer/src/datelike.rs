@@ -13,6 +13,7 @@
 //! by today's century), a month name without its year (1970), a weekday alone.
 
 use crate::SingerError;
+use std::fmt::Write as _;
 
 /// Why a value is not written.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -76,8 +77,8 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let day = u32::try_from((doy - (153 * mp + 2) / 5 + 1).max(0)).unwrap_or(u32::MAX);
+    let month = u32::try_from((if mp < 10 { mp + 3 } else { mp - 9 }).max(0)).unwrap_or(u32::MAX);
     (yoe + era * 400 + i64::from(month <= 2), month, day)
 }
 
@@ -242,12 +243,12 @@ pub fn isoformat(text: &str) -> Result<String, DateError> {
         seconds % 60
     );
     if fraction != 0 {
-        out.push_str(&format!(".{fraction:06}"));
+        let _ = write!(out, ".{fraction:06}");
     }
     if let Some(east) = zone {
         let sign = if east < 0 { '-' } else { '+' };
         let minutes = east.abs() / 60_000_000;
-        out.push_str(&format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60));
+        let _ = write!(out, "{sign}{:02}:{:02}", minutes / 60, minutes % 60);
     }
     Ok(out)
 }
@@ -289,7 +290,7 @@ fn parsed(text: &str) -> Result<(Date, i64, Option<i64>), DateError> {
         ),
         _ => {
             return Err(
-                if day.chars().any(|c| c.is_alphabetic()) && !day.contains('W') {
+                if day.chars().any(char::is_alphabetic) && !day.contains('W') {
                     DateError::Unsupported
                 } else if day
                     .chars()
@@ -364,7 +365,7 @@ fn month_named(word: &str) -> Option<u32> {
     MONTHS
         .iter()
         .position(|forms| forms.contains(&word))
-        .map(|i| i as u32 + 1)
+        .map(|i| u32::try_from(i).unwrap_or(u32::MAX) + 1)
 }
 
 /// Whether the text names a month or a weekday.

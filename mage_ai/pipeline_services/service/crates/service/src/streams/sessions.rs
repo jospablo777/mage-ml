@@ -1,7 +1,10 @@
 //! The transform session of a stream: one per run of blocks in a language (Python, R, Rust,
 //! SQL), chained.
 
-use super::*;
+use super::{
+    Arc, BTreeSet, Block, Connector, ConnectorKind, Language, MessageShape, Pipeline,
+    PythonStreamSession, RunLog, Service, TransformSession, Value, io_config,
+};
 
 /// The session that runs a stream's blocks: one Python or Rust session when they are all in
 /// one language; for a chain that mixes them, one session per run of blocks in a language,
@@ -134,7 +137,7 @@ pub(crate) fn regions(order: &[Block]) -> Vec<Vec<Block>> {
                     && region[0].python_worker == block.python_worker
                     && region[0].language_environment() == block.language_environment() =>
             {
-                region.push(block)
+                region.push(block);
             }
             _ => regions.push(vec![block]),
         }
@@ -264,7 +267,7 @@ fn region_session(
         let mut registry = service
             .stream_state
             .lock()
-            .unwrap_or_else(|p| p.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (block, field, view) in views {
             registry.insert((pipeline.uuid.clone(), block), (field, view));
         }

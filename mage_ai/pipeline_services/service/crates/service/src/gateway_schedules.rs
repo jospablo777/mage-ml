@@ -1,6 +1,6 @@
-//! GET /api/pipeline_schedules and /api/pipelines/<uuid>/pipeline_schedules, the triggers
+//! GET `/api/pipeline_schedules` and /api/pipelines/<uuid>/`pipeline_schedules`, the triggers
 //! pages' list, as PipelineScheduleResource.collection and its LIST presenter answer it,
-//! with each trigger's next run date as PipelineSchedule.next_execution_date gives it.
+//! with each trigger's next run date as `PipelineSchedule.next_execution_date` gives it.
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -17,7 +17,7 @@ pub(crate) const UNSUPPORTED: &str = "unsupported: ";
 
 const DEFAULT_LIMIT: i64 = 40;
 
-/// PipelineSchedulePresenter's default attributes.
+/// `PipelineSchedulePresenter`'s default attributes.
 const SCHEDULE_FIELDS: &[(&str, Kind)] = &[
     ("created_at", Kind::Time),
     ("description", Kind::Text),
@@ -39,7 +39,7 @@ const SCHEDULE_FIELDS: &[(&str, Kind)] = &[
 ];
 const START_TIME: usize = 12;
 
-/// Every column of event_matcher, as BaseModel.to_dict gives them.
+/// Every column of `event_matcher`, as `BaseModel.to_dict` gives them.
 const EVENT_MATCHER_FIELDS: &[(&str, Kind)] = &[
     ("id", Kind::Int),
     ("created_at", Kind::Time),
@@ -56,9 +56,9 @@ const SCHEDULE_STATUSES: &[&str] = &["ACTIVE", "INACTIVE"];
 pub(crate) struct Lister<'a> {
     pub metadata: &'a Metadata,
     pub repo_path: &'a std::path::Path,
-    /// The pipeline of /api/pipelines/<uuid>/pipeline_schedules.
+    /// The pipeline of /api/pipelines/<uuid>/`pipeline_schedules`.
     pub pipeline: Option<&'a str>,
-    /// HIDE_API_TRIGGER_TOKEN.
+    /// `HIDE_API_TRIGGER_TOKEN`.
     pub hide_token: bool,
     pub now: DateTime<Utc>,
 }
@@ -88,7 +88,7 @@ fn enum_names(text: &str, names: &[&str]) -> Result<Vec<String>, String> {
             names
                 .iter()
                 .find(|name| **name == value || name.to_lowercase() == value)
-                .map(|name| name.to_string())
+                .map(std::string::ToString::to_string)
                 .ok_or_else(|| unsupported("a value the server's Enum refuses"))
         })
         .collect()
@@ -234,8 +234,11 @@ pub(crate) async fn pipeline_schedules(
         &params,
     )
     .await?;
-    let has_next = rows.len() as i64 > limit;
-    let rows: Vec<Vec<Raw>> = rows.into_iter().take(limit as usize).collect();
+    let has_next = i64::try_from(rows.len()).unwrap_or(i64::MAX) > limit;
+    let rows: Vec<Vec<Raw>> = rows
+        .into_iter()
+        .take(usize::try_from(limit).unwrap_or(0))
+        .collect();
     let ids: Vec<Raw> = rows.iter().map(|r| r[3].clone()).collect();
 
     let mut runs: BTreeMap<i64, (Value, Value, i64)> = BTreeMap::new();
@@ -380,7 +383,7 @@ pub(crate) async fn pipeline_schedules(
         schedule.insert("last_pipeline_run_status".into(), last);
         schedule.insert(
             "next_pipeline_run_date".into(),
-            next.map(str_time_utc).unwrap_or(Value::Null),
+            next.map_or(Value::Null, str_time_utc),
         );
         schedule.insert("pipeline_in_progress_runs_count".into(), in_progress);
         schedule.insert("pipeline_runs_count".into(), count);
@@ -396,7 +399,7 @@ pub(crate) async fn pipeline_schedules(
     Ok(json!({ "pipeline_schedules": schedules, "metadata": meta }))
 }
 
-/// A schedule_interval as PipelineSchedule reads it: MageML's presets, or a cron
+/// A `schedule_interval` as `PipelineSchedule` reads it: MageML's presets, or a cron
 /// expression for croniter.
 enum Interval {
     Once,
@@ -441,14 +444,14 @@ impl Interval {
     }
 }
 
-/// The last occurrence strictly before `at`, as croniter's get_prev.
+/// The last occurrence strictly before `at`, as croniter's `get_prev`.
 fn cron_before(cron: &croner::Cron, at: DateTime<Utc>) -> Result<DateTime<Utc>, String> {
     let whole = at.with_nanosecond(0).unwrap_or(at);
     cron.find_previous_occurrence(&whole, whole != at)
         .map_err(|e| unsupported(&format!("croner: {e}")))
 }
 
-/// The first occurrence strictly after `at`, as croniter's get_next.
+/// The first occurrence strictly after `at`, as croniter's `get_next`.
 fn cron_after(cron: &croner::Cron, at: DateTime<Utc>) -> Result<DateTime<Utc>, String> {
     let whole = at.with_nanosecond(0).unwrap_or(at);
     cron.find_next_occurrence(&whole, false)
@@ -467,7 +470,7 @@ fn with_clock(at: DateTime<Utc>, hour: u32, minute: u32, second: u32) -> DateTim
         .and_hms_opt(hour, minute, second)
         .unwrap_or_default()
         .and_utc()
-        + Duration::nanoseconds(at.nanosecond() as i64)
+        + Duration::nanoseconds(i64::from(at.nanosecond()))
 }
 
 /// Python's truth of a JSON value.
@@ -488,16 +491,17 @@ struct Schedule<'a> {
 }
 
 impl Schedule<'_> {
-    /// PipelineSchedule.current_execution_date(now).
+    /// `PipelineSchedule.current_execution_date(now)`.
     fn current(&self, now: DateTime<Utc>) -> Result<DateTime<Utc>, String> {
         let current = match self.interval {
             Interval::Once | Interval::AlwaysOn => now,
             Interval::Daily => midnight(now),
             Interval::Hourly => {
-                with_clock(now, now.hour(), 0, 0) - Duration::nanoseconds(now.nanosecond() as i64)
+                with_clock(now, now.hour(), 0, 0)
+                    - Duration::nanoseconds(i64::from(now.nanosecond()))
             }
             Interval::Weekly => {
-                midnight(now) - Duration::days(now.weekday().num_days_from_monday() as i64)
+                midnight(now) - Duration::days(i64::from(now.weekday().num_days_from_monday()))
             }
             Interval::Monthly => midnight(now.with_day(1).unwrap_or(now)),
             Interval::Cron(cron) => cron_before(cron, now)?,
@@ -510,11 +514,11 @@ impl Schedule<'_> {
             Interval::Daily => with_clock(current, start.hour(), start.minute(), start.second()),
             Interval::Weekly => {
                 with_clock(current, start.hour(), start.minute(), start.second())
-                    + Duration::days(start.weekday().num_days_from_monday() as i64)
+                    + Duration::days(i64::from(start.weekday().num_days_from_monday()))
             }
             Interval::Monthly => {
                 with_clock(current, start.hour(), start.minute(), start.second())
-                    + Duration::days(start.day() as i64 - 1)
+                    + Duration::days(i64::from(start.day()) - 1)
             }
             _ => current,
         })
@@ -543,8 +547,8 @@ impl Schedule<'_> {
 }
 
 /// What the scheduler does with a trigger's interval: None when it starts no runs on a
-/// clock (no interval, @once, @always_on), else the current execution date at `now`
-/// (PipelineSchedule.current_execution_date without a landing time). Errors are the
+/// clock (no interval, @once, @`always_on`), else the current execution date at `now`
+/// (`PipelineSchedule.current_execution_date` without a landing time). Errors are the
 /// intervals the gateway does not read.
 pub(crate) fn clock_execution_date(
     interval: Option<&str>,
@@ -563,7 +567,7 @@ pub(crate) fn clock_execution_date(
     schedule.current(now).map(Some)
 }
 
-/// PipelineSchedule.current_execution_date at `now` for a trigger with a landing time:
+/// `PipelineSchedule.current_execution_date` at `now` for a trigger with a landing time:
 /// the execution date takes the start time's clock (and day of the week or month).
 pub(crate) fn landing_execution_date(
     interval: &str,
@@ -580,7 +584,7 @@ pub(crate) fn landing_execution_date(
     schedule.current(now).map(Some)
 }
 
-/// PipelineSchedule.next_execution_date at `now`.
+/// `PipelineSchedule.next_execution_date` at `now`.
 fn next_execution_date(
     interval: Option<&str>,
     schedule_type: Option<&str>,
@@ -636,7 +640,7 @@ mod tests {
         DateTime::parse_from_rfc3339(text).unwrap().to_utc()
     }
 
-    /// From croniter: croniter(e, croniter(e, now).get_prev()).get_next() at now.
+    /// From croniter: `croniter(e, croniter(e, now).get_prev()).get_next()` at now.
     #[test]
     fn cron_next_dates_are_croniters() {
         let now = utc("2023-08-19T20:10:15.25Z");
@@ -667,8 +671,8 @@ mod tests {
         );
     }
 
-    /// The cases of test_next_execution_date and
-    /// test_next_execution_date_waits_for_start_and_landing_time (test_schedules.py).
+    /// The cases of `test_next_execution_date` and
+    /// `test_next_execution_date_waits_for_start_and_landing_time` (`test_schedules.py`).
     #[test]
     fn next_dates_are_pythons() {
         let now = utc("2023-08-19T20:10:15Z");

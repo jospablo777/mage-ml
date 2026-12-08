@@ -65,7 +65,7 @@ pub struct StreamStatus {
     /// Each block's numbers, in the order the blocks first ran.
     pub blocks: Vec<BlockStatus>,
     /// The last messages at each tap point (`source`, and each block whose output the stream
-    /// sees), when MAGE_SERVICE_TAP=on: development runs only, since they hold message data.
+    /// sees), when `MAGE_SERVICE_TAP=on`: development runs only, since they hold message data.
     #[serde(skip)]
     pub taps: BTreeMap<String, VecDeque<TapMessage>>,
     #[serde(skip)]
@@ -154,7 +154,7 @@ impl BlockStatus {
         let mut sorted: Vec<u64> = self.recent_micros.iter().copied().collect();
         sorted.sort_unstable();
         let at = |q: f64| {
-            let index = ((sorted.len() as f64 - 1.0) * q).round() as usize;
+            let index = mage_num::f64_to_usize(((sorted.len() as f64 - 1.0) * q).round());
             sorted[index.min(sorted.len() - 1)] as f64 / 1000.0
         };
         self.p50_ms = at(0.5);
@@ -163,15 +163,14 @@ impl BlockStatus {
 }
 
 fn block_status<'a>(status: &'a mut StreamStatus, block: &str) -> &'a mut BlockStatus {
-    let index = match status.blocks.iter().position(|b| b.block == block) {
-        Some(index) => index,
-        None => {
-            status.blocks.push(BlockStatus {
-                block: block.to_string(),
-                ..BlockStatus::default()
-            });
-            status.blocks.len() - 1
-        }
+    let index = if let Some(index) = status.blocks.iter().position(|b| b.block == block) {
+        index
+    } else {
+        status.blocks.push(BlockStatus {
+            block: block.to_string(),
+            ..BlockStatus::default()
+        });
+        status.blocks.len() - 1
     };
     &mut status.blocks[index]
 }
@@ -215,7 +214,7 @@ pub struct StreamParts {
     /// Paused from the API or the console: the source stops fetching while batches in flight
     /// finish and commit. None for a stream nobody pauses.
     pub pause: Option<tokio::sync::watch::Receiver<bool>>,
-    /// Keep the last messages at each tap point (MAGE_SERVICE_TAP=on, development runs).
+    /// Keep the last messages at each tap point (`MAGE_SERVICE_TAP=on`, development runs).
     pub tap: bool,
     /// Event time and late messages (manifest `time`).
     pub time: Option<crate::stream_time::Lateness>,
@@ -263,7 +262,7 @@ async fn watched<F: std::future::Future>(
     loop {
         tokio::select! {
             output = &mut future => return output,
-            _ = tokio::time::sleep(SLOW_WRITE_EVERY) => {
+            () = tokio::time::sleep(SLOW_WRITE_EVERY) => {
                 let _ = events.send(Internal::SlowWrite(sink, id, started.elapsed()));
             }
         }
@@ -334,10 +333,10 @@ fn spawn_writer(
         let mut in_flight: std::collections::VecDeque<(
             WriteJob,
             tokio::task::JoinHandle<Result<(), ConnectorError>>,
-        )> = Default::default();
+        )> = VecDeque::default();
         let mut failed: Vec<WriteJob> = Vec::new();
-        let mut scheduled: std::collections::HashSet<BatchId> = Default::default();
-        let mut cancelled: std::collections::HashSet<BatchId> = Default::default();
+        let mut scheduled: std::collections::HashSet<BatchId> = std::collections::HashSet::new();
+        let mut cancelled: std::collections::HashSet<BatchId> = std::collections::HashSet::new();
         let note =
             |message: WriterControl,
              scheduled: &mut std::collections::HashSet<BatchId>,
@@ -574,7 +573,7 @@ pub async fn run(
     for (index, (sink, _)) in parts.sinks.iter().enumerate() {
         writers.push(spawn_writer(
             sink.clone(),
-            SinkId(index as u16),
+            SinkId(u16::try_from(index).unwrap_or(u16::MAX)),
             false,
             tx.clone(),
         ));
@@ -629,7 +628,7 @@ pub async fn run(
                         )))
                     }),
                 None => Ok(TransformOutput {
-                    outputs: Default::default(),
+                    outputs: BTreeMap::default(),
                     row_errors: Vec::new(),
                     blocks: Vec::new(),
                     broadcast: None,
@@ -657,13 +656,13 @@ pub async fn run(
     // Source errors in a row: retried with a growing wait; fatal ones stop the stream.
     let mut source_failures: u32 = 0;
     let mut fatal_source_failures: u32 = 0;
-    let mut assigned: std::collections::BTreeSet<PartitionId> = Default::default();
+    let mut assigned: std::collections::BTreeSet<PartitionId> = std::collections::BTreeSet::new();
     let mut idle_warned = false;
     // The source's caught-up time last handed to the sinks, and whether a hand-over runs.
     let mut told_through = i64::MIN;
     let telling = Arc::new(std::sync::atomic::AtomicBool::new(false));
     // Each sink's last error handing it over, so a repeated one is written once.
-    let told_errors: Arc<Mutex<BTreeMap<usize, String>>> = Default::default();
+    let told_errors: Arc<Mutex<BTreeMap<usize, String>>> = Arc::default();
     let (mut last_in, mut last_out) = (0u64, 0u64);
     let started = std::time::Instant::now();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
@@ -691,7 +690,7 @@ pub async fn run(
         let mut events: Vec<Event> = Vec::new();
         tokio::select! {
             biased;
-            _ = shutdown.cancelled(), if reading => {
+            () = shutdown.cancelled(), if reading => {
                 events.push(Event::Shutdown);
                 let deadline = parts.shutdown_deadline;
                 let tx = tx.clone();
@@ -712,10 +711,10 @@ pub async fn run(
                 Internal::Event(event) => {
                     match &event {
                         Event::SinkReceipt { id, sink } => {
-                            batch_traces.write_finished(*id, *sink, None)
+                            batch_traces.write_finished(*id, *sink, None);
                         }
                         Event::SinkFailed { id, sink, error, .. } => {
-                            batch_traces.write_finished(*id, *sink, Some(error))
+                            batch_traces.write_finished(*id, *sink, Some(error));
                         }
                         _ => {}
                     }
@@ -829,7 +828,7 @@ pub async fn run(
             // pause switch or the ticker.
             changed = async {
                 match pause.as_mut() {
-                    Some(receiver) => receiver.changed().await.map(|_| *receiver.borrow()),
+                    Some(receiver) => receiver.changed().await.map(|()| *receiver.borrow()),
                     None => std::future::pending().await,
                 }
             } => match changed {
@@ -922,7 +921,7 @@ pub async fn run(
                         for (index, sink) in sinks.iter().enumerate() {
                             let result =
                                 connector_call("the sink", async { sink.caught_up(through).await }).await;
-                            let mut errors = told_errors.lock().unwrap_or_else(|p| p.into_inner());
+                            let mut errors = told_errors.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                             match result {
                                 Ok(()) => {
                                     errors.remove(&index);
@@ -967,7 +966,7 @@ pub async fn run(
                 Ok(SourceEvent::Batch { batch, meta }) => {
                     count(&status, |s| {
                         s.batches += 1;
-                        s.messages_in += meta.records as u64;
+                        s.messages_in += u64::from(meta.records);
                     });
                     if tapping {
                         tap(&status, "source", &batch);
@@ -1356,9 +1355,9 @@ pub async fn run(
     end
 }
 
-/// Tests only (MAGE_SERVICE_FAULT_STATE_SAVES=n): the process ends at once after the n-th
+/// Tests only (`MAGE_SERVICE_FAULT_STATE_SAVES=n`): the process ends at once after the n-th
 /// state save of an exactly-once stream, before its transaction commits, the window a crash
-/// rarely lands in from outside (integration_tests/kafka/test_exactly_once.py).
+/// rarely lands in from outside (`integration_tests/kafka/test_exactly_once.py`).
 fn crash_after_state_save() {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SAVES: AtomicU64 = AtomicU64::new(0);
@@ -1433,7 +1432,7 @@ mod tests {
 
     #[test]
     fn a_repeated_error_is_logged_once_per_interval_and_a_new_one_at_once() {
-        let status: SharedStatus = Default::default();
+        let status: SharedStatus = Arc::default();
         let logged_at = |status: &SharedStatus| {
             status
                 .lock()
@@ -1676,6 +1675,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_paused_stream_is_settled_once_its_positions_are_committed() {
+        async fn until(what: &str, check: impl Fn() -> bool) {
+            for _ in 0..500 {
+                if check() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("{what}");
+        }
+
         // A savepoint of a running stream waits for this (savepoints::take_running).
         let source = MemorySource::new(vec![messages(20)], 4, false);
         let handle = source.handle();
@@ -1700,15 +1709,6 @@ mod tests {
             status.clone(),
             stop.clone(),
         ));
-        async fn until(what: &str, check: impl Fn() -> bool) {
-            for _ in 0..500 {
-                if check() {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            panic!("{what}");
-        }
 
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(
@@ -1979,7 +1979,7 @@ mod tests {
             let mut row_errors = Vec::new();
             for (row, message) in messages.iter().enumerate() {
                 let value: serde_json::Value = serde_json::from_slice(&message.value).unwrap();
-                let n = value["n"].as_u64().unwrap() as usize;
+                let n = usize::try_from(value["n"].as_u64().unwrap()).unwrap();
                 if n.is_multiple_of(every) {
                     row_errors.push(RowError {
                         row,
@@ -2044,6 +2044,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_writer_skips_a_failed_batch_the_stream_dropped() {
+        async fn next(events: &mut mpsc::UnboundedReceiver<Internal>) -> Event {
+            match tokio::time::timeout(Duration::from_secs(5), events.recv()).await {
+                Ok(Some(Internal::Event(event))) => event,
+                _ => panic!("the writer reported nothing within 5 seconds"),
+            }
+        }
+
         use mage_stream_core::{AssignmentEpoch, BatchId, PartitionId, Position};
 
         let sink: Arc<dyn Sink> = Arc::new(FlakySink {
@@ -2073,12 +2080,6 @@ mod tests {
         let (first, second) = (job(0), job(1));
         let (first_id, second_id) = (first.id, second.id);
         jobs.send(first).unwrap();
-        async fn next(events: &mut mpsc::UnboundedReceiver<Internal>) -> Event {
-            match tokio::time::timeout(Duration::from_secs(5), events.recv()).await {
-                Ok(Some(Internal::Event(event))) => event,
-                _ => panic!("the writer reported nothing within 5 seconds"),
-            }
-        }
         assert!(matches!(next(&mut events).await, Event::SinkFailed { id, .. } if id == first_id));
         jobs.send(second).unwrap();
 
@@ -2109,10 +2110,10 @@ mod tests {
             self.inner.commit(commits)
         }
         fn pause(&mut self, partition: PartitionId) {
-            self.inner.pause(partition)
+            self.inner.pause(partition);
         }
         fn resume(&mut self, partition: PartitionId) {
-            self.inner.resume(partition)
+            self.inner.resume(partition);
         }
         fn caught_up(&self) -> Option<i64> {
             (self.handle.committed() == vec![self.total]).then_some(self.through)
@@ -2121,8 +2122,8 @@ mod tests {
             let committed = self.handle.committed().first().copied().unwrap_or(0);
             vec![mage_stream_ports::TableCopy {
                 table: "public.dimension".into(),
-                estimate: Some(self.total as i64),
-                copied: committed as i64,
+                estimate: Some(i64::try_from(self.total).unwrap_or(i64::MAX)),
+                copied: i64::try_from(committed).unwrap_or(i64::MAX),
                 done: committed == self.total,
             }]
         }
@@ -2259,10 +2260,10 @@ mod tests {
     impl PipelinedSink {
         fn new(fail_at: Option<usize>) -> PipelinedSink {
             PipelinedSink {
-                queued: Default::default(),
-                in_flight: Default::default(),
-                most_in_flight: Default::default(),
-                batches: Default::default(),
+                queued: Mutex::default(),
+                in_flight: Arc::default(),
+                most_in_flight: Arc::default(),
+                batches: std::sync::atomic::AtomicUsize::default(),
                 fail_at,
             }
         }
@@ -2441,7 +2442,7 @@ mod tests {
             _meta: &'a BatchMeta,
         ) -> BoxFuture<'a, Result<(), ConnectorError>> {
             Box::pin(async move {
-                tokio::time::sleep(Duration::from_secs(660)).await;
+                tokio::time::sleep(Duration::from_mins(11)).await;
                 Ok(())
             })
         }
@@ -2551,9 +2552,7 @@ mod tests {
                 .iter()
                 .any(|m| m.value == poison.as_bytes());
             Box::pin(async move {
-                if has {
-                    panic!("called `Option::unwrap()` on a `None` value");
-                }
+                assert!(!has, "called `Option::unwrap()` on a `None` value");
                 Ok(TransformOutput {
                     outputs: [("t".to_string(), batch)].into(),
                     row_errors: vec![],
@@ -2602,9 +2601,10 @@ mod tests {
     impl Source for PanicsOnSecondPoll {
         fn next_event(&mut self) -> BoxFuture<'_, Result<SourceEvent, ConnectorError>> {
             self.1 += 1;
-            if self.1 >= 2 {
-                panic!("the broker answered something the client did not expect");
-            }
+            assert!(
+                self.1 < 2,
+                "the broker answered something the client did not expect"
+            );
             self.0.next_event()
         }
         fn commit<'a>(
@@ -2614,10 +2614,10 @@ mod tests {
             self.0.commit(commits)
         }
         fn pause(&mut self, partition: PartitionId) {
-            self.0.pause(partition)
+            self.0.pause(partition);
         }
         fn resume(&mut self, partition: PartitionId) {
-            self.0.resume(partition)
+            self.0.resume(partition);
         }
         fn capabilities(&self) -> mage_stream_ports::SourceCapabilities {
             self.0.capabilities()
@@ -2630,7 +2630,7 @@ mod tests {
     #[test]
     fn a_failing_source_is_asked_again_later_and_later() {
         let waits: Vec<u64> = (1..=9)
-            .map(|n| source_retry_wait(n).as_millis() as u64)
+            .map(|n| u64::try_from(source_retry_wait(n).as_millis()).unwrap_or(u64::MAX))
             .collect();
         assert_eq!(
             waits,
@@ -2820,14 +2820,17 @@ mod tests {
             .iter()
             .map(|m| m.position.unwrap())
             .collect();
-        assert_eq!(first.first().copied(), Some(acknowledged as i64));
+        assert_eq!(
+            first.first().copied(),
+            Some(i64::try_from(acknowledged).unwrap_or(i64::MAX))
+        );
         let mut all: Vec<i64> = sink
             .received()
             .iter()
             .map(|m| m.position.unwrap())
             .collect();
         all.extend(first);
-        all.sort();
+        all.sort_unstable();
         all.dedup();
         assert_eq!(all, (0..10).collect::<Vec<_>>());
     }

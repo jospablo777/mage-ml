@@ -1,7 +1,7 @@
 //! Client settings: brokers, security (SASL, SSL, Event Hubs, Event Streams), the
 //! librdkafka options a stream sets, the Avro decoder, and errors as connector errors.
 
-use super::*;
+use super::{ClientConfig, ConnectorError, KafkaError, RDKafkaErrorCode, Value, avro, protobuf};
 
 /// Azure Event Hubs through its Kafka endpoint: the namespace's host on port 9093, signed
 /// in with SASL PLAIN as `$ConnectionString` and the connection string as the password.
@@ -36,7 +36,7 @@ pub(crate) fn event_hubs(
 }
 
 /// IBM Event Streams from its service credentials JSON (a string, as the environment holds
-/// it, or an object): the brokers of `kafka_brokers_sasl`, SASL_SSL, and PLAIN sign-in as
+/// it, or an object): the brokers of `kafka_brokers_sasl`, `SASL_SSL`, and PLAIN sign-in as
 /// `token` with the API key.
 pub(crate) fn event_streams(
     client: &mut ClientConfig,
@@ -104,7 +104,7 @@ impl MessageDecoder {
     }
 }
 
-/// Mage's serde_config: JSON (and text) as they are, Avro decoded with the schemas of a
+/// Mage's `serde_config`: JSON (and text) as they are, Avro decoded with the schemas of a
 /// schema registry, or Protobuf with the descriptor set the export took from the message's
 /// class.
 pub(crate) fn message_decoder(config: &Value) -> Result<Option<MessageDecoder>, ConnectorError> {
@@ -224,6 +224,10 @@ pub(crate) fn apply_librdkafka(client: &mut ClientConfig, config: &Value) {
     }
 }
 
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "used as map_err(connector_error)"
+)]
 pub(crate) fn connector_error(error: KafkaError) -> ConnectorError {
     let retryable = !matches!(
         error.rdkafka_error_code(),

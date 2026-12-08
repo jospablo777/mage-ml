@@ -43,13 +43,13 @@ pub struct SingerMySql {
     lower_case: bool,
     skip_schema_creation: bool,
     /// Whether the session reads a backslash in a string as an escape (no
-    /// NO_BACKSLASH_ESCAPES in its sql_mode).
+    /// `NO_BACKSLASH_ESCAPES` in its `sql_mode`).
     backslash_escapes: bool,
     /// The longest statement the server takes, less room for its header.
     max_statement: usize,
     /// Whether batches go by LOAD DATA LOCAL INFILE first.
     load_data: bool,
-    /// MAGE_SINGER_MYSQL_LOAD_DATA: auto (when the server's local_infile is on), on (try it
+    /// `MAGE_SINGER_MYSQL_LOAD_DATA`: auto (when the server's `local_infile` is on), on (try it
     /// whatever the server says, as a session may be allowed what the global setting is
     /// not), off.
     load_data_mode: LoadDataMode,
@@ -101,8 +101,7 @@ impl SingerMySql {
         let lower_case = config
             .get("lower_case")
             .or_else(|| config.get("use_lowercase"))
-            .map(PyValue::truthy)
-            .unwrap_or(true);
+            .is_none_or(PyValue::truthy);
         let skip_schema_creation = matches!(
             config.get("skip_schema_creation"),
             Some(PyValue::Bool(true))
@@ -135,7 +134,7 @@ impl SingerMySql {
             .ok_or_else(|| SingerError::Retryable("No connection.".into()))
     }
 
-    /// `--truncate_table`: empties the table before a FULL_TABLE sync; nothing when there
+    /// `--truncate_table`: empties the table before a `FULL_TABLE` sync; nothing when there
     /// is no table yet. The message to log.
     pub fn truncate(&mut self) -> Result<String, SingerError> {
         let friendly = self.friendly_name();
@@ -153,7 +152,7 @@ impl SingerMySql {
                 full_table_name(&database, &table)
             ))
             .await
-            .map_err(|e| error("truncating the table", e))?;
+            .map_err(|e| error("truncating the table", &e))?;
             Ok(format!(
                 "Truncated table {friendly} before the FULL_TABLE sync."
             ))
@@ -186,7 +185,7 @@ impl SingerMySql {
                  AND table_name = ? AND non_unique = 0 GROUP BY index_name",
                 (&database, &table),
             ))
-            .map_err(|e| error("reading the table's unique indexes", e))?;
+            .map_err(|e| error("reading the table's unique indexes", &e))?;
         let mut wanted: Vec<String> = unique.iter().map(|c| c.to_lowercase()).collect();
         wanted.sort();
         let wanted = wanted.join(",");
@@ -208,7 +207,7 @@ impl SingerMySql {
                 let _ = e;
                 return Ok(None);
             }
-            Err(e) => return Err(error("creating the staging table", e)),
+            Err(e) => return Err(error("creating the staging table", &e)),
         }
         let positions = last_positions(records, &stream.unique_constraints)?;
         let picked = Picked {
@@ -251,7 +250,7 @@ impl SingerMySql {
             &picked,
             &statement,
             slice,
-            Finish::Upsert {
+            &Finish::Upsert {
                 check: &check,
                 upsert: &upsert,
             },
@@ -260,7 +259,7 @@ impl SingerMySql {
             handle.block_on(conn.query_drop(format!("DROP TEMPORARY TABLE IF EXISTS {STAGE}")));
         match loaded {
             Loaded::Written(_) => {
-                dropped.map_err(|e| error("dropping the staging table", e))?;
+                dropped.map_err(|e| error("dropping the staging table", &e))?;
                 // Every record of the batch was written, as the INSERT path counts them.
                 Ok(Some(records.len() as u64))
             }
@@ -303,7 +302,7 @@ async fn table_exists(conn: &mut Conn, database: &str, table: &str) -> Result<bo
             (database, table),
         )
         .await
-        .map_err(|e| error("checking the table", e))?;
+        .map_err(|e| error("checking the table", &e))?;
     Ok(found.is_some())
 }
 
@@ -337,7 +336,7 @@ async fn prepare_table(
     let got: Option<Option<i64>> = conn
         .exec_first("SELECT GET_LOCK(?, 300)", (&lock,))
         .await
-        .map_err(|e| error("locking the table's name", e))?;
+        .map_err(|e| error("locking the table's name", &e))?;
     if got.flatten() != Some(1) {
         return Err(SingerError::Retryable(format!(
             "Another writer held the lock on {database}.{table} for 300 seconds."
@@ -347,7 +346,7 @@ async fn prepare_table(
         if !skip_schema_creation {
             conn.query_drop(format!("CREATE SCHEMA IF NOT EXISTS {}", quote(database)))
                 .await
-                .map_err(|e| error("creating the database", e))?;
+                .map_err(|e| error("creating the database", &e))?;
         }
         if table_exists(conn, database, table).await? {
             add_missing_columns(conn, database, table, lower_case, columns).await?;
@@ -367,7 +366,7 @@ async fn prepare_table(
                 Err(mysql_async::Error::Server(e)) if e.code == 1050 => {
                     add_missing_columns(conn, database, table, lower_case, columns).await?;
                 }
-                Err(e) => return Err(error("creating the table", e)),
+                Err(e) => return Err(error("creating the table", &e)),
             }
         }
         Ok::<_, SingerError>(())
@@ -376,7 +375,7 @@ async fn prepare_table(
     let released = conn
         .exec_drop("SELECT RELEASE_LOCK(?)", (&lock,))
         .await
-        .map_err(|e| error("releasing the table's lock", e));
+        .map_err(|e| error("releasing the table's lock", &e));
     result.and(released)
 }
 
@@ -388,6 +387,10 @@ async fn add_missing_columns(
     lower_case: bool,
     columns: &[Column],
 ) -> Result<(), SingerError> {
+    // Numbers into a whole-number column were rounded without a word (9.5 written as 10).
+    // Checked before any row is written (I-887).
+    const WHOLE: [&str; 5] = ["tinyint", "smallint", "mediumint", "int", "bigint"];
+
     let described: Vec<(String, String)> = conn
         .exec(
             "SELECT column_name, data_type FROM information_schema.columns \
@@ -395,7 +398,7 @@ async fn add_missing_columns(
             (table, database),
         )
         .await
-        .map_err(|e| error("reading the table's columns", e))?;
+        .map_err(|e| error("reading the table's columns", &e))?;
     let current: Vec<String> = described
         .iter()
         .map(|(c, _)| {
@@ -406,9 +409,6 @@ async fn add_missing_columns(
             }
         })
         .collect();
-    // Numbers into a whole-number column were rounded without a word (9.5 written as 10).
-    // Checked before any row is written (I-887).
-    const WHOLE: [&str; 5] = ["tinyint", "smallint", "mediumint", "int", "bigint"];
     for column in columns.iter().filter(|c| !c.is_array()) {
         let name = clean_column_name(&column.name, lower_case);
         let sent = column.type_converted.to_uppercase();
@@ -441,7 +441,7 @@ async fn add_missing_columns(
     if let Some(alter) = alter_table(database, table, &new_columns, lower_case) {
         conn.query_drop(alter)
             .await
-            .map_err(|e| error("adding columns", e))?;
+            .map_err(|e| error("adding columns", &e))?;
     }
     Ok(())
 }
@@ -556,7 +556,7 @@ fn spawn_encoders<'scope>(
 ) -> Vec<Receiver<Result<Built, SingerError>>> {
     let chunks = records.len().div_ceil(CHUNK);
     let workers = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
+        .map_or(4, std::num::NonZero::get)
         .clamp(1, 8)
         .min(chunks.max(1));
     (0..workers)
@@ -591,7 +591,7 @@ async fn write_batch(
 ) -> Result<u64, SingerError> {
     conn.query_drop("START TRANSACTION")
         .await
-        .map_err(|e| error("starting the transaction", e))?;
+        .map_err(|e| error("starting the transaction", &e))?;
     let mut written = 0u64;
     for chunk in 0..records.div_ceil(CHUNK) {
         let Built::Statements(built) = receivers[chunk % receivers.len()]
@@ -605,14 +605,14 @@ async fn write_batch(
         for (statement, rows) in built {
             conn.query_drop(statement)
                 .await
-                .map_err(|e| error("inserting the rows", e))?;
+                .map_err(|e| error("inserting the rows", &e))?;
             // `raise_on_warnings`: a value MySQL changed (cut text, a date out of range)
             // fails the batch, as mysql-connector raised; the transaction is rolled back.
             if raise_on_warnings && conn.get_warnings() > 0 {
                 let warnings: Vec<(String, u32, String)> = conn
                     .query("SHOW WARNINGS LIMIT 5")
                     .await
-                    .map_err(|e| error("reading the warnings", e))?;
+                    .map_err(|e| error("reading the warnings", &e))?;
                 let _ = conn.query_drop("ROLLBACK").await;
                 let listed = warnings
                     .iter()
@@ -629,7 +629,7 @@ async fn write_batch(
     }
     conn.query_drop("COMMIT")
         .await
-        .map_err(|e| error("committing the batch", e))?;
+        .map_err(|e| error("committing the batch", &e))?;
     Ok(written)
 }
 
@@ -645,7 +645,7 @@ impl Writer for SingerMySql {
                      @@GLOBAL.local_infile",
                 )
                 .await
-                .map_err(|e| error("reading the session", e))?;
+                .map_err(|e| error("reading the session", &e))?;
             let (mode, packet, local_infile) = row.unwrap_or_default();
             Ok::<_, SingerError>((conn, mode, packet, local_infile == 1))
         })?;
@@ -661,7 +661,7 @@ impl Writer for SingerMySql {
         Ok(())
     }
 
-    /// ACTIVATE_VERSION: deletes the rows of other versions; rows without one stay.
+    /// `ACTIVATE_VERSION`: deletes the rows of other versions; rows without one stay.
     fn activate_version(
         &mut self,
         _stream: &StreamSchema,
@@ -689,7 +689,7 @@ impl Writer for SingerMySql {
                 (version,),
             )
             .await
-            .map_err(|e| error("removing the rows of other versions", e))?;
+            .map_err(|e| error("removing the rows of other versions", &e))?;
             Ok(Some(conn.affected_rows()))
         })
     }
@@ -752,7 +752,7 @@ impl Writer for SingerMySql {
             let conn = self.conn()?;
             let any: Option<u8> = handle
                 .block_on(conn.query_first(format!("SELECT 1 FROM {full} LIMIT 1")))
-                .map_err(|e| error("checking the table", e))?;
+                .map_err(|e| error("checking the table", &e))?;
             load = any.is_none();
             // Into a table with rows: staged by LOAD DATA, then one INSERT ... SELECT ...
             // ON DUPLICATE KEY UPDATE.
@@ -791,7 +791,7 @@ impl Writer for SingerMySql {
                 records,
                 &statement,
                 slice,
-                Finish::Commit,
+                &Finish::Commit,
             )? {
                 Loaded::Written(rows) => return Ok(rows),
                 Loaded::Refused => {
@@ -831,7 +831,7 @@ impl Writer for SingerMySql {
 
 /// `LOAD DATA LOCAL INFILE` into the table: each field into a user variable, each column
 /// assigned as the INSERT expression would convert it. Separators in hex, which read the
-/// same with or without NO_BACKSLASH_ESCAPES.
+/// same with or without `NO_BACKSLASH_ESCAPES`.
 fn load_statement(into: &str, columns: &[Column], names: &[String]) -> String {
     let variables: Vec<String> = (0..columns.len()).map(|i| format!("@c{i}")).collect();
     let sets: Vec<String> = columns
@@ -886,7 +886,7 @@ type KeyedChunk = (usize, Result<Vec<Option<String>>, SingerError>);
 fn last_positions(records: &dyn Records, keys: &[String]) -> Result<Vec<usize>, SingerError> {
     let chunks = records.len().div_ceil(CHUNK);
     let workers = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
+        .map_or(4, std::num::NonZero::get)
         .clamp(1, 8)
         .min(chunks.max(1));
     let mut found: Vec<KeyedChunk> = std::thread::scope(|scope| {
@@ -965,7 +965,7 @@ fn load_batch(
     records: &dyn Records,
     statement: &str,
     slice: usize,
-    finish: Finish<'_>,
+    finish: &Finish<'_>,
 ) -> Result<Loaded, SingerError> {
     let stop = AtomicBool::new(false);
     let needs_insert = AtomicBool::new(false);
@@ -1010,7 +1010,7 @@ fn load_batch(
         let result = handle.block_on(async {
             conn.query_drop("START TRANSACTION")
                 .await
-                .map_err(|e| error("starting the transaction", e))?;
+                .map_err(|e| error("starting the transaction", &e))?;
             let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
                 receiver.recv().await.map(|item| (item, receiver))
             });
@@ -1044,37 +1044,37 @@ fn load_batch(
                         let _ = e;
                         Loaded::Aborted
                     }
-                    Err(e) => return Err(error("loading the rows", e)),
+                    Err(e) => return Err(error("loading the rows", &e)),
                 });
             }
             if let Finish::Upsert { check, upsert } = finish {
                 // Two staged rows of one key (by MySQL's collation, which the batch's own
                 // keys cannot know) would be written in no set order: the batch goes by
                 // INSERT, whose rows go in theirs.
-                let distinct: Option<i64> = match conn.query_first(check).await {
+                let distinct: Option<i64> = match conn.query_first(*check).await {
                     Ok(found) => found,
                     Err(e @ mysql_async::Error::Server(_)) => {
                         let _ = e;
                         None
                     }
-                    Err(e) => return Err(error("checking the staged keys", e)),
+                    Err(e) => return Err(error("checking the staged keys", &e)),
                 };
                 if distinct != Some(1) {
                     let _ = conn.query_drop("ROLLBACK").await;
                     return Ok(Loaded::Unclean);
                 }
-                match conn.query_drop(upsert).await {
+                match conn.query_drop(*upsert).await {
                     Ok(()) => {}
                     Err(mysql_async::Error::Server(_)) => {
                         let _ = conn.query_drop("ROLLBACK").await;
                         return Ok(Loaded::Unclean);
                     }
-                    Err(e) => return Err(error("upserting the staged rows", e)),
+                    Err(e) => return Err(error("upserting the staged rows", &e)),
                 }
             }
             conn.query_drop("COMMIT")
                 .await
-                .map_err(|e| error("committing the batch", e))?;
+                .map_err(|e| error("committing the batch", &e))?;
             Ok(Loaded::Written(rows.load(Ordering::Relaxed)))
         });
         stop.store(true, Ordering::Release);

@@ -106,7 +106,7 @@ impl PubSubSource {
                     v.parse::<f64>()
                         .ok()
                         .filter(|v| *v >= 0.0)
-                        .map(|v| v as u64)
+                        .map(mage_num::f64_to_u64)
                         .ok_or_else(|| ConnectorError::fatal(format!("Pub/Sub {key} is a number.")))
                 })
                 .transpose()
@@ -189,7 +189,7 @@ impl PubSubSource {
             value: message.value,
             headers: Vec::new(),
             partition: PARTITION.0,
-            position: Some(position as i64),
+            position: Some(position.cast_signed()),
             timestamp: message.published_ms,
         };
         self.batch.push(&envelope, position);
@@ -397,7 +397,7 @@ impl Source for PubSubSource {
                         "Pub/Sub acknowledges message positions",
                     ));
                 };
-                let later = self.ack_ids.split_off(&(last as u64 + 1));
+                let later = self.ack_ids.split_off(&(last.cast_unsigned() + 1));
                 done.extend(
                     std::mem::replace(&mut self.ack_ids, later)
                         .into_values()

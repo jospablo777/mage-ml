@@ -2,7 +2,7 @@
 //! profile connects the same way from blocks and from stream sinks: `disable`; `allow` and
 //! `prefer` (TLS when offered, unchecked); `require` (unchecked, unless a root certificate
 //! is given, which makes it `verify-ca`); `verify-ca` (the chain); `verify-full` (and the
-//! name). The SDK keeps a copy, since it builds alone; test_sdk_copies.py keeps the
+//! name). The SDK keeps a copy, since it builds alone; `test_sdk_copies.py` keeps the
 //! certificate checks of both the same.
 
 use std::sync::Arc;

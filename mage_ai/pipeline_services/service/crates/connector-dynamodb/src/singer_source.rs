@@ -8,7 +8,7 @@
 //! DynamoDB Local or a VPC endpoint; `discover_sample_size` (1,000 items; 0 reads every
 //! item).
 //!
-//! A stream per table, FULL_TABLE, keyed by the table's key. Discovery types the attributes
+//! A stream per table, `FULL_TABLE`, keyed by the table's key. Discovery types the attributes
 //! of the table's attribute definitions as the Python source did (the key's not null), then
 //! the attributes of the first `discover_sample_size` items, each allowing null: text,
 //! number, boolean, array (sets and lists), object (maps). A sync scans the table, the next
@@ -19,7 +19,7 @@
 //! the attributes outside the key are discovered and read (the Python source's schema held
 //! the key only, so it dropped them, I-750); scans read 1 MB pages (Python asked for 100
 //! items at a time); `aws_endpoint` and the environment's credentials work (Python had
-//! neither); the connection test lists a table (Python's DescribeEndpoints fails on
+//! neither); the connection test lists a table (Python's `DescribeEndpoints` fails on
 //! DynamoDB Local and VPC endpoints); `--discover` without streams discovers every table
 //! (Python's catalog was empty); a binary key is typed as text (its base64), where Python
 //! wrote the type `binary`, which JSON schema has not.
@@ -52,7 +52,7 @@ const PROTOCOL: Protocol = Protocol {
         "ServiceUnavailable",
     ],
 };
-/// DynamoDB Streams: the changes of a table (LOG_BASED streams).
+/// DynamoDB Streams: the changes of a table (`LOG_BASED` streams).
 const STREAMS_PROTOCOL: Protocol = Protocol {
     name: "DynamoDB Streams",
     signing_name: "dynamodb",
@@ -201,7 +201,7 @@ fn page_of(answer: &PyValue) -> (&[PyValue], Option<PyValue>) {
 pub struct DynamoSource {
     handle: Handle,
     api: Arc<JsonApi>,
-    /// DynamoDB Streams, for LOG_BASED streams.
+    /// DynamoDB Streams, for `LOG_BASED` streams.
     streams: Arc<JsonApi>,
     sample_size: u64,
     /// Tries per call.
@@ -280,6 +280,7 @@ impl DynamoSource {
     }
 
     /// Other tries per call and retries of a read (tests).
+    #[must_use]
     pub fn with_retries(mut self, attempts: u32, retry: mage_singer::RetryPolicy) -> DynamoSource {
         self.attempts = attempts.max(1);
         self.retry = retry;
@@ -472,17 +473,16 @@ impl DynamoSource {
             for item in items {
                 seen += 1;
                 for (column, attribute) in item.as_dict().unwrap_or_default() {
-                    let at = match columns.iter().position(|c| &c.name == column) {
-                        Some(at) => at,
-                        None => {
-                            columns.push(Column {
-                                name: column.clone(),
-                                kinds: Vec::new(),
-                                nullable: true,
-                                items: Items::Unseen,
-                            });
-                            columns.len() - 1
-                        }
+                    let at = if let Some(at) = columns.iter().position(|c| &c.name == column) {
+                        at
+                    } else {
+                        columns.push(Column {
+                            name: column.clone(),
+                            kinds: Vec::new(),
+                            nullable: true,
+                            items: Items::Unseen,
+                        });
+                        columns.len() - 1
                     };
                     columns[at].add(attribute);
                 }
@@ -560,7 +560,7 @@ impl DynamoSource {
         Ok(samples)
     }
 
-    /// Syncs the catalog's selected streams, in the catalog's order. A LOG_BASED stream
+    /// Syncs the catalog's selected streams, in the catalog's order. A `LOG_BASED` stream
     /// scans its table the first time, then reads the table's DynamoDB stream
     /// ([`crate::log_based`]).
     pub fn sync(
@@ -776,8 +776,7 @@ impl SourceSession for Session<'_> {
             .iter()
             .filter(|(s, before, _)| s == id && *before <= done)
             .max_by_key(|(_, before, _)| *before)
-            .map(|(_, before, key)| (*before, key.clone()))
-            .unwrap_or((0, None));
+            .map_or((0, None), |(_, before, key)| (*before, key.clone()));
         let mut skip = done - count;
         let body = |start: Option<&PyValue>| scan_body(id, start, None, Some(&names));
         let mut next = Some(source.scan(&body(start.as_ref())));

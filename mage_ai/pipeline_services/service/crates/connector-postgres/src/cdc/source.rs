@@ -1,7 +1,16 @@
 //! The PostgreSQL CDC source: replication, positions, the initial copy, and the Source the
 //! engine drives.
 
-use super::*;
+use super::{
+    AckKind, Arc, AssignmentEpoch, BTreeMap, BatchLimits, Batcher, BoxFuture, Bytes,
+    CAUGHT_UP_MARGIN_MICROS, COPY_FETCH, Cell, Client, Column, Commit, CommitOutcome,
+    ConnectorError, Copy, CopyProgress, CopyRecord, Cow, Duration, Envelope, HashMap, Instant,
+    LOST_LOG_EVERY, PARTITION, POSTGRES_EPOCH_MICROS, PROBE_EVERY, PROBE_TIMEOUT, PartitionId,
+    Position, Reader, Relation, Replicated, Replication, STATUS_EVERY, Settings,
+    SimpleQueryMessage, Source, SourceCapabilities, SourceEvent, TableCopy, Value, classify,
+    commit_time, copy_tables, identifier, parse_lsn, plain_client, qualified, replication_silence,
+    same, write_value,
+};
 
 pub struct PgCdcSource {
     pub(crate) settings: Settings,
@@ -93,6 +102,7 @@ impl PgCdcSource {
 
     /// Where the initial copy's completion is kept; without one, `snapshot: initial` copies
     /// at every start.
+    #[must_use]
     pub fn with_copy_record(mut self, record: Arc<dyn CopyRecord>) -> PgCdcSource {
         self.record = Some(record);
         self
@@ -117,7 +127,7 @@ impl PgCdcSource {
                 &[&s.publication],
             )
             .await
-            .map_err(|e| classify("reading publications", e))?;
+            .map_err(|e| classify("reading publications", &e))?;
         if found.is_none() {
             let target = if s.tables.is_empty() {
                 "FOR ALL TABLES".to_string()
@@ -133,10 +143,10 @@ impl PgCdcSource {
                 .await;
             if let Err(error) = created {
                 // Another instance made it first.
-                if error.code().map(|c| c.code()) != Some("42710") {
+                if error.code().map(tokio_postgres::error::SqlState::code) != Some("42710") {
                     return Err(classify(
                         &format!("creating publication {}", s.publication),
-                        error,
+                        &error,
                     ));
                 }
             }
@@ -147,7 +157,7 @@ impl PgCdcSource {
                 &[&s.slot],
             )
             .await
-            .map_err(|e| classify("reading replication slots", e))?;
+            .map_err(|e| classify("reading replication slots", &e))?;
         if found.is_none() {
             let created = client
                 .query(
@@ -156,11 +166,11 @@ impl PgCdcSource {
                 )
                 .await;
             if let Err(error) = created
-                && error.code().map(|c| c.code()) != Some("42710")
+                && error.code().map(tokio_postgres::error::SqlState::code) != Some("42710")
             {
                 return Err(classify(
                     &format!("creating replication slot {}", s.slot),
-                    error,
+                    &error,
                 ));
             }
         }
@@ -181,7 +191,7 @@ impl PgCdcSource {
                 &[&s.publication],
             )
             .await
-            .map_err(|e| classify("reading publications", e))?;
+            .map_err(|e| classify("reading publications", &e))?;
         if exists.is_none() {
             return Ok(());
         }
@@ -192,7 +202,7 @@ impl PgCdcSource {
                 &[&s.publication],
             )
             .await
-            .map_err(|e| classify("reading the publication's tables", e))?
+            .map_err(|e| classify("reading the publication's tables", &e))?
             .iter()
             .map(|r| r.get(0))
             .collect();
@@ -207,7 +217,7 @@ impl PgCdcSource {
                 &[&names],
             )
             .await
-            .map_err(|e| classify("reading the tables", e))?
+            .map_err(|e| classify("reading the tables", &e))?
             .iter()
             .map(|r| r.get(0))
             .collect();
@@ -265,13 +275,13 @@ impl PgCdcSource {
                 &[&names],
             )
             .await
-            .map_err(|e| classify("reading the tables' ids", e))?;
+            .map_err(|e| classify("reading the tables' ids", &e))?;
         Ok(rows
             .iter()
             .zip(&self.settings.tables)
             .filter_map(|(row, table)| {
                 let id: Option<i64> = row.get(1);
-                id.map(|id| (id as u32, table.clone()))
+                id.map(|id| (u32::try_from(id.max(0)).unwrap_or(u32::MAX), table.clone()))
             })
             .collect())
     }
@@ -296,7 +306,7 @@ impl PgCdcSource {
                 &[&s.publication],
             )
             .await
-            .map_err(|e| classify("reading the publication's tables", e))?
+            .map_err(|e| classify("reading the publication's tables", &e))?
             .iter()
             .map(|r| r.get(0))
             .collect();
@@ -306,7 +316,7 @@ impl PgCdcSource {
                 &[&s.publication],
             )
             .await
-            .map_err(|e| classify("reading the publication", e))?
+            .map_err(|e| classify("reading the publication", &e))?
             .is_some_and(|row| row.get(0));
         Ok((tables, all))
     }
@@ -463,7 +473,7 @@ impl PgCdcSource {
                 &[&s.slot],
             )
             .await
-            .map_err(|e| classify("reading the replication slot", e))?
+            .map_err(|e| classify("reading the replication slot", &e))?
             .and_then(|r| r.get(0));
         let lsn = lsn.and_then(|l| parse_lsn(&l)).ok_or_else(|| {
             ConnectorError::fatal(format!(
@@ -519,7 +529,7 @@ impl PgCdcSource {
             match tokio::time::timeout(wait, copy.rows.recv()).await {
                 Ok(Some(Ok((index, value)))) => {
                     self.copy_tables.row(index, self.delivered);
-                    self.push(value)
+                    self.push(value);
                 }
                 Ok(Some(Err(error))) => {
                     self.copy = None;
@@ -632,7 +642,7 @@ impl PgCdcSource {
             value,
             headers: Vec::new(),
             partition: PARTITION.0,
-            position: Some(position as i64),
+            position: Some(position.cast_signed()),
             timestamp: Some((self.commit_micros + POSTGRES_EPOCH_MICROS) / 1000),
         };
         self.batch.push(&envelope, position);
@@ -669,7 +679,7 @@ impl PgCdcSource {
                 let namespace = reader.string()?.to_string();
                 let name = reader.string()?.to_string();
                 let identity = reader.u8()?;
-                let count = reader.i16()?.max(0) as usize;
+                let count = usize::try_from(reader.i16()?).unwrap_or(0);
                 let mut columns = Vec::with_capacity(count);
                 for _ in 0..count {
                     let flags = reader.u8()?;
@@ -865,7 +875,7 @@ impl PgCdcSource {
         let messages = client
             .simple_query(&query)
             .await
-            .map_err(|e| classify("reading unchanged values", e))?;
+            .map_err(|e| classify("reading unchanged values", &e))?;
         for message in messages {
             if let SimpleQueryMessage::Row(found) = message {
                 for (n, i) in missing.iter().enumerate() {
@@ -1061,7 +1071,7 @@ impl Source for PgCdcSource {
                         "PostgreSQL acknowledges change positions",
                     ));
                 };
-                let last = last as u64;
+                let last = last.cast_unsigned();
                 let later = self.ends.split_off(&(last + 1));
                 let done = std::mem::replace(&mut self.ends, later);
                 if let Some((_, end)) = done.into_iter().next_back() {

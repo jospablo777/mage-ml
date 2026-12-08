@@ -1,4 +1,11 @@
 //! mage-service: runs pipelines exported from a Mage project, without Mage.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::float_cmp,
+        reason = "tests compare exact, deterministic results"
+    )
+)]
 
 use mage_ledger as ledger;
 use mage_log as log;
@@ -82,10 +89,17 @@ mod commands;
 mod run_once;
 mod serving;
 
-use cli::*;
-use commands::*;
-use run_once::*;
-use serving::*;
+use cli::{
+    Cli, Command, Common, DefaultServe, LedgerCommand, LogFormat, RunArgs, ServeArgs, Switch,
+};
+use commands::{
+    check_connections, data_dir, env_report, info, ledger_command, ledger_location, load_manifest,
+    load_secrets, savepoint_command, validate,
+};
+use run_once::{listen_port, run_once};
+use serving::{
+    WarmPython, health, rollout_command, serve, shutdown_signal, start_service, terminate_signal,
+};
 
 fn main() -> ExitCode {
     // One TLS provider for every client that takes the process default (MySQL's, among
@@ -115,8 +129,8 @@ fn main() -> ExitCode {
         match command {
             Command::Serve(args) => serve(cli.common, args).await,
             Command::Run(args) => run_once(cli.common, args).await,
-            Command::Validate => validate(&cli.common).map(|_| ExitCode::SUCCESS),
-            Command::Info => info(&cli.common).map(|_| ExitCode::SUCCESS),
+            Command::Validate => validate(&cli.common).map(|()| ExitCode::SUCCESS),
+            Command::Info => info(&cli.common).map(|()| ExitCode::SUCCESS),
             Command::Health { port } => Ok(health(listen_port(port))),
             Command::Rollout {
                 action,
@@ -135,7 +149,7 @@ fn main() -> ExitCode {
             Command::Singer(args) => {
                 log::to_stderr();
                 let handle = tokio::runtime::Handle::current();
-                tokio::task::spawn_blocking(move || singer::run(args, handle))
+                tokio::task::spawn_blocking(move || singer::run(&args, handle))
                     .await
                     .map_err(|e| format!("the Singer program stopped: {e}"))
             }
@@ -145,7 +159,7 @@ fn main() -> ExitCode {
                 savepoint_command(&cli.common, &name, pipeline.as_deref())
             }
             Command::CheckConnections { pipeline, json } => {
-                check_connections(&cli.common, pipeline.as_deref(), json).await
+                Box::pin(check_connections(&cli.common, pipeline.as_deref(), json)).await
             }
             Command::Jobs(args) => {
                 log::to_stderr();
@@ -162,7 +176,7 @@ fn main() -> ExitCode {
                 }
                 llm::serve(&config, &store, listen)
                     .await
-                    .map(|_| ExitCode::SUCCESS)
+                    .map(|()| ExitCode::SUCCESS)
             }
             Command::Gateway {
                 listen,
@@ -192,7 +206,7 @@ fn main() -> ExitCode {
                 };
                 gateway::run(listen, upstream, shadow)
                     .await
-                    .map(|_| ExitCode::SUCCESS)
+                    .map(|()| ExitCode::SUCCESS)
             }
         }
     });
@@ -206,18 +220,20 @@ fn main() -> ExitCode {
 }
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn the_port_is_the_configured_one_else_the_platforms_else_8080() {
-        assert_eq!(super::port_from(Some(9000), Some("7000")), 9000);
-        assert_eq!(super::port_from(None, Some("7000")), 7000);
-        assert_eq!(super::port_from(None, Some("not a port")), 8080);
-        assert_eq!(super::port_from(None, None), 8080);
-    }
-
     use super::*;
+    use crate::run_once::port_from;
+    use crate::serving::{TOKEN_FILE, generated_token, is_loopback};
     use std::os::unix::fs::PermissionsExt as _;
 
-    /// I-618: SIGTERM is caught from the moment terminate_signal returns, before anything
+    #[test]
+    fn the_port_is_the_configured_one_else_the_platforms_else_8080() {
+        assert_eq!(port_from(Some(9000), Some("7000")), 9000);
+        assert_eq!(port_from(None, Some("7000")), 7000);
+        assert_eq!(port_from(None, Some("not a port")), 8080);
+        assert_eq!(port_from(None, None), 8080);
+    }
+
+    /// I-618: SIGTERM is caught from the moment `terminate_signal` returns, before anything
     /// polls the stream; a handler made on the first poll left a window that ended the
     /// service with -15. Were it missing, this would end the test process.
     #[tokio::test]

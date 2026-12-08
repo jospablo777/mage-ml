@@ -1,12 +1,13 @@
 //! Discovery as the SQL sources do it (`sources/sql/base.py`): the catalog built from the
 //! rows of their column query, the streams `--discover_streams` lists, and the text
-//! `--discover` prints (`json.dump(catalog, indent=2)`). `tests/golden/discovery.json` holds
+//! `--discover` prints (`json.dump(catalog, indent=2`)). `tests/golden/discovery.json` holds
 //! what the Python sources give for the same rows.
 
 use crate::PyValue;
+use std::fmt::Write as _;
 
-/// One row of a discovery query: TABLE_NAME, COLUMN_DEFAULT, COLUMN_KEY, COLUMN_NAME,
-/// DATA_TYPE (COLUMN_TYPE on MySQL), IS_NULLABLE.
+/// One row of a discovery query: `TABLE_NAME`, `COLUMN_DEFAULT`, `COLUMN_KEY`, `COLUMN_NAME`,
+/// `DATA_TYPE` (`COLUMN_TYPE` on MySQL), `IS_NULLABLE`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColumnRow {
     pub table: String,
@@ -31,7 +32,7 @@ fn quoted_names(streams: Option<&[String]>) -> Option<String> {
 /// The PostgreSQL source's discovery query (`build_discover_query`), as the same text.
 pub fn postgres_query(schema: &str, streams: Option<&[String]>) -> String {
     let mut query = format!(
-        r#"
+        r"
 WITH unnested_constraints AS (
     SELECT
         conrelid,
@@ -77,10 +78,10 @@ WHERE
     AND pg_attribute.attisdropped = 'f'
     AND pg_class.relkind IN ('r', 'v', 'm', 'f')
     AND nspname = '{schema}'
-        "#
+        "
     );
     if let Some(names) = quoted_names(streams) {
-        query.push_str(&format!("\nAND pg_class.relname IN ({names})"));
+        let _ = write!(query, "\nAND pg_class.relname IN ({names})");
     }
     // Python's query had no order: its streams and columns came in whatever order the
     // server's DISTINCT left them, which differed between servers. Tables by name, columns
@@ -92,7 +93,7 @@ WHERE
 /// The MySQL source's discovery query, as the same text.
 pub fn mysql_query(database: &str, streams: Option<&[String]>) -> String {
     let mut query = format!(
-        r#"
+        r"
 SELECT
     TABLE_NAME
     , COLUMN_DEFAULT
@@ -102,10 +103,10 @@ SELECT
     , IS_NULLABLE
 FROM information_schema.columns
 WHERE table_schema = '{database}'
-        "#
+        "
     );
     if let Some(names) = quoted_names(streams) {
-        query.push_str(&format!("\nAND TABLE_NAME IN ({names})"));
+        let _ = write!(query, "\nAND TABLE_NAME IN ({names})");
     }
     // Python's query had no order either: one MySQL 8.4 server gave columns by name, another
     // as the table has them (I-741). Tables by name, columns as the table has them.
@@ -388,7 +389,7 @@ pub fn add_new_fields(catalog: &mut PyValue, discovered: &PyValue) {
                     ("schema", PyValue::Dict(schema)) => {
                         match schema.iter_mut().find(|(k, _)| k == "properties") {
                             Some((_, PyValue::Dict(properties))) => {
-                                properties.extend(added.clone())
+                                properties.extend(added.clone());
                             }
                             _ => schema.push(("properties".into(), PyValue::Dict(added.clone()))),
                         }

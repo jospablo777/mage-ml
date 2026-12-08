@@ -1,5 +1,5 @@
 //! Resident Rust block programs for runs: the service's `mage-blocks` program started once
-//! with MAGE_RESIDENT=1 (mage::serve_jobs) serves the jobs of many runs, so what a block
+//! with `MAGE_RESIDENT=1` (`mage::serve_jobs`) serves the jobs of many runs, so what a block
 //! loads once, such as a model session kept in a static, stays loaded. Starting the program
 //! and its ONNX session on every run cost 21 ms of a 25 ms request.
 //!
@@ -8,7 +8,7 @@
 //! so every log line before the markers is that job's. Programs are kept per binary and
 //! connection profile, one job at a time each, and replaced after `max_jobs` jobs. A job
 //! that runs past its timeout or is cancelled kills its program; a program that panicked
-//! exits after reporting it. MAGE_SERVICE_RUST_RESIDENT=off starts a program per run.
+//! exits after reporting it. `MAGE_SERVICE_RUST_RESIDENT=off` starts a program per run.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -25,15 +25,15 @@ use crate::executor::BlockFailure;
 use crate::log::RunLog;
 use crate::service::Service;
 
-/// mage::runtime::JOB_DONE.
+/// `mage::runtime::JOB_DONE`.
 const JOB_DONE: &str = "\u{1e}mage-job-done";
-/// mage::runtime::BLOCK_MARKER.
+/// `mage::runtime::BLOCK_MARKER`.
 const BLOCK_MARKER: &str = "\u{1e}mage-block ";
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Key {
     binary: PathBuf,
-    /// The rendered connection profile (MAGE_IO_CONFIG), set when the program starts.
+    /// The rendered connection profile (`MAGE_IO_CONFIG`), set when the program starts.
     io_config: Option<String>,
 }
 
@@ -53,7 +53,7 @@ pub struct Residents {
 }
 
 impl Residents {
-    /// None with MAGE_SERVICE_RUST_RESIDENT=off. MAGE_SERVICE_RUST_MAX_JOBS (1000) jobs per
+    /// None with `MAGE_SERVICE_RUST_RESIDENT=off`. `MAGE_SERVICE_RUST_MAX_JOBS` (1000) jobs per
     /// program before it is replaced; `max_idle` programs kept per binary and profile.
     pub fn from_env(max_idle: usize) -> Option<Residents> {
         if std::env::var("MAGE_SERVICE_RUST_RESIDENT").is_ok_and(|v| v == "off") {
@@ -72,7 +72,10 @@ impl Residents {
     }
 
     fn take(&self, key: &Key) -> Option<Program> {
-        let mut idle = self.idle.lock().unwrap_or_else(|p| p.into_inner());
+        let mut idle = self
+            .idle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let programs = idle.get_mut(key)?;
         // A program that exited while idle (killed, out of memory) is dropped here.
         while let Some(mut program) = programs.pop() {
@@ -87,7 +90,10 @@ impl Residents {
         if program.jobs >= self.max_jobs {
             return;
         }
-        let mut idle = self.idle.lock().unwrap_or_else(|p| p.into_inner());
+        let mut idle = self
+            .idle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let programs = idle.entry(key).or_default();
         if programs.len() < self.max_idle {
             programs.push(program);
@@ -180,11 +186,11 @@ impl Residents {
         let served = serve(&mut program, log, tag);
         let outcome = tokio::select! {
             outcome = served => outcome,
-            _ = cancel.cancelled() => {
+            () = cancel.cancelled() => {
                 crate::python::kill_group(pid);
                 return Err(BlockFailure::fatal("the run was cancelled"));
             }
-            _ = sleep_for(timeout) => {
+            () = sleep_for(timeout) => {
                 crate::python::kill_group(pid);
                 return Err(BlockFailure::retryable(format!(
                     "the block ran longer than {} seconds and was stopped",
@@ -217,7 +223,7 @@ impl Residents {
     }
 }
 
-/// Whether the job's error is a panic (mage::runtime writes `kind: "panic"`).
+/// Whether the job's error is a panic (`mage::runtime` writes `kind: "panic"`).
 fn panicked(job_dir: &Path) -> bool {
     std::fs::read(job_dir.join("error.json"))
         .ok()

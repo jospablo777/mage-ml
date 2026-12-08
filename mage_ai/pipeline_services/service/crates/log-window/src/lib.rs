@@ -1,5 +1,5 @@
 //! Run logs read as one text over their segments: windows of lines and search. Shared by
-//! column_atlas_native (the server's log reads) and the gateway (gateway_logs.rs).
+//! `column_atlas_native` (the server's log reads) and the gateway (`gateway_logs.rs`).
 //!
 //! A block run's log is rotated into segments of 20 MB (`block.log.3`, `block.log.2`,
 //! `block.log.1`, `block.log`, oldest first). The logs API read the newest segment whole and
@@ -11,18 +11,18 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-fn io(path: &str, error: std::io::Error) -> String {
+fn io(path: &str, error: &std::io::Error) -> String {
     format!("{path}: {error}")
 }
 
 /// Lines in a file: newline characters, plus one for a last line without one.
 fn count_lines(path: &str) -> Result<u64, String> {
-    let mut file = File::open(path).map_err(|e| io(path, e))?;
+    let mut file = File::open(path).map_err(|e| io(path, &e))?;
     let mut buffer = vec![0u8; 1 << 20];
     let mut lines = 0u64;
     let mut last = b'\n';
     loop {
-        let read = file.read(&mut buffer).map_err(|e| io(path, e))?;
+        let read = file.read(&mut buffer).map_err(|e| io(path, &e))?;
         if read == 0 {
             break;
         }
@@ -44,12 +44,12 @@ fn line_offset(path: &str, line: u64) -> Result<u64, String> {
     if line == 0 {
         return Ok(0);
     }
-    let mut file = File::open(path).map_err(|e| io(path, e))?;
+    let mut file = File::open(path).map_err(|e| io(path, &e))?;
     let mut buffer = vec![0u8; 1 << 20];
     let mut seen = 0u64;
     let mut offset = 0u64;
     loop {
-        let read = file.read(&mut buffer).map_err(|e| io(path, e))?;
+        let read = file.read(&mut buffer).map_err(|e| io(path, &e))?;
         if read == 0 {
             return Ok(offset);
         }
@@ -99,16 +99,16 @@ pub fn window(paths: &[String], end: Option<u64>, count: u64) -> Result<Window, 
         }
         let first = start.saturating_sub(from);
         let last = end.min(to) - from;
-        let mut file = File::open(path).map_err(|e| io(path, e))?;
+        let mut file = File::open(path).map_err(|e| io(path, &e))?;
         file.seek(SeekFrom::Start(line_offset(path, first)?))
-            .map_err(|e| io(path, e))?;
+            .map_err(|e| io(path, &e))?;
         let mut reader = BufReader::with_capacity(1 << 20, file);
         let mut line = Vec::new();
         for _ in first..last {
             line.clear();
             if reader
                 .read_until(b'\n', &mut line)
-                .map_err(|e| io(path, e))?
+                .map_err(|e| io(path, &e))?
                 == 0
             {
                 break;
@@ -143,14 +143,14 @@ pub fn search(paths: &[String], needle: &str, limit: usize) -> Result<Vec<Match>
         if !std::path::Path::new(path).exists() {
             continue;
         }
-        let file = File::open(path).map_err(|e| io(path, e))?;
+        let file = File::open(path).map_err(|e| io(path, &e))?;
         let mut reader = BufReader::with_capacity(1 << 20, file);
         let mut line = Vec::new();
         loop {
             line.clear();
             if reader
                 .read_until(b'\n', &mut line)
-                .map_err(|e| io(path, e))?
+                .map_err(|e| io(path, &e))?
                 == 0
             {
                 break;
@@ -171,7 +171,7 @@ pub fn search(paths: &[String], needle: &str, limit: usize) -> Result<Vec<Match>
     Ok(found.into_iter().collect())
 }
 
-/// The log's segments, oldest first: path.N ... path.1, then path (log_windows.segment_paths).
+/// The log's segments, oldest first: path.N ... path.1, then path (`log_windows.segment_paths`).
 pub fn segment_paths(path: &Path) -> Vec<PathBuf> {
     let mut numbered: Vec<(u64, PathBuf)> = Vec::new();
     if let (Some(parent), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str()))
@@ -208,7 +208,7 @@ pub fn segment_paths(path: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// What a log item says of the file besides its lines (log_windows._base).
+/// What a log item says of the file besides its lines (`log_windows`._base).
 #[derive(Debug, PartialEq, serde::Serialize)]
 pub struct LogFile {
     /// Bytes in all segments; None when no segment exists.
@@ -221,16 +221,16 @@ pub struct LogFile {
 pub fn log_file(path: &Path) -> LogFile {
     let sizes: Vec<u64> = segment_paths(path)
         .iter()
-        .filter_map(|p| std::fs::metadata(p).ok().filter(|m| m.is_file()))
+        .filter_map(|p| std::fs::metadata(p).ok().filter(std::fs::Metadata::is_file))
         .map(|m| m.len())
         .collect();
     let modified_timestamp = std::fs::metadata(path)
         .ok()
-        .filter(|m| m.is_file())
+        .filter(std::fs::Metadata::is_file)
         .and_then(|m| m.modified().ok())
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         // Python's round(): halves to even.
-        .map(|d| d.as_secs_f64().round_ties_even() as i64);
+        .map(|d| mage_num::f64_to_i64(d.as_secs_f64().round_ties_even()));
     LogFile {
         size: (!sizes.is_empty()).then(|| sizes.iter().sum()),
         modified_timestamp,

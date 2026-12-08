@@ -1,5 +1,5 @@
 //! Audit records of a service's predictions: one per scored input, written by the Python
-//! workers (mage_ai/pipeline_services/models.py, `audit`) under
+//! workers (`mage_ai/pipeline_services/models.py`, `audit`) under
 //! `<data>/audit/<model>/<day>-<pid>.jsonl`. Each record holds the SHA-256 of the line before
 //! it in its file (`previous`), so the files are chains: a removed or changed record breaks
 //! its chain at that line. Here: the records of an input key, the check of every chain, and
@@ -110,7 +110,7 @@ pub fn verify(audit_dir: &Path, model: &str) -> Vec<Chain> {
 }
 
 /// Removes the files of days older than `days` days; returns how many. With
-/// `keep_unshipped`, a file not yet copied to the audit store whole (audit_ship.rs) stays.
+/// `keep_unshipped`, a file not yet copied to the audit store whole (`audit_ship.rs`) stays.
 pub fn prune(audit_dir: &Path, days: u32, keep_unshipped: bool) -> usize {
     if days == 0 {
         return 0;
@@ -124,7 +124,7 @@ pub fn prune(audit_dir: &Path, days: u32, keep_unshipped: bool) -> usize {
     {
         for path in files(audit_dir, &model.file_name().to_string_lossy()) {
             if day_of(&path).is_some_and(|day| day < cutoff)
-                && !(keep_unshipped && !crate::audit_ship::is_shipped(&path))
+                && (!keep_unshipped || crate::audit_ship::is_shipped(&path))
                 && std::fs::remove_file(&path).is_ok()
             {
                 crate::audit_ship::forget(&path);
@@ -139,7 +139,7 @@ pub fn prune(audit_dir: &Path, days: u32, keep_unshipped: bool) -> usize {
 pub(crate) mod sha2_lite {
     pub fn sha256_hex(bytes: &[u8]) -> String {
         let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
-        digest.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+        mage_num::hex(digest.as_ref())
     }
 }
 

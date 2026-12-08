@@ -1,4 +1,4 @@
-//! LOG_BASED SQL Server streams (SINGER_GAPS C2; MageML's Python source read FULL_TABLE and
+//! `LOG_BASED` SQL Server streams (`SINGER_GAPS` C2; MageML's Python source read `FULL_TABLE` and
 //! INCREMENTAL only): the table's changes read from its change data capture (CDC) table.
 //!
 //! The first sync reads where CDC's log ends (`sys.fn_cdc_get_max_lsn`), then the table,
@@ -114,7 +114,7 @@ pub(crate) fn reads_changes(state: Option<&PyValue>, id: &str) -> bool {
     bookmark_of(state, id).get(COMPLETE) == Some(&PyValue::Bool(true))
 }
 
-/// The SCHEMA line of a LOG_BASED stream: the plan's, with `_mage_deleted_at`, LOG_BASED,
+/// The SCHEMA line of a `LOG_BASED` stream: the plan's, with `_mage_deleted_at`, `LOG_BASED`,
 /// and the key as its unique constraint unless the catalog names one.
 pub(crate) fn schema_line(plan: &StreamPlan) -> Result<String, SingerError> {
     let mut line = PyValue::parse(&plan.schema_line)?;
@@ -147,10 +147,10 @@ async fn one_text(conn: &mut Connection, query: String) -> Result<Option<String>
     let row = conn
         .simple_query(query)
         .await
-        .map_err(|e| error("reading change data capture", e))?
+        .map_err(|e| error("reading change data capture", &e))?
         .into_row()
         .await
-        .map_err(|e| error("reading change data capture", e))?;
+        .map_err(|e| error("reading change data capture", &e))?;
     Ok(row.and_then(|r| {
         r.try_get::<&str, usize>(0)
             .ok()
@@ -175,10 +175,10 @@ async fn capture_instance(
             "SELECT CASE WHEN OBJECT_ID({object}) IS NULL THEN 0 ELSE 1 END"
         ))
         .await
-        .map_err(|e| error("looking up the stream's table", e))?
+        .map_err(|e| error("looking up the stream's table", &e))?
         .into_row()
         .await
-        .map_err(|e| error("looking up the stream's table", e))?
+        .map_err(|e| error("looking up the stream's table", &e))?
         .and_then(|r| r.try_get::<i32, usize>(0).ok().flatten())
         == Some(1);
     if !exists {
@@ -196,7 +196,7 @@ async fn capture_instance(
         Ok(stream) => stream
             .into_row()
             .await
-            .map_err(|e| error("reading change data capture", e))?
+            .map_err(|e| error("reading change data capture", &e))?
             .and_then(|r| {
                 r.try_get::<&str, usize>(0)
                     .ok()
@@ -205,7 +205,7 @@ async fn capture_instance(
             }),
         // No cdc schema: CDC is off for the database.
         Err(tiberius::error::Error::Server(token)) if token.code() == 208 => None,
-        Err(e) => return Err(error("reading change data capture", e)),
+        Err(e) => return Err(error("reading change data capture", &e)),
     };
     let Some(instance) = found else {
         return Err(invalid(format!(
@@ -224,10 +224,10 @@ async fn capture_instance(
     let rows = conn
         .simple_query(query)
         .await
-        .map_err(|e| error("reading change data capture", e))?
+        .map_err(|e| error("reading change data capture", &e))?
         .into_first_result()
         .await
-        .map_err(|e| error("reading change data capture", e))?;
+        .map_err(|e| error("reading change data capture", &e))?;
     let columns = rows
         .iter()
         .filter_map(|r| {
@@ -249,7 +249,7 @@ async fn max_position(conn: &mut Connection) -> Result<Option<String>, SingerErr
     .await
 }
 
-/// Before a LOG_BASED stream's table is read: CDC is on for it, and where its log ends.
+/// Before a `LOG_BASED` stream's table is read: CDC is on for it, and where its log ends.
 pub(crate) async fn before_table(
     conn: &mut Connection,
     schema: &str,
@@ -292,7 +292,7 @@ fn check_captured(
     Ok(())
 }
 
-/// Writes the changes of a LOG_BASED stream after its bookmark; the changes written.
+/// Writes the changes of a `LOG_BASED` stream after its bookmark; the changes written.
 pub(crate) async fn changes(
     conn: &mut Connection,
     schema: &str,
@@ -389,7 +389,7 @@ pub(crate) async fn changes(
     let mut rows = conn
         .simple_query(query)
         .await
-        .map_err(|e| error(&format!("reading the changes of {id}"), e))?
+        .map_err(|e| error(&format!("reading the changes of {id}"), &e))?
         .into_row_stream();
     let mut written = 0u64;
     let mut since_state = 0u64;
@@ -397,7 +397,7 @@ pub(crate) async fn changes(
     while let Some(row) = rows
         .try_next()
         .await
-        .map_err(|e| error(&format!("reading the changes of {id}"), e))?
+        .map_err(|e| error(&format!("reading the changes of {id}"), &e))?
     {
         let mut cells = row.cells();
         let lsn = cells

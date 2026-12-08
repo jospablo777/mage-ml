@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
 use mage_singer::PyValue;
@@ -60,7 +61,7 @@ fn fake(items: Vec<String>, page: usize, fail_from: Option<usize>) -> Fake {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let mut request = Vec::new();
-            let mut buffer = [0u8; 65536];
+            let mut buffer = vec![0u8; 65536];
             // Headers, then the body by its length.
             let (head, length) = loop {
                 let n = stream.read(&mut buffer).unwrap();
@@ -131,10 +132,11 @@ fn fake(items: Vec<String>, page: usize, fail_from: Option<usize>) -> Fake {
                         let end = (from + limit).min(items.len());
                         let mut answer = format!(r#"{{"Items": [{}]"#, items[from..end].join(", "));
                         if end < items.len() {
-                            answer.push_str(&format!(
+                            let _ = write!(
+                                answer,
                                 r#", "LastEvaluatedKey": {{"id": {{"N": "{}"}}}}"#,
                                 end - 1
-                            ));
+                            );
                         }
                         answer.push('}');
                         ("200 OK", answer)
@@ -348,7 +350,7 @@ fn scripted(answer: impl Fn(&str, &PyValue) -> (&'static str, String) + Send + '
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let mut request = Vec::new();
-            let mut buffer = [0u8; 65536];
+            let mut buffer = vec![0u8; 65536];
             let (head, length) = loop {
                 let n = stream.read(&mut buffer).unwrap();
                 request.extend_from_slice(&buffer[..n]);

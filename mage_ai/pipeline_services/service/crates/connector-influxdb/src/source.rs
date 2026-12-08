@@ -34,8 +34,7 @@ pub trait WindowRecord: Send + Sync {
 fn now_ns() -> i128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as i128)
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_nanos().cast_signed())
 }
 
 /// The Python source's query (`build_query`): the window moved back by `time_delay`.
@@ -121,18 +120,19 @@ fn parse_time(text: &str) -> Option<i128> {
     let second: i64 = clock.next()?.parse().ok()?;
     let mut nanos: i128 = 0;
     for (i, digit) in fraction.chars().take(9).enumerate() {
-        nanos += digit.to_digit(10)? as i128 * 10i128.pow(8 - i as u32);
+        nanos +=
+            i128::from(digit.to_digit(10)?) * 10i128.pow(8 - u32::try_from(i).unwrap_or(u32::MAX));
     }
     // Days from the civil date (Howard Hinnant's days_from_civil).
     let y = if month <= 2 { year - 1 } else { year };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
-    let m = month as i64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day as i64 - 1;
+    let m = i64::from(month);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(day) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
     let seconds = days * 86_400 + hour * 3_600 + minute * 60 + second;
-    Some(seconds as i128 * 1_000_000_000 + nanos)
+    Some(i128::from(seconds) * 1_000_000_000 + nanos)
 }
 
 /// The Python source's `int(1e3 * record.get_time().timestamp())`: the time to microseconds,
@@ -140,7 +140,7 @@ fn parse_time(text: &str) -> Option<i128> {
 pub fn python_millis(nanos: i128) -> i64 {
     let micros = nanos.div_euclid(1_000);
     let seconds = micros as f64 / 1e6;
-    (seconds * 1e3) as i64
+    mage_num::f64_to_i64(seconds * 1e3)
 }
 
 /// A value of the CSV as the Python client types it.
@@ -312,6 +312,7 @@ impl InfluxDbSource {
         })
     }
 
+    #[must_use]
     pub fn with_window_record(mut self, record: Arc<dyn WindowRecord>) -> InfluxDbSource {
         self.record = Some(record);
         self
@@ -436,7 +437,7 @@ impl Source for InfluxDbSource {
                     value: serde_json::to_vec(&message).expect("JSON"),
                     headers: Vec::new(),
                     partition: PARTITION.0,
-                    position: Some(position as i64),
+                    position: Some(position.cast_signed()),
                     timestamp: Some(python_millis(time)),
                 };
                 self.batch.push(&envelope, position);
@@ -467,7 +468,11 @@ impl Source for InfluxDbSource {
                         "InfluxDB acknowledges point positions",
                     ));
                 };
-                while self.windows.first().is_some_and(|w| w.last <= last as u64) {
+                while self
+                    .windows
+                    .first()
+                    .is_some_and(|w| w.last <= last.cast_unsigned())
+                {
                     through = Some(self.windows.remove(0).stop_ns);
                 }
             }
@@ -526,12 +531,12 @@ mod tests {
         let found = messages(CSV).unwrap();
         assert_eq!(
             found[0].1,
-            json!({"data": {"count": 3}, "metadata": {"time": 1796273212101i64,
+            json!({"data": {"count": 3}, "metadata": {"time": 1_796_273_212_101_i64,
                    "measurement": "cpu", "tags": {"host": "a", "region": "eu"}}})
         );
         assert_eq!(
             found[1].1,
-            json!({"data": {"note": "hi \"x\""}, "metadata": {"time": 1796273212977i64,
+            json!({"data": {"note": "hi \"x\""}, "metadata": {"time": 1_796_273_212_977_i64,
                    "measurement": "cpu", "tags": {"host": "b"}}})
         );
     }

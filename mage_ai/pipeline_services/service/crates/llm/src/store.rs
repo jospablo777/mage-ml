@@ -31,8 +31,8 @@ impl Store {
     pub fn open(path: &Path) -> Result<Store, String> {
         let db = Connection::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
         db.busy_timeout(std::time::Duration::from_secs(10))
-            .and_then(|_| db.pragma_update(None, "journal_mode", "WAL"))
-            .and_then(|_| {
+            .and_then(|()| db.pragma_update(None, "journal_mode", "WAL"))
+            .and_then(|()| {
                 db.execute_batch(
                     "CREATE TABLE IF NOT EXISTS llm_calls (
                         at_ms INTEGER NOT NULL, run TEXT, pipeline TEXT, block TEXT,
@@ -68,11 +68,11 @@ impl Store {
                     call.block,
                     call.model,
                     call.route,
-                    call.prompt_tokens as i64,
-                    call.completion_tokens as i64,
+                    call.prompt_tokens.cast_signed(),
+                    call.completion_tokens.cast_signed(),
                     call.cost_usd,
                     call.cached,
-                    call.latency_ms as i64,
+                    call.latency_ms.cast_signed(),
                     call.status
                 ],
             )

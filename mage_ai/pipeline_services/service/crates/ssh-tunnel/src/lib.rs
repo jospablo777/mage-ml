@@ -11,7 +11,7 @@
 //! on the database's own port, so other hosts could reach the database through it and a
 //! local server on that port made it fail; it never checked the bastion's host key. Here
 //! the host key is checked against `ssh_host_key` (a `SHA256:` fingerprint or a public key
-//! line) or a known_hosts file when one is given; otherwise it is accepted and its
+//! line) or a `known_hosts` file when one is given; otherwise it is accepted and its
 //! fingerprint logged, so it can be pinned.
 
 use std::net::SocketAddr;
@@ -75,7 +75,7 @@ pub enum HostKey {
     Any,
     /// This key: a `SHA256:` fingerprint, or a public key line (`ssh-ed25519 AAAA...`).
     Pinned(String),
-    /// A key a known_hosts file lists for the bastion.
+    /// A key a `known_hosts` file lists for the bastion.
     KnownHosts(PathBuf),
 }
 
@@ -157,6 +157,10 @@ impl Checker {
     }
 }
 
+#[allow(
+    clippy::unused_async_trait_impl,
+    reason = "russh's Handler trait has async methods"
+)]
 impl client::Handler for Checker {
     type Error = russh::Error;
 

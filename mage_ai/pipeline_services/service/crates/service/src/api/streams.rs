@@ -1,7 +1,10 @@
 //! Streams: their status, ingest over HTTP, the tap, savepoints, broadcast values and keyed
 //! state.
 
-use super::*;
+use super::{
+    Access, ApiError, ApiResult, AppState, Arc, Deserialize, Duration, HeaderMap, IntoResponse,
+    Json, Path, Query, Response, State, StatusCode, Value, authorize, header, json,
+};
 
 /// The embedded models with the metadata recorded at export: version, run, flavors,
 /// signature, params and metrics.
@@ -15,7 +18,7 @@ pub(crate) async fn streams(
         .service
         .streams
         .lock()
-        .unwrap_or_else(|p| p.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let list: Vec<Value> = streams
         .iter()
         .map(|(pipeline, status)| {
@@ -57,7 +60,7 @@ pub(crate) async fn ingest_messages(
         .service
         .ingest
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(pipeline)
         .cloned()
         .ok_or_else(|| {
@@ -91,14 +94,14 @@ pub(crate) async fn ingest_messages(
         .service
         .streams
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(pipeline)
         .and_then(|s| s.lock().ok().map(|s| (s.state, s.last_error.clone())))
         .filter(|(stream_state, _)| *stream_state == crate::stream::StreamState::Failed);
     if let Some((_, error)) = stopped {
         return Ok(busy(
             StatusCode::SERVICE_UNAVAILABLE,
-            format!(
+            &format!(
                 "The stream stopped: {}",
                 error.unwrap_or_else(|| "see its log".into())
             ),
@@ -134,12 +137,12 @@ pub(crate) async fn ingest_messages(
         }
         Err(error @ IngestError::Busy { retry_after }) => Ok(busy(
             StatusCode::SERVICE_UNAVAILABLE,
-            error.to_string(),
+            &error.to_string(),
             retry_after,
         )),
         Err(error @ IngestError::Unavailable(_)) => Ok(busy(
             StatusCode::SERVICE_UNAVAILABLE,
-            error.to_string(),
+            &error.to_string(),
             Duration::from_secs(5),
         )),
         Err(error @ IngestError::Timeout) => {
@@ -151,7 +154,7 @@ pub(crate) async fn ingest_messages(
     }
 }
 
-pub(crate) fn busy(status: StatusCode, message: String, retry_after: Duration) -> Response {
+pub(crate) fn busy(status: StatusCode, message: &str, retry_after: Duration) -> Response {
     let seconds = retry_after.as_secs().max(1).to_string();
     (
         status,
@@ -219,14 +222,17 @@ fn stream_status(state: &AppState, pipeline: &str) -> ApiResult<crate::stream::S
         .service
         .streams
         .lock()
-        .unwrap_or_else(|p| p.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let shared = streams.get(pipeline).ok_or_else(|| no_stream(pipeline))?;
-    let status = shared.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let status = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     Ok(status)
 }
 
 /// The last messages at a tap point of a stream (`source` by default), oldest first, and the
-/// points there are. Only with MAGE_SERVICE_TAP=on, as development runs set it.
+/// points there are. Only with `MAGE_SERVICE_TAP=on`, as development runs set it.
 pub(crate) async fn stream_tap(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -307,7 +313,7 @@ pub(crate) async fn savepoint(
                 "name": body.name,
                 "files": taken.files,
                 "partitions": taken.partitions,
-                "paused_ms": paused.as_millis() as u64,
+                "paused_ms": u64::try_from(paused.as_millis()).unwrap_or(u64::MAX),
             })))
         }
         Err(Refusal::Invalid(m)) => Err(ApiError(StatusCode::BAD_REQUEST, m)),
@@ -326,7 +332,7 @@ pub(crate) fn stream_broadcast(
         .service
         .streams
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .contains_key(pipeline);
     if !running {
         return Err(no_stream(pipeline));
@@ -487,7 +493,7 @@ pub(crate) async fn stream_state(
         .service
         .stream_state
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(&(pipeline.clone(), block.clone()))
         .cloned()
         .ok_or_else(|| {

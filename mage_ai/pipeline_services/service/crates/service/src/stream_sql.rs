@@ -22,9 +22,9 @@
 //!
 //! A temporal join (`JOIN products_history FOR SYSTEM_TIME AS OF o.ordered_at AS p ON
 //! o.product_id = p.id`) reads a history table (the PostgreSQL sink's `history` mode). The
-//! export compiles it (streaming/sql/joins.py temporal_of): the query joins a table this block
+//! export compiles it (streaming/sql/joins.py `temporal_of`): the query joins a table this block
 //! makes each batch, the version of each message's key valid at its time, found by a history
-//! lookup (stream_lookup.rs, which waits for the history to reach the batch's times), and
+//! lookup (`stream_lookup.rs`, which waits for the history to reach the batch's times), and
 //! linked to its message by the column `__mage_row`. The table has every column of the
 //! history, typed by PostgreSQL's types, so a batch without versions has them too, null.
 //! `AS OF PROCTIME()` on a table that is not a history reads its current rows (a lookup join).
@@ -79,7 +79,7 @@ pub struct Table {
     columns: Vec<(String, Kind)>,
 }
 
-/// A history column's type, from its PostgreSQL type as row_to_json writes its values.
+/// A history column's type, from its PostgreSQL type as `row_to_json` writes its values.
 fn kind_of_type(data_type: &str) -> Kind {
     match data_type {
         "smallint" | "integer" | "bigint" => Kind::Int,
@@ -468,7 +468,7 @@ pub fn run_with(
     let mut frame_of_messages =
         frame(&messages, columns).map_err(|e| format!("reading the messages: {e}"))?;
     if !tables.is_empty() {
-        let index: Vec<i64> = (0..messages.len() as i64).collect();
+        let index: Vec<i64> = (0..i64::try_from(messages.len()).unwrap_or(i64::MAX)).collect();
         frame_of_messages
             .with_column(Column::new(ROW.into(), index))
             .map_err(|e| format!("reading the messages: {e}"))?;
@@ -596,9 +596,9 @@ impl TransformSession for SqlSession {
                 row_errors,
                 blocks: vec![mage_stream_ports::BlockStats {
                     block: self.block.clone(),
-                    messages_in: count as u64,
+                    messages_in: u64::try_from(count).unwrap_or(0),
                     messages_out,
-                    micros: started.elapsed().as_micros() as u64,
+                    micros: u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
                 }],
                 broadcast: with_values.then(|| snapshot.label()),
             })
@@ -615,7 +615,7 @@ mod tests {
     use super::*;
     use crate::state_files::StateFiles;
 
-    fn rows(out: Vec<Vec<u8>>) -> Vec<serde_json::Value> {
+    fn rows(out: &[Vec<u8>]) -> Vec<serde_json::Value> {
         out.iter()
             .map(|row| serde_json::from_slice(row).unwrap())
             .collect()
@@ -635,7 +635,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            rows(out),
+            rows(&out),
             vec![
                 serde_json::json!({"card": "b", "doubled": 300.0, "country": "US"}),
                 serde_json::json!({"card": "c", "doubled": 501.0, "country": null}),
@@ -660,7 +660,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            rows(out),
+            rows(&out),
             vec![
                 serde_json::json!({"card": "a", "high": 1}),
                 serde_json::json!({"card": "b", "high": 1}),
@@ -681,7 +681,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            rows(out),
+            rows(&out),
             vec![
                 serde_json::json!({"card": "a", "level": "low"}),
                 serde_json::json!({"card": "b", "level": "high"}),
@@ -698,7 +698,7 @@ mod tests {
         assert!(error.contains("subquery"), "{error}");
     }
 
-    /// The same case is in mage_ai/tests/streaming/test_sql.py: the editor builds the same
+    /// The same case is in `mage_ai/tests/streaming/test_sql.py`: the editor builds the same
     /// frame and writes the same text.
     #[test]
     fn columns_keep_field_order_and_types_follow_the_values() {
@@ -719,7 +719,7 @@ mod tests {
         );
     }
 
-    /// The same case is in mage_ai/tests/streaming/test_sql.py.
+    /// The same case is in `mage_ai/tests/streaming/test_sql.py`.
     #[test]
     fn declared_columns_are_there_of_their_type_whatever_the_batch_holds() {
         let configuration = serde_json::json!({"columns": {

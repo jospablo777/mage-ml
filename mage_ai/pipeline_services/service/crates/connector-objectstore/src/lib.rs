@@ -1,5 +1,5 @@
 //! Object storage sink for streams: each batch becomes one object, Parquet or JSON lines, on
-//! Amazon S3 and S3-compatible stores (MinIO, IBM COS with HMAC keys, Cloudflare R2), Google
+//! Amazon S3 and S3-compatible stores (`MinIO`, IBM COS with HMAC keys, Cloudflare R2), Google
 //! Cloud Storage, Azure Blob Storage, or local disk.
 //!
 //! A batch is confirmed once its object is written, so nothing is acknowledged that is not
@@ -190,13 +190,13 @@ fn position_text(position: &Position) -> String {
         Position::Offset(o) => o.to_string(),
         Position::Lsn(l) => format!("{l:016X}"),
         Position::Tag(t) => t.to_string(),
-        Position::Opaque(b) => b.iter().map(|x| format!("{x:02x}")).collect(),
+        Position::Opaque(b) => mage_num::hex(b),
     }
 }
 
 /// `%Y`, `%m`, `%d`, `%H` and `%M` of a UTC time; other text is kept.
 pub fn format_date(format: &str, seconds: u64) -> String {
-    let days = (seconds / 86_400) as i64;
+    let days = (seconds / 86_400).cast_signed();
     let secs = seconds % 86_400;
     // Civil date from days (Howard Hinnant's algorithm).
     let z = days + 719_468;
@@ -284,7 +284,9 @@ pub fn parquet(values: &[Vec<u8>]) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())?
         .ok_or("no rows decoded")?;
     let properties = parquet::file::properties::WriterProperties::builder()
-        .set_compression(parquet::basic::Compression::ZSTD(Default::default()))
+        .set_compression(parquet::basic::Compression::ZSTD(
+            parquet::basic::ZstdLevel::default(),
+        ))
         .build();
     let mut out = Vec::new();
     let mut writer = parquet::arrow::ArrowWriter::try_new(&mut out, schema, Some(properties))
@@ -318,8 +320,7 @@ impl Sink for ObjectSink {
             };
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
+                .map_or(0, |d| d.as_secs());
             let path = self.object_path(meta, now);
             self.store
                 .put(&path, PutPayload::from(body))
@@ -396,7 +397,7 @@ mod tests {
             },
             first: Position::Offset(100),
             last: Position::Offset(199),
-            records: values.len() as u32,
+            records: u32::try_from(values.len()).unwrap_or(u32::MAX),
             bytes: 0,
         };
         (builder.finish().unwrap(), meta)

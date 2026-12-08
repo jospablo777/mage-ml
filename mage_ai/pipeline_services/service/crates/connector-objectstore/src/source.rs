@@ -150,7 +150,7 @@ impl FileSettings {
         let pattern = text(config, "pattern").unwrap_or_else(|| "**".into());
         let delimiter = match text(config, "delimiter").as_deref() {
             None => b',',
-            Some("\\t") | Some("tab") => b'\t',
+            Some("\\t" | "tab") => b'\t',
             Some(d) if d.len() == 1 => d.as_bytes()[0],
             Some(d) => {
                 return Err(fail(format!(
@@ -203,21 +203,18 @@ impl FileSettings {
         if self.format != FileFormat::Auto {
             return Ok(self.format);
         }
-        let lower = path.to_ascii_lowercase();
-        if lower.ends_with(".csv") || lower.ends_with(".tsv") {
-            Ok(FileFormat::Csv)
-        } else if lower.ends_with(".jsonl")
-            || lower.ends_with(".ndjson")
-            || lower.ends_with(".json")
-        {
-            Ok(FileFormat::JsonLines)
-        } else if lower.ends_with(".parquet") {
-            Ok(FileFormat::Parquet)
-        } else {
-            Err(ConnectorError::fatal(format!(
+        let extension = std::path::Path::new(path)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .map(str::to_ascii_lowercase);
+        match extension.as_deref() {
+            Some("csv" | "tsv") => Ok(FileFormat::Csv),
+            Some("jsonl" | "ndjson" | "json") => Ok(FileFormat::JsonLines),
+            Some("parquet") => Ok(FileFormat::Parquet),
+            _ => Err(ConnectorError::fatal(format!(
                 "File source: {path} has no extension the source reads (csv, tsv, jsonl, \
                  ndjson, json, parquet); set format, or a pattern that leaves it out."
-            )))
+            ))),
         }
     }
 
@@ -510,13 +507,13 @@ impl FileSource {
             None => self.log.committed()?,
         };
         let next = match kept {
-            Some(next) => next.max(0) as u64,
+            Some(next) => next.max(0).cast_unsigned(),
             None if self.settings.from_latest => {
                 // The files there now are left: found, and counted as read.
                 self.discover().await?;
                 let next = position_of(self.files.len() as u64, 0);
                 if self.starts.is_none() {
-                    self.log.commit(next as i64)?;
+                    self.log.commit(next.cast_signed())?;
                 }
                 next
             }
@@ -541,9 +538,8 @@ impl FileSource {
         self.polled = Some(Instant::now());
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
-        let settle_ms = self.settings.settle.as_millis() as i64;
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        let settle_ms = i64::try_from(self.settings.settle.as_millis()).unwrap_or(i64::MAX);
         let prefix = (!self.base.as_ref().is_empty()).then_some(&self.base);
         let mut listing = self.store.list(prefix);
         let mut found = Vec::new();
@@ -589,7 +585,7 @@ impl FileSource {
     }
 
     async fn open(&mut self) -> Result<(), ConnectorError> {
-        let entry = self.files[self.next_file as usize].clone();
+        let entry = self.files[usize::try_from(self.next_file).unwrap_or(usize::MAX)].clone();
         let format = self.settings.format_of(&entry.path)?;
         let bytes = self
             .store
@@ -646,21 +642,18 @@ impl FileSource {
                 return self.batch.take_or_idle(epoch);
             }
             if let Some(reading) = self.reading.as_mut() {
-                match reading.next()? {
-                    Some((row, value)) => {
-                        let path = reading.path.clone();
-                        let position = position_of(reading.file, row);
-                        let envelope = self.envelope(&path, value);
-                        self.batch.push(&envelope, position);
-                    }
-                    None => {
-                        self.reading = None;
-                        self.next_file += 1;
-                    }
+                if let Some((row, value)) = reading.next()? {
+                    let path = reading.path.clone();
+                    let position = position_of(reading.file, row);
+                    let envelope = self.envelope(&path, value);
+                    self.batch.push(&envelope, position);
+                } else {
+                    self.reading = None;
+                    self.next_file += 1;
                 }
                 continue;
             }
-            if (self.next_file as usize) < self.files.len() {
+            if usize::try_from(self.next_file).is_ok_and(|next| next < self.files.len()) {
                 self.open().await?;
                 continue;
             }
@@ -744,7 +737,7 @@ impl Source for FileSource {
 
     /// Files found and not read yet.
     fn lag(&self) -> BTreeMap<u32, i64> {
-        BTreeMap::from([(PARTITION.0, self.waiting() as i64)])
+        BTreeMap::from([(PARTITION.0, self.waiting().cast_signed())])
     }
 
     fn capabilities(&self) -> SourceCapabilities {

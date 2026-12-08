@@ -2,7 +2,7 @@
 //! `ParseFromString`), decoded to the JSON blocks get with the message's descriptor.
 //!
 //! The export takes the descriptor from the class named by Mage's `schema_classpath`: the
-//! FileDescriptorSet of its file and the files it imports, base64, and the message's full
+//! `FileDescriptorSet` of its file and the files it imports, base64, and the message's full
 //! name. Values become JSON as `MessageToDict` writes them with its defaults: lowerCamelCase
 //! field names, 64-bit integers as strings, enums by name, bytes base64, fields left at
 //! their default value out, and well-known types (Timestamp, Duration, Struct, wrappers,
@@ -17,7 +17,7 @@ pub struct ProtobufDecoder {
 }
 
 impl ProtobufDecoder {
-    /// From the base64 FileDescriptorSet and the message's full name (`package.Message`).
+    /// From the base64 `FileDescriptorSet` and the message's full name (`package.Message`).
     pub fn new(descriptor_set: &str, message: &str) -> Result<ProtobufDecoder, String> {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(descriptor_set.trim())
@@ -105,7 +105,7 @@ mod tests {
                     .enumerate()
                     .map(|(i, name)| EnumValueDescriptorProto {
                         name: Some((*name).into()),
-                        number: Some(i as i32),
+                        number: Some(i32::try_from(i).unwrap_or(i32::MAX)),
                         ..Default::default()
                     })
                     .collect(),

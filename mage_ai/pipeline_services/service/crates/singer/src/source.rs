@@ -7,15 +7,16 @@
 //! query over the batch (`_offset`, `_limit`), which reads the same rows when the order is
 //! total and each row once when it is not.
 //!
-//! LOG_BASED streams (PostgreSQL's `sources/postgresql`): without an `lsn` bookmark, the
-//! first sync reads the table (INCREMENTAL with a replication key, else FULL_TABLE) and,
+//! `LOG_BASED` streams (PostgreSQL's `sources/postgresql`): without an `lsn` bookmark, the
+//! first sync reads the table (INCREMENTAL with a replication key, else `FULL_TABLE`) and,
 //! when its batch is the last (no `_limit`), ends with a STATE of the log position to read
 //! from ([`SourceSession::log_position`]); with one, the changes after it are read from the
 //! log ([`SourceSession::read_changes`]). Both write the `_mage_deleted_at` and `lsn`
-//! columns. MySQL's LOG_BASED streams read its binary log the same way; their `lsn` is a
+//! columns. MySQL's `LOG_BASED` streams read its binary log the same way; their `lsn` is a
 //! position in it (the file's number times 2^32, plus the offset).
 
 use crate::{PyValue, SingerError};
+use std::fmt::Write as _;
 
 /// Keys Singer's `Schema` keeps, in its order (`singer/schema.py` `STANDARD_KEYS`).
 const STANDARD_KEYS: [&str; 15] = [
@@ -40,12 +41,12 @@ fn invalid(message: impl Into<String>) -> SingerError {
     SingerError::Invalid(message.into())
 }
 
-/// A LOG_BASED change's log position (the bookmark of the stream).
+/// A `LOG_BASED` change's log position (the bookmark of the stream).
 pub const LSN_COLUMN: &str = "lsn";
-/// A LOG_BASED change that deleted its row: when it was read.
+/// A `LOG_BASED` change that deleted its row: when it was read.
 pub const DELETED_COLUMN: &str = "_mage_deleted_at";
 
-/// How a LOG_BASED stream is read.
+/// How a `LOG_BASED` stream is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogMode {
     /// No log position yet: the table, then the position to read the log from.
@@ -124,7 +125,7 @@ pub struct StreamPlan {
     pub offset_needs_limit: bool,
     /// SQL Server's paging: `OFFSET n ROWS FETCH NEXT m ROWS ONLY`, after an ORDER BY.
     pub offset_fetch: bool,
-    /// LOG_BASED: how the stream is read. Its records end with [`DELETED_COLUMN`] and
+    /// `LOG_BASED`: how the stream is read. Its records end with [`DELETED_COLUMN`] and
     /// [`LSN_COLUMN`] (null in the initial read).
     pub log: Option<LogMode>,
     /// The stream's key properties.
@@ -178,7 +179,7 @@ impl Render {
 }
 
 impl StreamPlan {
-    /// The columns of a record: the selected ones, then a LOG_BASED stream's own.
+    /// The columns of a record: the selected ones, then a `LOG_BASED` stream's own.
     pub fn record_columns(&self) -> Vec<String> {
         let mut names = self.columns.clone();
         if self.log.is_some() {
@@ -202,29 +203,30 @@ impl StreamPlan {
                 if !query.contains("\nORDER BY ") {
                     query.push_str("\nORDER BY (SELECT NULL)");
                 }
-                query.push_str(&format!("\nOFFSET {offset} ROWS"));
+                let _ = write!(query, "\nOFFSET {offset} ROWS");
                 if let Some(limit) = self.limit {
-                    query.push_str(&format!(
+                    let _ = write!(
+                        query,
                         " FETCH NEXT {} ROWS ONLY",
                         limit.saturating_sub(read)
-                    ));
+                    );
                 }
             }
             return query;
         }
         if let Some(limit) = self.limit {
-            query.push_str(&format!("\nLIMIT {}", limit.saturating_sub(read)));
+            let _ = write!(query, "\nLIMIT {}", limit.saturating_sub(read));
         } else if offset > 0 && self.offset_needs_limit {
             // MySQL's own words for no limit.
             query.push_str("\nLIMIT 18446744073709551615");
         }
         if offset > 0 || self.limit.is_some() {
-            query.push_str(&format!(" OFFSET {offset}"));
+            let _ = write!(query, " OFFSET {offset}");
         }
         query
     }
 
-    /// A RECORD line for a row's values (in `record_columns` order; a LOG_BASED stream's
+    /// A RECORD line for a row's values (in `record_columns` order; a `LOG_BASED` stream's
     /// own columns are null when left out), and its STATE line when the stream keeps
     /// bookmarks.
     pub fn row_lines(&self, values: Vec<PyValue>, out: &mut String) {
@@ -359,7 +361,7 @@ impl SqlDialect {
         }
     }
 
-    /// A value's text inside a literal: Python's str(), quotes doubled; MySQL's backslashes
+    /// A value's text inside a literal: Python's `str()`, quotes doubled; MySQL's backslashes
     /// doubled and booleans as 1 and 0.
     fn literal(&self, value: &PyValue) -> Option<String> {
         let text = match (self, value) {
@@ -520,16 +522,15 @@ pub fn sample_plans(
     Ok(plans)
 }
 
-/// The SQL sources' `fetch_limit`: subbatch_fetch_limit, else batch_fetch_limit, else 50,000.
+/// The SQL sources' `fetch_limit`: `subbatch_fetch_limit`, else `batch_fetch_limit`, else 50,000.
 pub fn fetch_limit(config: &PyValue) -> u64 {
     ["subbatch_fetch_limit", "batch_fetch_limit"]
         .iter()
-        .filter_map(|key| match config.get(key) {
+        .find_map(|key| match config.get(key) {
             Some(PyValue::Int(digits)) => digits.parse::<u64>().ok().filter(|n| *n > 0),
-            Some(PyValue::Float(f)) if *f >= 1.0 => Some(*f as u64),
+            Some(PyValue::Float(f)) if *f >= 1.0 => Some(mage_num::f64_to_u64(*f)),
             _ => None,
         })
-        .next()
         .unwrap_or(50_000)
 }
 
@@ -544,7 +545,7 @@ impl Batch {
     pub fn from_query(query: &PyValue) -> Batch {
         let number = |key: &str| match query.get(key) {
             Some(PyValue::Int(digits)) => digits.parse::<u64>().ok(),
-            Some(PyValue::Float(f)) if *f >= 0.0 => Some(*f as u64),
+            Some(PyValue::Float(f)) if *f >= 0.0 => Some(mage_num::f64_to_u64(*f)),
             _ => None,
         };
         Batch {
@@ -774,14 +775,14 @@ fn plan_stream(
         dialect.table(&tap_stream_id)
     );
     if !conditions.is_empty() {
-        sql.push_str(&format!("\nWHERE {}", conditions.join(" AND ")));
-        count_query.push_str(&format!("\nWHERE {}", conditions.join(" AND ")));
+        let _ = write!(sql, "\nWHERE {}", conditions.join(" AND "));
+        let _ = write!(count_query, "\nWHERE {}", conditions.join(" AND "));
     }
     // Python joins the query with an empty ORDER BY line.
     count_query.push('\n');
     if !order_by.is_empty() {
         let quoted: Vec<String> = order_by.iter().map(|c| dialect.column(c)).collect();
-        sql.push_str(&format!("\nORDER BY {}", quoted.join(", ")));
+        let _ = write!(sql, "\nORDER BY {}", quoted.join(", "));
     }
     let object_columns: Vec<String> = full_properties
         .as_dict()
@@ -814,7 +815,7 @@ fn plan_stream(
     })
 }
 
-/// `_get_replication_key`: the stream's replication_key, else its bookmark_properties.
+/// `_get_replication_key`: the stream's `replication_key`, else its `bookmark_properties`.
 fn replication_key(entry: &PyValue) -> Vec<String> {
     match text_of(entry.get("replication_key")) {
         Some(key) => vec![key],
@@ -842,14 +843,14 @@ pub trait SourceSession {
     fn retried(&mut self) -> Option<String> {
         None
     }
-    /// LOG_BASED, after the initial read: the position the next sync reads the log after.
+    /// `LOG_BASED`, after the initial read: the position the next sync reads the log after.
     fn log_position(&mut self, stream: &StreamPlan) -> Result<u64, SingerError> {
         Err(invalid(format!(
             "Stream {}: this source does not read a log.",
             stream.tap_stream_id
         )))
     }
-    /// LOG_BASED: writes a row for each change of the stream after `after`, up to where
+    /// `LOG_BASED`: writes a row for each change of the stream after `after`, up to where
     /// the log ended when the read began.
     fn read_changes(
         &mut self,
@@ -875,7 +876,7 @@ pub struct RowLines<'a> {
     buffered: u64,
     lines: String,
     /// The log position of the last change whose lines are written, and of the last one
-    /// buffered (LOG_BASED changes).
+    /// buffered (`LOG_BASED` changes).
     written_lsn: Option<u64>,
     buffered_lsn: Option<u64>,
 }
@@ -929,14 +930,13 @@ impl RowLines<'_> {
         }
     }
 
-    /// LOG_BASED: a STATE line of the stream's log position, after the lines buffered. A
+    /// `LOG_BASED`: a STATE line of the stream's log position, after the lines buffered. A
     /// read that found no change of the stream still moves its bookmark past the log it
     /// read, so the next sync does not read that log again.
     pub fn bookmark(&mut self, position: u64) {
         let render = self.stream.render.get_or_init(|| Render::new(self.stream));
         self.lines.push_str(&render.state);
-        self.lines
-            .push_str(&format!("\"{LSN_COLUMN}\": {position}}}}}}}}}\n"));
+        let _ = writeln!(self.lines, "\"{LSN_COLUMN}\": {position}}}}}}}}}");
         self.buffered_lsn = Some(position);
     }
 
@@ -1124,7 +1124,7 @@ pub fn sync(
             let position = session.log_position(stream)?;
             let mut line = String::from(r#"{"type": "STATE", "value": {"bookmarks": {"#);
             PyValue::Str(stream.tap_stream_id.clone()).simplejson_into(&mut line);
-            line.push_str(&format!(r#": {{"{LSN_COLUMN}": {position}}}}}}}}}"#));
+            let _ = write!(line, r#": {{"{LSN_COLUMN}": {position}}}}}}}}}"#);
             line.push('\n');
             out.write_all(line.as_bytes())
                 .map_err(|e| invalid(format!("writing the lines: {e}")))?;

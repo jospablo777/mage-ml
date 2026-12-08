@@ -205,13 +205,15 @@ fn to_json(value: &Avro, schema: &Schema, names: &ResolvedSchema) -> Result<Valu
                 .to_string(),
         ),
         Avro::TimeMillis(ms) => Value::String(time_of_day(i64::from(*ms) * 1_000_000)?),
-        Avro::TimeMicros(us) => Value::String(time_of_day(us * 1_000)?),
-        Avro::TimestampMillis(ms) => Value::String(timestamp(ms * 1_000_000, true)?),
-        Avro::TimestampMicros(us) => Value::String(timestamp(us * 1_000, true)?),
-        Avro::TimestampNanos(ns) => Value::String(timestamp(*ns, true)?),
-        Avro::LocalTimestampMillis(ms) => Value::String(timestamp(ms * 1_000_000, false)?),
-        Avro::LocalTimestampMicros(us) => Value::String(timestamp(us * 1_000, false)?),
-        Avro::LocalTimestampNanos(ns) => Value::String(timestamp(*ns, false)?),
+        Avro::TimeMicros(us) => Value::String(time_of_day(
+            us.checked_mul(1_000).ok_or("a time out of range")?,
+        )?),
+        Avro::TimestampMillis(ms) => Value::String(timestamp(*ms, 1_000_000, true)?),
+        Avro::TimestampMicros(us) => Value::String(timestamp(*us, 1_000, true)?),
+        Avro::TimestampNanos(ns) => Value::String(timestamp(*ns, 1, true)?),
+        Avro::LocalTimestampMillis(ms) => Value::String(timestamp(*ms, 1_000_000, false)?),
+        Avro::LocalTimestampMicros(us) => Value::String(timestamp(*us, 1_000, false)?),
+        Avro::LocalTimestampNanos(ns) => Value::String(timestamp(*ns, 1, false)?),
         Avro::Duration(duration) => {
             let mut object = Map::new();
             object.insert("months".into(), Value::from(u32::from(duration.months())));
@@ -252,7 +254,12 @@ fn time_of_day(nanos: i64) -> Result<String, String> {
         .ok_or_else(|| "a time out of range".into())
 }
 
-fn timestamp(nanos: i64, utc: bool) -> Result<String, String> {
+/// A timestamp of `value` units of `nanos_per_unit` nanoseconds; past the nanoseconds an i64
+/// holds (years before 1677 or after 2262) it is an error, not a wrapped time.
+fn timestamp(value: i64, nanos_per_unit: i64, utc: bool) -> Result<String, String> {
+    let nanos = value
+        .checked_mul(nanos_per_unit)
+        .ok_or_else(|| format!("a timestamp out of range ({value})"))?;
     let at = chrono::DateTime::from_timestamp_nanos(nanos);
     Ok(if utc {
         at.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)
@@ -284,6 +291,19 @@ mod tests {
             .schemas
             .insert(id, Arc::new(Parsed::new(schema).unwrap()));
         decoder
+    }
+
+    #[test]
+    fn timestamps_past_the_nanoseconds_of_an_i64_are_errors_not_wrapped_times() {
+        assert_eq!(
+            timestamp(1_000, 1_000_000, true).unwrap(),
+            "1970-01-01T00:00:01Z"
+        );
+        // 1e15 ms is about the year 33658: past 2262 in nanoseconds.
+        let error = timestamp(1_000_000_000_000_000, 1_000_000, true).unwrap_err();
+        assert!(error.contains("out of range"), "{error}");
+        assert!(timestamp(i64::MIN, 1_000, false).is_err());
+        assert!(timestamp(i64::MAX, 1, true).is_ok());
     }
 
     #[test]

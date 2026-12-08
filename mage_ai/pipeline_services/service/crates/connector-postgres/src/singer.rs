@@ -14,6 +14,7 @@
 //! session (they decide how timestamps and dates are read).
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -72,31 +73,28 @@ pub(crate) fn is_transient(e: &tokio_postgres::Error) -> bool {
 
 /// An error with what PostgreSQL said: its message, detail, hint and where (for COPY, the
 /// line and column). Retryable when it may pass on its own.
-pub(crate) fn db_error(context: &str, e: tokio_postgres::Error) -> SingerError {
-    let transient = is_transient(&e);
-    let message = match e.as_db_error() {
-        Some(db) => {
-            let mut message = format!("{context}: {}", db.message());
-            if let Some(detail) = db.detail() {
-                message.push_str(&format!(" Detail: {detail}"));
-            }
-            if let Some(hint) = db.hint() {
-                message.push_str(&format!(" Hint: {hint}"));
-            }
-            if let Some(place) = db.where_() {
-                message.push_str(&format!(" Where: {place}"));
-            }
-            message
+pub(crate) fn db_error(context: &str, e: &tokio_postgres::Error) -> SingerError {
+    let transient = is_transient(e);
+    let message = if let Some(db) = e.as_db_error() {
+        let mut message = format!("{context}: {}", db.message());
+        if let Some(detail) = db.detail() {
+            let _ = write!(message, " Detail: {detail}");
         }
-        None => {
-            let mut message = format!("{context}: {e}");
-            let mut source = std::error::Error::source(&e);
-            while let Some(cause) = source {
-                message.push_str(&format!(": {cause}"));
-                source = cause.source();
-            }
-            message
+        if let Some(hint) = db.hint() {
+            let _ = write!(message, " Hint: {hint}");
         }
+        if let Some(place) = db.where_() {
+            let _ = write!(message, " Where: {place}");
+        }
+        message
+    } else {
+        let mut message = format!("{context}: {e}");
+        let mut source = std::error::Error::source(&e);
+        while let Some(cause) = source {
+            let _ = write!(message, ": {cause}");
+            source = cause.source();
+        }
+        message
     };
     if transient {
         SingerError::Retryable(message)
@@ -117,7 +115,7 @@ fn env(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.is_empty())
 }
 
-/// singer-io tap-postgres's names for settings MageML has under its own (SINGER_GAPS E2):
+/// singer-io tap-postgres's names for settings MageML has under its own (`SINGER_GAPS` E2):
 /// `dbname` as `database`, `user` as `username`, one schema in `filter_schemas` as `schema`
 /// (MageML's source reads one schema, so several are refused by name), `ssl` on as
 /// `sslmode` require, as the tap connects. A MageML name given too wins. The tap's tuning
@@ -229,7 +227,7 @@ pub async fn connect(config: &PyValue) -> Result<Client, SingerError> {
                 within.as_secs()
             ))
         })?
-        .map_err(|e| db_error(&format!("connecting to PostgreSQL at {host}:{port}"), e))?;
+        .map_err(|e| db_error(&format!("connecting to PostgreSQL at {host}:{port}"), &e))?;
     tokio::spawn(async move {
         let _ = connection.await;
     });
@@ -278,8 +276,7 @@ impl SingerPostgres {
         let lower_case = config
             .get("lower_case")
             .or_else(|| config.get("use_lowercase"))
-            .map(PyValue::truthy)
-            .unwrap_or(true);
+            .is_none_or(PyValue::truthy);
         let allow_reserved_words = config
             .get("allow_reserved_words")
             .is_some_and(PyValue::truthy);
@@ -312,7 +309,7 @@ impl SingerPostgres {
         format!("{}.{}", self.schema, self.table)
     }
 
-    /// `--truncate_table`: empties the table before a FULL_TABLE sync; nothing when there
+    /// `--truncate_table`: empties the table before a `FULL_TABLE` sync; nothing when there
     /// is no table yet. The message to log.
     pub fn truncate(&mut self) -> Result<String, SingerError> {
         let full = self.full_table_name();
@@ -328,7 +325,7 @@ impl SingerPostgres {
             client
                 .batch_execute(&format!("TRUNCATE TABLE {full}"))
                 .await
-                .map_err(|e| db_error("truncating the table", e))?;
+                .map_err(|e| db_error("truncating the table", &e))?;
             Ok(format!(
                 "Truncated table {friendly} before the FULL_TABLE sync."
             ))
@@ -355,7 +352,7 @@ async fn table_exists(client: &Client, schema: &str, table: &str) -> Result<bool
             &[&schema, &table],
         )
         .await
-        .map_err(|e| db_error("checking the table", e))?;
+        .map_err(|e| db_error("checking the table", &e))?;
     Ok(row.is_some())
 }
 
@@ -375,19 +372,19 @@ async fn prepare_table(
     let transaction = client
         .transaction()
         .await
-        .map_err(|e| db_error("starting the table's transaction", e))?;
+        .map_err(|e| db_error("starting the table's transaction", &e))?;
     transaction
         .execute(
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
             &[&format!("mageml-singer:{full}")],
         )
         .await
-        .map_err(|e| db_error("locking the table's name", e))?;
+        .map_err(|e| db_error("locking the table's name", &e))?;
     if !skip_schema_creation {
         transaction
             .batch_execute(&format!("CREATE SCHEMA IF NOT EXISTS {}", quote(schema)))
             .await
-            .map_err(|e| db_error("creating the schema", e))?;
+            .map_err(|e| db_error("creating the schema", &e))?;
     }
     if let Some(message) = naming.duplicate_columns(columns.iter().map(|c| c.name.as_str())) {
         return Err(SingerError::Invalid(message));
@@ -398,7 +395,7 @@ async fn prepare_table(
             &[&schema, &table],
         )
         .await
-        .map_err(|e| db_error("checking the table", e))?
+        .map_err(|e| db_error("checking the table", &e))?
         .is_some();
     if exists {
         let rows = transaction
@@ -411,7 +408,7 @@ async fn prepare_table(
                 &[&table, &schema],
             )
             .await
-            .map_err(|e| db_error("reading the table's columns", e))?;
+            .map_err(|e| db_error("reading the table's columns", &e))?;
         let current: Vec<String> = rows
             .iter()
             .map(|r| naming.clean(&r.get::<_, String>(0)))
@@ -431,7 +428,7 @@ async fn prepare_table(
             transaction
                 .batch_execute(&alter)
                 .await
-                .map_err(|e| db_error("adding columns", e))?;
+                .map_err(|e| db_error("adding columns", &e))?;
         }
     } else {
         let ddl = create_table(
@@ -444,12 +441,12 @@ async fn prepare_table(
         transaction
             .batch_execute(&ddl)
             .await
-            .map_err(|e| db_error("creating the table", e))?;
+            .map_err(|e| db_error("creating the table", &e))?;
     }
     transaction
         .commit()
         .await
-        .map_err(|e| db_error("committing the table's changes", e))
+        .map_err(|e| db_error("committing the table's changes", &e))
 }
 
 /// The table's column types, whether it has rules, and the mapped types' own names.
@@ -508,7 +505,7 @@ async fn table_shape(
             &[&schema, &table],
         )
         .await
-        .map_err(|e| db_error("reading the table's columns", e))?;
+        .map_err(|e| db_error("reading the table's columns", &e))?;
     let mut shape = TableShape {
         has_rules: rows.iter().any(|r| r.get::<_, bool>(2)),
         types: rows
@@ -529,7 +526,7 @@ async fn table_shape(
             &[&schema, &table],
         )
         .await
-        .map_err(|e| db_error("reading the table's unique indexes", e))?;
+        .map_err(|e| db_error("reading the table's unique indexes", &e))?;
     shape.unique_sets = rows.iter().map(|r| r.get::<_, Vec<String>>(0)).collect();
     let mut mapped: Vec<String> = columns.iter().map(|c| c.type_converted.clone()).collect();
     mapped.sort();
@@ -540,7 +537,7 @@ async fn table_shape(
             &[&mapped],
         )
         .await
-        .map_err(|e| db_error("naming the column types", e))?;
+        .map_err(|e| db_error("naming the column types", &e))?;
     shape.canonical = rows
         .iter()
         .map(|r| (r.get::<_, String>(0), r.get::<_, Option<String>>(1)))
@@ -674,8 +671,7 @@ fn spawn_encoders<'scope, 'env: 'scope>(
     let total = rows.len();
     let chunks = total.div_ceil(CHUNK_RECORDS);
     let workers = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
+        .map_or(4, std::num::NonZero::get)
         .clamp(1, 8)
         .min(chunks.max(1));
     let window = workers * 2;
@@ -704,7 +700,7 @@ fn spawn_encoders<'scope, 'env: 'scope>(
                 let mut buffer = Vec::with_capacity((end - start) * 256);
                 let result = rows
                     .encode(columns, start..end, &mut buffer)
-                    .map(|_| buffer);
+                    .map(|()| buffer);
                 if sender.blocking_send((id, result)).is_err() {
                     return;
                 }
@@ -727,9 +723,10 @@ async fn copy_chunks(
     let sink = transaction
         .copy_in::<_, bytes::Bytes>(&format!("COPY {into} ({}) FROM STDIN", names.join(", ")))
         .await
-        .map_err(|e| db_error("starting COPY", e))?;
+        .map_err(|e| db_error("starting COPY", &e))?;
     futures_util::pin_mut!(sink);
-    let mut waiting: std::collections::BTreeMap<usize, Vec<u8>> = Default::default();
+    let mut waiting: std::collections::BTreeMap<usize, Vec<u8>> =
+        std::collections::BTreeMap::default();
     let mut expected = 0;
     let mut pending_bytes: Vec<u8> = Vec::new();
     while expected < chunks {
@@ -746,13 +743,13 @@ async fn copy_chunks(
             if pending_bytes.len() >= COPY_CHUNK_BYTES || expected == chunks {
                 sink.send(bytes::Bytes::from(std::mem::take(&mut pending_bytes)))
                     .await
-                    .map_err(|e| db_error("sending rows", e))?;
+                    .map_err(|e| db_error("sending rows", &e))?;
             }
         }
     }
     sink.finish()
         .await
-        .map_err(|e| db_error("writing rows", e))?;
+        .map_err(|e| db_error("writing rows", &e))?;
     Ok(total as u64)
 }
 
@@ -769,14 +766,14 @@ async fn copy_held(
     let sink = transaction
         .copy_in::<_, bytes::Bytes>(&format!("COPY {into} ({}) FROM STDIN", names.join(", ")))
         .await
-        .map_err(|e| db_error("starting COPY", e))?;
+        .map_err(|e| db_error("starting COPY", &e))?;
     futures_util::pin_mut!(sink);
     sink.send(bytes::Bytes::from(buffer))
         .await
-        .map_err(|e| db_error("sending rows", e))?;
+        .map_err(|e| db_error("sending rows", &e))?;
     sink.finish()
         .await
-        .map_err(|e| db_error("writing rows", e))?;
+        .map_err(|e| db_error("writing rows", &e))?;
     Ok(values.len() as u64)
 }
 
@@ -799,7 +796,7 @@ async fn create_stage(
             definitions.join(", ")
         ))
         .await
-        .map_err(|e| db_error("creating the staging table", e))
+        .map_err(|e| db_error("creating the staging table", &e))
 }
 
 /// The staged rows into the table: the rows inserted or updated.
@@ -818,7 +815,7 @@ async fn insert_staged(
     );
     if let Some((unique, update)) = conflict {
         let keys: Vec<String> = unique.iter().map(|c| target.naming.column(c)).collect();
-        statement.push_str(&format!(" ON CONFLICT ({})", keys.join(", ")));
+        let _ = write!(statement, " ON CONFLICT ({})", keys.join(", "));
         match update {
             Some(update_columns) => {
                 let sets: Vec<String> = update_columns
@@ -828,7 +825,7 @@ async fn insert_staged(
                         format!("{name} = EXCLUDED.{name}")
                     })
                     .collect();
-                statement.push_str(&format!(" DO UPDATE SET {}", sets.join(", ")));
+                let _ = write!(statement, " DO UPDATE SET {}", sets.join(", "));
             }
             None => statement.push_str(" DO NOTHING"),
         }
@@ -836,13 +833,13 @@ async fn insert_staged(
     transaction
         .execute(&statement, &[])
         .await
-        .map_err(|e| db_error("inserting the rows", e))
+        .map_err(|e| db_error("inserting the rows", &e))
 }
 
 /// `latest_by_key` over a batch: the positions of the last record of each key that are not
 /// marked deletes, the records that replace their line's own (merged), and the marked
 /// deletes, merged with the earlier record of their key. Keys compare as Python compares
-/// them (`json.dumps(value, sort_keys=True)`). Every record is read, so one that fails
+/// them (`json.dumps(value, sort_keys=True`)). Every record is read, so one that fails
 /// fails the batch before anything is written.
 struct Latest {
     positions: Vec<usize>,
@@ -858,8 +855,7 @@ fn keys_in_parallel(
     let total = records.len();
     let chunks = total.div_ceil(CHUNK_RECORDS);
     let workers = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
+        .map_or(4, std::num::NonZero::get)
         .clamp(1, 8)
         .min(chunks.max(1));
     let next = AtomicUsize::new(0);
@@ -982,7 +978,7 @@ async fn table_is_empty(
     let row = transaction
         .query_opt(&format!("SELECT 1 FROM {full_name} LIMIT 1"), &[])
         .await
-        .map_err(|e| db_error("looking into the table", e))?;
+        .map_err(|e| db_error("looking into the table", &e))?;
     Ok(row.is_none())
 }
 
@@ -1001,7 +997,7 @@ impl Writer for SingerPostgres {
         Ok(())
     }
 
-    /// ACTIVATE_VERSION: deletes the rows of other versions; rows without one stay.
+    /// `ACTIVATE_VERSION`: deletes the rows of other versions; rows without one stay.
     fn activate_version(
         &mut self,
         _stream: &StreamSchema,
@@ -1027,7 +1023,7 @@ impl Writer for SingerPostgres {
                     &[&version],
                 )
                 .await
-                .map_err(|e| db_error("removing the rows of other versions", e))?;
+                .map_err(|e| db_error("removing the rows of other versions", &e))?;
             Ok(Some(removed))
         })
     }
@@ -1129,7 +1125,7 @@ impl Writer for SingerPostgres {
                 let transaction = client
                     .transaction()
                     .await
-                    .map_err(|e| db_error("starting the transaction", e))?;
+                    .map_err(|e| db_error("starting the transaction", &e))?;
                 let mut written = 0;
                 let mut direct = direct;
                 if may_fill_empty
@@ -1144,7 +1140,7 @@ impl Writer for SingerPostgres {
                             target.full_name
                         ))
                         .await
-                        .map_err(|e| db_error("locking the table", e))?;
+                        .map_err(|e| db_error("locking the table", &e))?;
                     direct = table_is_empty(&transaction, &target.full_name).await?;
                 }
                 if direct {
@@ -1211,7 +1207,7 @@ impl Writer for SingerPostgres {
                 transaction
                     .commit()
                     .await
-                    .map_err(|e| db_error("committing", e))?;
+                    .map_err(|e| db_error("committing", &e))?;
                 Ok(written)
             })
         })

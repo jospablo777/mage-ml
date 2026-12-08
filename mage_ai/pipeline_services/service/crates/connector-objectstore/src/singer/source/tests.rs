@@ -280,7 +280,7 @@ mod with_a_store {
         )
     }
 
-    /// As sources/azure_blob_storage: one stream, named after the first blob's folders and
+    /// As `sources/azure_blob_storage`: one stream, named after the first blob's folders and
     /// typed by it; a sync reads every blob under the prefix.
     #[test]
     fn azure_reads_every_blob_under_the_prefix_as_one_stream() {

@@ -1,7 +1,11 @@
 //! Commands that do not serve: validate, info, env, savepoints, connection checks and the
 //! ledger.
 
-use super::*;
+use super::{
+    Common, ExitCode, Language, Ledger, LedgerCommand, MANIFEST_FILE, Manifest, PathBuf, Switch,
+    TriggerKind, Value, executor, ledger, log, savepoints, scheduler, secrets, state_files,
+    streams,
+};
 
 pub(crate) fn load_manifest(common: &Common) -> Result<Manifest, String> {
     let path = common.dir.join(MANIFEST_FILE);
@@ -348,7 +352,7 @@ pub(crate) async fn check_connections(
             .cloned()
             .or_else(|| std::env::var(name).ok())
     };
-    let checked = streams::check_connections(&manifest, pipeline, &lookup).await;
+    let checked = Box::pin(streams::check_connections(&manifest, pipeline, &lookup)).await;
     let failed = checked
         .iter()
         .any(|c| c.report.result == CheckResult::Failed);

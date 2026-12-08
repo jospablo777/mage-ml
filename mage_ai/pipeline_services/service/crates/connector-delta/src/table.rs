@@ -18,7 +18,7 @@ pub(crate) fn fatal(message: impl Into<String>) -> ConnectorError {
 
 /// A delta-rs error as the stream treats it: storage that cannot be reached and a commit
 /// that lost a race are tried again; the rest stops the stream with the reason.
-pub(crate) fn classify(doing: &str, error: DeltaTableError) -> ConnectorError {
+pub(crate) fn classify(doing: &str, error: &DeltaTableError) -> ConnectorError {
     let message = format!("Delta: {doing}: {error}");
     match error {
         DeltaTableError::ObjectStore { .. }
@@ -168,7 +168,7 @@ impl Settings {
         })
     }
 
-    /// Where the table is (its URL holds no credentials: they are in storage_options).
+    /// Where the table is (its URL holds no credentials: they are in `storage_options`).
     pub fn label(&self) -> String {
         self.uri.as_str().trim_end_matches('/').to_string()
     }
@@ -177,7 +177,7 @@ impl Settings {
     pub async fn load(&self) -> Result<DeltaTable, ConnectorError> {
         DeltaTable::try_from_url_with_storage_options(self.uri.clone(), self.storage.clone())
             .await
-            .map_err(|e| classify("opening the table", e))
+            .map_err(|e| classify("opening the table", &e))
     }
 }
 
@@ -221,7 +221,7 @@ pub(crate) fn data_type(column: &str, text: &str) -> Result<DataType, ConnectorE
 }
 
 /// The table at `settings`, made from `first` (the first messages) when it does not exist
-/// and create_table is on.
+/// and `create_table` is on.
 pub(crate) async fn open(
     settings: &Settings,
     first: &[Vec<u8>],
@@ -231,7 +231,7 @@ pub(crate) async fn open(
         if let Some(column) = &settings.rescue {
             let schema = table
                 .snapshot()
-                .map_err(|e| classify("reading the table", e))?
+                .map_err(|e| classify("reading the table", &e))?
                 .schema()
                 .clone();
             if schema.field(column).is_none() {
@@ -272,7 +272,7 @@ pub(crate) async fn open(
             if table.version().is_some() {
                 Ok(table)
             } else {
-                Err(classify("creating the table", error))
+                Err(classify("creating the table", &error))
             }
         }
     }
@@ -330,7 +330,7 @@ fn kinds(values: &[Vec<u8>]) -> Result<Vec<(String, PrimitiveType)>, ConnectorEr
                 Some((_, known))
                     if matches!((&*known, &t), (PrimitiveType::Long, PrimitiveType::Double)) =>
                 {
-                    *known = PrimitiveType::Double
+                    *known = PrimitiveType::Double;
                 }
                 Some((_, known))
                     if matches!((&*known, &t), (PrimitiveType::Double, PrimitiveType::Long)) => {}
@@ -411,7 +411,7 @@ pub(crate) fn decode_rescuing(
     if let Ok(batch) = decode(schema, &kept) {
         return Ok(batch);
     }
-    for value in kept.iter_mut() {
+    for value in &mut kept {
         if decode(schema, std::slice::from_ref(value)).is_ok() {
             continue;
         }
@@ -514,7 +514,7 @@ fn nested_as_text(text_columns: &[&str], value: &[u8]) -> Result<Option<Vec<u8>>
 /// A writer for the table as it is now: its columns and partitions, made without holding the
 /// table while the files are written.
 pub(crate) fn writer(table: &DeltaTable) -> Result<RecordBatchWriter, ConnectorError> {
-    RecordBatchWriter::for_table(table).map_err(|e| classify("preparing a write", e))
+    RecordBatchWriter::for_table(table).map_err(|e| classify("preparing a write", &e))
 }
 
 /// The messages as Parquet data files of the table, one per partition they have rows in; the
@@ -528,11 +528,11 @@ pub(crate) async fn write(
     writer
         .write(batch)
         .await
-        .map_err(|e| classify("writing data files", e))?;
+        .map_err(|e| classify("writing data files", &e))?;
     writer
         .flush()
         .await
-        .map_err(|e| classify("writing data files", e))
+        .map_err(|e| classify("writing data files", &e))
 }
 
 /// Appends `adds` in one commit, with `metadata` in its commit info and `transactions` (the
@@ -574,9 +574,9 @@ pub(crate) async fn transaction_version(
     }
     let snapshot = table
         .snapshot()
-        .map_err(|e| classify("reading the table", e))?;
+        .map_err(|e| classify("reading the table", &e))?;
     snapshot
         .transaction_version(table.log_store().as_ref(), app_id)
         .await
-        .map_err(|e| classify("reading the stream's positions", e))
+        .map_err(|e| classify("reading the stream's positions", &e))
 }

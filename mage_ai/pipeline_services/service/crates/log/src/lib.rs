@@ -4,6 +4,7 @@
 //! collectors read it, as text or as JSON (`MAGE_SERVICE_LOG_FORMAT=json`), and a run's lines also go to its log file, which
 //! `GET /v1/runs/{id}/logs` returns. Nothing is shortened or dropped.
 
+use std::fmt::Write as _;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -65,12 +66,14 @@ fn emit(level: &str, run: Option<&str>, block: Option<&str>, stream: Option<&str
         Format::Text => {
             let mut prefix = String::new();
             if let Some(block) = block {
-                prefix.push_str(&format!("[{block}] "));
+                let _ = write!(prefix, "[{block}] ");
             }
             format!("{} {level:<5} {prefix}{message}", timestamp(now()))
         }
     };
-    let _guard = STDOUT.lock().unwrap_or_else(|p| p.into_inner());
+    let _guard = STDOUT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if TO_STDERR.load(std::sync::atomic::Ordering::Relaxed) {
         let _ = writeln!(std::io::stderr().lock(), "{line}");
     } else {
@@ -127,6 +130,10 @@ impl LogFile {
         }
         let file = OpenOptions::new().create(true).append(true).open(path)?;
         let written = file.metadata()?.len();
+        #[allow(
+            clippy::naive_bytecount,
+            reason = "once at open; no crate for a newline count"
+        )]
         let lines = if written > 0 {
             std::fs::read(path)?.iter().filter(|b| **b == b'\n').count() as u64
         } else {
@@ -194,7 +201,7 @@ pub fn stream_log_limits() -> (u64, u32) {
     };
     (
         number("MAGE_SERVICE_STREAM_LOG_MB", 64) * 1024 * 1024,
-        number("MAGE_SERVICE_STREAM_LOG_FILES", 4) as u32,
+        u32::try_from(number("MAGE_SERVICE_STREAM_LOG_FILES", 4)).unwrap_or(u32::MAX),
     )
 }
 
@@ -218,6 +225,7 @@ impl RunLog {
     }
 
     /// The log, with its lines also sent to `sink`.
+    #[must_use]
     pub fn with_sink(mut self, sink: Arc<dyn LineSink>) -> RunLog {
         self.sink = Some(sink);
         self
@@ -241,7 +249,10 @@ impl RunLog {
             "message": message,
         });
         let line = line.to_string();
-        let mut file = self.file.lock().unwrap_or_else(|p| p.into_inner());
+        let mut file = self
+            .file
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let seq = file.write_line(&line);
         // Under the file's lock, so the sink gets lines in their order.
         if let Some(sink) = &self.sink {

@@ -1,9 +1,9 @@
-//! `mage-service llm`: the LLM gateway for blocks (LLM_GATEWAY.md, crate mage-llm) over
+//! `mage-service llm`: the LLM gateway for blocks (`LLM_GATEWAY.md`, crate mage-llm) over
 //! HTTP. `POST /v1/chat/completions` takes OpenAI's chat request (any OpenAI client works,
-//! with base_url the gateway's), counted for the run, pipeline and block of the
+//! with `base_url` the gateway's), counted for the run, pipeline and block of the
 //! `x-mage-run`, `x-mage-pipeline` and `x-mage-block` headers; `GET /v1/llm/usage?run=`
 //! (or `pipeline=`) says what was spent; `GET /metrics` serves Prometheus counters. With
-//! MAGE_LLM_TOKEN set, requests other than /healthz and /metrics carry it as a bearer token.
+//! `MAGE_LLM_TOKEN` set, requests other than /healthz and /metrics carry it as a bearer token.
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -198,7 +198,7 @@ pub const BUNDLED_SETTINGS: &str = "llm.json";
 
 /// An exported service's gateway: with `<dir>/llm.json`, served in this process on a
 /// loopback port with a token of its own, its usage and cache in `<data>/llm`. Returns the
-/// variables block processes get (MAGE_LLM_URL, MAGE_LLM_TOKEN); none without the file.
+/// variables block processes get (`MAGE_LLM_URL`, `MAGE_LLM_TOKEN`); none without the file.
 pub async fn start_bundled(dir: &Path, data: &Path) -> Result<Vec<(String, String)>, String> {
     let config = dir.join(BUNDLED_SETTINGS);
     if !config.is_file() {

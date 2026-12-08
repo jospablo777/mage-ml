@@ -11,6 +11,7 @@
 //!
 //! Settings: `url`, `token`, `org`, `bucket` (data), `measurement` (default).
 
+use std::fmt::Write as _;
 pub mod source;
 
 pub use source::{InfluxDbSource, WindowRecord};
@@ -124,9 +125,11 @@ fn percent_encode(text: &str) -> String {
     for byte in text.bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char)
+                out.push(byte as char);
             }
-            _ => out.push_str(&format!("%{byte:02X}")),
+            _ => {
+                let _ = write!(out, "%{byte:02X}");
+            }
         }
     }
     out
@@ -210,14 +213,14 @@ fn points(
                 Value::Null => continue,
                 other => other.to_string(),
             };
-            series.push_str(&format!(",{}={}", escape(key, true), escape(&value, true)));
+            let _ = write!(series, ",{}={}", escape(key, true), escape(&value, true));
         }
     }
     let time = metadata
         .get("time")
         .or_else(|| metadata.get("timestamp"))
         .and_then(Value::as_i64)
-        .map(|ms| ms as i128 * 1_000_000);
+        .map(|ms| i128::from(ms) * 1_000_000);
 
     let field_sets: Vec<Vec<(String, String)>> = match data.get().trim().as_bytes().first() {
         Some(b'{') => {
@@ -301,8 +304,7 @@ mod ordered {
 fn now_ns() -> i128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as i128)
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_nanos().cast_signed())
 }
 
 impl Sink for InfluxDbSink {
@@ -362,7 +364,7 @@ mod tests {
             lines(
                 r#"{"data": {"bees count": 23}, "metadata": {"measurement": "my census", "time": 1693472675783, "tags": {"site": "a,b", "kind": "x=y"}}}"#
             ),
-            vec![r#"my\ census,kind=x\=y,site=a\,b bees\ count=23i 1693472675783000000"#]
+            vec![r"my\ census,kind=x\=y,site=a\,b bees\ count=23i 1693472675783000000"]
         );
     }
 

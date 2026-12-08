@@ -70,7 +70,7 @@ impl SpanContext {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    mage_num::hex(bytes)
 }
 
 fn hex_bytes<const N: usize>(text: &str) -> Option<[u8; N]> {
@@ -102,7 +102,7 @@ enum Sampler {
 impl Sampler {
     fn from_env(name: Option<&str>, arg: Option<&str>) -> Sampler {
         let ratio = || Sampler::Ratio(arg.and_then(|a| a.trim().parse().ok()).unwrap_or(1.0));
-        match name.map(str::trim).unwrap_or("") {
+        match name.map_or("", str::trim) {
             "always_on" => Sampler::AlwaysOn,
             "always_off" => Sampler::AlwaysOff,
             "traceidratio" => ratio(),
@@ -130,7 +130,7 @@ impl Sampler {
     }
 }
 
-/// What OTEL_EXPORTER_OTLP_ENDPOINT is when OTEL_EXPORTER_OTLP_PROTOCOL does not say: the
+/// What `OTEL_EXPORTER_OTLP_ENDPOINT` is when `OTEL_EXPORTER_OTLP_PROTOCOL` does not say: the
 /// standard's HTTP for services, and gRPC beside the MageML server, whose own exporter
 /// sends gRPC there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -349,7 +349,7 @@ impl Tracer {
         };
         std::thread::Builder::new()
             .name("mage-traces".into())
-            .spawn(move || export_loop(config, jobs, counts))
+            .spawn(move || export_loop(&config, &jobs, &counts))
             .expect("the traces thread starts");
         tracer
     }
@@ -371,7 +371,7 @@ impl Tracer {
     }
 }
 
-fn export_loop(config: Config, jobs: Receiver<Job>, counts: std::sync::Arc<Counts>) {
+fn export_loop(config: &Config, jobs: &Receiver<Job>, counts: &std::sync::Arc<Counts>) {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(REQUEST_TIMEOUT))
         .http_status_as_error(false)
@@ -397,13 +397,13 @@ fn export_loop(config: Config, jobs: Receiver<Job>, counts: std::sync::Arc<Count
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 if !batch.is_empty() {
-                    let _ = post(&agent, &config, &batch);
+                    let _ = post(&agent, config, &batch);
                 }
                 return;
             }
         }
         if !batch.is_empty() {
-            match post(&agent, &config, &batch) {
+            match post(&agent, config, &batch) {
                 Ok(()) => {
                     counts.sent.fetch_add(batch.len() as u64, Ordering::Relaxed);
                 }
@@ -458,7 +458,7 @@ fn attribute_json(key: &str, value: &Attribute) -> Value {
     json!({"key": key, "value": value})
 }
 
-/// An OTLP/JSON ExportTraceServiceRequest: ids in hex, times as strings of nanoseconds.
+/// An OTLP/JSON `ExportTraceServiceRequest`: ids in hex, times as strings of nanoseconds.
 fn encode(resource: &[(String, String)], spans: &[SpanData]) -> Value {
     let spans: Vec<Value> = spans
         .iter()
@@ -496,8 +496,7 @@ fn encode(resource: &[(String, String)], spans: &[SpanData]) -> Value {
 fn now_nanos() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0)
+        .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
 }
 
 fn random_bytes<const N: usize>() -> [u8; N] {
@@ -538,7 +537,7 @@ impl Span {
         let Some(tracer) = tracer else {
             return Span::default();
         };
-        let trace_id = parent.map(|p| p.trace_id).unwrap_or_else(random_bytes);
+        let trace_id = parent.map_or_else(random_bytes, |p| p.trace_id);
         let sampled = tracer.config.sampler.sampled(&trace_id, parent.as_ref());
         Span {
             data: Some(Box::new(SpanData {
@@ -593,7 +592,8 @@ impl Drop for Span {
             return;
         }
         // From the monotonic clock: a wall clock step does not make a negative duration.
-        data.end = data.start + data.started.elapsed().as_nanos() as u64;
+        data.end =
+            data.start + u64::try_from(data.started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         tracer.submit(*data);
     }
 }

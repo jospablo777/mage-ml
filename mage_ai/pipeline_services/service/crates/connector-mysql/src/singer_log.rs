@@ -1,9 +1,9 @@
-//! The MySQL Singer source's LOG_BASED streams (I-835; the Python source refused them): the
+//! The MySQL Singer source's `LOG_BASED` streams (I-835; the Python source refused them): the
 //! changes of a table read from the binary log, as a replica, after the stream's `lsn`
 //! bookmark and up to where the log ended when the read began. A bounded read, not a stream:
 //! the server is asked not to wait for more (`BINLOG_DUMP_NON_BLOCK`).
 //!
-//! As the PostgreSQL source's LOG_BASED streams: the first sync reads the table, then saves
+//! As the PostgreSQL source's `LOG_BASED` streams: the first sync reads the table, then saves
 //! the log position read before it (changes made while the table was read come again, and
 //! the destination's upserts on the key make that harmless); inserts and updates are the new
 //! row; a delete is the old row with `_mage_deleted_at`; an update that changes the key is a
@@ -84,7 +84,7 @@ fn parts(lsn: u64) -> (u64, u64) {
 pub(crate) async fn check(conn: &mut Conn, stream: &str) -> Result<(), SingerError> {
     let found = LogSettings::read(conn)
         .await
-        .map_err(|e| error("reading the binary log settings", e))?;
+        .map_err(|e| error("reading the binary log settings", &e))?;
     let problems: Vec<String> = found
         .problems()
         .into_iter()
@@ -111,7 +111,7 @@ async fn log_file(conn: &mut Conn, lsn: u64) -> Result<(String, u64), SingerErro
     let rows: Vec<mysql_async::Row> = conn
         .query("SHOW BINARY LOGS")
         .await
-        .map_err(|e| error("listing the binary log files", e))?;
+        .map_err(|e| error("listing the binary log files", &e))?;
     let (number, offset) = parts(lsn);
     let mut first: Option<String> = None;
     for row in rows {
@@ -171,7 +171,7 @@ async fn selected(
     let result = conn
         .query_iter(query)
         .await
-        .map_err(|e| error(&format!("reading the columns of {table}"), e))?;
+        .map_err(|e| error(&format!("reading the columns of {table}"), &e))?;
     let casters: Vec<Caster> = result
         .columns_ref()
         .iter()
@@ -180,7 +180,7 @@ async fn selected(
     result
         .drop_result()
         .await
-        .map_err(|e| error(&format!("reading the columns of {table}"), e))?;
+        .map_err(|e| error(&format!("reading the columns of {table}"), &e))?;
     let rows: Vec<(String, String, Option<String>, Option<u64>)> = conn
         .exec(
             "SELECT column_name, data_type, character_set_name, character_octet_length \
@@ -188,7 +188,7 @@ async fn selected(
             (database, table),
         )
         .await
-        .map_err(|e| error(&format!("reading the columns of {table}"), e))?;
+        .map_err(|e| error(&format!("reading the columns of {table}"), &e))?;
     let described: HashMap<String, (String, Option<String>, Option<u64>)> = rows
         .into_iter()
         .map(|(name, kind, charset, length)| (name, (kind.to_lowercase(), charset, length)))
@@ -210,7 +210,8 @@ async fn selected(
         out.push(Selected {
             name: name.clone(),
             caster,
-            binary_length: (kind == "binary").then_some(length.unwrap_or(0) as usize),
+            binary_length: (kind == "binary")
+                .then_some(usize::try_from(length.unwrap_or(0)).unwrap_or(usize::MAX)),
             latin1: charset == "latin1",
             timestamp: kind == "timestamp",
         });
@@ -348,7 +349,7 @@ fn json_text(value: &JsonDom, out: &mut String) {
             JsonScalar::Number(JsonNumber::Double(x)) => out.push_str(&json_double(*x)),
             JsonScalar::Number(JsonNumber::Decimal(d)) => out.push_str(&d.to_string()),
             JsonScalar::String(text) => {
-                out.push_str(&serde_json::to_string(text).unwrap_or_default())
+                out.push_str(&serde_json::to_string(text).unwrap_or_default());
             }
             other => {
                 // Dates, times and opaque values: strings, as MySQL writes them.
@@ -360,6 +361,10 @@ fn json_text(value: &JsonDom, out: &mut String) {
 }
 
 /// The text a query sends for a value of the log (None: NULL).
+#[allow(
+    clippy::many_single_char_names,
+    reason = "a date and time's fields: y, m, d, h, s"
+)]
 fn text_of(
     value: Option<&BinlogValue<'_>>,
     kind: &Kind,
@@ -556,7 +561,7 @@ pub(crate) async fn read_changes(
     let mut events = binlog
         .get_binlog_stream(request)
         .await
-        .map_err(|e| error(&format!("reading the binary log from {file}:{offset}"), e))?;
+        .map_err(|e| error(&format!("reading the binary log from {file}:{offset}"), &e))?;
     log(
         "INFO",
         &format!("Reading the binary log of {table} from {file}:{offset}."),
@@ -582,7 +587,7 @@ pub(crate) async fn read_changes(
             }
             // The log's end (BINLOG_DUMP_NON_BLOCK).
             Ok(None) => break,
-            Ok(Some(event)) => event.map_err(|e| error("reading the binary log", e))?,
+            Ok(Some(event)) => event.map_err(|e| error("reading the binary log", &e))?,
         };
         let header_end = u64::from(event.header().log_pos());
         let data = event
@@ -599,13 +604,11 @@ pub(crate) async fn read_changes(
         match data {
             Some(EventData::RotateEvent(rotate)) => {
                 current = rotate.name().into_owned();
-                continue;
             }
             Some(EventData::TransactionPayloadEvent(_)) => {
                 if header_end > 0 {
                     payload_end = Some(position(&current, header_end)?);
                 }
-                continue;
             }
             Some(EventData::QueryEvent(query)) => {
                 for change in crate::ddl::read(&query.query(), &query.schema()) {

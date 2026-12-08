@@ -61,12 +61,14 @@ impl ConnectionReport {
         }
     }
 
-    pub fn fact(mut self, label: &str, value: impl ToString) -> ConnectionReport {
+    #[must_use]
+    pub fn fact(mut self, label: &str, value: &impl ToString) -> ConnectionReport {
         self.facts.push((label.to_string(), value.to_string()));
         self
     }
 
     /// A problem that leaves the connection usable: the result becomes a warning.
+    #[must_use]
     pub fn warn(mut self, problem: impl Into<String>) -> ConnectionReport {
         if self.result == CheckResult::Passed {
             self.result = CheckResult::Warning;
@@ -76,6 +78,7 @@ impl ConnectionReport {
     }
 
     /// A problem the stream cannot run with: the result becomes a failure.
+    #[must_use]
     pub fn fail(mut self, problem: impl Into<String>) -> ConnectionReport {
         self.result = CheckResult::Failed;
         self.problems.push(problem.into());
@@ -104,7 +107,7 @@ mod tests {
 
     #[test]
     fn a_report_turns_to_a_warning_or_a_failure_by_its_problems() {
-        let report = ConnectionReport::passed("reached").fact("partitions", 3);
+        let report = ConnectionReport::passed("reached").fact("partitions", &3);
         assert_eq!(report.result, CheckResult::Passed);
         let report = report.warn("no committed position");
         assert_eq!(report.result, CheckResult::Warning);

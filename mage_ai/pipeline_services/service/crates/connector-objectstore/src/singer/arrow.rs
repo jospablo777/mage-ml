@@ -90,7 +90,7 @@ fn build(t: &Inferred, values: &[Option<&PyValue>]) -> ArrayRef {
                     }
                     _ => valid.push(false),
                 }
-                offsets.push(children.len() as i32);
+                offsets.push(i32::try_from(children.len()).unwrap_or(i32::MAX));
             }
             let field = Arc::new(Field::new("element", arrow_type(inner), true));
             Arc::new(ListArray::new(
@@ -116,9 +116,8 @@ fn build(t: &Inferred, values: &[Option<&PyValue>]) -> ArrayRef {
                     build(t, &child)
                 })
                 .collect();
-            let arrow_fields = match arrow_type(t) {
-                DataType::Struct(f) => f,
-                _ => unreachable!(),
+            let DataType::Struct(arrow_fields) = arrow_type(t) else {
+                unreachable!()
             };
             let valid: Vec<bool> = values
                 .iter()

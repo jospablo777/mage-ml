@@ -116,7 +116,11 @@ fn header_name(name: &str) -> Option<ShortString> {
 
 /// The text of a URL-encoded path segment (%2f is /).
 fn decode_percent(text: &str) -> String {
-    let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+    let hex = |b: u8| {
+        (b as char)
+            .to_digit(16)
+            .map(|d| u8::try_from(d).unwrap_or(u8::MAX))
+    };
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -139,7 +143,7 @@ fn decode_percent(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn amqp_error(label: &str, error: lapin::Error) -> ConnectorError {
+fn amqp_error(label: &str, error: &lapin::Error) -> ConnectorError {
     ConnectorError::retryable(format!("RabbitMQ {label}: {error}"))
 }
 
@@ -147,11 +151,11 @@ fn amqp_error(label: &str, error: lapin::Error) -> ConnectorError {
 async fn open_channel(url: &str, label: &str) -> Result<(Connection, Channel), ConnectorError> {
     let connection = Connection::connect(url, ConnectionProperties::default())
         .await
-        .map_err(|e| amqp_error(&format!("connecting to {label}"), e))?;
+        .map_err(|e| amqp_error(&format!("connecting to {label}"), &e))?;
     let channel = connection
         .create_channel()
         .await
-        .map_err(|e| amqp_error("opening a channel", e))?;
+        .map_err(|e| amqp_error("opening a channel", &e))?;
     Ok((connection, channel))
 }
 
@@ -244,8 +248,8 @@ pub async fn check(config: &Value, source: bool) -> mage_stream_ports::check::Co
         {
             Ok(declared) => report
                 .fact("queue", &queue)
-                .fact("messages ready", declared.message_count())
-                .fact("consumers", declared.consumer_count()),
+                .fact("messages ready", &declared.message_count())
+                .fact("consumers", &declared.consumer_count()),
             Err(error) if error.to_string().contains("NOT_FOUND") => {
                 report.fail(format!("Queue {queue} does not exist."))
             }
@@ -280,11 +284,14 @@ pub struct RabbitSource {
 impl RabbitSource {
     pub fn new(config: &Value, limits: BatchLimits) -> Result<RabbitSource, ConnectorError> {
         let (url, label) = connection_url(config)?;
-        let prefetch = config
-            .get("prefetch_count")
-            .and_then(Value::as_u64)
-            .unwrap_or((limits.max_records as u64).saturating_mul(2))
-            .clamp(1, u16::MAX as u64) as u16;
+        let prefetch = u16::try_from(
+            config
+                .get("prefetch_count")
+                .and_then(Value::as_u64)
+                .unwrap_or((limits.max_records as u64).saturating_mul(2))
+                .clamp(1, u64::from(u16::MAX)),
+        )
+        .unwrap_or(u16::MAX);
         Ok(RabbitSource {
             url,
             label,
@@ -304,7 +311,7 @@ impl RabbitSource {
         channel
             .basic_qos(self.prefetch, BasicQosOptions::default())
             .await
-            .map_err(|e| amqp_error("setting the prefetch", e))?;
+            .map_err(|e| amqp_error("setting the prefetch", &e))?;
         let consumer = channel
             .basic_consume(
                 ShortString::from(self.queue.clone()),
@@ -313,7 +320,7 @@ impl RabbitSource {
                 FieldTable::default(),
             )
             .await
-            .map_err(|e| amqp_error(&format!("consuming queue {}", self.queue), e))?;
+            .map_err(|e| amqp_error(&format!("consuming queue {}", self.queue), &e))?;
         self.live = Some(Live {
             connection,
             channel,
@@ -380,15 +387,15 @@ impl Source for RabbitSource {
                             value: delivery.data,
                             headers,
                             partition: PARTITION.0,
-                            position: Some(tag as i64),
+                            position: Some(tag.cast_signed()),
                             timestamp: delivery
                                 .properties
                                 .timestamp()
-                                .map(|t| (t as i64).saturating_mul(1000)),
+                                .map(|t| i64::try_from(t).unwrap_or(i64::MAX).saturating_mul(1000)),
                         };
                         self.batch.push(&envelope, tag);
                     }
-                    Ok(Some(Err(_))) | Ok(None) => return Ok(self.lose()),
+                    Ok(Some(Err(_)) | None) => return Ok(self.lose()),
                     Err(_) => {
                         return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                     }
@@ -415,7 +422,7 @@ impl Source for RabbitSource {
                 {
                     // The channel is gone: its messages return to the queue.
                     self.lose();
-                    return CommitOutcome::Failed(amqp_error("acknowledging", error));
+                    return CommitOutcome::Failed(amqp_error("acknowledging", &error));
                 }
             }
             CommitOutcome::Committed
@@ -493,7 +500,7 @@ impl RabbitSink {
         channel
             .confirm_select(ConfirmSelectOptions::default())
             .await
-            .map_err(|e| amqp_error("turning publisher confirms on", e))?;
+            .map_err(|e| amqp_error("turning publisher confirms on", &e))?;
         Ok((connection, channel))
     }
 }
@@ -561,7 +568,7 @@ impl RabbitSink {
                 Ok(confirm) => confirms.push(confirm),
                 Err(error) => {
                     *guard = None;
-                    return Err(amqp_error("publishing", error));
+                    return Err(amqp_error("publishing", &error));
                 }
             }
         }
@@ -611,7 +618,7 @@ async fn confirmed(
 ) -> Result<(), ConnectorError> {
     for confirm in confirms {
         match confirm.await {
-            Ok(Confirmation::Ack(None)) | Ok(Confirmation::NotRequested) => {}
+            Ok(Confirmation::Ack(None) | Confirmation::NotRequested) => {}
             Ok(Confirmation::Ack(Some(_))) => {
                 return Err(ConnectorError::fatal(format!(
                     "RabbitMQ: no queue is bound to routing key {routing_key} on exchange \
@@ -624,7 +631,7 @@ async fn confirmed(
                 ));
             }
             // A closed channel is opened again by the next publish.
-            Err(error) => return Err(amqp_error("waiting for a confirm", error)),
+            Err(error) => return Err(amqp_error("waiting for a confirm", &error)),
         }
     }
     Ok(())
@@ -749,7 +756,7 @@ mod tests {
         );
     }
 
-    /// Against a broker (`MAGE_TEST_RABBITMQ`, host:port; integration_tests/compose.yaml
+    /// Against a broker (`MAGE_TEST_RABBITMQ`, host:port; `integration_tests/compose.yaml`
     /// serves localhost:15673 with its user, which the test uses).
     #[tokio::test]
     async fn a_check_reports_the_queue_or_what_is_missing() {
@@ -827,7 +834,10 @@ mod tests {
         let wrong = check(&settings(serde_json::json!({"password": "wrong"})), true).await;
         assert_eq!(wrong.result, CheckResult::Failed, "{wrong:?}");
         channel
-            .queue_delete(queue.as_str().into(), Default::default())
+            .queue_delete(
+                queue.as_str().into(),
+                lapin::options::QueueDeleteOptions::default(),
+            )
             .await
             .unwrap();
     }

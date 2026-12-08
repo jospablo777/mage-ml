@@ -83,9 +83,9 @@ impl LogQueue {
                 let mut level: c_int = 0;
                 if rdkafka::bindings::rd_kafka_event_log(
                     event,
-                    &mut facility,
-                    &mut message,
-                    &mut level,
+                    &raw mut facility,
+                    &raw mut message,
+                    &raw mut level,
                 ) == 0
                 {
                     write_librdkafka_log(

@@ -4,9 +4,9 @@
 //! answers per route and keeps the last differences. A route moves to the gateway only
 //! after its shadow reads stay equal.
 //!
-//! Routes: `block_runs` (GET /api/block_runs, with pipeline_run_id, pipeline_uuid,
-//! order_by, _limit and _offset as BlockRunResource reads them) and `pipeline_run`
-//! (GET /api/pipeline_runs/<id>, the run page's detail with its block runs).
+//! Routes: `block_runs` (GET `/api/block_runs`, with `pipeline_run_id`, `pipeline_uuid`,
+//! `order_by`, _limit and _offset as `BlockRunResource` reads them) and `pipeline_run`
+//! (GET `/api/pipeline_runs`/<id>, the run page's detail with its block runs).
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -46,7 +46,7 @@ const ROUTES: &[&str] = &[
     "pipeline_runs",
     "pipeline_schedules",
 ];
-/// DatabaseResource.DEFAULT_LIMIT.
+/// `DatabaseResource.DEFAULT_LIMIT`.
 const DEFAULT_LIMIT: i64 = 40;
 #[cfg(test)]
 mod basic_details_tests {
@@ -332,14 +332,7 @@ mod tests {
             .execute_batch("CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (1);")
             .unwrap();
         let metadata = Metadata::Sqlite(path.clone());
-        let kept = || {
-            SQLITE_POOL
-                .lock()
-                .unwrap()
-                .get(&path)
-                .map(Vec::len)
-                .unwrap_or(0)
-        };
+        let kept = || SQLITE_POOL.lock().unwrap().get(&path).map_or(0, Vec::len);
         let rows = read_rows(&metadata, "SELECT n FROM t", &[]).await.unwrap();
         assert!(matches!(rows[0][0], Raw::Int(1)));
         assert_eq!(kept(), 1);

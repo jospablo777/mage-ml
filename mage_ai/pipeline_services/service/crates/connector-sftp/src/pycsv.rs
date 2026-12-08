@@ -56,7 +56,7 @@ impl<R: std::io::BufRead> Decoded<R> {
             at: 0,
             after_cr: false,
             done: false,
-            error: Default::default(),
+            error: std::rc::Rc::default(),
         })
     }
 

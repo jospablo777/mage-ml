@@ -1,7 +1,7 @@
 //! Stream sinks the engine has no connector for (warehouses through MageML's `generic_io`,
 //! Oracle, sinks written in Python): each batch goes to the sink's own Python worker, which
 //! writes it with MageML's own sink class (`op: stream_sink` in
-//! mage_ai/pipeline_services/runtime/worker.py), made once and kept with its connection. The stream's positions move on once the worker answers, as for
+//! `mage_ai/pipeline_services/runtime/worker.py`), made once and kept with its connection. The stream's positions move on once the worker answers, as for
 //! every sink; a failure is retried, the sink made again for the retry.
 //!
 //! Settings (`kind: python`): `block` (the sink block), and `sink` (MageML's settings of a

@@ -1,8 +1,8 @@
-//! GET /api/block_runs from the metadata database, as BlockRunResource answers it.
+//! GET `/api/block_runs` from the metadata database, as `BlockRunResource` answers it.
 
-use super::*;
+use super::{DEFAULT_LIMIT, Map, Metadata, Pg, Query, Value, json, pg_get, pooled};
 
-/// The BlockRun columns `order_by` may name (BlockRunResource sorts by any attribute).
+/// The `BlockRun` columns `order_by` may name (`BlockRunResource` sorts by any attribute).
 pub(crate) const BLOCK_RUN_COLUMNS: &[&str] = &[
     "attempt",
     "block_uuid",
@@ -17,7 +17,7 @@ pub(crate) const BLOCK_RUN_COLUMNS: &[&str] = &[
     "updated_at",
 ];
 
-/// GET /api/block_runs as BlockRunResource.collection and DatabaseResource answer it.
+/// GET `/api/block_runs` as BlockRunResource.collection and `DatabaseResource` answer it.
 pub(crate) async fn block_runs(metadata: &Metadata, query: &Query) -> Result<Value, String> {
     let limit = match query.get("_limit") {
         Some(text) => text
@@ -104,8 +104,11 @@ pub(crate) async fn block_runs(metadata: &Metadata, query: &Query) -> Result<Val
             found?
         }
     };
-    let has_next = rows.len() as i64 > limit;
-    let shown: Vec<Value> = rows.into_iter().take(limit.max(0) as usize).collect();
+    let has_next = i64::try_from(rows.len()).unwrap_or(i64::MAX) > limit;
+    let shown: Vec<Value> = rows
+        .into_iter()
+        .take(usize::try_from(limit.max(0)).unwrap_or(0))
+        .collect();
     Ok(json!({"block_runs": shown, "metadata": {"count": count, "next": has_next}}))
 }
 
@@ -147,8 +150,7 @@ pub(crate) fn block_run(values: [Value; 10]) -> Value {
         "status".into(),
         status
             .as_str()
-            .map(|s| Value::String(s.to_lowercase()))
-            .unwrap_or(Value::Null),
+            .map_or(Value::Null, |s| Value::String(s.to_lowercase())),
     );
     row.insert("updated_at".into(), updated_at);
     row.insert("pipeline_schedule_id".into(), schedule_id);
@@ -168,10 +170,7 @@ pub(crate) fn sqlite_time(text: Option<String>) -> Value {
         None => (text.as_str(), ""),
     };
     let iso = seconds.replacen(' ', "T", 1);
-    let digits: String = fraction
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
+    let digits: String = fraction.chars().take_while(char::is_ascii_digit).collect();
     if digits.is_empty() || digits.chars().all(|c| c == '0') {
         Value::String(iso)
     } else {
@@ -204,16 +203,16 @@ pub(crate) fn sqlite_block_runs(
             let text = |i| row.get::<_, Option<String>>(i);
             let int = |i| row.get::<_, Option<i64>>(i);
             Ok(block_run([
-                text(0)?.map(Value::String).unwrap_or(Value::Null),
+                text(0)?.map_or(Value::Null, Value::String),
                 sqlite_time(text(1)?),
                 sqlite_time(text(2)?),
-                int(3)?.map(Value::from).unwrap_or(Value::Null),
-                int(4)?.map(Value::from).unwrap_or(Value::Null),
+                int(3)?.map_or(Value::Null, Value::from),
+                int(4)?.map_or(Value::Null, Value::from),
                 sqlite_time(text(5)?),
-                text(6)?.map(Value::String).unwrap_or(Value::Null),
+                text(6)?.map_or(Value::Null, Value::String),
                 sqlite_time(text(7)?),
-                int(8)?.map(Value::from).unwrap_or(Value::Null),
-                text(9)?.map(Value::String).unwrap_or(Value::Null),
+                int(8)?.map_or(Value::Null, Value::from),
+                text(9)?.map_or(Value::Null, Value::String),
             ]))
         })
         .map_err(|e| e.to_string())?
@@ -251,7 +250,11 @@ pub(crate) async fn postgres_block_runs(
         .iter()
         .map(|p| -> Box<dyn ToSql + Sync + Send> {
             match p {
-                Param::Int(v) => Box::new(*v as i32),
+                Param::Int(v) => Box::new(i32::try_from(*v).unwrap_or(if (*v) < 0 {
+                    i32::MIN
+                } else {
+                    i32::MAX
+                })),
                 Param::Text(v) => Box::new(v.clone()),
             }
         })
@@ -274,13 +277,9 @@ pub(crate) async fn postgres_block_runs(
         .map(|row| -> Result<Value, String> {
             let time =
                 |i| pg_get::<Option<chrono::DateTime<chrono::Utc>>>(row, i).map(postgres_time);
-            let text = |i| {
-                pg_get::<Option<String>>(row, i)
-                    .map(|v| v.map(Value::String).unwrap_or(Value::Null))
-            };
-            let int = |i| {
-                pg_get::<Option<i32>>(row, i).map(|v| v.map(Value::from).unwrap_or(Value::Null))
-            };
+            let text =
+                |i| pg_get::<Option<String>>(row, i).map(|v| v.map_or(Value::Null, Value::String));
+            let int = |i| pg_get::<Option<i32>>(row, i).map(|v| v.map_or(Value::Null, Value::from));
             Ok(block_run([
                 text(0)?,
                 time(1)?,

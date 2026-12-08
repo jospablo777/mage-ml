@@ -16,12 +16,13 @@
 //!   `azure` (Azure Key Vault, `azure.rs`), `gcp` (Google Cloud Secret Manager, `gcp.rs`) and
 //!   `ibm` (IBM Cloud Secrets Manager, `ibm.rs`). A provider runs only when a reference uses
 //!   it. The manifest can name a variable's reference too (`source`), for the cloud secret
-//!   functions of io_config.yaml.
+//!   functions of `io_config.yaml`.
 //!
 //! A variable set directly wins over every other source. Values marked secret, and every
 //! value read from a file or a provider, are replaced by `***` in logs and stored errors.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::Path;
 
 use mage_service_core::manifest::Manifest;
@@ -136,8 +137,7 @@ fn read_secret(path: &Path) -> Result<String, String> {
     // Files written by editors and `echo` end with a newline that is not part of the value.
     Ok(text
         .strip_suffix('\n')
-        .map(|t| t.strip_suffix('\r').unwrap_or(t))
-        .unwrap_or(&text)
+        .map_or(text.as_str(), |t| t.strip_suffix('\r').unwrap_or(t))
         .to_string())
 }
 
@@ -153,7 +153,7 @@ impl Secrets {
             match std::fs::read_dir(directory) {
                 Ok(entries) => {
                     let mut entries: Vec<_> = entries.flatten().collect();
-                    entries.sort_by_key(|e| e.file_name());
+                    entries.sort_by_key(std::fs::DirEntry::file_name);
                     for entry in entries {
                         let name = entry.file_name().to_string_lossy().to_string();
                         // Kubernetes mounts secrets through hidden ..data links.
@@ -200,11 +200,13 @@ impl Secrets {
             .unwrap_or_default();
         for variable in &manifest.environment {
             if let Some(source) = &variable.source
-                && environment.get(&variable.name).is_none_or(|v| v.is_empty())
+                && environment
+                    .get(&variable.name)
+                    .is_none_or(std::string::String::is_empty)
                 && !secrets.additions.contains_key(&variable.name)
                 && !mapped.contains(&variable.name)
             {
-                text.push_str(&format!("\n{}={source}", variable.name));
+                let _ = write!(text, "\n{}={source}", variable.name);
             }
         }
         if !text.trim().is_empty() {
@@ -497,7 +499,7 @@ mod tests {
         assert_eq!(optional, vec!["API_URL".to_string()]);
     }
 
-    /// SSL_CERT_FILE holds a CA bundle of over 200 KiB; read as a variable it made every
+    /// `SSL_CERT_FILE` holds a CA bundle of over 200 KiB; read as a variable it made every
     /// block process fail to start on Linux (E2BIG).
     #[test]
     fn other_tools_file_variables_are_left_alone_and_large_files_are_refused() {

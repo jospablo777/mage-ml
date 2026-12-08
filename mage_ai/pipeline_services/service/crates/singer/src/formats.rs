@@ -4,7 +4,7 @@
 //! - `date-time`: rfc3339-validator on the text upper-cased (ASCII digits, `T`, seconds
 //!   below 60, a `Z` or `±hh:mm` offset; the day must exist, year 0 does not).
 //! - `date`: `YYYY-MM-DD` in ASCII digits that `date.fromisoformat` takes.
-//! - `time`: `strptime(value, "%H:%M:%S")` (`FormatChecker()` holds draft 3's time check):
+//! - `time`: `strptime(value, "%H:%M:%S")` (`FormatChecker(`) holds draft 3's time check):
 //!   one or two digits each, hours to 23, minutes and seconds to 59 (the pattern takes
 //!   61, the datetime it builds does not), no fraction or offset.
 //! - `email`: an `@` anywhere.
@@ -144,33 +144,30 @@ fn ipv6(value: &str) -> bool {
             skip = Some(i);
         }
     }
-    let (high, low) = match skip {
-        Some(at) => {
-            let mut high = at;
-            let mut low = parts.len() - at - 1;
-            if parts[0].is_empty() {
-                high -= 1;
-                if high != 0 {
-                    return false;
-                }
-            }
-            if parts[parts.len() - 1].is_empty() {
-                low -= 1;
-                if low != 0 {
-                    return false;
-                }
-            }
-            if HEXTETS < high + low + 1 {
+    let (high, low) = if let Some(at) = skip {
+        let mut high = at;
+        let mut low = parts.len() - at - 1;
+        if parts[0].is_empty() {
+            high -= 1;
+            if high != 0 {
                 return false;
             }
-            (high, low)
         }
-        None => {
-            if parts.len() != HEXTETS || parts[0].is_empty() || parts[HEXTETS - 1].is_empty() {
+        if parts[parts.len() - 1].is_empty() {
+            low -= 1;
+            if low != 0 {
                 return false;
             }
-            (parts.len(), 0)
         }
+        if HEXTETS < high + low + 1 {
+            return false;
+        }
+        (high, low)
+    } else {
+        if parts.len() != HEXTETS || parts[0].is_empty() || parts[HEXTETS - 1].is_empty() {
+            return false;
+        }
+        (parts.len(), 0)
     };
     let hextet =
         |p: &String| !p.is_empty() && p.len() <= 4 && p.bytes().all(|b| b.is_ascii_hexdigit());
@@ -178,7 +175,7 @@ fn ipv6(value: &str) -> bool {
 }
 
 /// `uuid.UUID(value)` reads it, and its hyphens are where jsonschema wants them. (UUID also
-/// reads what Python's int() takes in base 16, such as `_` between digits; 32 hex digits
+/// reads what Python's `int()` takes in base 16, such as `_` between digits; 32 hex digits
 /// in those places are what UUIDs hold.)
 fn uuid(value: &str) -> bool {
     let chars: Vec<char> = value.chars().collect();

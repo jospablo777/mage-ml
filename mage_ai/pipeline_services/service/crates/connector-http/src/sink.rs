@@ -8,6 +8,7 @@
 //! sink allows private addresses: the check runs in the client's resolver, on the addresses it
 //! connects to, so a name that changes its answer cannot get around it.
 
+use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
@@ -77,7 +78,7 @@ impl Resolver for GuardedResolver {
             return Ok(found);
         }
         let mut kept = self.empty();
-        for address in found.iter() {
+        for address in &found {
             if public_address(address.ip()) {
                 kept.push(*address);
             }
@@ -282,7 +283,10 @@ impl HttpSink {
         let messages = read_envelope(batch).map_err(|e| ConnectorError::fatal(e.to_string()))?;
         let values: Vec<String> = messages.iter().map(|m| raw_json(&m.value)).collect();
         Ok(if self.lines {
-            values.iter().map(|v| format!("{v}\n")).collect()
+            values.iter().fold(String::new(), |mut out, v| {
+                let _ = writeln!(out, "{v}");
+                out
+            })
         } else {
             format!("[{}]", values.join(","))
         })
@@ -433,7 +437,7 @@ mod tests {
             },
             first: mage_stream_ports::Position::Offset(10),
             last: mage_stream_ports::Position::Offset(11),
-            records: values.len() as u32,
+            records: u32::try_from(values.len()).unwrap_or(u32::MAX),
             bytes: 10,
         };
         (builder.finish().unwrap(), meta)

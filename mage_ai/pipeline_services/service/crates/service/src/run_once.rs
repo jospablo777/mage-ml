@@ -1,6 +1,9 @@
 //! One run without serving: `mage-service run`, and its printed result.
 
-use super::*;
+use super::{
+    BlockStatus, Common, Duration, ExitCode, Map, Path, RunArgs, RunStatus, Service, Value,
+    WarmPython, lineage, log, shutdown_signal, start_service, terminate_signal, traces,
+};
 
 pub(crate) fn parse_variables(pairs: &[String]) -> Result<Map<String, Value>, String> {
     let mut variables = Map::new();
@@ -45,8 +48,8 @@ pub(crate) async fn run_once(common: Common, args: RunArgs) -> Result<ExitCode, 
         .map_err(|e| e.to_string())?;
     let dispatcher = tokio::spawn(service.clone().dispatch());
     let interrupted = tokio::select! {
-        _ = wait_for_run(&service, &run_id) => false,
-        _ = shutdown_signal(terminate) => true,
+        () = wait_for_run(&service, &run_id) => false,
+        () = shutdown_signal(terminate) => true,
     };
     if interrupted {
         log::warn("Interrupted: cancelling the run.");
@@ -164,9 +167,9 @@ pub(crate) fn format_ms(ms: u64) -> String {
     }
 }
 
-/// The port to listen on: MAGE_SERVICE_PORT (or --port), else the PORT a platform sets, else
+/// The port to listen on: `MAGE_SERVICE_PORT` (or --port), else the PORT a platform sets, else
 /// 8080. Platforms such as Code Engine and Cloud Run route to PORT; a service that ignored
-/// it failed their health checks unless MAGE_SERVICE_PORT repeated it (I-21).
+/// it failed their health checks unless `MAGE_SERVICE_PORT` repeated it (I-21).
 pub(crate) fn listen_port(configured: Option<u16>) -> u16 {
     port_from(configured, std::env::var("PORT").ok().as_deref())
 }

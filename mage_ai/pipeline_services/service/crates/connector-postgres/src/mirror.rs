@@ -152,7 +152,7 @@ impl PgSink {
                     quote(DELETED_AT)
                 ))
                 .await
-                .map_err(|e| classify("adding _mage_deleted_at", e))?;
+                .map_err(|e| classify("adding _mage_deleted_at", &e))?;
         }
         let names: Vec<&String> = keys.keys().collect();
         let types: Vec<&str> = names
@@ -219,7 +219,7 @@ impl PgSink {
             ))
             .await
             .map_err(|e| {
-                let error = classify(&format!("mirroring into {}", settings.label()), e);
+                let error = classify(&format!("mirroring into {}", settings.label()), &e);
                 if error.message.contains("no unique or exclusion constraint") {
                     ConnectorError::fatal(format!(
                         "{}; mirror upserts by {key_list}: give {} a unique index on it",

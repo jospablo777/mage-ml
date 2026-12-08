@@ -21,12 +21,17 @@ mod runs;
 mod streams;
 mod theme;
 
-use header::*;
-use layout::*;
-use metrics::*;
-use pipelines::*;
-use runs::*;
-use streams::*;
+use header::{activity, control_label, draw_header};
+use layout::{draw_compact, draw_confirmation, draw_footer, draw_help, percentile95, status_style};
+use metrics::{
+    capacity, draw_charts, draw_metrics, fit_text, metric, number_text, series, short_number,
+};
+use pipelines::{draw_details, draw_rail};
+use runs::{draw_recent_runs, draw_selected};
+use streams::{
+    draw_failure, draw_overview, draw_partitions, draw_stream_charts, draw_stream_health,
+    draw_stream_metrics, total_lag,
+};
 pub use theme::*;
 
 pub fn draw(frame: &mut Frame, app: &App) {

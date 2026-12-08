@@ -373,7 +373,7 @@ impl RunnerMachine {
                             after: self.config.transform_retry.delay(attempts),
                         });
                     } else {
-                        let error = format!("{} ({kind:?}, {attempts} attempts): {error}", id);
+                        let error = format!("{id} ({kind:?}, {attempts} attempts): {error}");
                         if self.config.poison == PoisonPolicy::DeadLetter
                             && self.config.has_dead_letter
                         {
@@ -714,7 +714,7 @@ impl RunnerMachine {
             self.release_held(effects);
             return;
         }
-        self.committing = commits.clone();
+        self.committing.clone_from(&commits);
         effects.push(Effect::Commit(commits));
     }
 
@@ -782,8 +782,8 @@ mod tests {
                 epoch: E,
                 seq,
             },
-            first: Position::Offset(seq as i64 * 10),
-            last: Position::Offset(seq as i64 * 10 + 9),
+            first: Position::Offset(seq.cast_signed() * 10),
+            last: Position::Offset(seq.cast_signed() * 10 + 9),
             records: 10,
             bytes: 100,
         }
@@ -1295,8 +1295,8 @@ mod tests {
                     let id = BatchId { partition: P, epoch: AssignmentEpoch(epoch), seq };
                     read.insert(id);
                     events.push(Event::BatchRead(BatchMeta {
-                        id, first: Position::Offset(seq as i64 * 10),
-                        last: Position::Offset(seq as i64 * 10 + 9), records: 10, bytes: 100,
+                        id, first: Position::Offset(seq.cast_signed() * 10),
+                        last: Position::Offset(seq.cast_signed() * 10 + 9), records: 10, bytes: 100,
                     }));
                     seq += 1;
                 } else if c.outcome < 17 && revoking.is_none() {
@@ -1369,7 +1369,7 @@ mod tests {
                                 prop_assert!(!revoked.contains(&commit.epoch.0),
                                     "commit of epoch {} after it was handed over", commit.epoch.0);
                                 let Position::Offset(offset) = commit.position else { unreachable!() };
-                                let through = (offset as u64 - 9) / 10;
+                                let through = (offset.cast_unsigned() - 9) / 10;
                                 for id in read.iter().filter(|id| id.epoch == commit.epoch && id.seq <= through) {
                                     prop_assert!(done.contains(id),
                                         "commit through batch {} passes batch {} without a receipt", through, id.seq);
@@ -1679,7 +1679,7 @@ mod tests {
                                     prop_assert!(pending_commit.is_empty());
                                     // Every batch written since the last commit is in it.
                                     for id in &written {
-                                        let last = id.seq as i64 * 10 + 9;
+                                        let last = id.seq.cast_signed() * 10 + 9;
                                         let to = commits
                                             .iter()
                                             .find(|c| c.partition == id.partition)
@@ -1701,9 +1701,9 @@ mod tests {
                                         let mut covered: Vec<i64> = written
                                             .iter()
                                             .filter(|b| b.partition == commit.partition)
-                                            .map(|b| b.seq as i64 * 10 + 9)
+                                            .map(|b| b.seq.cast_signed() * 10 + 9)
                                             .collect();
-                                        covered.sort();
+                                        covered.sort_unstable();
                                         prop_assert_eq!(covered.last().copied(), Some(to));
                                         prop_assert!(from.is_none_or(|f| f < to));
                                         committed.insert(commit.partition, to);

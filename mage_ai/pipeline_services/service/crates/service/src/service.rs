@@ -33,14 +33,18 @@ pub struct Config {
     pub environment: String,
     pub extra_env: Vec<(String, String)>,
     /// Where streams save their state when it is not the data directory
-    /// (MAGE_SERVICE_STATE_URL).
+    /// (`MAGE_SERVICE_STATE_URL`).
     pub state_store: Option<Arc<crate::state_files::StoreHandle>>,
-    /// Copies audit records to an object store (MAGE_SERVICE_AUDIT_URL).
+    /// Copies audit records to an object store (`MAGE_SERVICE_AUDIT_URL`).
     pub audit_shipper: Option<Arc<crate::audit_ship::Shipper>>,
     /// The embedded models' and audit records' variables, for block processes.
     pub model_env: Vec<(String, String)>,
 }
 
+#[allow(
+    clippy::struct_field_names,
+    reason = "service_dir and data_dir: two folders, named apart"
+)]
 pub struct Service {
     pub manifest: Manifest,
     pub service_dir: PathBuf,
@@ -69,14 +73,14 @@ pub struct Service {
     pub ingest: Mutex<BTreeMap<String, Arc<crate::streams::HttpIngest>>>,
     /// Cancelled at shutdown: streams stop reading and drain.
     pub stream_stop: CancellationToken,
-    /// Resident Rust block programs for runs; None with MAGE_SERVICE_RUST_RESIDENT=off.
+    /// Resident Rust block programs for runs; None with `MAGE_SERVICE_RUST_RESIDENT=off`.
     pub residents: Option<crate::resident::Residents>,
     /// Where alerts go, when the manifest has some.
     pub alerts: Option<crate::alerts::Alerter>,
-    /// The object store streams save their state in (MAGE_SERVICE_STATE_URL); None keeps it
+    /// The object store streams save their state in (`MAGE_SERVICE_STATE_URL`); None keeps it
     /// in the data directory.
     pub state_store: Option<Arc<crate::state_files::StoreHandle>>,
-    /// Copies audit records to an object store (MAGE_SERVICE_AUDIT_URL); None keeps them on
+    /// Copies audit records to an object store (`MAGE_SERVICE_AUDIT_URL`); None keeps them on
     /// the instance only.
     pub audit_shipper: Option<Arc<crate::audit_ship::Shipper>>,
     /// The embedded models' and audit records' variables, which Rust block processes get
@@ -110,7 +114,7 @@ pub struct MonitorMetrics {
     pub checks: Vec<(String, String, String, f64)>,
     pub checked_at: Option<String>,
     pub detail: Option<String>,
-    /// Results of recent runs, oldest first, at most MONITOR_HISTORY.
+    /// Results of recent runs, oldest first, at most `MONITOR_HISTORY`.
     pub history: std::collections::VecDeque<String>,
 }
 
@@ -311,7 +315,10 @@ impl Service {
 
     /// A stream's broadcast values, opened on first use.
     pub fn broadcast(&self, pipeline: &str) -> Result<Arc<crate::broadcast::Broadcast>, String> {
-        let mut broadcasts = self.broadcasts.lock().unwrap_or_else(|p| p.into_inner());
+        let mut broadcasts = self
+            .broadcasts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(broadcast) = broadcasts.get(pipeline) {
             return Ok(broadcast.clone());
         }
@@ -358,7 +365,7 @@ impl Service {
             .pipeline(pipeline_uuid)
             .ok_or_else(|| AdmissionError::UnknownPipeline(pipeline_uuid.to_string()))?;
         let blocks: Vec<String> = pipeline.run_steps();
-        let result = self.ledger.create_run(NewRun {
+        let result = self.ledger.create_run(&NewRun {
             pipeline: pipeline_uuid,
             source,
             variables,
@@ -366,7 +373,10 @@ impl Service {
             blocks: &blocks,
         })?;
         if let (Some(trace), (id, true)) = (trace, &result) {
-            let mut parents = self.trace_parents.lock().unwrap_or_else(|p| p.into_inner());
+            let mut parents = self
+                .trace_parents
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             // Runs cancelled while queued leave theirs: a bound, not a leak.
             if parents.len() >= 10_000 {
                 parents.clear();
@@ -381,7 +391,7 @@ impl Service {
     pub fn take_trace_parent(&self, run_id: &str) -> Option<crate::traces::SpanContext> {
         self.trace_parents
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(run_id)
     }
 
@@ -390,7 +400,7 @@ impl Service {
         if let Some((_, token)) = self
             .running
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(run_id)
         {
             token.cancel();
@@ -418,7 +428,7 @@ impl Service {
         if let Some((_, token)) = self
             .running
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(run_id)
         {
             token.cancel();
@@ -436,7 +446,10 @@ impl Service {
                 return;
             }
         };
-        let running = self.running.lock().unwrap_or_else(|p| p.into_inner());
+        let running = self
+            .running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for id in ids {
             if let Some((_, token)) = running.get(&id) {
                 token.cancel();
@@ -489,14 +502,17 @@ impl Service {
         let running = self
             .running
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .any(|(p, _)| p == pipeline);
         running || self.ledger.count(pipeline, RunStatus::Queued).unwrap_or(0) > 0
     }
 
     pub fn running_runs(&self) -> usize {
-        self.running.lock().unwrap_or_else(|p| p.into_inner()).len()
+        self.running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 
     /// Starts queued runs while each pipeline and the service have capacity; returns when the
@@ -512,20 +528,23 @@ impl Service {
                 return;
             }
             tokio::select! {
-                _ = self.wake.notified() => {}
-                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                () = self.wake.notified() => {}
+                () = tokio::time::sleep(Duration::from_secs(2)) => {}
             }
         }
     }
 
     fn start_queued(self: &Arc<Self>) {
         let running_for = |pipeline: &str| {
-            self.running
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .values()
-                .filter(|(p, _)| p == pipeline)
-                .count() as u32
+            u32::try_from(
+                self.running
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .values()
+                    .filter(|(p, _)| p == pipeline)
+                    .count(),
+            )
+            .unwrap_or(u32::MAX)
         };
         for pipeline in &self.manifest.pipelines {
             let settings = match self
@@ -564,7 +583,7 @@ impl Service {
                 let token = CancellationToken::new();
                 self.running
                     .lock()
-                    .unwrap_or_else(|p| p.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(run_id.clone(), (pipeline.uuid.clone(), token.clone()));
                 let service = self.clone();
                 tokio::spawn(async move {
@@ -573,7 +592,7 @@ impl Service {
                     service
                         .running
                         .lock()
-                        .unwrap_or_else(|p| p.into_inner())
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .remove(&id);
                     service.wake();
                 });
@@ -596,14 +615,14 @@ impl Service {
         let start = Instant::now();
         while self.running_runs() > 0 && start.elapsed() < deadline {
             tokio::select! {
-                _ = self.idle.notified() => {}
-                _ = tokio::time::sleep(Duration::from_millis(200)) => {}
+                () = self.idle.notified() => {}
+                () = tokio::time::sleep(Duration::from_millis(200)) => {}
             }
         }
         let tokens: Vec<CancellationToken> = self
             .running
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .map(|(_, token)| token.clone())
             .collect();
@@ -648,7 +667,10 @@ impl Service {
 
     pub fn observe_block(&self, pipeline: &str, block: &str, elapsed: Duration, success: bool) {
         let seconds = elapsed.as_secs_f64();
-        let mut metrics = self.metrics.lock().unwrap_or_else(|p| p.into_inner());
+        let mut metrics = self
+            .metrics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let entry = metrics
             .blocks
             .entry((pipeline.to_string(), block.to_string()))
@@ -678,7 +700,10 @@ impl Service {
         };
         let checks = monitor_check_values(record);
         let (_, name, checked_at, detail) = monitor_entry(record);
-        let mut metrics = self.metrics.lock().unwrap_or_else(|p| p.into_inner());
+        let mut metrics = self
+            .metrics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let entry = metrics
             .monitors
             .entry((pipeline.to_string(), block.to_string(), monitor.to_string()))
@@ -707,14 +732,14 @@ impl Service {
                     let known = self
                         .metrics
                         .lock()
-                        .unwrap_or_else(|p| p.into_inner())
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .monitors
                         .contains_key(&key);
                     if !known {
                         let entry = self.monitor_history(&pipeline.uuid, &monitor.name);
                         self.metrics
                             .lock()
-                            .unwrap_or_else(|p| p.into_inner())
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .monitors
                             .entry(key)
                             .or_insert(entry);
@@ -727,7 +752,10 @@ impl Service {
     /// The pipeline's monitors for the snapshot.
     fn monitor_snapshots(&self, pipeline: &Pipeline) -> Vec<MonitorSnapshot> {
         self.load_monitors();
-        let metrics = self.metrics.lock().unwrap_or_else(|p| p.into_inner());
+        let metrics = self
+            .metrics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut snapshots = Vec::new();
         for block in &pipeline.blocks {
             for monitor in &block.monitors {
@@ -784,7 +812,10 @@ impl Service {
     /// The monitors that have results, for `/metrics`.
     pub fn monitor_metrics(&self) -> BTreeMap<(String, String, String), MonitorMetrics> {
         self.load_monitors();
-        let metrics = self.metrics.lock().unwrap_or_else(|p| p.into_inner());
+        let metrics = self
+            .metrics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         metrics
             .monitors
             .iter()
@@ -796,7 +827,7 @@ impl Service {
     pub fn block_metrics(&self) -> BTreeMap<(String, String), BlockMetrics> {
         self.metrics
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .blocks
             .clone()
     }
@@ -807,7 +838,8 @@ impl Service {
             .settings(&pipeline.uuid, pipeline.max_concurrent_runs)?;
         let recent = self.ledger.recent_finished(&pipeline.uuid, 120)?;
         let in_flight = self.ledger.running_count(&pipeline.uuid)?;
-        let queued = self.ledger.count(&pipeline.uuid, RunStatus::Queued)? as u32;
+        let queued = u32::try_from(self.ledger.count(&pipeline.uuid, RunStatus::Queued)?)
+            .unwrap_or(u32::MAX);
         let window_seconds = 60;
         let throughput = throughput(&recent, window_seconds, 60);
         let status = if settings.paused {
@@ -860,7 +892,7 @@ impl Service {
             last_error: self.ledger.last_error(&pipeline.uuid)?,
             config_revision: settings.revision,
             max_in_flight: settings.max_concurrent_runs,
-            window_seconds: window_seconds as u64,
+            window_seconds: window_seconds.cast_unsigned(),
             recent_runs: self.ledger.list_runs(Some(&pipeline.uuid), None, 20)?,
             triggers,
             blocks: pipeline.run_steps(),
@@ -874,7 +906,7 @@ impl Service {
         let status = self
             .streams
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&pipeline.uuid)
             .map(|s| s.lock().map(|s| s.clone()).unwrap_or_default())
             .unwrap_or_default();
@@ -933,11 +965,11 @@ impl Service {
                 .chars()
                 .take(12)
                 .collect(),
-            sampled_at_unix_ms: Utc::now().timestamp_millis().max(0) as u64,
+            sampled_at_unix_ms: Utc::now().timestamp_millis().max(0).cast_unsigned(),
             pipelines,
             api_version: API_VERSION,
             schedules_enabled: self.schedules_enabled,
-            started_at_unix_ms: self.started_at.timestamp_millis().max(0) as u64,
+            started_at_unix_ms: self.started_at.timestamp_millis().max(0).cast_unsigned(),
             models: self
                 .manifest
                 .models
@@ -974,7 +1006,7 @@ impl Service {
     }
 
     /// Deletes finished runs older than the retention period with their files, and audit
-    /// records older than MAGE_SERVICE_AUDIT_RETENTION_DAYS (365; 0 keeps them) that are
+    /// records older than `MAGE_SERVICE_AUDIT_RETENTION_DAYS` (365; 0 keeps them) that are
     /// copied to the audit store when there is one.
     pub fn prune(&self) {
         let audit_days = std::env::var("MAGE_SERVICE_AUDIT_RETENTION_DAYS")
@@ -994,7 +1026,7 @@ impl Service {
         if self.retention_days == 0 {
             return;
         }
-        let cutoff = Utc::now() - chrono::Duration::days(self.retention_days as i64);
+        let cutoff = Utc::now() - chrono::Duration::days(i64::from(self.retention_days));
         match self.ledger.prune(cutoff) {
             Ok(ids) => {
                 for id in &ids {
@@ -1025,7 +1057,7 @@ fn throughput(recent: &[(String, u64)], window_seconds: i64, windows: usize) -> 
         if age < 0 {
             continue;
         }
-        let index = (age / window_seconds) as usize;
+        let index = usize::try_from(age / window_seconds).unwrap_or(usize::MAX);
         if index < windows {
             counts[windows - 1 - index] += 1;
         }

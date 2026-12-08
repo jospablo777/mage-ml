@@ -171,13 +171,12 @@ where
                         return Some(Err(error));
                     }
                 }
-                let text = match std::str::from_utf8(&line) {
-                    Ok(text) => text.trim(),
-                    Err(_) => {
-                        let error = invalid(format!("The BATCH file {uri} is not UTF-8 text."));
-                        current = None;
-                        return Some(Err(error));
-                    }
+                let text = if let Ok(text) = std::str::from_utf8(&line) {
+                    text.trim()
+                } else {
+                    let error = invalid(format!("The BATCH file {uri} is not UTF-8 text."));
+                    current = None;
+                    return Some(Err(error));
                 };
                 if text.is_empty() {
                     continue;

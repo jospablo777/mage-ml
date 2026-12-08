@@ -1,6 +1,6 @@
 //! The command line: commands, their arguments and the settings they share.
 
-use super::*;
+use super::{Args, Parser, PathBuf, Subcommand, ValueEnum, jobs};
 
 #[derive(Parser)]
 #[command(
@@ -32,7 +32,7 @@ pub(crate) enum Command {
     /// on stdout); MageML starts it, see docs/development/run-engine.md.
     Jobs(jobs::JobsArgs),
     /// Serve MageML's web server through a Rust gateway: every request and WebSocket passes
-    /// to the server at --upstream (ADR-0007); MageML starts it with MAGE_GATEWAY=on.
+    /// to the server at --upstream (ADR-0007); MageML starts it with `MAGE_GATEWAY=on`.
     Gateway {
         /// The address the gateway listens on.
         #[arg(long, default_value = "127.0.0.1:6789")]
@@ -43,12 +43,12 @@ pub(crate) enum Command {
         /// Exit when the process that started the gateway is gone.
         #[arg(long)]
         exit_with_parent: bool,
-        /// MageML's metadata database (sqlite:///path or postgresql://...), for --shadow;
+        /// MageML's metadata database (<sqlite:///path> or postgresql://...), for --shadow;
         /// MageML passes it in the environment, where ps does not show its password.
         #[arg(long, env = "MAGE_GATEWAY_METADATA_DB", hide_env_values = true)]
         metadata_db: Option<String>,
         /// Routes the gateway also answers from the metadata database and compares with the
-        /// server's answers, comma-separated: block_runs, pipeline_run.
+        /// server's answers, comma-separated: `block_runs`, `pipeline_run`.
         #[arg(long, value_delimiter = ',')]
         shadow: Vec<String>,
         /// Shadowed routes the gateway answers itself when its decision allows the read; the
@@ -58,7 +58,7 @@ pub(crate) enum Command {
     },
     /// Serve the LLM gateway for blocks: an OpenAI-compatible chat endpoint over the
     /// project's llm.yaml (as JSON), with routing, redaction, a cache, limits and usage per
-    /// run (LLM_GATEWAY.md).
+    /// run (`LLM_GATEWAY.md`).
     Llm {
         /// The settings: the project's llm.yaml as JSON.
         #[arg(long)]
@@ -84,7 +84,7 @@ pub(crate) enum Command {
     },
     /// Take a savepoint of each stopped stream with a Kafka source: its state files and
     /// the offsets they reflect, to start a new version from with
-    /// MAGE_SERVICE_START_FROM_SAVEPOINT (SAVEPOINTS.md). Stop the service first.
+    /// `MAGE_SERVICE_START_FROM_SAVEPOINT` (SAVEPOINTS.md). Stop the service first.
     Savepoint {
         /// The savepoint's name, such as before-v2.
         name: String,
@@ -107,7 +107,7 @@ pub(crate) enum Command {
         action: String,
         /// The model; status shows every model's rollout without one.
         model: Option<String>,
-        /// MAGE_SERVICE_PORT, else the platform's PORT, else 8080.
+        /// `MAGE_SERVICE_PORT`, else the platform's PORT, else 8080.
         #[arg(long, env = "MAGE_SERVICE_PORT")]
         port: Option<u16>,
         /// The service token; else the one a loopback service wrote to its data directory.
@@ -119,7 +119,7 @@ pub(crate) enum Command {
     },
     /// Exit 0 when the local service answers /healthz; for Docker's HEALTHCHECK.
     Health {
-        /// MAGE_SERVICE_PORT, else the platform's PORT, else 8080.
+        /// `MAGE_SERVICE_PORT`, else the platform's PORT, else 8080.
         #[arg(long, env = "MAGE_SERVICE_PORT")]
         port: Option<u16>,
     },
@@ -241,7 +241,7 @@ pub(crate) enum LogFormat {
 pub(crate) struct ServeArgs {
     #[arg(long, env = "MAGE_SERVICE_HOST", default_value = "127.0.0.1")]
     pub(crate) host: String,
-    /// MAGE_SERVICE_PORT, else the PORT a platform sets (Code Engine, Cloud Run, Render),
+    /// `MAGE_SERVICE_PORT`, else the PORT a platform sets (Code Engine, Cloud Run, Render),
     /// else 8080.
     #[arg(long, env = "MAGE_SERVICE_PORT")]
     pub(crate) port: Option<u16>,

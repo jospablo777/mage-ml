@@ -15,10 +15,10 @@
 //! first seen later, or a column added mid-file, failed); `records` is tagged on one log
 //! line per batch (Python's several lines made the run metric a multiple of the count).
 //!
-//! Singer taps' messages taken (SINGER_GAPS F1; Python failed on each): a STATE whose
+//! Singer taps' messages taken (`SINGER_GAPS` F1; Python failed on each): a STATE whose
 //! bookmarks name no stream with records in the set (singer-io taps key them by
 //! `tap_stream_id`, and name every stream) is saved once the set is written without an
-//! error, under the states of the set's streams (Python raised KeyError, or dropped the
+//! error, under the states of the set's streams (Python raised `KeyError`, or dropped the
 //! state of a set with no records, so the next run read from an older bookmark); a SCHEMA
 //! without `replication_method`, which Mage's sources always send and taps never do, is
 //! written by the SQL destinations (which need a method) as INCREMENTAL and, without
@@ -36,7 +36,7 @@ use crate::{PyValue, RetryPolicy, SingerError, records};
 pub const INTERNAL_CREATED_AT: &str = "_mage_created_at";
 pub const INTERNAL_UPDATED_AT: &str = "_mage_updated_at";
 pub const INTERNAL_DELETED_AT: &str = "_mage_deleted_at";
-/// A Singer tap's record version (its RECORD's `version`), kept for ACTIVATE_VERSION.
+/// A Singer tap's record version (its RECORD's `version`), kept for `ACTIVATE_VERSION`.
 pub const INTERNAL_TABLE_VERSION: &str = "_mage_table_version";
 pub const DEFAULT_MAXIMUM_BATCH_SIZE_MB: f64 = 100.0;
 
@@ -133,7 +133,7 @@ pub trait Writer {
         Ok(())
     }
 
-    /// ACTIVATE_VERSION: removes the stream's rows of another version than `version` (rows
+    /// `ACTIVATE_VERSION`: removes the stream's rows of another version than `version` (rows
     /// with no version stay); the rows removed. None where the destination keeps them.
     fn activate_version(
         &mut self,
@@ -143,7 +143,7 @@ pub trait Writer {
         Ok(None)
     }
 
-    /// Whether a stream needs FULL_TABLE, INCREMENTAL or LOG_BASED, as the SQL destinations
+    /// Whether a stream needs `FULL_TABLE`, INCREMENTAL or `LOG_BASED`, as the SQL destinations
     /// (`sql/base.py`) refuse any other; the others take any.
     fn needs_replication_method(&self) -> bool {
         true
@@ -183,7 +183,9 @@ impl Options {
         Options {
             // Python compares whole bytes with the float (`>= mb * 1024 * 1024`): its
             // ceiling, not the truncation that cut batches a record early (I-692).
-            maximum_batch_bytes: (megabytes * 1024.0 * 1024.0).max(0.0).ceil() as u64,
+            maximum_batch_bytes: mage_num::f64_to_u64(
+                (megabytes * 1024.0 * 1024.0).max(0.0).ceil(),
+            ),
             catalog,
             stream_overrides: config.get("_streams").cloned(),
             now: utc_now_text,
@@ -213,7 +215,7 @@ pub fn utc_now_text() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
-    let seconds = now.as_secs() as i64;
+    let seconds = now.as_secs().cast_signed();
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     // Days to a civil date (Howard Hinnant's algorithm).
     let z = days + 719_468;
@@ -270,7 +272,7 @@ struct Pending {
     records: Vec<(Option<Arc<StreamSchema>>, String)>,
     /// The set's STATE lines that name this stream, with their place among the lines.
     states: Vec<(u64, PyValue)>,
-    /// The set's last ACTIVATE_VERSION of this stream.
+    /// The set's last `ACTIVATE_VERSION` of this stream.
     activate: Option<PyValue>,
 }
 
@@ -283,7 +285,7 @@ pub struct Destination<'a> {
     prepared: Vec<(String, u64)>,
     generations: u64,
     pub versions: Vec<(String, PyValue)>,
-    /// Singer taps' streams (a SCHEMA without replication_method) with their SCHEMA line.
+    /// Singer taps' streams (a SCHEMA without `replication_method`) with their SCHEMA line.
     tap_schemas: Vec<(String, PyValue)>,
     /// The versions of each tap stream's rows written in this run.
     written_versions: Vec<(String, String)>,
@@ -379,7 +381,7 @@ impl<'a> Destination<'a> {
         if tap {
             let upsert = unique_constraints.is_empty() && !key_properties.is_empty();
             if upsert {
-                unique_constraints = key_properties.clone();
+                unique_constraints.clone_from(&key_properties);
                 unique_conflict_method.get_or_insert_with(|| "UPDATE".to_string());
             }
             let how = if upsert {
@@ -463,13 +465,10 @@ impl<'a> Destination<'a> {
                 }
                 continue;
             }
-            let row = match PyValue::parse(&line) {
-                Ok(row) => row,
-                Err(_) => {
-                    self.output
-                        .log("INFO", &format!("Unable to parse: {line}"), dict(vec![]));
-                    continue;
-                }
+            let Ok(row) = PyValue::parse(&line) else {
+                self.output
+                    .log("INFO", &format!("Unable to parse: {line}"), dict(vec![]));
+                continue;
             };
             if !row.truthy() {
                 self.output.log(
@@ -769,7 +768,7 @@ impl<'a> Destination<'a> {
     /// string when they disagree), so no field is dropped. Mage's own streams are as their
     /// SCHEMA says.
     /// Returns the versions of the slot's records (their RECORD's `version`), which a
-    /// `_mage_table_version` column keeps for ACTIVATE_VERSION (SINGER_GAPS F3).
+    /// `_mage_table_version` column keeps for `ACTIVATE_VERSION` (`SINGER_GAPS` F3).
     fn add_undeclared_columns(&mut self, slot: &Pending) -> Vec<String> {
         let mut versions: Vec<String> = Vec::new();
         let Some(row) = self
@@ -873,8 +872,8 @@ impl<'a> Destination<'a> {
         versions
     }
 
-    /// ACTIVATE_VERSION of a tap's stream once rows of that version were written in this run:
-    /// the rows of other versions go, as Singer targets remove a FULL_TABLE sync's rows that
+    /// `ACTIVATE_VERSION` of a tap's stream once rows of that version were written in this run:
+    /// the rows of other versions go, as Singer targets remove a `FULL_TABLE` sync's rows that
     /// the source no longer has. Before any row of the version (a tap's first sync announces
     /// it), or for a stream whose rows carry no version, nothing is removed.
     fn activate_version(&mut self, stream: &str, version: &PyValue) -> Result<(), SingerError> {
@@ -998,7 +997,7 @@ impl<'a> Destination<'a> {
                 self.written_versions.push((stream.name.clone(), version));
             }
         }
-        let write_ms = started.elapsed().as_millis() as u64;
+        let write_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         if prepare {
             self.prepared.retain(|(name, _)| *name != stream.name);
             self.prepared.push((stream.name.clone(), stream.generation));
@@ -1041,7 +1040,7 @@ impl Destination<'_> {
         let mut reconnect = false;
         loop {
             let result = if reconnect {
-                self.writer.reconnect().and_then(|_| {
+                self.writer.reconnect().and_then(|()| {
                     reconnect = false;
                     self.writer.write(stream, records, prepare, batch)
                 })

@@ -18,10 +18,10 @@ fn decode(bytes: &[u8], encoding: &str) -> Result<String, String> {
 }
 
 /// The parts of a file of `bytes` named `name`.
-fn decompress(name: &str, bytes: Vec<u8>) -> Result<Vec<Vec<u8>>, mage_singer::SingerError> {
+fn decompress(name: &str, bytes: &[u8]) -> Result<Vec<Vec<u8>>, mage_singer::SingerError> {
     use std::io::Write;
     let mut file = tempfile::tempfile().unwrap();
-    file.write_all(&bytes).unwrap();
+    file.write_all(bytes).unwrap();
     let mut parts = Vec::new();
     each_part(name, file, &mut |part| {
         let mut bytes = Vec::new();
@@ -132,7 +132,7 @@ fn compressed_files_are_read_as_their_parts() {
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gz.write_all(b"n\n1\n").unwrap();
     assert_eq!(
-        decompress("a.csv.gz", gz.finish().unwrap()).unwrap(),
+        decompress("a.csv.gz", &gz.finish().unwrap()).unwrap(),
         vec![b"n\n1\n".to_vec()]
     );
     let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -144,17 +144,14 @@ fn compressed_files_are_read_as_their_parts() {
     archive.write_all(b"n\n2\n").unwrap();
     let bytes = archive.finish().unwrap().into_inner();
     assert_eq!(
-        decompress("a.zip", bytes).unwrap(),
+        decompress("a.zip", &bytes).unwrap(),
         vec![b"n\n1\n".to_vec(), b"n\n2\n".to_vec()]
     );
     assert!(
-        decompress("a.tar.gz", Vec::new())
+        decompress("a.tar.gz", &[])
             .unwrap_err()
             .to_string()
             .contains("tar.gz")
     );
-    assert_eq!(
-        decompress("a.csv", b"x".to_vec()).unwrap(),
-        vec![b"x".to_vec()]
-    );
+    assert_eq!(decompress("a.csv", b"x").unwrap(), vec![b"x".to_vec()]);
 }

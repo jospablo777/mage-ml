@@ -1,6 +1,6 @@
-//! The PostgreSQL Singer source (ADR-0050): what `sources/postgresql` writes for FULL_TABLE
+//! The PostgreSQL Singer source (ADR-0050): what `sources/postgresql` writes for `FULL_TABLE`
 //! and INCREMENTAL streams, read with one `COPY (SELECT ...) TO STDOUT` per stream, and for
-//! LOG_BASED streams, whose changes are read from the write-ahead log ([`crate::singer_log`]).
+//! `LOG_BASED` streams, whose changes are read from the write-ahead log ([`crate::singer_log`]).
 //!
 //! The query and the lines come from [`mage_singer::source`]; each column's text is read as
 //! psycopg2 casts its type ([`mage_singer::pgtext`]), with the session psycopg2 relies on:
@@ -38,7 +38,7 @@ pub struct SourceRequest<'a> {
 /// [`mage_singer::source::sync`] (retries, and reads that continue after their last row).
 pub fn sync(
     handle: &Handle,
-    request: SourceRequest<'_>,
+    request: &SourceRequest<'_>,
     out: &mut dyn Write,
     log: Log<'_>,
 ) -> Result<Counts, SingerError> {
@@ -91,7 +91,7 @@ impl SourceSession for Session<'_> {
                      SET bytea_output = 'hex'",
                 )
                 .await
-                .map_err(|e| db_error("setting the session", e))?;
+                .map_err(|e| db_error("setting the session", &e))?;
             Ok::<_, SingerError>(client)
         })?;
         self.client = Some(client);
@@ -148,7 +148,7 @@ async fn read_rows(
     let statement = client
         .prepare(&query)
         .await
-        .map_err(|e| db_error("reading the query's columns", e))?;
+        .map_err(|e| db_error("reading the query's columns", &e))?;
     let casters: Vec<ColumnCaster> = statement
         .columns()
         .iter()
@@ -165,11 +165,11 @@ async fn read_rows(
     let copy = client
         .copy_out(&format!("COPY ({query}) TO STDOUT"))
         .await
-        .map_err(|e| db_error("reading the rows", e))?;
+        .map_err(|e| db_error("reading the rows", &e))?;
     futures_util::pin_mut!(copy);
     let mut pending: Vec<u8> = Vec::new();
     while let Some(chunk) = copy.next().await {
-        let chunk = chunk.map_err(|e| db_error("reading the rows", e))?;
+        let chunk = chunk.map_err(|e| db_error("reading the rows", &e))?;
         pending.extend_from_slice(&chunk);
         let mut start = 0;
         while let Some(end) = pending[start..].iter().position(|b| *b == b'\n') {
@@ -244,7 +244,7 @@ fn unescape(field: &[u8]) -> Result<String, SingerError> {
                     i += 1;
                     digits += 1;
                 }
-                out.push(value as u8);
+                out.push(u8::try_from(value).unwrap_or(u8::MAX));
             }
             b'x' => {
                 let mut value = 0u32;
@@ -254,7 +254,7 @@ fn unescape(field: &[u8]) -> Result<String, SingerError> {
                     i += 1;
                     digits += 1;
                 }
-                out.push(value as u8);
+                out.push(u8::try_from(value).unwrap_or(u8::MAX));
             }
             other => out.push(other),
         }
@@ -283,7 +283,7 @@ pub fn discover_rows(
         let messages = client
             .simple_query(&query)
             .await
-            .map_err(|e| db_error("discovering the tables", e))?;
+            .map_err(|e| db_error("discovering the tables", &e))?;
         Ok(messages
             .into_iter()
             .filter_map(|m| match m {
@@ -313,7 +313,7 @@ pub fn test_connection(handle: &Handle, config: &PyValue) -> Result<(), SingerEr
 /// `LOG_BASED` stream counts 1, as in Python).
 pub fn count_records(
     handle: &Handle,
-    request: SourceRequest<'_>,
+    request: &SourceRequest<'_>,
 ) -> Result<Vec<(String, u64)>, SingerError> {
     let schema = match request.config.get("schema") {
         Some(PyValue::Str(s)) => s.clone(),
@@ -343,9 +343,9 @@ pub fn count_records(
             let row = client
                 .query_one(&stream.count_query, &[])
                 .await
-                .map_err(|e| db_error("counting the rows", e))?;
+                .map_err(|e| db_error("counting the rows", &e))?;
             let count: i64 = row.get(0);
-            counts.push((stream.tap_stream_id.clone(), count.max(0) as u64));
+            counts.push((stream.tap_stream_id.clone(), count.max(0).cast_unsigned()));
         }
         Ok(counts)
     })

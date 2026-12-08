@@ -170,7 +170,7 @@ impl PgSink {
                 del = quote(DELETED),
             ))
             .await
-            .map_err(|e| classify("reading the versions' times", e))?;
+            .map_err(|e| classify("reading the versions' times", &e))?;
         let missing: i64 = client
             .query_one(
                 &format!(
@@ -180,7 +180,7 @@ impl PgSink {
                 &[],
             )
             .await
-            .map_err(|e| classify("reading the versions' times", e))?
+            .map_err(|e| classify("reading the versions' times", &e))?
             .get(0);
         if missing > 0 {
             return Err(ConnectorError::fatal(format!(
@@ -202,7 +202,7 @@ impl PgSink {
                 &[Type::TEXT],
             )
             .await
-            .map_err(|e| classify("keeping the history's progress", e))?;
+            .map_err(|e| classify("keeping the history's progress", &e))?;
         // A key's version twice in one batch: the last message wins, as it would one by
         // one. valid_to is set again for every version of the batch's keys.
         client
@@ -221,15 +221,15 @@ impl PgSink {
                 del = quote(DELETED),
             ))
             .await
-            .map_err(|e| classify(&format!("writing versions to {}", settings.label()), e))?;
+            .map_err(|e| classify(&format!("writing versions to {}", settings.label()), &e))?;
         client
             .execute(&statement, &[&label])
             .await
-            .map_err(|e| classify("keeping the history's progress", e))?;
+            .map_err(|e| classify("keeping the history's progress", &e))?;
         client
             .batch_execute("DROP TABLE mage_stage")
             .await
-            .map_err(|e| classify("writing versions", e))?;
+            .map_err(|e| classify("writing versions", &e))?;
         Ok(())
     }
 
@@ -258,7 +258,7 @@ impl PgSink {
                  updated_at timestamptz NOT NULL)"
             ))
             .await
-            .map_err(|e| classify("keeping the history's progress", e))?;
+            .map_err(|e| classify("keeping the history's progress", &e))?;
         let label = format!("{}.{}", settings.schema, settings.table);
         client
             .execute(
@@ -271,7 +271,7 @@ impl PgSink {
                 &[&label, &(through as f64)],
             )
             .await
-            .map_err(|e| classify("keeping the history's progress", e))?;
+            .map_err(|e| classify("keeping the history's progress", &e))?;
         Ok(())
     }
 }
@@ -304,7 +304,7 @@ async fn prepare_table(
             progress = quote(PROGRESS_TABLE),
         ))
         .await
-        .map_err(|e| classify(&format!("preparing the history {}", settings.label()), e))
+        .map_err(|e| classify(&format!("preparing the history {}", settings.label()), &e))
 }
 
 /// The batch in the temporary table `mage_stage` (the table's columns and `__mage_row`), by
@@ -335,7 +335,7 @@ pub(crate) async fn stage(
             settings.full_table(),
         ))
         .await
-        .map_err(|e| classify("staging the batch", e))?;
+        .map_err(|e| classify("staging the batch", &e))?;
     let target: Vec<String> = names.iter().map(|c| quote(c)).collect();
     if types.iter().any(|t| t.ends_with("[]")) {
         let expressions: Vec<String> = names
@@ -370,11 +370,11 @@ pub(crate) async fn stage(
                 &[Type::TEXT],
             )
             .await
-            .map_err(|e| classify("staging the batch", e))?;
+            .map_err(|e| classify("staging the batch", &e))?;
         client
             .execute(&statement, &[&payload])
             .await
-            .map_err(|e| classify("staging the batch", e))?;
+            .map_err(|e| classify("staging the batch", &e))?;
         return Ok(());
     }
     let mut data = Vec::with_capacity(rows.len() * 64);
@@ -405,14 +405,14 @@ pub(crate) async fn stage(
     let sink = client
         .copy_in::<_, bytes::Bytes>(copy.as_str())
         .await
-        .map_err(|e| classify("staging the batch", e))?;
+        .map_err(|e| classify("staging the batch", &e))?;
     futures_util::pin_mut!(sink);
     sink.send(bytes::Bytes::from(data))
         .await
-        .map_err(|e| classify("staging the batch", e))?;
+        .map_err(|e| classify("staging the batch", &e))?;
     sink.finish()
         .await
-        .map_err(|e| classify("staging the batch", e))?;
+        .map_err(|e| classify("staging the batch", &e))?;
     Ok(())
 }
 
@@ -459,7 +459,7 @@ pub(crate) mod tests {
             },
             first: Position::Offset(0),
             last: Position::Offset(0),
-            records: messages.len() as u32,
+            records: u32::try_from(messages.len()).unwrap_or(u32::MAX),
             bytes: 0,
         };
         (builder.finish().unwrap(), meta)

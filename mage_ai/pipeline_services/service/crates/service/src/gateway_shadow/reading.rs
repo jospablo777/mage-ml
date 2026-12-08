@@ -1,6 +1,6 @@
 //! Rows from the metadata database, with a small pool of SQLite connections.
 
-use super::*;
+use super::{BTreeMap, Metadata, Mutex, PathBuf, Raw, pg_get, placeholder, sqlite_raw};
 
 /// Read-only SQLite connections kept per database: each read opened one, and a runs list
 /// made seven reads.
@@ -32,7 +32,9 @@ impl Pooled {
 impl Drop for Pooled {
     fn drop(&mut self) {
         if let Some(connection) = self.connection.take() {
-            let mut pool = SQLITE_POOL.lock().unwrap_or_else(|p| p.into_inner());
+            let mut pool = SQLITE_POOL
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let kept = pool.entry(self.path.clone()).or_default();
             if kept.len() < SQLITE_POOL_SIZE {
                 kept.push(connection);
@@ -44,7 +46,7 @@ impl Drop for Pooled {
 pub(crate) fn pooled(path: &std::path::Path) -> Result<Pooled, String> {
     let kept = SQLITE_POOL
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_mut(path)
         .and_then(Vec::pop);
     let connection = match kept {
@@ -62,7 +64,7 @@ pub(crate) fn pooled(path: &std::path::Path) -> Result<Pooled, String> {
 }
 
 /// Rows of a query whose parameters are written `{1}`, `{2}`: `?1` on SQLite, `$1` on
-/// PostgreSQL. Values read by their column's type (gateway_auth.rs).
+/// PostgreSQL. Values read by their column's type (`gateway_auth.rs`).
 pub(crate) async fn read_rows(
     metadata: &Metadata,
     template: &str,
@@ -117,11 +119,15 @@ pub(crate) async fn read_rows(
                 .map(|p| -> Box<dyn ToSql + Sync + Send> {
                     match p {
                         // MageML's ids and integers are int4.
-                        Raw::Int(v) => Box::new(*v as i32),
+                        Raw::Int(v) => Box::new(i32::try_from(*v).unwrap_or(if (*v) < 0 {
+                            i32::MIN
+                        } else {
+                            i32::MAX
+                        })),
                         Raw::Text(v) => Box::new(v.clone()),
                         Raw::Bool(v) => Box::new(*v),
                         Raw::Time(v) => Box::new(*v),
-                        _ => Box::new(Option::<String>::None),
+                        Raw::Null => Box::new(Option::<String>::None),
                     }
                 })
                 .collect();

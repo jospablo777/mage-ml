@@ -13,7 +13,7 @@
 //!
 //! - with key properties, each record updates the document its keys select (`$set` of every
 //!   field but `_id`), or inserts it, in `update` commands of up to 10,000 statements and
-//!   12 MB, in order; an `_id` key that is an ObjectId's hex text is the ObjectId;
+//!   12 MB, in order; an `_id` key that is an `ObjectId`'s hex text is the `ObjectId`;
 //! - without, a record with an `_id` updates the document with that `_id` (kept as it is
 //!   sent), or inserts it; the others are inserted.
 //!
@@ -25,7 +25,7 @@
 //! an `_id` and no key properties is not inserted again (Python failed on the duplicate
 //! `_id`: a MongoDB source's full table sync, which sends no keys, ran once); an update
 //! command that failed because the connection was lost is sent again (upserts by key write
-//! the same documents twice over); ACTIVATE_VERSION removes the documents of older versions
+//! the same documents twice over); `ACTIVATE_VERSION` removes the documents of older versions
 //! (Python ignored it, so a full table sync never removed a document its source lost).
 
 use std::time::Duration;
@@ -57,7 +57,7 @@ fn invalid(message: String) -> SingerError {
 }
 
 /// A driver error, retryable when the connection or the server was lost.
-fn driver_error(doing: &str, e: mongodb::error::Error) -> SingerError {
+fn driver_error(doing: &str, e: &mongodb::error::Error) -> SingerError {
     let lost = matches!(
         *e.kind,
         ErrorKind::Io(_)
@@ -96,7 +96,7 @@ impl SingerMongo {
             // As the Python program passed them, over the URI's own.
             options.connect_timeout = Some(Duration::from_secs(2));
             options.retry_writes = Some(true);
-            Client::with_options(options).map_err(|e| driver_error("connecting", e))
+            Client::with_options(options).map_err(|e| driver_error("connecting", &e))
         })?;
         let database = client.database(&db_name);
         Ok(SingerMongo {
@@ -112,7 +112,7 @@ impl SingerMongo {
         let names = self
             .handle
             .block_on(async { self.client.list_database_names().await })
-            .map_err(|e| driver_error("listing the databases", e))?;
+            .map_err(|e| driver_error("listing the databases", &e))?;
         if names.contains(&self.db_name) {
             Ok(())
         } else {
@@ -148,7 +148,7 @@ impl SingerMongo {
     }
 
     /// Each document updates the one its `keys` select, or is inserted. With `object_ids`,
-    /// an `_id` key holding an ObjectId's hex text selects that ObjectId.
+    /// an `_id` key holding an `ObjectId`'s hex text selects that `ObjectId`.
     fn upsert(
         &self,
         sink: &SdkSink,
@@ -202,7 +202,7 @@ impl SingerMongo {
         let reply = self
             .handle
             .block_on(async { self.database.run_command(command).await })
-            .map_err(|e| driver_error(&format!("updating {}", sink.table), e))?;
+            .map_err(|e| driver_error(&format!("updating {}", sink.table), &e))?;
         if let Ok(errors) = reply.get_array("writeErrors")
             && let Some(Bson::Document(first)) = errors.first()
         {
@@ -305,13 +305,13 @@ impl SingerMongo {
             Err(e) => {
                 return Err(driver_error(
                     &format!("reading the indexes of {}", sink.table),
-                    e,
+                    &e,
                 ));
             }
         };
         while let Some(index) = indexes.next().await {
             let index = index
-                .map_err(|e| driver_error(&format!("reading the indexes of {}", sink.table), e))?;
+                .map_err(|e| driver_error(&format!("reading the indexes of {}", sink.table), &e))?;
             let plain = index.options.as_ref().is_none_or(|o| {
                 o.partial_filter_expression.is_none()
                     && o.collation.is_none()
@@ -360,7 +360,7 @@ impl SdkWriter for SingerMongo {
                 .create_index(index)
                 .await
                 .map(|_| ())
-                .map_err(|e| driver_error(&format!("indexing the keys of {}", sink.table), e))
+                .map_err(|e| driver_error(&format!("indexing the keys of {}", sink.table), &e))
         })
     }
 
@@ -418,7 +418,7 @@ impl SdkWriter for SingerMongo {
         self.handle
             .block_on(async { collection.delete_many(older).await })
             .map_err(|e| {
-                driver_error(&format!("removing older versions from {}", sink.table), e)
+                driver_error(&format!("removing older versions from {}", sink.table), &e)
             })?;
         Ok(())
     }

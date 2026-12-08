@@ -48,7 +48,7 @@ fn number(config: &Value, key: &str) -> Result<Option<u64>, ConnectorError> {
             .parse::<f64>()
             .ok()
             .filter(|v| *v >= 0.0)
-            .map(|v| Some(v as u64))
+            .map(|v| Some(mage_num::f64_to_u64(v)))
             .ok_or_else(|| ConnectorError::fatal(format!("SQS {key} is a number of seconds."))),
     }
 }
@@ -133,37 +133,35 @@ impl SqsSource {
     }
 
     async fn connect(&mut self) -> Result<SourceEvent, ConnectorError> {
-        let url = match &self.queue_url {
-            Some(url) => url.clone(),
-            None => {
-                let name = self.queue_name.as_deref().expect("checked");
-                let answer = self
-                    .api
-                    .call("GetQueueUrl", &json!({"QueueName": name}))
-                    .await?;
-                answer
-                    .get("QueueUrl")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| ConnectorError::retryable("SQS GetQueueUrl: no QueueUrl"))?
-                    .to_string()
-            }
+        let url = if let Some(url) = &self.queue_url {
+            url.clone()
+        } else {
+            let name = self.queue_name.as_deref().expect("checked");
+            let answer = self
+                .api
+                .call("GetQueueUrl", &json!({"QueueName": name}))
+                .await?;
+            answer
+                .get("QueueUrl")
+                .and_then(Value::as_str)
+                .ok_or_else(|| ConnectorError::retryable("SQS GetQueueUrl: no QueueUrl"))?
+                .to_string()
         };
-        let visibility = match self.visibility {
-            Some(seconds) => seconds,
-            None => {
-                let answer = self
-                    .api
-                    .call(
-                        "GetQueueAttributes",
-                        &json!({"QueueUrl": url, "AttributeNames": ["VisibilityTimeout"]}),
-                    )
-                    .await?;
-                answer
-                    .pointer("/Attributes/VisibilityTimeout")
-                    .and_then(Value::as_str)
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(30)
-            }
+        let visibility = if let Some(seconds) = self.visibility {
+            seconds
+        } else {
+            let answer = self
+                .api
+                .call(
+                    "GetQueueAttributes",
+                    &json!({"QueueUrl": url, "AttributeNames": ["VisibilityTimeout"]}),
+                )
+                .await?;
+            answer
+                .pointer("/Attributes/VisibilityTimeout")
+                .and_then(Value::as_str)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(30)
         };
         let (sender, messages) = mpsc::channel(self.receivers * 2);
         let tasks = (0..self.receivers)
@@ -202,7 +200,7 @@ impl SqsSource {
             value: message.body,
             headers: Vec::new(),
             partition: PARTITION.0,
-            position: Some(position as i64),
+            position: Some(position.cast_signed()),
             timestamp: message.sent_ms,
         };
         self.batch.push(&envelope, position);
@@ -417,7 +415,7 @@ impl Source for SqsSource {
                         "SQS acknowledges message positions",
                     ));
                 };
-                let later = self.handles.split_off(&(last as u64 + 1));
+                let later = self.handles.split_off(&(last.cast_unsigned() + 1));
                 done.extend(std::mem::replace(&mut self.handles, later).into_values());
             }
             if done.is_empty() {

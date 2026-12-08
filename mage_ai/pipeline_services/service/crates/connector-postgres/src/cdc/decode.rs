@@ -131,7 +131,11 @@ pub(crate) fn decode_hex(text: &[u8]) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) {
         return None;
     }
-    let digit = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    let digit = |c: u8| {
+        (c as char)
+            .to_digit(16)
+            .map(|d| u8::try_from(d).unwrap_or(u8::MAX))
+    };
     text.chunks(2)
         .map(|pair| Some(digit(pair[0])? << 4 | digit(pair[1])?))
         .collect()
@@ -285,14 +289,14 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn tuple(&mut self) -> Result<Vec<Cell<'a>>, ConnectorError> {
-        let count = self.i16()?.max(0) as usize;
+        let count = usize::try_from(self.i16()?).unwrap_or(0);
         let mut cells = Vec::with_capacity(count);
         for _ in 0..count {
             cells.push(match self.u8()? {
                 b'n' => Cell::Null,
                 b'u' => Cell::Unchanged,
                 b't' | b'b' => {
-                    let length = self.i32()?.max(0) as usize;
+                    let length = usize::try_from(self.i32()?).unwrap_or(0);
                     Cell::Text(Cow::Borrowed(self.bytes(length)?))
                 }
                 _ => return Err(malformed()),

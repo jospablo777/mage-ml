@@ -3,7 +3,7 @@
 //!
 //! Settings: the connection's ([`crate::Settings`]), `schema`, `table`, `lower_case`
 //! (`use_lowercase`), `skip_schema_creation`, `keep_identity` (write the stream's values
-//! into the table's identity column, with IDENTITY_INSERT or bulk load's KEEP_IDENTITY;
+//! into the table's identity column, with `IDENTITY_INSERT` or bulk load's `KEEP_IDENTITY`;
 //! without it such a stream is refused, naming the column, before anything is written).
 //! A stream with a value for a computed column is refused the same way.
 //!
@@ -67,7 +67,7 @@ fn literal(text: &str) -> String {
 struct MsSql;
 
 impl Dialect for MsSql {
-    fn string_type(&self) -> &str {
+    fn string_type(&self) -> &'static str {
         "NVARCHAR(MAX)"
     }
 
@@ -204,10 +204,10 @@ impl SingerMssql {
             for statement in statements {
                 conn.simple_query(statement.as_str())
                     .await
-                    .map_err(|e| error("writing", e))?
+                    .map_err(|e| error("writing", &e))?
                     .into_results()
                     .await
-                    .map_err(|e| error("writing", e))?;
+                    .map_err(|e| error("writing", &e))?;
             }
             Ok::<(), SingerError>(())
         });
@@ -227,10 +227,10 @@ impl SingerMssql {
         let rows = self.handle.block_on(async {
             conn.simple_query(query)
                 .await
-                .map_err(|e| error("reading the table", e))?
+                .map_err(|e| error("reading the table", &e))?
                 .into_first_result()
                 .await
-                .map_err(|e| error("reading the table", e))
+                .map_err(|e| error("reading the table", &e))
         })?;
         Ok(rows
             .into_iter()
@@ -360,28 +360,27 @@ impl SingerMssql {
             self.conn = Some(self.handle.block_on(open(&self.settings))?);
         }
         let conn = self.conn.as_mut().expect("opened");
-        let babelfish = match self.babelfish {
-            Some(known) => known,
-            None => {
-                let row = self.handle.block_on(async {
-                    conn.simple_query("SELECT CAST(SERVERPROPERTY('Babelfish') AS NVARCHAR(10))")
-                        .await
-                        .map_err(|e| error("reading the server's kind", e))?
-                        .into_row()
-                        .await
-                        .map_err(|e| error("reading the server's kind", e))
-                })?;
-                let known = row
-                    .and_then(|r| {
-                        r.try_get::<&str, usize>(0)
-                            .ok()
-                            .flatten()
-                            .map(str::to_string)
-                    })
-                    .is_some_and(|v| v.trim() == "1");
-                self.babelfish = Some(known);
-                known
-            }
+        let babelfish = if let Some(known) = self.babelfish {
+            known
+        } else {
+            let row = self.handle.block_on(async {
+                conn.simple_query("SELECT CAST(SERVERPROPERTY('Babelfish') AS NVARCHAR(10))")
+                    .await
+                    .map_err(|e| error("reading the server's kind", &e))?
+                    .into_row()
+                    .await
+                    .map_err(|e| error("reading the server's kind", &e))
+            })?;
+            let known = row
+                .and_then(|r| {
+                    r.try_get::<&str, usize>(0)
+                        .ok()
+                        .flatten()
+                        .map(str::to_string)
+                })
+                .is_some_and(|v| v.trim() == "1");
+            self.babelfish = Some(known);
+            known
         };
         let query = format!(
             "SELECT c.name, t.name, c.precision, c.scale, \
@@ -393,10 +392,10 @@ impl SingerMssql {
         let rows = self.handle.block_on(async {
             conn.simple_query(query)
                 .await
-                .map_err(|e| error("reading the table's columns", e))?
+                .map_err(|e| error("reading the table's columns", &e))?
                 .into_first_result()
                 .await
-                .map_err(|e| error("reading the table's columns", e))
+                .map_err(|e| error("reading the table's columns", &e))
         })?;
         Ok(rows
             .into_iter()
@@ -452,10 +451,10 @@ fn last_of_each_key(records: &dyn Records, keys: &[String]) -> Result<Vec<bool>,
 async fn execute(conn: &mut Connection, sql: &str) -> Result<(), SingerError> {
     conn.simple_query(sql)
         .await
-        .map_err(|e| error("writing", e))?
+        .map_err(|e| error("writing", &e))?
         .into_results()
         .await
-        .map_err(|e| error("writing", e))?;
+        .map_err(|e| error("writing", &e))?;
     Ok(())
 }
 
@@ -503,7 +502,7 @@ impl Load<'_> {
             let mut request = conn
                 .bulk_insert_with_options(&self.table, &listed, options, &[])
                 .await
-                .map_err(|e| error("starting the bulk load", e))?;
+                .map_err(|e| error("starting the bulk load", &e))?;
             for index in 0..records.len() {
                 if !wanted(index) {
                     continue;
@@ -522,13 +521,13 @@ impl Load<'_> {
                 request
                     .send(row)
                     .await
-                    .map_err(|e| error("sending the rows", e))?;
+                    .map_err(|e| error("sending the rows", &e))?;
                 written += 1;
             }
             request
                 .finalize()
                 .await
-                .map_err(|e| error("ending the bulk load", e))?;
+                .map_err(|e| error("ending the bulk load", &e))?;
             return Ok(written);
         }
         let head = format!(

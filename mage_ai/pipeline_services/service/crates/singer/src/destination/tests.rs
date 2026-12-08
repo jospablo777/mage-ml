@@ -10,7 +10,7 @@ struct Recorder {
     failing: Vec<String>,
     /// Each write's columns and their Singer types, as `name:type|type`.
     columns: Vec<Vec<String>>,
-    /// Each ACTIVATE_VERSION the destination asked the writer to apply.
+    /// Each `ACTIVATE_VERSION` the destination asked the writer to apply.
     activations: Vec<(String, String)>,
 }
 
@@ -420,8 +420,8 @@ fn states_of(output: &Collected) -> Vec<String> {
     output.states.iter().map(PyValue::sorted_dumps).collect()
 }
 
-/// tap-postgres: bookmarks keyed by tap_stream_id, naming every stream, `currently_syncing`
-/// in the value, and a SCHEMA without replication_method (SINGER_GAPS F1).
+/// tap-postgres: bookmarks keyed by `tap_stream_id`, naming every stream, `currently_syncing`
+/// in the value, and a SCHEMA without `replication_method` (`SINGER_GAPS` F1).
 const TAP_SCHEMA: &str = r#"{"type": "SCHEMA", "stream": "orders", "schema": {"type": "object", "properties": {"order_id": {"type": ["integer"]}, "note": {"type": ["null", "string"]}}}, "key_properties": ["order_id"], "bookmark_properties": ["order_id"]}"#;
 
 #[test]

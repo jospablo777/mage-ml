@@ -2,7 +2,7 @@
 //!
 //! Source (`connection_str`, `database`, `collection`, `batch_size`, `pipeline`,
 //! `full_document`, `start_after`, `operation_time`): a change stream on the collection, or on
-//! the database without one. Each change reaches the blocks as JSON: ObjectIds as their hex
+//! the database without one. Each change reaches the blocks as JSON: `ObjectIds` as their hex
 //! text, dates as ISO 8601 text, decimals as exact text, binary as base64, and the cluster
 //! time as `{"t", "i"}`. Once every sink took a batch, the resume token of its last change
 //! is saved in the database's `checkpoint_collection` (`_mage_stream_checkpoints`, which the
@@ -42,7 +42,7 @@ pub use mage_stream_ports::BatchLimits;
 
 use mage_stream_ports::settings::text;
 
-fn mongo_error(label: &str, error: mongodb::error::Error) -> ConnectorError {
+fn mongo_error(label: &str, error: &mongodb::error::Error) -> ConnectorError {
     ConnectorError::retryable(format!("MongoDB {label}: {error}"))
 }
 
@@ -52,8 +52,7 @@ pub fn bson_to_json(value: &Bson) -> Value {
         |bytes: &[u8]| Value::String(base64::engine::general_purpose::STANDARD.encode(bytes));
     match value {
         Bson::Double(x) => serde_json::Number::from_f64(*x)
-            .map(Value::Number)
-            .unwrap_or_else(|| Value::String(x.to_string())),
+            .map_or_else(|| Value::String(x.to_string()), Value::Number),
         Bson::String(s) => Value::String(s.clone()),
         Bson::Array(items) => Value::Array(items.iter().map(bson_to_json).collect()),
         Bson::Document(document) => document_to_json(document),
@@ -90,7 +89,7 @@ fn document_to_json(document: &Document) -> Value {
 }
 
 /// A message's JSON as BSON: integers past 64 bits as Decimal128, with every digit. The
-/// numbers are read from the JSON text: serde_json rounds integers past 64 bits to floats.
+/// numbers are read from the JSON text: `serde_json` rounds integers past 64 bits to floats.
 pub fn json_to_bson(json: &str) -> Result<Bson, String> {
     let raw: &RawValue = serde_json::from_str(json).map_err(|e| e.to_string())?;
     raw_to_bson(raw)
@@ -232,14 +231,14 @@ impl MongoSource {
     async fn connect(&mut self) -> Result<SourceEvent, ConnectorError> {
         let client = Client::with_uri_str(&self.url)
             .await
-            .map_err(|e| mongo_error("connecting", e))?;
+            .map_err(|e| mongo_error("connecting", &e))?;
         // Resume after the last change every sink took, when one was saved for this
         // database and collection.
         let saved = self
             .checkpoint_collection(&client)
             .find_one(doc! {"_id": &self.name})
             .await
-            .map_err(|e| mongo_error("reading the checkpoint", e))?
+            .map_err(|e| mongo_error("reading the checkpoint", &e))?
             .filter(|d| d.get_str("namespace").ok() == Some(self.namespace().as_str()))
             .and_then(|d| d.get("resume_token").cloned());
         let mut pipeline = vec![doc! {"$match": {"ns.coll": {"$ne": &self.checkpoints}}}];
@@ -253,7 +252,7 @@ impl MongoSource {
         let database = client.database(&self.database);
         let mut options = mongodb::options::ChangeStreamOptions::default();
         if let Some(size) = mage_stream_ports::settings::number::<u64>(&self.config, "batch_size") {
-            options.batch_size = Some(size as u32);
+            options.batch_size = Some(u32::try_from(size).unwrap_or(u32::MAX));
         }
         options.full_document = match text(&self.config, "full_document").as_deref() {
             Some("updateLookup") => Some(FullDocumentType::UpdateLookup),
@@ -306,7 +305,7 @@ impl MongoSource {
                     self.name, self.checkpoints
                 ))
             } else {
-                mongo_error("opening the change stream", e)
+                mongo_error("opening the change stream", &e)
             }
         })?;
         self.stream = Some(stream.with_type::<Document>());
@@ -331,19 +330,19 @@ impl MongoSource {
         }
     }
 
-    fn add(&mut self, change: Document) {
+    fn add(&mut self, change: &Document) {
         self.delivered += 1;
         let position = self.delivered;
         if let Some(token) = change.get("_id") {
             self.tokens.insert(position, token.clone());
         }
-        let value = serde_json::to_vec(&document_to_json(&change)).unwrap_or_default();
+        let value = serde_json::to_vec(&document_to_json(change)).unwrap_or_default();
         let envelope = Envelope {
             key: None,
             value,
             headers: Vec::new(),
             partition: PARTITION.0,
-            position: Some(position as i64),
+            position: Some(position.cast_signed()),
             timestamp: change
                 .get_datetime("wallTime")
                 .ok()
@@ -370,8 +369,8 @@ impl Source for MongoSource {
                 let wait = self.batch.wait();
                 let stream = self.stream.as_mut().expect("connected");
                 match tokio::time::timeout(wait, stream.next()).await {
-                    Ok(Some(Ok(change))) => self.add(change),
-                    Ok(Some(Err(_))) | Ok(None) => return Ok(self.lose()),
+                    Ok(Some(Ok(change))) => self.add(&change),
+                    Ok(Some(Err(_)) | None) => return Ok(self.lose()),
                     Err(_) => {
                         return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                     }
@@ -392,7 +391,7 @@ impl Source for MongoSource {
                         "MongoDB acknowledges change positions",
                     ));
                 };
-                let later = self.tokens.split_off(&(last as u64 + 1));
+                let later = self.tokens.split_off(&(last.cast_unsigned() + 1));
                 let done = std::mem::replace(&mut self.tokens, later);
                 if let Some((_, token)) = done.into_iter().next_back() {
                     last_token = Some(token);
@@ -412,7 +411,7 @@ impl Source for MongoSource {
                 .await;
             match saved {
                 Ok(_) => CommitOutcome::Committed,
-                Err(error) => CommitOutcome::Failed(mongo_error("saving the checkpoint", error)),
+                Err(error) => CommitOutcome::Failed(mongo_error("saving the checkpoint", &error)),
             }
         })
     }
@@ -481,7 +480,7 @@ impl MongoSink {
             .client
             .get_or_try_init(|| Client::with_uri_str(&self.url))
             .await
-            .map_err(|e| mongo_error("connecting", e.clone()))?;
+            .map_err(|e| mongo_error("connecting", &e.clone()))?;
         Ok(client.database(&self.database).collection(&self.collection))
     }
 }
@@ -525,19 +524,18 @@ impl Sink for MongoSink {
                     );
                 }
                 let key = filter.to_string();
-                match by_key.get(&key) {
-                    Some(&index) => upserts[index] = (filter, document),
-                    None => {
-                        by_key.insert(key, upserts.len());
-                        upserts.push((filter, document));
-                    }
+                if let Some(&index) = by_key.get(&key) {
+                    upserts[index] = (filter, document);
+                } else {
+                    by_key.insert(key, upserts.len());
+                    upserts.push((filter, document));
                 }
             }
             if !inserts.is_empty() {
                 collection
                     .insert_many(inserts)
                     .await
-                    .map_err(|e| mongo_error("inserting", e))?;
+                    .map_err(|e| mongo_error("inserting", &e))?;
             }
             let updates =
                 futures_util::stream::iter(upserts.into_iter().map(|(filter, document)| {
@@ -552,7 +550,7 @@ impl Sink for MongoSink {
                 .buffer_unordered(64);
             futures_util::pin_mut!(updates);
             while let Some(result) = updates.next().await {
-                result.map_err(|e| mongo_error("updating", e))?;
+                result.map_err(|e| mongo_error("updating", &e))?;
             }
             Ok(())
         })

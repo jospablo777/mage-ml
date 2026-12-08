@@ -1,4 +1,4 @@
-//! OpenLineage events of runs and block attempts, so catalogs (Marquez, DataHub, OpenMetadata)
+//! `OpenLineage` events of runs and block attempts, so catalogs (Marquez, `DataHub`, `OpenMetadata`)
 //! show the service's pipelines and the data between their blocks.
 //!
 //! - A run is a job named by its pipeline; each block attempt is a job `<pipeline>.<block>`
@@ -118,7 +118,7 @@ impl Lineage {
         };
         std::thread::Builder::new()
             .name("mage-lineage".into())
-            .spawn(move || send_loop(config, jobs, counts))
+            .spawn(move || send_loop(&config, jobs, &counts))
             .expect("the lineage thread starts");
         lineage
     }
@@ -137,7 +137,7 @@ impl Lineage {
     }
 }
 
-fn send_loop(config: Config, jobs: Receiver<Job>, counts: std::sync::Arc<Counts>) {
+fn send_loop(config: &Config, jobs: Receiver<Job>, counts: &std::sync::Arc<Counts>) {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(REQUEST_TIMEOUT))
         .http_status_as_error(false)
@@ -255,8 +255,8 @@ pub fn event(
     run: &JobRun,
     outcome: Option<Outcome>,
     error: Option<(&str, &str)>,
-    inputs: Vec<Value>,
-    outputs: Vec<Value>,
+    inputs: &[Value],
+    outputs: &[Value],
 ) -> Value {
     let mut facets = serde_json::Map::new();
     if let Some((parent_run, parent_job)) = run.parent {
@@ -299,6 +299,10 @@ pub fn event(
 }
 
 /// The events of one block attempt, or none without a backend.
+#[allow(
+    clippy::struct_field_names,
+    reason = "attempt_id is the OpenLineage run id of the attempt"
+)]
 pub struct Attempt {
     attempt_id: String,
     pipeline: String,
@@ -335,8 +339,8 @@ impl Attempt {
             &attempt.job_run(),
             None,
             None,
-            attempt.inputs.clone(),
-            vec![block_dataset(namespace, pipeline, block)],
+            &attempt.inputs.clone(),
+            &[block_dataset(namespace, pipeline, block)],
         ));
         Some(attempt)
     }
@@ -351,7 +355,7 @@ impl Attempt {
 
     /// The attempt's end: its output's columns when it completed with a frame, and the
     /// database tables a SQL block read and wrote (`tables`, from the worker: `inputs` and
-    /// `outputs` lists of datasets, named by orchestration/lineage_tables.py).
+    /// `outputs` lists of datasets, named by `orchestration/lineage_tables.py`).
     pub fn finish(
         self,
         outcome: Outcome,
@@ -384,8 +388,8 @@ impl Attempt {
             &self.job_run(),
             Some(outcome),
             error.map(|message| (message, self.language)),
-            inputs,
-            outputs,
+            &inputs,
+            &outputs,
         ));
     }
 }
@@ -403,8 +407,8 @@ pub fn pipeline_run(pipeline: &str, run_id: &str, outcome: Option<Outcome>) {
             &run,
             outcome,
             None,
-            vec![],
-            vec![],
+            &[],
+            &[],
         ));
     }
 }
@@ -493,8 +497,8 @@ mod tests {
             &run,
             Some(Outcome::Complete),
             None,
-            vec![block_dataset("svc", "etl", "load")],
-            vec![with_schema(
+            &[block_dataset("svc", "etl", "load")],
+            &[with_schema(
                 block_dataset("svc", "etl", "clean"),
                 &records,
                 dir.path(),
@@ -520,8 +524,8 @@ mod tests {
             &run,
             Some(Outcome::Fail),
             Some(("boom", "python")),
-            vec![],
-            vec![],
+            &[],
+            &[],
         );
         assert_eq!(failed["run"]["facets"]["errorMessage"]["message"], "boom");
     }
@@ -540,15 +544,8 @@ mod tests {
             job: "etl".into(),
             parent: None,
         };
-        lineage.emit(event("svc", &run, None, None, vec![], vec![]));
-        lineage.emit(event(
-            "svc",
-            &run,
-            Some(Outcome::Complete),
-            None,
-            vec![],
-            vec![],
-        ));
+        lineage.emit(event("svc", &run, None, None, &[], &[]));
+        lineage.emit(event("svc", &run, Some(Outcome::Complete), None, &[], &[]));
         let first = received.recv_timeout(Duration::from_secs(5)).unwrap();
         let second = received.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(

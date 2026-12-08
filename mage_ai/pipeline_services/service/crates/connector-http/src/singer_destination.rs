@@ -7,7 +7,7 @@
 //! `user_id`, `device_id`, `time` and `insert_id` naming columns, or `user_properties: true`
 //! to set each row's user properties. The README's `event_types` ({stream: event name}) and
 //! `user_property_streams` ([stream]) are taken too. A stream with neither is refused before anything is
-//! sent. Each event's insert_id is a hash of the stream's key properties (or unique
+//! sent. Each event's `insert_id` is a hash of the stream's key properties (or unique
 //! constraints), else of the event: a sync run again adds nothing within Amplitude's 7 days
 //! of deduplication.
 
@@ -24,6 +24,10 @@ fn invalid(message: impl Into<String>) -> SingerError {
     SingerError::Invalid(message.into())
 }
 
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "used as map_err(singer_error)"
+)]
 fn singer_error(e: mage_stream_ports::ConnectorError) -> SingerError {
     let message = e.message.replace("Amplitude sink: ", "");
     if e.retryable {
@@ -202,12 +206,11 @@ impl Writer for SingerAmplitude {
     ) -> Result<u64, SingerError> {
         let extra = self.stream_settings(stream)?;
         let sink_config = self.sink_config(extra);
-        let sink = match self.sinks.get(&stream.name) {
-            Some(sink) => sink,
-            None => {
-                let sink = AmplitudeSink::new(&sink_config, &stream.name).map_err(singer_error)?;
-                self.sinks.entry(stream.name.clone()).or_insert(sink)
-            }
+        let sink = if let Some(sink) = self.sinks.get(&stream.name) {
+            sink
+        } else {
+            let sink = AmplitudeSink::new(&sink_config, &stream.name).map_err(singer_error)?;
+            self.sinks.entry(stream.name.clone()).or_insert(sink)
         };
         // Every record becomes an event before anything is sent: a record that fails
         // (preparation, validation, a time that is not one) fails the batch with nothing sent.

@@ -21,6 +21,7 @@
 //! `auto_clean_name`, `case_sensitive`, `allow_reserved_words`; and `sslmode`, `sslrootcert`
 //! (a file, PEM, or base64 PEM), `connect_timeout`.
 
+use std::fmt::Write as _;
 pub mod cdc;
 pub mod history;
 pub mod lookup;
@@ -223,8 +224,8 @@ impl Settings {
     }
 }
 
-fn classify(context: &str, error: tokio_postgres::Error) -> ConnectorError {
-    let message = format!("PostgreSQL {context}: {}", describe(&error));
+fn classify(context: &str, error: &tokio_postgres::Error) -> ConnectorError {
+    let message = format!("PostgreSQL {context}: {}", describe(error));
     let retryable = match error.code() {
         Some(code) => {
             let code = code.code();
@@ -245,23 +246,20 @@ fn classify(context: &str, error: tokio_postgres::Error) -> ConnectorError {
 }
 
 fn describe(error: &tokio_postgres::Error) -> String {
-    match error.as_db_error() {
-        Some(db) => {
-            let mut text = db.message().to_string();
-            if let Some(detail) = db.detail() {
-                text.push_str(&format!(" ({detail})"));
-            }
-            text
+    if let Some(db) = error.as_db_error() {
+        let mut text = db.message().to_string();
+        if let Some(detail) = db.detail() {
+            let _ = write!(text, " ({detail})");
         }
-        None => {
-            let mut text = error.to_string();
-            let mut source = std::error::Error::source(error);
-            while let Some(inner) = source {
-                text.push_str(&format!(": {inner}"));
-                source = inner.source();
-            }
-            text
+        text
+    } else {
+        let mut text = error.to_string();
+        let mut source = std::error::Error::source(error);
+        while let Some(inner) = source {
+            let _ = write!(text, ": {inner}");
+            source = inner.source();
         }
+        text
     }
 }
 
@@ -326,7 +324,7 @@ async fn connect(settings: &Settings) -> Result<Client, ConnectorError> {
                 within.as_secs()
             ))
         })?
-        .map_err(|e| classify(&format!("connecting to {}", settings.label()), e))?;
+        .map_err(|e| classify(&format!("connecting to {}", settings.label()), &e))?;
     tokio::spawn(async move {
         let _ = connection.await;
     });
@@ -348,7 +346,7 @@ impl PgSink {
                 &[&settings.schema, &settings.table],
             )
             .await
-            .map_err(|e| classify("reading the table's columns", e))?;
+            .map_err(|e| classify("reading the table's columns", &e))?;
         Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
     }
 
@@ -357,13 +355,13 @@ impl PgSink {
         client
             .batch_execute("BEGIN")
             .await
-            .map_err(|e| classify("starting a transaction", e))?;
+            .map_err(|e| classify("starting a transaction", &e))?;
         let written = self.write_rows(client, values).await;
         let done = match written {
             Ok(()) => client
                 .batch_execute("COMMIT")
                 .await
-                .map_err(|e| classify("committing", e)),
+                .map_err(|e| classify("committing", &e)),
             Err(error) => Err(error),
         };
         if done.is_err() {
@@ -486,7 +484,7 @@ impl PgSink {
                     definitions.join(", ")
                 ))
                 .await
-                .map_err(|e| classify(&format!("creating {}", settings.label()), e))?;
+                .map_err(|e| classify(&format!("creating {}", settings.label()), &e))?;
             columns = Self::columns(client, settings).await?;
         } else {
             let missing: Vec<String> = kinds
@@ -508,7 +506,7 @@ impl PgSink {
                         missing.join(", ")
                     ))
                     .await
-                    .map_err(|e| classify("adding columns", e))?;
+                    .map_err(|e| classify("adding columns", &e))?;
                 columns = Self::columns(client, settings).await?;
             }
         }
@@ -575,13 +573,14 @@ impl PgSink {
                 .map(|c| format!("{c} = EXCLUDED.{c}"))
                 .collect();
             if settings.update && !updates.is_empty() {
-                sql.push_str(&format!(
+                let _ = write!(
+                    sql,
                     " ON CONFLICT ({}) DO UPDATE SET {}",
                     unique.join(", "),
                     updates.join(", ")
-                ));
+                );
             } else {
-                sql.push_str(&format!(" ON CONFLICT ({}) DO NOTHING", unique.join(", ")));
+                let _ = write!(sql, " ON CONFLICT ({}) DO NOTHING", unique.join(", "));
             }
         }
         // The messages as one JSON array, the bytes as the blocks made them.
@@ -598,11 +597,11 @@ impl PgSink {
         let statement = client
             .prepare_typed(&sql, &[Type::TEXT])
             .await
-            .map_err(|e| classify(&format!("preparing the write to {}", settings.label()), e))?;
+            .map_err(|e| classify(&format!("preparing the write to {}", settings.label()), &e))?;
         client
             .execute(&statement, &[&payload])
             .await
-            .map_err(|e| classify(&format!("writing to {}", settings.label()), e))?;
+            .map_err(|e| classify(&format!("writing to {}", settings.label()), &e))?;
         Ok(())
     }
 }
@@ -685,7 +684,7 @@ impl PgSink {
                     settings.full_table()
                 ))
                 .await
-                .map_err(|e| classify("staging the batch", e))?;
+                .map_err(|e| classify("staging the batch", &e))?;
             format!(
                 "COPY mage_stage ({}, \"__mage_row\") FROM STDIN",
                 target.join(", ")
@@ -697,36 +696,45 @@ impl PgSink {
             let Some(rescue) = &settings.rescue else {
                 send_copy(client, &copy, data)
                     .await
-                    .map_err(|e| classify(&format!("writing to {}", settings.label()), e))?;
+                    .map_err(|e| classify(&format!("writing to {}", settings.label()), &e))?;
                 break;
             };
             // The COPY in a savepoint: a value it refuses is rescued and the COPY sent again.
             client
                 .batch_execute("SAVEPOINT mage_rescue")
                 .await
-                .map_err(|e| classify("writing", e))?;
+                .map_err(|e| classify("writing", &e))?;
             match send_copy(client, &copy, data).await {
                 Ok(()) => {
                     client
                         .batch_execute("RELEASE SAVEPOINT mage_rescue")
                         .await
-                        .map_err(|e| classify("writing", e))?;
+                        .map_err(|e| classify("writing", &e))?;
                     break;
                 }
                 Err(error) => {
                     let refused = refused_value(&error);
                     let Some((line, column)) = refused.filter(|_| rescued < MAX_RESCUED) else {
-                        return Err(classify(&format!("writing to {}", settings.label()), error));
+                        return Err(classify(
+                            &format!("writing to {}", settings.label()),
+                            &error,
+                        ));
                     };
                     client
                         .batch_execute("ROLLBACK TO SAVEPOINT mage_rescue")
                         .await
-                        .map_err(|e| classify("writing", e))?;
+                        .map_err(|e| classify("writing", &e))?;
                     let (Some(row), Some(key)) = (rows.get_mut(line - 1), keys.get(&column)) else {
-                        return Err(classify(&format!("writing to {}", settings.label()), error));
+                        return Err(classify(
+                            &format!("writing to {}", settings.label()),
+                            &error,
+                        ));
                     };
                     if key == rescue || !rescue_field(row, key, rescue) {
-                        return Err(classify(&format!("writing to {}", settings.label()), error));
+                        return Err(classify(
+                            &format!("writing to {}", settings.label()),
+                            &error,
+                        ));
                     }
                     rescued += 1;
                 }
@@ -760,7 +768,7 @@ impl PgSink {
                 keys = unique.join(", "),
             ))
             .await
-            .map_err(|e| classify(&format!("writing to {}", settings.label()), e))
+            .map_err(|e| classify(&format!("writing to {}", settings.label()), &e))
     }
 }
 
@@ -929,8 +937,8 @@ pub async fn check_sink(config: &Value) -> mage_stream_ports::check::ConnectionR
             return Ok(report);
         }
         report = report
-            .fact("table", s.label())
-            .fact("columns", columns.len());
+            .fact("table", &s.label())
+            .fact("columns", &columns.len());
         let mut needed = vec!["INSERT"];
         if !s.unique.is_empty() && s.update {
             needed.push("UPDATE");
@@ -994,7 +1002,7 @@ impl Sink for PgSink {
                 return shared.write(self, &values).await;
             }
             let mut guard = self.client.lock().await;
-            if guard.as_ref().is_none_or(|c| c.is_closed()) {
+            if guard.as_ref().is_none_or(tokio_postgres::Client::is_closed) {
                 *guard = Some(self.connect().await?);
             }
             let client = guard.as_ref().expect("connected");
@@ -1026,7 +1034,7 @@ impl Sink for PgSink {
                 return Ok(());
             }
             let mut guard = self.client.lock().await;
-            if guard.as_ref().is_none_or(|c| c.is_closed()) {
+            if guard.as_ref().is_none_or(tokio_postgres::Client::is_closed) {
                 *guard = Some(self.connect().await?);
             }
             let result = self
@@ -1134,7 +1142,7 @@ mod tests {
     }
 
     /// Settings for the server of `MAGE_TEST_POSTGRES_URL`, with `extra` on top.
-    fn server_settings(extra: Value) -> Option<Value> {
+    fn server_settings(extra: &Value) -> Option<Value> {
         let url = std::env::var("MAGE_TEST_POSTGRES_URL").ok()?;
         let (rest, _, _) = mage_pg::split_tls(&url);
         let config: Config = rest.parse().unwrap();
@@ -1175,8 +1183,8 @@ mod tests {
                 seq: 0,
             },
             first: Position::Offset(0),
-            last: Position::Offset(messages.len() as i64 - 1),
-            records: messages.len() as u32,
+            last: Position::Offset(i64::try_from(messages.len()).unwrap_or(i64::MAX) - 1),
+            records: u32::try_from(messages.len()).unwrap_or(u32::MAX),
             bytes: 0,
         };
         (builder.finish().unwrap(), meta)
@@ -1184,8 +1192,10 @@ mod tests {
 
     #[tokio::test]
     async fn refused_values_are_rescued_and_the_rest_written() {
+        type Row = (i64, Option<String>, Option<String>, Option<String>);
+
         let table = format!("rescued_{}", std::process::id());
-        let Some(config) = server_settings(json!({
+        let Some(config) = server_settings(&json!({
             "schema": "public", "table": table, "rescued_data_column": "_rescued_data",
             "unique_constraints": ["id"], "unique_conflict_method": "UPDATE"
         })) else {
@@ -1218,7 +1228,6 @@ mod tests {
             )
             .await
             .unwrap();
-        type Row = (i64, Option<String>, Option<String>, Option<String>);
         let found: Vec<Row> = rows
             .iter()
             .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
@@ -1261,7 +1270,7 @@ mod tests {
         use mage_stream_ports::check::CheckResult;
         let table = format!("check_sink_{}", std::process::id());
         let Some(missing) =
-            server_settings(serde_json::json!({"schema": "public", "table": table}))
+            server_settings(&serde_json::json!({"schema": "public", "table": table}))
         else {
             eprintln!("MAGE_TEST_POSTGRES_URL is not set: skipped");
             return;
@@ -1294,7 +1303,7 @@ mod tests {
             .await
             .unwrap();
 
-        let wrong = server_settings(serde_json::json!({"schema": "public", "table": "t",
+        let wrong = server_settings(&serde_json::json!({"schema": "public", "table": "t",
                                                         "password": "wrong"}))
         .unwrap();
         let report = check_sink(&wrong).await;
@@ -1309,7 +1318,7 @@ mod tests {
     async fn a_change_capture_check_reports_the_slot_and_the_publication() {
         use mage_stream_ports::check::CheckResult;
         let slot = format!("check_slot_{}", std::process::id());
-        let Some(settings) = server_settings(serde_json::json!({
+        let Some(settings) = server_settings(&serde_json::json!({
             "replication_slot": slot, "publication_name": format!("{slot}_pub"),
         })) else {
             eprintln!("MAGE_TEST_POSTGRES_URL is not set: skipped");

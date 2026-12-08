@@ -10,8 +10,8 @@
 //! `username`, `password`, `schema`, `table`, `encrypt`, `trust_server_certificate`) and
 //! `unique_constraints` with `unique_conflict_method` (UPDATE or IGNORE).
 //!
-//! Different on purpose from MageML's Python sink (pandas to_sql through
-//! mage_ai.io.mssql's export): a field the table does not have is added as a column (the
+//! Different on purpose from MageML's Python sink (pandas `to_sql` through
+//! `mage_ai.io.mssql`'s export): a field the table does not have is added as a column (the
 //! Python sink failed the batch), text is NVARCHAR(MAX) (VARCHAR(MAX) there, which held the
 //! database's code page only), and the conflict methods are the destination's (no MERGE,
 //! which Babelfish lacks).
@@ -51,7 +51,7 @@ impl Kind {
             PyValue::Float(_) | PyValue::Decimal(_) => Kind::Number,
             PyValue::Dict(_) => Kind::Object,
             PyValue::List(_) => Kind::Array,
-            _ => Kind::Text,
+            PyValue::Str(_) => Kind::Text,
         })
     }
 
@@ -349,7 +349,7 @@ pub async fn check_sink(config: &Value) -> mage_stream_ports::check::ConnectionR
         let sink = sink_settings(config)?;
         let settings = Settings::new(&destination_config(config, &sink.table)?, "sink")
             .map_err(connector_error)?;
-        let mut conn = open(&settings).await.map_err(connector_error)?;
+        let mut conn = Box::pin(open(&settings)).await.map_err(connector_error)?;
         conn.simple_query("SELECT 1")
             .await
             .map_err(|e| ConnectorError::retryable(e.to_string()))?
@@ -361,7 +361,7 @@ pub async fn check_sink(config: &Value) -> mage_stream_ports::check::ConnectionR
             settings.host, settings.username
         ))
     };
-    match checked.await {
+    match Box::pin(checked).await {
         Ok(found) => ConnectionReport::passed(found),
         Err(error) => ConnectionReport::failed(error.message),
     }

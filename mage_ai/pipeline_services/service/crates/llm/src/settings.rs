@@ -107,13 +107,12 @@ impl Settings {
                     .and_then(Value::as_str)
                     .ok_or_else(|| format!("{at} needs model"))?
                     .to_string();
-                let base_url = route
-                    .get("base_url")
-                    .and_then(Value::as_str)
-                    .map(|u| u.trim_end_matches('/').to_string())
-                    .unwrap_or_else(|| match provider {
+                let base_url = route.get("base_url").and_then(Value::as_str).map_or_else(
+                    || match provider {
                         Provider::OpenAi => "https://api.openai.com/v1".into(),
-                    });
+                    },
+                    |u| u.trim_end_matches('/').to_string(),
+                );
                 let price = route.get("price").cloned().unwrap_or(Value::Null);
                 parsed.push(Route {
                     provider,
@@ -128,7 +127,7 @@ impl Settings {
                     requests_per_minute: route
                         .get("requests_per_minute")
                         .and_then(Value::as_u64)
-                        .map(|n| n.min(u32::MAX as u64) as u32),
+                        .map(|n| u32::try_from(n.min(u64::from(u32::MAX))).unwrap_or(u32::MAX)),
                     timeout_seconds: route
                         .get("timeout_seconds")
                         .and_then(Value::as_u64)

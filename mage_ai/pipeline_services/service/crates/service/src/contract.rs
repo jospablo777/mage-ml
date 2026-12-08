@@ -143,6 +143,10 @@ fn validate(block: &Block, path: &str, output_dir: &Path, log: &RunLog) -> Resul
 }
 
 #[cfg(not(feature = "checks"))]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the signature of the checks build, which can fail"
+)]
 fn validate(block: &Block, _path: &str, _output_dir: &Path, log: &RunLog) -> Result<(), String> {
     let contract = block.contract.as_ref().expect("checked by the caller");
     log.warn(

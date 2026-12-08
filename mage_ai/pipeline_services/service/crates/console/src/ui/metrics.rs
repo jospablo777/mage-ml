@@ -1,6 +1,9 @@
 //! Metrics, charts and how numbers fit their columns.
 
-use super::*;
+use super::{
+    Axis, Chart, Color, Constraint, Dataset, Frame, GraphType, Layout, Line, Padding, Paragraph,
+    PipelineSnapshot, Rect, Span, clean, palette, panel, percentile95, strong, style, symbols,
+};
 
 pub(crate) fn capacity(p: &PipelineSnapshot) -> f64 {
     if p.max_in_flight == 0 {
@@ -17,7 +20,7 @@ pub(crate) fn draw_metrics(frame: &mut Frame, area: Rect, p: &PipelineSnapshot) 
         frame,
         cards[0],
         "Succeeded",
-        p.runs_succeeded.to_string(),
+        &p.runs_succeeded.to_string(),
         "service lifetime",
         palette().ice,
     );
@@ -25,7 +28,7 @@ pub(crate) fn draw_metrics(frame: &mut Frame, area: Rect, p: &PipelineSnapshot) 
         frame,
         cards[1],
         "Failed",
-        p.runs_failed.to_string(),
+        &p.runs_failed.to_string(),
         "service lifetime",
         if p.runs_failed > 0 {
             palette().error
@@ -37,7 +40,7 @@ pub(crate) fn draw_metrics(frame: &mut Frame, area: Rect, p: &PipelineSnapshot) 
         frame,
         cards[2],
         "In flight",
-        p.in_flight.to_string(),
+        &p.in_flight.to_string(),
         "active runs",
         palette().lavender,
     );
@@ -45,7 +48,7 @@ pub(crate) fn draw_metrics(frame: &mut Frame, area: Rect, p: &PipelineSnapshot) 
         frame,
         cards[3],
         "Queued",
-        p.queued.to_string(),
+        &p.queued.to_string(),
         "waiting runs",
         if p.queued > 0 {
             palette().warning
@@ -59,7 +62,7 @@ pub(crate) fn metric(
     frame: &mut Frame,
     area: Rect,
     label: &str,
-    value: String,
+    value: &str,
     caption: &str,
     color: Color,
 ) {
@@ -134,7 +137,7 @@ pub(crate) fn draw_charts(frame: &mut Frame, area: Rect, p: &PipelineSnapshot) {
         columns[0],
         &p.latency_ms,
         format!(" Run duration / p95 {duration} "),
-        format!("{} completions · order →", p.latency_ms.len()),
+        &format!("{} completions · order →", p.latency_ms.len()),
         palette().purple,
     );
     let unit = window_unit(p.window_seconds);
@@ -149,7 +152,7 @@ pub(crate) fn draw_charts(frame: &mut Frame, area: Rect, p: &PipelineSnapshot) {
         columns[1],
         &p.throughput,
         format!(" Throughput / {latest} "),
-        format!("{} windows of 1 {unit} →", p.throughput.len()),
+        &format!("{} windows of 1 {unit} →", p.throughput.len()),
         palette().ice,
     );
 }
@@ -168,7 +171,7 @@ pub(crate) fn series(
     area: Rect,
     values: &[u64],
     title: String,
-    caption: String,
+    caption: &str,
     color: Color,
 ) {
     let block = panel(title)

@@ -103,7 +103,7 @@ impl IcebergTransaction {
         match catalog.load_table(&self.settings.ident).await {
             Ok(table) => Ok(Some(table)),
             Err(e) if table::missing(&e) && self.settings.create => Ok(None),
-            Err(e) => Err(table::classify("loading the table", e)),
+            Err(e) => Err(table::classify("loading the table", &e)),
         }
     }
 
@@ -209,7 +209,7 @@ impl Transaction for IcebergTransaction {
             let table = catalog
                 .load_table(&self.settings.ident)
                 .await
-                .map_err(|e| table::classify("loading the table", e))?;
+                .map_err(|e| table::classify("loading the table", &e))?;
             let kept = table.metadata().properties();
             let claims = self
                 .claims

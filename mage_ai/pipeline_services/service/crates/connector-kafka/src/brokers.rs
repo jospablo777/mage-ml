@@ -1,6 +1,8 @@
 //! Watching the brokers: a client whose brokers stop answering is told to bootstrap again.
 
-use super::*;
+use super::{
+    Arc, AtomicBool, ClientContext, ConnectorError, Duration, Instant, Ordering, write_log,
+};
 
 /// How often a client's broker watch checks that a broker answers.
 pub(crate) const BROKER_CHECK_EVERY: Duration = Duration::from_secs(10);
@@ -37,8 +39,8 @@ impl BrokerChecks {
 /// can answer metadata with no brokers, and librdkafka then drops the brokers it knew; its
 /// own re-bootstrap needs a metadata request to time out, which a client with no broker
 /// never sends. The producer held its messages until `message.timeout.ms` and the stream
-/// stood still with them (I-217). Every BROKER_CHECK_EVERY this asks for the topic's
-/// metadata, and after BROKER_CHECKS_FAILED failures in a row adds `bootstrap.servers`
+/// stood still with them (I-217). Every `BROKER_CHECK_EVERY` this asks for the topic's
+/// metadata, and after `BROKER_CHECKS_FAILED` failures in a row adds `bootstrap.servers`
 /// again: librdkafka skips a broker it already knows by that address, so while the broker
 /// is only down this changes nothing. The thread holds the client weakly and ends with it.
 pub(crate) fn watch_brokers<T: Send + Sync + 'static>(

@@ -54,7 +54,7 @@ impl KafkaSink {
                 broker_answers(producer.client(), topic)
             },
             |producer: &FutureProducer<SinkContext>, servers| {
-                add_brokers(producer.client(), servers)
+                add_brokers(producer.client(), servers);
             },
         )?;
         Ok(KafkaSink {
@@ -149,7 +149,7 @@ impl<'a> Routed<'a> {
             key: text("key"),
             time: metadata
                 .get("time")
-                .and_then(|t| t.as_i64().or_else(|| t.as_f64().map(|ms| ms as i64))),
+                .and_then(|t| t.as_i64().or_else(|| t.as_f64().map(mage_num::f64_to_i64))),
         })
     }
 }

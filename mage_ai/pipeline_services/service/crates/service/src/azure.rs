@@ -1,7 +1,7 @@
 //! Secrets from Azure Key Vault, read once at start-up, over its REST API; no Azure SDK.
 //!
 //! References come from `MAGE_SERVICE_SECRETS` (see `secrets.rs`) or the manifest
-//! (`azure_secret_var` in io_config.yaml):
+//! (`azure_secret_var` in `io_config.yaml`):
 //!
 //! - `PGPASSWORD=azure:<secret name>`: the secret's value, in the vault `AZURE_KEY_VAULT_URL`
 //!   (`https://<vault>.vault.azure.net`), as MageML's `azure_secret_var` reads it;

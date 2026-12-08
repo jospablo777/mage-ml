@@ -1,6 +1,11 @@
 //! One block with its retries and timeout, on a warm worker or in its own process.
 
-use super::*;
+use super::{
+    Arc, Attempt, Block, BlockFailure, BlockOutcome, BlockStatus, CancellationToken, Duration,
+    Kind, Language, Map, Outcome, PathBuf, PythonPool, Ran, RunLog, Service, Span, SpanContext,
+    Value, WorkerError, json, output_records, python_input, read_result, rendered_io_config,
+    run_rust_binary, rust_failure, rust_inputs, sanitize, test_failures, worker_block,
+};
 
 pub(crate) struct BlockTask {
     pub(crate) service: Arc<Service>,
@@ -82,23 +87,30 @@ impl BlockTask {
             let ran = self.run_once(span.traceparent()).await;
             match &ran {
                 Ok(Ran::Skipped(reason)) => span.set("mage.block.skipped", reason.clone()),
-                Ok(Ran::Outputs(records)) => span.set("mage.outputs", records.len() as i64),
+                Ok(Ran::Outputs(records)) => span.set(
+                    "mage.outputs",
+                    i64::try_from(records.len()).unwrap_or(i64::MAX),
+                ),
                 Err(failure) => span.fail(&failure.message),
             }
             span.end();
             if let Some(lineage) = lineage {
-                let tables = self.tables.lock().unwrap_or_else(|p| p.into_inner()).take();
+                let tables = self
+                    .tables
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
                 let dir = &self.output_dir;
                 match &ran {
                     Ok(Ran::Outputs(records)) => {
-                        lineage.finish(Outcome::Complete, None, records, dir, tables.as_ref())
+                        lineage.finish(Outcome::Complete, None, records, dir, tables.as_ref());
                     }
                     Ok(Ran::Skipped(_)) => lineage.finish(Outcome::Complete, None, &[], dir, None),
                     Err(_) if self.cancel.is_cancelled() => {
-                        lineage.finish(Outcome::Abort, None, &[], dir, None)
+                        lineage.finish(Outcome::Abort, None, &[], dir, None);
                     }
                     Err(failure) => {
-                        lineage.finish(Outcome::Fail, Some(&failure.message), &[], dir, None)
+                        lineage.finish(Outcome::Fail, Some(&failure.message), &[], dir, None);
                     }
                 }
             }
@@ -216,8 +228,8 @@ impl BlockTask {
                         &format!("Retrying in {delay:.1} s."),
                     );
                     tokio::select! {
-                        _ = tokio::time::sleep(Duration::from_secs_f64(delay)) => {}
-                        _ = self.cancel.cancelled() => break,
+                        () = tokio::time::sleep(Duration::from_secs_f64(delay)) => {}
+                        () = self.cancel.cancelled() => break,
                     }
                 }
             }
@@ -283,7 +295,7 @@ impl BlockTask {
         }
     }
 
-    /// Runs the block in the Python worker, or with conditions_only only checks its
+    /// Runs the block in the Python worker, or with `conditions_only` only checks its
     /// conditions.
     async fn run_python(
         &self,
@@ -327,7 +339,10 @@ impl BlockTask {
                 return Ok(Ran::Skipped(reason.to_string()));
             }
             if let Some(tables) = reply.get("datasets") {
-                *self.tables.lock().unwrap_or_else(|p| p.into_inner()) = Some(tables.clone());
+                *self
+                    .tables
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(tables.clone());
             }
             return Ok(Ran::Outputs(
                 reply

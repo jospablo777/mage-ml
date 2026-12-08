@@ -64,7 +64,7 @@ const MAX_BODY: usize = 1024 * 1024;
 /// The largest webhook request; each stream also caps it at its batch size in bytes.
 const MAX_INGEST_BODY: usize = 64 * 1024 * 1024;
 const MAX_WAIT_SECONDS: u64 = 3600;
-/// How long a client has to send a request's body (MAGE_SERVICE_BODY_READ_SECONDS, 30).
+/// How long a client has to send a request's body (`MAGE_SERVICE_BODY_READ_SECONDS`, 30).
 /// One that sent its headers and then stalled held a connection and a task open with no end
 /// (a few of them, and the service ran out).
 fn body_read_seconds() -> u64 {
@@ -124,7 +124,7 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// A request body within its route's limit, read in body_read_seconds(): a body declared
+/// A request body within its route's limit, read in `body_read_seconds()`: a body declared
 /// larger is refused from its headers (413), before any of it is read, and one that does
 /// not arrive in time is refused (408) instead of holding the connection.
 async fn guard_body(
@@ -263,7 +263,7 @@ impl From<crate::ledger::LedgerError> for ApiError {
 
 type ApiResult<T> = Result<T, ApiError>;
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Access {
     Read,
     Write,

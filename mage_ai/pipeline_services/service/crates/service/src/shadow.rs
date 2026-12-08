@@ -1,5 +1,5 @@
 //! Champion and challengers: the comparison of a model's challengers with it, from the
-//! shadow records the Python workers write (mage_ai/pipeline_services/models.py, `predict`)
+//! shadow records the Python workers write (`mage_ai/pipeline_services/models.py`, `predict`)
 //! under `<data>/shadow/<model>/<challenger>/<day>.jsonl`. Per challenger: the calls and rows
 //! compared, errors and dropped calls, how often it agreed with the champion, how far apart
 //! numeric scores were and their distributions, and each model's time per call.
@@ -48,7 +48,7 @@ fn latency(mut values: Vec<f64>) -> Latency {
         return Latency::default();
     }
     values.sort_by(f64::total_cmp);
-    let at = |q: f64| values[((values.len() - 1) as f64 * q).round() as usize];
+    let at = |q: f64| values[mage_num::f64_to_usize(((values.len() - 1) as f64 * q).round())];
     Latency {
         p50: Some(at(0.5)),
         p95: Some(at(0.95)),
@@ -170,7 +170,7 @@ fn summarize(challenger: String, files: &[std::path::PathBuf], max_rows: u64) ->
             1.0
         };
         comparison.edges = (0..=BINS).map(|i| low + width * i as f64).collect();
-        let bin = |v: f64| (((v - low) / width) as usize).min(BINS - 1);
+        let bin = |v: f64| mage_num::f64_to_usize((v - low) / width).min(BINS - 1);
         comparison.champion_counts = vec![0; BINS];
         comparison.challenger_counts = vec![0; BINS];
         for (a, b) in &pairs {
@@ -204,12 +204,16 @@ pub fn all(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     fn write(dir: &Path, challenger: &str, lines: &[Value]) {
         let folder = dir.join("churn").join(challenger);
         std::fs::create_dir_all(&folder).unwrap();
         let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
-        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let text: String = lines.iter().fold(String::new(), |mut out, l| {
+            let _ = writeln!(out, "{l}");
+            out
+        });
         std::fs::write(folder.join(format!("{day}.jsonl")), text).unwrap();
         // An old day is outside the window.
         std::fs::write(
@@ -221,8 +225,9 @@ mod tests {
 
     #[test]
     fn a_challenger_is_compared_with_the_champion_row_by_row() {
-        let dir = tempfile::tempdir().unwrap();
         use serde_json::json;
+
+        let dir = tempfile::tempdir().unwrap();
         write(
             dir.path(),
             "v4",
@@ -259,8 +264,9 @@ mod tests {
 
     #[test]
     fn labels_are_compared_by_agreement_only() {
-        let dir = tempfile::tempdir().unwrap();
         use serde_json::json;
+
+        let dir = tempfile::tempdir().unwrap();
         write(
             dir.path(),
             "v5",

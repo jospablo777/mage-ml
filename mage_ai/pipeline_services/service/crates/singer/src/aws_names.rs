@@ -1,5 +1,5 @@
 //! singer-io's AWS taps' names (tap-dynamodb, tap-s3-csv) for settings MageML has under its
-//! own (SINGER_GAPS E3, E4): `account_id` with `role_name` as the `role_arn` to assume,
+//! own (`SINGER_GAPS` E3, E4): `account_id` with `role_name` as the `role_arn` to assume,
 //! `region_name` as `aws_region`; `external_id` and `request_timeout` are read as they are.
 //! A MageML name given too wins.
 

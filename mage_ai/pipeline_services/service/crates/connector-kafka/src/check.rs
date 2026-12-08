@@ -168,8 +168,12 @@ fn check_topic(
             other => report.fail(format!("Topic {topic}: {other}")),
         };
     }
-    let partitions: Vec<i32> = found.partitions().iter().map(|p| p.id()).collect();
-    report = report.fact(&format!("{topic}: partitions"), partitions.len());
+    let partitions: Vec<i32> = found
+        .partitions()
+        .iter()
+        .map(rdkafka::metadata::MetadataPartition::id)
+        .collect();
+    report = report.fact(&format!("{topic}: partitions"), &partitions.len());
     let mut ends = Vec::with_capacity(partitions.len());
     let mut kept = 0i64;
     for &partition in &partitions {
@@ -183,7 +187,7 @@ fn check_topic(
             }
         }
     }
-    report = report.fact(&format!("{topic}: messages kept"), kept);
+    report = report.fact(&format!("{topic}: messages kept"), &kept);
     if let Some(admin) = admin {
         let options = AdminOptions::new().request_timeout(Some(WITHIN));
         let described =
@@ -196,7 +200,7 @@ fn check_topic(
             .and_then(|value| value.parse::<i64>().ok());
         report = report.fact(
             &format!("{topic}: retention"),
-            retention.map_or(
+            &retention.map_or::<String, _>(
                 "unknown (not allowed to describe the topic)".into(),
                 human_duration,
             ),
@@ -228,7 +232,7 @@ fn check_topic(
             with_position += 1;
         }
     }
-    report = report.fact(&format!("{topic}: consumer group"), group);
+    report = report.fact(&format!("{topic}: consumer group"), &group);
     if with_position == 0 {
         let start = text(config, "auto_offset_reset").unwrap_or_else(|| "latest".into());
         report.warn(format!(
@@ -236,7 +240,7 @@ fn check_topic(
              at the {start} message."
         ))
     } else {
-        report = report.fact(&format!("{topic}: lag"), lag);
+        report = report.fact(&format!("{topic}: lag"), &lag);
         if with_position < ends.len() {
             report = report.warn(format!(
                 "Consumer group {group} has a position on {with_position} of {} partitions of \
@@ -278,7 +282,7 @@ mod tests {
         assert!(report.summary.contains("no topic"));
     }
 
-    /// Against a broker (`MAGE_TEST_KAFKA_BOOTSTRAP`, integration_tests/compose.yaml serves
+    /// Against a broker (`MAGE_TEST_KAFKA_BOOTSTRAP`, `integration_tests/compose.yaml` serves
     /// localhost:19092): a topic of 5 messages, a group that committed 2.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_source_reports_its_topic_and_the_groups_lag() {

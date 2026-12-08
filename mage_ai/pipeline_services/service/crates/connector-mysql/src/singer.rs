@@ -314,7 +314,7 @@ fn connection_arguments(
 
 /// The connection settings of a Python program's config (`host`, `port`, `database`,
 /// `username`, `password`, `conn_kwargs`, and the SSH tunnel's `connection_method` and
-/// `ssh_*` keys), and of singer-io's tap-mysql (SINGER_GAPS E1).
+/// `ssh_*` keys), and of singer-io's tap-mysql (`SINGER_GAPS` E1).
 pub(crate) fn settings(config: &PyValue) -> Result<Settings, SingerError> {
     let mut json: serde_json::Value = serde_json::from_str(&config.dumps())
         .map_err(|e| SingerError::Invalid(format!("The config: {e}")))?;
@@ -431,7 +431,7 @@ const TRANSIENT: [u16; 15] = [
 
 /// A failure, retryable when the connection or the server's state caused it; a value,
 /// a missing table or a refused statement fails at once.
-pub(crate) fn error(doing: &str, e: mysql_async::Error) -> SingerError {
+pub(crate) fn error(doing: &str, e: &mysql_async::Error) -> SingerError {
     let message = format!("MySQL {doing}: {e}");
     match &e {
         mysql_async::Error::Server(server) if TRANSIENT.contains(&server.code) => {
@@ -729,10 +729,10 @@ mod tests {
                 state: "HY000".into(),
             })
         };
-        assert!(error("x", server(1213)).is_retryable());
-        assert!(error("x", server(1205)).is_retryable());
-        assert!(!error("x", server(1062)).is_retryable());
-        assert!(!error("x", server(1366)).is_retryable());
-        assert!(!error("x", server(1146)).is_retryable());
+        assert!(error("x", &server(1213)).is_retryable());
+        assert!(error("x", &server(1205)).is_retryable());
+        assert!(!error("x", &server(1062)).is_retryable());
+        assert!(!error("x", &server(1366)).is_retryable());
+        assert!(!error("x", &server(1146)).is_retryable());
     }
 }

@@ -1,8 +1,8 @@
-//! GET /api/pipelines/<uuid>/logs, the logs page, as LogResource answers it for logs kept
+//! GET /api/pipelines/<uuid>/logs, the logs page, as `LogResource` answers it for logs kept
 //! on the server's disk: the logs of the pipeline's runs and block runs, its blocks' editor
 //! logs, a text search over them, and the lines of one log before those the page shows.
 //! Each log is read as one text over its rotated segments (mage-log-window, as
-//! log_windows.py reads it through column_atlas_native).
+//! `log_windows.py` reads it through `column_atlas_native`).
 
 use std::path::{Component, Path, PathBuf};
 
@@ -19,7 +19,7 @@ const LOGS_SUBDIR: &str = ".logs";
 pub(crate) struct LogLister<'a> {
     pub metadata: &'a Metadata,
     pub repo_path: &'a Path,
-    /// LOGS_DIR_PATH, or the project's variables_dir (MAGE_GATEWAY_LOGS_DIR).
+    /// `LOGS_DIR_PATH`, or the project's `variables_dir` (`MAGE_GATEWAY_LOGS_DIR`).
     pub logs_dir: &'a str,
     pub pipeline: &'a str,
 }
@@ -28,7 +28,7 @@ fn unsupported(why: &str) -> String {
     format!("{UNSUPPORTED}{why}")
 }
 
-/// `int(os.getenv(name) or default)`, as log_windows.py reads its sizes.
+/// `int(os.getenv(name) or default)`, as `log_windows.py` reads its sizes.
 fn env_number(name: &str, default: u64) -> u64 {
     std::env::var(name)
         .ok()
@@ -53,7 +53,7 @@ fn py_join(parts: &[&str]) -> String {
     path
 }
 
-/// clean_name for the ASCII names the gateway reads: `"`, `$` and whitespace controls
+/// `clean_name` for the ASCII names the gateway reads: `"`, `$` and whitespace controls
 /// removed, every other non-word character an underscore, `letter_` before a leading
 /// digit, lower case.
 fn clean_name(name: &str) -> Result<String, String> {
@@ -85,7 +85,7 @@ fn segments(path: &str) -> Vec<String> {
         .collect()
 }
 
-/// log_windows._base.
+/// `log_windows`._base.
 fn base(path: &str) -> Map<String, Value> {
     let file = mage_log_window::log_file(Path::new(path));
     let mut item = Map::new();
@@ -100,7 +100,7 @@ fn base(path: &str) -> Map<String, Value> {
     item
 }
 
-/// log_windows.window.
+/// `log_windows.window`.
 fn window(path: &str, before_line: Option<u64>, lines: u64) -> Result<Value, String> {
     let mut item = base(path);
     let found = mage_log_window::window(&segments(path), before_line, lines)?;
@@ -114,8 +114,8 @@ fn window_lines() -> u64 {
     env_number("MAGE_LOG_WINDOW_LINES", 5_000)
 }
 
-/// matching_lines: a local log searched over all its segments, or None without a match.
-fn matching(item: Value, text: &str) -> Result<Option<Value>, String> {
+/// `matching_lines`: a local log searched over all its segments, or None without a match.
+fn matching(item: &Value, text: &str) -> Result<Option<Value>, String> {
     let path = item["path"].as_str().unwrap_or_default().to_string();
     if !Path::new(&path).is_file() {
         // The item's own lines, split as str.splitlines splits them: left to the server.
@@ -124,7 +124,7 @@ fn matching(item: Value, text: &str) -> Result<Option<Value>, String> {
         }
         return Ok(None);
     }
-    let limit = env_number("MAGE_LOG_SEARCH_LINES", 20_000) as usize;
+    let limit = usize::try_from(env_number("MAGE_LOG_SEARCH_LINES", 20_000)).unwrap_or(usize::MAX);
     let found = mage_log_window::search(&segments(&path), text, limit)?;
     if found.is_empty() {
         return Ok(None);
@@ -162,7 +162,7 @@ fn ids(query: &Query, name: &str) -> Result<Vec<i64>, String> {
     }
 }
 
-/// get_query_timestamps: Unix seconds as a UTC time without a zone.
+/// `get_query_timestamps`: Unix seconds as a UTC time without a zone.
 fn timestamp(query: &Query, name: &str) -> Result<Option<chrono::NaiveDateTime>, String> {
     let Some(text) = query.get(name) else {
         return Ok(None);
@@ -176,7 +176,7 @@ fn timestamp(query: &Query, name: &str) -> Result<Option<chrono::NaiveDateTime>,
         .ok_or_else(|| unsupported("a timestamp the server refuses"))
 }
 
-/// PipelineRun.execution_partition.
+/// `PipelineRun.execution_partition`.
 fn execution_partition(
     variables: &Raw,
     schedule_id: &Raw,
@@ -189,7 +189,7 @@ fn execution_partition(
             Some(Value::String(partition)) if !partition.is_empty() => {
                 return Ok(partition.clone());
             }
-            None | Some(Value::Null) | Some(Value::String(_)) | Some(Value::Bool(false)) => {}
+            None | Some(Value::Null | Value::String(_) | Value::Bool(false)) => {}
             Some(_) => return Err(unsupported("an execution_partition that is not text")),
         }
     }
@@ -208,7 +208,7 @@ fn execution_partition(
     Ok(format!("{schedule}/{}", at.format("%Y%m%dT%H%M%S")))
 }
 
-/// Path::resolve(strict=False) of an absolute, lexically normal path: the part that exists
+/// `Path::resolve(strict=False)` of an absolute, lexically normal path: the part that exists
 /// with its symlinks resolved, then the rest.
 fn resolve(path: &Path) -> Option<PathBuf> {
     let mut existing = path.to_path_buf();
@@ -239,7 +239,7 @@ fn normal(path: &str) -> Option<PathBuf> {
     Some(out)
 }
 
-/// ensure_path_is_in_directory: the path resolved, or None when it is outside.
+/// `ensure_path_is_in_directory`: the path resolved, or None when it is outside.
 fn inside(path: &str, directory: &str) -> Result<Option<PathBuf>, String> {
     // expandvars, expanduser and a relative path (the server's working directory): left
     // to the server.
@@ -299,7 +299,7 @@ pub(crate) async fn pipeline_logs(
             number("before_line")?,
             number("lines")?.unwrap_or_else(window_lines),
         )?;
-        return Ok(answer(vec![item], Vec::new(), 1, 0));
+        return Ok(answer(&[item], &[], 1, 0));
     }
 
     let text = query.get("text").unwrap_or_default().trim().to_string();
@@ -312,7 +312,7 @@ pub(crate) async fn pipeline_logs(
         if text.is_empty() {
             Ok(Some(item))
         } else {
-            matching(item, &text)
+            matching(&item, &text)
         }
     };
     let start = timestamp(&query, "start_timestamp")?;
@@ -536,8 +536,8 @@ pub(crate) async fn pipeline_logs(
     }
 
     Ok(answer(
-        block_run_logs,
-        pipeline_run_logs,
+        &block_run_logs,
+        &pipeline_run_logs,
         total_block_run_log_count,
         total_pipeline_run_log_count,
     ))
@@ -551,7 +551,7 @@ fn is_segment(name: &str) -> bool {
     }
 }
 
-/// LogResource's filter of editor logs: the name before its first dot as
+/// `LogResource`'s filter of editor logs: the name before its first dot as
 /// `%Y%m%dT%H%M%S`, within the range; a name that is not a time is left out.
 fn edit_log_in_range(
     name: &str,
@@ -581,8 +581,8 @@ fn edit_log_in_range(
 }
 
 fn answer(
-    block_run_logs: Vec<Value>,
-    pipeline_run_logs: Vec<Value>,
+    block_run_logs: &[Value],
+    pipeline_run_logs: &[Value],
     total_block_run_log_count: i64,
     total_pipeline_run_log_count: i64,
 ) -> Value {

@@ -1,6 +1,6 @@
 //! Colors and the styles the panels share.
 
-use super::*;
+use super::{Block, BorderType, Color, Line, Modifier, Style};
 
 /// The console's colors. Dark is the default; `--light` picks the light palette for
 /// terminals with a light background.

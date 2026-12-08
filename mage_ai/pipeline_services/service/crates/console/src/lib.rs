@@ -1,3 +1,10 @@
+#![cfg_attr(
+    test,
+    allow(
+        clippy::float_cmp,
+        reason = "tests compare exact, deterministic results"
+    )
+)]
 pub mod svg;
 pub mod ui;
 
@@ -573,7 +580,7 @@ mod tests {
                 .buffer()
                 .content()
                 .iter()
-                .map(|c| c.symbol())
+                .map(ratatui::buffer::Cell::symbol)
                 .collect();
             assert!(text.contains("Messages in"), "{width}x{height}");
             assert!(text.contains("kafka orders"), "{width}x{height}");
@@ -607,7 +614,7 @@ mod tests {
         let mut app = App::new(Mode::Live, false);
         app.update(demo_snapshot()).unwrap();
         assert!(app.motion_active());
-        app.received_at = Some(Instant::now() - Duration::from_secs(6));
+        app.received_at = Some(Instant::now().checked_sub(Duration::from_secs(6)).unwrap());
         assert!(!app.motion_active());
         app.update(demo_snapshot()).unwrap();
         app.snapshot.as_mut().unwrap().sampled_at_unix_ms = 0;

@@ -36,7 +36,14 @@ pub(crate) enum Kind {
 }
 
 pub(crate) fn kind_of(column: &Column) -> Kind {
-    use ColumnType::*;
+    use ColumnType::{
+        MYSQL_TYPE_BIT, MYSQL_TYPE_DATE, MYSQL_TYPE_DATETIME, MYSQL_TYPE_DATETIME2,
+        MYSQL_TYPE_DECIMAL, MYSQL_TYPE_DOUBLE, MYSQL_TYPE_FLOAT, MYSQL_TYPE_GEOMETRY,
+        MYSQL_TYPE_INT24, MYSQL_TYPE_JSON, MYSQL_TYPE_LONG, MYSQL_TYPE_LONGLONG,
+        MYSQL_TYPE_NEWDATE, MYSQL_TYPE_NEWDECIMAL, MYSQL_TYPE_SHORT, MYSQL_TYPE_TIME,
+        MYSQL_TYPE_TIME2, MYSQL_TYPE_TIMESTAMP, MYSQL_TYPE_TIMESTAMP2, MYSQL_TYPE_TINY,
+        MYSQL_TYPE_VECTOR, MYSQL_TYPE_YEAR,
+    };
     match column.column_type() {
         MYSQL_TYPE_TINY | MYSQL_TYPE_SHORT | MYSQL_TYPE_LONG | MYSQL_TYPE_LONGLONG
         | MYSQL_TYPE_INT24 => Kind::Integer,
@@ -160,7 +167,7 @@ pub(crate) fn write_text(out: &mut Vec<u8>, kind: &Kind, value: Option<&[u8]>) {
     let text = || String::from_utf8_lossy(bytes);
     match kind {
         Kind::Integer | Kind::Decimal | Kind::Year if is_number(bytes) => {
-            out.extend_from_slice(bytes)
+            out.extend_from_slice(bytes);
         }
         Kind::Float if is_number(bytes) => write_float(out, &text()),
         Kind::Date | Kind::DateTime | Kind::Timestamp => match text_date(&text(), kind) {
@@ -176,6 +183,10 @@ pub(crate) fn write_text(out: &mut Vec<u8>, kind: &Kind, value: Option<&[u8]>) {
 }
 
 /// A value from the binary log.
+#[allow(
+    clippy::many_single_char_names,
+    reason = "a date and time's fields: y, m, d, h, s"
+)]
 pub(crate) fn write_binlog(
     out: &mut Vec<u8>,
     kind: &Kind,
@@ -309,15 +320,15 @@ fn write_timestamp(out: &mut Vec<u8>, seconds: i64, micros: u32) {
 mod tests {
     use super::*;
 
-    fn text(kind: Kind, value: &str) -> String {
+    fn text(kind: &Kind, value: &str) -> String {
         let mut out = Vec::new();
-        write_text(&mut out, &kind, Some(value.as_bytes()));
+        write_text(&mut out, kind, Some(value.as_bytes()));
         String::from_utf8(out).unwrap()
     }
 
-    fn binlog(kind: Kind, value: Value) -> String {
+    fn binlog(kind: &Kind, value: Value) -> String {
         let mut out = Vec::new();
-        write_binlog(&mut out, &kind, Some(&BinlogValue::Value(value))).unwrap();
+        write_binlog(&mut out, kind, Some(&BinlogValue::Value(value))).unwrap();
         String::from_utf8(out).unwrap()
     }
 
@@ -366,8 +377,8 @@ mod tests {
             (Kind::Binary, "\u{0}\u{1}", Value::Bytes(vec![0, 1])),
         ];
         for (kind, copied, logged) in cases {
-            let left = text(kind.clone(), copied);
-            let right = binlog(kind.clone(), logged);
+            let left = text(&kind.clone(), copied);
+            let right = binlog(&kind.clone(), logged);
             // The text protocol writes YEAR 0000 as 0000, a number either way.
             if copied == "0000" {
                 assert_eq!(right, "0");
@@ -380,18 +391,21 @@ mod tests {
     #[test]
     fn timestamps_are_utc_and_zero_dates_null() {
         assert_eq!(
-            text(Kind::Timestamp, "2026-11-28 10:00:00.250000"),
+            text(&Kind::Timestamp, "2026-11-28 10:00:00.250000"),
             "\"2026-11-28T10:00:00.25+00:00\""
         );
         assert_eq!(
-            binlog(Kind::Timestamp, Value::Bytes(b"1795860000.250000".to_vec())),
+            binlog(
+                &Kind::Timestamp,
+                Value::Bytes(b"1795860000.250000".to_vec())
+            ),
             "\"2026-11-28T10:00:00.25+00:00\""
         );
-        assert_eq!(binlog(Kind::Timestamp, Value::Int(0)), "null");
-        assert_eq!(text(Kind::Timestamp, "0000-00-00 00:00:00"), "null");
-        assert_eq!(text(Kind::Date, "2026-00-15"), "null");
+        assert_eq!(binlog(&Kind::Timestamp, Value::Int(0)), "null");
+        assert_eq!(text(&Kind::Timestamp, "0000-00-00 00:00:00"), "null");
+        assert_eq!(text(&Kind::Date, "2026-00-15"), "null");
         assert_eq!(
-            binlog(Kind::DateTime, Value::Date(0, 0, 0, 0, 0, 0, 0)),
+            binlog(&Kind::DateTime, Value::Date(0, 0, 0, 0, 0, 0, 0)),
             "null"
         );
     }
@@ -400,15 +414,15 @@ mod tests {
     fn enums_and_sets_are_their_names_and_json_is_json() {
         let sizes = vec!["small".to_string(), "large".to_string()];
         assert_eq!(
-            binlog(Kind::Enum(sizes.clone()), Value::Int(2)),
+            binlog(&Kind::Enum(sizes.clone()), Value::Int(2)),
             "\"large\""
         );
-        assert_eq!(binlog(Kind::Enum(sizes.clone()), Value::Int(0)), "\"\"");
+        assert_eq!(binlog(&Kind::Enum(sizes.clone()), Value::Int(0)), "\"\"");
         assert_eq!(
-            binlog(Kind::Set(sizes), Value::Bytes(vec![0b11])),
+            binlog(&Kind::Set(sizes), Value::Bytes(vec![0b11])),
             "\"small,large\""
         );
-        assert_eq!(text(Kind::Json, r#"{"a": [1, 2.5]}"#), r#"{"a":[1,2.5]}"#);
-        assert_eq!(text(Kind::Binary, "ab"), "\"YWI=\"");
+        assert_eq!(text(&Kind::Json, r#"{"a": [1, 2.5]}"#), r#"{"a":[1,2.5]}"#);
+        assert_eq!(text(&Kind::Binary, "ab"), "\"YWI=\"");
     }
 }

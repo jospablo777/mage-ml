@@ -38,7 +38,7 @@ pub struct PythonStreamSession {
     /// Ask the worker for the messages that fail on their own (row-level dead letters).
     isolate: bool,
     shape: MessageShape,
-    /// Whether the first blocks take a DataFrame, as the worker says when the stream starts:
+    /// Whether the first blocks take a `DataFrame`, as the worker says when the stream starts:
     /// then a batch goes as a JSON lines file Polars reads in one pass.
     frames: Option<bool>,
     file: std::path::PathBuf,
@@ -74,11 +74,11 @@ pub struct SessionOptions {
 pub enum MessageShape {
     Values,
     RabbitmqPayload,
-    /// Mage's RAW_VALUE: blocks get each message's bytes (sent as base64).
+    /// Mage's `RAW_VALUE`: blocks get each message's bytes (sent as base64).
     RawBytes,
     /// Mage's Azure Event Hubs source: blocks get `{"data": <the body as text>}`.
     EventHubsData,
-    /// Mage's SQS RAW_VALUE: blocks get each body as text.
+    /// Mage's SQS `RAW_VALUE`: blocks get each body as text.
     RawText,
 }
 
@@ -152,7 +152,7 @@ impl PythonStreamSession {
         }
     }
 
-    /// Asks the worker what the stream's blocks take (stream_load, which also loads them).
+    /// Asks the worker what the stream's blocks take (`stream_load`, which also loads them).
     async fn learn_frames(&mut self) -> bool {
         if self.shape != MessageShape::Values {
             return false;
@@ -174,25 +174,22 @@ impl PythonStreamSession {
         let roots: Vec<&str> = self
             .chain
             .iter()
-            .filter(|b| b["upstream"].as_array().is_none_or(|u| u.is_empty()))
+            .filter(|b| b["upstream"].as_array().is_none_or(std::vec::Vec::is_empty))
             .filter_map(|b| b["uuid"].as_str())
             .collect();
         !roots.is_empty()
-            && roots.iter().all(|uuid| {
-                matches!(
-                    reply["inputs"][uuid].as_str(),
-                    Some("polars") | Some("pandas")
-                )
-            })
+            && roots
+                .iter()
+                .all(|uuid| matches!(reply["inputs"][uuid].as_str(), Some("polars" | "pandas")))
     }
 }
 
-/// A message for the worker: JSON text, valid and UTF-8 (serde_json checks both).
+/// A message for the worker: JSON text, valid and UTF-8 (`serde_json` checks both).
 type Message<'a> = Cow<'a, [u8]>;
 
 /// The message's value as JSON for the worker: a message that is JSON already is checked
 /// once and sent as it is, without a copy. It used to be parsed as a `RawValue`, which
-/// serde_json 1.0.157 made twice as slow as checking it (222 against 113 ns, I-970, P1).
+/// `serde_json` 1.0.157 made twice as slow as checking it (222 against 113 ns, I-970, P1).
 fn message_value(envelope: &Envelope) -> Result<Message<'_>, TransformError> {
     let position = || {
         envelope
@@ -240,7 +237,7 @@ fn rabbitmq_message(envelope: &Envelope) -> Result<Message<'static>, TransformEr
         Ok(text) => message["body"] = Value::String(text.to_string()),
         Err(_) => {
             message["body_base64"] =
-                Value::String(base64::engine::general_purpose::STANDARD.encode(&envelope.value))
+                Value::String(base64::engine::general_purpose::STANDARD.encode(&envelope.value));
         }
     }
     serde_json::to_vec(&message)
@@ -283,7 +280,7 @@ fn one_line(message: &[u8]) -> Cow<'_, [u8]> {
 }
 
 /// The worker's request line: the request, then the messages spliced in as they are, since
-/// they are JSON text already (no RawValue to build and check again).
+/// they are JSON text already (no `RawValue` to build and check again).
 fn request_line(
     request: &StreamRequest<'_>,
     messages: &[Message<'_>],
@@ -560,7 +557,7 @@ impl TransformSession for PythonStreamSession {
                     block: b.block_uuid.clone(),
                     messages_in: b.messages_in,
                     messages_out: b.messages_out,
-                    micros: (b.seconds * 1_000_000.0).round() as u64,
+                    micros: mage_num::f64_to_u64((b.seconds * 1_000_000.0).round()),
                 })
                 .collect();
             Ok(TransformOutput {
@@ -657,6 +654,13 @@ mod tests {
 
     #[test]
     fn the_request_is_the_one_the_raw_value_path_wrote() {
+        #[derive(Serialize)]
+        struct Before<'a> {
+            #[serde(flatten)]
+            request: &'a StreamRequest<'a>,
+            messages: Vec<Box<RawValue>>,
+        }
+
         let chain = vec![json!({"uuid": "b", "messages": []})];
         let outputs = vec!["default".to_string()];
         let kwargs = json!({"x": 1});
@@ -665,12 +669,6 @@ mod tests {
             texts.iter().map(|t| Cow::Borrowed(t.as_bytes())).collect();
         let line = request_line(&request(&chain, &outputs, &kwargs), &messages).unwrap();
 
-        #[derive(Serialize)]
-        struct Before<'a> {
-            #[serde(flatten)]
-            request: &'a StreamRequest<'a>,
-            messages: Vec<Box<RawValue>>,
-        }
         let raw: Vec<Box<RawValue>> = texts
             .iter()
             .map(|t| RawValue::from_string(t.to_string()).unwrap())
@@ -690,9 +688,9 @@ mod tests {
         assert!(empty.ends_with(",\"messages\":[]}"), "{empty}");
     }
 
-    /// cargo test --release -p mage-service --bins request_speed -- --ignored --nocapture
+    /// cargo test --release -p mage-service --bins `request_speed` -- --ignored --nocapture
     #[test]
-    #[ignore]
+    #[ignore = "a measurement: run with --release -- --ignored --nocapture"]
     fn request_speed() {
         let chain = vec![json!({"uuid": "b"})];
         let outputs = vec!["default".to_string()];
@@ -711,6 +709,13 @@ mod tests {
         let rounds = 400;
         let started = std::time::Instant::now();
         for _ in 0..rounds {
+            #[derive(Serialize)]
+            struct Before<'a> {
+                #[serde(flatten)]
+                request: &'a StreamRequest<'a>,
+                messages: &'a [Box<RawValue>],
+            }
+
             let raw: Vec<Box<RawValue>> = envelopes
                 .iter()
                 .map(|e| {
@@ -719,12 +724,6 @@ mod tests {
                         .to_owned()
                 })
                 .collect();
-            #[derive(Serialize)]
-            struct Before<'a> {
-                #[serde(flatten)]
-                request: &'a StreamRequest<'a>,
-                messages: &'a [Box<RawValue>],
-            }
             std::hint::black_box(
                 serde_json::to_string(&Before {
                     request: &request(&chain, &outputs, &kwargs),
@@ -733,7 +732,7 @@ mod tests {
                 .unwrap(),
             );
         }
-        let before = started.elapsed().as_nanos() as f64 / (rounds * 500) as f64;
+        let before = started.elapsed().as_nanos() as f64 / f64::from(rounds * 500);
         let started = std::time::Instant::now();
         for _ in 0..rounds {
             let messages: Vec<Message<'_>> = envelopes
@@ -744,7 +743,7 @@ mod tests {
                 request_line(&request(&chain, &outputs, &kwargs), &messages).unwrap(),
             );
         }
-        let after = started.elapsed().as_nanos() as f64 / (rounds * 500) as f64;
+        let after = started.elapsed().as_nanos() as f64 / f64::from(rounds * 500);
         println!("per message: RawValue path {before:.0} ns, checked bytes {after:.0} ns");
     }
 

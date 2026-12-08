@@ -36,7 +36,7 @@ impl Rng {
     }
 
     fn below(&mut self, n: usize) -> usize {
-        (self.next() % n as u64) as usize
+        usize::try_from(self.next() % n as u64).unwrap_or(0)
     }
 
     fn chance(&mut self, percent: u64) -> bool {
@@ -89,7 +89,7 @@ struct Sim {
     paused: BTreeSet<PartitionId>,
     revoking: BTreeSet<PartitionId>,
     reading: bool,
-    /// The outputs readers see (read_committed under exactly-once), and those in the open
+    /// The outputs readers see (`read_committed` under exactly-once), and those in the open
     /// transaction.
     visible: Vec<(PartitionId, i64)>,
     transaction: Vec<(PartitionId, i64)>,
@@ -242,7 +242,7 @@ impl Sim {
         }
         let partition = ready[rng.below(ready.len())];
         let first = self.next_read[&partition];
-        let last = (first + 1 + rng.below(12) as i64).min(MESSAGES) - 1;
+        let last = (first + 1 + i64::try_from(rng.below(12)).unwrap_or(i64::MAX)).min(MESSAGES) - 1;
         self.next_read.insert(partition, last + 1);
         self.seq += 1;
         let id = BatchId {
@@ -255,7 +255,7 @@ impl Sim {
             id,
             first: Position::Offset(first),
             last: Position::Offset(last),
-            records: (last - first + 1) as u32,
+            records: u32::try_from((last - first + 1).max(0)).unwrap_or(u32::MAX),
             bytes: 100,
         }));
         true
@@ -309,7 +309,8 @@ impl Sim {
         if faults && roll < 2 {
             self.crash("killed");
         } else if faults && roll < 4 {
-            let partition = PartitionId(rng.below(PARTITIONS as usize) as u32);
+            let partition =
+                PartitionId(u32::try_from(rng.below(PARTITIONS as usize)).unwrap_or(u32::MAX));
             if !self.revoking.contains(&partition) {
                 self.revoking.insert(partition);
                 let epoch = self.epochs[&partition];
@@ -416,7 +417,7 @@ fn run(exactly_once: bool) {
     }
     // The schedules did crash: a simulation without them proves little.
     assert!(
-        restarts as u64 >= seeds,
+        u64::from(restarts) >= seeds,
         "{restarts} restarts in {seeds} seeds"
     );
 }

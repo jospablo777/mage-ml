@@ -37,6 +37,15 @@ const HEAVY: &[&str] = &[
 ];
 
 const LAYERS: &[Layer] = &[
+    // Leaf crates of plain functions and constants, with no dependencies of their own:
+    // numeric conversions and hex (mage-num), MageML's mark and colors (mage-brand).
+    Layer {
+        name: "foundation",
+        crates: &["mage-brand", "mage-num"],
+        may_depend_on: &[],
+        isolated: true,
+        banned: HEAVY,
+    },
     Layer {
         name: "domain",
         crates: &[
@@ -45,7 +54,7 @@ const LAYERS: &[Layer] = &[
             "mage-stream-core",
             "mage-stream-ports",
         ],
-        may_depend_on: &["domain"],
+        may_depend_on: &["foundation", "domain"],
         isolated: false,
         banned: HEAVY,
     },
@@ -58,7 +67,7 @@ const LAYERS: &[Layer] = &[
             "mage-pg",
             "mage-ssh-tunnel",
         ],
-        may_depend_on: &["domain"],
+        may_depend_on: &["foundation", "domain"],
         isolated: true,
         banned: &[],
     },
@@ -92,14 +101,14 @@ const LAYERS: &[Layer] = &[
             "mage-ledger",
             "mage-llm",
         ],
-        may_depend_on: &["domain", "support"],
+        may_depend_on: &["foundation", "domain", "support"],
         isolated: true,
         banned: &[],
     },
     Layer {
         name: "binaries",
         crates: &["mage-console", "mage-service"],
-        may_depend_on: &["domain", "support", "adapters"],
+        may_depend_on: &["foundation", "domain", "support", "adapters"],
         isolated: true,
         banned: &[],
     },
@@ -223,7 +232,10 @@ fn the_rules_catch_each_kind_of_edge() {
         for (name, dependencies) in edges {
             graph.insert(
                 name.to_string(),
-                dependencies.iter().map(|d| d.to_string()).collect(),
+                dependencies
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             );
             for dependency in *dependencies {
                 if dependency.starts_with("mage-") {
@@ -236,9 +248,13 @@ fn the_rules_catch_each_kind_of_edge() {
     let outward = problems(&graph(&[("mage-stream-core", &["mage-connector-kafka"])]));
     assert_eq!(outward.len(), 1);
     assert!(
-        outward[0].contains("domain may depend on domain"),
+        outward[0].contains("domain may depend on foundation, domain"),
         "{outward:?}"
     );
+    // A foundation crate stays a leaf: it depends on no other layer.
+    let leaf = problems(&graph(&[("mage-num", &["mage-singer"])]));
+    assert_eq!(leaf.len(), 1, "{leaf:?}");
+    assert!(problems(&graph(&[("mage-singer", &["mage-num"])])).is_empty());
 
     let sideways = problems(&graph(&[(
         "mage-connector-kafka",

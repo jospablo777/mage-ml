@@ -55,10 +55,11 @@ impl Batcher {
 
     /// Positions that are offsets, as most sources count them.
     pub fn offsets(limits: BatchLimits, partition: PartitionId) -> Self {
-        Batcher::new(limits, partition, |n| Position::Offset(n as i64))
+        Batcher::new(limits, partition, |n| Position::Offset(n.cast_signed()))
     }
 
     /// A shorter least wait than the default 10 ms.
+    #[must_use]
     pub fn with_least_wait(mut self, least_wait: Duration) -> Self {
         self.least_wait = least_wait;
         self
@@ -115,7 +116,7 @@ impl Batcher {
         let Some(mut pending) = self.pending.take() else {
             return Ok(None);
         };
-        let records = pending.builder.len() as u32;
+        let records = u32::try_from(pending.builder.len()).unwrap_or(u32::MAX);
         let bytes = pending.builder.bytes() as u64;
         let batch = pending
             .builder

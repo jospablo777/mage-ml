@@ -1,6 +1,8 @@
 //! The connection check of a CDC source.
 
-use super::*;
+use super::{
+    Client, Config, ConnectionReport, ConnectorError, Settings, Value, classify, tls, tls_mode,
+};
 
 /// A normal (not replication) connection with the source's settings.
 pub(crate) async fn plain_client(s: &Settings, label: &str) -> Result<Client, ConnectorError> {
@@ -29,7 +31,7 @@ pub(crate) async fn plain_client(s: &Settings, label: &str) -> Result<Client, Co
                 within.as_secs()
             ))
         })?
-        .map_err(|e| classify(&format!("connecting to {label}"), e))?;
+        .map_err(|e| classify(&format!("connecting to {label}"), &e))?;
     tokio::spawn(async move {
         let _ = connection.await;
     });
@@ -90,55 +92,52 @@ pub(crate) async fn check_source_on(
             &[&s.slot],
         )
         .await?;
-    match slot {
-        Some(row) => {
-            let plugin: String = row.get(0);
-            let active: bool = row.get(1);
-            let behind: Option<i64> = row.get(2);
-            report = report.fact("replication slot", &s.slot);
-            if let Some(bytes) = behind {
-                report = report.fact("slot behind the server (bytes)", bytes);
-            }
-            if plugin != "pgoutput" {
-                report = report.fail(format!(
-                    "Slot {} uses {plugin}; the stream reads pgoutput.",
-                    s.slot
-                ));
-            }
-            if active {
-                report = report.warn(format!(
-                    "Slot {} is in use by another connection: a second reader waits for it.",
-                    s.slot
-                ));
-            }
+    if let Some(row) = slot {
+        let plugin: String = row.get(0);
+        let active: bool = row.get(1);
+        let behind: Option<i64> = row.get(2);
+        report = report.fact("replication slot", &s.slot);
+        if let Some(bytes) = behind {
+            report = report.fact("slot behind the server (bytes)", &bytes);
         }
-        None => {
-            let free: i64 = client
-                .query_one(
-                    "SELECT current_setting('max_replication_slots')::bigint - count(*) \
-                     FROM pg_replication_slots",
-                    &[],
-                )
-                .await?
-                .get(0);
-            report = if free <= 0 {
-                report.fail(format!(
-                    "Slot {} does not exist and the server has no free slot \
-                     (max_replication_slots).",
-                    s.slot
-                ))
-            } else if s.create_slot {
-                report.warn(format!(
-                    "Slot {} does not exist; the stream's first start makes it.",
-                    s.slot
-                ))
-            } else {
-                report.fail(format!(
-                    "Slot {} does not exist and create_slot is off.",
-                    s.slot
-                ))
-            };
+        if plugin != "pgoutput" {
+            report = report.fail(format!(
+                "Slot {} uses {plugin}; the stream reads pgoutput.",
+                s.slot
+            ));
         }
+        if active {
+            report = report.warn(format!(
+                "Slot {} is in use by another connection: a second reader waits for it.",
+                s.slot
+            ));
+        }
+    } else {
+        let free: i64 = client
+            .query_one(
+                "SELECT current_setting('max_replication_slots')::bigint - count(*) \
+                 FROM pg_replication_slots",
+                &[],
+            )
+            .await?
+            .get(0);
+        report = if free <= 0 {
+            report.fail(format!(
+                "Slot {} does not exist and the server has no free slot \
+                 (max_replication_slots).",
+                s.slot
+            ))
+        } else if s.create_slot {
+            report.warn(format!(
+                "Slot {} does not exist; the stream's first start makes it.",
+                s.slot
+            ))
+        } else {
+            report.fail(format!(
+                "Slot {} does not exist and create_slot is off.",
+                s.slot
+            ))
+        };
     }
     let publication = client
         .query_opt(
@@ -161,7 +160,7 @@ pub(crate) async fn check_source_on(
                 .collect();
             report = report.fact(
                 "publication",
-                format!(
+                &format!(
                     "{} ({})",
                     s.publication,
                     if all {

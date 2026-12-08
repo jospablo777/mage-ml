@@ -18,10 +18,14 @@ fn key() -> PrivateKey {
 struct Bastion {
     password: String,
     client_key: Option<PublicKey>,
-    /// Whether it forwards connections (sshd's AllowTcpForwarding).
+    /// Whether it forwards connections (sshd's `AllowTcpForwarding`).
     forwards: bool,
 }
 
+#[allow(
+    clippy::unused_async_trait_impl,
+    reason = "russh's Handler trait has async methods"
+)]
 impl server::Handler for Bastion {
     type Error = russh::Error;
 
@@ -393,7 +397,7 @@ async fn a_bastion_that_does_not_forward_says_how_to_allow_it() {
     let mut buffer = [0u8; 1];
     // Closed: the client reads the end of the stream.
     let read = tokio::time::timeout(Duration::from_secs(5), client.read(&mut buffer)).await;
-    assert!(matches!(read, Ok(Ok(0)) | Ok(Err(_))), "{read:?}");
+    assert!(matches!(read, Ok(Ok(0) | Err(_))), "{read:?}");
     let failure = tunnel.take_failure().expect("the reason is kept");
     assert!(failure.message.contains("db.internal:3306"), "{failure}");
     assert!(failure.message.contains("AllowTcpForwarding"), "{failure}");

@@ -1,6 +1,6 @@
 //! AWS for Mage's connectors without the AWS SDK: calls to services that speak AWS's JSON
 //! protocol ([`JsonApi`]: DynamoDB, and the shape Kinesis and SQS use), signed with SigV4
-//! by object_store's signer; credentials from settings, an assumed role
+//! by `object_store`'s signer; credentials from settings, an assumed role
 //! ([`assume_role::AssumedRole`]) or the environment's chain; regions and endpoints found
 //! as boto3 finds them.
 

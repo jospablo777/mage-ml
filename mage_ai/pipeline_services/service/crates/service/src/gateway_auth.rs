@@ -1,7 +1,7 @@
 //! Who a request is and whether it may read, as MageML's server decides it, for the
-//! gateway's shadow reads (gateway_shadow.rs): OAuthMiddleware's identity (the API key, then
-//! a bearer token or the session cookie, a JWT signed with JWT_SECRET) and the policies'
-//! has_at_least_viewer_role on a pipeline or the project. The gateway compares its decision
+//! gateway's shadow reads (`gateway_shadow.rs`): `OAuthMiddleware`'s identity (the API key, then
+//! a bearer token or the session cookie, a JWT signed with `JWT_SECRET`) and the policies'
+//! `has_at_least_viewer_role` on a pipeline or the project. The gateway compares its decision
 //! with the server's before a route may move to it.
 
 use std::collections::BTreeMap;
@@ -17,7 +17,7 @@ use crate::gateway_shadow::{Metadata, Raw, read_rows};
 pub struct AuthSettings {
     pub require_authentication: bool,
     pub jwt_secret: String,
-    /// OAUTH2_APPLICATION_CLIENT_ID: the only API key the middleware takes.
+    /// `OAUTH2_APPLICATION_CLIENT_ID`: the only API key the middleware takes.
     pub client_id: String,
     pub project_uuid: String,
 }
@@ -43,7 +43,7 @@ pub enum Caller {
     Open,
     /// A valid API key and no token: the public scope, which reads none of these routes.
     Public,
-    /// The middleware's error: invalid_api_key, invalid_oauth_token or expired_oauth_token.
+    /// The middleware's error: `invalid_api_key`, `invalid_oauth_token` or `expired_oauth_token`.
     Refused(&'static str),
     User(i64),
 }
@@ -123,7 +123,7 @@ pub async fn caller(
     }
 }
 
-/// has_at_least_viewer_role for a signed-in user: the owner flag, an owner role on the
+/// `has_at_least_viewer_role` for a signed-in user: the owner flag, an owner role on the
 /// project, any of the older role bits, or any access on the entity through the user's
 /// roles, whose permissions on a pipeline fall back to the project's, then the global ones.
 pub async fn may_view(
@@ -135,7 +135,7 @@ pub async fn may_view(
     Ok(viewer(metadata, settings, user).await?.may_view(entity))
 }
 
-/// What has_at_least_viewer_role reads about a user, read once for several entities.
+/// What `has_at_least_viewer_role` reads about a user, read once for several entities.
 pub struct Viewer {
     everything: bool,
     grants: BTreeMap<i64, Vec<Grant>>,
@@ -152,8 +152,8 @@ impl Viewer {
         self.everything
     }
 
-    /// The user's role on the project, named as contracts/policy_matrix.json names roles:
-    /// is_owner, then has_at_least_admin_role, editor and viewer, then `none`.
+    /// The user's role on the project, named as `contracts/policy_matrix.json` names roles:
+    /// `is_owner`, then `has_at_least_admin_role`, editor and viewer, then `none`.
     pub fn role(&self) -> &'static str {
         if self.owner_flag || self.project & OWNER != 0 {
             "owner"
@@ -276,7 +276,7 @@ fn grants(rows: &[Vec<Raw>]) -> BTreeMap<i64, Vec<Grant>> {
     by_role
 }
 
-/// User.get_access: the roles' Role.get_access, OR-ed.
+/// `User.get_access`: the roles' `Role.get_access`, OR-ed.
 fn access(
     grants: &BTreeMap<i64, Vec<Grant>>,
     entity: &str,
@@ -289,7 +289,7 @@ fn access(
         .fold(0, |a, b| a | b)
 }
 
-/// Role.get_access: the role's permissions on the entity (and id), or its parent's when it
+/// `Role.get_access`: the role's permissions on the entity (and id), or its parent's when it
 /// has none there: a pipeline's parent is the project, the project's the global ones.
 fn role_access(role: &[Grant], entity: &str, entity_id: Option<&str>, project_uuid: &str) -> i64 {
     let matching: Vec<&Grant> = role

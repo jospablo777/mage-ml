@@ -10,3 +10,6 @@ publish.workspace = true
 mage-stream-ports = { path = "../stream-ports" }
 mage-stream-core = { path = "../stream-core" }
 serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,11 +1,15 @@
 //! Exactly-once parts: a Kafka or file source whose sinks write through one transaction that
 //! commits the source's positions with them (Kafka, PostgreSQL, Iceberg or Delta).
+#![allow(
+    clippy::wildcard_imports,
+    reason = "which parent items exist depends on the features"
+)]
 
 use super::*;
 
 /// Exactly-once delivery: a Kafka or file source whose sinks, dead letters included, write
 /// through one transaction that commits the source's positions with them, a Kafka one
-/// (I-36) or a table's (EXACTLY_ONCE_POSTGRES.md, ADR-0042).
+/// (I-36) or a table's (`EXACTLY_ONCE_POSTGRES.md`, ADR-0042).
 #[cfg(any(feature = "kafka", feature = "object-store"))]
 pub(crate) fn exactly_once_parts(
     service: &Arc<Service>,
@@ -70,8 +74,8 @@ fn kafka_to_kafka_parts(
     let tap = tap_on();
     let transform = transform_session(service, pipeline, log, tap)?;
     let starts = from_savepoint(service, pipeline).map_err(|e| e.message)?;
-    let source =
-        kafka_source(pipeline, settings(service, &stream.source), starts).map_err(|e| e.message)?;
+    let source = kafka_source(pipeline, settings(service, &stream.source), starts.as_ref())
+        .map_err(|e| e.message)?;
     // Stable per instance: a restart fences the producer it replaces.
     let instance = std::env::var("MAGE_SERVICE_INSTANCE_ID")
         .or_else(|_| std::env::var("HOSTNAME"))
@@ -114,7 +118,7 @@ pub(crate) fn without_savepoint(
 
 /// PostgreSQL sinks on one database write through one PostgreSQL transaction that keeps the
 /// source's positions in `mageml_stream_positions`; the source starts each partition it is
-/// assigned where that table says (EXACTLY_ONCE_POSTGRES.md).
+/// assigned where that table says (`EXACTLY_ONCE_POSTGRES.md`).
 #[cfg(any(feature = "kafka", feature = "object-store"))]
 fn into_postgres_parts(
     service: &Arc<Service>,
@@ -278,14 +282,14 @@ fn positioned_source(
     match stream.source.kind {
         #[cfg(feature = "kafka")]
         ConnectorKind::Kafka => {
-            let source = kafka_source(pipeline, config, Some(starts)).map_err(|e| e.message)?;
+            let source = kafka_source(pipeline, config, Some(&starts)).map_err(|e| e.message)?;
             let names = source.position_names();
             Ok((Box::new(source), names))
         }
         #[cfg(feature = "object-store")]
         ConnectorKind::ObjectStorage => {
             let source =
-                file_source(service, pipeline, config, Some(starts)).map_err(|e| e.message)?;
+                file_source(service, pipeline, &config, Some(starts)).map_err(|e| e.message)?;
             let names = source.position_names();
             Ok((Box::new(source), names))
         }

@@ -58,7 +58,7 @@ impl Default for HttpSourceConfig {
         HttpSourceConfig {
             queue: 64,
             answer_within: Duration::from_secs(30),
-            dedupe_window: Duration::from_secs(24 * 3600),
+            dedupe_window: Duration::from_hours(24),
             dedupe_keys: 100_000,
             idle_after: Duration::from_millis(500),
         }
@@ -134,7 +134,7 @@ pub fn key_from_field(messages: &[Box<RawValue>], field: &str) -> Option<String>
         return Some(key);
     }
     let digest = ring::digest::digest(&ring::digest::SHA256, joined.as_bytes());
-    let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    let hex: String = mage_num::hex(digest.as_ref());
     Some(format!("{field}:sha256:{hex}"))
 }
 
@@ -221,6 +221,12 @@ impl IngestHandle {
         messages: Vec<Box<RawValue>>,
         key: Option<String>,
     ) -> Result<IngestOutcome, IngestError> {
+        enum Seen {
+            New(Answer),
+            Delivered(usize),
+            Waiting,
+        }
+
         if messages.is_empty() {
             return Err(IngestError::Empty);
         }
@@ -228,21 +234,20 @@ impl IngestHandle {
             .shared
             .closed
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
         {
             return Err(IngestError::Unavailable(reason));
         }
         let (answer, answered) = oneshot::channel();
-        enum Seen {
-            New(Answer),
-            Delivered(usize),
-            Waiting,
-        }
         let seen = match &key {
             None => Seen::New(answer),
             Some(key) => {
-                let mut keys = self.shared.keys.lock().unwrap_or_else(|p| p.into_inner());
+                let mut keys = self
+                    .shared
+                    .keys
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 keys.expire(self.config.dedupe_window, self.config.dedupe_keys);
                 match keys.states.get_mut(key) {
                     Some(KeyState::Delivered { messages, .. }) => Seen::Delivered(*messages),
@@ -264,7 +269,7 @@ impl IngestHandle {
             Seen::New(answer) => answer,
         };
         if self.shared.paused.load(Ordering::Relaxed) {
-            self.forget(&key);
+            self.forget(key.as_ref());
             return Err(IngestError::Busy {
                 retry_after: Duration::from_secs(1),
             });
@@ -275,7 +280,7 @@ impl IngestHandle {
             answer,
         };
         if self.submissions.try_send(submission).is_err() {
-            self.forget(&key);
+            self.forget(key.as_ref());
             return Err(IngestError::Busy {
                 retry_after: Duration::from_secs(1),
             });
@@ -298,9 +303,13 @@ impl IngestHandle {
         }
     }
 
-    fn forget(&self, key: &Option<String>) {
+    fn forget(&self, key: Option<&String>) {
         if let Some(key) = key {
-            let mut keys = self.shared.keys.lock().unwrap_or_else(|p| p.into_inner());
+            let mut keys = self
+                .shared
+                .keys
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if matches!(keys.states.get(key), Some(KeyState::Pending(w)) if w.is_empty()) {
                 keys.states.remove(key);
             }
@@ -383,7 +392,7 @@ impl HttpSource {
             },
             first: Position::Offset(first),
             last: Position::Offset(last),
-            records: submission.messages.len() as u32,
+            records: u32::try_from(submission.messages.len()).unwrap_or(u32::MAX),
             bytes,
         };
         self.seq += 1;
@@ -402,7 +411,11 @@ impl HttpSource {
     /// Answers every request still waiting, as the stream will not deliver them.
     fn fail_all(&mut self, reason: &str) {
         let error = IngestError::Unavailable(reason.to_string());
-        let mut keys = self.shared.keys.lock().unwrap_or_else(|p| p.into_inner());
+        let mut keys = self
+            .shared
+            .keys
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (_, request) in std::mem::take(&mut self.in_flight) {
             if let Some(key) = &request.key {
                 keys.fail(key, &error);
@@ -442,7 +455,11 @@ impl Source for HttpSource {
                     ));
                 };
                 let done: Vec<i64> = self.in_flight.range(..=through).map(|(k, _)| *k).collect();
-                let mut keys = self.shared.keys.lock().unwrap_or_else(|p| p.into_inner());
+                let mut keys = self
+                    .shared
+                    .keys
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 for last in done {
                     let request = self.in_flight.remove(&last).expect("listed above");
                     debug_assert_eq!(request.last, last);
@@ -477,7 +494,11 @@ impl Source for HttpSource {
 
     fn failed(&mut self, reason: &str) {
         let reason = format!("the stream stopped: {reason}");
-        *self.shared.closed.lock().unwrap_or_else(|p| p.into_inner()) = Some(reason.clone());
+        *self
+            .shared
+            .closed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(reason.clone());
         while let Ok(submission) = self.submissions.try_recv() {
             let _ = submission
                 .answer
@@ -488,7 +509,11 @@ impl Source for HttpSource {
 
     fn close(&mut self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            *self.shared.closed.lock().unwrap_or_else(|p| p.into_inner()) =
+            *self
+                .shared
+                .closed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
                 Some("the service is stopping".into());
             self.submissions.close();
             while let Ok(submission) = self.submissions.try_recv() {
@@ -680,7 +705,7 @@ mod tests {
 
         match waiting.await.unwrap() {
             Err(IngestError::Unavailable(reason)) => {
-                assert!(reason.contains("rejected"), "{reason}")
+                assert!(reason.contains("rejected"), "{reason}");
             }
             other => panic!("{other:?}"),
         }

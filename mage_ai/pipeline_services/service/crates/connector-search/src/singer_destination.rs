@@ -29,6 +29,7 @@
 //! it as a whole document, which the cluster refused).
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -183,12 +184,12 @@ impl BulkSettings {
         for (key, value) in pairs {
             match key.as_str() {
                 "max_chunk_bytes" => {
-                    settings.max_chunk_bytes = (number(key, value)? as usize).max(1);
+                    settings.max_chunk_bytes = mage_num::f64_to_usize(number(key, value)?).max(1);
                 }
-                "max_retries" => settings.max_retries = number(key, value)? as u32,
+                "max_retries" => settings.max_retries = mage_num::f64_to_u32(number(key, value)?),
                 "initial_backoff" => settings.initial_backoff = number(key, value)?,
                 "max_backoff" => settings.max_backoff = number(key, value)?,
-                "thread_count" => threads = (number(key, value)? as usize).max(1),
+                "thread_count" => threads = mage_num::f64_to_usize(number(key, value)?).max(1),
                 "use_parallel" => parallel = value.truthy(),
                 taken if BULK_TAKEN.contains(&taken) => {}
                 other => notices.push(format!(
@@ -203,7 +204,7 @@ impl BulkSettings {
 
     /// `streaming_bulk`'s wait before retry `attempt` (from 1).
     fn backoff(&self, attempt: u32) -> Duration {
-        let seconds = self.initial_backoff * 2f64.powi(attempt.saturating_sub(1) as i32);
+        let seconds = self.initial_backoff * 2f64.powi(attempt.saturating_sub(1).cast_signed());
         Duration::from_secs_f64(seconds.min(self.max_backoff))
     }
 }
@@ -429,7 +430,7 @@ impl SingerSearch {
                 .bytes()
                 .await
                 .map_err(|e| SingerError::Retryable(format!("{label} at {}: {e}", self.url)))?;
-            if !(200..300).contains(&status) && !(answered_400 && status == 400) {
+            if !((200..300).contains(&status) || (answered_400 && status == 400)) {
                 let text = String::from_utf8_lossy(&bytes[..bytes.len().min(2000)]).to_string();
                 let message = format!("{label} answered {status} to {method} {path}: {text}");
                 return Err(if status == 429 || status >= 500 {
@@ -662,7 +663,7 @@ fn encode_index(index: &str) -> String {
         if byte.is_ascii_alphanumeric() || b"-_.+".contains(&byte) {
             out.push(byte as char);
         } else {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(out, "%{byte:02X}");
         }
     }
     out
@@ -686,8 +687,7 @@ fn jinja_value(value: &PyValue) -> minijinja::Value {
 fn today() -> (i64, u32, u32) {
     let days = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64 / 86_400)
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_secs().cast_signed() / 86_400);
     // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -695,8 +695,8 @@ fn today() -> (i64, u32, u32) {
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let day = u32::try_from((doy - (153 * mp + 2) / 5 + 1).max(0)).unwrap_or(u32::MAX);
+    let month = u32::try_from((if mp < 10 { mp + 3 } else { mp - 9 }).max(0)).unwrap_or(u32::MAX);
     let year = yoe + era * 400 + i64::from(month <= 2);
     (year, month, day)
 }
@@ -843,13 +843,13 @@ impl SdkWriter for SingerSearch {
     }
 }
 
-/// The JSONPath forms `jsonpath_ng.parse` reads (the Python programs' parser): an optional
+/// The `JSONPath` forms `jsonpath_ng.parse` reads (the Python programs' parser): an optional
 /// `$`, names after dots (`a.b`, `$.a.b`, `'a b'`, `['a']`), `[n]`, slices (`[1:]`,
 /// `[::2]`, `[*]`), `*` (a dict's values) and recursive descent (`$..id`, `a..b`). As
-/// jsonpath_ng: a slice of a value that is not a list slices a list of the value (so `[*]`
+/// `jsonpath_ng`: a slice of a value that is not a list slices a list of the value (so `[*]`
 /// of a dict is the dict, and of null nothing), and `..` applies the
 /// next step at the value and at every value under it, in order. Filters (`[?(...)]`, which
-/// jsonpath_ng.parse refused too) and `..` before a bracket (which it failed on) are
+/// `jsonpath_ng.parse` refused too) and `..` before a bracket (which it failed on) are
 /// refused by name.
 #[derive(Debug, Clone)]
 pub struct Path {
@@ -995,7 +995,7 @@ impl Path {
         })
     }
 
-    /// The values the path reaches in `value`, in jsonpath_ng's order.
+    /// The values the path reaches in `value`, in `jsonpath_ng`'s order.
     pub fn find<'a>(&self, value: &'a PyValue) -> Vec<&'a PyValue> {
         let mut current = vec![value];
         for step in &self.steps {
@@ -1016,7 +1016,7 @@ fn sliced<'a>(
     end: Option<i64>,
     step: Option<i64>,
 ) -> Vec<&'a PyValue> {
-    let n = items.len() as i64;
+    let n = i64::try_from(items.len()).unwrap_or(i64::MAX);
     let step = step.unwrap_or(1);
     let bound = |x: i64, low: i64, high: i64| {
         let x = if x < 0 { x + n } else { x };
@@ -1027,14 +1027,14 @@ fn sliced<'a>(
         let mut i = start.map_or(0, |s| bound(s, 0, n));
         let stop = end.map_or(n, |e| bound(e, 0, n));
         while i < stop {
-            out.push(items[i as usize]);
+            out.push(items[usize::try_from(i).unwrap_or(0)]);
             i += step;
         }
     } else {
         let mut i = start.map_or(n - 1, |s| bound(s, -1, n - 1));
         let stop = end.map_or(-1, |e| bound(e, -1, n - 1));
         while i > stop {
-            out.push(items[i as usize]);
+            out.push(items[usize::try_from(i).unwrap_or(0)]);
             i += step;
         }
     }
@@ -1050,7 +1050,11 @@ fn apply<'a>(step: &Step, value: &'a PyValue, out: &mut Vec<&'a PyValue>) {
         }
         Step::Index(i) => {
             if let PyValue::List(items) = value {
-                let at = if *i < 0 { items.len() as i64 + i } else { *i };
+                let at = if *i < 0 {
+                    i64::try_from(items.len()).unwrap_or(i64::MAX) + i
+                } else {
+                    *i
+                };
                 if let Some(item) = usize::try_from(at).ok().and_then(|at| items.get(at)) {
                     out.push(item);
                 }

@@ -1,6 +1,6 @@
 //! Keyed state of a stream block: a JSON value and a timer per key, per partition. The
 //! block gets the values and timers of each batch's keys, and the keys whose timers fired,
-//! and sends back what it changed (stream_python.rs, stream_rust.rs).
+//! and sends back what it changed (`stream_python.rs`, `stream_rust.rs`).
 //!
 //! A timer is a time in milliseconds: event time when the stream has `time`, else the time
 //! batches arrive. It fires when a batch of its partition moves the watermark (or the
@@ -8,11 +8,11 @@
 //! and removes the timer unless the block sets it again. Timers fire with batches, so their
 //! outputs and changes commit with the batch's positions.
 //!
-//! Saved with the positions it reflects, as windows are (stream_window.rs): each batch's
+//! Saved with the positions it reflects, as windows are (`stream_window.rs`): each batch's
 //! changes are kept with the batch's last position, and before the source commits a position
 //! the changes through it are applied to the saved state, written to
 //! `<data>/state/<pipeline>/<block>/partition-<n>.json`, or in the object store of
-//! MAGE_SERVICE_STATE_URL (state_files.rs). A restart loads it and, with offsets, skips the
+//! `MAGE_SERVICE_STATE_URL` (`state_files.rs`). A restart loads it and, with offsets, skips the
 //! messages it already holds.
 //!
 //! After a partition's first save, a save writes only what the committed batches changed,
@@ -181,7 +181,9 @@ pub struct Found {
 /// A key's current value and timer, from the partitions the view holds; changes of batches
 /// not yet committed included.
 pub fn lookup(view: &StateView, key: &str) -> Option<Found> {
-    let partitions = view.read().unwrap_or_else(|p| p.into_inner());
+    let partitions = view
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     partitions.iter().find_map(|(partition, state)| {
         let value = state.current.get(key).cloned();
         let timer = state.timers.get(key).copied();
@@ -195,7 +197,9 @@ pub fn lookup(view: &StateView, key: &str) -> Option<Found> {
 
 /// Per partition the view holds: its keys with a value and its timers.
 pub fn counts(view: &StateView) -> Vec<(u32, usize, usize)> {
-    let partitions = view.read().unwrap_or_else(|p| p.into_inner());
+    let partitions = view
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     partitions
         .iter()
         .map(|(partition, state)| (*partition, state.current.len(), state.timers.len()))
@@ -262,7 +266,10 @@ impl KeyedState {
     /// Runs `f` on the partition's state, loaded from its file the first time.
     fn with<T>(&self, partition: u32, f: impl FnOnce(&mut Partition) -> T) -> Result<T, String> {
         let file = Self::file(partition);
-        let mut partitions = self.partitions.write().unwrap_or_else(|p| p.into_inner());
+        let mut partitions = self
+            .partitions
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let state = match partitions.entry(partition) {
             std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::btree_map::Entry::Vacant(entry) => {
@@ -433,7 +440,10 @@ impl KeyedState {
     /// and removes the change files it holds.
     fn fold(&mut self, partition: u32) -> Result<(), String> {
         let prepared = {
-            let mut partitions = self.partitions.write().unwrap_or_else(|p| p.into_inner());
+            let mut partitions = self
+                .partitions
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(state) = partitions.get_mut(&partition) else {
                 return Ok(());
             };
@@ -457,7 +467,10 @@ impl KeyedState {
             .into_iter()
             .filter(|seq| log.remove(&Self::change_file(*seq)).is_ok())
             .collect();
-        let mut partitions = self.partitions.write().unwrap_or_else(|p| p.into_inner());
+        let mut partitions = self
+            .partitions
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(state) = partitions.get_mut(&partition) {
             state.state_bytes = bytes.len();
             state.change_files.retain(|seq| !removed.contains(seq));
@@ -474,7 +487,10 @@ impl KeyedState {
         }
         let mut long = Vec::new();
         {
-            let mut partitions = self.partitions.write().unwrap_or_else(|p| p.into_inner());
+            let mut partitions = self
+                .partitions
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             for commit in commits {
                 let Some(state) = partitions.get_mut(&commit.partition.0) else {
                     continue;
@@ -572,7 +588,10 @@ impl KeyedState {
             let partition = commit.partition.0;
             // The file is written outside the lock; the API keeps reading meanwhile.
             let write = {
-                let mut partitions = self.partitions.write().unwrap_or_else(|p| p.into_inner());
+                let mut partitions = self
+                    .partitions
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let Some(state) = partitions.get_mut(&partition) else {
                     continue;
                 };
@@ -639,14 +658,12 @@ impl KeyedState {
                             logged = Some(Write::Change(state.seq, bytes));
                         }
                     }
-                    match logged {
-                        Some(write) => write,
-                        None => {
-                            state.saved.through = Some(state.seq);
-                            let bytes =
-                                serde_json::to_vec(&state.saved).map_err(|e| e.to_string())?;
-                            Write::Whole(bytes, state.change_files.clone())
-                        }
+                    if let Some(write) = logged {
+                        write
+                    } else {
+                        state.saved.through = Some(state.seq);
+                        let bytes = serde_json::to_vec(&state.saved).map_err(|e| e.to_string())?;
+                        Write::Whole(bytes, state.change_files.clone())
                     }
                 }
             };
@@ -675,7 +692,7 @@ impl KeyedState {
             if let Some(state) = self
                 .partitions
                 .write()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get_mut(&partition)
             {
                 state.unwritten = false;
@@ -704,7 +721,7 @@ impl KeyedState {
     pub fn revoked(&mut self, partition: u32) {
         self.partitions
             .write()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&partition);
     }
 }
@@ -752,7 +769,7 @@ pub struct Outgoing {
     pub watermark: Option<i64>,
 }
 
-/// A batch's messages sorted for a block runner (stream_python.rs, stream_rust.rs).
+/// A batch's messages sorted for a block runner (`stream_python.rs`, `stream_rust.rs`).
 pub struct Admitted {
     pub partition: u32,
     /// The rows of the batch that run, in order.
@@ -768,7 +785,7 @@ pub struct Admitted {
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 impl BlockStates {
@@ -821,7 +838,7 @@ impl BlockStates {
             .map(|(_, field, _)| field.as_str())
     }
 
-    /// Exactly-once delivery for every block's state (KeyedState::exactly_once).
+    /// Exactly-once delivery for every block's state (`KeyedState::exactly_once`).
     pub fn exactly_once(mut self, on: bool) -> BlockStates {
         self.blocks = self
             .blocks
@@ -834,7 +851,7 @@ impl BlockStates {
     /// The last position the state holds in the partition, when positions are stable: a
     /// message at or before it was run before a restart and is not run again. `first` is
     /// the batch's first message position: with exactly-once, the state of a transaction
-    /// that did not commit gives way to the committed one first (KeyedState::reconcile).
+    /// that did not commit gives way to the committed one first (`KeyedState::reconcile`).
     pub fn held(&mut self, partition: u32, first: Option<i64>) -> Result<Option<i64>, String> {
         if let Some(first) = first {
             for (_, _, store) in &mut self.blocks {
@@ -898,8 +915,8 @@ impl BlockStates {
     pub fn batch(&self) -> BatchKeys {
         BatchKeys {
             last: None,
-            keys: vec![Default::default(); self.blocks.len()],
-            fired: vec![Default::default(); self.blocks.len()],
+            keys: vec![BTreeSet::default(); self.blocks.len()],
+            fired: vec![BTreeMap::default(); self.blocks.len()],
             watermark: None,
         }
     }
@@ -1139,7 +1156,7 @@ mod tests {
     fn the_change_log_is_folded_into_the_whole_state() {
         let dir = tempfile::tempdir().unwrap();
         let mut state = KeyedState::new(dir.path().to_path_buf());
-        for at in 1..=(MAX_CHANGE_FILES as i64 + 5) {
+        for at in 1..=(i64::try_from(MAX_CHANGE_FILES).unwrap_or(i64::MAX) + 5) {
             state
                 .apply(0, Some(at), values(&[("n", Some(json!(at)))]))
                 .unwrap();
@@ -1154,7 +1171,7 @@ mod tests {
         assert!(saved["through"].as_u64().unwrap() >= MAX_CHANGE_FILES as u64);
 
         let mut restarted = KeyedState::new(dir.path().to_path_buf());
-        let last = MAX_CHANGE_FILES as i64 + 5;
+        let last = i64::try_from(MAX_CHANGE_FILES).unwrap_or(i64::MAX) + 5;
         assert_eq!(restarted.applied(0).unwrap(), Some(last));
         assert_eq!(
             Value::Object(restarted.slice(0, &["n".to_string()]).unwrap()),
@@ -1254,7 +1271,7 @@ mod tests {
         // holds before it is folded; the restart reads again from the save not committed.
         let dir = tempfile::tempdir().unwrap();
         let mut state = KeyedState::new(dir.path().to_path_buf()).exactly_once(true);
-        let last = MAX_CHANGE_FILES as i64 + 40;
+        let last = i64::try_from(MAX_CHANGE_FILES).unwrap_or(i64::MAX) + 40;
         for at in 0..=last {
             state
                 .apply(0, Some(at), values(&[("n", Some(json!(at + 1)))]))
@@ -1280,9 +1297,9 @@ mod tests {
                 &std::fs::read(dir.path().join("partition-0.json")).unwrap(),
             )
             .unwrap();
-            let through = saved["through"].as_u64().unwrap() as i64;
+            let through = saved["through"].as_u64().unwrap().cast_signed();
             // The files after the whole one, without the dropped save.
-            (last - through) as usize
+            usize::try_from(last - through).unwrap_or(0)
         });
     }
 
@@ -1646,7 +1663,7 @@ mod save_cost {
     use serde_json::json;
 
     #[test]
-    #[ignore]
+    #[ignore = "a measurement: run with --release -- --ignored --nocapture"]
     fn a_commit_costs_the_same_with_more_keys() {
         for (keys, exactly_once) in [
             (10_000usize, false),
@@ -1702,9 +1719,8 @@ mod save_cost {
                 times.push(t.elapsed().as_secs_f64() * 1000.0);
                 state.transaction_committed(&[c(b)]);
             }
-            let size = std::fs::metadata(dir.path().join("partition-0.json"))
-                .map(|m| m.len())
-                .unwrap_or(0);
+            let size =
+                std::fs::metadata(dir.path().join("partition-0.json")).map_or(0, |m| m.len());
             let t = std::time::Instant::now();
             let mut again = KeyedState::new(dir.path().to_path_buf());
             again.applied(0).unwrap();

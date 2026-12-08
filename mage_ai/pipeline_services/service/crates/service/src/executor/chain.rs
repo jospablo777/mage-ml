@@ -1,8 +1,14 @@
 //! A chain of blocks run as one task: one R session, one Rust program, or compiled SQL.
 
-use super::*;
+use super::{
+    Arc, Attempt, Block, BlockFailure, BlockOutcome, BlockStatus, CancellationToken,
+    ChainBlockResult, ChainKind, Duration, HashMap, Map, Outcome, PathBuf, RunLog, Service,
+    SpanContext, Value, WorkerError, attempt_span, chain_block_message, json, keep_outputs,
+    kept_outputs, output_records, python_input, read_result, rendered_io_config, run_rust_binary,
+    rust_failure, rust_inputs, sanitize, test_failures, worker_block,
+};
 
-/// A chain of Rust blocks (rust_chains) run as one process. Every block keeps its block
+/// A chain of Rust blocks (`rust_chains`) run as one process. Every block keeps its block
 /// run: the chain's attempts start them all, and each finishes with its own time.
 /// A chain attempt: the last block's outputs and each block's part, or the failure and the
 /// block it names.
@@ -103,7 +109,10 @@ impl ChainTask {
             let ran = self.run_once(timeout, span.traceparent()).await;
             self.finish_lineage(lineage, &ran);
             match &ran {
-                Ok((records, _)) => span.set("mage.outputs", records.len() as i64),
+                Ok((records, _)) => span.set(
+                    "mage.outputs",
+                    i64::try_from(records.len()).unwrap_or(i64::MAX),
+                ),
                 Err((failure, block)) => {
                     if let Some(block) = block {
                         span.set("mage.block", block.clone());
@@ -123,8 +132,9 @@ impl ChainTask {
                     let mut boundary = chain_finished;
                     for position in (1..self.blocks.len()).rev() {
                         let part = seconds.get(position).map_or(0.0, |p| p.seconds);
-                        boundary = (boundary - chrono::Duration::microseconds((part * 1e6) as i64))
-                            .max(chain_started);
+                        boundary = (boundary
+                            - chrono::Duration::microseconds(mage_num::f64_to_i64(part * 1e6)))
+                        .max(chain_started);
                         starts[position] = boundary;
                     }
                     for (position, block) in self.blocks.iter().enumerate() {
@@ -136,8 +146,7 @@ impl ChainTask {
                             .iter()
                             .zip(&seconds[position.min(seconds.len())..])
                             .find(|(_, part)| !part.planned)
-                            .map(|(b, _)| b.uuid.as_str())
-                            .unwrap_or(tail.uuid.as_str());
+                            .map_or(tail.uuid.as_str(), |(b, _)| b.uuid.as_str());
                         let block_finished = if last {
                             chain_finished
                         } else {
@@ -222,8 +231,8 @@ impl ChainTask {
                         &format!("Retrying the chain in {delay:.1} s."),
                     );
                     tokio::select! {
-                        _ = tokio::time::sleep(Duration::from_secs_f64(delay)) => {}
-                        _ = self.cancel.cancelled() => break,
+                        () = tokio::time::sleep(Duration::from_secs_f64(delay)) => {}
+                        () = self.cancel.cancelled() => break,
                     }
                 }
             }

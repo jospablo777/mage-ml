@@ -5,12 +5,12 @@
 //! stream's state after the sinks (the source's [`PositionRecord`]). A restart reads each
 //! shard after its saved sequence. Shards of the stream at the first start begin at LATEST,
 //! as MageML's Python source begins; shards found later (a reshard's children) begin at
-//! TRIM_HORIZON, so nothing between the split and the time they are found is lost. A child
+//! `TRIM_HORIZON`, so nothing between the split and the time they are found is lost. A child
 //! shard is read once its parents are read to their end, so records of a key stay in order.
 //! The shard list is read again every 30 seconds. The Python source read the shards of its
 //! start only and stopped when they closed.
 //!
-//! Reading: GetRecords per shard, at most 5 calls a second a shard (Kinesis' limit), a shard
+//! Reading: `GetRecords` per shard, at most 5 calls a second a shard (Kinesis' limit), a shard
 //! with nothing new asked again after a second; a throttled shard backs off; an expired
 //! iterator is made again after the last record delivered.
 
@@ -109,6 +109,7 @@ impl KinesisSource {
         })
     }
 
+    #[must_use]
     pub fn with_position_record(mut self, record: Arc<dyn PositionRecord>) -> KinesisSource {
         self.record = Some(record);
         self
@@ -219,22 +220,21 @@ impl KinesisSource {
             .delivered
             .clone()
             .or_else(|| self.saved.get(id).cloned());
-        let body = match after {
-            Some(sequence) => json!({
+        let body = if let Some(sequence) = after {
+            json!({
                 "StreamName": self.stream, "ShardId": id,
                 "ShardIteratorType": "AFTER_SEQUENCE_NUMBER",
                 "StartingSequenceNumber": sequence,
-            }),
-            None => {
-                let first = self
-                    .first_shards
-                    .as_ref()
-                    .is_some_and(|f| f.iter().any(|s| s == id));
-                json!({
-                    "StreamName": self.stream, "ShardId": id,
-                    "ShardIteratorType": if first { "LATEST" } else { "TRIM_HORIZON" },
-                })
-            }
+            })
+        } else {
+            let first = self
+                .first_shards
+                .as_ref()
+                .is_some_and(|f| f.iter().any(|s| s == id));
+            json!({
+                "StreamName": self.stream, "ShardId": id,
+                "ShardIteratorType": if first { "LATEST" } else { "TRIM_HORIZON" },
+            })
         };
         match self.api.call("GetShardIterator", &body).await {
             Ok(answer) => Ok(answer
@@ -247,7 +247,7 @@ impl KinesisSource {
         }
     }
 
-    /// One GetRecords call on a shard that is due; false when no shard was due.
+    /// One `GetRecords` call on a shard that is due; false when no shard was due.
     async fn read_one(&mut self) -> Result<bool, ConnectorError> {
         let now = Instant::now();
         if self.ready.is_empty() {
@@ -263,12 +263,11 @@ impl KinesisSource {
             return Ok(false);
         };
         if self.shards[&id].iterator.is_none() {
-            match self.iterator(&id).await? {
-                Some(iterator) => self.shards.get_mut(&id).unwrap().iterator = Some(iterator),
-                None => {
-                    self.shards.get_mut(&id).unwrap().finished = true;
-                    return Ok(true);
-                }
+            if let Some(iterator) = self.iterator(&id).await? {
+                self.shards.get_mut(&id).unwrap().iterator = Some(iterator);
+            } else {
+                self.shards.get_mut(&id).unwrap().finished = true;
+                return Ok(true);
             }
         }
         let iterator = self.shards[&id].iterator.clone().unwrap();
@@ -316,7 +315,7 @@ impl KinesisSource {
             let timestamp = record
                 .get("ApproximateArrivalTimestamp")
                 .and_then(Value::as_f64)
-                .map(|seconds| (seconds * 1000.0) as i64);
+                .map(|seconds| mage_num::f64_to_i64(seconds * 1000.0));
             let envelope = Envelope {
                 key: record
                     .get("PartitionKey")
@@ -325,7 +324,7 @@ impl KinesisSource {
                 value,
                 headers: Vec::new(),
                 partition: PARTITION.0,
-                position: Some(position as i64),
+                position: Some(position.cast_signed()),
                 timestamp,
             };
             self.batch.push(&envelope, position);
@@ -339,12 +338,11 @@ impl KinesisSource {
         {
             shard.delivered = Some(last.to_string());
         }
-        match answer.get("NextShardIterator").and_then(Value::as_str) {
-            Some(next) => shard.iterator = Some(next.to_string()),
-            None => {
-                shard.iterator = None;
-                shard.finished = true;
-            }
+        if let Some(next) = answer.get("NextShardIterator").and_then(Value::as_str) {
+            shard.iterator = Some(next.to_string());
+        } else {
+            shard.iterator = None;
+            shard.finished = true;
         }
         let behind = answer
             .get("MillisBehindLatest")
@@ -406,7 +404,7 @@ impl Source for KinesisSource {
                         "Kinesis acknowledges record positions",
                     ));
                 };
-                let later = self.pending.split_off(&(last as u64 + 1));
+                let later = self.pending.split_off(&(last.cast_unsigned() + 1));
                 let done = std::mem::replace(&mut self.pending, later);
                 for (shard, sequence) in done.into_values() {
                     let newer = self

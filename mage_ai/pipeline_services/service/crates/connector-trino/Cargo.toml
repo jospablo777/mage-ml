@@ -11,3 +11,6 @@ mage-singer = { path = "../singer" }
 serde_json.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 base64 = "0.23"
+
+[lints]
+workspace = true

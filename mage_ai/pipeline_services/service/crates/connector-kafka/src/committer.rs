@@ -16,6 +16,8 @@ pub(crate) struct Committer {
 // poll thread drains it.
 unsafe impl Send for Committer {}
 
+// SAFETY: as for Send: librdkafka locks the queue itself, and the Rust side only reads the
+// pointer.
 unsafe impl Sync for Committer {}
 
 impl Committer {
@@ -64,8 +66,13 @@ impl Committer {
                 }
                 let list = rd::rd_kafka_event_topic_partition_list(event);
                 if rd::rd_kafka_event_error(event) == NO_ERROR && !list.is_null() {
-                    let elements = std::slice::from_raw_parts((*list).elems, (*list).cnt as usize);
-                    let mut table = table.lock().unwrap_or_else(|p| p.into_inner());
+                    let elements = std::slice::from_raw_parts(
+                        (*list).elems,
+                        usize::try_from((*list).cnt).unwrap_or(0),
+                    );
+                    let mut table = table
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     for element in elements {
                         if element.err == NO_ERROR && element.offset >= 0 {
                             let topic = CStr::from_ptr(element.topic).to_string_lossy();
@@ -107,7 +114,8 @@ pub(crate) fn commit_within(
         let result =
             match rd::rd_kafka_commit_queue(rk, list.ptr(), queue, None, std::ptr::null_mut()) {
                 NO_ERROR => {
-                    let millis = within.as_millis().min(i32::MAX as u128) as i32;
+                    let millis =
+                        i32::try_from(within.as_millis().min(i32::MAX as u128)).unwrap_or(i32::MAX);
                     let event = rd::rd_kafka_queue_poll(queue, millis);
                     if event.is_null() {
                         Err(format!("no answer within {} seconds", within.as_secs()))

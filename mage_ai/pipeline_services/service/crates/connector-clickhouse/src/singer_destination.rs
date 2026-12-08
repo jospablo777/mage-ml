@@ -1,7 +1,7 @@
 //! The ClickHouse Singer destination (ADR-0050): what `destinations/clickhouse` wrote,
 //! through the engine's singer-sdk driver ([`mage_singer::sdk`]).
 //!
-//! The table is made as the Python destination made it (the same column types, MergeTree
+//! The table is made as the Python destination made it (the same column types, `MergeTree`
 //! with the key properties as its primary key, `allow_nullable_key`), or given the columns
 //! it lacks; a column of another type is refused. Rows go over ClickHouse's HTTP interface
 //! as the Values text clickhouse-sqlalchemy's driver sent ([`mage_singer::clickhouse::
@@ -33,7 +33,7 @@ use mage_singer::{PyValue, SingerError};
 pub struct SingerClickHouse {
     agent: ureq::Agent,
     url: Url,
-    /// `hard_delete` (default true): ACTIVATE_VERSION deletes older versions' rows; false
+    /// `hard_delete` (default true): `ACTIVATE_VERSION` deletes older versions' rows; false
     /// sets their `_sdc_deleted_at`.
     hard_delete: bool,
     /// This run's id and the batches it wrote: each insert's deduplication token, the same
@@ -68,7 +68,7 @@ fn percent_decode(text: &str) -> String {
             && i + 2 < bytes.len()
             && let (Some(high), Some(low)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
         {
-            out.push((high * 16 + low) as u8);
+            out.push(u8::try_from(high * 16 + low).unwrap_or(u8::MAX));
             i += 3;
             continue;
         }
@@ -577,7 +577,7 @@ impl SingerClickHouse {
             .collect())
     }
 
-    /// A plain MergeTree table made before (by an earlier version, or Python) remembers no
+    /// A plain `MergeTree` table made before (by an earlier version, or Python) remembers no
     /// inserts, so a batch sent again after a lost answer was kept twice (I-869): it gets a
     /// deduplication window. Replicated tables have one; one the user cannot alter is left.
     fn deduplicating(&self, table: &str, full: &str) {

@@ -1,6 +1,6 @@
 //! Prometheus metrics: counts and durations, never data.
 
-use super::*;
+use super::{ApiResult, AppState, BUCKETS, IntoResponse, Response, RunStatus, State, header};
 
 pub(crate) async fn metrics(State(state): State<AppState>) -> ApiResult<Response> {
     use std::fmt::Write;
@@ -31,7 +31,7 @@ pub(crate) async fn metrics(State(state): State<AppState>) -> ApiResult<Response
     let streams: Vec<(String, crate::stream::StreamStatus)> = service
         .streams
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .iter()
         .map(|(k, v)| (k.clone(), v.lock().map(|s| s.clone()).unwrap_or_default()))
         .collect();
@@ -132,7 +132,7 @@ pub(crate) async fn metrics(State(state): State<AppState>) -> ApiResult<Response
         let _ = writeln!(out, "# HELP mage_service_stream_up 1 while a stream runs.");
         let _ = writeln!(out, "# TYPE mage_service_stream_up gauge");
         for (pipeline, s) in &streams {
-            let up = matches!(s.state, crate::stream::StreamState::Running) as u8;
+            let up = u8::from(matches!(s.state, crate::stream::StreamState::Running));
             let _ = writeln!(
                 out,
                 "mage_service_stream_up{{pipeline=\"{}\"}} {up}",

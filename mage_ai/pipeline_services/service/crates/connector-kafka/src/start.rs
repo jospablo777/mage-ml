@@ -1,7 +1,11 @@
 //! Where a read starts and ends: start positions handed over, committed offsets, and the
-//! bounds of a bounded read (stop_at).
+//! bounds of a bounded read (`stop_at`).
 
-use super::*;
+use super::{
+    AssignmentEpoch, BTreeMap, BaseConsumer, ConnectorError, Consumer, ConsumerContext, Duration,
+    Instant, KafkaConsumer, KafkaError, Mutex, Offset, RDKafkaErrorCode, StartPositions, Table,
+    TopicPartitionList, Value, claim_starts, connector_error,
+};
 
 /// Assigns Mage's `offset.partitions` to the consumer. Each starts where the consumer group
 /// committed, or where `offset` says when the group has nothing for it: Mage seeks at every
@@ -23,9 +27,22 @@ pub(crate) fn assign_from(
                     .as_str()
                     .ok_or_else(|| fatal("a partition has no topic"))?
                     .to_string(),
-                p["partition"]
-                    .as_i64()
-                    .ok_or_else(|| fatal("a partition has no number"))? as i32,
+                i32::try_from(
+                    p["partition"]
+                        .as_i64()
+                        .ok_or_else(|| fatal("a partition has no number"))?,
+                )
+                .unwrap_or(
+                    if (p["partition"]
+                        .as_i64()
+                        .ok_or_else(|| fatal("a partition has no number"))?)
+                        < 0
+                    {
+                        i32::MIN
+                    } else {
+                        i32::MAX
+                    },
+                ),
             ))
         })
         .collect::<Result<_, ConnectorError>>()?;
@@ -92,7 +109,9 @@ pub(crate) fn assign_from(
         claim_starts(kept, &mut starts)?;
     }
     consumer.assign(&starts).map_err(connector_error)?;
-    let mut table = table.lock().unwrap_or_else(|p| p.into_inner());
+    let mut table = table
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let assigned = partitions
         .iter()
         .map(|(topic, partition)| {
@@ -123,7 +142,7 @@ pub(crate) fn coordinator_not_ready(error: &KafkaError) -> bool {
 
 /// The group's committed offsets of the partitions, retried while its coordinator is not
 /// ready (up to [`COORDINATOR_WITHIN`]): a stream started with a new group failed at once
-/// with NotCoordinator and never started.
+/// with `NotCoordinator` and never started.
 pub(crate) fn committed_offsets<C: ConsumerContext>(
     consumer: &BaseConsumer<C>,
     list: &TopicPartitionList,
@@ -241,7 +260,11 @@ pub(crate) fn bounds_of(
                 let found = consumer
                     .offsets_for_times(asked, within)
                     .map_err(connector_error)?;
-                match found.elements().first().map(|e| e.offset()) {
+                match found
+                    .elements()
+                    .first()
+                    .map(rdkafka::topic_partition_list::TopicPartitionListElem::offset)
+                {
                     Some(Offset::Offset(n)) if n >= 0 => n,
                     // No message at or after the time: everything up to now.
                     _ => high,
@@ -250,7 +273,7 @@ pub(crate) fn bounds_of(
         };
         let id = table
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .id(topic, partition);
         bounds.insert(id, Bound { end, next });
     }

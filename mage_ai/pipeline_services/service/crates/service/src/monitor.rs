@@ -8,7 +8,8 @@
 //! The run log has a summary of each monitor, the block's output folder `monitors.json`,
 //! and `/metrics` the last result of each monitor and the value of each check. A failed
 //! monitor fails the block only with `fail_block`, without retries: the same data fails
-//! the same checks. Evidently and NannyML, which run in MageML's Python, are not run.
+//! the same checks. Evidently and `NannyML`, which run in MageML's Python, are not run.
+use std::fmt::Write as _;
 use std::path::Path;
 
 use mage_service_core::manifest::Block;
@@ -65,6 +66,10 @@ pub async fn check_blocking(
 }
 
 #[cfg(not(feature = "checks"))]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the signature of the checks build, which can fail"
+)]
 fn check(
     _service: &Service,
     _pipeline: &str,
@@ -109,7 +114,7 @@ fn check(
         };
         let text = summary(&record);
         match record["result"].as_str() {
-            Some("pass") | Some("hold") => log.info(Some(&block.uuid), &text),
+            Some("pass" | "hold") => log.info(Some(&block.uuid), &text),
             _ => log.warn(Some(&block.uuid), &text),
         }
         service.observe_monitor(pipeline, &block.uuid, &monitor.name, &record);
@@ -200,13 +205,12 @@ fn run_one(
     let directory = records_dir(service, pipeline, &check.name);
     let history = saved(&directory);
     let earlier: Vec<Value> = history.iter().map(|(_, r)| r.clone()).collect();
-    let (baseline, reference) = match &check.baseline {
-        Some(fixed) => (Some(fixed.clone()), Some(fixed.clone())),
-        None => {
-            let window = &earlier[settings.baseline_window(earlier.len())];
-            let baseline = (!window.is_empty()).then(|| monitor::merge(window));
-            (baseline, earlier.first().cloned())
-        }
+    let (baseline, reference) = if let Some(fixed) = &check.baseline {
+        (Some(fixed.clone()), Some(fixed.clone()))
+    } else {
+        let window = &earlier[settings.baseline_window(earlier.len())];
+        let baseline = (!window.is_empty()).then(|| monitor::merge(window));
+        (baseline, earlier.first().cloned())
     };
     let request = settings.profile_request(&edges(reference.as_ref()));
     let mut profile = mage_checks::profile::profile(path, &request.to_string())
@@ -285,7 +289,7 @@ pub fn summary(record: &Value) -> String {
         }
         if check["result"] == "pass" {
             if let Some(segment) = check["segment"].as_str() {
-                label.push_str(&format!(" [{segment}]"));
+                let _ = write!(label, " [{segment}]");
             }
             passed.push(label);
         } else {

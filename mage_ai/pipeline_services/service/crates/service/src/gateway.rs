@@ -4,7 +4,7 @@
 //! becomes a byte tunnel once the server agrees, so kernels and terminals work unchanged.
 //! Route families move here one at a time later; until then the gateway answers nothing
 //! itself, except 502 when the server does not answer, and compares its own answers for
-//! the routes given with --shadow (gateway_shadow.rs).
+//! the routes given with --shadow (`gateway_shadow.rs`).
 
 use std::convert::Infallible;
 use std::net::SocketAddr;
@@ -42,7 +42,7 @@ const HOP_BY_HOP: &[&str] = &[
 struct Upstream {
     authority: String,
     client: Client<HttpConnector, Body>,
-    /// Reads a shadowed route's answer again (gateway_shadow.rs).
+    /// Reads a shadowed route's answer again (`gateway_shadow.rs`).
     rereads: Client<HttpConnector, Empty<Bytes>>,
     shadow: Option<Arc<Shadow>>,
     /// Where API requests' spans go; None when tracing is off.
@@ -176,9 +176,9 @@ async fn serve_traced(
                 async move {
                     // A bug in forwarding answers 500 instead of dropping the connection.
                     Ok::<_, Infallible>(
-                        mage_stream_ports::unwind::unwinding(traced_forward(
+                        Box::pin(mage_stream_ports::unwind::unwinding(traced_forward(
                             &upstream, peer, request,
-                        ))
+                        )))
                         .await
                         .unwrap_or_else(|panic| {
                             answer(
@@ -355,8 +355,7 @@ async fn forward(
     let path = parts
         .uri
         .path_and_query()
-        .map(|p| p.as_str())
-        .unwrap_or("/");
+        .map_or("/", axum::http::uri::PathAndQuery::as_str);
     parts.uri = match Uri::try_from(format!("http://{}{path}", upstream.authority)) {
         Ok(uri) => uri,
         Err(error) => return answer(StatusCode::BAD_REQUEST, &format!("{error}")),
@@ -481,7 +480,8 @@ fn reread(upstream: &Upstream, uri: &Uri, headers: &HeaderMap) -> crate::gateway
     let target = format!(
         "http://{}{}",
         upstream.authority,
-        uri.path_and_query().map(|p| p.as_str()).unwrap_or("/")
+        uri.path_and_query()
+            .map_or("/", axum::http::uri::PathAndQuery::as_str)
     );
     Box::new(move || {
         let (client, headers, target) = (client.clone(), headers.clone(), target.clone());
@@ -506,18 +506,11 @@ fn reread(upstream: &Upstream, uri: &Uri, headers: &HeaderMap) -> crate::gateway
 }
 
 /// An answer of the gateway's own, with the headers MageML's server sends with JSON: its
-/// CORS headers and an ETag (the body's SHA-1, as Tornado makes it), 304 when it matches.
+/// CORS headers and an `ETag` (the body's SHA-1, as Tornado makes it), 304 when it matches.
 fn served_json(value: &serde_json::Value, request: &HeaderMap) -> Response<Body> {
     let body = value.to_string();
     let digest = ring::digest::digest(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY, body.as_bytes());
-    let etag = format!(
-        "\"{}\"",
-        digest
-            .as_ref()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    );
+    let etag = format!("\"{}\"", mage_num::hex(digest.as_ref()));
     let not_modified = request
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
@@ -618,7 +611,7 @@ fn forwarded_for(headers: &mut HeaderMap, peer: SocketAddr) {
 }
 
 /// The server's answer to a request its policies refuse: status 200 with a 403 error, the
-/// shape BaseHandler.write_error writes for an ApiError.
+/// shape `BaseHandler.write_error` writes for an `ApiError`.
 fn refused(decision: &crate::gateway_shadow::Decision) -> Response<Body> {
     let message = format!(
         "Unauthorized access: the {} role may not {} {}{}.",

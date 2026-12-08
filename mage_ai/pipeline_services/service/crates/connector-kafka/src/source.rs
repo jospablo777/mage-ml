@@ -107,7 +107,7 @@ impl Table {
         if let Some(id) = self.ids.get(&key) {
             return *id;
         }
-        let id = self.names.len() as u32;
+        let id = u32::try_from(self.names.len()).unwrap_or(u32::MAX);
         self.ids.insert(key.clone(), id);
         self.names.push(key);
         id
@@ -148,7 +148,7 @@ pub(crate) struct Fetched {
 /// How the poll thread turns a message into the value blocks get.
 pub(crate) struct Reading {
     decoder: Option<MessageDecoder>,
-    /// Mage's include_metadata: `{"data": <value>, "metadata": {key, partition, offset,
+    /// Mage's `include_metadata`: `{"data": <value>, "metadata": {key, partition, offset,
     /// time, topic}}`.
     include_metadata: bool,
 }
@@ -176,7 +176,7 @@ impl Fetched {
     }
 }
 
-/// The message as Mage's include_metadata hands it over: its value (JSON as it is, text as
+/// The message as Mage's `include_metadata` hands it over: its value (JSON as it is, text as
 /// a string) under `data`, and where it comes from under `metadata`. A key that is not
 /// UTF-8 is its base64 text.
 pub(crate) fn with_metadata(message: &rdkafka::message::OwnedMessage, data: &[u8]) -> Vec<u8> {
@@ -264,14 +264,14 @@ pub fn partition_name(topic: &str, partition: i32) -> String {
 /// Polls the consumer until stopped. Rebalance callbacks run here, so a revoke can wait for
 /// the stream without holding up the stream's own task.
 pub(crate) fn poll_loop(
-    consumer: Arc<KafkaConsumer>,
-    committer: Arc<Committer>,
-    table: Arc<Mutex<Table>>,
-    stop: Arc<AtomicBool>,
+    consumer: &Arc<KafkaConsumer>,
+    committer: &Arc<Committer>,
+    table: &Arc<Mutex<Table>>,
+    stop: &Arc<AtomicBool>,
     mut reading: Reading,
 ) {
     let polled = consumer.context().polled.clone();
-    let log = LogQueue::new(&consumer);
+    let log = LogQueue::new(consumer);
     let mut lag_at = Instant::now();
     let mut recommit_at = Instant::now();
     while !stop.load(Ordering::Relaxed) {
@@ -282,7 +282,7 @@ pub(crate) fn poll_loop(
         let mut items = Vec::with_capacity(3);
         // A partition at its unconfirmed limit waits for these answers: the stream hears
         // of them at once, not with the next messages (I-460).
-        if committer.drain(&table) {
+        if committer.drain(table) {
             items.push(Polled::Confirmed);
         }
         // While commits are unanswered, answers are looked for every few milliseconds:
@@ -290,7 +290,7 @@ pub(crate) fn poll_loop(
         // a quarter of its speed.
         let waiting = table
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .waiting_for_commits();
         let timeout = Duration::from_millis(if waiting { 2 } else { 100 });
         match consumer.poll(timeout) {
@@ -302,7 +302,7 @@ pub(crate) fn poll_loop(
                 while chunk.len() < CHUNK {
                     match consumer.poll(Duration::ZERO) {
                         Some(Ok(message)) => {
-                            chunk.push(Fetched::new(message.detach(), &mut reading))
+                            chunk.push(Fetched::new(message.detach(), &mut reading));
                         }
                         Some(Err(KafkaError::PartitionEOF(partition))) => {
                             items.push(Polled::PartitionEnd(partition));
@@ -318,7 +318,7 @@ pub(crate) fn poll_loop(
             }
             // Only bounded streams turn these on (enable.partition.eof).
             Some(Err(KafkaError::PartitionEOF(partition))) => {
-                items.push(Polled::PartitionEnd(partition))
+                items.push(Polled::PartitionEnd(partition));
             }
             Some(Err(error)) => items.push(Polled::Error(error)),
             None => {}
@@ -331,14 +331,16 @@ pub(crate) fn poll_loop(
         }
         if lag_at.elapsed() >= LAG_EVERY {
             lag_at = Instant::now();
-            update_lag(&consumer, &table);
+            update_lag(consumer, table);
         }
         // On this thread, which also runs the revokes: a partition given up is out of the
         // table before its positions could be committed again.
         if recommit_at.elapsed() >= RECOMMIT_EVERY {
             recommit_at = Instant::now();
             let list = {
-                let table = table.lock().unwrap_or_else(|p| p.into_inner());
+                let table = table
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 table.committed_list(table.epochs.keys().copied())
             };
             if list.count() > 0 {
@@ -355,7 +357,9 @@ pub(crate) fn update_lag(consumer: &KafkaConsumer, table: &Mutex<Table>) {
         return;
     };
     let mut lag = BTreeMap::new();
-    let mut table = table.lock().unwrap_or_else(|p| p.into_inner());
+    let mut table = table
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     for element in positions.elements() {
         let Some(high) = cached_high_watermark(consumer, element.topic(), element.partition())
         else {
@@ -365,10 +369,8 @@ pub(crate) fn update_lag(consumer: &KafkaConsumer, table: &Mutex<Table>) {
         if !table.epochs.contains_key(&id) || high < 0 {
             continue;
         }
-        let position = match element.offset() {
-            Offset::Offset(offset) => offset,
-            // Nothing read yet: everything up to the end is behind.
-            _ => continue,
+        let Offset::Offset(position) = element.offset() else {
+            continue;
         };
         lag.insert(id, (high - position).max(0));
     }
@@ -393,8 +395,8 @@ pub(crate) fn cached_high_watermark(
             consumer.client().native_ptr(),
             topic.as_ptr(),
             partition,
-            &mut low,
-            &mut high,
+            &raw mut low,
+            &raw mut high,
         )
     };
     (code == rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NO_ERROR).then_some(high)
@@ -475,7 +477,7 @@ impl KafkaSource {
         config: &Value,
         limits: BatchLimits,
         byte_budget: u64,
-        starts: Option<Arc<dyn StartPositions>>,
+        starts: Option<&Arc<dyn StartPositions>>,
     ) -> Result<KafkaSource, ConnectorError> {
         let topics = source_topics(config)?;
         let group = text(config, "consumer_group")
@@ -524,7 +526,7 @@ impl KafkaSource {
                 table: table.clone(),
                 polled: tx,
                 stopped: stop.clone(),
-                starts: starts.clone(),
+                starts: starts.cloned(),
                 oauth: oauth.clone(),
             })
             .map_err(connector_error)?;
@@ -549,7 +551,8 @@ impl KafkaSource {
         let mut bounds = BTreeMap::new();
         if let Some(offset) = offset {
             // Mage's offset: the listed partitions, assigned without the group's rebalancing.
-            let (assigned, started) = assign_from(&consumer, &table, &offset, starts.as_deref())?;
+            let (assigned, started) =
+                assign_from(&consumer, &table, &offset, starts.map(AsRef::as_ref))?;
             for (id, epoch) in assigned {
                 initial.push_back(SourceEvent::Assigned {
                     partition: PartitionId(id),
@@ -579,7 +582,7 @@ impl KafkaSource {
             .spawn({
                 let (consumer, committer) = (consumer.clone(), committer.clone());
                 let (table, stop) = (table.clone(), stop.clone());
-                move || poll_loop(consumer, committer, table, stop, reading)
+                move || poll_loop(&consumer, &committer, &table, &stop, reading)
             })
             .map_err(|e| ConnectorError::fatal(format!("Kafka: {e}")))?;
         Ok(KafkaSource {
@@ -643,7 +646,7 @@ impl KafkaSource {
             return Ok(None);
         };
         let bytes = pending.builder.bytes() as u64;
-        let records = pending.builder.len() as u32;
+        let records = u32::try_from(pending.builder.len()).unwrap_or(u32::MAX);
         let batch = pending
             .builder
             .finish()
@@ -706,12 +709,18 @@ impl KafkaSource {
     }
 
     fn unconfirmed(&self, id: u32) -> i64 {
-        let table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+        let table = self
+            .table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         table.unconfirmed(id)
     }
 
     fn tpl(&self, id: u32) -> Option<TopicPartitionList> {
-        let table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+        let table = self
+            .table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (topic, partition) = table.names.get(id as usize)?.clone();
         let mut list = TopicPartitionList::new();
         list.add_partition(&topic, partition);
@@ -733,7 +742,10 @@ impl KafkaSource {
     /// gaps, which carry no message).
     fn partition_end(&mut self, partition: i32) {
         let ids: Vec<u32> = {
-            let table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+            let table = self
+                .table
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.bounds
                 .keys()
                 .filter(|id| {
@@ -786,7 +798,13 @@ impl KafkaSource {
         for id in done {
             self.end_partition(id);
         }
-        Some(self.pending.is_empty() && self.carry.values().all(|c| c.is_empty()))
+        Some(
+            self.pending.is_empty()
+                && self
+                    .carry
+                    .values()
+                    .all(std::collections::VecDeque::is_empty),
+        )
     }
 
     /// Adds the message to its partition's batch; true when that batch is now full.
@@ -797,7 +815,10 @@ impl KafkaSource {
             error,
         } = fetched;
         let (id, epoch) = {
-            let mut table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+            let mut table = self
+                .table
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let id = table.id(message.topic(), message.partition());
             (id, table.epochs.get(&id).copied())
         };
@@ -820,7 +841,10 @@ impl KafkaSource {
             bound.next = bound.next.max(offset + 1);
         }
         {
-            let mut table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+            let mut table = self
+                .table
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             // Until the broker confirms a commit, the assignment's first offset is the one a
             // restart would read from.
             table.confirmed.entry(id).or_insert(offset);
@@ -908,7 +932,10 @@ impl KafkaSource {
     /// reading the channel, so the poll thread and librdkafka's queue stop the fetching.
     fn holding_until(&self) -> Option<Instant> {
         let since = self.held.values().min()?;
-        let table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+        let table = self
+            .table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         table
             .epochs
             .keys()
@@ -924,17 +951,26 @@ impl KafkaSource {
     /// the others', and its batch grew past full one message per wait (I-197).
     fn take_carry(&mut self) -> Result<Option<SourceEvent>, ConnectorError> {
         let ids: Vec<u32> = self.carry.keys().copied().collect();
-        let limit = (UNCONFIRMED_BATCHES * self.limits.max_records) as i64;
+        let limit =
+            i64::try_from(UNCONFIRMED_BATCHES * self.limits.max_records).unwrap_or(i64::MAX);
         for id in ids {
             while !self.pending.get(&id).is_some_and(|p| self.full(p))
                 && self.unconfirmed(id) < limit
             {
-                let Some(message) = self.carry.get_mut(&id).and_then(|q| q.pop_front()) else {
+                let Some(message) = self
+                    .carry
+                    .get_mut(&id)
+                    .and_then(std::collections::VecDeque::pop_front)
+                else {
                     break;
                 };
                 self.add(message);
             }
-            if self.carry.get(&id).is_some_and(|q| q.is_empty()) {
+            if self
+                .carry
+                .get(&id)
+                .is_some_and(std::collections::VecDeque::is_empty)
+            {
                 self.carry.remove(&id);
             }
         }
@@ -943,7 +979,10 @@ impl KafkaSource {
 
     /// Puts a polled chunk's messages in their partitions' queues.
     fn carry_chunk(&mut self, chunk: Vec<Fetched>) {
-        let mut table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+        let mut table = self
+            .table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for fetched in chunk {
             let id = table.id(fetched.message.topic(), fetched.message.partition());
             self.carry.entry(id).or_default().push_back(fetched);
@@ -1003,7 +1042,10 @@ impl Source for KafkaSource {
         Box::pin(async move {
             let mut list = TopicPartitionList::new();
             {
-                let mut table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+                let mut table = self
+                    .table
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let mut next = Vec::with_capacity(commits.len());
                 for commit in commits {
                     let current = table.epochs.get(&commit.partition.0).copied();
@@ -1039,9 +1081,11 @@ impl Source for KafkaSource {
             match self.committer.commit(&list) {
                 Ok(()) => CommitOutcome::Committed,
                 Err(error) => match error.rdkafka_error_code() {
-                    Some(RDKafkaErrorCode::IllegalGeneration)
-                    | Some(RDKafkaErrorCode::RebalanceInProgress)
-                    | Some(RDKafkaErrorCode::UnknownMemberId) => CommitOutcome::Stale,
+                    Some(
+                        RDKafkaErrorCode::IllegalGeneration
+                        | RDKafkaErrorCode::RebalanceInProgress
+                        | RDKafkaErrorCode::UnknownMemberId,
+                    ) => CommitOutcome::Stale,
                     _ => CommitOutcome::Failed(connector_error(error)),
                 },
             }
@@ -1072,7 +1116,10 @@ impl Source for KafkaSource {
 
     fn revoked(&mut self, partition: PartitionId, _epoch: AssignmentEpoch) {
         let waiter = {
-            let mut table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+            let mut table = self
+                .table
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             table.waiters.remove(&partition.0)
         };
         if let Some(waiter) = waiter {
@@ -1083,7 +1130,7 @@ impl Source for KafkaSource {
     fn lag(&self) -> BTreeMap<u32, i64> {
         self.table
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .lag
             .clone()
     }
@@ -1106,7 +1153,10 @@ impl Source for KafkaSource {
             self.polled.close();
             // Unblock waiting revokes: the stream will not finish them.
             let waiters: Vec<_> = {
-                let mut table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+                let mut table = self
+                    .table
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 table.waiters.drain().collect()
             };
             for (id, waiter) in waiters {
@@ -1117,7 +1167,10 @@ impl Source for KafkaSource {
             }
             // The last asynchronous commits, made sure of before the consumer leaves.
             let list = {
-                let table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+                let table = self
+                    .table
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 table.committed_list(table.epochs.keys().copied())
             };
             let consumer = self.consumer.clone();
@@ -1125,7 +1178,7 @@ impl Source for KafkaSource {
                 if list.count() > 0 {
                     let _ = commit_within(&consumer, &list, COMMIT_WITHIN);
                 }
-                consumer.unsubscribe()
+                consumer.unsubscribe();
             })
             .await;
         })

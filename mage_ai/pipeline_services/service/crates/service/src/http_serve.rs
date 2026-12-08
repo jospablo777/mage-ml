@@ -1,7 +1,7 @@
 //! The HTTP server of the service's API (and the LLM gateway's): axum's `serve` gave hyper
 //! no timer, so hyper's header read timeout never applied and a client that sent half a
 //! header line held its connection with no end. Each connection here has the timer and a
-//! header timeout; the bodies have theirs in api::guard_body.
+//! header timeout; the bodies have theirs in `api::guard_body`.
 
 use std::future::Future;
 use std::time::Duration;
@@ -11,7 +11,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::TcpListener;
 use tower_service::Service;
 
-/// How long a client has to send a request's headers (MAGE_SERVICE_HEADER_READ_SECONDS,
+/// How long a client has to send a request's headers (`MAGE_SERVICE_HEADER_READ_SECONDS`,
 /// 30).
 pub fn header_timeout() -> Duration {
     Duration::from_secs(
@@ -43,7 +43,7 @@ where
     let mut shutdown = std::pin::pin!(shutdown);
     loop {
         tokio::select! {
-            _ = &mut shutdown => break,
+            () = &mut shutdown => break,
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
             accepted = listener.accept() => {
                 let stream = match accepted {

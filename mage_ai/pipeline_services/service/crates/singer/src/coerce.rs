@@ -15,7 +15,7 @@
 //!
 //! Different on purpose: null is never converted (Python stored the text `None` in a string
 //! column whose type left null out; the record fails validation instead), a column without a
-//! `type` (an `anyOf`) is left as it is (Python failed every record on it with a KeyError),
+//! `type` (an `anyOf`) is left as it is (Python failed every record on it with a `KeyError`),
 //! and a tuple's text in an array column becomes a list (Python made a tuple, which failed
 //! validation).
 
@@ -97,10 +97,11 @@ fn float_to_int(f: f64) -> Option<PyValue> {
 
 /// A Unicode decimal digit's value (`\p{Nd}` digits come in runs of 0 to 9).
 fn digit_value(c: char) -> Option<u32> {
+    static ND: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+
     if let Some(d) = c.to_digit(10) {
         return Some(d);
     }
-    static ND: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let nd = ND.get_or_init(|| regex::Regex::new(r"^\p{Nd}$").expect("the digit class"));
     let is_digit = |c: char| nd.is_match(c.encode_utf8(&mut [0; 4]));
     if !is_digit(c) {
@@ -120,7 +121,7 @@ fn strip(text: &str) -> &str {
     text.trim_matches(char::is_whitespace)
 }
 
-/// Digits with single `_` between them, as Python's int() and float() take them; None when
+/// Digits with single `_` between them, as Python's `int()` and `float()` take them; None when
 /// an underscore is out of place.
 fn without_underscores(text: &str) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();

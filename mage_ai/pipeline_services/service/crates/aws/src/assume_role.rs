@@ -1,11 +1,12 @@
 //! Credentials of an assumed IAM role (a connector's `role_arn` without keys): STS
-//! AssumeRole signed with the environment's credentials (instance profile, `AWS_*`
+//! `AssumeRole` signed with the environment's credentials (instance profile, `AWS_*`
 //! variables, web identity), as boto3's `sts.assume_role` is in the Python programs. The
 //! role's keys are kept and asked for again five minutes before they expire, where the
 //! Python programs kept them for the whole run (an hour by default) and failed after.
 //!
 //! The endpoint is `AWS_ENDPOINT_URL_STS` when set (as boto3 reads it), else the region's.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -99,6 +100,7 @@ impl AssumedRole {
     }
 
     /// The external id the role's trust policy asks for (singer-io taps' `external_id`).
+    #[must_use]
     pub fn with_external_id(mut self, external_id: Option<String>) -> AssumedRole {
         self.external_id = external_id.filter(|e| !e.is_empty());
         self
@@ -112,7 +114,7 @@ impl AssumedRole {
             form(&self.session_name)
         );
         if let Some(external_id) = &self.external_id {
-            body.push_str(&format!("&ExternalId={}", form(external_id)));
+            let _ = write!(body, "&ExternalId={}", form(external_id));
         }
         let mut request = http::Request::builder()
             .method("POST")
@@ -195,7 +197,7 @@ mod tests {
         assert_eq!(element(xml, "SecretAccessKey"), Some("s/k+"));
         assert_eq!(
             expiration("2026-12-03T06:00:00Z"),
-            Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_277_600))
+            Some(SystemTime::UNIX_EPOCH + Duration::from_hours(498_966))
         );
         assert_eq!(
             form("arn:aws:iam::1:role/a b"),
@@ -260,6 +262,7 @@ mod tests {
             std::env::set_var("AWS_SECRET_ACCESS_KEY", "source-secret");
         }
         let (endpoint, calls) = sts(3600).await;
+        // SAFETY: as above: only this test sets and reads it.
         unsafe { std::env::set_var("AWS_ENDPOINT_URL_STS", &endpoint) };
         let role = AssumedRole::new("arn:aws:iam::1:role/writer", "mage", "us-east-1").unwrap();
         let first = role.get_credential().await.unwrap();
@@ -271,6 +274,7 @@ mod tests {
 
         // Keys that expire within five minutes are asked for again.
         let (endpoint, calls) = sts(120).await;
+        // SAFETY: as above: only this test sets and reads it.
         unsafe { std::env::set_var("AWS_ENDPOINT_URL_STS", &endpoint) };
         let role = AssumedRole::new("arn:aws:iam::1:role/writer", "mage", "us-east-1").unwrap();
         role.get_credential().await.unwrap();
@@ -293,6 +297,7 @@ mod tests {
             error.contains("STS AssumeRole arn:aws:iam::1:role/other"),
             "{error}"
         );
+        // SAFETY: as above; the test is done with them.
         unsafe {
             std::env::remove_var("AWS_ENDPOINT_URL_STS");
             std::env::remove_var("AWS_ACCESS_KEY_ID");

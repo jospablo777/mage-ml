@@ -31,7 +31,7 @@
 //! infinite numbers are written as null (Python failed the sync); a decrypted file's
 //! `_sdc_source_file` is its path on the server without `.gpg` (Python wrote a local
 //! temporary path); `--load_sample_data` gives the newest file's first rows (Python failed);
-//! date_overrides values dateutil would guess (a two-digit year, a zone name) stay text.
+//! `date_overrides` values dateutil would guess (a two-digit year, a zone name) stay text.
 
 use mage_singer::{PyValue, SingerError};
 use russh_sftp::client::SftpSession;
@@ -99,13 +99,10 @@ impl TableSpec {
         })?;
         let delimiter = text(spec, "delimiter").unwrap_or_else(|| ",".into());
         let mut chars = delimiter.chars();
-        let delimiter = match (chars.next(), chars.next()) {
-            (Some(c), None) => c,
-            _ => {
-                return Err(invalid(format!(
-                    "Table {table_name}: the delimiter must be one character, not {delimiter:?}."
-                )));
-            }
+        let (Some(delimiter), None) = (chars.next(), chars.next()) else {
+            return Err(invalid(format!(
+                "Table {table_name}: the delimiter must be one character, not {delimiter:?}."
+            )));
         };
         Ok(TableSpec {
             search_prefix: text(spec, "search_prefix").unwrap_or_default(),
@@ -118,8 +115,12 @@ impl TableSpec {
                 Some(PyValue::Str(n)) => n.trim().parse().unwrap_or(0),
                 _ => 0,
             },
-            key_properties: strings(spec.get("key_properties"))
-                .unwrap_or_else(|| META_COLUMNS.iter().map(|c| c.to_string()).collect()),
+            key_properties: strings(spec.get("key_properties")).unwrap_or_else(|| {
+                META_COLUMNS
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect()
+            }),
             date_overrides: strings(spec.get("date_overrides")).unwrap_or_default(),
             table_name,
         })
@@ -190,6 +191,7 @@ pub struct SftpSource {
 }
 
 /// The server's words for SSH failures, for an SFTP server.
+#[allow(clippy::needless_pass_by_value, reason = "used as map_err(ssh_error)")]
 fn ssh_error(e: mage_ssh_tunnel::TunnelError) -> SingerError {
     let message = e.message.replace("SSH bastion", "SFTP server");
     if e.retryable {
@@ -231,8 +233,10 @@ impl SftpSource {
         let connect_timeout = text(config, "request_timeout")
             .and_then(|t| t.trim().parse::<f64>().ok())
             .filter(|t| *t > 0.0 && t.is_finite())
-            .map(std::time::Duration::from_secs_f64)
-            .unwrap_or(std::time::Duration::from_secs(30));
+            .map_or(
+                std::time::Duration::from_secs(30),
+                std::time::Duration::from_secs_f64,
+            );
         let decryption = decryption(config)?;
         // A private key when one is given; then, as paramiko retried, the password.
         let mut attempts = Vec::new();
@@ -457,7 +461,7 @@ impl SftpSource {
                     "CSV file missing date_overrides headers: {missing:?}"
                 )));
             }
-            fieldnames = reader.fieldnames.clone();
+            fieldnames.clone_from(&reader.fieldnames);
             while let Some(row) = reader.next_row() {
                 // A row the decoding error cut is not a row.
                 if let Some(e) = failed() {
@@ -504,12 +508,11 @@ impl SftpSource {
         let mut summary: Vec<(String, Vec<(&'static str, u64)>)> = Vec::new();
         for sample in &samples {
             for (key, value) in sample {
-                let at = match summary.iter().position(|(k, _)| k == key) {
-                    Some(at) => at,
-                    None => {
-                        summary.push((key.clone(), Vec::new()));
-                        summary.len() - 1
-                    }
+                let at = if let Some(at) = summary.iter().position(|(k, _)| k == key) {
+                    at
+                } else {
+                    summary.push((key.clone(), Vec::new()));
+                    summary.len() - 1
                 };
                 let kind = if table.date_overrides.contains(key) {
                     Some("date-time")
@@ -765,6 +768,10 @@ fn skip_lines(reader: &mut dyn std::io::BufRead, n: usize) -> Result<(), String>
 
 /// `compression.infer`: `each` reads a `.gz` file gunzipped, each member of a `.zip` file,
 /// else the file, a chunk at a time, and says whether to go on.
+#[allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "as the Python tap (singer_encodings/compression.py), case-sensitive"
+)]
 pub fn each_part(
     name: &str,
     file: std::fs::File,
@@ -831,7 +838,7 @@ fn pick_datatype(counts: &[(&'static str, u64)]) -> &'static str {
     }
 }
 
-/// The catalog entry `build_catalog_entry` makes: FULL_TABLE, no keys, each column
+/// The catalog entry `build_catalog_entry` makes: `FULL_TABLE`, no keys, each column
 /// available.
 fn catalog_entry(name: &str, schema: PyValue) -> PyValue {
     let str_ = |s: &str| PyValue::Str(s.into());
@@ -1160,7 +1167,7 @@ fn transform_one(value: &PyValue, kind: &str, schema: &PyValue) -> Option<PyValu
     }
 }
 
-/// An SSM parameter's value, decrypted (`get_parameter(Name, WithDecryption=True)`), with
+/// An SSM parameter's value, decrypted (`get_parameter(Name, WithDecryption=True`)), with
 /// the environment's AWS credentials and region (`AWS_ENDPOINT_URL_SSM` for another
 /// endpoint).
 async fn ssm_parameter(name: &str) -> Result<String, SingerError> {

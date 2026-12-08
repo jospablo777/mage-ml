@@ -1,4 +1,4 @@
-//! Pub/Sub's REST API, with a bearer token from object_store's Google credentials, or none
+//! Pub/Sub's REST API, with a bearer token from `object_store`'s Google credentials, or none
 //! for the emulator.
 
 use std::sync::Arc;
@@ -21,27 +21,24 @@ pub struct Api {
 impl Api {
     /// `emulator`: the emulator's host:port, which takes no credentials.
     pub fn new(emulator: Option<&str>, timeout: Duration) -> Result<Api, ConnectorError> {
-        let (base, credentials) = match emulator {
-            Some(host) => {
-                let host = host.trim_end_matches('/');
-                let base = if host.contains("://") {
-                    format!("{host}/v1")
-                } else {
-                    format!("http://{host}/v1")
-                };
-                (base, None)
-            }
-            None => {
-                // The store is never used: it resolves the credentials as the GCS sink does.
-                let store = GoogleCloudStorageBuilder::from_env()
-                    .with_bucket_name("mage-credentials")
-                    .build()
-                    .map_err(|e| ConnectorError::fatal(format!("Pub/Sub credentials: {e}")))?;
-                (
-                    "https://pubsub.googleapis.com/v1".to_string(),
-                    Some(store.credentials().clone()),
-                )
-            }
+        let (base, credentials) = if let Some(host) = emulator {
+            let host = host.trim_end_matches('/');
+            let base = if host.contains("://") {
+                format!("{host}/v1")
+            } else {
+                format!("http://{host}/v1")
+            };
+            (base, None)
+        } else {
+            // The store is never used: it resolves the credentials as the GCS sink does.
+            let store = GoogleCloudStorageBuilder::from_env()
+                .with_bucket_name("mage-credentials")
+                .build()
+                .map_err(|e| ConnectorError::fatal(format!("Pub/Sub credentials: {e}")))?;
+            (
+                "https://pubsub.googleapis.com/v1".to_string(),
+                Some(store.credentials().clone()),
+            )
         };
         let options = ClientOptions::new()
             .with_timeout(timeout)

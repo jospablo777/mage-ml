@@ -92,20 +92,17 @@ impl<'a> Rows<'a> {
                 let mut at = start + 1;
                 let mut escaped = false;
                 loop {
-                    match bytes[at..].iter().position(|&b| b == b'"') {
-                        Some(offset) => {
-                            at += offset;
-                            if bytes.get(at + 1) == Some(&b'"') {
-                                escaped = true;
-                                at += 2;
-                            } else {
-                                break;
-                            }
-                        }
-                        None => {
-                            at = bytes.len();
+                    if let Some(offset) = bytes[at..].iter().position(|&b| b == b'"') {
+                        at += offset;
+                        if bytes.get(at + 1) == Some(&b'"') {
+                            escaped = true;
+                            at += 2;
+                        } else {
                             break;
                         }
+                    } else {
+                        at = bytes.len();
+                        break;
                     }
                 }
                 let inner = &self.text[start + 1..at.min(bytes.len())];

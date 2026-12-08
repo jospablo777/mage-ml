@@ -1,4 +1,4 @@
-//! A Rust block's io_config profile, which the export compiles from io_config.yaml.
+//! A Rust block's `io_config` profile, which the export compiles from `io_config.yaml`.
 //!
 //! Secrets never enter the manifest: where the profile reads `env_var('NAME')` or
 //! `mage_secret_var('name')`, the value is `{"$parts": [...]}`, a list of text and

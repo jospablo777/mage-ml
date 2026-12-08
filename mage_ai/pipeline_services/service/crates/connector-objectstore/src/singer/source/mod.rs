@@ -26,7 +26,7 @@
 //! As the Python programs: a STATE line after each record of an INCREMENTAL stream, counts
 //! of 0, a sample of each stream's first object. Different on purpose: a missing `prefix`
 //! reads the whole bucket (Python failed), and GCS CSV that is not UTF-8 is decoded from
-//! the encoding it looks like with chardetng rather than charset_normalizer.
+//! the encoding it looks like with chardetng rather than `charset_normalizer`.
 
 pub mod csv;
 pub mod values;
@@ -47,7 +47,7 @@ use tokio::task::JoinHandle;
 
 use super::{Program, store, text};
 
-/// A search_pattern, as Python's `re.search` uses it.
+/// A `search_pattern`, as Python's `re.search` uses it.
 fn pattern(value: Option<String>) -> Result<Option<regex::Regex>, SingerError> {
     value
         .map(|p| {
@@ -205,7 +205,7 @@ impl FileSource {
         Ok(found)
     }
 
-    /// S3: the config's prefix and search_pattern.
+    /// S3: the config's prefix and `search_pattern`.
     fn config_place(&self) -> Result<Place, SingerError> {
         Ok(Place {
             prefix: text(&self.config, "prefix").unwrap_or_default(),
@@ -214,7 +214,7 @@ impl FileSource {
         })
     }
 
-    /// S3: the streams' places, from table_configs or the config.
+    /// S3: the streams' places, from `table_configs` or the config.
     fn places(&self) -> Result<Vec<Place>, SingerError> {
         let configs: Vec<&PyValue> = self
             .config
@@ -418,15 +418,16 @@ impl FileSource {
         names: &[String],
         each: &mut dyn FnMut(Vec<PyValue>) -> Result<(), SingerError>,
     ) -> Result<(), SingerError> {
-        let url = self.url(&object.key);
-        let fail = |e: String| invalid(format!("{url}: {e}"));
-        let modified = (self.program == Program::AmazonS3).then_some(object.modified.as_str());
         // Where each wanted value comes from.
         enum From {
             Column(usize),
             Modified,
             Missing,
         }
+
+        let url = self.url(&object.key);
+        let fail = |e: String| invalid(format!("{url}: {e}"));
+        let modified = (self.program == Program::AmazonS3).then_some(object.modified.as_str());
         let sources = |columns: &[String]| -> Vec<From> {
             names
                 .iter()
@@ -747,7 +748,7 @@ fn with_zones(
         .map_err(|e| e.to_string())
 }
 
-/// The catalog with LOG_BASED streams read as FULL_TABLE: files have no log.
+/// The catalog with `LOG_BASED` streams read as `FULL_TABLE`: files have no log.
 fn as_table_reads(catalog: &PyValue) -> PyValue {
     let mut copy = catalog.clone();
     if let Some(PyValue::List(streams)) = catalog.get("streams") {

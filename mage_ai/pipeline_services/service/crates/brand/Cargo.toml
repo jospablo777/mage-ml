@@ -9,3 +9,6 @@ publish.workspace = true
 [lib]
 name = "mage_brand"
 path = "src/lib.rs"
+
+[lints]
+workspace = true

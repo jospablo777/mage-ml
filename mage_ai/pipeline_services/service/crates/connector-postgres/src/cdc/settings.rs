@@ -1,6 +1,6 @@
 //! The source settings: connection, slot, publication, tables and snapshot.
 
-use super::*;
+use super::{ConnectorError, Duration, Target, Value, flag, parse_lsn, text, tls_mode};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Settings {

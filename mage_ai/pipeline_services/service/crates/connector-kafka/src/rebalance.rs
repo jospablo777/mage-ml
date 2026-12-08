@@ -139,7 +139,7 @@ impl ConsumerContext for RebalanceContext {
 
     /// Runs on the poll thread before partitions go. The partitions keep their epochs while
     /// the stream finishes their batches in flight and commits them (I-34), so the next owner
-    /// starts after them; after REVOKE_WITHIN they go anyway, and what was not done is read
+    /// starts after them; after `REVOKE_WITHIN` they go anyway, and what was not done is read
     /// again by the next owner.
     fn pre_rebalance(&self, consumer: &BaseConsumer<Self>, rebalance: &Rebalance<'_>) {
         let Rebalance::Revoke(list) = rebalance else {
@@ -152,7 +152,10 @@ impl ConsumerContext for RebalanceContext {
         let mut waiting = BTreeSet::new();
         let mut revoked = Vec::new();
         {
-            let mut table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+            let mut table = self
+                .table
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             for element in list.elements() {
                 let id = table.id(element.topic(), element.partition());
                 if let Some(epoch) = table.epochs.get(&id).copied() {
@@ -189,13 +192,19 @@ impl ConsumerContext for RebalanceContext {
         // The stream's commits are asynchronous: the last ones go out before the partitions
         // do, so their next owner does not read them again.
         let list = {
-            let table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+            let table = self
+                .table
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             table.committed_list(revoked.iter().map(|(id, _)| *id))
         };
         if !lost && list.count() > 0 {
             let _ = commit_within(consumer, &list, COMMIT_WITHIN);
         }
-        let mut table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+        let mut table = self
+            .table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (id, _) in revoked {
             table.waiters.remove(&id);
             table.epochs.remove(&id);
@@ -210,7 +219,10 @@ impl ConsumerContext for RebalanceContext {
         if let Rebalance::Assign(list) = rebalance {
             let mut assigned = Vec::new();
             {
-                let mut table = self.table.lock().unwrap_or_else(|p| p.into_inner());
+                let mut table = self
+                    .table
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 for element in list.elements() {
                     let id = table.id(element.topic(), element.partition());
                     assigned.push((id, table.assign(id)));

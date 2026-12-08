@@ -6,7 +6,7 @@
 //! a violating row. One query counts them all; the rules with violations then read their
 //! example rows. A contract also infers from a file: its columns, types and nullability.
 //!
-//! MageML runs check block outputs with it through ColumnAtlas (column_atlas_native), and
+//! MageML runs check block outputs with it through ColumnAtlas (`column_atlas_native`), and
 //! exported services in the engine (feature `checks` of mage-service): one checker.
 
 use polars::prelude::*;
@@ -798,7 +798,7 @@ pub fn quarantine(
     guarded(path, || {
         let rules = broken.column(BROKEN_RULES)?.str()?.clone();
         let dropped = rules.not_equal("");
-        let count = dropped.sum().unwrap_or(0) as u64;
+        let count = u64::from(dropped.sum().unwrap_or(0));
         if count == 0 {
             return Ok(0);
         }
@@ -856,8 +856,7 @@ pub fn infer(path: &str, name: &str) -> Result<Value, AtlasError> {
                 .column(&format!("__nulls_{index}"))
                 .ok()
                 .and_then(|values| values.get(0).ok())
-                .map(|value| matches!(value, AnyValue::Boolean(true)))
-                .unwrap_or(true);
+                .is_none_or(|value| matches!(value, AnyValue::Boolean(true)));
             columns.push(json!({
                 "name": column.name,
                 "type": type_of(&column.dtype),
@@ -893,8 +892,8 @@ pub struct Compatibility {
     pub problem: Option<String>,
 }
 
-fn major(version: &Option<String>) -> Option<u64> {
-    version.as_deref()?.split('.').next()?.trim().parse().ok()
+fn major(version: Option<&String>) -> Option<u64> {
+    version?.split('.').next()?.trim().parse().ok()
 }
 
 fn ordered(old: &Value, new: &Value) -> Option<std::cmp::Ordering> {
@@ -908,8 +907,8 @@ fn ordered(old: &Value, new: &Value) -> Option<std::cmp::Ordering> {
 /// Whether a changed bound accepts more: a lower minimum, a higher maximum, or the bound
 /// gone. Bounds that do not compare (a number and a date) count as wider.
 fn widened<T>(
-    was: Option<T>,
-    is: Option<T>,
+    was: Option<&T>,
+    is: Option<&T>,
     lower: bool,
     order: impl Fn(&T, &T) -> Option<std::cmp::Ordering>,
 ) -> bool {
@@ -929,7 +928,7 @@ fn shown_bound(value: Option<impl std::fmt::Display>) -> String {
     value.map_or("none".into(), |v| v.to_string())
 }
 
-fn shown(value: &Option<Value>) -> String {
+fn shown(value: Option<&Value>) -> String {
     match value {
         None => "none".into(),
         Some(Value::String(text)) => text.clone(),
@@ -1024,12 +1023,12 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
                 continue;
             }
             change(
-                widened(was.as_ref(), is.as_ref(), lower, |a, b| ordered(a, b)),
+                widened(was.as_ref(), is.as_ref(), lower, ordered),
                 Some(name),
                 format!(
                     "the {rule} of {name} changed from {} to {}",
-                    shown(was),
-                    shown(is)
+                    shown(was.as_ref()),
+                    shown(is.as_ref())
                 ),
             );
         }
@@ -1045,7 +1044,7 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
                     let added: Vec<String> = is
                         .iter()
                         .filter(|v| !was.contains(v))
-                        .map(|v| shown(&Some(v.clone())))
+                        .map(|v| shown(Some(v)))
                         .collect();
                     if added.is_empty() {
                         format!("{name} allows fewer values")
@@ -1066,7 +1065,12 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
                 continue;
             }
             change(
-                widened(was, is, lower, |a, b| a.partial_cmp(b)),
+                widened(
+                    was.as_ref(),
+                    is.as_ref(),
+                    lower,
+                    std::cmp::PartialOrd::partial_cmp,
+                ),
                 Some(name),
                 format!(
                     "the {rule} of {name} changed from {} to {}",
@@ -1140,7 +1144,12 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
             continue;
         }
         change(
-            widened(was, is, lower, |a, b| a.partial_cmp(b)),
+            widened(
+                was.as_ref(),
+                is.as_ref(),
+                lower,
+                std::cmp::PartialOrd::partial_cmp,
+            ),
             None,
             format!(
                 "{rule} changed from {} to {}",
@@ -1163,12 +1172,12 @@ pub fn compatibility(old: &str, new: &str) -> Result<Compatibility, AtlasError> 
                 "give it a new version"
             }
         ))
-    } else if breaking && major(&old.version) == major(&new.version) {
+    } else if breaking && major(old.version.as_ref()) == major(new.version.as_ref()) {
         Some(format!(
             "a breaking change needs a new major version; {} to {} keeps major {}",
             old.version.as_deref().unwrap_or("unset"),
             new.version.as_deref().unwrap_or("unset"),
-            major(&new.version).map_or("unset".into(), |m| m.to_string())
+            major(new.version.as_ref()).map_or("unset".into(), |m| m.to_string())
         ))
     } else {
         None

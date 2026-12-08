@@ -1,6 +1,6 @@
 //! JSON checks the service makes before it parses user values into `serde_json::Value`.
 //!
-//! `Value` holds integers in 64 bits; serde_json turns a larger integer into a float and loses
+//! `Value` holds integers in 64 bits; `serde_json` turns a larger integer into a float and loses
 //! its last digits, with no error. Where user values enter the service (run variables,
 //! manifest variables), such integers are refused with a clear message instead, so nothing is
 //! changed quietly. Stream messages never become `Value`: they pass as raw JSON.

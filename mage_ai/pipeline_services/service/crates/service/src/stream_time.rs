@@ -1,6 +1,6 @@
 //! Event time in a stream (manifest `time`): each message's event time, from a field of the
 //! message or the source's timestamp, judged against its partition's watermark
-//! (mage_stream_core::EventClock). With `on_late: dead_letter`, late messages, and messages
+//! (`mage_stream_core::EventClock`). With `on_late: dead_letter`, late messages, and messages
 //! without an event time, leave the batch before the blocks and every sink, and go to the
 //! dead-letter sink with the reason; with `pass` they stay and are counted. Either way none
 //! is dropped without a trace.
@@ -117,15 +117,12 @@ impl Lateness {
                 )),
                 _ => None,
             };
-            match reason {
-                Some(error) => {
-                    split.errors.push(RowError { row, error });
-                    keep.push(false);
-                }
-                None => {
-                    split.kept.push(row);
-                    keep.push(true);
-                }
+            if let Some(error) = reason {
+                split.errors.push(RowError { row, error });
+                keep.push(false);
+            } else {
+                split.kept.push(row);
+                keep.push(true);
             }
         }
         let mask = arrow_array::BooleanArray::from(keep);
@@ -137,7 +134,7 @@ impl Lateness {
 }
 
 /// How far ahead of the clock an event time may be before it is taken as no event time:
-/// MAGE_STREAM_MAX_EVENT_AHEAD_MS, a day by default.
+/// `MAGE_STREAM_MAX_EVENT_AHEAD_MS`, a day by default.
 pub fn max_ahead_ms() -> i64 {
     std::env::var("MAGE_STREAM_MAX_EVENT_AHEAD_MS")
         .ok()
@@ -153,14 +150,17 @@ pub fn within_reach(time: Option<i64>, now: i64) -> Option<i64> {
 
 /// The settings' clock: their lateness, and their idle limit.
 pub fn clock_of(settings: &EventTime) -> EventClock {
-    EventClock::new(settings.lateness_ms as i64)
-        .with_idle(settings.idle_ms.map(|i| i.min(i64::MAX as u64) as i64))
+    EventClock::new(settings.lateness_ms.cast_signed()).with_idle(
+        settings
+            .idle_ms
+            .map(|i| (i.min(i64::MAX as u64)).cast_signed()),
+    )
 }
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 /// A message's event time, as the settings read it: its field, or the source's timestamp.
@@ -176,16 +176,19 @@ pub fn event_time_of(settings: &EventTime, value: &[u8], timestamp: Option<i64>)
 }
 
 fn iso(millis: i64) -> String {
-    chrono::DateTime::from_timestamp_millis(millis)
-        .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
-        .unwrap_or_else(|| millis.to_string())
+    chrono::DateTime::from_timestamp_millis(millis).map_or_else(
+        || millis.to_string(),
+        |t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    )
 }
 
 /// An event time in milliseconds from a field's value.
 fn parse_time(value: &Value, format: TimeFormat) -> Option<i64> {
     match (format, value) {
-        (TimeFormat::EpochMs, Value::Number(n)) => n.as_f64().map(|v| v as i64),
-        (TimeFormat::EpochS, Value::Number(n)) => n.as_f64().map(|v| (v * 1000.0) as i64),
+        (TimeFormat::EpochMs, Value::Number(n)) => n.as_f64().map(mage_num::f64_to_i64),
+        (TimeFormat::EpochS, Value::Number(n)) => {
+            n.as_f64().map(|v| mage_num::f64_to_i64(v * 1000.0))
+        }
         (TimeFormat::EpochMs | TimeFormat::EpochS, Value::String(text)) => text
             .trim()
             .parse::<f64>()
@@ -218,8 +221,8 @@ mod tests {
                 value: value.as_bytes().to_vec(),
                 headers: vec![],
                 partition: 0,
-                position: Some(i as i64),
-                timestamp: Some(1_000_000 + i as i64),
+                position: Some(i64::try_from(i).unwrap_or(i64::MAX)),
+                timestamp: Some(1_000_000 + i64::try_from(i).unwrap_or(i64::MAX)),
             });
         }
         builder.finish().unwrap()

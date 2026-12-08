@@ -1,7 +1,12 @@
 //! A pipeline run: its blocks in dependency order, independent branches at the same time,
 //! and what a failed block does to the blocks after it.
 
-use super::*;
+use super::{
+    Arc, Block, BlockStatus, BlockTask, CancellationToken, ChainTask, Duration, HashMap, HashSet,
+    JoinSet, Kind, Map, Outcome, Path, Pipeline, RunLog, RunStatus, Service, Span, SpanContext,
+    Value, block_chains, sanitize,
+};
+use std::sync::Mutex;
 
 /// One block's outcome after all its attempts.
 pub(crate) struct BlockOutcome {
@@ -104,17 +109,16 @@ pub async fn execute_run(service: Arc<Service>, run_id: String, cancel: Cancella
     };
     let outcome = match pipeline.run_timeout_seconds {
         Some(seconds) => {
-            match tokio::time::timeout(Duration::from_secs(seconds), run_future).await {
-                Ok(outcome) => outcome,
-                Err(_) => {
-                    cancel.cancel();
-                    Err((
-                        RunStatus::Failed,
-                        format!(
-                            "The run took longer than its {seconds} s timeout and was stopped."
-                        ),
-                    ))
-                }
+            if let Ok(outcome) =
+                tokio::time::timeout(Duration::from_secs(seconds), run_future).await
+            {
+                outcome
+            } else {
+                cancel.cancel();
+                Err((
+                    RunStatus::Failed,
+                    format!("The run took longer than its {seconds} s timeout and was stopped."),
+                ))
             }
         }
         None => run_future.await,
@@ -248,15 +252,14 @@ pub(crate) async fn run_blocks(
                 if let Some(upstream) = block.upstream.iter().find(|u| skipped.contains(*u)) {
                     let members = chains
                         .get(&block.uuid)
-                        .map(|(_, chain)| chain.clone())
-                        .unwrap_or_else(|| vec![block.clone()]);
+                        .map_or_else(|| vec![block.clone()], |(_, chain)| chain.clone());
                     // Each block names its own upstream block: a chain's later blocks follow
                     // the block before them.
                     let mut previous = upstream.clone();
                     for member in &members {
                         let reason =
                             format!("Upstream block {previous} was skipped by a condition.");
-                        previous = member.uuid.clone();
+                        previous.clone_from(&member.uuid);
                         started.insert(member.uuid.clone());
                         skipped.insert(member.uuid.clone());
                         let _ = service.ledger.finish_block(
@@ -307,7 +310,7 @@ pub(crate) async fn run_blocks(
                     cancel: cancel.clone(),
                     trace,
                     checkpoints: run_dir.join("checkpoints"),
-                    tables: Default::default(),
+                    tables: Mutex::default(),
                 };
                 tasks.spawn(task.run());
             }

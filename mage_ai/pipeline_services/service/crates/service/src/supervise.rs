@@ -83,9 +83,7 @@ mod tests {
         let handle = keep_running("test loop", move || {
             let counted = counted.clone();
             async move {
-                if counted.fetch_add(1, Ordering::SeqCst) < 2 {
-                    panic!("a bug");
-                }
+                assert!(counted.fetch_add(1, Ordering::SeqCst) >= 2, "a bug");
             }
         });
         handle.await.unwrap();

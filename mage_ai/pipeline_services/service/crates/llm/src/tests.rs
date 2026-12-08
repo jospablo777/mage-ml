@@ -68,9 +68,9 @@ fn openai_answer(text: &str) -> Value {
            "usage": {"prompt_tokens": 1000, "completion_tokens": 500, "total_tokens": 1500}})
 }
 
-fn gateway(config: Value) -> (Gateway, tempfile::TempDir) {
+fn gateway(config: &Value) -> (Gateway, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let gateway = Gateway::open(Settings::parse(&config).unwrap(), dir.path()).unwrap();
+    let gateway = Gateway::open(Settings::parse(config).unwrap(), dir.path()).unwrap();
     (gateway, dir)
 }
 
@@ -88,7 +88,7 @@ fn a_refusing_provider_falls_back_redacted_and_counted() {
     let mut answer = openai_answer("Replied to <EMAIL_1>.");
     answer["usage"] = json!({"prompt_tokens": 2000, "completion_tokens": 100});
     let second = fake(vec![(200, answer)]);
-    let (gateway, _dir) = gateway(json!({
+    let (gateway, _dir) = gateway(&json!({
         "routes": {"fast": [
             {"provider": "openai", "base_url": first.url, "model": "gpt-x",
              "price": {"input_per_million": 1.0, "output_per_million": 2.0}},
@@ -131,7 +131,7 @@ fn a_refusing_provider_falls_back_redacted_and_counted() {
 #[test]
 fn a_deterministic_request_is_answered_once_then_from_the_cache() {
     let provider = fake(vec![(200, openai_answer("forty-two"))]);
-    let (gateway, _dir) = gateway(json!({
+    let (gateway, _dir) = gateway(&json!({
         "routes": {"m": [{"provider": "openai", "base_url": provider.url, "model": "x",
                           "price": {"input_per_million": 1.0, "output_per_million": 1.0}}]},
         "cache": {"ttl_seconds": 3600}
@@ -158,7 +158,7 @@ fn a_deterministic_request_is_answered_once_then_from_the_cache() {
 #[test]
 fn a_run_past_its_limit_is_refused_and_says_why() {
     let provider = fake(vec![(200, openai_answer("a")), (200, openai_answer("b"))]);
-    let (gateway, _dir) = gateway(json!({
+    let (gateway, _dir) = gateway(&json!({
         "routes": {"m": [{"provider": "openai", "base_url": provider.url, "model": "x",
                           "price": {"input_per_million": 1000.0, "output_per_million": 0}}]},
         "limits": {"run_usd": 1.0}
@@ -176,7 +176,7 @@ fn a_run_past_its_limit_is_refused_and_says_why() {
 fn a_wrong_request_is_not_tried_elsewhere_and_bad_ones_are_refused() {
     let first = fake(vec![(400, json!({"error": "bad"}))]);
     let second = fake(vec![(200, openai_answer("never"))]);
-    let (gateway, _dir) = gateway(json!({"routes": {"m": [
+    let (gateway, _dir) = gateway(&json!({"routes": {"m": [
         {"provider": "openai", "base_url": first.url, "model": "x"},
         {"provider": "openai", "base_url": second.url, "model": "y"}]}}));
     let ask = json!({"model": "m", "messages": [{"role": "user", "content": "hi"}]});
@@ -227,7 +227,7 @@ fn a_refused_key_or_missing_model_is_the_route_s_and_the_next_answers() {
     let first = fake(vec![(401, json!({"error": "bad key"}))]);
     let second = fake(vec![(404, json!({"error": "no such model"}))]);
     let third = fake(vec![(200, openai_answer("here"))]);
-    let (gateway, _dir) = gateway(json!({"routes": {"m": [
+    let (gateway, _dir) = gateway(&json!({"routes": {"m": [
         {"provider": "openai", "base_url": first.url, "model": "x"},
         {"provider": "openai", "base_url": second.url, "model": "y"},
         {"provider": "openai", "base_url": third.url, "model": "z"}]}}));
@@ -253,7 +253,7 @@ fn the_cache_drops_expired_answers_when_it_keeps_one() {
 #[test]
 fn metrics_count_calls_tokens_cost_and_refusals_per_pipeline_and_route() {
     let provider = fake(vec![(200, openai_answer("a")), (503, json!({}))]);
-    let (gateway, _dir) = gateway(json!({
+    let (gateway, _dir) = gateway(&json!({
         "routes": {"m": [{"provider": "openai", "base_url": provider.url, "model": "x",
                           "price": {"input_per_million": 1000.0, "output_per_million": 0}}]},
         "limits": {"run_usd": 1.0}
@@ -347,7 +347,7 @@ fn odd_requests_get_an_answer_never_a_panic() {
         answers.push((200, json!({"choices": [{"message": {"content": 7}}]})));
     }
     let provider = fake(answers);
-    let (gateway, _dir) = gateway(json!({
+    let (gateway, _dir) = gateway(&json!({
         "routes": {"m": [{"provider": "openai", "base_url": provider.url, "model": "x"}]},
         "redact": ["email", "phone", "credit_card", "iban"],
         "cache": {"ttl_seconds": 60},

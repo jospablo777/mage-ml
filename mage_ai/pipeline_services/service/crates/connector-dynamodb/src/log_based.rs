@@ -1,4 +1,4 @@
-//! LOG_BASED DynamoDB streams (SINGER_GAPS C3; MageML's Python source read FULL_TABLE only):
+//! `LOG_BASED` DynamoDB streams (`SINGER_GAPS` C3; MageML's Python source read `FULL_TABLE` only):
 //! the table's changes read from its DynamoDB stream, as singer-io's tap-dynamodb reads them.
 //!
 //! The first sync scans the table, then bookmarks the table's stream
@@ -14,7 +14,7 @@
 //! `_mage_deleted_at`. Values are read as a scan reads them ([`crate::values`]).
 //!
 //! Refused by name: a table without a stream, or one whose view has no new image
-//! (KEYS_ONLY, OLD_IMAGE); a bookmark the stream no longer has (it keeps 24 hours of
+//! (`KEYS_ONLY`, `OLD_IMAGE`); a bookmark the stream no longer has (it keeps 24 hours of
 //! changes, and a stream turned off and on again is a new one), which needs the state
 //! deleted so the table is scanned again.
 
@@ -32,7 +32,7 @@ const COMPLETE: &str = "initial_full_table_complete";
 const SEQUENCES: &str = "shard_seq_numbers";
 const FINISHED: &str = "finished_shards";
 const STREAM: &str = "stream_arn";
-/// Changes asked for at a time (GetRecords' most).
+/// Changes asked for at a time (`GetRecords`' most).
 const PAGE: u64 = 1000;
 /// Empty pages in a row after which an open shard is taken as read: DynamoDB may answer
 /// empty pages before a shard's later changes, and an open shard's end answers them forever.
@@ -80,7 +80,7 @@ fn write(out: &mut dyn std::io::Write, text: &str) -> Result<(), SingerError> {
         .map_err(|e| invalid(format!("writing the lines: {e}")))
 }
 
-/// The SCHEMA line of a LOG_BASED stream: the plan's, with `_mage_deleted_at`, LOG_BASED as
+/// The SCHEMA line of a `LOG_BASED` stream: the plan's, with `_mage_deleted_at`, `LOG_BASED` as
 /// its replication method, and the key as its unique constraint unless the catalog names
 /// one.
 pub(crate) fn schema_line(plan: &StreamPlan) -> Result<String, SingerError> {
@@ -178,7 +178,7 @@ fn ordered(shards: Vec<Shard>) -> Vec<Shard> {
 }
 
 impl DynamoSource {
-    /// The stream's shards (DescribeStream, every page).
+    /// The stream's shards (`DescribeStream`, every page).
     fn shards(&self, arn: &str) -> Result<Vec<Shard>, SingerError> {
         let mut shards = Vec::new();
         let mut after: Option<String> = None;
@@ -249,7 +249,7 @@ impl DynamoSource {
         }
     }
 
-    /// Writes the changes of a LOG_BASED stream after its bookmark; the changes written.
+    /// Writes the changes of a `LOG_BASED` stream after its bookmark; the changes written.
     pub(crate) fn changes(
         &self,
         plan: &StreamPlan,
@@ -431,12 +431,12 @@ impl DynamoSource {
         Ok(written)
     }
 
-    /// Before a LOG_BASED stream's first scan: the table has a stream to read next.
+    /// Before a `LOG_BASED` stream's first scan: the table has a stream to read next.
     pub(crate) fn scanned_check(&self, id: &str, table: &PyValue) -> Result<(), SingerError> {
         table_stream(table, id).map(|_| ())
     }
 
-    /// After a LOG_BASED stream's first scan: the bookmark that sends the next sync to its
+    /// After a `LOG_BASED` stream's first scan: the bookmark that sends the next sync to its
     /// DynamoDB stream.
     pub(crate) fn scanned(
         &self,
@@ -451,7 +451,7 @@ impl DynamoSource {
     }
 }
 
-/// Whether a LOG_BASED stream reads its changes (else it scans the table first): its first
+/// Whether a `LOG_BASED` stream reads its changes (else it scans the table first): its first
 /// scan done, on the table's current stream.
 pub(crate) fn reads_changes(state: &PyValue, id: &str, table: &PyValue) -> bool {
     let bookmark = bookmark_of(state, id);

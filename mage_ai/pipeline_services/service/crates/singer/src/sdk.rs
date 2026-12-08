@@ -12,14 +12,14 @@
 //! state, the last STATE message's value (`{}` without one), is written once all records
 //! are, at the end.
 //!
-//! ACTIVATE_VERSION (singer's full table versions, sent by the MongoDB and Salesforce
+//! `ACTIVATE_VERSION` (singer's full table versions, sent by the MongoDB and Salesforce
 //! sources): the stream's records read before it are written first, then the writer
 //! removes the rows of older versions. Each record of a versioned stream (its RECORD has a
 //! `version`) carries it in `_sdc_table_version`, a column added when the first one comes.
 //!
 //! Different on purpose: a write that fails because the connection or the server was
 //! lost is tried again (Python failed); BATCH messages are read ([`crate::batch`]); Python ran
-//! ACTIVATE_VERSION before writing the records it held, with `<=`, and wrote no versions
+//! `ACTIVATE_VERSION` before writing the records it held, with `<=`, and wrote no versions
 //! without record metadata, so it removed the rows of the run's earlier batches (a run of
 //! more than one batch kept its last one only); the record metadata columns come in a fixed order (Python's came in a set's
 //! order, which changes from run to run), and a SCHEMA sent again unchanged keeps its sink
@@ -27,6 +27,7 @@
 //! sink).
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::clickhouse::conform_name;
@@ -66,8 +67,7 @@ fn add_metadata(fields: &mut Vec<(String, PyValue)>, time_extracted: PyValue, ve
     let deleted = fields
         .iter()
         .position(|(n, _)| n == "_sdc_deleted_at")
-        .map(|i| fields.remove(i).1)
-        .unwrap_or(PyValue::Null);
+        .map_or(PyValue::Null, |i| fields.remove(i).1);
     fields.retain(|(n, _)| !METADATA.iter().any(|(m, _)| m == n));
     let values = [
         time_extracted,
@@ -102,7 +102,7 @@ const PARSE_CHUNK: usize = 8192;
 /// Each line's JSON, in order, parsed on worker threads.
 fn parse_lines(lines: &[String]) -> Vec<Result<PyValue, SingerError>> {
     let workers = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
+        .map_or(4, std::num::NonZero::get)
         .clamp(1, 8);
     let part = lines.len().div_ceil(workers).max(256);
     if lines.len() <= part {
@@ -177,7 +177,7 @@ pub fn url_quote(text: &str) -> String {
         if byte.is_ascii_alphanumeric() || b"_.-~/".contains(&byte) {
             out.push(byte as char);
         } else {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(out, "%{byte:02X}");
         }
     }
     out
@@ -343,7 +343,7 @@ pub trait SdkWriter {
     }
     /// A date-like value's text as the destination writes it.
     fn datelike(&self, column: &SdkColumn, text: &str) -> Result<PyValue, SingerError>;
-    /// ACTIVATE_VERSION: the table keeps the rows of this version (and later ones); the
+    /// `ACTIVATE_VERSION`: the table keeps the rows of this version (and later ones); the
     /// others, of an older version or none, are removed. Every record read before it is
     /// written.
     fn activate_version(&mut self, sink: &SdkSink, version: i64) -> Result<(), SingerError> {
@@ -384,8 +384,8 @@ pub struct SdkOptions {
     /// singer-sdk's validation of each record (Draft 7 with formats): ClickHouse's sink
     /// turned it off, MongoDB's kept it.
     pub validate: bool,
-    /// Full table versions: each versioned record keeps its version, and ACTIVATE_VERSION
-    /// removes older ones (ClickHouse, MongoDB). Without, ACTIVATE_VERSION is logged and
+    /// Full table versions: each versioned record keeps its version, and `ACTIVATE_VERSION`
+    /// removes older ones (ClickHouse, MongoDB). Without, `ACTIVATE_VERSION` is logged and
     /// ignored, as singer-sdk's sinks did (the search destinations).
     pub versions: bool,
     pub retry: RetryPolicy,
@@ -474,12 +474,9 @@ impl<'a> SdkRun<'a> {
         line: &str,
         parsed: Result<PyValue, SingerError>,
     ) -> Result<Option<&'static str>, SingerError> {
-        let message = match parsed {
-            Ok(message) => message,
-            Err(_) => {
-                self.log(&format!("Unable to parse: {line}"));
-                return Ok(None);
-            }
+        let Ok(message) = parsed else {
+            self.log(&format!("Unable to parse: {line}"));
+            return Ok(None);
         };
         if !message.truthy() {
             self.log(&format!(
@@ -535,7 +532,7 @@ impl<'a> SdkRun<'a> {
             Some(PyValue::List(items)) => Some(
                 items
                     .iter()
-                    .map(|k| k.as_str().map(str::to_string).unwrap_or_else(|| k.dumps()))
+                    .map(|k| k.as_str().map_or_else(|| k.dumps(), str::to_string))
                     .collect(),
             ),
             Some(other) => {
@@ -620,7 +617,7 @@ impl<'a> SdkRun<'a> {
         // The MongoDB sink converts values before singer-sdk validates the record; both
         // read the text of dates, which are parsed after.
         if self.options.coerce {
-            for (name, value) in fields.iter_mut() {
+            for (name, value) in &mut fields {
                 let column = sink.index.get(name.as_str()).ok_or_else(|| {
                     invalid(format!(
                         "Stream {stream}: the record has {name}, which its schema does not."
@@ -712,7 +709,7 @@ impl<'a> SdkRun<'a> {
         )
     }
 
-    /// ACTIVATE_VERSION: the stream's records written, then its older versions removed.
+    /// `ACTIVATE_VERSION`: the stream's records written, then its older versions removed.
     fn activate(&mut self, message: &PyValue) -> Result<(), SingerError> {
         let stream = message
             .get("stream")
@@ -1075,10 +1072,13 @@ mod tests {
             r#"{"type": "RECORD", "stream": "s", "record": {"id": 2}}"#,
         ]
         .join("\n");
-        let before = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as i64;
+        let before = i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap_or(i64::MAX);
         let mut writer = Memory::default();
         run_with(&input, &mut writer, 10, true).unwrap();
         // The schema's own metadata columns keep their places; the others follow, in order.

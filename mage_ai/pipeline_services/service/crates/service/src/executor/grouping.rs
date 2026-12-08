@@ -1,7 +1,7 @@
 //! Which blocks run together as a chain (one R session, one Rust program, compiled SQL), and
 //! the facts the planner decides it from.
 
-use super::*;
+use super::{Block, HashMap, Language};
 
 /// How a chain of blocks runs as one unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,10 +26,10 @@ pub(crate) fn chain_kind(block: &Block) -> Option<ChainKind> {
 }
 
 /// Chains of blocks that run as one unit, keyed by their first block, from the planner that
-/// MageML uses too (mage_service_core::plan, I-18): blocks of one kind where each is the
+/// MageML uses too (`mage_service_core::plan`, I-18): blocks of one kind where each is the
 /// only downstream block of the one before and has no other upstream block, so nothing else
 /// needs the outputs in between. Only the last block's outputs are written.
-/// MAGE_SERVICE_CHAINS=off runs every block on its own; MAGE_SERVICE_RUST_CHAINS=off does
+/// `MAGE_SERVICE_CHAINS=off` runs every block on its own; `MAGE_SERVICE_RUST_CHAINS=off` does
 /// that for Rust blocks only.
 pub(crate) fn block_chains(order: &[Block]) -> HashMap<String, (ChainKind, Vec<Block>)> {
     use mage_service_core::plan;
@@ -86,7 +86,10 @@ pub(crate) fn service_facts(block: &Block) -> mage_service_core::plan::BlockFact
         worker: block.python_worker.clone(),
         environment: block.language_environment(),
         // One Rust process has one MAGE_IO_CONFIG: blocks with different profiles split.
-        profile: block.io_config.as_ref().map(|v| v.to_string()),
+        profile: block
+            .io_config
+            .as_ref()
+            .map(std::string::ToString::to_string),
         alone,
         compiled: block.entry.is_some(),
         ..Default::default()

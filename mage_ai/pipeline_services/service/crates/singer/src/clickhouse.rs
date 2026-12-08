@@ -4,7 +4,7 @@
 //! type alone.
 //!
 //! Different on purpose: a name `conform_name` strips to nothing (`数据`, `!!!`) is refused
-//! by name; Python failed on it with an IndexError.
+//! by name; Python failed on it with an `IndexError`.
 
 use crate::{PyValue, SingerError};
 

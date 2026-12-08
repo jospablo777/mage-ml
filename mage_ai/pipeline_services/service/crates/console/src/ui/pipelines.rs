@@ -1,6 +1,12 @@
 //! The rail of pipelines, their list, details and monitors.
 
-use super::*;
+use super::{
+    App, Color, Constraint, Frame, Layout, Line, List, ListItem, ListState, Mode, Padding,
+    Paragraph, PipelineSnapshot, Rect, Span, Style, activity, clean, control_label, draw_charts,
+    draw_failure, draw_metrics, draw_overview, draw_partitions, draw_recent_runs, draw_selected,
+    draw_stream_charts, draw_stream_health, draw_stream_metrics, fit_text, number_text, palette,
+    panel, short_number, status_style, strong, style, total_lag,
+};
 
 pub(crate) fn draw_rail(frame: &mut Frame, area: Rect, app: &App) {
     let mut tall = area.height >= 30;
@@ -20,13 +26,17 @@ pub(crate) fn draw_rail(frame: &mut Frame, area: Rect, app: &App) {
         tall = false;
         shown = fitting(0);
     }
-    let rollout_height = if shown > 0 { shown as u16 * 2 + 2 } else { 0 };
+    let rollout_height = if shown > 0 {
+        u16::try_from(shown).unwrap_or(u16::MAX) * 2 + 2
+    } else {
+        0
+    };
     let rows = Layout::vertical([
         Constraint::Min(12),
         Constraint::Length(1),
         Constraint::Length(8),
         Constraint::Length(rollout_height),
-        Constraint::Length(if tall { 1 } else { 0 }),
+        Constraint::Length(u16::from(tall)),
         Constraint::Length(if tall { 7 } else { 0 }),
     ])
     .split(area);
@@ -56,21 +66,21 @@ pub(crate) fn draw_rail(frame: &mut Frame, area: Rect, app: &App) {
         .sum();
     frame.render_widget(
         Paragraph::new(vec![
-            summary_line("Active runs", active.to_string(), palette().ice),
+            summary_line("Active runs", &active.to_string(), palette().ice),
             summary_line(
                 "Queued runs",
-                queued.to_string(),
+                &queued.to_string(),
                 if queued > 0 {
                     palette().warning
                 } else {
                     palette().text
                 },
             ),
-            summary_line("Paused pipelines", paused.to_string(), palette().warning),
+            summary_line("Paused pipelines", &paused.to_string(), palette().warning),
             Line::from(""),
             summary_line(
                 "Lifetime failures",
-                failures.to_string(),
+                &failures.to_string(),
                 if failures > 0 {
                     palette().error
                 } else {
@@ -79,7 +89,7 @@ pub(crate) fn draw_rail(frame: &mut Frame, area: Rect, app: &App) {
             ),
             summary_line(
                 "Embedded models",
-                snapshot.models.len().to_string(),
+                &snapshot.models.len().to_string(),
                 if snapshot.models.is_empty() {
                     palette().muted
                 } else {
@@ -159,21 +169,20 @@ fn draw_rollouts(
                 format!("  {} ", clean(&rollout.challenger, 8)),
                 style(palette().lavender),
             )];
-            match (&rollout.reason, rollout.status.as_str()) {
-                (Some(reason), "rolled_back") => detail.push(Span::styled(
+            if let (Some(reason), "rolled_back") = (&rollout.reason, rollout.status.as_str()) {
+                detail.push(Span::styled(
                     clean(reason, width.saturating_sub(11)),
                     style(palette().muted),
-                )),
-                _ => {
-                    detail.push(Span::styled(
-                        format!("{:.0}% ", rollout.share * 100.0),
-                        strong(palette().text),
-                    ));
-                    detail.push(Span::styled(
-                        format!("step {}/{}", rollout.step, rollout.steps),
-                        style(palette().muted),
-                    ));
-                }
+                ));
+            } else {
+                detail.push(Span::styled(
+                    format!("{:.0}% ", rollout.share * 100.0),
+                    strong(palette().text),
+                ));
+                detail.push(Span::styled(
+                    format!("step {}/{}", rollout.step, rollout.steps),
+                    style(palette().muted),
+                ));
             }
             [head, Line::from(detail)]
         })
@@ -184,7 +193,7 @@ fn draw_rollouts(
     );
 }
 
-pub(crate) fn summary_line(label: &str, value: String, color: Color) -> Line<'static> {
+pub(crate) fn summary_line(label: &str, value: &str, color: Color) -> Line<'static> {
     Line::from(vec![
         Span::styled(format!("{label:<19}"), style(palette().muted)),
         Span::styled(
@@ -320,7 +329,8 @@ pub(crate) fn draw_details(frame: &mut Frame, area: Rect, app: &App) {
     } else {
         // Two lines a monitor, the headline and the panel's frame, first; the failure
         // detail keeps three rows at least.
-        let wanted = (p.monitors.len() as u16)
+        let wanted = u16::try_from(p.monitors.len())
+            .unwrap_or(u16::MAX)
             .saturating_mul(2)
             .saturating_add(3);
         let height = wanted.min(columns[2].height.saturating_sub(3));

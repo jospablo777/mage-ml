@@ -12,6 +12,7 @@
 
 use crate::pgtext::decimal_str;
 use crate::{PyValue, SingerError};
+use std::fmt::Write as _;
 
 /// MySQL's binary character set: its strings are bytes.
 pub const BINARY_CHARSET: u16 = 63;
@@ -100,16 +101,15 @@ pub fn decode(caster: Caster, bytes: &[u8]) -> Result<PyValue, SingerError> {
             PyValue::Str(members.join(","))
         }
         Caster::Text => PyValue::Str(text(bytes)?.to_string()),
-        Caster::Binary => PyValue::Str(match std::str::from_utf8(bytes) {
-            Ok(text) => text.to_string(),
-            Err(_) => {
-                let mut out = String::with_capacity(2 + bytes.len() * 2);
-                out.push_str("\\x");
-                for b in bytes {
-                    out.push_str(&format!("{b:02x}"));
-                }
-                out
+        Caster::Binary => PyValue::Str(if let Ok(text) = std::str::from_utf8(bytes) {
+            text.to_string()
+        } else {
+            let mut out = String::with_capacity(2 + bytes.len() * 2);
+            out.push_str("\\x");
+            for b in bytes {
+                let _ = write!(out, "{b:02x}");
             }
+            out
         }),
         Caster::Null => PyValue::Null,
     })
@@ -177,7 +177,7 @@ fn datetime(text: &str) -> Option<String> {
     }
     let mut out = format!("{day}T{hours:02}:{minutes:02}:{seconds:02}");
     if fraction != 0 {
-        out.push_str(&format!(".{fraction:06}"));
+        let _ = write!(out, ".{fraction:06}");
     }
     Some(out)
 }
@@ -211,7 +211,7 @@ fn time(text: &str) -> Option<String> {
         seconds % 60
     );
     if fraction != 0 {
-        out.push_str(&format!(".{fraction:06}"));
+        let _ = write!(out, ".{fraction:06}");
     }
     Some(out)
 }
@@ -246,8 +246,8 @@ mod tests {
                 255
             };
             let caster = caster(
-                cell["type"].as_u64().unwrap() as u8,
-                cell["flags"].as_u64().unwrap() as u16,
+                u8::try_from(cell["type"].as_u64().unwrap()).unwrap_or(u8::MAX),
+                u16::try_from(cell["flags"].as_u64().unwrap()).unwrap_or(u16::MAX),
                 charset,
             );
             let decoded = decode(caster, &bytes);

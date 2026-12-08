@@ -1,6 +1,6 @@
 //! The scheduler's decisions in shadow (ROADMAP P3, scheduler ownership): every few seconds
 //! the gateway works out, for each active trigger of the project, the execution date the
-//! scheduler should have a run for (PipelineSchedule.should_schedule's clock rules), and
+//! scheduler should have a run for (`PipelineSchedule.should_schedule`'s clock rules), and
 //! checks that the run appears. A run that has not appeared after the grace period counts as
 //! missing; a trigger with a landing time has until the landing time, before which the
 //! scheduler starts its run. The scheduler keeps its authority; this only counts and reports, at
@@ -65,7 +65,7 @@ pub(crate) struct SchedulerShadow {
 pub(crate) struct Trigger {
     pub id: i64,
     pub pipeline_uuid: String,
-    /// Stored by member name: TIME, API, EVENT, AFTER_RUN.
+    /// Stored by member name: TIME, API, EVENT, `AFTER_RUN`.
     pub schedule_type: String,
     pub interval: Option<String>,
     pub start_time: Option<DateTime<Utc>>,
@@ -77,7 +77,7 @@ pub(crate) struct Trigger {
 pub(crate) type Due = (DateTime<Utc>, DateTime<Utc>);
 
 /// The execution date the scheduler should have a run for at `now` and when the run must
-/// exist by, None when it starts none (should_schedule without the pipeline's state); an
+/// exist by, None when it starts none (`should_schedule` without the pipeline's state); an
 /// error for a trigger the gateway does not evaluate.
 pub(crate) fn due(trigger: &Trigger, now: DateTime<Utc>) -> Result<Option<Due>, String> {
     // After-run triggers start runs when another pipeline's run ends.
@@ -96,24 +96,21 @@ pub(crate) fn due(trigger: &Trigger, now: DateTime<Utc>) -> Result<Option<Due>, 
         );
     // A landing time is the time the run must finish by: the scheduler starts it ahead by
     // the runs' average duration (or at once without one), so it exists by the landing time.
-    let (execution, deadline) = match (landing, trigger.start_time) {
-        (true, Some(start)) => {
-            let Some(execution) = landing_execution_date(interval, start, now)? else {
-                return Ok(None);
-            };
-            (execution, Some(execution))
+    let (execution, deadline) = if let (true, Some(start)) = (landing, trigger.start_time) {
+        let Some(execution) = landing_execution_date(interval, start, now)? else {
+            return Ok(None);
+        };
+        (execution, Some(execution))
+    } else {
+        if let Some(start) = trigger.start_time
+            && now < start
+        {
+            return Ok(None);
         }
-        _ => {
-            if let Some(start) = trigger.start_time
-                && now < start
-            {
-                return Ok(None);
-            }
-            let Some(execution) = clock_execution_date(trigger.interval.as_deref(), now)? else {
-                return Ok(None);
-            };
-            (execution, None)
-        }
+        let Some(execution) = clock_execution_date(trigger.interval.as_deref(), now)? else {
+            return Ok(None);
+        };
+        (execution, None)
     };
     if let Some(start) = trigger.start_time
         && execution < start
@@ -138,7 +135,7 @@ pub(crate) fn due(trigger: &Trigger, now: DateTime<Utc>) -> Result<Option<Due>, 
 }
 
 /// Whether the scheduler should start the one run of an @once trigger now
-/// (should_schedule's ONCE branch without its run count).
+/// (`should_schedule`'s ONCE branch without its run count).
 pub(crate) fn once_due(trigger: &Trigger, now: DateTime<Utc>) -> bool {
     trigger.interval.as_deref() == Some("@once")
         && trigger.schedule_type != "AFTER_RUN"
@@ -264,7 +261,10 @@ impl SchedulerShadow {
         // @once triggers not yet taken in: each is checked once, from a time it had no run.
         let mut once = Vec::new();
         {
-            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             for trigger in &triggers {
                 // The scheduler runs the project's pipelines only.
                 let defined = repo_path
@@ -305,7 +305,7 @@ impl SchedulerShadow {
             if self
                 .state
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .last
                 .contains_key(&trigger.id)
             {
@@ -316,7 +316,10 @@ impl SchedulerShadow {
                 crate::gateway_shadow::pipeline_config(repo_path, &trigger.pipeline_uuid)
                     .is_some_and(|c| c.kind == "streaming");
             let runs = run_count(metadata, trigger.id, None).await?;
-            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.last.insert(trigger.id, DateTime::<Utc>::UNIX_EPOCH);
             if runs == 0 && !streaming {
                 state.pending.push(Pending {
@@ -330,7 +333,10 @@ impl SchedulerShadow {
         }
 
         let pending: Vec<(i64, DateTime<Utc>, bool)> = {
-            let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state
                 .pending
                 .iter()
@@ -352,7 +358,10 @@ impl SchedulerShadow {
                 }));
             }
         }
-        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let grace = self.grace;
         let mut missing = Vec::new();
         let mut on_time = 0;
@@ -398,12 +407,18 @@ impl SchedulerShadow {
     }
 
     pub(crate) fn failed(&self) {
-        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.counts.failed += 1;
     }
 
     pub(crate) fn report(&self) -> Value {
-        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         json!({
             "counts": state.counts,
             "pending": state.pending.len(),

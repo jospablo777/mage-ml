@@ -114,7 +114,7 @@ impl RecordValidator {
 type Bound = (&'static str, fn(Ordering) -> bool, &'static str);
 
 /// Which validator's rules: fastjsonschema's draft 4 (the base destinations) or jsonschema's
-/// Draft7Validator with its FormatChecker (the singer-sdk sinks).
+/// `Draft7Validator` with its `FormatChecker` (the singer-sdk sinks).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Draft {
     Four,

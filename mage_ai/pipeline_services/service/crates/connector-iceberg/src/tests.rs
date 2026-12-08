@@ -55,11 +55,11 @@ fn batch(partition: u32, first: i64, messages: &[&str]) -> (RecordBatch, BatchMe
         id: BatchId {
             partition: PartitionId(partition),
             epoch: AssignmentEpoch(1),
-            seq: first as u64,
+            seq: first.cast_unsigned(),
         },
         first: Position::Offset(first),
-        last: Position::Offset(first + messages.len() as i64 - 1),
-        records: messages.len() as u32,
+        last: Position::Offset(first + i64::try_from(messages.len()).unwrap_or(i64::MAX) - 1),
+        records: u32::try_from(messages.len()).unwrap_or(u32::MAX),
         bytes: 0,
     };
     (builder.finish().unwrap(), meta)
@@ -305,7 +305,7 @@ fn expiry_settings_are_checked_and_exactly_once_refuses_them() {
     assert_eq!(
         with(serde_json::json!({"older_than": "1d"})).unwrap(),
         Some(table::Expire {
-            older_than: std::time::Duration::from_secs(86400),
+            older_than: std::time::Duration::from_hours(24),
             keep: 1,
             every: std::time::Duration::from_secs(600),
         })

@@ -1483,7 +1483,7 @@ pub(crate) static NOT_PRINTABLE: [(u32, u32); 712] = [
     (0x2FA1E, 0x2FFFF),
     (0x3134B, 0x3134F),
     (0x323B0, 0xE00FF),
-    (0xE01F0, 0x10FFFF),
+    (0xE01F0, 0x0010_FFFF),
 ];
 
 /// The MySQL destination's `RESERVED_WORDS + SQL_RESERVED_WORDS`: names it prefixes with `_`.

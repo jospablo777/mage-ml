@@ -1,7 +1,7 @@
 //! Connection checks of every stream connector, for `mage-service check-connections` and the
 //! editor.
 
-use super::*;
+use super::{ConnectorKind, Manifest, Value, io_config, unavailable};
 
 /// One connector's check, for `mage-service check-connections` and the editor.
 pub struct Checked {
@@ -40,7 +40,7 @@ pub async fn check_connections(
                 pipeline: pipeline.uuid.clone(),
                 role,
                 kind: connector.kind.as_str(),
-                report: check_connector(connector.kind, &config, source).await,
+                report: Box::pin(check_connector(connector.kind, &config, source)).await,
             });
         }
     }
@@ -89,7 +89,7 @@ async fn check_connector(
         #[cfg(feature = "kinesis")]
         ConnectorKind::Kinesis => mage_connector_kinesis::check_sink(config).await,
         #[cfg(feature = "mssql")]
-        ConnectorKind::Mssql => mage_connector_mssql::sink::check_sink(config).await,
+        ConnectorKind::Mssql => Box::pin(mage_connector_mssql::sink::check_sink(config)).await,
         #[allow(unreachable_patterns)]
         ConnectorKind::Kafka
         | ConnectorKind::Rabbitmq

@@ -335,7 +335,7 @@ impl Replication {
     async fn status_update(&mut self, flushed: u64, reply: bool) -> Result<(), ConnectorError> {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_micros() as i64)
+            .map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX))
             - POSTGRES_EPOCH_MICROS;
         let mut update = BytesMut::with_capacity(34);
         update.put_u8(b'r');
@@ -505,7 +505,7 @@ mod tests {
 
     #[test]
     fn log_positions_read_and_write_as_postgres_does() {
-        assert_eq!(parse_lsn("0/16B3748"), Some(0x16B3748));
+        assert_eq!(parse_lsn("0/16B3748"), Some(0x016B_3748));
         assert_eq!(parse_lsn("1A/FF"), Some((0x1A << 32) | 0xFF));
         assert_eq!(lsn_text((0x1A << 32) | 0xFF), "1A/FF");
         assert_eq!(parse_lsn("nope"), None);

@@ -1,4 +1,4 @@
-//! The MySQL Singer source (ADR-0050): what `sources/mysql` writes for FULL_TABLE and
+//! The MySQL Singer source (ADR-0050): what `sources/mysql` writes for `FULL_TABLE` and
 //! INCREMENTAL streams, read with one query per stream whose rows stream in as the server
 //! sends them, where the Python source pages with `LIMIT` and `OFFSET` and a second's pause.
 //!
@@ -6,7 +6,7 @@
 //! mysql-connector converts its type ([`mage_singer::mysqltext`]), in the session the
 //! Python connection sets: time zone `+00:00`, UTF-8 (utf8mb4).
 //!
-//! LOG_BASED streams read the table, then the binary log ([`crate::singer_log`]).
+//! `LOG_BASED` streams read the table, then the binary log ([`crate::singer_log`]).
 //!
 //! `connection_method: ssh_tunnel` opens a tunnel through the bastion ([`mage_ssh_tunnel`]);
 //! `conn_kwargs` takes mysql-connector's TLS, timeout and time zone arguments
@@ -41,7 +41,7 @@ pub struct SourceRequest<'a> {
 /// [`mage_singer::source::sync`] (retries, and reads that continue after their last row).
 pub fn sync(
     handle: &Handle,
-    request: SourceRequest<'_>,
+    request: &SourceRequest<'_>,
     out: &mut dyn Write,
     log: Log<'_>,
 ) -> Result<Counts, SingerError> {
@@ -58,7 +58,7 @@ pub fn sync(
         handle,
         settings,
         conn: None,
-        log_starts: Default::default(),
+        log_starts: std::collections::HashMap::default(),
     };
     let counts = mage_singer::source::sync(
         &plans,
@@ -76,7 +76,7 @@ struct Session<'a> {
     handle: &'a Handle,
     settings: Settings,
     conn: Option<Conn>,
-    /// LOG_BASED streams read whole: where the binary log ended before the table's read,
+    /// `LOG_BASED` streams read whole: where the binary log ended before the table's read,
     /// which the next sync reads the log from.
     log_starts: std::collections::HashMap<String, u64>,
 }
@@ -157,7 +157,7 @@ async fn read_rows(
     let mut result = conn
         .query_iter(query)
         .await
-        .map_err(|e| error("reading the rows", e))?;
+        .map_err(|e| error("reading the rows", &e))?;
     // The columns' types, as mysql-connector saw them in the result's description.
     let casters: Vec<Caster> = result
         .columns_ref()
@@ -175,7 +175,7 @@ async fn read_rows(
     while let Some(row) = result
         .next()
         .await
-        .map_err(|e| error("reading the rows", e))?
+        .map_err(|e| error("reading the rows", &e))?
     {
         rows.row_or_column(decode_row(row.unwrap_raw(), &casters))?;
     }
@@ -216,7 +216,7 @@ pub fn discover_rows(
         let rows: Vec<mysql_async::Row> = conn
             .query(query)
             .await
-            .map_err(|e| error("discovering the tables", e))?;
+            .map_err(|e| error("discovering the tables", &e))?;
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), conn.disconnect()).await;
         Ok(rows
             .into_iter()
@@ -255,7 +255,7 @@ pub fn test_connection(handle: &Handle, config: &PyValue) -> Result<(), SingerEr
 /// `LOG_BASED` stream counts 1, as in Python).
 pub fn count_records(
     handle: &Handle,
-    request: SourceRequest<'_>,
+    request: &SourceRequest<'_>,
 ) -> Result<Vec<(String, u64)>, SingerError> {
     let settings = settings(request.config)?;
     let plans = plan(
@@ -277,7 +277,7 @@ pub fn count_records(
             let count: Option<u64> = conn
                 .query_first(&stream.count_query)
                 .await
-                .map_err(|e| error("counting the rows", e))?;
+                .map_err(|e| error("counting the rows", &e))?;
             counts.push((stream.tap_stream_id.clone(), count.unwrap_or(0)));
         }
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), conn.disconnect()).await;
@@ -304,7 +304,7 @@ pub fn sample(
         handle,
         settings,
         conn: None,
-        log_starts: Default::default(),
+        log_starts: std::collections::HashMap::default(),
     };
     let samples = mage_singer::source::sample(
         &plans,

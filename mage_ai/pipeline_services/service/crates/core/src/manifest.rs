@@ -25,7 +25,7 @@ pub struct Manifest {
     /// Environment variables the exported code reads; values are never exported.
     #[serde(default)]
     pub environment: Vec<EnvironmentVariable>,
-    /// ML models embedded in the image, from MLflow.
+    /// ML models embedded in the image, from `MLflow`.
     #[serde(default)]
     pub models: Vec<Model>,
     /// Where the service sends alerts, and for what.
@@ -193,7 +193,7 @@ pub struct EnvironmentVariable {
     /// The code fails without it (`os.environ["X"]`); others are read with a default.
     #[serde(default)]
     pub required: bool,
-    /// Where it is read: io_config.yaml or block and module files. A variable read here
+    /// Where it is read: `io_config.yaml` or block and module files. A variable read here
     /// reaches block processes.
     #[serde(default)]
     pub used_by: Vec<String>,
@@ -202,7 +202,7 @@ pub struct EnvironmentVariable {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connectors: Vec<String>,
     /// Where the service fetches it at start-up when the environment does not set it, as
-    /// MAGE_SERVICE_SECRETS writes a reference: `ibm:<secret id>#field` for io_config.yaml's
+    /// `MAGE_SERVICE_SECRETS` writes a reference: `ibm:<secret id>#field` for `io_config.yaml`'s
     /// `ibm_secret_var`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -251,7 +251,7 @@ pub struct Pipeline {
 }
 
 /// A data integration pipeline's Singer source and destination and the streams it copies.
-/// Settings hold secrets as `$parts` environment references, as io_config profiles do.
+/// Settings hold secrets as `$parts` environment references, as `io_config` profiles do.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Integration {
@@ -319,7 +319,7 @@ impl Integration {
 }
 
 /// The source, the sinks and the policies of a streaming pipeline. Connector settings
-/// hold secrets as `$parts` environment references, as io_config profiles do.
+/// hold secrets as `$parts` environment references, as `io_config` profiles do.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Stream {
@@ -352,9 +352,9 @@ pub enum Delivery {
 /// Where an exactly-once stream's outputs and positions commit together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExactlyOnceTarget {
-    /// A Kafka transaction on the source's cluster (EXACTLY_ONCE_KAFKA.md).
+    /// A Kafka transaction on the source's cluster (`EXACTLY_ONCE_KAFKA.md`).
     Kafka,
-    /// A PostgreSQL transaction on the sinks' database (EXACTLY_ONCE_POSTGRES.md).
+    /// A PostgreSQL transaction on the sinks' database (`EXACTLY_ONCE_POSTGRES.md`).
     Postgres,
     /// Commits to one Iceberg table that keep the source's positions (ADR-0042).
     Iceberg,
@@ -535,7 +535,7 @@ pub enum ConnectorKind {
     /// MySQL table, one transaction per batch.
     Mysql,
     /// Source: an Amazon Kinesis data stream's shards, positions saved after the sinks. Sink:
-    /// PutRecords with refused records sent again.
+    /// `PutRecords` with refused records sent again.
     Kinesis,
     /// Sink: a SQL Server table by bulk load, one transaction per batch, as the SQL Server
     /// destination writes it.
@@ -752,7 +752,7 @@ pub struct Block {
     /// A Rust block's prebuilt binary, relative to the service directory.
     #[serde(default)]
     pub binary: Option<String>,
-    /// The block in a binary that holds several (MAGE_BLOCK); None for a block's own
+    /// The block in a binary that holds several (`MAGE_BLOCK`); None for a block's own
     /// binary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
@@ -760,7 +760,7 @@ pub struct Block {
     /// configuration, which the SQL runner needs to name and reuse their tables.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sql: Option<Value>,
-    /// A Rust block's io_config profile; see `io_config`.
+    /// A Rust block's `io_config` profile; see `io_config`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub io_config: Option<Value>,
     /// The conditional blocks that decide whether this block runs: it runs when every
@@ -773,16 +773,16 @@ pub struct Block {
     /// The monitors that watch the block's output, checked after the block ran.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub monitors: Vec<MonitorCheck>,
-    /// A window block's windows and aggregates (mage_stream_core::window::WindowSpec).
+    /// A window block's windows and aggregates (`mage_stream_core::window::WindowSpec`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<Value>,
-    /// A lookup block's connection, query and cache (service/src/stream_lookup.rs).
+    /// A lookup block's connection, query and cache (`service/src/stream_lookup.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lookup: Option<Value>,
-    /// A pattern block's steps and limit (mage_stream_core::pattern::PatternSpec).
+    /// A pattern block's steps and limit (`mage_stream_core::pattern::PatternSpec`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<Value>,
-    /// A stream SQL block's temporal joins (service/src/stream_sql.rs): `query`, the block's
+    /// A stream SQL block's temporal joins (`service/src/stream_sql.rs`): `query`, the block's
     /// query as the export compiled it, and `tables`, each join's table and history lookup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joins: Option<Value>,
@@ -815,7 +815,7 @@ impl Block {
 #[serde(deny_unknown_fields)]
 pub struct MonitorCheck {
     pub name: String,
-    /// The index of the output profiled: 0 for output_0.
+    /// The index of the output profiled: 0 for `output_0`.
     #[serde(default)]
     pub output: usize,
     pub settings: Value,
@@ -831,7 +831,7 @@ pub struct ContractCheck {
     pub name: String,
     /// `fail` fails the block; `warn` logs the violations and keeps the output.
     pub enforcement: ContractEnforcement,
-    /// The index of the output checked: 0 for output_0.
+    /// The index of the output checked: 0 for `output_0`.
     #[serde(default)]
     pub output: usize,
     pub document: Value,
@@ -867,7 +867,7 @@ impl Default for Retry {
 impl Retry {
     /// The wait before attempt `attempt` (the first retry is attempt 2).
     pub fn delay(&self, attempt: u32) -> f64 {
-        let retries_done = attempt.saturating_sub(2) as i32;
+        let retries_done = attempt.saturating_sub(2).cast_signed();
         let delay = if self.exponential_backoff {
             self.delay_seconds * 2f64.powi(retries_done)
         } else {
@@ -1166,7 +1166,10 @@ impl Manifest {
             done: &mut BTreeSet<&'a str>,
         ) -> Option<Vec<String>> {
             if let Some(start) = path.iter().position(|p| *p == uuid) {
-                let mut cycle: Vec<String> = path[start..].iter().map(|p| p.to_string()).collect();
+                let mut cycle: Vec<String> = path[start..]
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect();
                 cycle.push(uuid.to_string());
                 return Some(cycle);
             }
@@ -1457,10 +1460,10 @@ impl Pipeline {
                 match Integration::stream_id(stream) {
                     Some(id) if ids.insert(id.to_string()) => {}
                     Some(id) => {
-                        problems.push(format!("Pipeline {name}: stream {id} appears twice."))
+                        problems.push(format!("Pipeline {name}: stream {id} appears twice."));
                     }
                     None => {
-                        problems.push(format!("Pipeline {name}: a stream has no tap_stream_id."))
+                        problems.push(format!("Pipeline {name}: a stream has no tap_stream_id."));
                     }
                 }
             }
@@ -1622,7 +1625,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    pub fn manifest(blocks: Value) -> Manifest {
+    pub fn manifest(blocks: &Value) -> Manifest {
         serde_json::from_value(json!({
             "schema_version": 1,
             "service": {
@@ -1645,7 +1648,7 @@ mod tests {
     }
 
     fn integration_manifest(integration: Value) -> Manifest {
-        let mut m = manifest(json!([]));
+        let mut m = manifest(&json!([]));
         m.pipelines[0].integration = Some(serde_json::from_value(integration).unwrap());
         m
     }
@@ -1704,7 +1707,7 @@ mod tests {
 
     #[test]
     fn a_valid_manifest_has_no_problems_and_a_topological_order() {
-        let m = manifest(json!([
+        let m = manifest(&json!([
             block("c", &["a", "b"]),
             block("a", &[]),
             block("b", &["a"])
@@ -1721,7 +1724,7 @@ mod tests {
 
     #[test]
     fn every_problem_is_reported() {
-        let m = manifest(json!([
+        let m = manifest(&json!([
             block("a", &["missing"]),
             block("a", &[]),
             {"uuid": "b", "type": "transformer", "language": "python",
@@ -1740,7 +1743,7 @@ mod tests {
     fn conditions_name_conditional_blocks_with_files_in_the_project() {
         let mut guarded = block("b", &["a"]);
         guarded["conditions"] = json!(["has_rows", "missing"]);
-        let mut m = manifest(json!([block("a", &[]), guarded]));
+        let mut m = manifest(&json!([block("a", &[]), guarded]));
         m.pipelines[0].conditionals = vec![Conditional {
             uuid: "has_rows".into(),
             file: "../has_rows.py".into(),
@@ -1762,14 +1765,14 @@ mod tests {
 
     #[test]
     fn a_cycle_is_rejected() {
-        let m = manifest(json!([block("a", &["b"]), block("b", &["a"])]));
+        let m = manifest(&json!([block("a", &["b"]), block("b", &["a"])]));
         assert!(m.validate(None)[0].contains("cycle"));
         assert!(m.pipelines[0].topological_order().is_none());
     }
 
     #[test]
     fn unknown_fields_and_other_versions_fail() {
-        let text = serde_json::to_string(&manifest(json!([block("a", &[])]))).unwrap();
+        let text = serde_json::to_string(&manifest(&json!([block("a", &[])]))).unwrap();
         assert!(Manifest::parse(&text).is_ok());
         let unknown = text.replacen("\"name\":\"s\"", "\"name\":\"s\",\"surprise\":1", 1);
         assert!(
@@ -1880,7 +1883,7 @@ mod tests {
         );
     }
 
-    fn stream_manifest(blocks: Value, stream: Value) -> Manifest {
+    fn stream_manifest(blocks: &Value, stream: Value) -> Manifest {
         let mut manifest = manifest(blocks);
         manifest.pipelines[0].stream = Some(serde_json::from_value(stream).unwrap());
         manifest
@@ -1900,7 +1903,7 @@ mod tests {
     #[test]
     fn a_stream_parses_with_its_defaults_and_secret_references() {
         let blocks = json!([block("clean", &[]), block("score", &["clean"])]);
-        let manifest = stream_manifest(blocks, kafka_to_http());
+        let manifest = stream_manifest(&blocks, kafka_to_http());
 
         assert!(
             manifest.validate(None).is_empty(),
@@ -1924,13 +1927,13 @@ mod tests {
         let mut stream = kafka_to_http();
         stream["sinks"][0]["kind"] = json!("kafka");
         stream["time"] = json!({"field": "at", "on_late": "pass", "idle_ms": 60_000});
-        let manifest = stream_manifest(json!([block("score", &[])]), stream.clone());
+        let manifest = stream_manifest(&json!([block("score", &[])]), stream.clone());
         assert_eq!(manifest.validate(None), Vec::<String>::new());
         let time = manifest.pipelines[0].stream.as_ref().unwrap().time.clone();
         assert_eq!(time.unwrap().idle_ms, Some(60_000));
 
         stream["delivery"] = json!("exactly_once");
-        let problems = stream_manifest(json!([block("score", &[])]), stream)
+        let problems = stream_manifest(&json!([block("score", &[])]), stream)
             .validate(None)
             .join("\n");
         assert!(problems.contains("remove idle_seconds"), "{problems}");
@@ -1940,7 +1943,7 @@ mod tests {
     fn exactly_once_needs_a_kafka_or_file_source_and_a_kafka_postgres_or_one_table_output() {
         let mut stream = kafka_to_http();
         stream["delivery"] = json!("exactly_once");
-        let problems = stream_manifest(json!([block("score", &[])]), stream.clone())
+        let problems = stream_manifest(&json!([block("score", &[])]), stream.clone())
             .validate(None)
             .join("\n");
         assert!(
@@ -2018,7 +2021,7 @@ mod tests {
 
         stream["sinks"][0]["kind"] = json!("kafka");
         stream["sinks"][0]["config"] = json!({"bootstrap_server": "kafka:9092", "topic": "s"});
-        let manifest = stream_manifest(json!([block("score", &[])]), stream);
+        let manifest = stream_manifest(&json!([block("score", &[])]), stream);
         assert!(
             manifest.validate(None).is_empty(),
             "{:?}",
@@ -2027,7 +2030,7 @@ mod tests {
         let written = serde_json::to_value(manifest.pipelines[0].stream.as_ref().unwrap()).unwrap();
         assert_eq!(written["delivery"], "exactly_once");
 
-        let default = stream_manifest(json!([block("score", &[])]), kafka_to_http());
+        let default = stream_manifest(&json!([block("score", &[])]), kafka_to_http());
         let written = serde_json::to_value(default.pipelines[0].stream.as_ref().unwrap()).unwrap();
         assert!(written.get("delivery").is_none());
     }
@@ -2037,13 +2040,15 @@ mod tests {
         let mut stream = kafka_to_http();
         stream["sinks"][0].as_object_mut().unwrap().remove("after");
         assert!(
-            stream_manifest(json!([]), stream.clone())
+            stream_manifest(&json!([]), stream.clone())
                 .validate(None)
                 .is_empty()
         );
 
         stream["sinks"] = json!([]);
-        let problems = stream_manifest(json!([]), stream).validate(None).join("\n");
+        let problems = stream_manifest(&json!([]), stream)
+            .validate(None)
+            .join("\n");
         assert!(problems.contains("is a stream with no sink"), "{problems}");
     }
 
@@ -2060,7 +2065,7 @@ mod tests {
             {"name": "audit_log", "kind": "stdout", "after": "audit"}
         ]);
 
-        let manifest = stream_manifest(blocks, stream);
+        let manifest = stream_manifest(&blocks, stream);
 
         assert!(
             manifest.validate(None).is_empty(),
@@ -2080,7 +2085,7 @@ mod tests {
         ]);
         stream["errors"] = json!({"dead_letter": {"name": "dl", "kind": "kafka", "after": "load"}});
 
-        let problems = stream_manifest(json!([loader]), stream)
+        let problems = stream_manifest(&json!([loader]), stream)
             .validate(None)
             .join("\n");
 
@@ -2099,7 +2104,7 @@ mod tests {
     #[test]
     fn a_stream_has_no_triggers_and_connectors_in_their_roles() {
         let mut manifest = stream_manifest(
-            json!([]),
+            &json!([]),
             json!({
                 "source": {"name": "out", "kind": "stdout"},
                 "sinks": [{"name": "out", "kind": "kafka"}],
@@ -2133,7 +2138,7 @@ mod tests {
 
     #[test]
     fn versions_1_and_2_are_read_and_streams_need_2() {
-        let mut value = serde_json::to_value(manifest(json!([block("a", &[])]))).unwrap();
+        let mut value = serde_json::to_value(manifest(&json!([block("a", &[])]))).unwrap();
         for version in [1, 2] {
             value["schema_version"] = json!(version);
             assert!(
@@ -2152,7 +2157,8 @@ mod tests {
         let error = Manifest::parse(&value.to_string()).unwrap_err().0;
         assert!(error.contains("export the pipelines again"), "{error}");
 
-        let mut stream = serde_json::to_value(stream_manifest(json!([]), kafka_to_http())).unwrap();
+        let mut stream =
+            serde_json::to_value(stream_manifest(&json!([]), kafka_to_http())).unwrap();
         stream["schema_version"] = json!(1);
         let error = Manifest::parse(&stream.to_string()).unwrap_err().0;
         assert!(

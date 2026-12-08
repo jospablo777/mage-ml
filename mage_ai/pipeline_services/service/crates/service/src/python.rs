@@ -8,6 +8,7 @@
 //! interpreter start-up or imports. A worker that times out, crashes or served its quota of
 //! blocks is killed with its process group and replaced.
 
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt as _;
@@ -83,7 +84,7 @@ pub struct PythonPool {
     config: PythonConfig,
     idle: Mutex<Vec<Worker>>,
     slots: Semaphore,
-    /// A worker starting in the background (warm_in_background), which the first block
+    /// A worker starting in the background (`warm_in_background`), which the first block
     /// that needs a worker takes instead of starting another.
     warming: tokio::sync::Mutex<Option<tokio::task::JoinHandle<Result<Worker, WorkerError>>>>,
 }
@@ -136,7 +137,7 @@ impl PythonPool {
         let worker = self.spawn().await?;
         self.idle
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(worker);
         Ok(())
     }
@@ -253,7 +254,7 @@ impl PythonPool {
                 let status = child.wait().await.ok();
                 let tail = stderr_tail
                     .lock()
-                    .unwrap_or_else(|p| p.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .join("\n");
                 return Err(WorkerError::Start(format!(
                     "the Python worker exited at start ({}):\n{tail}",
@@ -353,7 +354,11 @@ impl PythonPool {
             .acquire()
             .await
             .map_err(|_| WorkerError::Start("the worker pool is closed".into()))?;
-        let pooled = self.idle.lock().unwrap_or_else(|p| p.into_inner()).pop();
+        let pooled = self
+            .idle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pop();
         let mut worker = match pooled {
             Some(worker) => worker,
             None => match self.take_warming().await {
@@ -363,12 +368,14 @@ impl PythonPool {
         };
         let id = uuid::Uuid::new_v4().to_string();
         let request = line(&id).map_err(|e| WorkerError::Protocol(e.to_string()));
-        *worker.log_target.lock().unwrap_or_else(|p| p.into_inner()) =
-            Some((log, block.to_string()));
+        *worker
+            .log_target
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((log, block.to_string()));
         worker
             .stderr_tail
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
 
         let outcome = async {
@@ -394,7 +401,7 @@ impl PythonPool {
         };
         let result = tokio::select! {
             result = limited => result,
-            _ = cancel.cancelled() => Err(WorkerError::Cancelled),
+            () = cancel.cancelled() => Err(WorkerError::Cancelled),
         };
         // The target stays the block's until the worker's next block: stdout and stderr are
         // other pipes than the reply, so a block's last lines can arrive after its reply.
@@ -433,7 +440,7 @@ impl PythonPool {
                 } else {
                     self.idle
                         .lock()
-                        .unwrap_or_else(|p| p.into_inner())
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .push(worker);
                 }
                 Ok((reply, replace))
@@ -454,12 +461,12 @@ impl PythonPool {
                 let tail = worker
                     .stderr_tail
                     .lock()
-                    .unwrap_or_else(|p| p.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .join("\n");
                 kill_group(worker.pid);
                 let mut detail = status;
                 if !tail.is_empty() {
-                    detail.push_str(&format!(":\n{tail}"));
+                    let _ = write!(detail, ":\n{tail}");
                 }
                 Err(WorkerError::Crashed(detail))
             }
@@ -472,8 +479,12 @@ impl PythonPool {
     }
 
     pub async fn shutdown(&self) {
-        let mut workers: Vec<Worker> =
-            std::mem::take(&mut *self.idle.lock().unwrap_or_else(|p| p.into_inner()));
+        let mut workers: Vec<Worker> = std::mem::take(
+            &mut *self
+                .idle
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         if let Some(Ok(worker)) = self.take_warming().await {
             workers.push(worker);
         }
@@ -548,7 +559,9 @@ fn forward(
         let mut lines = AsyncBufReader::new(stream).lines();
         while let Ok(Some(line)) = lines.next_line().await {
             if let Some(tail) = &tail {
-                let mut tail = tail.lock().unwrap_or_else(|p| p.into_inner());
+                let mut tail = tail
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 tail.push(line.clone());
                 if tail.len() > STDERR_TAIL_LINES {
                     tail.remove(0);
@@ -556,14 +569,19 @@ fn forward(
             }
             // A chain of blocks names each block before its lines.
             if let Some(block) = line.strip_prefix("\u{1e}mage-block ") {
-                if let Some((_, current)) =
-                    target.lock().unwrap_or_else(|p| p.into_inner()).as_mut()
+                if let Some((_, current)) = target
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .as_mut()
                 {
                     *current = block.to_string();
                 }
                 continue;
             }
-            let current = target.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            let current = target
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
             match current {
                 Some((log, block)) => log.write("info", Some(&block), Some(name), &line),
                 None => crate::log::info(&format!("python worker {name}: {line}")),

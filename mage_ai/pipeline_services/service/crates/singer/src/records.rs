@@ -51,7 +51,7 @@ pub fn prepare_owned(
     if array_columns.is_empty() {
         return Ok(PyValue::Dict(pairs));
     }
-    for (key, value) in pairs.iter_mut() {
+    for (key, value) in &mut pairs {
         if !array_columns.iter().any(|c| c == key) || !value.truthy() {
             continue;
         }
@@ -298,7 +298,7 @@ impl KeyIdentity {
             },
             PyValue::Bool(b) => KeyIdentity::Integer(i128::from(*b)),
             PyValue::Float(f) if f.is_finite() && f.fract() == 0.0 && f.abs() < 1e38 => {
-                KeyIdentity::Integer(*f as i128)
+                KeyIdentity::Integer(mage_num::f64_to_i128(*f))
             }
             PyValue::Float(f) => KeyIdentity::Float(f.to_bits()),
             PyValue::Null => KeyIdentity::None,
@@ -799,7 +799,7 @@ mod tests {
         }
     }
 
-    /// Our JSONB array text as Python's ARRAY[...]::JSONB[] expression.
+    /// Our JSONB array text as Python's ARRAY[...]`::JSONB`[] expression.
     fn jsonb_expression(text: &str) -> String {
         let inner = &text[1..text.len() - 1];
         let mut items = Vec::new();

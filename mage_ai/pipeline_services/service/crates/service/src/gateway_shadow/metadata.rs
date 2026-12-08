@@ -1,9 +1,9 @@
 //! The metadata database the gateway reads: SQLite or PostgreSQL.
 
-use super::*;
+use super::PathBuf;
 
 /// MageML's metadata database: the SQLite file or PostgreSQL URL of the server's
-/// db_connection_url.
+/// `db_connection_url`.
 #[derive(Clone)]
 pub enum Metadata {
     Sqlite(PathBuf),

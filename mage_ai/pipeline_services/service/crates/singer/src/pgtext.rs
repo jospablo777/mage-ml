@@ -13,6 +13,7 @@
 //! object the Python source cannot write (its sync fails), is written as its text.
 
 use crate::{PyValue, SingerError};
+use std::fmt::Write as _;
 
 /// How psycopg2 casts a column of a type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,22 +152,28 @@ pub fn decimal_str(text: &str) -> Result<String, SingerError> {
     let all = format!("{whole}{fraction}");
     let trimmed = all.trim_start_matches('0');
     let coefficient = if trimmed.is_empty() { "0" } else { trimmed };
-    let exponent = -(fraction.len() as i64);
-    let left_digits = exponent + coefficient.len() as i64;
+    let exponent = -i64::try_from(fraction.len()).unwrap_or(i64::MAX);
+    let left_digits = exponent + i64::try_from(coefficient.len()).unwrap_or(i64::MAX);
     let dot = if left_digits > -6 { left_digits } else { 1 };
-    let n = coefficient.len() as i64;
+    let n = i64::try_from(coefficient.len()).unwrap_or(i64::MAX);
     let (int_part, frac_part) = if dot <= 0 {
         (
             "0".to_string(),
-            format!(".{}{coefficient}", "0".repeat((-dot) as usize)),
+            format!(
+                ".{}{coefficient}",
+                "0".repeat(usize::try_from(-dot).unwrap_or(0))
+            ),
         )
     } else if dot >= n {
         (
-            format!("{coefficient}{}", "0".repeat((dot - n) as usize)),
+            format!(
+                "{coefficient}{}",
+                "0".repeat(usize::try_from(dot - n).unwrap_or(0))
+            ),
             String::new(),
         )
     } else {
-        let (a, b) = coefficient.split_at(dot as usize);
+        let (a, b) = coefficient.split_at(usize::try_from(dot).unwrap_or(0));
         (a.to_string(), format!(".{b}"))
     };
     let exponent_text = if left_digits == dot {
@@ -235,7 +242,7 @@ fn offset(text: &str) -> Result<String, SingerError> {
     );
     let mut out = format!("{sign}{hours:02}:{minutes:02}");
     if seconds != 0 {
-        out.push_str(&format!(":{seconds:02}"));
+        let _ = write!(out, ":{seconds:02}");
     }
     Ok(out)
 }
@@ -356,7 +363,7 @@ fn interval(text: &str) -> Result<String, SingerError> {
     let (hours, minutes) = (minutes / 60, minutes % 60);
     let mut out = format!("{sign}{hours}:{minutes:02}:{seconds:02}");
     if frac != 0 {
-        out.push_str(&format!(".{frac:06}"));
+        let _ = write!(out, ".{frac:06}");
     }
     Ok(out)
 }
@@ -469,7 +476,7 @@ mod tests {
             assert_eq!(found.array, expected_array, "{oid} {name}");
         }
         for case in fixture["cases"].as_array().unwrap() {
-            let oid = case["oid"].as_u64().unwrap() as u32;
+            let oid = u32::try_from(case["oid"].as_u64().unwrap()).unwrap_or(u32::MAX);
             let text = case["text"].as_str().unwrap();
             let ours = decode(caster(oid), text);
             if RANGES.contains(&oid) {

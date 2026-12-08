@@ -50,8 +50,8 @@ impl SingerError {
 }
 
 /// How often and how patiently retryable failures are tried again: `retries` attempts after
-/// the first, waiting `first_wait` and doubling up to `max_wait`. MAGE_SINGER_RETRIES and
-/// MAGE_SINGER_RETRY_SECONDS override the defaults (5 retries, from 1 s).
+/// the first, waiting `first_wait` and doubling up to `max_wait`. `MAGE_SINGER_RETRIES` and
+/// `MAGE_SINGER_RETRY_SECONDS` override the defaults (5 retries, from 1 s).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RetryPolicy {
     pub retries: u32,

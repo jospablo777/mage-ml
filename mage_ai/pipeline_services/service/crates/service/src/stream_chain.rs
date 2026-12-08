@@ -46,7 +46,10 @@ impl TransformSession for ChainedSession {
             let tick = mage_stream_ports::read_envelope(&batch)
                 .ok()
                 .and_then(|envelopes| envelopes.into_iter().find(mage_stream_ports::is_timer_tick));
-            let _pinned = self.broadcast.as_ref().map(|b| b.pin());
+            let _pinned = self
+                .broadcast
+                .as_ref()
+                .map(super::broadcast::Broadcast::pin);
             let mut broadcast = None;
             let mut input = batch;
             let mut outputs = BTreeMap::new();
@@ -71,7 +74,7 @@ impl TransformSession for ChainedSession {
                         block: last.clone(),
                         messages_in: rows_in,
                         messages_out: next.num_rows() as u64,
-                        micros: started.elapsed().as_micros() as u64,
+                        micros: u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
                     });
                 } else {
                     blocks.extend(output.blocks);
@@ -231,7 +234,10 @@ mod tests {
     ) -> (Box<dyn TransformSession>, String) {
         (
             Box::new(Tag {
-                blocks: blocks.iter().map(|b| b.to_string()).collect(),
+                blocks: blocks
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
                 drop_all,
                 reject_first,
             }),

@@ -15,3 +15,6 @@ serde_json.workspace = true
 serde = "1"
 # Finds MageML's messages with metadata without parsing the others.
 memchr = "2"
+
+[lints]
+workspace = true

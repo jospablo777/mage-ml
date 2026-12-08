@@ -47,7 +47,9 @@ pub struct MemorySourceHandle(Arc<Mutex<SourceState>>);
 
 impl MemorySourceHandle {
     fn lock(&self) -> MutexGuard<'_, SourceState> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Per partition, the index of the first message not acknowledged.
@@ -112,7 +114,7 @@ impl MemorySourceHandle {
                 .iter()
                 .enumerate()
                 .map(|(i, p)| SourceEvent::Assigned {
-                    partition: PartitionId(i as u32),
+                    partition: PartitionId(u32::try_from(i).unwrap_or(u32::MAX)),
                     epoch: p.epoch,
                 })
                 .collect();
@@ -131,7 +133,7 @@ impl MemorySource {
     pub fn new(partitions: Vec<Vec<Envelope>>, batch_size: usize, finite: bool) -> MemorySource {
         let events = (0..partitions.len())
             .map(|i| SourceEvent::Assigned {
-                partition: PartitionId(i as u32),
+                partition: PartitionId(u32::try_from(i).unwrap_or(u32::MAX)),
                 epoch: AssignmentEpoch(1),
             })
             .collect();
@@ -143,8 +145,8 @@ impl MemorySource {
                     .into_iter()
                     .enumerate()
                     .map(|(n, m)| Envelope {
-                        partition: i as u32,
-                        position: Some(n as i64),
+                        partition: u32::try_from(i).unwrap_or(u32::MAX),
+                        position: Some(i64::try_from(n).unwrap_or(i64::MAX)),
                         ..m
                     })
                     .collect(),
@@ -180,7 +182,7 @@ impl MemorySource {
         let batch_size = state.batch_size;
         for offset in 0..count {
             let index = (state.next + offset) % count;
-            if state.paused.contains(&(index as u32)) {
+            if u32::try_from(index).is_ok_and(|index| state.paused.contains(&index)) {
                 continue;
             }
             let p = &mut state.partitions[index];
@@ -198,13 +200,13 @@ impl MemorySource {
                 .map_err(|e| ConnectorError::fatal(e.to_string()))?;
             let meta = BatchMeta {
                 id: BatchId {
-                    partition: PartitionId(index as u32),
+                    partition: PartitionId(u32::try_from(index).unwrap_or(u32::MAX)),
                     epoch: p.epoch,
                     seq: p.seq,
                 },
-                first: Position::Offset(p.cursor as i64),
-                last: Position::Offset(end as i64 - 1),
-                records: (end - p.cursor) as u32,
+                first: Position::Offset(i64::try_from(p.cursor).unwrap_or(i64::MAX)),
+                last: Position::Offset(i64::try_from(end).unwrap_or(i64::MAX) - 1),
+                records: u32::try_from(end - p.cursor).unwrap_or(u32::MAX),
                 bytes,
             };
             p.seq += 1;
@@ -237,7 +239,7 @@ impl Source for MemorySource {
             let p = &mut state.partitions[commit.partition.0 as usize];
             match commit.position {
                 Position::Offset(last) if p.epoch == commit.epoch => {
-                    p.committed = p.committed.max(last as usize + 1);
+                    p.committed = p.committed.max(usize::try_from(last).unwrap_or(0) + 1);
                 }
                 _ => outcome = CommitOutcome::Stale,
             }
@@ -292,7 +294,9 @@ impl MemorySink {
     }
 
     fn lock(&self) -> MutexGuard<'_, SinkState> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub fn received(&self) -> Vec<Envelope> {

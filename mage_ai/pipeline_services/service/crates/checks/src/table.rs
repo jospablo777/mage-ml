@@ -26,8 +26,14 @@ fn allow_extension_types() {
 
 /// Whether a file is Arrow IPC (by its extension), not Parquet.
 pub(crate) fn is_ipc(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.ends_with(".arrow") || lower.ends_with(".ipc") || lower.ends_with(".feather")
+    std::path::Path::new(path)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|found| {
+            ["arrow", "ipc", "feather"]
+                .iter()
+                .any(|e| found.eq_ignore_ascii_case(e))
+        })
 }
 
 impl Table {
@@ -61,7 +67,7 @@ impl Table {
     pub fn scan(&self) -> Result<LazyFrame, Error> {
         let path = PlRefPath::from(self.path.as_str());
         let scanned = if is_ipc(&self.path) {
-            LazyFrame::scan_ipc(path, Default::default(), Default::default())
+            LazyFrame::scan_ipc(path, IpcScanOptions::default(), UnifiedScanArgs::default())
         } else {
             LazyFrame::scan_parquet(path, ScanArgsParquet::default())
         };

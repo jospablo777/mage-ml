@@ -5361,6 +5361,7 @@ name = "mage-checks"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "mage-num",
  "polars",
  "serde",
  "serde_json",
@@ -5382,6 +5383,7 @@ name = "mage-connector-clickhouse"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "mage-num",
  "mage-singer",
  "mage-stream-core",
  "mage-stream-ports",
@@ -5397,6 +5399,7 @@ dependencies = [
  "arrow-json 59.3.3",
  "deltalake",
  "futures",
+ "mage-num",
  "mage-singer",
  "mage-stream-core",
  "mage-stream-ports",
@@ -5425,6 +5428,7 @@ dependencies = [
  "calamine",
  "chrono",
  "flate2",
+ "mage-num",
  "mage-singer",
  "mage-stream-core",
  "mage-stream-ports",
@@ -5443,6 +5447,7 @@ version = "0.1.0"
 dependencies = [
  "dlopen2",
  "libmqm-sys",
+ "mage-num",
  "mage-stream-core",
  "mage-stream-ports",
  "mqi",
@@ -5463,6 +5468,7 @@ dependencies = [
  "futures",
  "iceberg",
  "iceberg-catalog-rest",
+ "mage-num",
  "mage-stream-core",
  "mage-stream-ports",
  "object_store 0.14.2",
@@ -5481,6 +5487,7 @@ name = "mage-connector-influxdb"
 version = "0.1.0"
 dependencies = [
  "http",
+ "mage-num",
  "mage-stream-ports",
  "object_store 0.14.2",
  "serde",
@@ -5495,6 +5502,7 @@ dependencies = [
  "apache-avro 0.22.0",
  "base64 0.22.1",
  "chrono",
+ "mage-num",
  "mage-singer",
  "mage-stream-core",
  "mage-stream-ports",
@@ -5512,6 +5520,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "mage-aws",
+ "mage-num",
  "mage-stream-ports",
  "serde_json",
  "tokio",
@@ -5546,6 +5555,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "futures-util",
+ "mage-num",
  "mage-singer",
  "mage-stream-ports",
  "serde_json",
@@ -5563,6 +5573,7 @@ dependencies = [
  "bytes",
  "chrono",
  "futures-util",
+ "mage-num",
  "mage-singer",
  "mage-ssh-tunnel",
  "mage-stream-ports",
@@ -5607,6 +5618,7 @@ dependencies = [
  "futures-util",
  "http",
  "mage-aws",
+ "mage-num",
  "mage-service-core",
  "mage-singer",
  "mage-stream-core",
@@ -5629,6 +5641,7 @@ dependencies = [
  "bytes",
  "chrono",
  "futures-util",
+ "mage-num",
  "mage-pg",
  "mage-singer",
  "mage-stream-core",
@@ -5650,6 +5663,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "http",
+ "mage-num",
  "mage-stream-ports",
  "object_store 0.14.2",
  "serde_json",
@@ -5674,6 +5688,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "http",
+ "mage-num",
  "mage-singer",
  "mage-stream-ports",
  "minijinja",
@@ -5707,6 +5722,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "mage-aws",
+ "mage-num",
  "mage-stream-ports",
  "serde_json",
  "tokio",
@@ -5743,6 +5759,7 @@ dependencies = [
  "chrono",
  "libc",
  "mage-log",
+ "mage-num",
  "mage-pg",
  "mage-service-core",
  "rusqlite",
@@ -5781,10 +5798,15 @@ dependencies = [
 name = "mage-log-window"
 version = "0.1.0"
 dependencies = [
+ "mage-num",
  "memchr",
  "serde",
  "tempfile",
 ]
+
+[[package]]
+name = "mage-num"
+version = "0.1.0"
 
 [[package]]
 name = "mage-pg"
@@ -5847,6 +5869,7 @@ dependencies = [
  "mage-llm",
  "mage-log",
  "mage-log-window",
+ "mage-num",
  "mage-pg",
  "mage-service-core",
  "mage-singer",
@@ -5886,6 +5909,7 @@ name = "mage-singer"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "mage-num",
  "regex",
  "ryu",
  "serde",

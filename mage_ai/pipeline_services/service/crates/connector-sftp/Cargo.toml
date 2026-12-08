@@ -24,3 +24,6 @@ aws-sdk-ssm = { version = "1", default-features = false, features = ["default-ht
 
 [dev-dependencies]
 tokio = { version = "1.47", features = ["rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true

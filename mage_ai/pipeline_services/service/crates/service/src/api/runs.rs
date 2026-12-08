@@ -1,12 +1,17 @@
 //! Pipelines and runs: health, starting runs and waiting for them, listing runs, logs and
 //! cancelling.
 
-use super::*;
+use super::{
+    Access, AdmissionError, ApiError, ApiResult, AppState, Deserialize, Duration, Extension,
+    HeaderMap, IntoResponse, Json, MAX_WAIT_SECONDS, Path, Query, RequestTrace, Response,
+    RunDetail, RunRequest, RunStatus, State, StatusCode, Value, authorize, header, inline_output,
+    json,
+};
 
 /// The service's health. A stream that stopped on an error makes it unhealthy, so an
 /// orchestrator restarts the service and the stream reads on from its last commit; a
 /// service that answered "ok" kept a stopped stream for good (I-789).
-/// MAGE_SERVICE_HEALTH_STREAMS=off keeps such a service healthy.
+/// `MAGE_SERVICE_HEALTH_STREAMS=off` keeps such a service healthy.
 pub(crate) async fn health(State(state): State<AppState>) -> impl IntoResponse {
     let stopped = if std::env::var("MAGE_SERVICE_HEALTH_STREAMS")
         .is_ok_and(|v| v.trim().eq_ignore_ascii_case("off"))

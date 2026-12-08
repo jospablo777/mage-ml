@@ -72,13 +72,14 @@ impl Metrics {
 
     /// The metrics in Prometheus' text format.
     pub fn text(&self) -> String {
+        type Value = fn(&Counts) -> String;
+
         let calls = self
             .calls
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let mut out = String::new();
-        type Value = fn(&Counts) -> String;
         let families: [(&str, &str, Value); 5] = [
             (
                 "mage_llm_calls_total",

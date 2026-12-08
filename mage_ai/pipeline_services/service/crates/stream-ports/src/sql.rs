@@ -3,7 +3,7 @@
 
 pub use crate::sql_reserved::RESERVED_WORDS;
 
-/// A column name as MageML's Python sink makes it (mage_ai.shared.utils.clean_name, then
+/// A column name as MageML's Python sink makes it (`mage_ai.shared.utils.clean_name`, then
 /// reserved words prefixed with `_`).
 pub fn clean_column(name: &str, case_sensitive: bool, allow_reserved: bool) -> String {
     let mut out: String = name
@@ -17,7 +17,7 @@ pub fn clean_column(name: &str, case_sensitive: bool, allow_reserved: bool) -> S
             }
         })
         .collect();
-    if out.chars().next().is_some_and(|c| c.is_numeric()) {
+    if out.chars().next().is_some_and(char::is_numeric) {
         out = format!("letter_{out}");
     }
     if !case_sensitive {
@@ -59,13 +59,14 @@ impl Kind {
     }
 
     /// Two values of one column: text takes anything, numbers widen, JSON takes scalars.
+    #[must_use]
     pub fn merge(self, other: Kind) -> Kind {
-        use Kind::*;
+        use Kind::{BigInt, Double, Json, Numeric, Text};
         match (self, other) {
             (a, b) if a == b => a,
             (Text, _) | (_, Text) => Text,
             (Json, _) | (_, Json) => Json,
-            (Numeric, Double) | (Double, Numeric) | (Double, BigInt) | (BigInt, Double) => Double,
+            (Numeric | BigInt, Double) | (Double, Numeric | BigInt) => Double,
             (Numeric, BigInt) | (BigInt, Numeric) => Numeric,
             _ => Text,
         }

@@ -58,7 +58,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// it in, the server is asked for a keepalive. TCP keepalives notice a server or network that
 /// is gone; this catches what keeps the connection open while nothing passes (a proxy or a
 /// middlebox that stopped forwarding). Generous, as a server decoding a large transaction
-/// can be quiet for minutes. MAGE_PG_REPLICATION_SILENCE_SECONDS sets it.
+/// can be quiet for minutes. `MAGE_PG_REPLICATION_SILENCE_SECONDS` sets it.
 fn replication_silence() -> Duration {
     std::env::var("MAGE_PG_REPLICATION_SILENCE_SECONDS")
         .ok()
@@ -157,7 +157,7 @@ mod tests {
             (settings.slot.as_str(), settings.publication.as_str()),
             ("mage_slot", "mage_pub")
         );
-        assert_eq!(settings.start_lsn, 0x16B3748);
+        assert_eq!(settings.start_lsn, 0x016B_3748);
         assert!(settings.create_slot);
         assert!(Settings::new(&serde_json::json!({"host": "db", "database": "app"})).is_err());
         assert!(

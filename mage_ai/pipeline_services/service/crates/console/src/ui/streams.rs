@@ -1,6 +1,10 @@
 //! The overview, a failure, and the panels of a stream (lag, partitions, health).
 
-use super::*;
+use super::{
+    App, Cell, Color, Constraint, Frame, Layout, Line, Padding, Paragraph, PipelineSnapshot, Rect,
+    Row, Span, StreamSnapshot, Style, Table, TableState, Wrap, clean, metric, number_text, palette,
+    panel, series, short_number, status_style, strong, style,
+};
 
 pub(crate) fn draw_overview(frame: &mut Frame, area: Rect, app: &App) {
     let Some(snapshot) = &app.snapshot else {
@@ -81,7 +85,11 @@ pub(crate) fn draw_failure(frame: &mut Frame, area: Rect, p: &PipelineSnapshot) 
 }
 
 pub(crate) fn total_lag(stream: &StreamSnapshot) -> u64 {
-    stream.lag.values().map(|v| (*v).max(0) as u64).sum()
+    stream
+        .lag
+        .values()
+        .map(|v| ((*v).max(0)).cast_unsigned())
+        .sum()
 }
 
 pub(crate) fn draw_stream_metrics(frame: &mut Frame, area: Rect, stream: &StreamSnapshot) {
@@ -93,7 +101,7 @@ pub(crate) fn draw_stream_metrics(frame: &mut Frame, area: Rect, stream: &Stream
         frame,
         cards[0],
         "In",
-        last(&stream.rate_in).to_string(),
+        &last(&stream.rate_in).to_string(),
         "messages/s",
         palette().ice,
     );
@@ -101,7 +109,7 @@ pub(crate) fn draw_stream_metrics(frame: &mut Frame, area: Rect, stream: &Stream
         frame,
         cards[1],
         "Out",
-        last(&stream.rate_out).to_string(),
+        &last(&stream.rate_out).to_string(),
         "messages/s",
         palette().lavender,
     );
@@ -110,7 +118,7 @@ pub(crate) fn draw_stream_metrics(frame: &mut Frame, area: Rect, stream: &Stream
         frame,
         cards[2],
         "Lag",
-        lag.to_string(),
+        &lag.to_string(),
         "messages behind",
         if lag > 10_000 {
             palette().warning
@@ -122,7 +130,7 @@ pub(crate) fn draw_stream_metrics(frame: &mut Frame, area: Rect, stream: &Stream
         frame,
         cards[3],
         "Dead letters",
-        stream.dead_lettered_batches.to_string(),
+        &stream.dead_lettered_batches.to_string(),
         "batches",
         if stream.dead_lettered_batches > 0 {
             palette().error
@@ -152,7 +160,7 @@ pub(crate) fn draw_stream_charts(frame: &mut Frame, area: Rect, stream: &StreamS
             " Messages in / {} ",
             per_second(&stream.rate_in, columns[0].width)
         ),
-        format!("{} s →", stream.rate_in.len()),
+        &format!("{} s →", stream.rate_in.len()),
         palette().ice,
     );
     series(
@@ -163,7 +171,7 @@ pub(crate) fn draw_stream_charts(frame: &mut Frame, area: Rect, stream: &StreamS
             " Messages out / {} ",
             per_second(&stream.rate_out, columns[1].width)
         ),
-        format!("{} s →", stream.rate_out.len()),
+        &format!("{} s →", stream.rate_out.len()),
         palette().lavender,
     );
 }
@@ -217,7 +225,9 @@ pub(crate) fn draw_partitions(
         let peak = stream.lag.values().copied().max().unwrap_or(0).max(1);
         let width = usize::from(inner.width.saturating_sub(18)).max(4);
         for (partition, value) in stream.lag.iter().take(usize::from(inner.height)) {
-            let filled = (value.max(&0) * width as i64 / peak) as usize;
+            let filled =
+                usize::try_from(value.max(&0) * i64::try_from(width).unwrap_or(i64::MAX) / peak)
+                    .unwrap_or(0);
             lines.push(Line::from(vec![
                 Span::styled(format!("p{partition:<4}"), style(palette().muted)),
                 Span::styled("█".repeat(filled), style(palette().purple)),
@@ -226,7 +236,7 @@ pub(crate) fn draw_partitions(
                     style(palette().border),
                 ),
                 Span::styled(
-                    format!(" {:>8}", short_number((*value).max(0) as u64)),
+                    format!(" {:>8}", short_number(((*value).max(0)).cast_unsigned())),
                     style(palette().text),
                 ),
             ]));

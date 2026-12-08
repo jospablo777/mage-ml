@@ -103,13 +103,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         let stopping = stopping.clone();
         Some(thread::spawn(move || {
             worker_loop(
-                client,
-                endpoint,
-                read_token,
-                control_token,
-                command_receiver,
-                event_sender,
-                stopping,
+                &client,
+                &endpoint,
+                &read_token,
+                control_token.as_ref(),
+                &command_receiver,
+                &event_sender,
+                &stopping,
             );
         }))
     } else {
@@ -346,19 +346,19 @@ fn response_error(response: Response) -> String {
 }
 
 fn worker_loop(
-    client: Client,
-    endpoint: String,
-    read_token: String,
-    control_token: Option<String>,
-    commands: Receiver<ControlRequest>,
-    events: SyncSender<WorkerMessage>,
-    stopping: Arc<AtomicBool>,
+    client: &Client,
+    endpoint: &str,
+    read_token: &str,
+    control_token: Option<&String>,
+    commands: &Receiver<ControlRequest>,
+    events: &SyncSender<WorkerMessage>,
+    stopping: &Arc<AtomicBool>,
 ) {
     let mut next_poll = Instant::now();
     while !stopping.load(Ordering::Relaxed) {
         if let Ok(command) = commands.recv_timeout(Duration::from_millis(50)) {
             let outcome = match &control_token {
-                Some(token) => submit_control(&client, &endpoint, token, &command),
+                Some(token) => submit_control(client, endpoint, token, &command),
                 None => ControlOutcome::Rejected("Control credential is unavailable".into()),
             };
             if events
@@ -370,7 +370,7 @@ fn worker_loop(
             next_poll = Instant::now();
         }
         if Instant::now() >= next_poll {
-            let snapshot = read_snapshot(&client, &endpoint, &read_token);
+            let snapshot = read_snapshot(client, endpoint, read_token);
             let _ = events.try_send(WorkerMessage::Snapshot(snapshot));
             next_poll = Instant::now() + Duration::from_secs(1);
         }

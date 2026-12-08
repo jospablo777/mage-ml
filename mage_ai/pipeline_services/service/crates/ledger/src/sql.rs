@@ -8,6 +8,7 @@
 //! synchronous, as they are with SQLite, and work from any thread or runtime.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::mpsc;
 
 use crate::{LedgerError, Result};
@@ -171,24 +172,26 @@ pub fn rewrite(sql: &str, dialect: Dialect) -> String {
         };
         out.push_str(&rest[..next]);
         if Some(next) == now {
-            out.push_str(&match dialect {
-                Dialect::Sqlite => format!("strftime({SQLITE_FORMAT}, 'now')"),
-                Dialect::Postgres => {
-                    format!("to_char(clock_timestamp() AT TIME ZONE 'UTC', {POSTGRES_FORMAT})")
-                }
-            });
+            let _ = match dialect {
+                Dialect::Sqlite => write!(out, "strftime({SQLITE_FORMAT}, 'now')"),
+                Dialect::Postgres => write!(
+                    out,
+                    "to_char(clock_timestamp() AT TIME ZONE 'UTC', {POSTGRES_FORMAT})"
+                ),
+            };
             rest = &rest[next + "db_now()".len()..];
         } else {
             let start = next + "db_time(".len();
             let end = start + rest[start..].find(')').expect("db_time( is closed");
             let offset = &rest[start..end];
-            out.push_str(&match dialect {
-                Dialect::Sqlite => format!("strftime({SQLITE_FORMAT}, 'now', {offset})"),
-                Dialect::Postgres => format!(
+            let _ = match dialect {
+                Dialect::Sqlite => write!(out, "strftime({SQLITE_FORMAT}, 'now', {offset})"),
+                Dialect::Postgres => write!(
+                    out,
                     "to_char((clock_timestamp() + CAST(CAST({offset} AS TEXT) AS INTERVAL)) \
                      AT TIME ZONE 'UTC', {POSTGRES_FORMAT})"
                 ),
-            });
+            };
             rest = &rest[end + 1..];
         }
     }
@@ -229,7 +232,7 @@ fn sqlite_rows(
             cells.push(match row.get_ref(index)? {
                 ValueRef::Null => Cell::Null,
                 ValueRef::Integer(value) => Cell::Int(value),
-                ValueRef::Real(value) => Cell::Int(value as i64),
+                ValueRef::Real(value) => Cell::Int(mage_num::f64_to_i64(value)),
                 ValueRef::Text(text) => Cell::Text(String::from_utf8_lossy(text).into_owned()),
                 ValueRef::Blob(bytes) => Cell::Bytes(bytes.to_vec()),
             });
@@ -413,7 +416,11 @@ impl PostgresConnection {
 
     /// Connects when there is no connection or it closed.
     fn connected(&mut self) -> Result<()> {
-        if self.client.as_ref().is_none_or(|c| c.is_closed()) {
+        if self
+            .client
+            .as_ref()
+            .is_none_or(tokio_postgres::Client::is_closed)
+        {
             self.statements.clear();
             let client = self
                 .runtime
@@ -466,7 +473,11 @@ impl PostgresConnection {
     /// idle still looked open, and the next statement (a run started through the API, a
     /// scheduler tick) failed (I-790).
     fn lost_outside_transaction(&mut self) -> bool {
-        let lost = !self.in_transaction && self.client.as_ref().is_some_and(|c| c.is_closed());
+        let lost = !self.in_transaction
+            && self
+                .client
+                .as_ref()
+                .is_some_and(tokio_postgres::Client::is_closed);
         if lost {
             self.client = None;
             self.statements.clear();

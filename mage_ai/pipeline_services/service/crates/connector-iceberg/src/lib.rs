@@ -48,7 +48,7 @@ fn position_text(position: &Position) -> String {
         Position::Offset(o) => o.to_string(),
         Position::Lsn(l) => format!("{l:016X}"),
         Position::Tag(t) => t.to_string(),
-        Position::Opaque(b) => b.iter().map(|x| format!("{x:02x}")).collect(),
+        Position::Opaque(b) => mage_num::hex(b),
     }
 }
 
@@ -361,7 +361,7 @@ pub async fn check(config: &Value) -> Result<String, ConnectorError> {
             "catalog reached; table {} will be created from the first messages",
             settings.ident
         )),
-        Err(e) => Err(table::classify("loading the table", e)),
+        Err(e) => Err(table::classify("loading the table", &e)),
     }
 }
 

@@ -268,7 +268,7 @@ pub fn connection_pairs(connection: &str) -> Vec<(String, String)> {
 /// The container's store from a connection string, as `BlobServiceClient
 /// .from_connection_string` reads it: the account and its key or SAS token, the blob
 /// endpoint (or one from the endpoint suffix), and `UseDevelopmentStorage=true` for Azurite
-/// (at `AZURITE_BLOB_STORAGE_URL`, by default http://127.0.0.1:10000).
+/// (at `AZURITE_BLOB_STORAGE_URL`, by default <http://127.0.0.1:10000>).
 pub fn azure_builder(
     connection: &str,
     container: &str,
@@ -332,7 +332,12 @@ fn short_id() -> String {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos()),
     );
-    format!("{:08x}", hasher.finish() as u32)
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the hash's low 32 bits name the file"
+    )]
+    let short = hasher.finish() as u32;
+    format!("{short:08x}")
 }
 
 /// strftime of a UTC time, as Python's datetime.strftime.
@@ -410,7 +415,7 @@ fn collect(
     properties: Option<&PyValue>,
 ) -> Result<Vec<mage_singer::pandas::Column>, SingerError> {
     let workers = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
+        .map_or(4, std::num::NonZero::get)
         .clamp(1, 8);
     let mut collector = mage_singer::pandas::Collector::new(records.len());
     let mut start = 0;

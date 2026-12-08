@@ -6,7 +6,7 @@
 //!
 //! Unlike Python, a column whose schema allows any value (`{}`, or an `anyOf` with a `{}`
 //! option and no typed one), as tap-mongodb writes, is an `object` column (JSON); Python
-//! failed with an IndexError (SINGER_GAPS F1).
+//! failed with an `IndexError` (`SINGER_GAPS` F1).
 //!
 //! Schemas are read as [`PyValue`]s, whose dicts keep their order as Python's do: the
 //! columns of a table come in the schema's order.
@@ -84,7 +84,7 @@ pub fn types_of(value: Option<&PyValue>) -> Vec<String> {
 
 /// The columns of a schema's `properties`, in order. A column that allows any value is an
 /// `object`; one whose types are all null is refused by name, where Python fails with an
-/// IndexError.
+/// `IndexError`.
 pub fn columns(schema: &PyValue, dialect: &dyn Dialect) -> Result<Vec<Column>, SingerError> {
     let properties = schema
         .get("properties")
@@ -133,7 +133,7 @@ pub fn columns(schema: &PyValue, dialect: &dyn Dialect) -> Result<Vec<Column>, S
         };
         let mut singer_type = (*first).clone();
         if singer_type == "array" && non_null.len() >= 2 {
-            singer_type = non_null[1].clone();
+            singer_type.clone_from(non_null[1]);
         }
         // Unlike Python (text), a `singer.decimal` string is an exact number where the
         // dialect has one (SINGER_GAPS F2); elsewhere it stays text.
@@ -164,7 +164,7 @@ pub fn columns(schema: &PyValue, dialect: &dyn Dialect) -> Result<Vec<Column>, S
                 // Python adds a list's names, and a string's letters (`list += str`).
                 Some(PyValue::Str(s)) => item_types.extend(s.chars().map(String::from)),
                 Some(PyValue::List(list)) => {
-                    item_types.extend(list.iter().filter_map(|v| v.as_str().map(str::to_string)))
+                    item_types.extend(list.iter().filter_map(|v| v.as_str().map(str::to_string)));
                 }
                 _ => {}
             }
@@ -280,7 +280,7 @@ pub(crate) mod tests {
     fn a_singer_decimal_is_an_exact_number_where_the_dialect_has_one() {
         struct NoDecimal;
         impl Dialect for NoDecimal {
-            fn string_type(&self) -> &str {
+            fn string_type(&self) -> &'static str {
                 "TEXT"
             }
             fn convert(&self, singer_type: &str, settings: &PyValue) -> Option<String> {

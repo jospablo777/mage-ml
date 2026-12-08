@@ -1,9 +1,12 @@
-//! GET /api/pipeline_runs/<id>: the run page detail with its block runs.
+//! GET `/api/pipeline_runs`/<id>: the run page detail with its block runs.
 
-use super::*;
+use super::{
+    BLOCK_RUN_FIELDS, Kind, Metadata, Pg, RUN_FIELDS, RUN_SCHEDULE, Raw, Value, json, object,
+    placeholder, pooled, select_list,
+};
 
-/// GET /api/pipeline_runs/<id>: the run's presenter attributes, and its block runs with
-/// the trigger's id and name, ordered by created_at as the presenter sorts them.
+/// GET `/api/pipeline_runs`/<id>: the run's presenter attributes, and its block runs with
+/// the trigger's id and name, ordered by `created_at` as the presenter sorts them.
 pub(crate) async fn pipeline_run(metadata: &Metadata, id: i64) -> Result<Value, String> {
     let run_sql = format!(
         "SELECT {} FROM pipeline_run WHERE id = {}",
@@ -38,7 +41,7 @@ pub(crate) async fn pipeline_run(metadata: &Metadata, id: i64) -> Result<Value, 
     };
     let mut run = object(RUN_FIELDS, run)?;
     let (schedule_id, schedule_name) = schedule.ok_or("The run's trigger is gone")?;
-    let schedule_name = schedule_name.map(Value::String).unwrap_or(Value::Null);
+    let schedule_name = schedule_name.map_or(Value::Null, Value::String);
     let mut block_runs = blocks
         .into_iter()
         .map(|raws| {
@@ -116,7 +119,10 @@ pub(crate) fn pg_get<'a, T: tokio_postgres::types::FromSql<'a>>(
     i: usize,
 ) -> Result<T, String> {
     row.try_get(i).map_err(|e| {
-        let name = row.columns().get(i).map(|c| c.name()).unwrap_or("?");
+        let name = row
+            .columns()
+            .get(i)
+            .map_or("?", tokio_postgres::Column::name);
         format!("column {name}: {e}")
     })
 }

@@ -2,7 +2,7 @@
 //! expression, in its timezone (UTC unless the manifest names one; the exporter writes UTC).
 //! Across a daylight saving change a time in the skipped hour runs at the change, a time in
 //! the repeated hour runs once, and an hourly schedule skips the repeated hour; in UTC every
-//! hour runs (across_daylight_saving_changes_a_daily_time_runs_once_a_day).
+//! hour runs (`across_daylight_saving_changes_a_daily_time_runs_once_a_day`).
 //!
 //! One service owns the schedules: it holds a lease in the run history, so replicas that
 //! share the data volume do not fire twice. Each occurrence has a key, trigger and instant,
@@ -230,8 +230,7 @@ fn fire(
                 service
                     .ledger
                     .list_runs(Some(&pipeline.uuid), Some(*status), 50)
-                    .map(|runs| runs.iter().any(|r| r.source == source))
-                    .unwrap_or(false)
+                    .is_ok_and(|runs| runs.iter().any(|r| r.source == source))
             });
         if busy {
             crate::log::info(&format!(
@@ -257,7 +256,7 @@ fn fire(
     let blocks: Vec<String> = pipeline.blocks.iter().map(|b| b.uuid.clone()).collect();
     let created = service.ledger.create_occurrence_run(
         &key,
-        NewRun {
+        &NewRun {
             pipeline: &pipeline.uuid,
             source: &source,
             variables: &variables,

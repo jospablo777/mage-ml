@@ -12,7 +12,7 @@
 //! committed and its state saved first), takes the savepoint as of that point, and resumes
 //! it, unless it was paused before.
 //!
-//! With MAGE_SERVICE_START_FROM_SAVEPOINT=<name>, a stream starts from it: its state files
+//! With `MAGE_SERVICE_START_FROM_SAVEPOINT`=<name>, a stream starts from it: its state files
 //! become the savepoint's (newer ones removed), and each partition starts at the savepoint's
 //! offset when it is first assigned. `restored.json` records the savepoint restored, so a
 //! later restart with the setting still there goes on from where the stream got to instead
@@ -163,7 +163,10 @@ struct FromSavepoint {
 
 impl StartPositions for FromSavepoint {
     fn claim(&self, partitions: &[String]) -> Result<Vec<Option<i64>>, ConnectorError> {
-        let mut started = self.started.lock().unwrap_or_else(|p| p.into_inner());
+        let mut started = self
+            .started
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Ok(partitions
             .iter()
             .map(|name| {
@@ -244,14 +247,14 @@ pub async fn take_running(
     let switch = service
         .stream_pause
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(pipeline)
         .cloned()
         .ok_or_else(|| Refusal::Missing(format!("Stream {pipeline} is not running here.")))?;
     let status = service
         .streams
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(pipeline)
         .cloned()
         .ok_or_else(|| Refusal::Missing(format!("Stream {pipeline} is not running here.")))?;
@@ -264,7 +267,7 @@ pub async fn take_running(
     loop {
         // A stream that was already paused reports settled at once; one paused now does so
         // once its batches in flight are done and committed.
-        let settled = status.lock().map(|s| s.settled).unwrap_or(false);
+        let settled = status.lock().is_ok_and(|s| s.settled);
         if settled && (paused_before || started.elapsed() > std::time::Duration::from_millis(50)) {
             break;
         }
@@ -320,8 +323,7 @@ pub async fn take_running(
         while resumed.elapsed() < std::time::Duration::from_secs(2)
             && status
                 .lock()
-                .map(|s| s.state == crate::stream::StreamState::Paused)
-                .unwrap_or(false)
+                .is_ok_and(|s| s.state == crate::stream::StreamState::Paused)
         {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }

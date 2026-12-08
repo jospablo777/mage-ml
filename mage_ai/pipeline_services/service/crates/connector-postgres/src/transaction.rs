@@ -114,7 +114,7 @@ impl PgTransaction {
             open.client
                 .batch_execute("BEGIN")
                 .await
-                .map_err(|e| classify("starting the stream's transaction", e))?;
+                .map_err(|e| classify("starting the stream's transaction", &e))?;
             open.begun = true;
         }
         Ok(&open.client)
@@ -159,7 +159,7 @@ impl PgTransaction {
                 schema = quote(&self.settings.schema),
             ))
             .await
-            .map_err(|e| classify("creating the kept positions table", e))?;
+            .map_err(|e| classify("creating the kept positions table", &e))?;
         let statement = client
             .prepare(&format!(
                 "INSERT INTO {table} AS p (stream, source_partition, epoch) VALUES ($1, $2, 1) \
@@ -167,26 +167,29 @@ impl PgTransaction {
                  updated_at = now() RETURNING next_offset, epoch"
             ))
             .await
-            .map_err(|e| classify("claiming the stream's partitions", e))?;
+            .map_err(|e| classify("claiming the stream's partitions", &e))?;
         client
             .batch_execute("BEGIN")
             .await
-            .map_err(|e| classify("claiming the stream's partitions", e))?;
+            .map_err(|e| classify("claiming the stream's partitions", &e))?;
         let mut found = Vec::with_capacity(partitions.len());
         let mut epochs = Vec::with_capacity(partitions.len());
         for name in partitions {
             let row = client
                 .query_one(&statement, &[&self.stream, name])
                 .await
-                .map_err(|e| classify("claiming the stream's partitions", e))?;
+                .map_err(|e| classify("claiming the stream's partitions", &e))?;
             found.push(row.get::<_, Option<i64>>(0));
             epochs.push((name.clone(), row.get::<_, i64>(1)));
         }
         client
             .batch_execute("COMMIT")
             .await
-            .map_err(|e| classify("claiming the stream's partitions", e))?;
-        let mut claims = self.claims.lock().unwrap_or_else(|p| p.into_inner());
+            .map_err(|e| classify("claiming the stream's partitions", &e))?;
+        let mut claims = self
+            .claims
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         claims.extend(epochs);
         Ok(found)
     }
@@ -225,7 +228,7 @@ impl Transaction for PgTransaction {
             let claims: HashMap<String, i64> = self
                 .claims
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
             let table = self.table();
             let mut guard = self.data.lock().await;
@@ -246,7 +249,7 @@ impl Transaction for PgTransaction {
                             &[next, &self.stream, name, epoch],
                         )
                         .await
-                        .map_err(|e| classify("keeping the stream's positions", e))?;
+                        .map_err(|e| classify("keeping the stream's positions", &e))?;
                     if updated != 1 {
                         return Err(ConnectorError::fatal(format!(
                             "PostgreSQL: partition {name} is now read by another instance of \
@@ -258,7 +261,7 @@ impl Transaction for PgTransaction {
                 client
                     .batch_execute("COMMIT")
                     .await
-                    .map_err(|e| classify("committing the stream's transaction", e))
+                    .map_err(|e| classify("committing the stream's transaction", &e))
             }
             .await;
             match outcome {
@@ -349,7 +352,7 @@ mod tests {
             },
             first: Position::Offset(0),
             last: Position::Offset(0),
-            records: ids.len() as u32,
+            records: u32::try_from(ids.len()).unwrap_or(u32::MAX),
             bytes: 0,
         };
         (builder.finish().unwrap(), meta)

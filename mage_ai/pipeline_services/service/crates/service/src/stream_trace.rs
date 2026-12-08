@@ -165,8 +165,8 @@ mod tests {
                 epoch: AssignmentEpoch(1),
                 seq,
             },
-            first: Position::Offset(seq as i64 * 10),
-            last: Position::Offset(seq as i64 * 10 + 9),
+            first: Position::Offset(seq.cast_signed() * 10),
+            last: Position::Offset(seq.cast_signed() * 10 + 9),
             records: 10,
             bytes: 100,
         }

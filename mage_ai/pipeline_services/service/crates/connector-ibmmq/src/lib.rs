@@ -13,10 +13,10 @@
 //! panic in a worker thread) backs out first: nothing a sink did not confirm is committed.
 //!
 //! Sink: a batch's messages are put persistent under syncpoint and committed as the receipt;
-//! a failure backs the batch out. Each message's MsgId is derived from
+//! a failure backs the batch out. Each message's `MsgId` is derived from
 //! `<stream>:<partition>:<position>`, the same on a replay, so consumers can deduplicate.
 //!
-//! Settings: `queue_manager`, `channel`, `connection_name` (`host(port)`, comma separated for
+//! Settings: `queue_manager`, `channel`, `connection_name` (`host(port`), comma separated for
 //! multi-instance queue managers) or `host` and `port`, `queue`, `user`, `password`,
 //! `application_name`, `connections` (source), and for TLS `cipher_spec`, `key_repository`
 //! (the key database path without its extension) and `certificate_label`.
@@ -52,7 +52,7 @@ use tokio::sync::{mpsc, oneshot};
 type Lib = &'static Container<MqWrapper>;
 type Conn = mqi::Connection<Lib, ThreadNone>;
 
-/// Where the MQ client library is, when not in MQ_HOME/lib64 or the library path.
+/// Where the MQ client library is, when not in `MQ_HOME/lib64` or the library path.
 pub const LIBRARY_VARIABLE: &str = "MAGE_SERVICE_MQ_LIBRARY";
 const LIBRARY_NAME: &str = if cfg!(target_os = "macos") {
     "libmqm_r.dylib"
@@ -212,17 +212,16 @@ pub struct Settings {
 
 impl Settings {
     pub fn new(config: &Value) -> Result<Settings, ConnectorError> {
-        let connection_name = match text(config, "connection_name") {
-            Some(name) => name,
-            None => {
-                let host = text(config, "host").ok_or_else(|| {
-                    ConnectorError::fatal("IBM MQ settings need connection_name or host.")
-                })?;
-                format!(
-                    "{host}({})",
-                    text(config, "port").unwrap_or_else(|| "1414".into())
-                )
-            }
+        let connection_name = if let Some(name) = text(config, "connection_name") {
+            name
+        } else {
+            let host = text(config, "host").ok_or_else(|| {
+                ConnectorError::fatal("IBM MQ settings need connection_name or host.")
+            })?;
+            format!(
+                "{host}({})",
+                text(config, "port").unwrap_or_else(|| "1414".into())
+            )
         };
         let channel = text(config, "channel")
             .ok_or_else(|| ConnectorError::fatal("IBM MQ settings need channel."))?;
@@ -377,18 +376,18 @@ pub struct Message {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    mage_num::hex(bytes)
 }
 
 fn chars(raw: &[std::ffi::c_char]) -> String {
     raw.iter()
-        .map(|c| *c as u8 as char)
+        .map(|c| (*c).cast_unsigned() as char)
         .collect::<String>()
         .trim()
         .to_string()
 }
 
-/// Milliseconds since the epoch of MQ's PutDate and PutTime (`YYYYMMDD`, `HHMMSSTH`, UTC).
+/// Milliseconds since the epoch of MQ's `PutDate` and `PutTime` (`YYYYMMDD`, `HHMMSSTH`, UTC).
 pub fn put_millis(put_time: &str) -> Option<i64> {
     if put_time.len() < 14 || !put_time.is_ascii() {
         return None;
@@ -424,7 +423,7 @@ fn read_batch(session: &Session, limits: BatchLimits) -> Result<Vec<Message>, Mq
         };
         let wait = match wait.as_millis() {
             0 => GetWait::NoWait,
-            ms => GetWait::Wait(ms.min(i32::MAX as u128) as i32),
+            ms => GetWait::Wait(i32::try_from(ms.min(i32::MAX as u128)).unwrap_or(i32::MAX)),
         };
         // Text is converted to UTF-8 by the queue manager; binary data is left as it is.
         let options = (
@@ -503,15 +502,15 @@ enum Report {
 /// that made it.
 fn source_worker(
     partition: u32,
-    settings: Settings,
-    requests: std_mpsc::Receiver<Request>,
-    reports: mpsc::UnboundedSender<(u32, Report)>,
+    settings: &Settings,
+    requests: &std_mpsc::Receiver<Request>,
+    reports: &mpsc::UnboundedSender<(u32, Report)>,
 ) {
     let send = |report| reports.send((partition, report)).is_ok();
     let mut epoch = 0u64;
     let mut delay = RECONNECT_MIN;
     loop {
-        let session = match Session::open(&settings, true) {
+        let session = match Session::open(settings, true) {
             Ok(session) => session,
             Err(error) => {
                 let retryable = error.retryable();
@@ -536,10 +535,7 @@ fn source_worker(
             return;
         }
         loop {
-            let request = match requests.recv() {
-                Ok(request) => request,
-                Err(_) => return,
-            };
+            let Ok(request) = requests.recv() else { return };
             match request {
                 Request::Close => return,
                 Request::Fetch { epoch: e, .. } if e != epoch => {}
@@ -635,7 +631,7 @@ impl MqSource {
             let report_tx = report_tx.clone();
             let thread = thread::Builder::new()
                 .name(format!("ibm-mq-{partition}"))
-                .spawn(move || source_worker(partition, settings, receiver, report_tx))
+                .spawn(move || source_worker(partition, &settings, &receiver, &report_tx))
                 .map_err(|e| ConnectorError::fatal(format!("IBM MQ worker thread: {e}")))?;
             partitions.push(Partition {
                 requests,
@@ -658,11 +654,11 @@ impl MqSource {
         })
     }
 
-    fn batch(&mut self, index: u32, messages: Vec<Message>) -> Result<SourceEvent, ConnectorError> {
+    fn batch(&mut self, index: u32, messages: &[Message]) -> Result<SourceEvent, ConnectorError> {
         let state = &mut self.partitions[index as usize];
         let mut builder = EnvelopeBuilder::new();
         let first = state.position + 1;
-        for message in &messages {
+        for message in messages {
             state.position += 1;
             let mut headers = vec![
                 Header {
@@ -685,11 +681,11 @@ impl MqSource {
                 value: message.data.clone(),
                 headers,
                 partition: index,
-                position: Some(state.position as i64),
+                position: Some(state.position.cast_signed()),
                 timestamp: put_millis(&message.put_time),
             });
         }
-        let records = builder.len() as u32;
+        let records = u32::try_from(builder.len()).unwrap_or(u32::MAX);
         let bytes = builder.bytes() as u64;
         let batch = builder
             .finish()
@@ -732,7 +728,7 @@ impl MqSource {
                     state.busy = Busy::Idle;
                     Some(SourceEvent::Idle)
                 } else {
-                    Some(self.batch(index, messages)?)
+                    Some(self.batch(index, &messages)?)
                 }
             }
             Report::Fetched { .. } => None,
@@ -776,7 +772,7 @@ impl Source for MqSource {
                     for (index, state) in self.partitions.iter_mut().enumerate() {
                         if state.epoch > 0
                             && state.busy == Busy::Idle
-                            && !self.paused.contains(&(index as u32))
+                            && !u32::try_from(index).is_ok_and(|index| self.paused.contains(&index))
                         {
                             state.busy = Busy::Fetching;
                             let _ = state.requests.send(Request::Fetch {
@@ -898,7 +894,7 @@ impl Source for MqSource {
     }
 }
 
-/// The MsgId of a written message: the same for the same input, so a replay is recognizable.
+/// The `MsgId` of a written message: the same for the same input, so a replay is recognizable.
 pub fn message_id(stream: &str, partition: u32, position: &str) -> [u8; 24] {
     let digest = ring::digest::digest(
         &ring::digest::SHA256,
@@ -914,11 +910,11 @@ struct Put {
     reply: oneshot::Sender<Result<(), MqError>>,
 }
 
-fn sink_worker(settings: Settings, requests: std_mpsc::Receiver<Put>) {
+fn sink_worker(settings: &Settings, requests: &std_mpsc::Receiver<Put>) {
     let mut session: Option<Session> = None;
     while let Ok(put) = requests.recv() {
         if session.is_none() {
-            match Session::open(&settings, false) {
+            match Session::open(settings, false) {
                 Ok(opened) => session = Some(opened),
                 Err(error) => {
                     let _ = put.reply.send(Err(error));
@@ -1007,7 +1003,7 @@ pub struct MqSink {
 }
 
 impl MqSink {
-    /// `stream`: the stream's name, part of each message's MsgId.
+    /// `stream`: the stream's name, part of each message's `MsgId`.
     pub fn new(config: &Value, stream: &str) -> Result<MqSink, ConnectorError> {
         let settings = Settings::new(config)?;
         library()?;
@@ -1015,7 +1011,7 @@ impl MqSink {
         let label = settings.label();
         thread::Builder::new()
             .name("ibm-mq-sink".into())
-            .spawn(move || sink_worker(settings, receiver))
+            .spawn(move || sink_worker(&settings, &receiver))
             .map_err(|e| ConnectorError::fatal(format!("IBM MQ worker thread: {e}")))?;
         Ok(MqSink {
             label,
@@ -1049,7 +1045,7 @@ impl Sink for MqSink {
                 .send(Put { messages, reply })
                 .map_err(|_| ConnectorError::fatal("IBM MQ: the sink's connection stopped"))?;
             match answer.await {
-                Ok(result) => result.map_err(|e| e.into_connector()),
+                Ok(result) => result.map_err(MqError::into_connector),
                 Err(_) => Err(ConnectorError::fatal(format!(
                     "IBM MQ: the connection to {} stopped",
                     self.label

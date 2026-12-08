@@ -410,7 +410,7 @@ mod tests {
     }
 
     fn meta(partition: PartitionId, epoch: AssignmentEpoch, seq: u64) -> BatchMeta {
-        let first = (seq * 10) as i64;
+        let first = (seq * 10).cast_signed();
         BatchMeta {
             id: BatchId {
                 partition,
@@ -682,7 +682,7 @@ mod tests {
                             // Never stale.
                             prop_assert_eq!(m.epochs.get(&p), Some(&epoch));
                             let Position::Offset(offset) = commit.position else { unreachable!() };
-                            let seq = (offset as u64 - 9) / 10;
+                            let seq = (offset.cast_unsigned() - 9) / 10;
                             // Never past unfinished work: every batch up to it is done.
                             let prefix = m.done_prefix(p, epoch);
                             prop_assert!(prefix.is_some_and(|d| seq <= d),

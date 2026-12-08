@@ -12,6 +12,12 @@ use mage_singer::PyValue;
 
 /// The value of an attribute's typed wire form.
 pub fn value(attribute: &PyValue) -> Result<PyValue, String> {
+    fn items<'v>(kind: &str, inner: &'v PyValue) -> Result<&'v [PyValue], String> {
+        inner
+            .as_list()
+            .ok_or_else(|| format!("a {kind} value is not a list: {}", inner.dumps()))
+    }
+
     let Some([(kind, inner)]) = attribute.as_dict() else {
         return Err(format!(
             "an attribute value is not one typed value: {}",
@@ -24,11 +30,6 @@ pub fn value(attribute: &PyValue) -> Result<PyValue, String> {
             .map(str::to_string)
             .ok_or_else(|| format!("a {kind} value is not text: {}", inner.dumps()))
     };
-    fn items<'v>(kind: &str, inner: &'v PyValue) -> Result<&'v [PyValue], String> {
-        inner
-            .as_list()
-            .ok_or_else(|| format!("a {kind} value is not a list: {}", inner.dumps()))
-    }
     Ok(match kind.as_str() {
         "S" | "B" => PyValue::Str(text(inner)?),
         "N" => number(&text(inner)?)?,

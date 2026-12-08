@@ -1,6 +1,10 @@
 //! The compact view, the footer, help and the confirmation dialog.
 
-use super::*;
+use super::{
+    App, Block, Borders, Clear, Constraint, ControlCommand, Frame, Layout, Line, Mode, Padding,
+    Paragraph, Rect, Span, Style, Wrap, activity, clean, draw_charts, draw_metrics,
+    draw_stream_charts, draw_stream_metrics, fit_text, palette, panel, strong, style,
+};
 
 pub(crate) fn draw_compact(frame: &mut Frame, area: Rect, app: &App) {
     let Some(p) = app.selected_pipeline() else {

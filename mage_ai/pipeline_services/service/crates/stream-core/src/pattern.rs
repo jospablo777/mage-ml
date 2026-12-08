@@ -25,8 +25,8 @@
 //! - A match found drops the key's other matches in progress (Flink's skip past last
 //!   event), so one occurrence gives one result.
 //! - A result holds each step's events, or with `measures` the fields taken from them
-//!   (SQL's MEASURES: first, last, sum, min, max, avg, count). A MATCH_RECOGNIZE query
-//!   compiles to this spec at export (mage_ai/streaming/sql/patterns.py pattern_of).
+//!   (SQL's MEASURES: first, last, sum, min, max, avg, count). A `MATCH_RECOGNIZE` query
+//!   compiles to this spec at export (`mage_ai/streaming/sql/patterns.py` `pattern_of`).
 //!
 //! Times are milliseconds since the Unix epoch.
 
@@ -151,7 +151,7 @@ fn one() -> u32 {
 
 /// The events a match took in its current step, `step`.
 fn taken(run: &Run, step: usize) -> u32 {
-    run.steps.iter().rev().take_while(|&&s| s == step).count() as u32
+    u32::try_from(run.steps.iter().rev().take_while(|&&s| s == step).count()).unwrap_or(u32::MAX)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -189,7 +189,7 @@ pub enum How {
     Count,
     /// The match's first event's time, written by the engine as a time.
     Start,
-    /// The match's end (pattern_end), written by the engine as a time.
+    /// The match's end (`pattern_end`), written by the engine as a time.
     End,
 }
 
@@ -505,7 +505,7 @@ pub struct Patterns {
     done: Option<i64>,
     /// key -> matches in progress, oldest first.
     runs: BTreeMap<String, Vec<Run>>,
-    /// Matches in progress dropped for MAX_RUNS_PER_KEY.
+    /// Matches in progress dropped for `MAX_RUNS_PER_KEY`.
     #[serde(default)]
     pub dropped: u64,
     /// (earliest start of its matches, key) per key: ending the matches whose limit the
@@ -1267,7 +1267,7 @@ mod tests {
             without: None,
         };
         let mut patterns = Patterns::default();
-        for time in 0..(MAX_RUNS_PER_KEY as i64 + 5) {
+        for time in 0..(i64::try_from(MAX_RUNS_PER_KEY).unwrap_or(i64::MAX) + 5) {
             patterns.add("", time, &json!({}));
         }
         assert!(patterns.advance(&spec, i64::MAX / 4).is_empty());
@@ -1455,7 +1455,13 @@ mod tests {
         let events: Vec<(i64, &str, Value)> = letters
             .chars()
             .enumerate()
-            .map(|(i, l)| (i as i64, "k", json!({"l": l.to_string()})))
+            .map(|(i, l)| {
+                (
+                    i64::try_from(i).unwrap_or(i64::MAX),
+                    "k",
+                    json!({"l": l.to_string()}),
+                )
+            })
             .collect();
         run(spec, &events)
     }
@@ -1658,7 +1664,7 @@ mod tests {
             };
             // The first step once, one or more, any number, or at most once.
             spec.steps[0].more = shape == 1 || shape == 2;
-            spec.steps[0].times = if shape >= 2 { 0 } else { 1 };
+            spec.steps[0].times = u32::from(shape < 2);
             let lateness = 500 * 64;
             let value = |kind: u8| match kind {
                 0 => json!({"amount": 0.5}),
@@ -1671,7 +1677,7 @@ mod tests {
                 .iter()
                 .enumerate()
                 .map(|(i, (t, card, kind, jitter))| {
-                    (t * 64 + i as i64, card.to_string(), value(*kind), jitter * 64)
+                    (t * 64 + i64::try_from(i).unwrap_or(i64::MAX), card.to_string(), value(*kind), jitter * 64)
                 })
                 .collect();
             let mut expected = Patterns::default();

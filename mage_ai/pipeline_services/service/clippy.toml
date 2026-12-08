@@ -1,0 +1,2 @@
+# Names in docs that are words, not code (clippy::doc_markdown).
+doc-valid-idents = ["MageML", "PostgreSQL", "MySQL", "MongoDB", "ClickHouse", "DynamoDB", "InfluxDB", "RabbitMQ", "ActiveMQ", "IBM", "NATS", "Pub/Sub", "OpenSearch", "Elasticsearch", "Iceberg", "SQLite", "GeoParquet", "CPython", "OAuth", "OAuth2", "JetStream", "Kinesis", "BigQuery", "Snowflake", "Db2", "DuckDB", "TimescaleDB", "SQLAlchemy", "WebSockets", "ColumnAtlas", "OpenAI", "SigV4", "PyJWT", "TOASTed", "pgoutput", ".."]

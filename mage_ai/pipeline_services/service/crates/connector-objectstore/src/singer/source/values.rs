@@ -13,11 +13,19 @@
 
 use arrow_array::cast::AsArray;
 use arrow_array::timezone::Tz;
-use arrow_array::types::*;
+use arrow_array::types::{
+    Date32Type, Date64Type, Decimal32Type, Decimal64Type, Decimal128Type, Decimal256Type,
+    DurationMicrosecondType, DurationMillisecondType, DurationNanosecondType, DurationSecondType,
+    Float16Type, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
+    Time32MillisecondType, Time32SecondType, Time64MicrosecondType, Time64NanosecondType,
+    TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
+    TimestampSecondType, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
+};
 use arrow_array::{Array, ArrowPrimitiveType};
 use arrow_schema::{DataType, TimeUnit};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Offset, TimeZone, Timelike, Utc};
 use mage_singer::PyValue;
+use std::fmt::Write as _;
 
 /// A column's JSON schema type, as `infer_dtype` and `convert_data_type` gave it.
 pub fn json_type(data_type: &DataType) -> &'static str {
@@ -45,14 +53,15 @@ pub fn json_type(data_type: &DataType) -> &'static str {
 
 /// The value at `row`.
 pub fn value(array: &dyn Array, row: usize) -> Result<PyValue, String> {
-    if array.is_null(row) {
-        return Ok(PyValue::Null);
-    }
     fn int<T: ArrowPrimitiveType>(array: &dyn Array, row: usize) -> PyValue
     where
         T::Native: ToString,
     {
         PyValue::Int(array.as_primitive::<T>().value(row).to_string())
+    }
+
+    if array.is_null(row) {
+        return Ok(PyValue::Null);
     }
     Ok(match array.data_type() {
         DataType::Null => PyValue::Null,
@@ -66,7 +75,7 @@ pub fn value(array: &dyn Array, row: usize) -> Result<PyValue, String> {
         DataType::UInt32 => int::<UInt32Type>(array, row),
         DataType::UInt64 => int::<UInt64Type>(array, row),
         DataType::Float16 => float(array.as_primitive::<Float16Type>().value(row).to_f64()),
-        DataType::Float32 => float(array.as_primitive::<Float32Type>().value(row) as f64),
+        DataType::Float32 => float(f64::from(array.as_primitive::<Float32Type>().value(row))),
         DataType::Float64 => float(array.as_primitive::<Float64Type>().value(row)),
         DataType::Utf8 => PyValue::Str(array.as_string::<i32>().value(row).to_string()),
         DataType::LargeUtf8 => PyValue::Str(array.as_string::<i64>().value(row).to_string()),
@@ -218,14 +227,14 @@ fn list(items: &dyn Array) -> Result<PyValue, String> {
 
 fn dictionary_key(keys: &dyn Array, row: usize) -> Result<usize, String> {
     let key = match keys.data_type() {
-        DataType::Int8 => keys.as_primitive::<Int8Type>().value(row) as i128,
-        DataType::Int16 => keys.as_primitive::<Int16Type>().value(row) as i128,
-        DataType::Int32 => keys.as_primitive::<Int32Type>().value(row) as i128,
-        DataType::Int64 => keys.as_primitive::<Int64Type>().value(row) as i128,
-        DataType::UInt8 => keys.as_primitive::<UInt8Type>().value(row) as i128,
-        DataType::UInt16 => keys.as_primitive::<UInt16Type>().value(row) as i128,
-        DataType::UInt32 => keys.as_primitive::<UInt32Type>().value(row) as i128,
-        DataType::UInt64 => keys.as_primitive::<UInt64Type>().value(row) as i128,
+        DataType::Int8 => i128::from(keys.as_primitive::<Int8Type>().value(row)),
+        DataType::Int16 => i128::from(keys.as_primitive::<Int16Type>().value(row)),
+        DataType::Int32 => i128::from(keys.as_primitive::<Int32Type>().value(row)),
+        DataType::Int64 => i128::from(keys.as_primitive::<Int64Type>().value(row)),
+        DataType::UInt8 => i128::from(keys.as_primitive::<UInt8Type>().value(row)),
+        DataType::UInt16 => i128::from(keys.as_primitive::<UInt16Type>().value(row)),
+        DataType::UInt32 => i128::from(keys.as_primitive::<UInt32Type>().value(row)),
+        DataType::UInt64 => i128::from(keys.as_primitive::<UInt64Type>().value(row)),
         other => return Err(format!("dictionary keys of type {other}")),
     };
     usize::try_from(key).map_err(|_| format!("dictionary key {key}"))
@@ -241,16 +250,15 @@ fn float(f: f64) -> PyValue {
 
 /// Bytes as UTF-8 text, else PostgreSQL's bytea text (`bytes_text`).
 fn bytes(value: &[u8]) -> PyValue {
-    match std::str::from_utf8(value) {
-        Ok(text) => PyValue::Str(text.to_string()),
-        Err(_) => {
-            let mut text = String::with_capacity(2 + value.len() * 2);
-            text.push_str("\\x");
-            for byte in value {
-                text.push_str(&format!("{byte:02x}"));
-            }
-            PyValue::Str(text)
+    if let Ok(text) = std::str::from_utf8(value) {
+        PyValue::Str(text.to_string())
+    } else {
+        let mut text = String::with_capacity(2 + value.len() * 2);
+        text.push_str("\\x");
+        for byte in value {
+            let _ = write!(text, "{byte:02x}");
         }
+        PyValue::Str(text)
     }
 }
 
@@ -274,7 +282,7 @@ fn unit_nanos(unit: TimeUnit) -> i128 {
 
 fn from_nanos(nanos: i128) -> Result<NaiveDateTime, String> {
     let seconds = nanos.div_euclid(1_000_000_000);
-    let rest = nanos.rem_euclid(1_000_000_000) as u32;
+    let rest = u32::try_from(nanos.rem_euclid(1_000_000_000).max(0)).unwrap_or(u32::MAX);
     i64::try_from(seconds)
         .ok()
         .and_then(|s| DateTime::<Utc>::from_timestamp(s, rest))
@@ -290,12 +298,12 @@ pub fn isoformat(time: &NaiveDateTime, nanoseconds: bool, offset: Option<i32>) -
     let micros = nanos / 1000;
     let rest = nanos % 1000;
     if micros > 0 {
-        text.push_str(&format!(".{micros:06}"));
+        let _ = write!(text, ".{micros:06}");
         if nanoseconds && rest > 0 {
-            text.push_str(&format!("{rest:03}"));
+            let _ = write!(text, "{rest:03}");
         }
     } else if nanoseconds && rest > 0 {
-        text.push_str(&format!(".{rest:09}"));
+        let _ = write!(text, ".{rest:09}");
     }
     if let Some(offset) = offset {
         text.push_str(&utc_offset(offset));
@@ -319,12 +327,12 @@ fn utc_offset(seconds: i32) -> String {
 fn time(nanos: i128) -> Result<PyValue, String> {
     let seconds = u32::try_from(nanos.div_euclid(1_000_000_000))
         .map_err(|_| format!("time {nanos} ns is out of range"))?;
-    let micros = (nanos.rem_euclid(1_000_000_000) / 1000) as u32;
+    let micros = u32::try_from((nanos.rem_euclid(1_000_000_000) / 1000).max(0)).unwrap_or(u32::MAX);
     let time = NaiveTime::from_num_seconds_from_midnight_opt(seconds, micros * 1000)
         .ok_or_else(|| format!("time {nanos} ns is out of range"))?;
     let mut text = time.format("%H:%M:%S").to_string();
     if micros > 0 {
-        text.push_str(&format!(".{micros:06}"));
+        let _ = write!(text, ".{micros:06}");
     }
     Ok(PyValue::Str(text))
 }

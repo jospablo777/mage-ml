@@ -89,7 +89,7 @@ impl State {
         if status == Status::Canary {
             self.step_started_at = now;
         }
-        self.reason = reason.clone();
+        self.reason.clone_from(&reason);
         self.history.push(Change {
             at: now,
             status,
@@ -170,6 +170,7 @@ pub fn initial(rollout: &Rollout, existing: Option<State>, now: DateTime<Utc>) -
 
 fn percent(value: f64) -> String {
     let value = value * 100.0;
+    #[allow(clippy::float_cmp, reason = "whether the value is whole")]
     if value >= 10.0 || value == value.round() {
         format!("{value:.0} %")
     } else {
@@ -348,7 +349,7 @@ fn p95(mut values: Vec<f64>) -> Option<f64> {
         return None;
     }
     values.sort_by(f64::total_cmp);
-    let rank = ((0.95 * values.len() as f64).ceil() as usize).clamp(1, values.len());
+    let rank = mage_num::f64_to_usize((0.95 * values.len() as f64).ceil()).clamp(1, values.len());
     Some(values[rank - 1])
 }
 
@@ -364,7 +365,7 @@ fn sketch_gamma() -> f64 {
 
 /// Milliseconds per row of a step's calls. Exact within a replica; across replicas, merged
 /// as counts in logarithmic buckets (a 95th percentile can't be merged from each replica's
-/// own), within SKETCH_ACCURACY.
+/// own), within `SKETCH_ACCURACY`.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Latencies {
     #[serde(skip)]
@@ -378,7 +379,7 @@ impl Latencies {
         let bucket = if ms < SKETCH_FLOOR {
             i32::MIN
         } else {
-            (ms.ln() / sketch_gamma().ln()).ceil() as i32
+            mage_num::f64_to_i32((ms.ln() / sketch_gamma().ln()).ceil())
         };
         *self.buckets.entry(bucket).or_default() += 1;
     }
@@ -399,7 +400,7 @@ impl Latencies {
         if total == 0 {
             return None;
         }
-        let rank = ((0.95 * total as f64).ceil() as u64).clamp(1, total);
+        let rank = mage_num::f64_to_u64((0.95 * total as f64).ceil()).clamp(1, total);
         let mut seen = 0;
         for (bucket, count) in &self.buckets {
             seen += count;
@@ -609,7 +610,9 @@ pub struct Tick {
 
 /// One pass over the models with a rollout: starts new ones, checks the running ones.
 pub fn tick(data_dir: &Path, models: &[Model], now: DateTime<Utc>) -> Vec<Tick> {
-    let _writing = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    let _writing = WRITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut ticks = Vec::new();
     for model in models {
         let Some(rollout) = &model.rollout else {
@@ -660,7 +663,9 @@ pub fn act_on(
     action: &str,
     who: &str,
 ) -> Result<State, String> {
-    let _writing = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    let _writing = WRITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let rollout = settings(models, model)?;
     let now = Utc::now();
     let state = initial(rollout, read_state(data_dir, model), now);
@@ -788,7 +793,9 @@ pub fn tick_shared(
     now: DateTime<Utc>,
     controller: bool,
 ) -> Vec<Tick> {
-    let _writing = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    let _writing = WRITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut ticks = Vec::new();
     for model in models {
         let Some(rollout) = &model.rollout else {
@@ -857,7 +864,9 @@ pub fn act_on_shared(
     action: &str,
     who: &str,
 ) -> Result<State, String> {
-    let _writing = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    let _writing = WRITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let rollout = settings(models, model)?;
     for _ in 0..5 {
         let (shared, revision) = shared_state(ledger, model)?;
@@ -878,7 +887,7 @@ pub fn act_on_shared(
     ))
 }
 
-/// Seconds between ticks: MAGE_SERVICE_ROLLOUT_TICK_SECONDS, 30 by default.
+/// Seconds between ticks: `MAGE_SERVICE_ROLLOUT_TICK_SECONDS`, 30 by default.
 pub fn interval() -> std::time::Duration {
     std::time::Duration::from_secs_f64(
         std::env::var("MAGE_SERVICE_ROLLOUT_TICK_SECONDS")

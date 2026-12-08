@@ -6,8 +6,8 @@
 //! or, with `runtime: python`, as MageML's Python programs (the package file of
 //! `mage_integrations.sources.<name>` run as a script), which the image then carries. Each
 //! stream keeps the destination's state in the service's data folder; an INCREMENTAL or
-//! LOG_BASED stream's next run reads from it (`update_source_state_from_destination_state`).
-//! A FULL_TABLE stream's table is emptied first when the destination's config has
+//! `LOG_BASED` stream's next run reads from it (`update_source_state_from_destination_state`).
+//! A `FULL_TABLE` stream's table is emptied first when the destination's config has
 //! `truncate_before_full_table_sync`. Transformer blocks run between the two, each on the
 //! stream's lines in the Python worker, as MageML's server runs them (the same code,
 //! `mage_integrations.transformers.records`). A stream that fails fails the run; the streams
@@ -112,8 +112,7 @@ fn program(service: &Service, role: &str, connector: &SingerConnector) -> Result
             let python = service
                 .python
                 .as_ref()
-                .map(|pool| pool.executable().to_string())
-                .unwrap_or_else(|| "python3".into());
+                .map_or_else(|| "python3".into(), |pool| pool.executable().to_string());
             // The connector's package file run as a script, as MageML runs it (`python
             // <module file>`): `-m` cannot run a package without a __main__ module.
             let mut command = Command::new(python);
@@ -203,7 +202,7 @@ async fn run_command(
                 }
                 None => break child.wait().await,
             },
-            _ = cancel.cancelled() => {
+            () = cancel.cancelled() => {
                 let _ = child.kill().await;
                 return Err(format!("{what}: stopped with the run."));
             }

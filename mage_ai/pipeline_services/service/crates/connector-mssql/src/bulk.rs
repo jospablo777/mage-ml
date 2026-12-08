@@ -109,7 +109,7 @@ fn integer(value: &PyValue) -> Option<i128> {
         return Some(n);
     }
     let f = text.parse::<f64>().ok()?;
-    (f.fract() == 0.0 && f.abs() < 1e38).then_some(f as i128)
+    (f.fract() == 0.0 && f.abs() < 1e38).then_some(mage_num::f64_to_i128(f))
 }
 
 /// A number scaled to `scale` digits after the point, rounded half away from zero.
@@ -206,22 +206,51 @@ pub fn data(kind: Kind, value: Option<&PyValue>) -> Result<ColumnData<'static>, 
             .ok_or_else(|| not(what))
     };
     Ok(match kind {
-        Kind::BigInt => {
-            ColumnData::I64(Some(
-                int_in(i128::from(i64::MIN), i128::from(i64::MAX), "a bigint")? as i64,
-            ))
-        }
-        Kind::Int => {
-            ColumnData::I32(Some(
-                int_in(i128::from(i32::MIN), i128::from(i32::MAX), "an int")? as i32,
-            ))
-        }
-        Kind::SmallInt => {
-            ColumnData::I16(Some(
-                int_in(i128::from(i16::MIN), i128::from(i16::MAX), "a smallint")? as i16,
-            ))
-        }
-        Kind::TinyInt => ColumnData::U8(Some(int_in(0, 255, "a tinyint")? as u8)),
+        Kind::BigInt => ColumnData::I64(Some(
+            i64::try_from(int_in(
+                i128::from(i64::MIN),
+                i128::from(i64::MAX),
+                "a bigint",
+            )?)
+            .unwrap_or(
+                if (int_in(i128::from(i64::MIN), i128::from(i64::MAX), "a bigint")?) < 0 {
+                    i64::MIN
+                } else {
+                    i64::MAX
+                },
+            ),
+        )),
+        Kind::Int => ColumnData::I32(Some(
+            i32::try_from(int_in(
+                i128::from(i32::MIN),
+                i128::from(i32::MAX),
+                "an int",
+            )?)
+            .unwrap_or(
+                if (int_in(i128::from(i32::MIN), i128::from(i32::MAX), "an int")?) < 0 {
+                    i32::MIN
+                } else {
+                    i32::MAX
+                },
+            ),
+        )),
+        Kind::SmallInt => ColumnData::I16(Some(
+            i16::try_from(int_in(
+                i128::from(i16::MIN),
+                i128::from(i16::MAX),
+                "a smallint",
+            )?)
+            .unwrap_or(
+                if (int_in(i128::from(i16::MIN), i128::from(i16::MAX), "a smallint")?) < 0 {
+                    i16::MIN
+                } else {
+                    i16::MAX
+                },
+            ),
+        )),
+        Kind::TinyInt => ColumnData::U8(Some(
+            u8::try_from((int_in(0, 255, "a tinyint")?).max(0)).unwrap_or(u8::MAX),
+        )),
         Kind::Bit => ColumnData::Bit(Some(match value {
             PyValue::Bool(b) => *b,
             PyValue::Str(s) => match s.trim().to_lowercase().as_str() {
@@ -240,7 +269,7 @@ pub fn data(kind: Kind, value: Option<&PyValue>) -> Result<ColumnData<'static>, 
                 .and_then(|t| t.parse().ok())
                 .ok_or_else(|| not("a number SQL Server holds"))?;
             if kind == Kind::Real {
-                ColumnData::F32(Some(f as f32))
+                ColumnData::F32(Some(mage_num::f64_to_f32(f)))
             } else {
                 ColumnData::F64(Some(f))
             }
@@ -263,7 +292,13 @@ pub fn data(kind: Kind, value: Option<&PyValue>) -> Result<ColumnData<'static>, 
             let utc = at.naive_utc();
             ColumnData::DateTimeOffset(Some(DateTimeOffset::new(
                 DateTime2::new(tds_date(utc.date())?, tds_time(utc.time(), scale)),
-                (at.offset().local_minus_utc() / 60) as i16,
+                i16::try_from(at.offset().local_minus_utc() / 60).unwrap_or(
+                    if (at.offset().local_minus_utc() / 60) < 0 {
+                        i16::MIN
+                    } else {
+                        i16::MAX
+                    },
+                ),
             )))
         }
         Kind::DateTime2(scale) => {

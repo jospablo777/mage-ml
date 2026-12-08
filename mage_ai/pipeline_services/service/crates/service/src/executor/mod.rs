@@ -2,9 +2,9 @@
 //! time, each block with its retries and timeout, as Mage runs them.
 //!
 //! Outputs pass between blocks as files in the run's directory: tables as Arrow IPC, other
-//! values as JSON, NumPy or pickle files. When a block fails after its retries, no new block
+//! values as JSON, `NumPy` or pickle files. When a block fails after its retries, no new block
 //! starts; blocks already running finish, the blocks after the failed one are marked
-//! upstream_failed and the others cancelled, and the run fails with the block's error.
+//! `upstream_failed` and the others cancelled, and the run fails with the block's error.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -61,7 +61,7 @@ mod tests {
         );
     }
 
-    fn pipeline(blocks: Value) -> Pipeline {
+    fn pipeline(blocks: &Value) -> Pipeline {
         serde_json::from_value(
             json!({"uuid": "p", "name": "p", "max_concurrent_runs": 1, "blocks": blocks}),
         )
@@ -94,7 +94,7 @@ mod tests {
         let python = json!({"uuid": "py", "type": "transformer", "language": "python",
                             "file": "py.py", "sha256": "0", "upstream": ["c"]});
         // a -> b -> c, and c feeds both py and f: the chain is a, b, c and ends at c.
-        let fanned = pipeline(json!([
+        let fanned = pipeline(&json!([
             rust("a", &[]),
             rust("b", &["a"]),
             rust("c", &["b"]),
@@ -104,7 +104,7 @@ mod tests {
         assert_eq!(chains_of(&fanned), vec![vec!["a", "b", "c"]]);
 
         // g has two upstream blocks, so it starts no chain with either.
-        let joined = pipeline(json!([
+        let joined = pipeline(&json!([
             rust("d", &[]),
             rust("e", &[]),
             rust("g", &["d", "e"]),
@@ -117,14 +117,14 @@ mod tests {
         x["io_config"] = json!({"POSTGRES_HOST": "a"});
         let mut y = rust("y", &["x"]);
         y["io_config"] = json!({"POSTGRES_HOST": "b"});
-        assert!(chains_of(&pipeline(json!([x, y]))).is_empty());
+        assert!(chains_of(&pipeline(&json!([x, y]))).is_empty());
 
         // Python, R and SQL blocks chain in the worker; a Rust block between them splits.
         let worker = |uuid: &str, language: &str, upstream: &[&str]| {
             json!({"uuid": uuid, "type": "transformer", "language": language,
                    "file": "b", "sha256": "0", "upstream": upstream})
         };
-        let mixed = pipeline(json!([
+        let mixed = pipeline(&json!([
             worker("w1", "python", &[]),
             worker("w2", "r", &["w1"]),
             worker("w3", "sql", &["w2"]),
@@ -136,7 +136,7 @@ mod tests {
         // Blocks without the service's one binary run on their own.
         let mut own = rust("o", &[]);
         own.as_object_mut().unwrap().remove("entry");
-        assert!(chains_of(&pipeline(json!([own, rust("p2", &["o"])]))).is_empty());
+        assert!(chains_of(&pipeline(&json!([own, rust("p2", &["o"])]))).is_empty());
     }
 
     #[test]

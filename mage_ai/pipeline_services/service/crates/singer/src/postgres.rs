@@ -10,7 +10,7 @@ use crate::schema::{Column, Dialect, FORMAT_DATETIME};
 pub struct Postgres;
 
 impl Dialect for Postgres {
-    fn string_type(&self) -> &str {
+    fn string_type(&self) -> &'static str {
         "TEXT"
     }
 
@@ -93,7 +93,7 @@ impl Naming {
             let column = self.clean(name);
             match seen.get(&column) {
                 Some(first) => {
-                    clashes.push(format!("{first:?} and {name:?} both become {column:?}"))
+                    clashes.push(format!("{first:?} and {name:?} both become {column:?}"));
                 }
                 None => {
                     seen.insert(column, name);

@@ -1,7 +1,7 @@
 //! A block result: its outputs, kept outputs, test failures and the records of its output
 //! files.
 
-use super::*;
+use super::{Block, BlockFailure, Language, Path, Service, Value, json};
 
 /// One block's part of a chain's result.
 #[derive(Debug, Clone, Default)]
@@ -9,14 +9,14 @@ pub(crate) struct ChainBlockResult {
     pub(crate) seconds: f64,
     /// Its output went to the next block as a plan (Rust chains).
     pub(crate) planned: bool,
-    /// Its outputs, when the chain keeps them (MAGE_SERVICE_KEEP_OUTPUTS).
+    /// Its outputs, when the chain keeps them (`MAGE_SERVICE_KEEP_OUTPUTS`).
     pub(crate) outputs: Vec<Value>,
     /// The tables a SQL block read and wrote, for lineage.
     pub(crate) tables: Option<Value>,
 }
 
 /// Whether a chain writes every block's outputs, for debugging; by default only the last
-/// block's are written (MAGE_SERVICE_KEEP_OUTPUTS=on).
+/// block's are written (`MAGE_SERVICE_KEEP_OUTPUTS=on`).
 pub(crate) fn keep_outputs() -> bool {
     std::env::var("MAGE_SERVICE_KEEP_OUTPUTS").is_ok_and(|v| v == "on" || v == "1")
 }
@@ -66,7 +66,7 @@ pub(crate) fn worker_block(service: &Service, block: &Block, pipeline_uuid: &str
     })
 }
 
-/// The marker a chain prints before each block (mage::runtime::BLOCK_MARKER).
+/// The marker a chain prints before each block (`mage::runtime::BLOCK_MARKER`).
 pub(crate) const BLOCK_MARKER: &str = "\u{1e}mage-block ";
 
 pub(crate) fn read_result(path: &Path) -> Result<Value, BlockFailure> {
@@ -133,8 +133,9 @@ pub(crate) fn rust_failure(
         .and_then(|e| e.get("block_uuid"))
         .and_then(Value::as_str)
         .map(str::to_string);
-    let message = error
-        .map(|error| {
+    let message = error.map_or_else(
+        || format!("the block exited{}", crate::python::describe_exit(status)),
+        |error| {
             let message = error
                 .get("message")
                 .and_then(Value::as_str)
@@ -144,7 +145,7 @@ pub(crate) fn rust_failure(
                 Some(location) => format!("{message} (at {location})"),
                 None => message,
             }
-        })
-        .unwrap_or_else(|| format!("the block exited{}", crate::python::describe_exit(status)));
+        },
+    );
     (BlockFailure::retryable(message), block)
 }

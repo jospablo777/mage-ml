@@ -1,6 +1,10 @@
 //! Shadow reads: the served answer compared with the gateway own, counted per route.
 
-use super::*;
+use super::{
+    BTreeMap, Metadata, Mutex, PathBuf, Query, RECENT_DIFFERENCES, ROUTES, Raw, SERVED_CHECK_EVERY,
+    Value, VecDeque, block_runs, json, pipeline_child, pipeline_run, pipeline_runs, read_rows,
+    schedule_runs, unsupported,
+};
 
 #[derive(Debug, Default, Clone, Copy, serde::Serialize)]
 pub(crate) struct Counts {
@@ -11,7 +15,7 @@ pub(crate) struct Counts {
     failed: u64,
     /// Answers the server refused (401 or 403): their data is not compared.
     refused: u64,
-    /// The gateway's own allow or refuse against the server's (gateway_auth.rs).
+    /// The gateway's own allow or refuse against the server's (`gateway_auth.rs`).
     decisions_agree: u64,
     decisions_disagree: u64,
     decisions_failed: u64,
@@ -20,7 +24,7 @@ pub(crate) struct Counts {
     /// Queries the gateway does not answer yet (unsupported).
     unsupported: u64,
     /// Comparisons left out because as many were already running
-    /// (MAGE_GATEWAY_SHADOW_CONCURRENCY): shadow reads never pile up under load.
+    /// (`MAGE_GATEWAY_SHADOW_CONCURRENCY`): shadow reads never pile up under load.
     skipped: u64,
 }
 
@@ -44,21 +48,21 @@ pub struct Shadow {
     auth: Option<crate::gateway_auth::AuthSettings>,
     /// Routes the gateway answers itself when its decision allows the read (--serve).
     serve: Vec<String>,
-    /// The project's folder (MAGE_GATEWAY_REPO_PATH), for the pipelines' names and tags.
+    /// The project's folder (`MAGE_GATEWAY_REPO_PATH`), for the pipelines' names and tags.
     repo_path: Option<PathBuf>,
-    /// HIDE_API_TRIGGER_TOKEN, as the server reads it (MAGE_GATEWAY_HIDE_API_TRIGGER_TOKEN).
+    /// `HIDE_API_TRIGGER_TOKEN`, as the server reads it (`MAGE_GATEWAY_HIDE_API_TRIGGER_TOKEN`).
     hide_token: bool,
-    /// Where the server keeps run logs (MAGE_GATEWAY_LOGS_DIR); None when they are kept
+    /// Where the server keeps run logs (`MAGE_GATEWAY_LOGS_DIR`); None when they are kept
     /// elsewhere (S3, GCS), which the gateway leaves to the server.
     logs_dir: Option<String>,
-    /// The scheduler's decisions in shadow (MAGE_GATEWAY_SCHEDULER_SHADOW=1).
+    /// The scheduler's decisions in shadow (`MAGE_GATEWAY_SCHEDULER_SHADOW=1`).
     scheduler: Option<crate::gateway_scheduler::SchedulerShadow>,
     /// Comparisons running at once.
     comparisons: std::sync::Arc<tokio::sync::Semaphore>,
     counts: Mutex<BTreeMap<String, Counts>>,
     differences: Mutex<VecDeque<Value>>,
     /// Every API read's authorization decided from the recorded policies and compared with
-    /// the server's (MAGE_GATEWAY_AUTHZ_SHADOW=1, gateway_policy.rs), by resource and action.
+    /// the server's (`MAGE_GATEWAY_AUTHZ_SHADOW=1`, `gateway_policy.rs`), by resource and action.
     authorization: bool,
     authz_counts: Mutex<BTreeMap<String, AuthzCounts>>,
 }
@@ -67,7 +71,7 @@ pub struct Shadow {
 pub(crate) struct AuthzCounts {
     agree: u64,
     disagree: u64,
-    /// Refused by the gateway itself, without the server (MAGE_GATEWAY_AUTHZ=enforce).
+    /// Refused by the gateway itself, without the server (`MAGE_GATEWAY_AUTHZ=enforce`).
     refused: u64,
     /// The matrix has no rule for the mode, or the decision needs what it does not record
     /// (user permissions on).
@@ -75,7 +79,7 @@ pub(crate) struct AuthzCounts {
     failed: u64,
 }
 
-/// The gateway's authorization decision for a request (Shadow::authorize).
+/// The gateway's authorization decision for a request (`Shadow::authorize`).
 pub struct Decision {
     pub action: &'static str,
     pub allowed: bool,
@@ -211,7 +215,10 @@ impl Shadow {
             && (error_code.is_none() || refused)
         {
             let decided = self.decide(settings, route, path, query, headers).await;
-            let mut counts = self.counts.lock().unwrap_or_else(|p| p.into_inner());
+            let mut counts = self
+                .counts
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let entry = counts.entry(route.to_string()).or_default();
             match decided {
                 Ok(Some(allowed)) if allowed != refused => entry.decisions_agree += 1,
@@ -238,13 +245,19 @@ impl Shadow {
             }
         }
         if error_code.is_none() && unsupported(route, query, self.repo_path.as_deref()).is_some() {
-            let mut counts = self.counts.lock().unwrap_or_else(|p| p.into_inner());
+            let mut counts = self
+                .counts
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             counts.entry(route.to_string()).or_default().unsupported += 1;
             return;
         }
         if error_code.is_some() {
             if refused {
-                let mut counts = self.counts.lock().unwrap_or_else(|p| p.into_inner());
+                let mut counts = self
+                    .counts
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 counts.entry(route.to_string()).or_default().refused += 1;
             }
             return;
@@ -284,7 +297,10 @@ impl Shadow {
                 None => break Err(None),
             }
         };
-        let mut counts = self.counts.lock().unwrap_or_else(|p| p.into_inner());
+        let mut counts = self
+            .counts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let entry = counts.entry(route.to_string()).or_default();
         match outcome {
             Ok(0) => entry.equal += 1,
@@ -321,13 +337,16 @@ impl Shadow {
             _ => return None,
         }
         let own = self.answer(route, path, query).await.ok()?;
-        let mut counts = self.counts.lock().unwrap_or_else(|p| p.into_inner());
+        let mut counts = self
+            .counts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         counts.entry(route.to_string()).or_default().served += 1;
         Some(own)
     }
 
     /// Whether the gateway would serve the request: the caller as the middleware finds it,
-    /// then has_at_least_viewer_role on the pipeline the route reads, or the project. None
+    /// then `has_at_least_viewer_role` on the pipeline the route reads, or the project. None
     /// when there is nothing to decide (a run that does not exist).
     async fn decide(
         &self,
@@ -412,7 +431,10 @@ impl Shadow {
         crate::log::warn(&format!(
             "Gateway shadow read of {route} differs: {difference}"
         ));
-        let mut recent = self.differences.lock().unwrap_or_else(|p| p.into_inner());
+        let mut recent = self
+            .differences
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if recent.len() == RECENT_DIFFERENCES {
             recent.pop_front();
         }
@@ -452,13 +474,14 @@ impl Shadow {
             Ok(Caller::Public) => "anonymous",
             // The middleware answers these before any policy.
             Ok(Caller::Refused(_)) => return None,
-            Ok(Caller::User(user)) => match viewer(&self.metadata, settings, user).await {
-                Ok(viewer) => viewer.role(),
-                Err(_) => {
+            Ok(Caller::User(user)) => {
+                if let Ok(viewer) = viewer(&self.metadata, settings, user).await {
+                    viewer.role()
+                } else {
                     self.count_authz(&key, |c| &mut c.failed);
                     return None;
                 }
-            },
+            }
             Err(_) => {
                 self.count_authz(&key, |c| &mut c.failed);
                 return None;
@@ -492,11 +515,14 @@ impl Shadow {
     }
 
     fn count_authz(&self, key: &str, field: fn(&mut AuthzCounts) -> &mut u64) {
-        let mut counts = self.authz_counts.lock().unwrap_or_else(|p| p.into_inner());
+        let mut counts = self
+            .authz_counts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *field(counts.entry(key.to_string()).or_default()) += 1;
     }
 
-    /// A request the gateway refused itself (MAGE_GATEWAY_AUTHZ=enforce).
+    /// A request the gateway refused itself (`MAGE_GATEWAY_AUTHZ=enforce`).
     pub fn count_refused(&self, decision: &Decision) {
         self.count_authz(&decision.key, |c| &mut c.refused);
     }
@@ -533,7 +559,10 @@ impl Shadow {
 
     /// Whether this served answer is one of those compared with the server's.
     pub fn check_served(&self, route: &str) -> bool {
-        let counts = self.counts.lock().unwrap_or_else(|p| p.into_inner());
+        let counts = self
+            .counts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         counts
             .get(route)
             .is_some_and(|c| c.served % SERVED_CHECK_EVERY == 1)
@@ -543,12 +572,12 @@ impl Shadow {
         let counts = self
             .counts
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let recent: Vec<Value> = self
             .differences
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .cloned()
             .collect();
@@ -557,7 +586,7 @@ impl Shadow {
             report["authorization"] = json!(
                 self.authz_counts
                     .lock()
-                    .unwrap_or_else(|p| p.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .clone()
             );
         }
@@ -572,7 +601,10 @@ impl Shadow {
     pub fn comparison_permit(&self, route: &str) -> Option<tokio::sync::OwnedSemaphorePermit> {
         let permit = self.comparisons.clone().try_acquire_owned().ok();
         if permit.is_none() {
-            let mut counts = self.counts.lock().unwrap_or_else(|p| p.into_inner());
+            let mut counts = self
+                .counts
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             counts.entry(route.to_string()).or_default().skipped += 1;
         }
         permit
@@ -583,7 +615,7 @@ impl Shadow {
         self.scheduler.is_some()
     }
 
-    /// One look at the triggers and their runs (gateway_scheduler.rs).
+    /// One look at the triggers and their runs (`gateway_scheduler.rs`).
     pub async fn scheduler_tick(&self) {
         let (Some(scheduler), Some(repo)) = (&self.scheduler, &self.repo_path) else {
             return;
@@ -690,7 +722,7 @@ impl Shadow {
     }
 }
 
-/// The run page's poll: PipelineRunPresenter's with_basic_details. `error` is why the run
+/// The run page's poll: `PipelineRunPresenter`'s `with_basic_details`. `error` is why the run
 /// failed before any block ran (I-938): its metrics' error message, null without one, as the
 /// server answers.
 pub(crate) fn run_basic_details(run: &Value) -> Value {
@@ -703,7 +735,7 @@ pub(crate) fn run_basic_details(run: &Value) -> Value {
 }
 
 /// Whether the server's answer and the gateway's are the same. Monitor stats' means can
-/// differ in the last bits (gateway_monitor::close).
+/// differ in the last bits (`gateway_monitor::close`).
 pub(crate) fn same_answer(route: &str, served: &Value, own: &Value) -> bool {
     if route == "monitor_stats" {
         return crate::gateway_monitor::close(served, own);
@@ -713,13 +745,13 @@ pub(crate) fn same_answer(route: &str, served: &Value, own: &Value) -> bool {
 
 /// Where two answers first differ, as a path and the two values.
 pub(crate) fn first_difference(served: &Value, own: &Value) -> Value {
-    fn walk(path: String, a: &Value, b: &Value) -> Option<Value> {
+    fn walk(path: &str, a: &Value, b: &Value) -> Option<Value> {
         match (a, b) {
             (Value::Object(x), Value::Object(y)) => {
                 let keys: std::collections::BTreeSet<&String> = x.keys().chain(y.keys()).collect();
                 keys.into_iter().find_map(|k| {
                     walk(
-                        format!("{path}.{k}"),
+                        &format!("{path}.{k}"),
                         x.get(k).unwrap_or(&Value::Null),
                         y.get(k).unwrap_or(&Value::Null),
                     )
@@ -730,10 +762,10 @@ pub(crate) fn first_difference(served: &Value, own: &Value) -> Value {
                 .iter()
                 .zip(y)
                 .enumerate()
-                .find_map(|(i, (a, b))| walk(format!("{path}[{i}]"), a, b)),
+                .find_map(|(i, (a, b))| walk(&format!("{path}[{i}]"), a, b)),
             _ if a == b => None,
             _ => Some(json!({"path": path, "server": a, "gateway": b})),
         }
     }
-    walk(String::from("$"), served, own).unwrap_or(Value::Null)
+    walk(&String::from("$"), served, own).unwrap_or(Value::Null)
 }
