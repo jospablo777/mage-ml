@@ -1085,33 +1085,74 @@ jobs:
         with:
           node-version: "26"
         if: matrix.python-version == '3.12'
-      # The app as users run it: ENV=test_mage is the unit tests' mode (their SQLite
-      # database in the working directory, data in the checkout), not a server's.
-      - name: Create Mage test project
-        run: |
-          python mage_ai/cli/main.py init test_project
-        env:
-          ENV: ""
-          PYTHONPATH: ${{ env.pythonLocation }}:.
-        if: matrix.python-version == '3.12'
-      - name: Build frontend, start server, and run Playwright tests
+      # The browser tests run in the e2e job, in three shards (CI1).
+      - name: Frontend unit tests and Storybook
         run: |
           yarn install --frozen-lockfile --non-interactive &&
           yarn test:unit &&
-          yarn export_prod &&
           yarn playwright install --with-deps chromium &&
-          yarn playwright test -c playwright.config.ci.ts &&
           yarn build-storybook &&
           yarn test:storybook
+        working-directory: mage_ai/frontend/
+        if: matrix.python-version == '3.12'
+
+  # The browser tests against a MageML server, in three shards on their own runners (CI1):
+  # 144 specs on one worker took 24 minutes after test_backend's unit tests, 45 in all.
+  e2e:
+    name: Browser tests ${{ matrix.shard }}/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+      # The Workers page sets up a Rust environment (language_environments.spec.ts).
+      - name: Set up Rust
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: |
+          python -m pip install --upgrade pip
+          pip install "uv==${{ env.UV_VERSION }}"
+      - name: Install dependencies
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ env.pythonLocation }}
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y freetds-dev unixodbc-dev libkrb5-dev
+          uv sync --locked --group dev --extra all --extra integrations-all \
+            --extra great-expectations --extra qdrant --extra chroma --extra singer-python \
+            --extra apps \
+            --no-install-package mageml-engine
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "26"
+      # The app as users run it: ENV=test_mage is the unit tests' mode, not a server's.
+      - name: Create Mage test project
+        run: python mage_ai/cli/main.py init test_project
+        env:
+          ENV: ""
+          PYTHONPATH: ${{ env.pythonLocation }}:.
+      - name: Build the frontend and run its shard of the browser tests
+        run: |
+          yarn install --frozen-lockfile --non-interactive &&
+          yarn export_prod &&
+          yarn playwright install --with-deps chromium &&
+          yarn playwright test -c playwright.config.ci.ts --shard=${{ matrix.shard }}/3
         working-directory: mage_ai/frontend/
         env:
           PYTHONPATH: ${{ env.pythonLocation }}:. # Playwright tests on CI depend on the Python web server
           ENV: ""
-        if: matrix.python-version == '3.12'
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: playwright-report-${{ runner.os }}-${{ matrix.python-version }}
+          name: playwright-report-${{ matrix.shard }}
           path: mage_ai/frontend/playwright-report/
           retention-days: 3
-          overwrite: true

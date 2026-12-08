@@ -148,6 +148,9 @@ services, and fails when one of its tests is skipped.
 | MageML: pipeline shape study | `topologies` | PostgreSQL, for the warm-up | Yes | Yes |
 | MageML: scheduler soak | `soak`, plain and with block fusion | PostgreSQL, Redis | No | No |
 
+The browser tests run in three shards ("Browser tests 1/3" to "3/3"), each with its own
+server: 144 specs on one worker took 24 minutes at the end of test_backend.
+
 The engine with every stream connector is built once, by the job "Engine for the
 integration tests", in parallel with the groups' setup; the groups that run exported
 services wait for its artifact when they reach their tests (it took 9 to 11 minutes in
