@@ -106,3 +106,23 @@ test('on a phone the logs columns line up with their headers', async ({ page }) 
   const [h, m] = [await header.boundingBox(), await message.boundingBox()];
   expect(Math.abs(h.x - m.x)).toBeLessThan(12);
 });
+
+test('on a phone the run timeline scale labels do not overlap', async ({ page }) => {
+  await page.setViewportSize({ height: 844, width: 390 });
+  await page.goto(`/pipelines/${pipelineUUID}/runs/${runID}`);
+  const zero = page.getByText('0 s', { exact: true }).first();
+  await expect(zero).toBeVisible({ timeout: 60_000 });
+  const labels = page.getByText(/^\d+\.\d (s|min|h)$/);
+  const boxes = [await zero.boundingBox()];
+  for (let i = 0; i < await labels.count(); i += 1) {
+    const box = await labels.nth(i).boundingBox();
+    if (box && Math.abs(box.y - boxes[0].y) < 4) {
+      boxes.push(box);
+    }
+  }
+  expect(boxes.length).toBeGreaterThan(1);
+  boxes.sort((a, b) => a.x - b.x);
+  for (let i = 1; i < boxes.length; i += 1) {
+    expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width);
+  }
+});

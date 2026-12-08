@@ -8,6 +8,7 @@ import Text from '@oracle/elements/Text';
 import api from '@api';
 import { UNIT } from '@oracle/styles/units/spacing';
 import { isLightTheme } from '@oracle/styles/themes/mode';
+import useNarrowScreen from '@utils/hooks/useNarrowScreen';
 
 // A run's timeline (orchestration/run_timeline.py): per block, the time it waited for the
 // scheduler, sat in the queue and ran.
@@ -55,6 +56,8 @@ const COLORS: { [mode: string]: { [phase in Phase]: string } } = {
 const BAR_HEIGHT = 12;
 const ROW_HEIGHT = 28;
 const LABEL_WIDTH = 30 * UNIT;
+// On a phone the names get less room, so the bars and their scale have some (G9).
+const LABEL_WIDTH_NARROW = 12 * UNIT;
 const GAP = 2;
 
 export function shortDuration(seconds?: number | null): string {
@@ -119,9 +122,9 @@ const RowStyle = styled.div`
   }
 `;
 
-const TooltipStyle = styled.div<{ left: number }>`
+const TooltipStyle = styled.div<{ labelWidth?: number; left: number }>`
   border-radius: 4px;
-  left: calc(${LABEL_WIDTH}px + ${props => props.left}%);
+  left: calc(${props => props.labelWidth ?? LABEL_WIDTH}px + ${props => props.left}%);
   padding: ${UNIT}px;
   pointer-events: none;
   position: absolute;
@@ -177,6 +180,8 @@ type RunTimelineProps = {
 };
 
 function RunTimeline({ pipelineRunId, running }: RunTimelineProps) {
+  const narrow = useNarrowScreen();
+  const labelWidth = narrow ? LABEL_WIDTH_NARROW : LABEL_WIDTH;
   const [hovered, setHovered] = useState<number>(null);
   const { data } = api.pipeline_run_timelines.detail(
     pipelineRunId,
@@ -211,7 +216,8 @@ function RunTimeline({ pipelineRunId, running }: RunTimelineProps) {
     return null;
   }
 
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map(share => ({
+  // Five labels overlapped on a phone's narrow scale; three fit.
+  const ticks = (narrow ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map(share => ({
     label: share === 0 ? '0 s' : shortDuration(share * scale.seconds),
     left: share * 100,
   }));
@@ -264,7 +270,7 @@ function RunTimeline({ pipelineRunId, running }: RunTimelineProps) {
 
       <Spacing mt={1}>
         <div style={{ display: 'flex' }}>
-          <div style={{ width: LABEL_WIDTH }} />
+          <div style={{ flexShrink: 0, width: labelWidth }} />
           <TrackStyle style={{ height: 2 * UNIT }}>
             {ticks.map(tick => (
               <div
@@ -298,7 +304,7 @@ function RunTimeline({ pipelineRunId, running }: RunTimelineProps) {
               onMouseLeave={() => setHovered(null)}
               tabIndex={0}
             >
-              <div style={{ overflow: 'hidden', paddingRight: UNIT, width: LABEL_WIDTH }}>
+              <div style={{ flexShrink: 0, overflow: 'hidden', paddingRight: UNIT, width: labelWidth }}>
                 <Text monospace noWrapping small title={block.block_uuid}>
                   {block.block_uuid}
                 </Text>
@@ -318,7 +324,7 @@ function RunTimeline({ pipelineRunId, running }: RunTimelineProps) {
                 ))}
               </TrackStyle>
               {isHovered && (
-                <TooltipStyle left={Math.min(segments[0]?.left || 0, 60)}>
+                <TooltipStyle labelWidth={labelWidth} left={Math.min(segments[0]?.left || 0, 60)}>
                   <Text monospace small>{block.block_uuid} ({block.status})</Text>
                   {PHASES.map(({ key, label }) => {
                     const value = block[`${key}_seconds`];
