@@ -305,6 +305,30 @@ jobs:
           uv pip install --python /tmp/airflow/bin/python "apache-airflow>=3.3,<4" pytest -e .
           /tmp/airflow/bin/python -m pytest -q tests
 
+  # The engine with the release's features on Linux ARM64. c_char is unsigned there and
+  # signed on x86-64 and macOS, so code can compile everywhere CI built it and fail only in
+  # the release's ARM64 wheel (I-1047, v0.9.0). A check, not a build: errors are what it is for.
+  engine_arm64:
+    name: Engine on Linux ARM64
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Rust
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: mage_ai/pipeline_services/service -> target
+      - name: Install the engine's build libraries
+        timeout-minutes: 10
+        run: sudo apt-get update -q && sudo apt-get install -y -q cmake libcurl4-openssl-dev
+      - name: Check the engine with the release's features
+        working-directory: mage_ai/pipeline_services/service
+        run: cargo check --locked -p mage-service --features full,jemalloc
+
   packaging:
     name: Packaging
     runs-on: ubuntu-latest

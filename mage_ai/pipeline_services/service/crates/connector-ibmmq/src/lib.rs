@@ -379,9 +379,12 @@ fn hex(bytes: &[u8]) -> String {
     mage_num::hex(bytes)
 }
 
+/// MQ's fixed-width text fields. `c_char` is signed on x86-64 and macOS but unsigned on
+/// Linux ARM64, so the byte is read through `to_ne_bytes`, which both have: `cast_unsigned`
+/// does not exist on `u8` and the ARM64 release build failed (I-1047).
 fn chars(raw: &[std::ffi::c_char]) -> String {
     raw.iter()
-        .map(|c| (*c).cast_unsigned() as char)
+        .map(|c| char::from(c.to_ne_bytes()[0]))
         .collect::<String>()
         .trim()
         .to_string()
@@ -1087,6 +1090,16 @@ fn mage_body(value: Vec<u8>) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_fields_read_bytes_above_127_whatever_the_sign_of_c_char() {
+        // 0xE9 is a negative c_char on x86-64 and macOS and 233 on Linux ARM64.
+        let raw: Vec<std::ffi::c_char> = [b'Q', b'M', 0xE9, b' ', b' ']
+            .into_iter()
+            .map(|byte| std::ffi::c_char::from_ne_bytes([byte]))
+            .collect();
+        assert_eq!(chars(&raw), "QM\u{e9}");
+    }
 
     #[test]
     fn a_message_with_metadata_puts_its_data() {
