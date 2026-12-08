@@ -80,7 +80,7 @@ fn pad(text: &str, width: usize) -> String {
     format!("{text}{}", " ".repeat(width.saturating_sub(count)))
 }
 
-fn table(headers: &[&str], lines: Vec<Vec<String>>) -> Vec<String> {
+fn table(headers: &[&str], lines: Vec<Vec<String>>, status_column: usize) -> String {
     let widths: Vec<usize> = headers
         .iter()
         .enumerate()
@@ -93,19 +93,7 @@ fn table(headers: &[&str], lines: Vec<Vec<String>>) -> Vec<String> {
                 .unwrap_or(0)
         })
         .collect();
-    let join = |cells: Vec<String>| {
-        cells
-            .iter()
-            .zip(&widths)
-            .map(|(c, w)| pad(c, *w))
-            .collect::<Vec<_>>()
-            .join("  ")
-            .trim_end()
-            .to_string()
-    };
-    let mut out = vec![join(headers.iter().map(|h| h.to_string()).collect())];
-    out.extend(lines.into_iter().map(join));
-    out
+    crate::triggers::out_table(headers, lines, &widths, &[status_column])
 }
 
 fn short_time(text: &Option<String>) -> String {
@@ -138,9 +126,15 @@ fn blocks_text(blocks: &BTreeMap<String, i64>) -> String {
     parts.join(", ")
 }
 
-pub fn runs_table(rows: &[Run]) -> String {
+pub fn runs_table(rows: &[Run], filtered: bool) -> String {
     if rows.is_empty() {
-        return "No runs.\n".into();
+        return if filtered {
+            "No runs match the filters.\n".into()
+        } else {
+            "No runs in this project yet: mage run <project> <pipeline> runs one, and active \
+             triggers start them on the server.\n"
+                .into()
+        };
     }
     let lines = rows
         .iter()
@@ -170,9 +164,8 @@ pub fn runs_table(rows: &[Run]) -> String {
             "BLOCKS",
         ],
         lines,
+        3,
     )
-    .join("\n")
-        + "\n"
 }
 
 /// A run row as select() reads it, before its block counts.
@@ -421,7 +414,16 @@ pub fn list(args: &Args) -> Result<String, Outcome> {
     Ok(if args.flag("--json") {
         json(&Listing { runs: &runs })
     } else {
-        runs_table(&runs)
+        let out = runs_table(&runs, !filters.is_empty());
+        if let Some(first) = runs.first() {
+            crate::style::hint(&format!(
+                "mage runs show {project} {id} for its blocks; mage logs {project} {id} for its \
+                 logs.",
+                project = args.positional(0),
+                id = first.id
+            ));
+        }
+        out
     })
 }
 
@@ -448,7 +450,7 @@ pub fn show_text(row: &Run, blocks: &[BlockRun]) -> String {
         ("Run", row.id.to_string()),
         ("Pipeline", row.pipeline.clone().unwrap_or_default()),
         ("Trigger", trigger),
-        ("Status", row.status.clone()),
+        ("Status", crate::style::status(&row.status)),
         ("Execution", row.execution_date.clone().unwrap_or_default()),
         ("Started", row.started_at.clone().unwrap_or_default()),
         ("Completed", row.completed_at.clone().unwrap_or_default()),
@@ -475,14 +477,11 @@ pub fn show_text(row: &Run, blocks: &[BlockRun]) -> String {
         })
         .collect();
     out.push('\n');
-    out.push_str(
-        &table(
-            &["BLOCK", "STATUS", "STARTED", "DURATION", "ATTEMPT"],
-            lines,
-        )
-        .join("\n"),
-    );
-    out.push('\n');
+    out.push_str(&table(
+        &["BLOCK", "STATUS", "STARTED", "DURATION", "ATTEMPT"],
+        lines,
+        1,
+    ));
     out
 }
 
@@ -511,6 +510,14 @@ pub fn show(args: &Args) -> Result<String, Outcome> {
             block_runs: &blocks,
         })
     } else {
+        if row.run.status == "failed" {
+            crate::style::hint(&format!(
+                "Its errors: mage logs {project} {id} --level error. After a fix: mage runs \
+                 retry {project} {id}.",
+                project = args.positional(0),
+                id = row.run.id
+            ));
+        }
         show_text(&row.run, &blocks)
     })
 }
@@ -767,15 +774,15 @@ pub fn filter_logs(entries: Vec<Entry>, filters: &LogFilters, with_tail: bool) -
 pub fn log_text(entry: &Entry) -> String {
     format!(
         "{} {} {}: {}",
-        pad(entry.time.as_deref().unwrap_or("-"), 19),
-        pad(
+        crate::style::dim(&pad(entry.time.as_deref().unwrap_or("-"), 19)),
+        crate::style::status(&pad(
             if entry.level.is_empty() {
                 "-"
             } else {
                 &entry.level
             },
             8
-        ),
+        )),
         entry
             .block
             .as_deref()
@@ -814,6 +821,53 @@ fn run_status(connection: &mut Connection, id: i64) -> Option<String> {
         .map(|s| s.to_lowercase())
 }
 
+/// The first line of the last ERROR (or CRITICAL) message in a block's log of a run, for
+/// `mage health`; None when there is none or the logs are not local.
+pub fn last_error(
+    connection: &mut Connection,
+    project: &Project,
+    run_id: i64,
+    block: &str,
+) -> Option<String> {
+    let row = find_run_quiet(connection, project, run_id)?;
+    let folder = log_folder(project, &row).ok()?;
+    let entries = read_logs(&folder);
+    let entry = entries.iter().rev().find(|e| {
+        e.block.as_deref() == Some(block) && matches!(e.level.as_str(), "ERROR" | "CRITICAL")
+    })?;
+    let first: String = entry
+        .message
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or_default()
+        .chars()
+        .take(300)
+        .collect();
+    Some(first)
+}
+
+fn find_run_quiet(connection: &mut Connection, project: &Project, id: i64) -> Option<RunRow> {
+    run_rows(connection, project, &[("r.id", id.to_string())], 1)
+        .ok()?
+        .into_iter()
+        .next()
+}
+
+/// What a run without log lines says, as no_lines() in mage_ai/cli/runs.py.
+fn no_lines(run_id: i64, metrics: &Option<String>) -> String {
+    let command_line = metrics
+        .as_deref()
+        .and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok())
+        .is_some_and(|m| m.get("command_line").is_some());
+    if command_line {
+        format!(
+            "Run {run_id} has no log lines: it ran with mage run, which prints to the terminal."
+        )
+    } else {
+        format!("Run {run_id} has no log lines yet.")
+    }
+}
+
 /// `mage logs`: prints as it goes (follow), so it writes stdout itself.
 pub fn logs(args: &Args) -> Result<String, Outcome> {
     if args.positional_count() != 2 {
@@ -838,7 +892,13 @@ pub fn logs(args: &Args) -> Result<String, Outcome> {
     let row = find_run(&mut connection, &project, args.positional(1))?;
     let folder = log_folder(&project, &row)?;
     let entries = read_logs(&folder);
-    if !emit(&filter_logs(entries.clone(), &filters, true), as_json) || !follow {
+    if !emit(&filter_logs(entries.clone(), &filters, true), as_json) {
+        return Ok(String::new());
+    }
+    if entries.is_empty() && !follow {
+        eprintln!("{}", no_lines(row.run.id, &row.metrics));
+    }
+    if !follow {
         return Ok(String::new());
     }
     let mut seen: HashSet<(String, usize)> = entries.iter().map(|e| e.key.clone()).collect();

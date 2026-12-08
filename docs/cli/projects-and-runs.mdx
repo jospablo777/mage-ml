@@ -13,6 +13,7 @@ Create a project, start the server, run pipelines and look into their runs.
 | [`mage approve`](#mage-approve) | Approve a block run that waits for an approval, or reject it with --reject. |
 | [`mage golden compare`](#mage-golden-compare) | Compare a run with `golden/<pipeline>.yaml:` each block equal or different (rows, columns, values), and each effect count. Exits with 1 when anything differs. |
 | [`mage golden record`](#mage-golden-record) | Write `golden/<pipeline>.yaml` from a completed run: a fingerprint of each block's outputs and the counts of the effect probes the file declares. |
+| [`mage health`](#mage-health) | Show how a pipeline is doing: its runs over 30 days (a strip of statuses, success rates, p50 and p95 durations), the blocks that failed with their last error, and its triggers; a dashboard that refreshes itself. Exits with 3 when the pipeline is failing or degraded (--once, --json), for cron and CI. |
 | [`mage init`](#mage-init) | Initialize MageML project. |
 | [`mage logs`](#mage-logs) | Print a run's logs, its blocks' and the scheduler's, in time order, every line in full; with filters by block, level and text, and -f to follow a run that is going on. |
 | [`mage openapi`](#mage-openapi) | Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables. |
@@ -118,6 +119,42 @@ $ mage golden record demo example_pipeline
 golden/example_pipeline.yaml: run 2, 3 blocks, 2 outputs, 0 effects.
 ```
 
+## mage health
+
+Show how a pipeline is doing: its runs over 30 days (a strip of statuses, success rates, p50 and p95 durations), the blocks that failed with their last error, and its triggers; a dashboard that refreshes itself. Exits with 3 when the pipeline is failing or degraded (--once, --json), for cron and CI.
+
+```text
+mage health [OPTIONS] PROJECT_PATH PIPELINE
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PIPELINE` | the pipeline. (required) |
+| `--once` | print the dashboard as text, once. |
+| `--json` | print it as JSON (documented keys). |
+| `--light` | colors for a light terminal. |
+
+**How a pipeline is doing, as text (exit 3 when failing or degraded)**
+
+```bash
+$ mage health demo example_pipeline --once
+example_pipeline: HEALTHY
+
+Runs (oldest to newest; + completed, x failed, > running, / cancelled):
+  ++
+Last 30 days: 2 runs, 2 completed, 0 failed, 0 cancelled; 0 running now
+Success: 100% over 7 days, 100% over 30 days
+Duration: p50 1s, p95 1s
+Last success: 2026-12-08T05:08:18Z
+
+Failing blocks (30 days):
+  none
+
+Triggers:
+  Command line (api, -, inactive)
+```
+
 ## mage init
 
 Initialize MageML project.
@@ -159,6 +196,20 @@ mage logs [OPTIONS] PROJECT_PATH RUN_ID
 | `--tail` | only the last this many lines. |
 | `--follow, -f` | keep printing new lines until the run finishes. |
 | `--json` | print JSON lines (time, level, block, message) instead of text. |
+
+**A run of mage run printed to the terminal; a scheduled run's logs print here**
+
+```bash
+$ mage logs demo 2
+Run 2 has no log lines: it ran with mage run, which prints to the terminal.
+```
+
+**The errors of a scheduled run, as the server wrote them**
+
+```bash
+$ mage logs shop 51 --level error
+2026-12-08 04:30:26 ERROR    load_sales: KeyError: 'store'
+```
 
 ## mage openapi
 
@@ -432,6 +483,24 @@ mage runs list [OPTIONS] PROJECT_PATH
 | `--limit` | the newest this many runs. (default `20`) |
 | `--json` | print JSON (documented keys) instead of text. |
 
+**The newest runs, with their blocks' state**
+
+```bash
+$ mage runs list demo
+ID  PIPELINE          TRIGGER       STATUS     EXECUTION DATE       DURATION  BLOCKS
+2   example_pipeline  Command line  completed  2026-12-08 05:08:17  1s        3/3 done
+1   example_pipeline  Command line  completed  2026-12-08 05:08:15  1s        3/3 done
+```
+
+**Failed runs of one pipeline, as JSON**
+
+```bash
+$ mage runs list demo --pipeline example_pipeline --status failed --json
+{
+  "runs": []
+}
+```
+
 ## mage runs retry
 
 Run a run's blocks again, as the UI's Retry does: those that did not complete, or a block and those after it with --from-block. The server's scheduler runs them.
@@ -446,6 +515,13 @@ mage runs retry [OPTIONS] PROJECT_PATH RUN_ID
 | `RUN_ID` | the pipeline run id (mage runs list). (required) |
 | `--from-block` | run this block and every block after it again; by default the blocks that did not complete. |
 
+**A completed run has nothing to retry without --from-block**
+
+```bash
+$ mage runs retry demo 2
+Run 2 completed: nothing to retry. --from-block runs a block and those after it again.
+```
+
 ## mage runs show
 
 Show a run: its trigger, status, times and each block run with its duration.
@@ -459,6 +535,25 @@ mage runs show [OPTIONS] PROJECT_PATH RUN_ID
 | `PROJECT_PATH` | path of the MageML project. (required) |
 | `RUN_ID` | the pipeline run id (mage runs list). (required) |
 | `--json` | print JSON (documented keys) instead of text. |
+
+**A run and each block run**
+
+```bash
+$ mage runs show demo 2
+Run:        2
+Pipeline:   example_pipeline
+Trigger:    Command line (id 1)
+Status:     completed
+Execution:  2026-12-08T05:08:17Z
+Started:    2026-12-08T05:08:17Z
+Completed:  2026-12-08T05:08:18Z
+Duration:   1s
+
+BLOCK                   STATUS     STARTED              DURATION  ATTEMPT
+load_titanic            completed  2026-12-08 05:08:17  1s        0
+fill_in_missing_values  completed  2026-12-08 05:08:18  0s        0
+export_titanic_clean    completed  2026-12-08 05:08:18  0s        0
+```
 
 ## mage start
 
@@ -496,6 +591,14 @@ mage triggers list [OPTIONS] PROJECT_PATH
 | `--type` | only triggers of this type: time, api, event or after_run. |
 | `--json` | print JSON (documented keys) instead of a table. |
 
+**A project's triggers, with their next and last runs**
+
+```bash
+$ mage triggers list demo
+ID  PIPELINE          NAME          TYPE  SCHEDULE  STATUS    NEXT RUN  LAST RUN
+1   example_pipeline  Command line  api             inactive            completed (run 2)
+```
+
 ## mage triggers off
 
 Turn triggers off (inactive): no new runs start; runs in progress go on.
@@ -510,6 +613,13 @@ mage triggers off [OPTIONS] PROJECT_PATH TRIGGERS...
 | `TRIGGERS` | triggers by id, or by name (with --pipeline when two pipelines share it). (required) |
 | `--pipeline` | only this pipeline's triggers. |
 | `--yes` | change several triggers without asking. |
+
+**Turn a trigger off (several at once ask first; --yes does not)**
+
+```bash
+$ mage triggers off demo 1
+example_pipeline/Command line is already inactive.
+```
 
 ## mage triggers on
 
@@ -555,6 +665,22 @@ mage triggers show [OPTIONS] PROJECT_PATH TRIGGER
 | `TRIGGER` | the trigger, by id or by name. (required) |
 | `--pipeline` | only this pipeline's triggers. |
 | `--json` | print JSON (documented keys) instead of a table. |
+
+**One trigger, by id or name**
+
+```bash
+$ mage triggers show demo 1
+Trigger:     Command line (id 1)
+Pipeline:    example_pipeline
+Type:        api
+Schedule:
+Status:      inactive
+Start time:
+Next run:
+Last run:    completed (run 2, execution date 2026-12-08T05:08:17Z)
+Defined in:  the database
+Description: Runs started with mage run.
+```
 
 ## mage verify-fusion
 

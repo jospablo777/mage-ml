@@ -27,6 +27,7 @@ Create a project, start the server, run pipelines and look into their runs.
 - `mage approve`: Approve a block run that waits for an approval, or reject it with --reject.
 - `mage golden compare`: Compare a run with `golden/<pipeline>.yaml:` each block equal or different (rows, columns, values), and each effect count. Exits with 1 when anything differs.
 - `mage golden record`: Write `golden/<pipeline>.yaml` from a completed run: a fingerprint of each block's outputs and the counts of the effect probes the file declares.
+- `mage health`: Show how a pipeline is doing: its runs over 30 days (a strip of statuses, success rates, p50 and p95 durations), the blocks that failed with their last error, and its triggers; a dashboard that refreshes itself. Exits with 3 when the pipeline is failing or degraded (--once, --json), for cron and CI.
 - `mage init`: Initialize MageML project.
 - `mage logs`: Print a run's logs, its blocks' and the scheduler's, in time order, every line in full; with filters by block, level and text, and -f to follow a run that is going on.
 - `mage openapi`: Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables.

@@ -148,6 +148,10 @@ class RunsCliTest(DBTestCase):
                     BlockRun.query.filter(BlockRun.pipeline_run_id == self.failed.id)}
         self.assertTrue(all(s == 'initial' for s in statuses.values()), statuses)
         self.assertEqual(PipelineRun.get(self.failed.id).status.value, 'running')
+        done = self.cli('runs', 'retry', self.repo_path, str(self.done.id))
+        self.assertEqual(done.exit_code, 1)
+        self.assertIn('nothing to retry', done.output)
+        self.assertEqual(PipelineRun.get(self.done.id).status.value, 'completed')
         bad = self.cli('runs', 'retry', self.repo_path, str(self.failed.id), '--from-block',
                        'nosuch')
         self.assertEqual(bad.exit_code, 4)

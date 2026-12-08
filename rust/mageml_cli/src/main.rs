@@ -4,12 +4,15 @@
 
 mod args;
 mod db;
+mod health;
 mod project;
 mod python;
 mod reference;
 mod runs;
 mod schedule;
+mod style;
 mod triggers;
+mod tui;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -19,6 +22,8 @@ use reference::{group_listing, listing, reference, text};
 
 /// Commands this binary runs itself. The rest are the Python CLI's.
 const NATIVE: &[&str] = &["help"];
+/// The first words of the commands native() answers, with help.
+const NATIVE_TOP: &[&str] = &["help", "triggers", "runs", "logs", "health"];
 
 /// How a native command ended when it printed nothing to stdout.
 #[derive(Debug)]
@@ -78,11 +83,17 @@ fn native(path: &str, rest: &[String]) -> Option<Result<String, Outcome>> {
             )
             .map_or(Err(Outcome::Python("an option".into())), |a| runs::logs(&a)),
         ),
+        "health" => Some(
+            parsed(&[], &["--once", "--json", "--light"])
+                .map_or(Err(Outcome::Python("an option".into())), |a| {
+                    health::health(&a)
+                }),
+        ),
         _ => None,
     }
 }
 
-fn print(out: &str) -> i32 {
+pub fn print(out: &str) -> i32 {
     let mut stdout = std::io::stdout().lock();
     // A closed pipe (`mage help | head`) is not an error of the command.
     let _ = stdout.write_all(out.as_bytes());
@@ -140,6 +151,11 @@ fn run(args: Vec<OsString>) -> i32 {
     if text_args[0] == "__next-runs" {
         return next_runs();
     }
+    // For tests: the top-level commands answered natively, which mage_ai/cli/launch.py
+    // sends here (NATIVE there).
+    if text_args[0] == "__native" {
+        return print(&format!("{}\n", NATIVE_TOP.join("\n")));
+    }
     if text_args[0] == "--cli-version" {
         return print(&format!("mage-cli {}\n", env!("CARGO_PKG_VERSION")));
     }
@@ -167,7 +183,11 @@ fn run(args: Vec<OsString>) -> i32 {
         && let Some(result) = native(&command.path, &text_args[used..])
     {
         match result {
-            Ok(out) => return print(&out),
+            Ok(out) => {
+                let code = print(&out);
+                style::flush_hints();
+                return code;
+            }
             Err(Outcome::Exit(code)) => return code,
             Err(Outcome::Python(why)) => {
                 if std::env::var("MAGE_CLI_DEBUG").is_ok_and(|v| !v.is_empty() && v != "0") {

@@ -131,10 +131,13 @@ def _check_choice(value: Optional[str], choices, name: str) -> None:
         raise typer.Exit(code=2)
 
 
-def table(rows: List[Dict]) -> str:
+def table(rows: List[Dict], filtered: bool = False) -> str:
     """The list as a table; shared wording with the Rust CLI's (tests compare them)."""
     if not rows:
-        return 'No triggers.\n'
+        if filtered:
+            return 'No triggers match the filters.\n'
+        return ("No triggers in this project. Make one on a pipeline's Triggers page, or in "
+                'pipelines/<pipeline>/triggers.yaml.\n')
     headers = ['ID', 'PIPELINE', 'NAME', 'TYPE', 'SCHEDULE', 'STATUS', 'NEXT RUN', 'LAST RUN']
     lines = []
     for row in rows:
@@ -177,7 +180,7 @@ def list_triggers(
     if as_json:
         typer.echo(json.dumps(dict(triggers=rows), indent=2, ensure_ascii=False))
     else:
-        typer.echo(table(rows), nl=False)
+        typer.echo(table(rows, filtered=bool(pipeline or status or schedule_type)), nl=False)
 
 
 def _find(project_path: str, key: str, pipeline: Optional[str]):

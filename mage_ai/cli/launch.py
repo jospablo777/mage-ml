@@ -1,8 +1,9 @@
 """
-The `mage` command (CLI_RUST.md). It runs the Rust front end, `mage-cli` from the
-mageml-cli wheel, in this process's place: help and the commands that read state (triggers,
-runs, logs, health) answer without starting MageML's Python, and the front end hands every
-other command back to the Python CLI (mage_ai/cli/python_cli.py) with this interpreter.
+The `mage` command (CLI_RUST.md). For help and the commands that read state (triggers,
+runs, logs, health) it runs the Rust front end, `mage-cli` from the mageml-cli wheel, in
+this process's place: they answer without importing MageML (about 25 ms, against 300 ms).
+Other commands run here, in the Python CLI; the front end also hands them to it
+(mage_ai/cli/python_cli.py) when it is run directly.
 
 Without the binary (a checkout before its build), or with MAGE_CLI=python, the Python CLI
 runs here, as before. This module imports nothing of mage_ai until then: it is on the path
@@ -12,6 +13,17 @@ import os
 import sys
 
 RUST_CLI = 'mage-cli.exe' if os.name == 'nt' else 'mage-cli'
+# Commands the Rust front end answers itself (rust/mageml_cli/src/main.rs; a test keeps the
+# two lists equal). Help of any command is native too. The rest run here, in this process:
+# going through the front end would start Python twice (about 20 ms more).
+NATIVE = ('help', 'triggers', 'runs', 'logs', 'health')
+
+
+def wants_rust(args) -> bool:
+    if not args:
+        return True
+    before_separator = args[:args.index('--')] if '--' in args else args
+    return args[0] in NATIVE or '--help' in before_separator
 
 
 def rust_cli():
@@ -35,7 +47,7 @@ def python_main() -> None:
 
 
 def main() -> None:
-    binary = rust_cli()
+    binary = rust_cli() if wants_rust(sys.argv[1:]) else None
     if binary:
         env = dict(os.environ, MAGE_CLI_PYTHON=sys.executable)
         try:

@@ -203,9 +203,15 @@ fn pad(text: &str, width: usize) -> String {
 }
 
 /// The list as a table, as mage_ai/cli/triggers.py table() writes it.
-pub fn table(rows: &[Trigger]) -> String {
+pub fn table(rows: &[Trigger], filtered: bool) -> String {
     if rows.is_empty() {
-        return "No triggers.\n".to_string();
+        return if filtered {
+            "No triggers match the filters.\n".to_string()
+        } else {
+            "No triggers in this project. Make one on a pipeline's Triggers page, or in \
+             pipelines/<pipeline>/triggers.yaml.\n"
+                .to_string()
+        };
     }
     let headers = [
         "ID", "PIPELINE", "NAME", "TYPE", "SCHEDULE", "STATUS", "NEXT RUN", "LAST RUN",
@@ -244,18 +250,43 @@ pub fn table(rows: &[Trigger]) -> String {
                 .unwrap_or(0)
         })
         .collect();
-    let join = |cells: Vec<String>| {
-        cells
+    out_table(&headers, lines, &widths, &[5, 7])
+}
+
+/// Rows padded to the widths, then styled: the header bold, the status columns in their
+/// colors (on a terminal only, so the padding counts what is seen).
+pub fn out_table(
+    headers: &[&str],
+    lines: Vec<Vec<String>>,
+    widths: &[usize],
+    status_columns: &[usize],
+) -> String {
+    let last = headers.len() - 1;
+    let join = |cells: Vec<String>, header: bool| {
+        let line = cells
             .iter()
-            .zip(&widths)
-            .map(|(c, w)| pad(c, *w))
+            .enumerate()
+            .zip(widths)
+            .map(|((i, c), w)| {
+                let padded = if i == last { c.clone() } else { pad(c, *w) };
+                if header {
+                    crate::style::bold(&padded)
+                } else if status_columns.contains(&i) {
+                    crate::style::status(&padded)
+                } else {
+                    padded
+                }
+            })
             .collect::<Vec<_>>()
-            .join("  ")
-            .trim_end()
-            .to_string()
+            .join("  ");
+        if crate::style::color() {
+            line
+        } else {
+            line.trim_end().to_string()
+        }
     };
-    let mut out = vec![join(headers.iter().map(|h| h.to_string()).collect())];
-    out.extend(lines.into_iter().map(join));
+    let mut out = vec![join(headers.iter().map(|h| h.to_string()).collect(), true)];
+    out.extend(lines.into_iter().map(|l| join(l, false)));
     out.join("\n") + "\n"
 }
 
@@ -351,7 +382,16 @@ pub fn list(args: &Args) -> Result<String, Outcome> {
     Ok(if args.flag("--json") {
         json(&Listing { triggers: &rows })
     } else {
-        table(&rows)
+        let filtered =
+            filters.pipeline.is_some() || filters.status.is_some() || filters.kind.is_some();
+        let out = table(&rows, filtered);
+        if !rows.is_empty() {
+            crate::style::hint(&format!(
+                "mage triggers show {project} <id> for one; on, off and run change them.",
+                project = args.positional(0)
+            ));
+        }
+        out
     })
 }
 

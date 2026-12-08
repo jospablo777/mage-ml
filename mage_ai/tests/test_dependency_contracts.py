@@ -90,7 +90,7 @@ class CliContractTest(unittest.TestCase):
              'preview', 'approvals', 'approve', 'openapi', 'run-timeline', 'promote',
              'promotions', 'reports', 'apps', 'shares', 'spark-stream',
              'verify-fusion',
-             'project-export', 'project-import', 'help', 'logs', 'r',
+             'project-export', 'project-import', 'help', 'logs', 'health', 'r',
              'rust', 'examples', 'export', 'service', 'data', 'workers', 'golden',
              'storage', 'feature-store', 'triggers', 'runs'],
         )

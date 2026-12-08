@@ -61,7 +61,10 @@ class CliReferenceTest(unittest.TestCase):
                    MAGE_DATABASE_CONNECTION_URL=f'sqlite:///{work}/mage.db',
                    DISABLE_AUTO_BROWSER_OPEN='1')
         env.pop('ENV', None)
-        mage = [sys.executable, '-m', 'mage_ai.cli.main']
+        # Through the mage command users run (the Rust front end, when installed).
+        script = os.path.join(os.path.dirname(sys.executable), 'mage')
+        mage = [script] if os.path.isfile(script) else [sys.executable, '-m',
+                                                         'mage_ai.cli.main']
         for items in reference.examples().values():
             for example in items:
                 if not example.get('runs'):

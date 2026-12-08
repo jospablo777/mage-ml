@@ -100,9 +100,12 @@ def _blocks_text(blocks: Dict[str, int]) -> str:
     return ', '.join(parts)
 
 
-def runs_table(rows: List[Dict]) -> str:
+def runs_table(rows: List[Dict], filtered: bool = False) -> str:
     if not rows:
-        return 'No runs.\n'
+        if filtered:
+            return 'No runs match the filters.\n'
+        return ('No runs in this project yet: mage run <project> <pipeline> runs one, and active '
+                'triggers start them on the server.\n')
     headers = ['ID', 'PIPELINE', 'TRIGGER', 'STATUS', 'EXECUTION DATE', 'DURATION', 'BLOCKS']
     lines = [[
         str(row['id']), row['pipeline'] or '', (row['trigger'] or {}).get('name') or '',
@@ -172,7 +175,8 @@ def list_runs(
     if as_json:
         typer.echo(json.dumps(dict(runs=rows), indent=2, ensure_ascii=False))
     else:
-        typer.echo(runs_table(rows), nl=False)
+        typer.echo(runs_table(rows, filtered=bool(pipeline or status or trigger is not None)),
+                   nl=False)
 
 
 def _run(project_path: str, run_id: int):
@@ -275,6 +279,11 @@ def retry_run(
     from mage_ai.data_preparation.models.pipeline import Pipeline
 
     run, _ = _run(project_path, run_id)
+    if _value(run.status) == 'completed' and not from_block:
+        # The API's retry of a completed run marks it running with no block to run.
+        typer.echo(f'Run {run_id} completed: nothing to retry. --from-block runs a block and '
+                   'those after it again.', err=True)
+        raise typer.Exit(code=1)
     if from_block:
         pipeline = Pipeline.get(run.pipeline_uuid, repo_path=project_path)
         if pipeline is None or pipeline.get_block(from_block) is None:
@@ -387,6 +396,14 @@ def filter_logs(entries: List[Dict], block: Optional[str], level: Optional[str],
     return entries
 
 
+def no_lines(run_id: int, metrics) -> str:
+    """What a run without log lines says; the Rust CLI says the same."""
+    if isinstance(metrics, dict) and 'command_line' in metrics:
+        return (f'Run {run_id} has no log lines: it ran with mage run, which prints to the '
+                'terminal.')
+    return f'Run {run_id} has no log lines yet.'
+
+
 def log_text(entry: Dict) -> str:
     return (f'{entry["time"] or "-":<19} {entry["level"] or "-":<8} {entry["block"] or "-"}: '
             f'{entry["message"]}')
@@ -437,6 +454,8 @@ def logs(
 
     entries = read_logs(folder) if os.path.isdir(folder) else []
     emit(filter_logs(entries, block, level, grep, tail))
+    if not entries and not follow:
+        typer.echo(no_lines(run.id, run.metrics), err=True)
     if not follow:
         return
     seen = {entry['key'] for entry in entries}
@@ -451,3 +470,22 @@ def logs(
         emit(filter_logs(new, block, level, grep, None))
         if status in FINISHED:
             return
+
+
+@app.command('health')
+def health(
+    project_path: str = PROJECT,
+    pipeline: str = typer.Argument(..., help='the pipeline.'),
+    once: bool = typer.Option(False, '--once', help='print the dashboard as text, once.'),
+    as_json: bool = typer.Option(False, '--json', help='print it as JSON (documented keys).'),
+    light: bool = typer.Option(False, '--light', help='colors for a light terminal.'),
+):
+    """
+    Show how a pipeline is doing: its runs over 30 days (a strip of statuses, success rates,
+    p50 and p95 durations), the blocks that failed with their last error, and its triggers;
+    a dashboard that refreshes itself. Exits with 3 when the pipeline is failing or degraded
+    (--once, --json), for cron and CI.
+    """
+    typer.echo('mage health is part of the Rust CLI (mageml-cli, installed with MageML); it is '
+               'not installed in this environment, or MAGE_CLI=python is set.', err=True)
+    raise typer.Exit(code=1)

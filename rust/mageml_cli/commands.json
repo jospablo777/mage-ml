@@ -1209,6 +1209,60 @@
    ]
   },
   {
+   "path": "health",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Show how a pipeline is doing: its runs over 30 days (a strip of statuses, success rates, p50 and p95 durations), the blocks that failed with their last error, and its triggers; a dashboard that refreshes itself. Exits with 3 when the pipeline is failing or degraded (--once, --json), for cron and CI.",
+   "paragraphs": [
+    "Show how a pipeline is doing: its runs over 30 days (a strip of statuses, success rates, p50 and p95 durations), the blocks that failed with their last error, and its triggers; a dashboard that refreshes itself. Exits with 3 when the pipeline is failing or degraded (--once, --json), for cron and CI."
+   ],
+   "usage": "mage health [OPTIONS] PROJECT_PATH PIPELINE",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline",
+     "kind": "argument",
+     "help": "the pipeline.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--once",
+     "kind": "option",
+     "help": "print the dashboard as text, once.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print it as JSON (documented keys).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--light",
+     "kind": "option",
+     "help": "colors for a light terminal.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "How a pipeline is doing, as text (exit 3 when failing or degraded)",
+     "run": "mage health demo example_pipeline --once",
+     "output": "example_pipeline: HEALTHY\n\nRuns (oldest to newest; + completed, x failed, > running, / cancelled):\n  ++\nLast 30 days: 2 runs, 2 completed, 0 failed, 0 cancelled; 0 running now\nSuccess: 100% over 7 days, 100% over 30 days\nDuration: p50 1s, p95 1s\nLast success: 2026-12-08T05:08:18Z\n\nFailing blocks (30 days):\n  none\n\nTriggers:\n  Command line (api, -, inactive)\n"
+    }
+   ]
+  },
+  {
    "path": "help",
    "page": "maintenance",
    "hidden": false,
@@ -1348,7 +1402,18 @@
      "required": false
     }
    ],
-   "examples": []
+   "examples": [
+    {
+     "title": "A run of mage run printed to the terminal; a scheduled run's logs print here",
+     "run": "mage logs demo 2",
+     "output": "Run 2 has no log lines: it ran with mage run, which prints to the terminal.\n"
+    },
+    {
+     "title": "The errors of a scheduled run, as the server wrote them",
+     "run": "mage logs shop 51 --level error",
+     "output": "2026-12-08 04:30:26 ERROR    load_sales: KeyError: 'store'\n"
+    }
+   ]
   },
   {
    "path": "monitor-silence",
@@ -2491,7 +2556,18 @@
      "required": false
     }
    ],
-   "examples": []
+   "examples": [
+    {
+     "title": "The newest runs, with their blocks' state",
+     "run": "mage runs list demo",
+     "output": "ID  PIPELINE          TRIGGER       STATUS     EXECUTION DATE       DURATION  BLOCKS\n2   example_pipeline  Command line  completed  2026-12-08 05:08:17  1s        3/3 done\n1   example_pipeline  Command line  completed  2026-12-08 05:08:15  1s        3/3 done\n"
+    },
+    {
+     "title": "Failed runs of one pipeline, as JSON",
+     "run": "mage runs list demo --pipeline example_pipeline --status failed --json",
+     "output": "{\n  \"runs\": []\n}\n"
+    }
+   ]
   },
   {
    "path": "runs retry",
@@ -2525,7 +2601,13 @@
      "required": false
     }
    ],
-   "examples": []
+   "examples": [
+    {
+     "title": "A completed run has nothing to retry without --from-block",
+     "run": "mage runs retry demo 2",
+     "output": "Run 2 completed: nothing to retry. --from-block runs a block and those after it again.\n"
+    }
+   ]
   },
   {
    "path": "runs show",
@@ -2559,7 +2641,13 @@
      "required": false
     }
    ],
-   "examples": []
+   "examples": [
+    {
+     "title": "A run and each block run",
+     "run": "mage runs show demo 2",
+     "output": "Run:        2\nPipeline:   example_pipeline\nTrigger:    Command line (id 1)\nStatus:     completed\nExecution:  2026-12-08T05:08:17Z\nStarted:    2026-12-08T05:08:17Z\nCompleted:  2026-12-08T05:08:18Z\nDuration:   1s\n\nBLOCK                   STATUS     STARTED              DURATION  ATTEMPT\nload_titanic            completed  2026-12-08 05:08:17  1s        0\nfill_in_missing_values  completed  2026-12-08 05:08:18  0s        0\nexport_titanic_clean    completed  2026-12-08 05:08:18  0s        0\n"
+    }
+   ]
   },
   {
    "path": "rust add",
@@ -3927,7 +4015,13 @@
      "required": false
     }
    ],
-   "examples": []
+   "examples": [
+    {
+     "title": "A project's triggers, with their next and last runs",
+     "run": "mage triggers list demo",
+     "output": "ID  PIPELINE          NAME          TYPE  SCHEDULE  STATUS    NEXT RUN  LAST RUN\n1   example_pipeline  Command line  api             inactive            completed (run 2)\n"
+    }
+   ]
   },
   {
    "path": "triggers off",
@@ -3968,7 +4062,13 @@
      "required": false
     }
    ],
-   "examples": []
+   "examples": [
+    {
+     "title": "Turn a trigger off (several at once ask first; --yes does not)",
+     "run": "mage triggers off demo 1",
+     "output": "example_pipeline/Command line is already inactive.\n"
+    }
+   ]
   },
   {
    "path": "triggers on",
@@ -4091,7 +4191,13 @@
      "required": false
     }
    ],
-   "examples": []
+   "examples": [
+    {
+     "title": "One trigger, by id or name",
+     "run": "mage triggers show demo 1",
+     "output": "Trigger:     Command line (id 1)\nPipeline:    example_pipeline\nType:        api\nSchedule:\nStatus:      inactive\nStart time:\nNext run:\nLast run:    completed (run 2, execution date 2026-12-08T05:08:17Z)\nDefined in:  the database\nDescription: Runs started with mage run.\n"
+    }
+   ]
   },
   {
    "path": "verify-fusion",

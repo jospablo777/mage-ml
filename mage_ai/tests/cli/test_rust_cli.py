@@ -95,6 +95,10 @@ class RustCliTest(unittest.TestCase):
         answer = self.cli('help', '--', '--help')
         self.assertNotEqual(answer.stdout, reference.listing(self.found))
 
+    def test_the_launcher_sends_the_native_commands_here(self):
+        answer = self.cli('__native')
+        self.assertEqual(answer.stdout.split(), list(launch.NATIVE))
+
     def test_a_missing_interpreter_is_said(self):
         answer = self.cli('nosuch-command', env=dict(MAGE_CLI_PYTHON='/nonexistent/python'))
         self.assertEqual(answer.returncode, 127)
@@ -111,6 +115,13 @@ class RustCliTest(unittest.TestCase):
 
 
 class LauncherTest(unittest.TestCase):
+    def test_which_commands_go_to_rust(self):
+        for args, expected in (([], True), (['help'], True), (['triggers', 'list', '.'], True),
+                               (['run', '.', 'p'], False), (['run', '--help'], True),
+                               (['run', '--', '--help'], False), (['workers', 'list'], False)):
+            with self.subTest(args=args):
+                self.assertEqual(launch.wants_rust(args), expected)
+
     def test_python_when_asked(self):
         previous = os.environ.get('MAGE_CLI')
         os.environ['MAGE_CLI'] = 'python'

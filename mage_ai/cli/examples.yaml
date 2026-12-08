@@ -314,3 +314,98 @@ help:
       No Python workers: add one with mage workers new <name> --template feast, or a uv project in python_workers/<name>/.
   runs: true
 
+triggers list:
+- title: A project's triggers, with their next and last runs
+  run: mage triggers list demo
+  output: |
+    ID  PIPELINE          NAME          TYPE  SCHEDULE  STATUS    NEXT RUN  LAST RUN
+    1   example_pipeline  Command line  api             inactive            completed (run 2)
+  runs: true
+triggers show:
+- title: One trigger, by id or name
+  run: mage triggers show demo 1
+  output: |
+    Trigger:     Command line (id 1)
+    Pipeline:    example_pipeline
+    Type:        api
+    Schedule:
+    Status:      inactive
+    Start time:
+    Next run:
+    Last run:    completed (run 2, execution date 2026-12-08T05:08:17Z)
+    Defined in:  the database
+    Description: Runs started with mage run.
+  runs: true
+triggers off:
+- title: Turn a trigger off (several at once ask first; --yes does not)
+  run: mage triggers off demo 1
+  output: |
+    example_pipeline/Command line is already inactive.
+  runs: true
+runs list:
+- title: The newest runs, with their blocks' state
+  run: mage runs list demo
+  output: |
+    ID  PIPELINE          TRIGGER       STATUS     EXECUTION DATE       DURATION  BLOCKS
+    2   example_pipeline  Command line  completed  2026-12-08 05:08:17  1s        3/3 done
+    1   example_pipeline  Command line  completed  2026-12-08 05:08:15  1s        3/3 done
+  runs: true
+- title: Failed runs of one pipeline, as JSON
+  run: mage runs list demo --pipeline example_pipeline --status failed --json
+  output: |
+    {
+      "runs": []
+    }
+  runs: true
+runs show:
+- title: A run and each block run
+  run: mage runs show demo 2
+  output: |
+    Run:        2
+    Pipeline:   example_pipeline
+    Trigger:    Command line (id 1)
+    Status:     completed
+    Execution:  2026-12-08T05:08:17Z
+    Started:    2026-12-08T05:08:17Z
+    Completed:  2026-12-08T05:08:18Z
+    Duration:   1s
+
+    BLOCK                   STATUS     STARTED              DURATION  ATTEMPT
+    load_titanic            completed  2026-12-08 05:08:17  1s        0
+    fill_in_missing_values  completed  2026-12-08 05:08:18  0s        0
+    export_titanic_clean    completed  2026-12-08 05:08:18  0s        0
+  runs: true
+runs retry:
+- title: A completed run has nothing to retry without --from-block
+  run: mage runs retry demo 2
+  output: |
+    Run 2 completed: nothing to retry. --from-block runs a block and those after it again.
+logs:
+- title: A run of mage run printed to the terminal; a scheduled run's logs print here
+  run: mage logs demo 2
+  output: |
+    Run 2 has no log lines: it ran with mage run, which prints to the terminal.
+  runs: true
+- title: The errors of a scheduled run, as the server wrote them
+  run: mage logs shop 51 --level error
+  output: |
+    2026-12-08 04:30:26 ERROR    load_sales: KeyError: 'store'
+health:
+- title: How a pipeline is doing, as text (exit 3 when failing or degraded)
+  run: mage health demo example_pipeline --once
+  output: |
+    example_pipeline: HEALTHY
+
+    Runs (oldest to newest; + completed, x failed, > running, / cancelled):
+      ++
+    Last 30 days: 2 runs, 2 completed, 0 failed, 0 cancelled; 0 running now
+    Success: 100% over 7 days, 100% over 30 days
+    Duration: p50 1s, p95 1s
+    Last success: 2026-12-08T05:08:18Z
+
+    Failing blocks (30 days):
+      none
+
+    Triggers:
+      Command line (api, -, inactive)
+  runs: true
