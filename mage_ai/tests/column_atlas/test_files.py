@@ -7,6 +7,7 @@ sees, and the endpoint.
 import os
 import shutil
 import tempfile
+import threading
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -323,15 +324,27 @@ class EndpointTest(AsyncDBTestCase):
         pool = WorkerPool(workers=1, timeout_seconds=60)
         self.addCleanup(pool.close)
         source = dict(file_path='f1_endpoint/orders.csv')
+        converter = files.Converter(cache, budget_bytes=2 ** 30, timeout_seconds=60)
+        # The conversion waits for the early query: a CSV this small was converted before it
+        # on a fast runner, which answered the count instead of asking to wait (CI, 3.14).
+        released = threading.Event()
+        convert = converter._convert
+
+        def convert_when_released(*args):
+            released.wait(30)
+            convert(*args)
+
+        converter._convert = convert_when_released
+        self.addCleanup(released.set)
         with patch('mage_ai.column_atlas.service._service', ColumnAtlasService(pool)), \
-                patch('mage_ai.column_atlas.files._converter',
-                      files.Converter(cache, budget_bytes=2 ** 30, timeout_seconds=60)):
+                patch('mage_ai.column_atlas.files._converter', converter):
             first = await self.query(viewer, action='metadata', source=source)
             self.assertNotIn('error', first, first.get('error'))
             self.assertEqual(first['column_atlas_query']['result']['state'], 'reading')
             # Other actions wait for the file.
             early = await self.query(viewer, action='count', source=source)
             self.assertEqual(early['error']['code'], 409)
+            released.set()
             deadline = time.monotonic() + 60
             while True:
                 answer = await self.query(viewer, action='metadata', source=source)
