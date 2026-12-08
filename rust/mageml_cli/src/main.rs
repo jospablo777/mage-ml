@@ -158,6 +158,12 @@ const COMMANDS: &[Native] = &[
         run: pipelines::graph,
     },
     Native {
+        path: "pipelines show",
+        valued: &["--port"],
+        flags: JSON,
+        run: pipelines::show,
+    },
+    Native {
         path: "pipelines validate",
         valued: &[],
         flags: &[],

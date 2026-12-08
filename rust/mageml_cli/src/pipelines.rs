@@ -553,6 +553,167 @@ pub fn validate(args: &Args) -> Result<String, Outcome> {
     Err(Outcome::Exit(1))
 }
 
+/// A YAML value as JSON: global variables are shown as they are typed.
+fn yaml_json(value: &Yaml) -> serde_json::Value {
+    match value {
+        Yaml::String(s) => serde_json::Value::String(s.clone()),
+        Yaml::Integer(i) => serde_json::Value::from(*i),
+        Yaml::Real(r) => r
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map_or_else(
+                || serde_json::Value::String(r.clone()),
+                serde_json::Value::Number,
+            ),
+        Yaml::Boolean(b) => serde_json::Value::Bool(*b),
+        Yaml::Array(items) => serde_json::Value::Array(items.iter().map(yaml_json).collect()),
+        Yaml::Hash(map) => serde_json::Value::Object(
+            map.iter()
+                .filter_map(|(k, v)| text(k).map(|k| (k, yaml_json(v))))
+                .collect(),
+        ),
+        _ => serde_json::Value::Null,
+    }
+}
+
+/// A pipeline's global variables, from its metadata.yaml.
+fn global_variables(project: &Path, uuid: &str) -> BTreeMap<String, serde_json::Value> {
+    let path = project.join("pipelines").join(uuid).join("metadata.yaml");
+    let Ok(source) = std::fs::read_to_string(path) else {
+        return BTreeMap::new();
+    };
+    let Ok(documents) = yaml_rust2::YamlLoader::load_from_str(&source) else {
+        return BTreeMap::new();
+    };
+    documents
+        .first()
+        .and_then(|d| d["variables"].as_hash())
+        .map(|map| {
+            map.iter()
+                .filter_map(|(k, v)| text(k).map(|k| (k, yaml_json(v))))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A variable's value as `mage variables list` shows it: text as it is, the rest as JSON.
+fn shown(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// The pipeline's blocks, each with its type, language and the blocks it waits for.
+fn blocks_table(pipeline: &Pipeline) -> String {
+    let headers = ["BLOCK", "TYPE", "LANGUAGE", "UPSTREAM"];
+    let lines: Vec<Vec<String>> = pipeline
+        .blocks
+        .iter()
+        .map(|b| {
+            vec![
+                b.uuid.clone(),
+                b.kind.clone(),
+                b.language.clone(),
+                if b.upstream.is_empty() {
+                    "-".into()
+                } else {
+                    b.upstream.join(", ")
+                },
+            ]
+        })
+        .collect();
+    let widths: Vec<usize> = headers
+        .iter()
+        .enumerate()
+        .map(|(i, h)| {
+            lines
+                .iter()
+                .map(|l| l[i].chars().count())
+                .chain([h.len()])
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    crate::triggers::out_table(&headers, lines, &widths, &[])
+}
+
+/// `mage pipelines show`: the pipeline's blocks, global variables, triggers and last runs,
+/// and where the editor opens it.
+pub fn show(args: &Args) -> Result<String, Outcome> {
+    let (project, pipeline) = open_pipeline(args, "pipelines show")?;
+    let port: u16 = match args.value("--port") {
+        None => 6789,
+        Some(text) => text
+            .parse()
+            .map_err(|_| fail(2, &format!("--port is a port number, not {text}.")))?,
+    };
+    let editor = format!("http://localhost:{port}/pipelines/{}/edit", pipeline.uuid);
+    let variables = global_variables(&project.path, &pipeline.uuid);
+    let mut connection = db::connect(&project.database).ok();
+    let filters = crate::triggers::Filters {
+        pipeline: Some(pipeline.uuid.clone()),
+        status: None,
+        kind: None,
+        key: None,
+    };
+    let triggers = match connection.as_mut() {
+        Some(c) => crate::triggers::select(c, &project, &filters, chrono::Utc::now())?,
+        None => Vec::new(),
+    };
+    let runs = match connection.as_mut() {
+        Some(c) => crate::runs::recent(c, &project, &pipeline.uuid, 5)?,
+        None => Vec::new(),
+    };
+    if args.flag("--json") {
+        return Ok(serde_json::to_string_pretty(&serde_json::json!({
+            "pipeline": pipeline, "editor": editor, "variables": variables,
+            "triggers": triggers, "runs": runs,
+        }))
+        .expect("the pipeline serializes")
+            + "\n");
+    }
+    let mut out = format!(
+        "{} ({}, {} block{})\n",
+        style::bold(&pipeline.uuid),
+        pipeline.kind,
+        pipeline.blocks.len(),
+        if pipeline.blocks.len() == 1 { "" } else { "s" }
+    );
+    if let Some(description) = pipeline.description.as_deref().filter(|d| !d.is_empty()) {
+        let _ = writeln!(out, "{description}");
+    }
+    let _ = writeln!(out, "Editor: {editor}");
+    let _ = write!(out, "\n{}", blocks_table(&pipeline));
+    let _ = writeln!(out, "\n{}", style::bold("Global variables"));
+    if variables.is_empty() {
+        let _ = writeln!(out, "  none");
+    }
+    for (name, value) in &variables {
+        let _ = writeln!(out, "  {name} = {}", shown(value));
+    }
+    let _ = writeln!(out, "\n{}", style::bold("Triggers"));
+    if triggers.is_empty() {
+        let _ = writeln!(out, "  none");
+    } else {
+        out.push_str(&crate::triggers::table(&triggers, true));
+    }
+    let _ = writeln!(out, "\n{}", style::bold("Last runs"));
+    if runs.is_empty() {
+        let _ = writeln!(out, "  never ran");
+    } else {
+        out.push_str(&crate::runs::runs_table(&runs, true));
+    }
+    style::hint(&format!(
+        "mage pipelines graph {project} {uuid} draws it; mage health {project} {uuid} shows \
+         how it runs.",
+        project = args.positional(0),
+        uuid = pipeline.uuid
+    ));
+    Ok(out)
+}
+
 #[derive(Serialize)]
 struct Listed {
     pipeline: String,

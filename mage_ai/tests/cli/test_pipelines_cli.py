@@ -75,6 +75,31 @@ class PipelinesCliTest(unittest.TestCase):
         self.assertEqual({b['uuid']: b['layer'] for b in graph['blocks']},
                          dict(load=1, clean=2, enrich=2, save=3))
 
+    def test_show(self):
+        metadata = self.project / 'pipelines' / 'sales' / 'metadata.yaml'
+        config = yaml.safe_load(metadata.read_text())
+        config.update(description='Daily sales', variables=dict(region='south', limit=500))
+        metadata.write_text(yaml.safe_dump(config))
+        answer = self.cli('show', str(self.project), 'sales', '--port', '6798')
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        out = answer.stdout
+        self.assertIn('sales (python, 4 blocks)', out)
+        self.assertIn('Daily sales', out)
+        self.assertIn('Editor: http://localhost:6798/pipelines/sales/edit', out)
+        save = next(line for line in out.splitlines() if line.startswith('save '))
+        self.assertTrue(save.rstrip().endswith('clean, enrich'), save)
+        self.assertIn('  limit = 500', out)
+        self.assertIn('  region = south', out)
+        self.assertIn('never ran', out)
+        shown = json.loads(self.cli('show', str(self.project), 'sales', '--json').stdout)
+        self.assertEqual(shown['variables'], dict(limit=500, region='south'))
+        self.assertEqual([b['uuid'] for b in shown['pipeline']['blocks']],
+                         ['load', 'clean', 'enrich', 'save'])
+        self.assertEqual((shown['triggers'], shown['runs']), ([], []))
+        typo = self.cli('show', str(self.project), 'saels')
+        self.assertEqual(typo.returncode, 4)
+        self.assertIn('Did you mean: sales?', typo.stderr)
+
     def test_validate(self):
         self.assertEqual(self.cli('validate', str(self.project), 'sales').returncode, 0)
         self.write('broken', [

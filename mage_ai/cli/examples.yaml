@@ -549,3 +549,23 @@ upgrade-check:
     MageML 0.10.0 is out; this is 0.9.0.
       Upgrade: uv pip install --upgrade mage-ml
       What changed: https://github.com/jospablo777/mage-ml/releases/tag/v0.10.0
+pipelines show:
+- title: A pipeline's blocks, variables, triggers and last runs
+  run: mage pipelines show demo example_pipeline
+  output: |
+    example_pipeline (python, 3 blocks)
+    Editor: http://localhost:6789/pipelines/example_pipeline/edit
+
+    BLOCK                   TYPE           LANGUAGE  UPSTREAM
+    load_titanic            data_loader    python    -
+    fill_in_missing_values  transformer    python    load_titanic
+    export_titanic_clean    data_exporter  python    fill_in_missing_values
+
+    Global variables
+      none
+
+    Triggers
+      none
+
+    Last runs
+      never ran

@@ -132,6 +132,21 @@ def pipelines_graph(
     _needs_rust('pipelines graph')
 
 
+@pipelines_app.command('show')
+def pipelines_show(
+    project_path: str = PROJECT,
+    pipeline: str = PIPELINE,
+    port: int = typer.Option(6789, '--port', help="the server's port, for the editor's "
+                             'address.'),
+    as_json: bool = JSON_OUTPUT,
+):
+    """
+    Show a pipeline: its blocks with what each waits for, its global variables, its
+    triggers, its last runs and the editor's address for it.
+    """
+    _needs_rust('pipelines show')
+
+
 @pipelines_app.command('validate')
 def pipelines_validate(project_path: str = PROJECT, pipeline: str = PIPELINE):
     """

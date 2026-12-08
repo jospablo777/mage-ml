@@ -53,6 +53,7 @@ stateDiagram-v2
 | [`mage partitions`](#mage-partitions) | Show the state of a pipeline's partitions, and run or accept them (ADR-0039): a partition is missing, queued, running, failed, stale (its code, or a declared upstream pipeline's same partition, changed after it ran) or done. |
 | [`mage pipelines graph`](#mage-pipelines-graph) | Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type or, with --status, by how they ended in the last run. |
 | [`mage pipelines list`](#mage-pipelines-list) | List a project's pipelines: type, blocks, triggers (active of all) and the last run. |
+| [`mage pipelines show`](#mage-pipelines-show) | Show a pipeline: its blocks with what each waits for, its global variables, its triggers, its last runs and the editor's address for it. |
 | [`mage pipelines validate`](#mage-pipelines-validate) | Check a pipeline: every upstream block exists, no cycle, every block's file is there; each problem with its fix. Exits with 1 when there is one. |
 | [`mage preview`](#mage-preview) | Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters, sensors and SQL blocks never run, so nothing reaches a destination. |
 | [`mage reproduce`](#mage-reproduce) | Run a pipeline run again with the code it ran with (restored from its run record), its variables and its execution date, then compare every block's outputs with the original run's. The pipeline runs in full, so exporters write again. |
@@ -443,6 +444,43 @@ mage pipelines list [OPTIONS] [PROJECT_PATH]
 | --- | --- |
 | `PROJECT_PATH` | path of the MageML project (the current folder by default). |
 | `--json` | print JSON (documented keys). |
+
+## mage pipelines show
+
+Show a pipeline: its blocks with what each waits for, its global variables, its triggers, its last runs and the editor's address for it.
+
+```text
+mage pipelines show [OPTIONS] [PROJECT_PATH] PIPELINE
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project (the current folder by default). |
+| `PIPELINE` | the pipeline. (required) |
+| `--port` | the server's port, for the editor's address. (default `6789`) |
+| `--json` | print JSON (documented keys). |
+
+**A pipeline's blocks, variables, triggers and last runs**
+
+```bash
+$ mage pipelines show demo example_pipeline
+example_pipeline (python, 3 blocks)
+Editor: http://localhost:6789/pipelines/example_pipeline/edit
+
+BLOCK                   TYPE           LANGUAGE  UPSTREAM
+load_titanic            data_loader    python    -
+fill_in_missing_values  transformer    python    load_titanic
+export_titanic_clean    data_exporter  python    fill_in_missing_values
+
+Global variables
+  none
+
+Triggers
+  none
+
+Last runs
+  never ran
+```
 
 ## mage pipelines validate
 

@@ -111,7 +111,7 @@ class RustCliTest(unittest.TestCase):
             (['triggers', 'shw', 'x'], 'No command shw. Did you mean: show?', 'triggers'),
             (['runs', 'lst'], 'No command lst. Did you mean: list?', 'runs'),
             (['pipelines', 'zzzzzz', 'p'],
-             'No command zzzzzz. Its commands: graph, list, validate.', 'pipelines'),
+             'No command zzzzzz. Its commands: graph, list, show, validate.', 'pipelines'),
             # A group the Python CLI runs: answered here too.
             (['secrets', 'lst', 'p'], 'No command lst. Did you mean: list, set?', 'secrets'),
         ]

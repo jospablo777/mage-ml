@@ -279,6 +279,28 @@ fn run_rows(
     }
 }
 
+/// A pipeline's newest runs, with their block runs counted by status.
+pub(crate) fn recent(
+    connection: &mut Connection,
+    project: &Project,
+    pipeline: &str,
+    limit: usize,
+) -> Result<Vec<Run>, Outcome> {
+    let rows = run_rows(
+        connection,
+        project,
+        &[("r.pipeline_uuid", pipeline.to_string())],
+        limit,
+    )?;
+    rows.into_iter()
+        .map(|row| {
+            let mut run = row.run;
+            run.blocks = block_counts(connection, run.id)?;
+            Ok(run)
+        })
+        .collect()
+}
+
 fn block_counts(
     connection: &mut Connection,
     run_id: i64,
