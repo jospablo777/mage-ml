@@ -33,7 +33,57 @@ pub(crate) async fn start_service(
     log::set_redactions(secrets.redacted_values());
     traces::init(&manifest.service.name, traces::Protocol::Http);
     lineage::init(&manifest.service.name);
-    let (missing_required, missing_optional) = secrets.missing(&manifest);
+    report_missing_variables(&manifest, &secrets)?;
+    let extra_env = block_environment(&manifest, &secrets);
+    let data = data_dir(common);
+    // The LLM gateway of a project with llm.yaml, served here: blocks call it with these.
+    let llm_env = crate::llm::start_bundled(&common.dir, &data).await?;
+    let model_env = model_environment(common, &manifest, &data, llm_env);
+    service::ensure_dir(&data.join("runs"))
+        .map_err(|e| format!("Could not create {}: {e}", data.display()))?;
+    let ledger = open_ledger(common, &manifest)?;
+    let python = python_config(common, &manifest, &data, &model_env, &extra_env)?;
+    // Each Python worker of the manifest is a pool of its own interpreter (its virtual
+    // environment in the image), started when one of its blocks first runs.
+    let python_workers = match &python {
+        Some(config) => python_worker_pools(common, &manifest, config),
+        None => BTreeMap::default(),
+    };
+    let python = python.map(PythonPool::new);
+    let audit_shipper =
+        crate::audit_ship::open(data.join("audit"), &manifest.service.name, &hostname())?
+            .map(Arc::new);
+    let service = Service::new(
+        manifest,
+        Config {
+            state_store: crate::state_files::open_store()?,
+            audit_shipper,
+            model_env,
+            service_dir: common.dir.clone(),
+            data_dir: data,
+            schedules_enabled,
+            max_total_runs: common.max_runs,
+            retention_days,
+            environment: common.environment.clone(),
+            extra_env,
+        },
+        ledger,
+        python.clone(),
+        python_workers,
+    );
+    if let Some(python) = python {
+        warm_python(&service, &python, warm).await?;
+    }
+    Ok(service)
+}
+
+/// Says which variables the blocks need and are not set: an error with
+/// `MAGE_SERVICE_STRICT_ENV=on`, a warning otherwise.
+fn report_missing_variables(
+    manifest: &mage_service_core::manifest::Manifest,
+    secrets: &crate::secrets::Secrets,
+) -> Result<(), String> {
+    let (missing_required, missing_optional) = secrets.missing(manifest);
     if !missing_required.is_empty() {
         let message = format!(
             "Environment variables the blocks need are not set: {}. Set them with -e, an \
@@ -51,16 +101,23 @@ pub(crate) async fn start_service(
             missing_optional.join(", ")
         ));
     }
-    // Block processes start from an empty environment: the service's variables without its
-    // own credentials, then the values read from secret files.
+    Ok(())
+}
+
+/// Block processes start from an empty environment: the service's variables without its
+/// own credentials, then the values read from secret files.
+fn block_environment(
+    manifest: &mage_service_core::manifest::Manifest,
+    secrets: &crate::secrets::Secrets,
+) -> Vec<(String, String)> {
     let declared: std::collections::BTreeSet<String> = manifest
         .environment
         .iter()
         .map(|v| v.name.clone())
         .collect();
     // Variables only stream connectors read stay with the service (ADR-0033).
-    let connector_only = streams::connector_variables(&manifest);
-    let extra_env: Vec<(String, String)> = environment::block_environment(
+    let connector_only = streams::connector_variables(manifest);
+    environment::block_environment(
         std::env::vars(),
         &declared,
         &environment::pass_list(),
@@ -75,15 +132,20 @@ pub(crate) async fn start_service(
             .iter()
             .map(|(k, v)| (k.clone(), v.clone())),
     )
-    .collect();
-    let data = data_dir(common);
-    // The LLM gateway of a project with llm.yaml, served here: blocks call it with these.
-    let llm_env = crate::llm::start_bundled(&common.dir, &data).await?;
-    // What blocks need to score with the embedded models and record their decisions
-    // (models.predict in Python, mage::models in Rust). Blocks inherit no MAGE_SERVICE_
-    // variable, so the audit key goes on here: without it, hashed audit columns were plain
-    // SHA-256 though MAGE_SERVICE_AUDIT_KEY was set.
-    let model_env: Vec<(String, String)> = [
+    .collect()
+}
+
+/// What blocks need to score with the embedded models and record their decisions
+/// (models.predict in Python, `mage::models` in Rust). Blocks inherit no `MAGE_SERVICE_`
+/// variable, so the audit key goes on here: without it, hashed audit columns were plain
+/// SHA-256 though `MAGE_SERVICE_AUDIT_KEY` was set.
+fn model_environment(
+    common: &Common,
+    manifest: &mage_service_core::manifest::Manifest,
+    data: &Path,
+    llm_env: Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    [
         (
             "MAGE_SERVICE_AUDIT_DIR",
             data.join("audit").display().to_string(),
@@ -107,9 +169,14 @@ pub(crate) async fn start_service(
             .map(|key| ("MAGE_SERVICE_AUDIT_KEY".to_string(), key)),
     )
     .chain(llm_env)
-    .collect();
-    service::ensure_dir(&data.join("runs"))
-        .map_err(|e| format!("Could not create {}: {e}", data.display()))?;
+    .collect()
+}
+
+/// The run history, with the runs a stopped service left running marked failed.
+fn open_ledger(
+    common: &Common,
+    manifest: &mage_service_core::manifest::Manifest,
+) -> Result<Ledger, String> {
     let location = ledger_location(common, &manifest.service.name)?;
     let ledger = Ledger::open_at(&location, common.ledger_migrate == Switch::On)
         .map_err(|e| e.to_string())?;
@@ -129,125 +196,122 @@ pub(crate) async fn start_service(
             recovered.join(", ")
         ));
     }
-    // A stream's SQL blocks run in the engine; other SQL blocks in the Python worker.
+    Ok(ledger)
+}
+
+/// The Python worker's settings, when a pipeline needs Python. A stream's SQL blocks run in
+/// the engine; other SQL blocks in the Python worker.
+fn python_config(
+    common: &Common,
+    manifest: &mage_service_core::manifest::Manifest,
+    data: &Path,
+    model_env: &[(String, String)],
+    extra_env: &[(String, String)],
+) -> Result<Option<PythonConfig>, String> {
     let needs_python = manifest
         .pipelines
         .iter()
         .any(mage_service_core::manifest::Pipeline::needs_python);
-    let python = if needs_python {
-        let worker = common.worker.clone().unwrap_or_else(|| {
-            common
-                .dir
-                .join("python/mage_ai/pipeline_services/runtime/worker.py")
-        });
-        if !worker.is_file() {
-            return Err(format!(
-                "The Python block worker {} is missing; set --worker or MAGE_SERVICE_WORKER.",
-                worker.display()
-            ));
-        }
-        let cpus = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
-        Some(PythonConfig {
-            executable: common.python.clone(),
-            worker_script: worker,
-            project_dir: common.dir.join(&manifest.service.project),
-            max_workers: common.python_workers.unwrap_or(cpus.min(8)),
-            max_blocks_per_worker: common.python_max_blocks.max(1),
-            max_rss_bytes: common.python_max_rss_mb.saturating_mul(1_048_576),
-            env: [
-                ("MAGE_SERVICE".to_string(), "1".to_string()),
-                ("MLFLOW_DISABLE_AGENT_HINT".to_string(), "1".to_string()),
-                // Challengers' shadow records (models.predict), compared at /v1/models.
-                (
-                    "MAGE_SERVICE_SHADOW_DIR".to_string(),
-                    data.join("shadow").display().to_string(),
-                ),
-                // Rollout shares the engine sets (rollout.rs), read by models.predict.
-                (
-                    "MAGE_SERVICE_ROLLOUT_DIR".to_string(),
-                    data.join("rollouts").display().to_string(),
-                ),
-                // R blocks run in an R session kept between runs (runtime.run_r_job).
-                (
-                    "MAGE_R_RESIDENT".to_string(),
-                    if std::env::var("MAGE_SERVICE_R_RESIDENT").is_ok_and(|v| v == "off") {
-                        "0"
-                    } else {
-                        "1"
-                    }
-                    .to_string(),
-                ),
-            ]
-            .into_iter()
-            .chain(model_env.iter().cloned())
-            .chain(extra_env.iter().cloned())
-            .collect(),
-        })
-    } else {
-        None
-    };
-    // Each Python worker of the manifest is a pool of its own interpreter (its virtual
-    // environment in the image), started when one of its blocks first runs.
-    let python_workers: std::collections::BTreeMap<_, _> = match &python {
-        Some(config) => manifest
-            .python_workers
-            .iter()
-            .map(|(alias, executable)| {
-                let executable = if std::path::Path::new(executable).is_absolute() {
-                    executable.clone()
+    if !needs_python {
+        return Ok(None);
+    }
+    let worker = common.worker.clone().unwrap_or_else(|| {
+        common
+            .dir
+            .join("python/mage_ai/pipeline_services/runtime/worker.py")
+    });
+    if !worker.is_file() {
+        return Err(format!(
+            "The Python block worker {} is missing; set --worker or MAGE_SERVICE_WORKER.",
+            worker.display()
+        ));
+    }
+    let cpus = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
+    Ok(Some(PythonConfig {
+        executable: common.python.clone(),
+        worker_script: worker,
+        project_dir: common.dir.join(&manifest.service.project),
+        max_workers: common.python_workers.unwrap_or(cpus.min(8)),
+        max_blocks_per_worker: common.python_max_blocks.max(1),
+        max_rss_bytes: common.python_max_rss_mb.saturating_mul(1_048_576),
+        env: [
+            ("MAGE_SERVICE".to_string(), "1".to_string()),
+            ("MLFLOW_DISABLE_AGENT_HINT".to_string(), "1".to_string()),
+            // Challengers' shadow records (models.predict), compared at /v1/models.
+            (
+                "MAGE_SERVICE_SHADOW_DIR".to_string(),
+                data.join("shadow").display().to_string(),
+            ),
+            // Rollout shares the engine sets (rollout.rs), read by models.predict.
+            (
+                "MAGE_SERVICE_ROLLOUT_DIR".to_string(),
+                data.join("rollouts").display().to_string(),
+            ),
+            // R blocks run in an R session kept between runs (runtime.run_r_job).
+            (
+                "MAGE_R_RESIDENT".to_string(),
+                if std::env::var("MAGE_SERVICE_R_RESIDENT").is_ok_and(|v| v == "off") {
+                    "0"
                 } else {
-                    common.dir.join(executable).display().to_string()
-                };
-                let pool = PythonPool::new(PythonConfig {
-                    executable,
-                    ..config.clone()
-                });
-                (alias.clone(), pool)
-            })
-            .collect(),
-        None => BTreeMap::default(),
-    };
-    let python = python.map(PythonPool::new);
-    let audit_shipper =
-        crate::audit_ship::open(data.join("audit"), &manifest.service.name, &hostname())?
-            .map(Arc::new);
-    let service = Service::new(
-        manifest,
-        Config {
-            state_store: crate::state_files::open_store()?,
-            audit_shipper,
-            model_env: model_env.clone(),
-            service_dir: common.dir.clone(),
-            data_dir: data,
-            schedules_enabled,
-            max_total_runs: common.max_runs,
-            retention_days,
-            environment: common.environment.clone(),
-            extra_env,
-        },
-        ledger,
-        python.clone(),
-        python_workers,
-    );
-    if let Some(python) = python {
-        match warm {
-            WarmPython::Now => {
-                if let Err(error) = python.warm().await {
-                    return Err(format!("Python blocks cannot run: {error}"));
+                    "1"
                 }
+                .to_string(),
+            ),
+        ]
+        .into_iter()
+        .chain(model_env.iter().cloned())
+        .chain(extra_env.iter().cloned())
+        .collect(),
+    }))
+}
+
+/// A pool for each named Python worker of the manifest, with its own interpreter.
+fn python_worker_pools(
+    common: &Common,
+    manifest: &mage_service_core::manifest::Manifest,
+    config: &PythonConfig,
+) -> BTreeMap<String, Arc<PythonPool>> {
+    manifest
+        .python_workers
+        .iter()
+        .map(|(alias, executable)| {
+            let executable = if std::path::Path::new(executable).is_absolute() {
+                executable.clone()
+            } else {
+                common.dir.join(executable).display().to_string()
+            };
+            let pool = PythonPool::new(PythonConfig {
+                executable,
+                ..config.clone()
+            });
+            (alias.clone(), pool)
+        })
+        .collect()
+}
+
+/// Starts the Python worker now (serve: a broken Python fails at start-up), or alongside a
+/// one-shot run of a pipeline that needs it.
+async fn warm_python(
+    service: &Service,
+    python: &Arc<PythonPool>,
+    warm: WarmPython,
+) -> Result<(), String> {
+    match warm {
+        WarmPython::Now => python
+            .warm()
+            .await
+            .map_err(|error| format!("Python blocks cannot run: {error}")),
+        WarmPython::WithRunOf(pipeline) => {
+            let needs_python = service
+                .manifest
+                .pipeline(&pipeline)
+                .is_some_and(mage_service_core::manifest::Pipeline::needs_python);
+            if needs_python {
+                python.warm_in_background().await;
             }
-            WarmPython::WithRunOf(pipeline) => {
-                let needs_python = service
-                    .manifest
-                    .pipeline(&pipeline)
-                    .is_some_and(mage_service_core::manifest::Pipeline::needs_python);
-                if needs_python {
-                    python.warm_in_background().await;
-                }
-            }
+            Ok(())
         }
     }
-    Ok(service)
 }
 
 pub(crate) async fn serve(common: Common, args: ServeArgs) -> Result<ExitCode, String> {
