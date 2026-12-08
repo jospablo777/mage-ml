@@ -100,18 +100,106 @@ pub(crate) async fn pipeline_schedules(
 ) -> Result<Value, String> {
     let query = Query::parse(raw_query);
     let metadata = lister.metadata;
-    let number = |name: &str, default: i64| -> Result<i64, String> {
-        match query.get(name) {
-            Some(text) => match text.parse::<i64>() {
-                Ok(n) if n >= 0 => Ok(n),
-                _ => Err(unsupported("a _limit or _offset Python slices otherwise")),
-            },
-            None => Ok(default),
-        }
-    };
-    let limit = number("_limit", DEFAULT_LIMIT)?;
-    let offset = number("_offset", 0)?;
+    let limit = page_number(&query, "_limit", DEFAULT_LIMIT)?;
+    let offset = page_number(&query, "_offset", 0)?;
+    let Selection {
+        filters,
+        params,
+        order,
+    } = selection(lister, &query, raw_query)?;
 
+    let from = format!("FROM pipeline_schedule s WHERE {}", filters.join(" AND "));
+    let count = match read_rows(metadata, &format!("SELECT count(*) {from}"), &params)
+        .await?
+        .first()
+        .and_then(|r| r.first())
+    {
+        Some(Raw::Int(n)) => *n,
+        _ => 0,
+    };
+    // The server works out every trigger's next run date, not only the page's: one it
+    // cannot (croniter raising) fails its whole answer.
+    for row in read_rows(
+        metadata,
+        &format!("SELECT DISTINCT s.schedule_interval {from}"),
+        &params,
+    )
+    .await?
+    {
+        if let Some(Raw::Text(interval)) = row.first() {
+            Interval::parse(interval)?;
+        }
+    }
+
+    let rows = read_rows(
+        metadata,
+        &format!(
+            "SELECT {} {from} ORDER BY {order} LIMIT {} OFFSET {offset}",
+            columns(metadata, "s", SCHEDULE_FIELDS),
+            limit + 1
+        ),
+        &params,
+    )
+    .await?;
+    let has_next = i64::try_from(rows.len()).unwrap_or(i64::MAX) > limit;
+    let rows: Vec<Vec<Raw>> = rows
+        .into_iter()
+        .take(usize::try_from(limit).unwrap_or(0))
+        .collect();
+    let ids: Vec<Raw> = rows.iter().map(|r| r[3].clone()).collect();
+    let mut extras = PageExtras::read(metadata, &ids).await?;
+    let schedules = rows
+        .into_iter()
+        .map(|raws| schedule_value(raws, &mut extras, lister))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut meta = Map::new();
+    meta.insert("count".into(), Value::from(count));
+    meta.insert("next".into(), Value::Bool(has_next));
+    Ok(json!({ "pipeline_schedules": schedules, "metadata": meta }))
+}
+
+/// `_limit` or `_offset`: a count, or the default.
+fn page_number(query: &Query, name: &str, default: i64) -> Result<i64, String> {
+    match query.get(name) {
+        Some(text) => match text.parse::<i64>() {
+            Ok(n) if n >= 0 => Ok(n),
+            _ => Err(unsupported("a _limit or _offset Python slices otherwise")),
+        },
+        None => Ok(default),
+    }
+}
+
+/// The columns of `fields` of a table, read as text where PostgreSQL types them otherwise.
+fn columns(metadata: &Metadata, table: &str, fields: &[(&str, Kind)]) -> String {
+    fields
+        .iter()
+        .map(|(name, kind)| match (metadata, kind) {
+            (Metadata::Postgres(_), Kind::Enum | Kind::Json) => {
+                format!("CAST({table}.{name} AS TEXT)")
+            }
+            _ => format!("{table}.{name}"),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `{1}, {2}, ...`: the parameters of an IN list of `n` values.
+fn placeholders(n: usize) -> String {
+    (1..=n)
+        .map(|n| format!("{{{n}}}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The triggers a list shows: its filters, their parameters, and its order.
+struct Selection {
+    filters: Vec<String>,
+    params: Vec<Raw>,
+    order: String,
+}
+
+fn selection(lister: &Lister<'_>, query: &Query, raw_query: &str) -> Result<Selection, String> {
+    let metadata = lister.metadata;
     let mut filters = Vec::new();
     let mut params: Vec<Raw> = Vec::new();
     let mut param = |raw: Raw| {
@@ -193,115 +281,33 @@ pub(crate) async fn pipeline_schedules(
             _ => "s.id ASC".to_string(),
         }
     };
+    Ok(Selection {
+        filters,
+        params,
+        order,
+    })
+}
 
-    let from = format!("FROM pipeline_schedule s WHERE {}", filters.join(" AND "));
-    let count = match read_rows(metadata, &format!("SELECT count(*) {from}"), &params)
-        .await?
-        .first()
-        .and_then(|r| r.first())
-    {
-        Some(Raw::Int(n)) => *n,
-        _ => 0,
-    };
-    // The server works out every trigger's next run date, not only the page's: one it
-    // cannot (croniter raising) fails its whole answer.
-    for row in read_rows(
-        metadata,
-        &format!("SELECT DISTINCT s.schedule_interval {from}"),
-        &params,
-    )
-    .await?
-    {
-        if let Some(Raw::Text(interval)) = row.first() {
-            Interval::parse(interval)?;
-        }
-    }
+/// What a page's triggers show besides their own columns, by trigger id.
+#[derive(Default)]
+struct PageExtras {
+    /// Runs, runs in progress, and the id of the last run.
+    runs: BTreeMap<i64, (Value, Value, i64)>,
+    /// The status of each last run, by run id.
+    last_status: BTreeMap<i64, Value>,
+    tags: BTreeMap<i64, Vec<String>>,
+    matchers: BTreeMap<i64, Vec<Value>>,
+}
 
-    let columns: Vec<String> = SCHEDULE_FIELDS
-        .iter()
-        .map(|(name, kind)| match (metadata, kind) {
-            (Metadata::Postgres(_), Kind::Enum | Kind::Json) => format!("CAST(s.{name} AS TEXT)"),
-            _ => format!("s.{name}"),
-        })
-        .collect();
-    let rows = read_rows(
-        metadata,
-        &format!(
-            "SELECT {} {from} ORDER BY {order} LIMIT {} OFFSET {offset}",
-            columns.join(", "),
-            limit + 1
-        ),
-        &params,
-    )
-    .await?;
-    let has_next = i64::try_from(rows.len()).unwrap_or(i64::MAX) > limit;
-    let rows: Vec<Vec<Raw>> = rows
-        .into_iter()
-        .take(usize::try_from(limit).unwrap_or(0))
-        .collect();
-    let ids: Vec<Raw> = rows.iter().map(|r| r[3].clone()).collect();
-
-    let mut runs: BTreeMap<i64, (Value, Value, i64)> = BTreeMap::new();
-    let mut tags_by_id: BTreeMap<i64, Vec<String>> = BTreeMap::new();
-    let mut matchers: BTreeMap<i64, Vec<Value>> = BTreeMap::new();
-    let mut last_status: BTreeMap<i64, Value> = BTreeMap::new();
-    if !ids.is_empty() {
-        let list = (1..=ids.len())
-            .map(|n| format!("{{{n}}}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let status = match metadata {
-            Metadata::Postgres(_) => "CAST(status AS TEXT)",
-            Metadata::Sqlite(_) => "status",
-        };
-        for row in read_rows(
-            metadata,
-            &format!(
-                "SELECT pipeline_schedule_id, count(pipeline_schedule_id), \
-                 sum(CASE WHEN {status} IN ('INITIAL', 'RUNNING') THEN 1 ELSE 0 END), max(id) \
-                 FROM pipeline_run WHERE pipeline_schedule_id IN ({list}) \
-                 GROUP BY pipeline_schedule_id"
-            ),
-            &ids,
-        )
-        .await?
-        {
-            if let [Raw::Int(id), Raw::Int(count), in_progress, last] = row.as_slice() {
-                let in_progress = match in_progress {
-                    Raw::Int(n) => Value::from(*n),
-                    // sum() of PostgreSQL integers is bigint; of no rows, null.
-                    Raw::Text(n) => Value::from(n.parse::<i64>().unwrap_or_default()),
-                    _ => Value::Null,
-                };
-                let last = match last {
-                    Raw::Int(last) => *last,
-                    _ => 0,
-                };
-                runs.insert(*id, (Value::from(*count), in_progress, last));
-            }
+impl PageExtras {
+    async fn read(metadata: &Metadata, ids: &[Raw]) -> Result<PageExtras, String> {
+        if ids.is_empty() {
+            return Ok(PageExtras::default());
         }
-        let last_ids: Vec<Raw> = runs
-            .values()
-            .filter(|(_, _, last)| *last != 0)
-            .map(|(_, _, last)| Raw::Int(*last))
-            .collect();
-        if !last_ids.is_empty() {
-            let list = (1..=last_ids.len())
-                .map(|n| format!("{{{n}}}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            for row in read_rows(
-                metadata,
-                &format!("SELECT id, {status} FROM pipeline_run WHERE id IN ({list})"),
-                &last_ids,
-            )
-            .await?
-            {
-                if let [Raw::Int(id), status] = row.as_slice() {
-                    last_status.insert(*id, field_value(Kind::Enum, status.clone())?);
-                }
-            }
-        }
+        let list = placeholders(ids.len());
+        let runs = run_counts(metadata, &list, ids).await?;
+        let last_status = last_statuses(metadata, &runs).await?;
+        let mut tags: BTreeMap<i64, Vec<String>> = BTreeMap::new();
         for row in read_rows(
             metadata,
             &format!(
@@ -309,32 +315,24 @@ pub(crate) async fn pipeline_schedules(
                  ON t.id = ta.tag_id WHERE ta.taggable_id IN ({list}) \
                  AND ta.taggable_type = 'PipelineSchedule'"
             ),
-            &ids,
+            ids,
         )
         .await?
         {
             if let [Raw::Int(id), Raw::Text(name)] = row.as_slice() {
-                tags_by_id.entry(*id).or_default().push(name.clone());
+                tags.entry(*id).or_default().push(name.clone());
             }
         }
-        let matcher_columns: Vec<String> = EVENT_MATCHER_FIELDS
-            .iter()
-            .map(|(name, kind)| match (metadata, kind) {
-                (Metadata::Postgres(_), Kind::Enum | Kind::Json) => {
-                    format!("CAST(e.{name} AS TEXT)")
-                }
-                _ => format!("e.{name}"),
-            })
-            .collect();
+        let mut matchers: BTreeMap<i64, Vec<Value>> = BTreeMap::new();
         for mut row in read_rows(
             metadata,
             &format!(
                 "SELECT a.pipeline_schedule_id, {} FROM pipeline_schedule_event_matcher_association a \
                  JOIN event_matcher e ON e.id = a.event_matcher_id \
                  WHERE a.pipeline_schedule_id IN ({list}) ORDER BY e.id",
-                matcher_columns.join(", ")
+                columns(metadata, "e", EVENT_MATCHER_FIELDS)
             ),
-            &ids,
+            ids,
         )
         .await?
         {
@@ -346,57 +344,140 @@ pub(crate) async fn pipeline_schedules(
                 .or_default()
                 .push(Value::Object(object(EVENT_MATCHER_FIELDS, row)?));
         }
+        Ok(PageExtras {
+            runs,
+            last_status,
+            tags,
+            matchers,
+        })
     }
+}
 
-    let mut schedules = Vec::new();
-    for raws in rows {
-        let start_time = match &raws[START_TIME] {
-            Raw::Time(at) => Some(*at),
-            Raw::Text(text) => Some(
-                crate::gateway_auth::naive_utc(text).ok_or_else(|| format!("start_time {text}"))?,
-            ),
-            _ => None,
-        };
-        let mut schedule = object(SCHEDULE_FIELDS, raws)?;
-        let id = schedule["id"].as_i64().unwrap_or_default();
-        let next = next_execution_date(
-            schedule["schedule_interval"].as_str(),
-            schedule["schedule_type"].as_str(),
-            &schedule["settings"],
-            start_time,
-            lister.now,
-        )?;
-        let (count, in_progress, last) = match runs.get(&id) {
-            Some((count, in_progress, last)) => (
-                count.clone(),
-                in_progress.clone(),
-                last_status.get(last).cloned().unwrap_or(Value::Null),
-            ),
-            None => (Value::Null, Value::Null, Value::Null),
-        };
-        let mut tags = tags_by_id.remove(&id).unwrap_or_default();
-        tags.sort();
-        schedule.insert(
-            "event_matchers".into(),
-            Value::Array(matchers.remove(&id).unwrap_or_default()),
-        );
-        schedule.insert("last_pipeline_run_status".into(), last);
-        schedule.insert(
-            "next_pipeline_run_date".into(),
-            next.map_or(Value::Null, str_time_utc),
-        );
-        schedule.insert("pipeline_in_progress_runs_count".into(), in_progress);
-        schedule.insert("pipeline_runs_count".into(), count);
-        schedule.insert("tags".into(), json!(tags));
-        if lister.hide_token {
-            schedule.insert("token".into(), json!("[API_TOKEN_PLACEHOLDER]"));
-        }
-        schedules.push(Value::Object(schedule));
+/// `pipeline_run.status`, as text.
+fn run_status(metadata: &Metadata) -> &'static str {
+    match metadata {
+        Metadata::Postgres(_) => "CAST(status AS TEXT)",
+        Metadata::Sqlite(_) => "status",
     }
-    let mut meta = Map::new();
-    meta.insert("count".into(), Value::from(count));
-    meta.insert("next".into(), Value::Bool(has_next));
-    Ok(json!({ "pipeline_schedules": schedules, "metadata": meta }))
+}
+
+/// Each trigger's runs, runs in progress, and last run id.
+async fn run_counts(
+    metadata: &Metadata,
+    list: &str,
+    ids: &[Raw],
+) -> Result<BTreeMap<i64, (Value, Value, i64)>, String> {
+    let status = run_status(metadata);
+    let mut runs = BTreeMap::new();
+    for row in read_rows(
+        metadata,
+        &format!(
+            "SELECT pipeline_schedule_id, count(pipeline_schedule_id), \
+             sum(CASE WHEN {status} IN ('INITIAL', 'RUNNING') THEN 1 ELSE 0 END), max(id) \
+             FROM pipeline_run WHERE pipeline_schedule_id IN ({list}) \
+             GROUP BY pipeline_schedule_id"
+        ),
+        ids,
+    )
+    .await?
+    {
+        if let [Raw::Int(id), Raw::Int(count), in_progress, last] = row.as_slice() {
+            let in_progress = match in_progress {
+                Raw::Int(n) => Value::from(*n),
+                // sum() of PostgreSQL integers is bigint; of no rows, null.
+                Raw::Text(n) => Value::from(n.parse::<i64>().unwrap_or_default()),
+                _ => Value::Null,
+            };
+            let last = match last {
+                Raw::Int(last) => *last,
+                _ => 0,
+            };
+            runs.insert(*id, (Value::from(*count), in_progress, last));
+        }
+    }
+    Ok(runs)
+}
+
+/// The status of each trigger's last run, by run id.
+async fn last_statuses(
+    metadata: &Metadata,
+    runs: &BTreeMap<i64, (Value, Value, i64)>,
+) -> Result<BTreeMap<i64, Value>, String> {
+    let last_ids: Vec<Raw> = runs
+        .values()
+        .filter(|(_, _, last)| *last != 0)
+        .map(|(_, _, last)| Raw::Int(*last))
+        .collect();
+    let mut last_status = BTreeMap::new();
+    if last_ids.is_empty() {
+        return Ok(last_status);
+    }
+    for row in read_rows(
+        metadata,
+        &format!(
+            "SELECT id, {} FROM pipeline_run WHERE id IN ({})",
+            run_status(metadata),
+            placeholders(last_ids.len())
+        ),
+        &last_ids,
+    )
+    .await?
+    {
+        if let [Raw::Int(id), status] = row.as_slice() {
+            last_status.insert(*id, field_value(Kind::Enum, status.clone())?);
+        }
+    }
+    Ok(last_status)
+}
+
+/// One trigger as the LIST presenter gives it.
+fn schedule_value(
+    raws: Vec<Raw>,
+    extras: &mut PageExtras,
+    lister: &Lister<'_>,
+) -> Result<Value, String> {
+    let start_time = match &raws[START_TIME] {
+        Raw::Time(at) => Some(*at),
+        Raw::Text(text) => {
+            Some(crate::gateway_auth::naive_utc(text).ok_or_else(|| format!("start_time {text}"))?)
+        }
+        _ => None,
+    };
+    let mut schedule = object(SCHEDULE_FIELDS, raws)?;
+    let id = schedule["id"].as_i64().unwrap_or_default();
+    let next = next_execution_date(
+        schedule["schedule_interval"].as_str(),
+        schedule["schedule_type"].as_str(),
+        &schedule["settings"],
+        start_time,
+        lister.now,
+    )?;
+    let (count, in_progress, last) = match extras.runs.get(&id) {
+        Some((count, in_progress, last)) => (
+            count.clone(),
+            in_progress.clone(),
+            extras.last_status.get(last).cloned().unwrap_or(Value::Null),
+        ),
+        None => (Value::Null, Value::Null, Value::Null),
+    };
+    let mut tags = extras.tags.remove(&id).unwrap_or_default();
+    tags.sort();
+    schedule.insert(
+        "event_matchers".into(),
+        Value::Array(extras.matchers.remove(&id).unwrap_or_default()),
+    );
+    schedule.insert("last_pipeline_run_status".into(), last);
+    schedule.insert(
+        "next_pipeline_run_date".into(),
+        next.map_or(Value::Null, str_time_utc),
+    );
+    schedule.insert("pipeline_in_progress_runs_count".into(), in_progress);
+    schedule.insert("pipeline_runs_count".into(), count);
+    schedule.insert("tags".into(), json!(tags));
+    if lister.hide_token {
+        schedule.insert("token".into(), json!("[API_TOKEN_PLACEHOLDER]"));
+    }
+    Ok(Value::Object(schedule))
 }
 
 /// A `schedule_interval` as `PipelineSchedule` reads it: MageML's presets, or a cron
