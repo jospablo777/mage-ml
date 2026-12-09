@@ -66,6 +66,59 @@ def sql_server_pass() -> Tuple[List[str], Dict[str, str], str]:
     return deselected, {k: str(v) for k, v in second['env'].items()}, tests
 
 
+def integration_env() -> Dict[str, str]:
+    """The integration job's environment, as CI sets it for every group (GitHub expressions
+    left out): without it the parity tests skipped the Python fallback and the Azure tests
+    skipped."""
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    env = workflow['jobs']['integration'].get('env') or {}
+    return {k: str(v) for k, v in env.items() if '${{' not in str(v)}
+
+
+def release_engine_groups() -> List[str]:
+    """The groups CI gives the release engine with every stream connector."""
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    step = next(s for s in workflow['jobs']['integration']['steps']
+                if s.get('name') == 'Get the engine with its stream connectors')
+    return re.findall(r"matrix\.id == '(\w+)'", step['if'])
+
+
+def release_engine(report: 'Report') -> Optional[Dict[str, str]]:
+    """Builds the release engine CI downloads for those groups; its environment, or None."""
+    sys.path.insert(0, str(ROOT))
+    from integration_tests.exported_services import STREAM_FEATURES
+
+    target = ENGINE / 'target' / 'streams'
+    if not report.run('release engine with stream connectors', [
+        'cargo', 'build', '--release', '-p', 'mage-service', '--features', STREAM_FEATURES,
+    ], cwd=ENGINE, env=dict(CARGO_TARGET_DIR=str(target))):
+        return None
+    return dict(MAGE_TEST_STREAM_RELEASE='1',
+                MAGE_TEST_SERVICE_BINARY=str(target / 'release' / 'mage-service'))
+
+
+def ibm_mq_client(report: 'Report') -> Optional[str]:
+    """The IBM MQ client library, copied from the compose MQ image as CI's fallback does."""
+    image = re.search(r'image: (icr\.io/ibm-messaging/mq:\S+)',
+                      (ROOT / 'integration_tests' / 'compose.yaml').read_text()).group(1)
+    folder = report.folder / 'mqm'
+    library = folder / 'lib64' / 'libmqm_r.so'
+    if library.exists():
+        return str(library)
+    folder.mkdir(parents=True, exist_ok=True)
+    created = subprocess.run(['docker', 'create', image], capture_output=True, text=True)
+    if created.returncode != 0:
+        report.note('IBM MQ client', f'not copied: {created.stderr.strip()[:200]}')
+        return None
+    container = created.stdout.strip()
+    try:
+        subprocess.run(['docker', 'cp', f'{container}:/opt/mqm/.', str(folder)], check=True,
+                       capture_output=True)
+    finally:
+        subprocess.run(['docker', 'rm', container], capture_output=True)
+    return str(library) if library.exists() else None
+
+
 def has_freetds_odbc() -> bool:
     return shutil.which('odbcinst') is not None and subprocess.run(
         ['odbcinst', '-q', '-d', '-n', 'FreeTDS'], capture_output=True,
@@ -159,10 +212,22 @@ def rust(report: Report):
 
 def integration(report: Report, only: Optional[List[str]] = None):
     make = ['make', '-C', 'integration_tests']
+    job_env = integration_env()
+    released: Optional[Dict[str, str]] = None
     for group in integration_groups():
         if only and group['id'] not in only:
             continue
         name = f'integration {group["id"]}'
+        group_env = dict(job_env, MAGE_TEST_RUST_BUILD_TIMEOUT='3600')
+        if group['id'] in release_engine_groups():
+            # CI runs these with the release engine; the debug build's 3 GB binary alone
+            # passed the source's 80 MB memory bound.
+            released = released or release_engine(report)
+            group_env.update(released or {})
+        if group['id'] == 'streaming':
+            library = ibm_mq_client(report)
+            if library:
+                group_env['MAGE_TEST_MQ_LIBRARY'] = library
         services = group.get('services', '')
         if services and not report.run(f'{name} services', [*make, 'up',
                                                              f'SERVICES={services}']):
@@ -183,7 +248,7 @@ def integration(report: Report, only: Optional[List[str]] = None):
             report.run(name, [*make, 'ci-tests', f'TESTS={tests}',
                               f'REPORT=results-{group["id"]}.xml',
                               f'PYTEST_ARGS={arguments}'],
-                       env=dict(MAGE_TEST_RUST_BUILD_TIMEOUT='3600'))
+                       env=group_env)
         if group['id'] == 'sql':
             second = '-n 4 --dist loadgroup -v --timeout=900'
             if not has_freetds_odbc():
@@ -196,7 +261,7 @@ def integration(report: Report, only: Optional[List[str]] = None):
             report.run(f'{name} on SQL Server', [
                 *make, 'ci-tests', f'TESTS={sql_server_tests}', 'REPORT=results-sqlserver.xml',
                 f'PYTEST_ARGS={second}',
-            ], env=sql_server_env)
+            ], env=dict(group_env, **sql_server_env))
         report.run(f'{name} stop', [*make, 'down'])
 
 

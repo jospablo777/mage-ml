@@ -407,6 +407,11 @@ class IntegrationGroupsTest(unittest.TestCase):
         self.assertIn('integration_tests/mssql/test_singer_log_based.py', deselected)
         self.assertEqual(environment['MAGE_TEST_MSSQL_SERVICE'], 'sqlserver')
         self.assertEqual(tests, 'integration_tests/mssql')
+        # And the job's environment and engine: the debug engine's binary alone passed the
+        # S3 source's memory bound, and Azure and the Python fallback's parity skipped.
+        self.assertEqual(campaign.integration_env()['MAGE_CHECK_PYTHON_FALLBACK'], '1')
+        self.assertIn('MAGE_TEST_AZURE_CONNECTION', campaign.integration_env())
+        self.assertIn('streaming', campaign.release_engine_groups())
 
     def test_every_folder_runs_in_one_group(self):
         import yaml

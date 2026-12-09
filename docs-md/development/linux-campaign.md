@@ -17,7 +17,7 @@ uv run --no-sync python scripts/linux/campaign.py --steps repeat --repeat 50
 | --- | --- |
 | `unit` | The unit tests, on up to 8 workers |
 | `rust` | `cargo fmt --check`, `clippy -D warnings` and `cargo test` in the engine workspace, the `mage` command, ColumnAtlas and the block SDK |
-| `integration` | Each group: its services (`make -C integration_tests up`), its R environment when it has R blocks, its tests, then `down`. The SQL group runs as CI does: the SQL Server modules Babelfish cannot run are left out, then `integration_tests/mssql` runs again on SQL Server 2022 |
+| `integration` | Each group: its services (`make -C integration_tests up`), its R environment when it has R blocks, its tests, then `down`. The groups run as CI runs them: with the integration job's environment, the release engine with every stream connector where CI gives it (built once), the IBM MQ client copied from the compose image for the streaming group, and the SQL group's two passes (the SQL Server modules Babelfish cannot run are left out, then `integration_tests/mssql` runs again on SQL Server 2022) |
 | `browser` | Every Playwright spec, one worker, against a server started for the campaign |
 | `production` | Two MageML hosts on one PostgreSQL: the scheduler lease and the run claims (`integration_tests/scheduling`) |
 | `repeat` | The tests that failed now and then in CI, again and again until one fails: the editor kernel's specs and the R tests |
