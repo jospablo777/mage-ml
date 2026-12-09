@@ -6,6 +6,8 @@ the last change it handled and repeats nothing, and while the stream reads nothi
 interest, the slot follows the server's log.
 """
 import json
+import os
+import shutil
 import time
 import uuid
 from decimal import Decimal
@@ -97,6 +99,28 @@ def make_pipeline(project, postgres_settings, schema, names):
     return pipeline
 
 
+def missing_changes(pg, schema):
+    """The changes the table lacks or has twice, by id and operation: which one a failure
+    lost says which part of the stream lost it (I-360)."""
+    expected = {(1, 'insert'): 1, (2, 'insert'): 1, (1, 'update'): 1, (2, 'delete'): 1,
+                (1000, 'insert'): 1}
+    expected.update({(i, 'insert'): 1 for i in range(10, 510)})
+    try:
+        rows = query(pg, f'SELECT id, _mage_operation, count(*), min(_mage_lsn::text) '
+                         f'FROM {schema}.changes GROUP BY 1, 2')
+    except Exception as error:  # noqa: BLE001
+        # The failure's own message matters more than this one.
+        pg.rollback()
+        return f'unread: {error}'
+    found = {(row[0], row[1]): row[2] for row in rows}
+    return dict(
+        missing=sorted(k for k in expected if k not in found),
+        twice=sorted((k, n) for k, n in found.items() if n > 1),
+        unexpected=sorted(k for k in found if k not in expected),
+        operations=sorted({row[1] for row in rows}),
+    )
+
+
 def execute(pg, *statements):
     with pg.cursor() as cursor:
         for statement in statements:
@@ -183,9 +207,16 @@ def test_changes_reach_a_table_exactly_and_a_restart_continues(
     # (I-360) once showed only the count, then logs without an error.
     slot_state = query(pg, 'SELECT active, confirmed_flush_lsn, pg_current_wal_lsn() '
                            f"FROM pg_replication_slots WHERE slot_name = '{cdc['slot']}'")
-    assert first and second, (query(pg, count), stream, slot_state, '\n'.join(
-        f'--- {log.name}\n{log.read_text()[-4000:]}' for log in logs if log.exists()
-    ))
+    if not (first and second) and os.getenv('MAGE_TEST_KEEP_LOGS'):
+        # The stream hunt keeps both services' whole logs (.github/workflows/stream_hunt.yml).
+        kept = Path(os.environ['MAGE_TEST_KEEP_LOGS'])
+        kept.mkdir(parents=True, exist_ok=True)
+        for log in logs:
+            if log.exists():
+                shutil.copy(log, kept / f'{tmp_path.name}-{log.name}')
+    assert first and second, (query(pg, count), missing_changes(pg, schema), stream, slot_state,
+                              '\n'.join(f'--- {log.name}\n{log.read_text()[-4000:]}'
+                                        for log in logs if log.exists()))
     assert followed, (query(pg, slot), log_end)
     assert stream['last_error'] is None, stream
     rows = query(pg, f'''
