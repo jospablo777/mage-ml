@@ -74,6 +74,9 @@ jobs:
         timeout-minutes: 15
         run: make -C integration_tests up SERVICES="${{ matrix.services }}"
       - name: Run the test ${{ inputs.count }} times, four at a time
+        env:
+          # A failed run's whole stream log, kept below (the Kafka test).
+          MAGE_TEST_KEEP_LOGS: ${{ github.workspace }}/hunt-logs
         run: >-
           make -C integration_tests ci-tests TESTS="${{ matrix.test }}"
           REPORT=hunt-${{ matrix.id }}.xml
@@ -83,5 +86,8 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: stream-hunt-${{ matrix.id }}
-          path: integration_tests/hunt-${{ matrix.id }}.xml
+          path: |
+            integration_tests/hunt-${{ matrix.id }}.xml
+            hunt-logs/
+          if-no-files-found: ignore
           retention-days: 14

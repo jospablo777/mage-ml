@@ -4,6 +4,7 @@ Mage's Kafka sink and source (mage_ai.streaming) against Kafka 4.1.
 import datetime as dt
 import decimal
 import json
+import time
 import uuid
 
 import pytest
@@ -159,7 +160,8 @@ def test_a_bounded_stream_reads_up_to_its_end_and_ends(kafka_bootstrap):
     admin = KafkaAdminClient(bootstrap_servers=kafka_bootstrap)
     admin.create_topics([NewTopic(topic, num_partitions=3, replication_factor=1)])
     admin.close()
-    bound = 1_700_000_000_000
+    # Near now: older records are deleted by the broker's retention (7 days) (I-1048).
+    bound = int(time.time() * 1000) - 60_000
     produce_at(kafka_bootstrap, topic, range(300), bound - 1000)
     produce_at(kafka_bootstrap, topic, range(300, 350), bound + 1000)
     group = f'group_{uuid.uuid4().hex[:8]}'

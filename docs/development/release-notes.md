@@ -35,11 +35,11 @@
   its menu). Tutorial: [Explore data files](/guides/pipelines/explore-data-files).
 - A file that fails to convert leaves nothing beside the cache (I-1036).
 
-### Known issue
+### Known issue, withdrawn
 
-- A Kafka stream with a Python block sometimes started and then read nothing, with no
-  error, in 2 of 16 CI runs (never on a laptop in 105 runs). Stop and start the stream
-  again if it shows no progress after its start. Under investigation.
+- The Kafka stream that "started and then read nothing" in CI was a test fault, not
+  MageML's: the test sent messages stamped 2025-11-24, and Kafka's 7-day retention deleted
+  them before the stream read them. Streams are not affected (I-1048).
 
 ### Block outputs that store, show and reach the next block as they were
 

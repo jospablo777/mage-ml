@@ -7,9 +7,11 @@ setting dest_topic.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import textwrap
+import time
 import uuid
 from pathlib import Path
 
@@ -37,6 +39,12 @@ def read_all(bootstrap, topic, count, timeout=180):
     return found
 
 
+# Message times near now: Kafka deletes records older than its retention (7 days) by their
+# own timestamps, every few minutes, so messages stamped 2025-11-24 vanished between their
+# send and the stream's read whenever a check fell in between (K1, I-1048).
+BASE_MS = int(time.time() * 1000) - 60_000
+
+
 def engine_counters(log_text: str) -> str:
     """The running engine's /metrics lines with a value other than 0, read from the address
     its log names; or why they could not be read."""
@@ -53,7 +61,32 @@ def engine_counters(log_text: str) -> str:
         return f'The engine counters could not be read: {error}'
     lines = [line for line in text.splitlines()
              if line and not line.startswith('#') and not line.endswith(' 0')]
-    return 'Engine counters:\n' + '\n'.join(lines[:120])
+    try:
+        # Whether the source has partitions and how far each is (K1: no batch at all).
+        with urllib.request.urlopen(f'{found.group(1)}/v1/streams', timeout=5) as response:
+            streams = response.read().decode()[:3000]
+    except OSError as error:
+        streams = f'unread: {error}'
+    return 'Engine counters:\n' + '\n'.join(lines[:120]) + f'\nStreams: {streams}'
+
+
+# The hunt (.github/workflows/stream_hunt.yml) sets these: librdkafka's consumer group and
+# fetch log in the stream's log, and a folder that keeps a failed run's whole log.
+KAFKA_DEBUG = os.getenv('MAGE_TEST_KAFKA_DEBUG', '')
+KEEP_LOGS = os.getenv('MAGE_TEST_KEEP_LOGS', '')
+
+
+def librdkafka_debug() -> str:
+    if not KAFKA_DEBUG:
+        return ''
+    return f'\n        librdkafka:\n          debug: {KAFKA_DEBUG}'
+
+
+def keep_log(log_path: Path) -> None:
+    if KEEP_LOGS and log_path.is_file():
+        folder = Path(KEEP_LOGS)
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copy(log_path, folder / f'{log_path.parent.name}-{uuid.uuid4().hex[:6]}.log')
 
 
 def test_metadata_routes_messages_with_their_keys_and_times(
@@ -84,7 +117,7 @@ def test_metadata_routes_messages_with_their_keys_and_times(
         auto_offset_reset: earliest
         include_metadata: true
         batch_size: 100
-        timeout_ms: 200
+        timeout_ms: 200{librdkafka_debug()}
     ''')
     route = add('route', 'transformer', f'''
         @transformer
@@ -106,7 +139,7 @@ def test_metadata_routes_messages_with_their_keys_and_times(
         for i in range(40):
             producer.send(topics[0], key=f'k-{i}'.encode(),
                           value=json.dumps(dict(id=i)).encode(),
-                          timestamp_ms=1_764_000_000_000 + i)
+                          timestamp_ms=BASE_MS + i)
         producer.flush()
         producer.close()
         with open(log_path, 'w') as log:
@@ -126,8 +159,10 @@ def test_metadata_routes_messages_with_their_keys_and_times(
             # more): the engine's counters say which stage stopped.
             state = 'is running' if run.poll() is None else 'ended'
             log_text = log_path.read_text()
+            counters = engine_counters(log_text)
+            keep_log(log_path)
             raise AssertionError(f'{error}; the stream {state}:\n{log_text[-4000:]}\n'
-                                 f'{engine_counters(log_text)}') from error
+                                 f'{counters}') from error
         log_text = log_path.read_text()
         assert 'runs on the engine' in log_text, log_text[-3000:]
         for records, parity in ((even, 0), (odd, 1)):
@@ -138,7 +173,7 @@ def test_metadata_routes_messages_with_their_keys_and_times(
                 assert value == dict(id=value['id']), record.value
                 assert value['id'] % 2 == parity
                 assert record.key == f'k-{value["id"]}'.encode()
-                assert record.timestamp == 1_764_000_000_000 + value['id']
+                assert record.timestamp == BASE_MS + value['id']
     finally:
         if run and run.poll() is None:
             run.kill()
@@ -198,7 +233,7 @@ def test_a_table_sink_writes_data_columns_and_a_metadata_column(
         for i in range(30):
             producer.send(topics[0], key=f'k-{i}'.encode(),
                           value=json.dumps(dict(id=i, label=f'n{i}')).encode(),
-                          timestamp_ms=1_764_000_000_000 + i)
+                          timestamp_ms=BASE_MS + i)
         producer.flush()
         producer.close()
         with open(log_path, 'w') as log:
@@ -223,7 +258,7 @@ def test_a_table_sink_writes_data_columns_and_a_metadata_column(
         for i, (id_, label, metadata) in enumerate(rows()):
             assert (id_, label) == (i, f'n{i}')
             assert metadata['key'] == f'k-{i}'
-            assert metadata['time'] == 1_764_000_000_000 + i
+            assert metadata['time'] == BASE_MS + i
             assert metadata['topic'] == topics[0]
     finally:
         if run and run.poll() is None:

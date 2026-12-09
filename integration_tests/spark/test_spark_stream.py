@@ -12,6 +12,7 @@ import subprocess
 import textwrap
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -371,14 +372,17 @@ def test_a_session_window_reads_the_kafka_timestamp_without_blocks(
                              value_serializer=lambda v: json.dumps(v).encode())
     # Without event_time, a message's time is its Kafka timestamp: a's first two are one
     # session, its third another.
+    # Times near now: older records are deleted by the broker's retention (7 days) (I-1048).
+    # A whole minute, so the sessions' bounds are whole seconds after it.
+    base = (int(time.time() * 1000) // 60_000 - 2) * 60_000
     for card, at in [('a', 1000), ('b', 2000), ('a', 3000), ('a', 20000)]:
-        producer.send(topics[0], value=dict(card=card), timestamp_ms=at)
+        producer.send(topics[0], value=dict(card=card), timestamp_ms=base + at)
     producer.flush()
 
     query = started(mage_project, pipeline, spark_remote, f'/checkpoints/{uuid.uuid4().hex}')
     try:
         wait_until_idle(query, timeout=120)
-        producer.send(topics[0], value=dict(card='z'), timestamp_ms=60000)
+        producer.send(topics[0], value=dict(card='z'), timestamp_ms=base + 60000)
         producer.flush()
         records = []
         deadline = time.time() + 120
@@ -386,10 +390,13 @@ def test_a_session_window_reads_the_kafka_timestamp_without_blocks(
             for found in out.poll(timeout_ms=500).values():
                 records.extend(found)
 
+        def at(seconds):
+            moment = datetime.fromtimestamp(base / 1000 + seconds, tz=timezone.utc)
+            return moment.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+
         def session(card, start, end, payments):
             return json.dumps(dict(
-                card_id=card, window_start=f'1970-01-01T00:00:{start:02d}.000Z',
-                window_end=f'1970-01-01T00:00:{end:02d}.000Z', payments=payments,
+                card_id=card, window_start=at(start), window_end=at(end), payments=payments,
             ), separators=(',', ':'))
 
         assert sorted(r.value.decode() for r in records) == sorted([
