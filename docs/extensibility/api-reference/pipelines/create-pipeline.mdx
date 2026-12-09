@@ -12,6 +12,7 @@ api: "POST /api/pipelines"
   The type of the pipeline:
   `integration`, `pyspark`, `python`, `streaming`
   Note that `python` is a standard (batch) pipeline with a python backend, while `pyspark` is a batch pipeline with a spark backend.
+  Another value is refused with a 400 that lists the accepted ones.
 </ResponseField>
 
 <ParamField query="tags" type="array of strings">

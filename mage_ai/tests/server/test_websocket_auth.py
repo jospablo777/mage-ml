@@ -53,11 +53,13 @@ class WebSocketAuthTest(AsyncHTTPTestCase):
         self.io_loop.run_sync(self.terms.shutdown)
         super().tearDown()
 
-    async def connect(self, path, cookie=None):
+    async def connect(self, path, cookie=None, origin=None):
         url = f'ws://127.0.0.1:{self.get_http_port()}{path}'
         from tornado.httpclient import HTTPRequest
 
         headers = {'Cookie': cookie} if cookie else {}
+        if origin:
+            headers['Origin'] = origin
         return await websocket_connect(HTTPRequest(url, headers=headers))
 
     async def received(self, connection, seconds=0.5):
@@ -155,3 +157,25 @@ class WebSocketAuthTest(AsyncHTTPTestCase):
             self.assertEqual(json.loads(await self.received(editor))['execution_state'], 'idle')
             self.assertEqual(WebSocketServer.running_blocks, {})
             editor.close()
+
+    @gen_test
+    async def test_a_page_on_another_port_cannot_open_the_sockets(self):
+        # It sends the editor's cookie with its handshake: SameSite=Strict compares sites,
+        # and other ports of the same host are the same site.
+        from tornado.httpclient import HTTPClientError
+
+        for path in ('/websocket/', '/websocket/terminal'):
+            with self.subTest(path=path):
+                with self.assertRaises(HTTPClientError) as refused:
+                    await self.connect(path, cookie='oauth_token=good',
+                                       origin='http://127.0.0.1:3000')
+                self.assertEqual(refused.exception.code, 403)
+        self.assertEqual(self.terms.terminals, {})
+
+    @gen_test
+    async def test_the_servers_own_pages_open_the_sockets(self):
+        own = f'http://127.0.0.1:{self.get_http_port()}'
+        editor = await self.connect('/websocket/', cookie='oauth_token=good', origin=own)
+        await gen.sleep(0.1)
+        WebSocketServer.send_message(dict(OUTPUT))
+        self.assertIsNotNone(await self.received(editor))

@@ -125,6 +125,37 @@ When attempting to connect to MageML with a port _other_ than `6789`, the browse
 
 Instead, use `127.0.0.1:port` to connect to MageML.
 
+## MageML does not answer from another machine
+
+`mage start` answers on this machine only, and its log says so: "MageML answers on this
+machine only (localhost:6789)". Start it with `--host 0.0.0.0`, or set
+`MAGE_LISTEN_ADDRESS=0.0.0.0`, to answer other machines. Change the owner's default
+password first: anyone who reaches the server can try it.
+
+## `database is locked` in the editor or the logs
+
+The metadata database is SQLite, and a write that the disk holds for many seconds (a
+drive that stalls, a cloud volume out of burst credits) holds SQLite's lock. On a local
+file system MageML uses SQLite's write-ahead log, so reads do not wait for writes; on a
+network file system it cannot, and both reads and writes wait. If the error repeats, check
+the disk (`journalctl -k | grep -i nvme` on Linux), or move the database to PostgreSQL
+with `MAGE_DATABASE_CONNECTION_URL`.
+
+## "This request came from a page at ..., which is not this MageML server"
+
+MageML takes writes and editor or terminal connections signed by your sign-in only from
+its own pages, so a page on another port or subdomain cannot act as you. Behind a reverse
+proxy, pass the browser's host through (`proxy_set_header Host $host;` in nginx), or list
+the address the browser uses in `MAGE_ALLOWED_ORIGINS`, for example
+`MAGE_ALLOWED_ORIGINS=https://mage.example.com`.
+
+## A Rust block fails with `Archive::children failed` or `file truncated`
+
+A build cut off by a crash, a power cut or a full disk can leave a compiled dependency
+short, and every block that links it then fails. MageML removes the files such an error
+names and builds again once. If the error repeats, remove the shared build folder with
+`mage storage clean --area rust_builds --all`; the next build makes it again.
+
 ## Using credential files in Docker
 
 If you have files containing secret credentials (e.g. GCP credentials JSON files), you’ll need to mount them as a volume so that those files appear in your running Docker container.

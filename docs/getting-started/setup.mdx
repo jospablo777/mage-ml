@@ -160,7 +160,7 @@ upstream Mage, not MageML.
     RUN uv pip install --system --no-cache "mage-ml==0.9.0"
     WORKDIR /home/src
     EXPOSE 6789
-    CMD ["mage", "start", "my_project"]
+    CMD ["mage", "start", "my_project", "--host", "0.0.0.0"]
     ```
 
     Then build it and start a project in the current folder:
@@ -283,6 +283,15 @@ credentials are:
 
 The `DEFAULT_OWNER_EMAIL`, `DEFAULT_OWNER_USERNAME` and `DEFAULT_OWNER_PASSWORD`
 environment variables set other credentials for this first user.
+
+## Who can reach the server
+
+`mage start` answers on this machine only (`localhost`), so a laptop install is not
+reachable from its network. To open MageML from other machines, such as a VM you reach
+over the network, start it with `--host 0.0.0.0` or set `MAGE_LISTEN_ADDRESS=0.0.0.0`.
+In a container, MageML answers on every interface of the container, and the published
+ports (`-p 6789:6789`, a Kubernetes Service) decide who reaches it. Change the default
+password before you open the server to a network.
 
 <Warning>
 After logging in for the first time, change the default password or create new user

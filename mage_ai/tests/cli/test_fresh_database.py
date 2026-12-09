@@ -5,13 +5,23 @@ traceback (I-1035).
 """
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def tables(database: Path) -> list:
+    if not database.exists():
+        return []
+    with closing(sqlite3.connect(database)) as connection:
+        return [row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'")]
 
 
 class FreshDatabaseTest(unittest.TestCase):
@@ -28,7 +38,8 @@ class FreshDatabaseTest(unittest.TestCase):
                                   env=env, capture_output=True, text=True, timeout=300)
 
         self.assertEqual(mage('init', 'demo').returncode, 0)
-        self.assertFalse((work / 'mage.db').exists() and (work / 'mage.db').stat().st_size)
+        # The file may exist with SQLite's header only (its journal mode is set on connect).
+        self.assertEqual(tables(work / 'mage.db'), [])
         created = mage('triggers', 'create', 'demo', 'example_pipeline', '--name', 'nightly',
                        '--schedule', '@daily')
         self.assertEqual(created.returncode, 0, created.stdout + created.stderr)

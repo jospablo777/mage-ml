@@ -42,6 +42,9 @@ class BaseResource(Resource, ResultSetMixIn):
     payload_types: Dict[str, Any] = {}
     # Fields that, when a create or update sends them, cannot be null or blank.
     payload_nonempty: Tuple[str, ...] = ()
+    # Fields that take one of a few values. Another value was stored, and the record then
+    # failed to load (a pipeline of type "nonsense" answered 500 on every read).
+    payload_choices: Dict[str, Tuple[str, ...]] = {}
 
     @classmethod
     def model_name(cls) -> str:

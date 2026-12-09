@@ -55,6 +55,8 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/mage \
     MAGE_RUNTIME_CONSTRAINTS=/opt/mage/runtime-constraints.txt
 
 FROM runtime-base AS python-build
+# Inherited from runtime-base; repeated because hadolint checks pipes per stage.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # cmake builds librdkafka into the engine (mageml-engine).
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential cmake libkrb5-dev unixodbc-dev && \
@@ -138,7 +140,8 @@ RUN mkdir -p /tmp/rust-warmup/transformers && \
 # Cargo extracts crate sources again from registry/cache when a block needs them. Shipped
 # sources carry the crates' own Cargo.lock files, which scanners report as vulnerable
 # dependencies of the image.
-ENV MAGE_DATA_DIR=/home/src/mage_data \
+ENV MAGE_CONTAINER=1 \
+    MAGE_DATA_DIR=/home/src/mage_data \
     PYTHONPATH=/home/src
 WORKDIR /home/src
 EXPOSE 6789 7789

@@ -83,6 +83,36 @@ class OddBodiesTest(BaseApiTestCase):
                 self.assertEqual(code, 400, response)
                 self.assertEqual(response['error']['message'], message)
 
+    async def test_a_value_outside_the_declared_choices_is_a_400(self):
+        # A pipeline of type "nonsense" was stored and then answered 500 on every read.
+        for action in (constants.CREATE, constants.UPDATE):
+            with self.subTest(action=action):
+                code, response = await self.answer(
+                    action=action, resource='pipelines', pk='p',
+                    payload={'pipeline': {'name': 'orders', 'type': 'nonsense'}})
+                self.assertEqual(code, 400, response)
+                self.assertEqual(
+                    response['error']['message'],
+                    'type is one of integration, databricks, python, pyspark, streaming, '
+                    "execution_framework, not 'nonsense'.",
+                )
+        # A block of an unknown type answered 500 ("'NoneType' object is not callable"), one
+        # of an unknown language "cobol is required."; a trigger listed its enum's names.
+        for resource, payload, message in (
+            ('blocks', {'block': {'type': 'nonsense'}}, "type is one of callback, "),
+            ('blocks', {'block': {'language': 'cobol'}},
+             "language is one of markdown, python, r, rust, sql, yaml, not 'cobol'."),
+            ('pipeline_schedules', {'pipeline_schedule': {'schedule_type': 'TIME'}},
+             "schedule_type is one of api, event, time, after_run, not 'TIME'."),
+            ('pipeline_schedules', {'pipeline_schedule': {'status': 'weird'}},
+             "status is one of active, inactive, not 'weird'."),
+        ):
+            with self.subTest(resource=resource, payload=payload):
+                code, response = await self.answer(
+                    action=constants.UPDATE, resource=resource, payload=payload, pk='p')
+                self.assertEqual(code, 400, response)
+                self.assertIn(message, response['error']['message'])
+
     async def test_a_blank_name_is_a_400(self):
         for resource, payload, message in (
             ('pipelines', {'pipeline': {'name': ''}}, 'name cannot be blank.'),
@@ -130,8 +160,9 @@ class OddBodiesTest(BaseApiTestCase):
         cases = [
             ({'schedule_interval': 'x'}, 'Cron expression is invalid'),
             ({'schedule_interval': []}, 'schedule_interval is text, not a list.'),
-            ({'schedule_type': 'x'}, "'x' is not among the defined enum values"),
-            ({'status': 'paused'}, "'paused' is not among the defined enum values"),
+            ({'schedule_type': 'x'},
+             "schedule_type is one of api, event, time, after_run, not 'x'."),
+            ({'status': 'paused'}, "status is one of active, inactive, not 'paused'."),
             ({'start_time': 'x'}, "start_time is not a date: 'x'"),
             ({'start_time': '2026-13-45'}, 'start_time is not a date'),
             ({'start_time': 7}, 'start_time is a date as text, not a number.'),
@@ -199,7 +230,7 @@ class OddBodiesTest(BaseApiTestCase):
             payload={'pipeline': {'name': 123}},
         )
         self.assertEqual(code, 400, response)
-        self.assertIn('name has the wrong type (a number)', response['error']['message'])
+        self.assertEqual(response['error']['message'], 'name is text, not a number.')
 
     def test_errors_from_what_the_request_asked_for(self):
         path = os.path.join('a', 'b')

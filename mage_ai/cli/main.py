@@ -36,7 +36,12 @@ START_PROJECT_PATH_DEFAULT = typer.Argument(
 )
 
 
-START_HOST_DEFAULT = typer.Option('localhost', help='specify the host.')
+START_HOST_DEFAULT = typer.Option(
+    None,
+    help='the address to answer on: localhost (this machine only) by default, every '
+    'interface in a container; 0.0.0.0 answers other machines. MAGE_LISTEN_ADDRESS sets '
+    'the default.',
+)
 
 
 START_PORT_DEFAULT = typer.Option('6789', help='specify the port.')
@@ -195,7 +200,7 @@ def init(
 @app.command()
 def start(
     project_path: str = START_PROJECT_PATH_DEFAULT,
-    host: str = START_HOST_DEFAULT,
+    host: Union[str, None] = START_HOST_DEFAULT,
     port: str = START_PORT_DEFAULT,
     manage_instance: str = START_MANAGE_INSTANCE_DEFAULT,
     dbt_docs_instance: str = START_DBT_DOCS_INSTANCE_DEFAULT,

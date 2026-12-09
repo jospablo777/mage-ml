@@ -903,7 +903,7 @@ mage start [OPTIONS] [PROJECT_PATH]
 | Argument or option | What it is |
 | --- | --- |
 | `PROJECT_PATH` | path of the MageML project to be loaded. |
-| `--host` | specify the host. (default `localhost`) |
+| `--host` | the address to answer on: localhost (this machine only) by default, every interface in a container; 0.0.0.0 answers other machines. MAGE_LISTEN_ADDRESS sets the default. |
 | `--port` | specify the port. (default `6789`) |
 | `--manage-instance` |   (default `0`) |
 | `--dbt-docs-instance` |   (default `0`) |

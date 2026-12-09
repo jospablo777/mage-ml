@@ -283,7 +283,14 @@ class FileResource(GenericResource):
     @safe_db_query
     def get_model(self, pk, **kwargs):
         file_path = add_absolute_path(urllib.parse.unquote(pk))
-        return File.from_path(file_path, get_repo_path(root_project=True))
+        file = File.from_path(file_path, get_repo_path(root_project=True))
+        try:
+            ensure_file_is_in_project(file.file_path)
+        except FileNotInProjectError:
+            error = ApiError.RESOURCE_INVALID.copy()
+            error.update(message=f'File at path: {file.file_path} is not in the project directory.')
+            raise ApiError(error)
+        return file
 
     @safe_db_query
     def delete(self, **kwargs):

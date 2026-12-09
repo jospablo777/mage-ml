@@ -47,6 +47,7 @@ from mage_ai.data_preparation.models.constants import (
 from mage_ai.data_preparation.models.errors import (
     AlreadyExistsError,
     BlockContentConflictError,
+    FileNotInProjectError,
     FileWriteError,
     InvalidPipelineZipError,
     PipelineNotFoundError,
@@ -1906,6 +1907,7 @@ class Pipeline:
 
         pipe_f_path = os.path.join(get_repo_path(), PIPELINES_FOLDER, config['uuid'])
         config_destination_path = os.path.join(pipe_f_path, PIPELINE_CONFIG_FILE)
+        self.__ensure_imported_into_project(config_destination_path, f'pipeline {config["uuid"]}')
         files_to_be_written.append((config_zip_path, config_destination_path))
 
         # retain block upstream and downstream references
@@ -1932,6 +1934,7 @@ class Pipeline:
 
             # save block
             block_destination_path = block_inst.file_path
+            self.__ensure_imported_into_project(block_destination_path, f'block {uuid}')
             _, file_extension = os.path.splitext(block_destination_path)
             block_directory = os.path.basename(os.path.dirname(block_destination_path))
             block_zip_path = self.__find_pipeline_file(
@@ -1969,6 +1972,19 @@ class Pipeline:
             yaml.dump(config, pipeline_config)
 
         return files_to_be_written, config
+
+    @classmethod
+    def __ensure_imported_into_project(cls, path: str, name: str) -> None:
+        # The uuids come from the zip: `../` in one wrote its file outside the project.
+        from mage_ai.data_preparation.models.file import ensure_path_is_in_directory
+
+        try:
+            ensure_path_is_in_directory(path, get_repo_path())
+        except FileNotInProjectError:
+            raise InvalidPipelineZipError(
+                f'The zip\'s {name} would be written outside the project ({path}); nothing '
+                'was imported.',
+            )
 
     def __update_block_order(self, blocks: List[Dict]) -> bool:
         uuids_new = [b['uuid'] for b in blocks if b]

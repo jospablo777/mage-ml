@@ -12,7 +12,9 @@ lease is a row in the database:
 - another scheduler takes the lease over only when (holder, version) has not changed for
   TTL_SECONDS by its own clock, with an update that names the pair it saw, so hosts' clocks
   are never compared and two contenders cannot both win;
-- a clean stop deletes the row, and a waiting scheduler takes over at its next check.
+- a clean stop deletes the row, and a waiting scheduler takes over at its next check;
+- the holder schedules only while its last bump is younger than half the TTL: one that
+  cannot reach the row stops before another may take it over.
 
 With REDIS_URL set, several schedulers run together as before; MAGE_SCHEDULER_LEASE=off
 turns the lease off.
@@ -63,6 +65,8 @@ class SchedulerLease:
         self.me = f'{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}'[:255]
         self.clock = clock
         self.held = False
+        # When this scheduler last bumped or took the row, by its own clock.
+        self._renewed_at: Optional[float] = None
         # The other holder's (holder, version) last seen, and when it was first seen so.
         self._seen: Optional[Tuple[str, int]] = None
         self._seen_at = 0.0
@@ -88,6 +92,7 @@ class SchedulerLease:
                 ).rowcount
                 session.commit()
                 if bumped == 1:
+                    self._renewed_at = self.clock()
                     return True
                 self.held = False
                 logger.error(
@@ -109,6 +114,7 @@ class SchedulerLease:
             holder, version = row
             if holder == self.me:
                 self.held = True
+                self._renewed_at = self.clock()
                 return True
             now = self.clock()
             if _gone_from_this_host(holder):
@@ -132,7 +138,7 @@ class SchedulerLease:
         except Exception:
             session.rollback()
             logger.exception('The scheduler lease could not be read or renewed.')
-            return self.held
+            return self.current()
 
     def _take_over(self, session, table, holder: str, version: int, why: str) -> bool:
         # Names the (holder, version) seen: of two contenders, one updates the row.
@@ -147,8 +153,21 @@ class SchedulerLease:
             return False
         return self._took(why)
 
+    def current(self) -> bool:
+        """
+        Held and bumped within half the TTL. A holder whose bumps fail (the database cut
+        off, a lock) kept scheduling, and another host took the lease over after the TTL:
+        two schedulers ran each block (I-889's failure).
+        """
+        return (
+            self.held
+            and self._renewed_at is not None
+            and self.clock() - self._renewed_at < TTL_SECONDS / 2
+        )
+
     def _took(self, why: str) -> bool:
         self.held = True
+        self._renewed_at = self.clock()
         self._seen = None
         self._said_waiting = False
         logger.info('This MageML scheduler runs the project now (%s).', why)
@@ -219,4 +238,4 @@ def start() -> Optional[SchedulerLease]:
 
 def may_schedule() -> bool:
     """Whether this scheduler runs passes: always without a lease."""
-    return _lease is None or _lease.held
+    return _lease is None or _lease.current()

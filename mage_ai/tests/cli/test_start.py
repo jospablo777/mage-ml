@@ -14,7 +14,7 @@ class StartTests(TestCase):
     def tests_start_with_no_arguments(self, mock_start_sever):
         result = runner.invoke(app, ['start'])
         mock_start_sever.assert_called_once_with(
-            host='localhost',
+            host=None,
             port='6789',
             project=os.getcwd(),
             manage=False,
@@ -44,7 +44,7 @@ class StartTests(TestCase):
     def test_start_with_port(self, mock_start_sever):
         result = runner.invoke(app, ['start', '--port', '8000'])
         mock_start_sever.assert_called_once_with(
-            host='localhost',
+            host=None,
             port='8000',
             project=os.getcwd(),
             manage=False,
@@ -61,7 +61,7 @@ class StartTests(TestCase):
         mock_abspath.side_effect = lambda x: x
         result = runner.invoke(app, ['start', 'my_mage_project'])
         mock_start_sever.assert_called_once_with(
-            host='localhost',
+            host=None,
             port='6789',
             project='my_mage_project',
             manage=False,

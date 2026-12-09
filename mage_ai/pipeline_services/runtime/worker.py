@@ -108,6 +108,12 @@ def _module(name: str):
 LIST_COLUMNS_KEY = b'mageml.list_columns'
 # A DatetimeIndex's frequency ("D", "h"), which Arrow does not keep.
 INDEX_FREQ_KEY = b'mageml.index_freq'
+# Object columns of Python ints, which pandas reads back from Arrow as floats beside a
+# missing value: 9007199254740993 came back as 9007199254740992.0.
+INT_COLUMNS_KEY = b'mageml.int_columns'
+# Object columns of times in several zones, sent as ISO text: Arrow keeps one zone per
+# column and read every time back in the first one's.
+ZONED_COLUMNS_KEY = b'mageml.zoned_columns'
 _PLAIN = (bool, int, float, str, type(None))
 
 
@@ -121,34 +127,56 @@ def _plain_list(item) -> bool:
     return isinstance(item, _PLAIN)
 
 
-def _python_objects(frame) -> Tuple[bool, List[int]]:
+def _python_objects(frame) -> Tuple[bool, Dict[bytes, List[int]]]:
     """
     Whether an object column holds values Arrow changes (dicts, sets, tuples, UUIDs, lists
-    of those), and the positions of the columns of lists Arrow keeps.
+    of those, ints beside floats), and by metadata key the positions of the columns Arrow
+    keeps when they are marked: lists, ints, times of several zones.
     """
+    import numbers
     import uuid
 
     import pandas as pd
 
     kinds = (dict, tuple, set, uuid.UUID)
-    lists = []
+    marked: Dict[bytes, List[int]] = {LIST_COLUMNS_KEY: [], INT_COLUMNS_KEY: [],
+                                      ZONED_COLUMNS_KEY: []}
     for position, dtype in enumerate(frame.dtypes):
         if not pd.api.types.is_object_dtype(dtype):
             continue
         has_list = False
+        present = ints = floats = times = 0
+        zones = set()
         for item in frame.iloc[:, position].array:
             if isinstance(item, kinds):
-                return True, []
+                return True, {}
             if isinstance(item, list):
                 if not _plain_list(item):
-                    return True, []
+                    return True, {}
                 has_list = True
             elif has_list and item is not None:
                 # Lists and other values in one column: Arrow would refuse or change them.
-                return True, []
+                return True, {}
+            if item is None or item is pd.NA or (isinstance(item, float) and item != item):
+                continue
+            present += 1
+            if isinstance(item, numbers.Integral) and not isinstance(item, bool):
+                ints += 1
+            elif isinstance(item, float):
+                floats += 1
+            elif type(item) is datetime:
+                times += 1
+                zones.add(str(item.tzinfo))
         if has_list:
-            lists.append(position)
-    return False, lists
+            marked[LIST_COLUMNS_KEY].append(position)
+        elif ints and floats:
+            # Arrow makes the column floats: 1 would come back as 1.0.
+            return True, {}
+        elif present and ints == present:
+            marked[INT_COLUMNS_KEY].append(position)
+        elif present and times == present and len(zones) > 1:
+            marked[ZONED_COLUMNS_KEY].append(position)
+    return False, marked
 
 
 def _python_lists(value):
@@ -243,13 +271,20 @@ def write_output(value: Any, directory: str, index: int) -> Dict:
 
         frame = value.to_frame() if isinstance(value, pd.Series) else value
         try:
-            changed, lists = _python_objects(frame)
+            changed, marked = _python_objects(frame)
             if changed:
                 raise pa_module.ArrowInvalid('object columns that Arrow changes')
+            if marked[ZONED_COLUMNS_KEY]:
+                frame = frame.copy()
+                for position in marked[ZONED_COLUMNS_KEY]:
+                    column = frame.iloc[:, position]
+                    frame.isetitem(position, column.__class__(
+                        [None if v is None or v != v else v.isoformat() for v in column.array],
+                        index=column.index, name=column.name, dtype=object,
+                    ))
             table = pa_module.Table.from_pandas(frame, preserve_index=None)
-            extra = {}
-            if lists:
-                extra[LIST_COLUMNS_KEY] = json.dumps(lists).encode()
+            extra = {key: json.dumps(positions).encode()
+                     for key, positions in marked.items() if positions}
             # Arrow keeps a DatetimeIndex's values, not its frequency.
             if getattr(frame.index, 'freqstr', None):
                 extra[INDEX_FREQ_KEY] = frame.index.freqstr.encode()
@@ -465,7 +500,22 @@ def read_input(record: Dict) -> Any:
             [_python_lists(item) for item in column.array], index=column.index,
             name=column.name, dtype=object,
         ))
-    freq = (table.schema.metadata or {}).get(INDEX_FREQ_KEY)
+    metadata = table.schema.metadata or {}
+    for position in json.loads(metadata.get(INT_COLUMNS_KEY) or b'[]'):
+        # From Arrow: pandas has made the ints floats by now.
+        column = frame.iloc[:, position]
+        frame.isetitem(position, column.__class__(
+            table.column(position).to_pylist(), index=column.index, name=column.name,
+            dtype=object,
+        ))
+    for position in json.loads(metadata.get(ZONED_COLUMNS_KEY) or b'[]'):
+        column = frame.iloc[:, position]
+        frame.isetitem(position, column.__class__(
+            [None if v is None else datetime.fromisoformat(v)
+             for v in table.column(position).to_pylist()],
+            index=column.index, name=column.name, dtype=object,
+        ))
+    freq = metadata.get(INDEX_FREQ_KEY)
     if freq:
         try:
             frame.index.freq = freq.decode()

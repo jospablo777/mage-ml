@@ -158,6 +158,9 @@ docker-compose.override.yml
 
 # DB files
 *.db
+# SQLite's write-ahead log and index beside a database in WAL mode
+*.db-wal
+*.db-shm
 
 # Terraform files
 **/.terraform*

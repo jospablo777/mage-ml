@@ -11,6 +11,7 @@ Human readable name of the pipeline.
 The type of the pipeline:
 `integration`, `pyspark`, `python`, `streaming`
 Note that `python` is a standard (batch) pipeline with a python backend, while `pyspark` is a batch pipeline with a spark backend.
+Another value is refused with a 400 that lists the accepted ones.
 
 **`tags`** (array of strings)
 

@@ -16,12 +16,13 @@ import argparse
 import datetime
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import yaml
 
@@ -48,6 +49,27 @@ def integration_groups() -> List[Dict]:
     """The integration matrix of the workflow: id, name, services, tests, r, warm."""
     workflow = yaml.safe_load(WORKFLOW.read_text())
     return workflow['jobs']['integration']['strategy']['matrix']['include']
+
+
+def sql_server_pass() -> Tuple[List[str], Dict[str, str], str]:
+    """
+    CI's SQL group leaves the SQL Server modules Babelfish cannot run out of its tests, then
+    runs integration_tests/mssql again on SQL Server: the modules, that step's environment
+    and its tests, read from the workflow.
+    """
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    steps = workflow['jobs']['integration']['steps']
+    group = next(s for s in steps if s.get('name') == "Run the group's tests")
+    second = next(s for s in steps if s.get('name') == 'Run the SQL Server tests on SQL Server')
+    deselected = re.findall(r'--deselect (\S+\.py)', group['run'])
+    tests = re.search(r'TESTS="([^"]+)"', second['run']).group(1)
+    return deselected, {k: str(v) for k, v in second['env'].items()}, tests
+
+
+def has_freetds_odbc() -> bool:
+    return shutil.which('odbcinst') is not None and subprocess.run(
+        ['odbcinst', '-q', '-d', '-n', 'FreeTDS'], capture_output=True,
+    ).returncode == 0
 
 
 class Report:
@@ -153,11 +175,28 @@ def integration(report: Report, only: Optional[List[str]] = None):
             # CI's own steps for this group: the scheduler soak, plain and with block fusion.
             for target in ('test-soak', 'test-soak-fusion'):
                 report.run(f'{name} {target}', [*make, target, f'SERVICES={services}'])
+        arguments = '-n 4 --dist loadgroup -v --timeout=1800'
+        if group['id'] == 'sql':
+            deselected, sql_server_env, sql_server_tests = sql_server_pass()
+            arguments += ''.join(f' --deselect {module}' for module in deselected)
         if tests:
             report.run(name, [*make, 'ci-tests', f'TESTS={tests}',
                               f'REPORT=results-{group["id"]}.xml',
-                              'PYTEST_ARGS=-n 4 --dist loadgroup -v --timeout=1800'],
+                              f'PYTEST_ARGS={arguments}'],
                        env=dict(MAGE_TEST_RUST_BUILD_TIMEOUT='3600'))
+        if group['id'] == 'sql':
+            second = '-n 4 --dist loadgroup -v --timeout=900'
+            if not has_freetds_odbc():
+                # The Python fallback's comparison reads SQL Server through FreeTDS's driver.
+                fallback = 'integration_tests/mssql/test_python_fallback.py'
+                second += f' --deselect {fallback}'
+                report.note(f'{name} {fallback}',
+                            'not run: no FreeTDS ODBC driver (sudo apt install tdsodbc '
+                            'unixodbc)')
+            report.run(f'{name} on SQL Server', [
+                *make, 'ci-tests', f'TESTS={sql_server_tests}', 'REPORT=results-sqlserver.xml',
+                f'PYTEST_ARGS={second}',
+            ], env=sql_server_env)
         report.run(f'{name} stop', [*make, 'down'])
 
 

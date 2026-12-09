@@ -25,10 +25,13 @@ def remove_test_directory(directory):
 
 
 def drop_test_db():
-    """Close pooled connections before removing the test database."""
+    """
+    Close pooled connections before removing the test database, with its write-ahead log:
+    a log left beside the next test's new database failed it with "disk I/O error".
+    """
     engine.dispose()
-    if Path(TEST_DB).is_file():
-        Path(TEST_DB).unlink()
+    for suffix in ('', '-wal', '-shm', '-journal'):
+        Path(f'{TEST_DB}{suffix}').unlink(missing_ok=True)
 
 
 def set_up_test_repo(test_case):

@@ -103,6 +103,27 @@ class ContainerImageTest(unittest.TestCase):
         self.assertEqual(MAGE_CONTAINER_IMAGE_ENV_VAR, 'MAGE_CONTAINER_IMAGE')
         self.assertIn('os.getenv(MAGE_CONTAINER_IMAGE_ENV_VAR)', text)
 
+    def test_the_image_answers_on_every_interface(self):
+        # Without the marker, `mage start` in the image answers on localhost only, and on
+        # runtimes without /.dockerenv (containerd, ECS Fargate) published ports reach nothing.
+        from mage_ai.server.listen import CONTAINER_ENV_VAR
+
+        dockerfile = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+        runtime = dockerfile.split('AS runtime\n', 1)[1].split('\nFROM ', 1)[0]
+        self.assertRegex(runtime, rf'(?m)^(ENV |\s+){CONTAINER_ENV_VAR}=1\b')
+
+    def test_each_stage_that_pipes_sets_pipefail(self):
+        # hadolint (lint_docker_image.yml) checks each stage alone: SHELL inherited from an
+        # earlier stage does not count, and DL4006 failed every pull request that changed
+        # the Dockerfile.
+        for name in ('Dockerfile', 'lsp.Dockerfile'):
+            text = (REPO_ROOT / name).read_text(encoding='utf-8')
+            for stage in re.split(r'(?m)^FROM ', text)[1:]:
+                runs = re.findall(r'(?ms)^RUN .*?(?<!\\)$', stage)
+                if any('|' in run.replace('||', '') for run in runs):
+                    with self.subTest(file=name, stage=stage.splitlines()[0]):
+                        self.assertRegex(stage, r'(?m)^SHELL \[.*"pipefail"')
+
 
 class NfsClientTest(unittest.TestCase):
     """
@@ -379,6 +400,13 @@ class IntegrationGroupsTest(unittest.TestCase):
             with self.subTest(group['id']):
                 self.assertTrue(group.get('name'))
                 self.assertTrue(group.get('tests') or group['id'] == 'soak')
+        # The SQL group's two passes, as CI runs them: the SQL Server modules Babelfish
+        # cannot run are left out, then run on SQL Server; without them the campaign's SQL
+        # step failed on skips CI never has.
+        deselected, environment, tests = campaign.sql_server_pass()
+        self.assertIn('integration_tests/mssql/test_singer_log_based.py', deselected)
+        self.assertEqual(environment['MAGE_TEST_MSSQL_SERVICE'], 'sqlserver')
+        self.assertEqual(tests, 'integration_tests/mssql')
 
     def test_every_folder_runs_in_one_group(self):
         import yaml

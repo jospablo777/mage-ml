@@ -4,6 +4,8 @@ holder bumps, taken over only after it stops changing for the TTL by the taker's
 """
 from unittest.mock import patch
 
+from sqlalchemy.exc import OperationalError
+
 from mage_ai.orchestration import scheduler_lease
 from mage_ai.orchestration.db.models.schedules import SchedulerLease as Row
 from mage_ai.orchestration.scheduler_lease import TTL_SECONDS, SchedulerLease
@@ -53,6 +55,23 @@ class SchedulerLeaseTest(DBTestCase):
             self.assertFalse(first.renew())
         self.assertFalse(first.held)
         self.assertTrue(second.renew())
+
+    def test_a_holder_that_cannot_renew_stops_before_it_can_be_taken_over(self):
+        first, second = self.lease(), self.lease()
+        self.assertTrue(first.renew())
+        self.assertFalse(second.renew())
+        broken = patch.object(scheduler_lease, 'update',
+                              side_effect=OperationalError('UPDATE', {}, Exception('locked')))
+        with patch.object(scheduler_lease, '_lease', first):
+            for _ in range(8):
+                self.clock.now += TTL_SECONDS / 6
+                with broken, self.assertLogs(scheduler_lease.logger, level='ERROR'):
+                    first.renew()
+                taken = second.renew()
+                self.assertFalse(taken and scheduler_lease.may_schedule(),
+                                 'two schedulers may schedule at once')
+            self.assertFalse(scheduler_lease.may_schedule())
+        self.assertTrue(second.held)
 
     def test_a_release_hands_over_at_the_next_check(self):
         first, second = self.lease(), self.lease()
@@ -118,7 +137,7 @@ class SchedulerLeaseTest(DBTestCase):
                 patch('mage_ai.orchestration.triggers.time_trigger.schedule_all') as passes:
             Trigger().run()
             passes.assert_not_called()
-            lease.held = True
+            self.assertTrue(lease.renew())
             with patch('mage_ai.orchestration.triggers.time_trigger.check_sla'), \
                     patch('mage_ai.orchestration.triggers.time_trigger.check_datasets'), \
                     patch('mage_ai.orchestration.triggers.time_trigger.check_reports'):

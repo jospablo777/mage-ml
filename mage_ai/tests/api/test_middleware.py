@@ -95,3 +95,65 @@ class ErrorAnswerTest(AsyncHTTPTestCase):
             editor = json.loads(self.fetch('/fails?signed_in=1').body)['error']
         self.assertIn('Traceback', editor['message'])
         self.assertIn(__file__, editor['message'])
+
+
+class CrossOriginWriteTest(AsyncHTTPTestCase, DBTestCase):
+    """
+    SameSite=Strict sends the cookie with requests from other ports and subdomains of the
+    same site; a "simple" text/plain POST from such a page needs no preflight. A write the
+    cookie signs must come from the server's own pages.
+    """
+
+    def setUp(self):
+        DBTestCase.setUp(self)
+        AsyncHTTPTestCase.setUp(self)
+        from mage_ai.authentication.oauth2 import encode_token, generate_access_token
+        from mage_ai.tests.factory import create_user
+
+        client = Oauth2Application.query_client(OAUTH2_APPLICATION_CLIENT_ID) or \
+            Oauth2Application.create(client_id=OAUTH2_APPLICATION_CLIENT_ID, name='frontend')
+        token = generate_access_token(create_user(), application=client)
+        db_connection.session.commit()
+        self.cookie = f'oauth_token={encode_token(token.token, token.expires)}'
+        self.token = token.token
+        patcher = patch('mage_ai.api.middleware.REQUIRE_USER_AUTHENTICATION', True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def get_app(self):
+        return Application([(r'/echo', Echo)])
+
+    def post(self, origin=None, **headers):
+        body = json.dumps(dict(api_key=OAUTH2_APPLICATION_CLIENT_ID))
+        if origin:
+            headers['Origin'] = origin
+        return self.fetch('/echo', method='POST', body=body,
+                          headers={'Content-Type': 'text/plain', **headers})
+
+    def test_a_page_on_another_port_cannot_write_with_the_cookie(self):
+        response = self.post('http://127.0.0.1:3000', Cookie=self.cookie)
+        self.assertEqual(response.code, 403, response.body)
+        self.assertEqual(json.loads(response.body), dict(error='cross_origin', user=False))
+
+    def test_the_servers_own_pages_write_with_the_cookie(self):
+        own = f'http://127.0.0.1:{self.get_http_port()}'
+        for origin in (own, None):
+            with self.subTest(origin=origin):
+                response = self.post(origin, Cookie=self.cookie)
+                self.assertEqual(json.loads(response.body), dict(error=None, user=True))
+
+    def test_a_listed_origin_writes_with_the_cookie(self):
+        with patch.dict('os.environ', MAGE_ALLOWED_ORIGINS='https://mage.example.com/'):
+            response = self.post('https://MAGE.example.com', Cookie=self.cookie)
+        self.assertEqual(json.loads(response.body), dict(error=None, user=True))
+
+    def test_a_token_in_a_header_is_not_ambient(self):
+        response = self.post('http://127.0.0.1:3000', Authorization=f'Bearer {self.token}')
+        self.assertEqual(json.loads(response.body), dict(error=None, user=True))
+
+    def test_a_read_from_another_page_is_not_refused(self):
+        response = self.fetch('/echo', headers={
+            'X-API-KEY': OAUTH2_APPLICATION_CLIENT_ID, 'Cookie': self.cookie,
+            'Origin': 'http://127.0.0.1:3000',
+        })
+        self.assertEqual(json.loads(response.body), dict(error=None, user=True))
