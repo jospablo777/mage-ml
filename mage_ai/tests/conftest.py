@@ -93,6 +93,12 @@ if os.getenv('MAGE_TEST_TRACE_DIR'):
 # test (I-553). freezegun leaves the modules it ignores as they are.
 freezegun.configure(extend_ignore_list=['kubernetes'])
 
+# pandas imported for the first time while a test froze time built its NaT type on
+# freezegun's datetime, and the next garbage collection recursed in its traversal until the
+# worker segfaulted: a test that ran alone crashed, and in a full run it depended on which
+# file ran first in the worker. pandas is imported before any test freezes time.
+import pandas  # noqa: E402,F401
+
 # With no tracking URI, MLflow writes sqlite:///mlflow.db in the working directory, the
 # checkout in a test run. Tests that need MLflow point it at their own store and come back
 # to this one, so a reset or a block that runs after its test ends writes here instead.

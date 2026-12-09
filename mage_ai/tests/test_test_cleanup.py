@@ -158,3 +158,19 @@ class FileModeTest(unittest.TestCase):
                 if file.read(2) != b'#!':
                     wrong.append(name)
         self.assertEqual(wrong, [])
+
+
+class FrozenTimeImportTest(unittest.TestCase):
+    def test_pandas_is_imported_before_a_test_freezes_time(self):
+        # Under freeze_time, a first import of pandas segfaulted at the next collection.
+        code = (
+            'import gc\n'
+            'import mage_ai.tests.conftest\n'
+            'from freezegun import freeze_time\n'
+            "with freeze_time('2023-08-01 08:08:24'):\n"
+            '    import pandas\n'
+            '    gc.collect()\n'
+        )
+        result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
+                                timeout=300, cwd=tempfile.gettempdir())
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
