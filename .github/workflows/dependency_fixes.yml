@@ -33,7 +33,7 @@ jobs:
         run: |
           python -m pip install uv==0.11.29
           uv sync --locked --only-group dev
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2
         with:
           tool: cargo-audit
       - uses: actions/setup-node@v6

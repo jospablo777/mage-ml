@@ -386,6 +386,18 @@ class IntegrationGroupsTest(unittest.TestCase):
                         self.assertIn('timeout-minutes', step)
         self.assertGreaterEqual(checked, 8)
 
+    def test_actions_from_outside_github_are_pinned_to_a_commit(self):
+        # A tag can be moved to other code (tj-actions/changed-files in 2025 printed the
+        # runners' secrets); the Docker lint ran it with write access to pull requests.
+        # Dependabot updates the pins and the tag after them.
+        pattern = re.compile(r'^\s*(?:-\s*)?uses:\s*([^\s#]+)', re.MULTILINE)
+        for path in sorted((REPO_ROOT / '.github/workflows').glob('*.yml')):
+            for action in pattern.findall(path.read_text(encoding='utf-8')):
+                if action.startswith(('actions/', 'github/', './')):
+                    continue
+                with self.subTest(workflow=path.name, action=action):
+                    self.assertRegex(action, r'@[0-9a-f]{40}$')
+
     def test_the_linux_campaign_runs_the_groups_ci_runs(self):
         """scripts/linux/campaign.py reads the workflow's groups: each has what it uses."""
         import importlib.util
