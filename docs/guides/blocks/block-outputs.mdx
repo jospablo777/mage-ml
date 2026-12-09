@@ -83,4 +83,8 @@ value of this page on pandas 2.3 and 3.0 workers, with these differences:
 
 ## Known limits
 
+- A `DatetimeIndex` comes back without its `freq` (Parquet does not store it); its values
+  and time zone are kept.
+- A `string[python]` column comes back with pandas' default string storage, with the same
+  values.
 - A DataFrame with rows but no columns reaches the next block with no rows.

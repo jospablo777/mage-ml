@@ -216,6 +216,29 @@ class VariableDtypeTest(DBTestCase):
         self.assertEqual(back['labels'].tolist(), [1, 'a', True])
         self.assertEqual(back['big'].tolist(), [2**70, -(2**70), None])
 
+    def test_times_of_several_zones_keep_their_offsets(self):
+        """
+        Arrow holds one time zone per column: 00:00-06:00 next to a UTC time was read back
+        as 06:00+00:00, the same instant at another wall-clock time.
+        """
+        central = datetime.timezone(datetime.timedelta(hours=-6))
+        placed = [
+            datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 1, 1, tzinfo=central),
+            None,
+        ]
+        frame = pd.DataFrame({'placed_at': pd.Series(placed, dtype=object)})
+
+        back = self.write_and_read('offsets', frame)
+
+        values = back['placed_at'].tolist()
+        self.assertEqual(values[:2], placed[:2])
+        self.assertEqual([v.utcoffset() for v in values[:2]],
+                         [datetime.timedelta(0), datetime.timedelta(hours=-6)])
+        self.assertIsNone(values[2])
+        sample = self.write_and_read('offsets', frame, sample=True, sample_count=2)
+        self.assertEqual(sample['placed_at'].tolist(), placed[:2])
+
     def test_set_frozenset_and_tuple_columns_keep_their_type(self):
         """Sets came back as numpy arrays, so a downstream block got another type."""
         frame = pd.DataFrame({

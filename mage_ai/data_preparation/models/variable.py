@@ -1635,6 +1635,13 @@ class Variable:
                         column_types[c] = bytes.__name__
                         continue
                     values = series_non_null.tolist()
+                    if all(type(v) is datetime.datetime for v in values) and len(
+                        {str(v.tzinfo) for v in values}
+                    ) > 1:
+                        # Arrow holds one time zone per column: times of other zones were
+                        # read back in the first one's, at other wall-clock times.
+                        column_types[c] = OBJECT_JSON_COLUMN_TYPE
+                        continue
                     if all(isinstance(v, uuid.UUID) for v in values):
                         column_types[c] = UUID_COLUMN_TYPE
                         continue
