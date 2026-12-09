@@ -1,6 +1,7 @@
 import asyncio
 import threading
 import time
+import uuid
 from typing import Dict, List
 
 from jupyter_client import KernelClient, KernelManager
@@ -40,6 +41,12 @@ def _replace_client(client: KernelClient) -> None:
     """
     from mage_ai.kernels.models import close_client
 
+    # A client copies the kernel manager's session and counts its requests from 0, so each
+    # client after a restart sent the ids the one before it had sent (..._1 for the first
+    # run again), and records kept by id could take a new run for an old one (I-1043).
+    session = getattr(client, 'session', None)
+    if session is not None:
+        session.session = str(uuid.uuid4())
     with active_kernel.lock:
         previous = active_kernel.kernel_client
         active_kernel.kernel_client = client

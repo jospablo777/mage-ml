@@ -90,3 +90,22 @@ class OutputReaderTest(unittest.IsolatedAsyncioTestCase):
         # The first client was closed only after its read returned, before the next read.
         self.assertEqual(reads, [('first', []), ('second', [first])])
         self.assertFalse(module.active_kernel.output_reader_running)
+
+
+class ReplacementClientIdsTest(unittest.TestCase):
+    """Each client after a restart sent the ids the one before it had sent (I-1043)."""
+
+    def test_clients_of_one_kernel_send_different_ids(self):
+        from jupyter_client.session import Session
+
+        manager_session = Session()
+        saved = module.active_kernel.kernel_client
+        self.addCleanup(setattr, module.active_kernel, 'kernel_client', saved)
+        ids = []
+        for _ in range(2):
+            client = MagicMock()
+            client.session = manager_session.clone()
+            with patch('mage_ai.kernels.models.close_client'):
+                module._replace_client(client)
+            ids.append(client.session.msg('execute_request')['header']['msg_id'])
+        self.assertNotEqual(ids[0], ids[1])
