@@ -400,6 +400,13 @@ class IntegrationGroupsTest(unittest.TestCase):
             with self.subTest(group['id']):
                 self.assertTrue(group.get('name'))
                 self.assertTrue(group.get('tests') or group['id'] == 'soak')
+        # The SQL group's two passes, as CI runs them: the SQL Server modules Babelfish
+        # cannot run are left out, then run on SQL Server; without them the campaign's SQL
+        # step failed on skips CI never has.
+        deselected, environment, tests = campaign.sql_server_pass()
+        self.assertIn('integration_tests/mssql/test_singer_log_based.py', deselected)
+        self.assertEqual(environment['MAGE_TEST_MSSQL_SERVICE'], 'sqlserver')
+        self.assertEqual(tests, 'integration_tests/mssql')
 
     def test_every_folder_runs_in_one_group(self):
         import yaml

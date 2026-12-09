@@ -17,7 +17,7 @@ uv run --no-sync python scripts/linux/campaign.py --steps repeat --repeat 50
 | --- | --- |
 | `unit` | The unit tests, on up to 8 workers |
 | `rust` | `cargo fmt --check`, `clippy -D warnings` and `cargo test` in the engine workspace, the `mage` command, ColumnAtlas and the block SDK |
-| `integration` | Each group: its services (`make -C integration_tests up`), its R environment when it has R blocks, its tests, then `down` |
+| `integration` | Each group: its services (`make -C integration_tests up`), its R environment when it has R blocks, its tests, then `down`. The SQL group runs as CI does: the SQL Server modules Babelfish cannot run are left out, then `integration_tests/mssql` runs again on SQL Server 2022 |
 | `browser` | Every Playwright spec, one worker, against a server started for the campaign |
 | `production` | Two MageML hosts on one PostgreSQL: the scheduler lease and the run claims (`integration_tests/scheduling`) |
 | `repeat` | The tests that failed now and then in CI, again and again until one fails: the editor kernel's specs and the R tests |
@@ -28,4 +28,7 @@ and how much disk is free: the Rust builds take tens of GB, and a full disk fail
 `ld: write() failed, errno=28`, which reads like a test failure.
 
 The machine: Linux with Docker, at least 8 cores, 32 GB of memory and 200 GB of free disk,
-with uv, Rust, R and rv, and Node.
+with uv, Rust, R and rv, and Node. The environment needs the extras of both CI jobs: the
+`uv sync` line of the integration job (it adds `db2`, `mssql`, `ibm-mq` and others) and
+that of test_backend. The SQL Server comparison of the Python fallback needs FreeTDS's ODBC
+driver (`sudo apt install tdsodbc unixodbc`); without it that test is reported as not run.
