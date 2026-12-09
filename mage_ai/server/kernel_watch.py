@@ -9,6 +9,7 @@ stopped, or is another process than the one the runs started on, it ends each ru
 error saying why and starts a new kernel.
 """
 import os
+import signal
 import time
 from typing import Callable, Iterable, Optional, Tuple
 
@@ -43,6 +44,29 @@ INTERRUPT_CAUSE = (
     'it did not recover from the interrupt: it stayed busy with the interrupted block and sent '
     'nothing for {seconds:.0f} seconds, so the runs after it could not start'
 )
+
+# The kernel prints every thread's stack to the server's log on SIGUSR1 (active_kernel
+# starts it so): asked before a kernel that stopped taking runs is replaced, so its log says
+# where the kernel was (I-939: plain ipykernel never stopped in 400 interrupts on CI's
+# runner, so something MageML runs in the kernel holds it).
+STACKS_SIGNAL = getattr(signal, 'SIGUSR1', None)
+
+
+def dump_kernel_stacks(pid: Optional[int]) -> None:
+    from mage_ai.server.active_kernel import active_kernel
+
+    # Only a kernel MageML started with the handler: SIGUSR1 ends a process without one.
+    if pid is None or STACKS_SIGNAL is None or \
+            getattr(active_kernel, 'stacks_on_signal', False) is not True:
+        return
+    try:
+        os.kill(pid, STACKS_SIGNAL)
+    except OSError as error:
+        logger.info(f'The kernel {pid} could not print its stacks: {error}')
+        return
+    logger.warning(f'The kernel {pid} prints its threads\' stacks below, before it is replaced')
+    time.sleep(1)
+
 
 # When the editor last interrupted the kernel (time.monotonic), from interrupted().
 _interrupted_at: Optional[float] = None
@@ -188,6 +212,7 @@ class KernelWatch:
         """On the reader's thread: a new kernel for the next run."""
         try:
             self.state = None
+            dump_kernel_stacks(self.pid)
             restart_kernel()
             self.restarted_at = time.monotonic()
             provisioner = getattr(get_active_kernel(), 'provisioner', None)

@@ -340,3 +340,34 @@ class KernelReadyTest(unittest.IsolatedAsyncioTestCase):
             await restarting
         self.assertEqual(order, ['restart started', 'restart done'])
         self.assertTrue(active_kernel.kernel_ready.is_set())
+
+
+class StacksBeforeReplacingTest(unittest.TestCase):
+    """A kernel that stopped taking runs prints its threads' stacks before it is replaced
+    (I-939); only a kernel MageML started with the handler gets the signal."""
+
+    def test_the_python_kernel_starts_with_the_handler_and_others_without(self):
+        from mage_ai.server.active_kernel import _kernel_arguments
+        from mage_ai.server.kernels import KernelName
+
+        self.assertIn('faulthandler', _kernel_arguments(KernelName.PYTHON3)[0])
+        self.assertEqual(_kernel_arguments(KernelName.PYSPARK), [])
+
+    def test_the_signal_goes_only_to_a_kernel_started_with_the_handler(self):
+        from unittest.mock import patch
+
+        from mage_ai.server import kernel_watch
+        from mage_ai.server.active_kernel import active_kernel
+
+        saved = active_kernel.stacks_on_signal
+        self.addCleanup(setattr, active_kernel, 'stacks_on_signal', saved)
+        with patch.object(kernel_watch.os, 'kill') as kill, \
+                patch.object(kernel_watch.time, 'sleep'):
+            active_kernel.stacks_on_signal = False
+            kernel_watch.dump_kernel_stacks(4321)
+            kill.assert_not_called()
+            active_kernel.stacks_on_signal = True
+            kernel_watch.dump_kernel_stacks(None)
+            kill.assert_not_called()
+            kernel_watch.dump_kernel_stacks(4321)
+            kill.assert_called_once_with(4321, kernel_watch.STACKS_SIGNAL)

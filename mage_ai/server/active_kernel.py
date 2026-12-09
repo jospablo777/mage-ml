@@ -1,4 +1,5 @@
 import asyncio
+import signal
 import threading
 import time
 import uuid
@@ -27,10 +28,25 @@ class ActiveKernel:
         # in use fails, or crashes libzmq.
         self.retired_clients: List[KernelClient] = []
         self.output_reader_running = False
+        # Whether the kernel was started printing its stacks on SIGUSR1 (_kernel_arguments).
+        self.stacks_on_signal = False
         self.lock = threading.Lock()
 
 
 active_kernel = ActiveKernel()
+
+
+def _kernel_arguments(kernel_name: str) -> List[str]:
+    """
+    A Python kernel prints every thread's stack to its stderr (the server's log) on SIGUSR1,
+    which the kernel watch sends before it replaces a kernel that stopped taking runs
+    (I-939). One statement that binds no name in the person's namespace.
+    """
+    if kernel_name != KernelName.PYTHON3 or not hasattr(signal, 'SIGUSR1'):
+        return []
+    line = ("__import__('faulthandler').register(__import__('signal').SIGUSR1, "
+            "file=__import__('sys').__stderr__, all_threads=True)")
+    return [f'--IPKernelApp.exec_lines={line}']
 
 
 def _replace_client(client: KernelClient) -> None:
@@ -116,7 +132,9 @@ def switch_active_kernel(
 
     try:
         new_kernel = kernel_managers[kernel_name]
-        new_kernel.start_kernel()
+        arguments = _kernel_arguments(kernel_name)
+        new_kernel.start_kernel(extra_arguments=arguments)
+        active_kernel.stacks_on_signal = bool(arguments)
         active_kernel.kernel = new_kernel
         _replace_client(new_kernel.client())
         if kernel_name == KernelName.PYSPARK:
@@ -226,5 +244,7 @@ async def wait_until_kernel_ready(timeout: float = 120) -> bool:
 
 
 def start_kernel() -> None:
-    active_kernel.kernel.start_kernel()
+    arguments = _kernel_arguments(active_kernel.kernel.kernel_name)
+    active_kernel.kernel.start_kernel(extra_arguments=arguments)
+    active_kernel.stacks_on_signal = bool(arguments)
     _replace_client(active_kernel.kernel.client())
