@@ -292,7 +292,59 @@ def progress_line(line: str) -> Optional[str]:
     return text if text.startswith(PROGRESS) else None
 
 
+# What the linker and rustc say about a build file cut short (a crash, a power cut or a full
+# disk while cargo wrote it). cargo trusts the file's time stamp, so every later build that
+# links it fails the same way.
+_DAMAGE = re.compile(
+    r'Archive::children failed|file truncated|found invalid metadata files|'
+    r'failed to mmap|malformed archive|invalid metadata version'
+)
+_ARTIFACT = re.compile(r'(/[^\s\'"`:]+\.(?:rlib|rmeta|a|so|o))\b')
+
+
+def damaged_artifacts(output: str, target: Path) -> List[Path]:
+    """The build files under target that the failure names as damaged."""
+    if not _DAMAGE.search(output):
+        return []
+    root = target.resolve()
+    found = []
+    for line in output.splitlines():
+        if not _DAMAGE.search(line) and 'note:' not in line:
+            continue
+        for match in _ARTIFACT.findall(line):
+            path = Path(match).resolve()
+            if path.is_relative_to(root) and path.is_file() and path not in found:
+                found.append(path)
+    return found
+
+
 def _run_cargo(
+    arguments: List[str], prepared: Prepared, stream: bool,
+) -> subprocess.CompletedProcess:
+    """cargo once more after removing build files the failure names as damaged."""
+    result = _run_cargo_once(arguments, prepared, stream)
+    if result.returncode == 0:
+        return result
+    damaged = damaged_artifacts(f'{result.stdout}\n{result.stderr}', ws.target_dir())
+    if not damaged:
+        return result
+    for path in damaged:
+        path.unlink(missing_ok=True)
+    if stream:
+        print(f'Removed {len(damaged)} damaged build file(s) (a build cut off by a crash or a '
+              'full disk); building again.', flush=True)
+    result = _run_cargo_once(arguments, prepared, stream)
+    if result.returncode != 0 and damaged_artifacts(
+        f'{result.stdout}\n{result.stderr}', ws.target_dir(),
+    ):
+        result.stderr += (
+            '\nThe Rust build folder still has damaged files. Remove it with `mage storage '
+            'clean --area rust_builds --all`; the next build makes it again.\n'
+        )
+    return result
+
+
+def _run_cargo_once(
     arguments: List[str], prepared: Prepared, stream: bool,
 ) -> subprocess.CompletedProcess:
     command = [

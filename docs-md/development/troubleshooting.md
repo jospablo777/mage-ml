@@ -149,6 +149,13 @@ proxy, pass the browser's host through (`proxy_set_header Host $host;` in nginx)
 the address the browser uses in `MAGE_ALLOWED_ORIGINS`, for example
 `MAGE_ALLOWED_ORIGINS=https://mage.example.com`.
 
+## A Rust block fails with `Archive::children failed` or `file truncated`
+
+A build cut off by a crash, a power cut or a full disk can leave a compiled dependency
+short, and every block that links it then fails. MageML removes the files such an error
+names and builds again once. If the error repeats, remove the shared build folder with
+`mage storage clean --area rust_builds --all`; the next build makes it again.
+
 ## Using credential files in Docker
 
 If you have files containing secret credentials (e.g. GCP credentials JSON files), you’ll need to mount them as a volume so that those files appear in your running Docker container.
