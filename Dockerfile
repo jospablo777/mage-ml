@@ -55,6 +55,8 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/mage \
     MAGE_RUNTIME_CONSTRAINTS=/opt/mage/runtime-constraints.txt
 
 FROM runtime-base AS python-build
+# Inherited from runtime-base; repeated because hadolint checks pipes per stage.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # cmake builds librdkafka into the engine (mageml-engine).
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential cmake libkrb5-dev unixodbc-dev && \

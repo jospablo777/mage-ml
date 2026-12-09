@@ -112,6 +112,18 @@ class ContainerImageTest(unittest.TestCase):
         runtime = dockerfile.split('AS runtime\n', 1)[1].split('\nFROM ', 1)[0]
         self.assertRegex(runtime, rf'(?m)^(ENV |\s+){CONTAINER_ENV_VAR}=1\b')
 
+    def test_each_stage_that_pipes_sets_pipefail(self):
+        # hadolint (lint_docker_image.yml) checks each stage alone: SHELL inherited from an
+        # earlier stage does not count, and DL4006 failed every pull request that changed
+        # the Dockerfile.
+        for name in ('Dockerfile', 'lsp.Dockerfile'):
+            text = (REPO_ROOT / name).read_text(encoding='utf-8')
+            for stage in re.split(r'(?m)^FROM ', text)[1:]:
+                runs = re.findall(r'(?ms)^RUN .*?(?<!\\)$', stage)
+                if any('|' in run.replace('||', '') for run in runs):
+                    with self.subTest(file=name, stage=stage.splitlines()[0]):
+                        self.assertRegex(stage, r'(?m)^SHELL \[.*"pipefail"')
+
 
 class NfsClientTest(unittest.TestCase):
     """
