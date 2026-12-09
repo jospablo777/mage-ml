@@ -44,6 +44,7 @@ from mage_ai.shared.hash import merge_dict
 class BlockResource(GenericResource):
     create_requires = (('name', 'uuid', 'block_action_object'),)
     payload_nonempty = ('configuration', 'name', 'upstream_blocks')
+    payload_choices = dict(language=tuple(BlockLanguage), type=tuple(BlockType))
     payload_types = dict(
         callback_blocks=List[str],
         catalog=dict,
