@@ -132,6 +132,15 @@ machine only (localhost:6789)". Start it with `--host 0.0.0.0`, or set
 `MAGE_LISTEN_ADDRESS=0.0.0.0`, to answer other machines. Change the owner's default
 password first: anyone who reaches the server can try it.
 
+## `database is locked` in the editor or the logs
+
+The metadata database is SQLite, and a write that the disk holds for many seconds (a
+drive that stalls, a cloud volume out of burst credits) holds SQLite's lock. On a local
+file system MageML uses SQLite's write-ahead log, so reads do not wait for writes; on a
+network file system it cannot, and both reads and writes wait. If the error repeats, check
+the disk (`journalctl -k | grep -i nvme` on Linux), or move the database to PostgreSQL
+with `MAGE_DATABASE_CONNECTION_URL`.
+
 ## Using credential files in Docker
 
 If you have files containing secret credentials (e.g. GCP credentials JSON files), you’ll need to mount them as a volume so that those files appear in your running Docker container.

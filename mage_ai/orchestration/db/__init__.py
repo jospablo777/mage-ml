@@ -4,13 +4,14 @@ from functools import wraps
 from urllib.parse import parse_qs, quote_plus, urlparse
 
 import sqlalchemy
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import scoped_session, sessionmaker
 
 from mage_ai.orchestration.constants import DATABASE_CONNECTION_URL_ENV_VAR
 from mage_ai.orchestration.db.cache import CachingQuery, SessionWithCaching
 from mage_ai.orchestration.db.setup import get_postgres_connection_url
+from mage_ai.orchestration.db.sqlite import journal_mode, set_journal_mode
 from mage_ai.orchestration.db.utils import get_user_info_from_db_connection_url
 from mage_ai.settings import OTEL_EXPORTER_OTLP_ENDPOINT
 from mage_ai.settings.repo import get_variables_dir
@@ -56,15 +57,23 @@ if db_connection_url.startswith('postgresql'):
     db_kwargs['pool_size'] = 50
     db_kwargs['connect_args']['options'] = '-c timezone=utc'
 
+
+def _create_engine(url: str):
+    created = create_engine(url, **db_kwargs)
+    database = created.url.database
+    if created.url.get_backend_name() == 'sqlite' and database not in (None, '', ':memory:'):
+        mode = journal_mode(database)
+        event.listen(created, 'connect',
+                     lambda connection, _record: set_journal_mode(connection, mode))
+    return created
+
+
 try:
     # if OpenTelemetry is enabled, instrument SQLAlchemy
     if os.getenv('OTEL_EXPORTER_OTLP_ENDPOINT'):
         SQLAlchemyInstrumentor().instrument(enable_commenter=True, commenter_options={})
 
-    engine = create_engine(
-        db_connection_url,
-        **db_kwargs,
-    )
+    engine = _create_engine(db_connection_url)
     engine.connect()
 except SQLAlchemyError:
     engine.dispose()
@@ -74,10 +83,7 @@ except SQLAlchemyError:
             password,
             quote_plus(password),
         )
-        engine = create_engine(
-            db_connection_url,
-            **db_kwargs,
-        )
+        engine = _create_engine(db_connection_url)
 
 
 
