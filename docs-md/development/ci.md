@@ -118,6 +118,8 @@ Tests that run blocks restart the kernel in `beforeEach`.
 | `lint_docker_image.yml` | Pull requests that change the Dockerfile; manual | Dockerfile lint |
 | `publish_docker_image.yml` | Manual only | Builds the Docker image; pushes nowhere |
 | `release.yml` | Manual only | Builds and qualifies the wheels, then publishes after approval in the `release` environment |
+| `kernel_hunt.yml` | Manual only | Interrupts a plain ipykernel and runs again, hundreds of times on GitHub's runner, to tell an ipykernel fault from one in how MageML drives the kernel (`scripts/ci/kernel_hunt.py`) |
+| `stream_hunt.yml` | Manual only | Repeats a stream test that fails only on GitHub's runners, four at a time, with main's engine and wheels; keeps a failed run's logs |
 
 Changes to `docs/` alone start no workflow.
 
@@ -128,6 +130,7 @@ Changes to `docs/` alone start no workflow.
 | Lint changed files | pre-commit (ruff, isort, YAML, JSON, test names) on the changed files | 1 min | `uv run pre-commit run --files <files>` |
 | Rust extension | `cargo fmt --check`, `clippy -D warnings` (pedantic, [Rust style](rust-style.md)) and `cargo test` for ColumnAtlas, the `mage` command, the block SDK and the pipeline service | 2 min | the same cargo commands in `rust/column_atlas`, `mage_ai/data_preparation/models/block/rust/sdk` and `mage_ai/pipeline_services/service` |
 | Packaging | `uv lock --check`, `uv build --all-packages` | 8 min | the same commands |
+| Engine on Linux ARM64 | `cargo check` of the engine with the release's features on an ARM64 runner, when Rust changes: `c_char` is unsigned there, so code that builds on x86-64 and macOS can fail only in the release's ARM64 wheel | 4 min | a `linux/arm64` `rust:1.98` container |
 | Integration and MageML pipeline groups | Seven parallel jobs, each with only its services: see [Integration groups](#integration-groups) | 15 to 30 min each (90 min limit) | `make -C integration_tests ci-tests TESTS=... SERVICES=...`, below |
 | test_backend | Git tests, the unit tests, frontend unit tests, the frontend build, the Playwright tests, Storybook | 35 to 45 min (90 min limit) | see [Unit tests](#unit-tests) and [Browser tests](#browser-tests) |
 
@@ -214,6 +217,8 @@ Each row is a failure CI has had, what it looked like, and the rule that prevent
 | A test fails on some runs only, comparing the order of a service's answer | The test assumed an order the service does not promise (Feast's feature order differs between runs) | Assert what the contract promises: map by names, compare sets |
 | A streaming test hangs on Linux only | The helper forked the pipeline process; a process forked after its parent ran Polars can wait forever on its first Polars call | Start processes with `mage_ai.shared.processes.PROCESS_CONTEXT` (spawn), as Mage does |
 | GPU tests skip or fail | No GPU on runners | GPU tests run only with `MAGE_STUDY_GPU=1` |
+| A Kafka stream test finds its topic empty, now and then | The test sent messages stamped with a fixed date; Kafka's 7-day retention judges records by their own timestamps and deleted them when its 5-minute check fell between the send and the read (I-1048) | Stamp test messages near now, never a fixed date |
+| A test passes in every local run and fails in CI only | Timing on a loaded runner | Run it many times there with `stream_hunt.yml` (or `kernel_hunt.yml`); a test's failure message must say what it saw, not only that it timed out |
 
 ### Browser tests (Playwright)
 
@@ -231,6 +236,7 @@ Each row is a failure CI has had, what it looked like, and the rule that prevent
 | `uv lock --check` fails | `pyproject.toml` changed without `uv lock` | Run `uv lock` and commit `uv.lock` |
 | Clippy fails | Warnings are errors (`-D warnings`) | Run clippy with the same flags |
 | A Rust test fails only under load | A race, such as two threads loading the same ONNX model | Fix the race; the tests run threaded |
+| The daily audit fails with `yanked` | A crate version every lock pins was withdrawn (serde 1.0.229, I-1049) | `cargo update -p <crate>` in each lock; bump the published packages whose sources changed, as the release check says |
 
 ### Release workflow
 
@@ -239,6 +245,7 @@ Each row is a failure CI has had, what it looked like, and the rule that prevent
 | The contract job fails | The tag and the `pyproject.toml` version differ | Tag `v<version>` exactly |
 | Publishing is refused | The `github-pages` environment allows only `main` and `v*` tags | Run the workflow from the release tag |
 | Publishing waits | The `release` environment needs a reviewer's approval | Approve the run in GitHub |
+| macOS jobs cancelled after 15 minutes, no step run | GitHub had no macOS arm64 runner ("not acquired by Runner ... after multiple attempts") | Run the release again |
 
 ## Run the checks locally
 
