@@ -339,3 +339,35 @@ class SignInLimitTests(BaseApiTestCase):
             response = await self.sign_in('someone', 'guess')
             messages.append(response['error']['message'])
         self.assertEqual(messages[0], messages[1])
+
+
+class EmailCaseTest(BaseApiTestCase):
+    """Mail addresses are compared without case: a phone keyboard that capitalized the first
+    letter made the sign-in fail, and a second account could differ from another by case."""
+
+    async def sign_in(self, email, password='password'):
+        return await self.build_operation(
+            action=constants.CREATE,
+            payload=dict(session=dict(email=email, password=password)),
+            resource='sessions',
+            user=None,
+        ).execute()
+
+    async def test_an_email_signs_in_in_another_case(self):
+        user = create_user(email='analyst@example.com', password='password')
+        response = await self.sign_in('Analyst@Example.com')
+        self.assertIn('session', response, response)
+        token = Oauth2AccessToken.query.filter(Oauth2AccessToken.user_id == user.id).first()
+        self.assertIsNotNone(token)
+
+    async def test_a_second_account_in_another_case_is_refused(self):
+        create_user(email='owner@example.com', password='password')
+        response = await self.build_operation(
+            action=constants.CREATE,
+            payload=dict(user=dict(
+                email='OWNER@example.com', password='password1', password_confirmation='password1',
+                username='second_owner',
+            )),
+            resource='users',
+        ).execute()
+        self.assertIn('already taken', response['error']['message'])

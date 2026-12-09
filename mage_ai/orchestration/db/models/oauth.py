@@ -1,5 +1,5 @@
 import re
-from typing import Callable, List, Union
+from typing import Callable, List, Optional, Union
 
 from sqlalchemy import (
     JSON,
@@ -55,6 +55,21 @@ class User(BaseModel):
     created_permissions = relationship('Permission', back_populates='user')
     created_roles = relationship('Role', back_populates='user')
 
+    @classmethod
+    def with_email(cls, email: Optional[str]) -> Optional['User']:
+        """
+        The account of an email as typed, else of the same address in another case (a phone
+        keyboard capitalizes the first letter). Where accounts differ only in case, an
+        exact match is needed.
+        """
+        if not email:
+            return None
+        exact = cls.query.filter(cls.email == email).first()
+        if exact is not None:
+            return exact
+        matches = cls.query.filter(func.lower(cls.email) == email.strip().lower()).limit(2).all()
+        return matches[0] if len(matches) == 1 else None
+
     @validates('email')
     def validate_email_if_present(self, key, value):
         if not value:
@@ -63,10 +78,12 @@ class User(BaseModel):
                 value=value,
             ))
         else:
-            existing_email = User.query.filter(
-                User.email == value
-            ).one_or_none()
-            if self.email != value and existing_email is not None:
+            # Mail addresses are compared without case: Admin@example.com is
+            # admin@example.com's account, not a second one.
+            others = User.query.filter(func.lower(User.email) == value.lower())
+            if self.id is not None:
+                others = others.filter(User.id != self.id)
+            if others.first() is not None:
                 raise ValidationError(
                     'Email address is already in use. Please choose a different one.',
                     metadata=dict(

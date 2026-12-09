@@ -1,3 +1,5 @@
+from sqlalchemy import func
+
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
 from mage_ai.api.utils import get_access_for_roles
@@ -61,7 +63,7 @@ class UserResource(DatabaseResource):
             raise ApiError(error)
 
         if email:
-            user = User.query.filter(User.email == email).first()
+            user = User.query.filter(func.lower(User.email) == email.lower()).first()
             if user:
                 error.update(
                     {'message': f'Account with same email is already taken: {email}.'})

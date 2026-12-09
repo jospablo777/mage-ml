@@ -52,7 +52,7 @@ class SessionResource(BaseResource):
                 error.update({'message': 'Could not get email from oauth provider.'})
                 raise ApiError(error)
             else:
-                user = User.query.filter(User.email == email).first()
+                user = User.with_email(email)
                 if not user:  # noqa: E712
                     print('first user login, creating user.')
                     if not roles and OAUTH_DEFAULT_ACCESS:
@@ -126,7 +126,7 @@ class SessionResource(BaseResource):
             return self(oauth_token, user, **kwargs)
 
         if email:
-            user = User.query.filter(User.email == email).first()
+            user = User.with_email(email)
         elif username:
             user = User.query.filter(User.username == username).first()
         if not user or not user.password_hash:
