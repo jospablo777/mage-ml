@@ -117,3 +117,32 @@ class ProjectGitignoreTest(unittest.TestCase):
                 ['git', 'check-ignore', *names], cwd=folder, capture_output=True, text=True,
             ).stdout.split()
         self.assertEqual(ignored, names)
+
+
+class PrivateDatabaseTest(unittest.TestCase):
+    """The metadata database holds session tokens and password hashes. Under umask 022 or
+    002 it was readable by every account on the machine."""
+
+    def test_a_new_database_is_its_owners_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'mage-ai.db')
+            previous = os.umask(0o002)
+            try:
+                engine = db._create_engine(f'sqlite:///{path}')
+                with engine.begin() as connection:
+                    connection.execute(text('CREATE TABLE user (id INTEGER PRIMARY KEY)'))
+                engine.dispose()
+            finally:
+                os.umask(previous)
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_an_existing_database_and_its_log_are_made_private(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'mage-ai.db')
+            for name in (path, f'{path}-wal'):
+                with open(name, 'w'):
+                    pass
+                os.chmod(name, 0o644)
+            sqlite.make_private(path)
+            for name in (path, f'{path}-wal'):
+                self.assertEqual(os.stat(name).st_mode & 0o777, 0o600)

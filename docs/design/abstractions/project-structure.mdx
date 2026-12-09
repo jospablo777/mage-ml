@@ -113,7 +113,9 @@ Project-level data is stored in the `mage_data` directory, at the same level as 
     `mage-ai.db-wal` next to the file until SQLite moves them in, and reads do not wait
     for a commit. On a network file system (NFS, SMB, a FUSE mount), where the log is not
     safe, it keeps the rollback journal. `MAGE_SQLITE_JOURNAL_MODE` (`wal` or `delete`)
-    overrides the choice. To back the database up while MageML runs, use SQLite's backup
+    overrides the choice. The file holds session tokens and password hashes, so MageML
+    keeps it readable by its owner only (mode 600). To back the database up while MageML
+    runs, use SQLite's backup
     (`sqlite3 mage-ai.db ".backup copy.db"`); a plain file copy can miss what is in the log.
 - Block output: `mage_data/[project_folder]/pipelines/[pipeline_uuid]/.variables/`
 - Pipeline and block logs: `mage_data/[project_folder]/pipelines/[pipeline_uuid]/.logs/`

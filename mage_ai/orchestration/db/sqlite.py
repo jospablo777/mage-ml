@@ -78,6 +78,24 @@ def journal_mode(database: str) -> str:
     return 'wal' if file_system_is_local(folder) else 'delete'
 
 
+def make_private(database: str) -> None:
+    """
+    The database holds session tokens and password hashes: readable by its owner only, as
+    the secrets key is. SQLite gives its -wal and -shm files the database file's mode.
+    """
+    try:
+        os.close(os.open(database, os.O_CREAT | os.O_RDWR, 0o600))
+    except OSError:
+        return
+    for path in (database, *(database + suffix for suffix in ('-wal', '-shm', '-journal'))):
+        try:
+            status = os.stat(path)
+            if status.st_uid == os.getuid() and status.st_mode & 0o077:
+                os.chmod(path, status.st_mode & 0o700)
+        except OSError:
+            continue
+
+
 def set_journal_mode(connection, mode: str) -> Optional[str]:
     """
     Sets mode on a new connection and returns the mode in force. Switching an existing
