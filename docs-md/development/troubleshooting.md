@@ -125,6 +125,13 @@ When attempting to connect to MageML with a port _other_ than `6789`, the browse
 
 Instead, use `127.0.0.1:port` to connect to MageML.
 
+## MageML does not answer from another machine
+
+`mage start` answers on this machine only, and its log says so: "MageML answers on this
+machine only (localhost:6789)". Start it with `--host 0.0.0.0`, or set
+`MAGE_LISTEN_ADDRESS=0.0.0.0`, to answer other machines. Change the owner's default
+password first: anyone who reaches the server can try it.
+
 ## Using credential files in Docker
 
 If you have files containing secret credentials (e.g. GCP credentials JSON files), you’ll need to mount them as a volume so that those files appear in your running Docker container.

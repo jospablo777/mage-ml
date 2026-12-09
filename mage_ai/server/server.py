@@ -83,6 +83,7 @@ from mage_ai.server.events.stream import EventStreamHandler
 from mage_ai.server.file_observer import watch_metadata
 from mage_ai.server.kernel_output_parser import for_runs, parse_output_message
 from mage_ai.server.kernel_watch import KernelWatch
+from mage_ai.server.listen import listen_host, reach_message
 from mage_ai.server.logger import Logger
 from mage_ai.server.scheduler_manager import (
     SCHEDULER_AUTO_RESTART_INTERVAL,
@@ -736,10 +737,8 @@ async def main(
         gateway.start(host, port, upstream_port)
         logger.info(f'The Rust gateway serves port {port} for the server on {upstream_port}.')
     else:
-        app.listen(
-            port,
-            address=host if host != 'localhost' else None,
-        )
+        app.listen(port, address=host)
+    logger.info(reach_message(host, port))
 
     host = host or 'localhost'
     url = f'http://{host}:{port}'
@@ -958,7 +957,7 @@ def start_server(
     from mage_ai.shared.open_files import raise_open_files_limit
 
     raise_open_files_limit()
-    host = host if host else None
+    host = listen_host(host)
     port = port if port else DATA_PREP_SERVER_PORT
     project = project if project else None
 

@@ -138,7 +138,8 @@ RUN mkdir -p /tmp/rust-warmup/transformers && \
 # Cargo extracts crate sources again from registry/cache when a block needs them. Shipped
 # sources carry the crates' own Cargo.lock files, which scanners report as vulnerable
 # dependencies of the image.
-ENV MAGE_DATA_DIR=/home/src/mage_data \
+ENV MAGE_CONTAINER=1 \
+    MAGE_DATA_DIR=/home/src/mage_data \
     PYTHONPATH=/home/src
 WORKDIR /home/src
 EXPOSE 6789 7789

@@ -120,10 +120,15 @@ def local_logs_dir() -> Optional[str]:
 def start(host: Optional[str], port: int, upstream_port: int) -> subprocess.Popen:
     """
     Starts the gateway on host:port for the server on 127.0.0.1:upstream_port and waits
-    until it accepts connections. Without a host (or with localhost) it listens on every
-    interface, as the server does. It stops when this process exits.
+    until it accepts connections. Without a host it listens on every interface; localhost is
+    this machine only (listen.listen_host decides which). It stops when this process exits.
     """
-    listen_host = '0.0.0.0' if host in (None, '', 'localhost') else host
+    if not host:
+        listen_host = '0.0.0.0'
+    elif host == 'localhost':
+        listen_host = '127.0.0.1'
+    else:
+        listen_host = host
     listen = f'[{listen_host}]:{port}' if ':' in listen_host else f'{listen_host}:{port}'
     shadow, environment = shadow_settings()
     process = subprocess.Popen([

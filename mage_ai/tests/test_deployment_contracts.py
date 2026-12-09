@@ -103,6 +103,15 @@ class ContainerImageTest(unittest.TestCase):
         self.assertEqual(MAGE_CONTAINER_IMAGE_ENV_VAR, 'MAGE_CONTAINER_IMAGE')
         self.assertIn('os.getenv(MAGE_CONTAINER_IMAGE_ENV_VAR)', text)
 
+    def test_the_image_answers_on_every_interface(self):
+        # Without the marker, `mage start` in the image answers on localhost only, and on
+        # runtimes without /.dockerenv (containerd, ECS Fargate) published ports reach nothing.
+        from mage_ai.server.listen import CONTAINER_ENV_VAR
+
+        dockerfile = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+        runtime = dockerfile.split('AS runtime\n', 1)[1].split('\nFROM ', 1)[0]
+        self.assertRegex(runtime, rf'(?m)^(ENV |\s+){CONTAINER_ENV_VAR}=1\b')
+
 
 class NfsClientTest(unittest.TestCase):
     """
