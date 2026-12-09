@@ -17,6 +17,7 @@ from mage_ai.data_preparation.models.file import ensure_file_is_in_project
 from mage_ai.data_preparation.repo_manager import get_project_uuid
 from mage_ai.orchestration.constants import Entity
 from mage_ai.orchestration.db.models.oauth import Oauth2Application
+from mage_ai.server.origin import origin_allowed, refusal_message
 from mage_ai.settings import (
     DISABLE_TERMINAL,
     REQUIRE_USER_AUTHENTICATION,
@@ -247,7 +248,10 @@ class TerminalWebsocketServer(terminado.TermSocket):
         return next(iter(self.term_manager.shell_command))
 
     def check_origin(self, origin):
-        return True
+        if origin_allowed(origin, self.request.host):
+            return True
+        self._logger.warning(refusal_message(origin))
+        return False
 
     def on_pty_read(self, text):
         """Data read from pty; send to frontend"""

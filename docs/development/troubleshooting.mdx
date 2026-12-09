@@ -143,6 +143,14 @@ network file system it cannot, and both reads and writes wait. If the error repe
 the disk (`journalctl -k | grep -i nvme` on Linux), or move the database to PostgreSQL
 with `MAGE_DATABASE_CONNECTION_URL`.
 
+## "This request came from a page at ..., which is not this MageML server"
+
+MageML takes writes and editor or terminal connections signed by your sign-in only from
+its own pages, so a page on another port or subdomain cannot act as you. Behind a reverse
+proxy, pass the browser's host through (`proxy_set_header Host $host;` in nginx), or list
+the address the browser uses in `MAGE_ALLOWED_ORIGINS`, for example
+`MAGE_ALLOWED_ORIGINS=https://mage.example.com`.
+
 ## Using credential files in Docker
 
 If you have files containing secret credentials (e.g. GCP credentials JSON files), you’ll need to mount them as a volume so that those files appear in your running Docker container.

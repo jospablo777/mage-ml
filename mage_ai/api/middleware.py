@@ -13,6 +13,7 @@ from mage_ai.server.api.constants import (
     HEADER_OAUTH_TOKEN,
     URL_PARAMETER_API_KEY,
 )
+from mage_ai.server.origin import SAFE_METHODS, origin_allowed, refusal_message
 from mage_ai.settings import OAUTH2_APPLICATION_CLIENT_ID, REQUIRE_USER_AUTHENTICATION
 from mage_ai.shared.requests import get_bearer_auth_token_from_headers
 
@@ -40,6 +41,13 @@ def user_from_cookie(cookie_header: str):
 class OAuthMiddleware(RequestHandler):
     def initialize(self, **kwargs) -> None:
         self.bypass_oauth_check = kwargs.get('bypass_oauth_check', False)
+
+    def __cross_origin_write(self) -> bool:
+        # The cookie goes with requests from every page of the same site, other ports and
+        # subdomains included; a write it signs must come from this server's pages.
+        return self.request.method not in SAFE_METHODS and not origin_allowed(
+            self.request.headers.get('Origin'), self.request.host,
+        )
 
     def prepare(self):
         self.request.__setattr__('current_user', None)
@@ -108,6 +116,12 @@ class OAuthMiddleware(RequestHandler):
                         token_from_header,
                     )
                     should_check = True
+                elif COOKIE_OAUTH_TOKEN in cookies and self.__cross_origin_write():
+                    origin = self.request.headers.get('Origin')
+                    error = dict(ApiError.UNAUTHORIZED_ACCESS)
+                    error.update(message=refusal_message(origin), type='cross_origin')
+                    self.request.__setattr__('error', error)
+                    self.set_status(error['code'])
                 elif COOKIE_OAUTH_TOKEN in cookies:
                     # A cookie that does not decode (another JWT_SECRET, a cut value) is an
                     # invalid token, which signs the user in again; it answered 500.

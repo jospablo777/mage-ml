@@ -51,6 +51,7 @@ from mage_ai.server.execution_manager import (
 from mage_ai.server.kernel_output_parser import DataType
 from mage_ai.server.kernels import DEFAULT_KERNEL_NAME, KernelName
 from mage_ai.server.logger import Logger
+from mage_ai.server.origin import origin_allowed, refusal_message
 from mage_ai.server.utils.output_display import (
     add_execution_code,
     add_internal_output_info,
@@ -234,7 +235,10 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
             return False
 
     def check_origin(self, origin):
-        return True
+        if origin_allowed(origin, self.request.host):
+            return True
+        logger.warning(refusal_message(origin))
+        return False
 
     def init_kernel_client(self, kernel_name) -> KernelClient:
         if kernel_name != get_active_kernel_name():

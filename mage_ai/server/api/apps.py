@@ -25,6 +25,7 @@ from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 from mage_ai.apps import isolation
 from mage_ai.apps.data_apps import public_base as isolation_base
 from mage_ai.server.api.constants import COOKIE_OAUTH_TOKEN
+from mage_ai.server.origin import origin_allowed
 from mage_ai.settings import REQUIRE_USER_AUTHENTICATION
 
 CHECKED = 'signed_in_checked'
@@ -282,7 +283,7 @@ class AppProxyHandler(tornado.websocket.WebSocketHandler):
     # ------------------------------------------------------------ websockets
 
     def check_origin(self, origin: str) -> bool:
-        return urlparse(origin).netloc == self.request.host
+        return origin_allowed(origin, self.request.host)
 
     def select_subprotocol(self, subprotocols):
         self.offered = list(subprotocols)
