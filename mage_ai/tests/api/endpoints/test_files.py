@@ -1,4 +1,5 @@
 import os
+import tempfile
 import urllib.parse
 from unittest.mock import patch
 
@@ -164,3 +165,45 @@ build_create_endpoint_tests(
         ('mage_ai.settings.platform.project_platform_activated', lambda: True),
     ],
 )
+
+
+class FileOutsideProjectTest(BaseAPIEndpointTest):
+    """Create and rename stay in the project; reading and deleting by path must too."""
+
+    def setUp(self):
+        super().setUp()
+        self.outside = tempfile.TemporaryDirectory(prefix='mage-outside-')
+        self.addCleanup(self.outside.cleanup)
+        self.target = os.path.join(self.outside.name, 'orders.csv')
+        with open(self.target, 'w') as file:
+            file.write('id\n1\n')
+
+    def paths(self):
+        relative = os.path.relpath(self.target, self.repo_path)
+        return [self.target, relative]
+
+    async def operate(self, action, pk):
+        from mage_ai.api.operations.base import BaseOperation
+
+        return await BaseOperation(
+            action=action, pk=urllib.parse.quote(pk, safe=''), resource='files', user=None,
+        ).execute()
+
+    async def test_a_file_outside_the_project_is_not_deleted(self):
+        from mage_ai.api.operations.constants import OperationType
+
+        for pk in self.paths():
+            with self.subTest(pk=pk):
+                response = await self.operate(OperationType.DELETE, pk)
+                self.assertIsNotNone(response.get('error'))
+                self.assertIn('not in the project', response['error']['message'])
+                self.assertTrue(os.path.exists(self.target))
+
+    async def test_a_file_outside_the_project_is_not_read(self):
+        from mage_ai.api.operations.constants import OperationType
+
+        for pk in self.paths():
+            with self.subTest(pk=pk):
+                response = await self.operate(OperationType.DETAIL, pk)
+                self.assertIsNotNone(response.get('error'))
+                self.assertIn('not in the project', response['error']['message'])
