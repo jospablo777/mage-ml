@@ -24,6 +24,9 @@ TEST_DB = f"test{os.getenv('PYTEST_XDIST_WORKER', '')}.db"
 db_connection_url = os.getenv(DATABASE_CONNECTION_URL_ENV_VAR)
 db_kwargs = dict(
     connect_args={},
+    # A failed query's error showed its bound values (session tokens, emails) in the editor
+    # and the logs.
+    hide_parameters=True,
     pool_pre_ping=True,
 )
 
