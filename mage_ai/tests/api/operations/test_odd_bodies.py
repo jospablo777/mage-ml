@@ -83,6 +83,20 @@ class OddBodiesTest(BaseApiTestCase):
                 self.assertEqual(code, 400, response)
                 self.assertEqual(response['error']['message'], message)
 
+    async def test_a_value_outside_the_declared_choices_is_a_400(self):
+        # A pipeline of type "nonsense" was stored and then answered 500 on every read.
+        for action in (constants.CREATE, constants.UPDATE):
+            with self.subTest(action=action):
+                code, response = await self.answer(
+                    action=action, resource='pipelines', pk='p',
+                    payload={'pipeline': {'name': 'orders', 'type': 'nonsense'}})
+                self.assertEqual(code, 400, response)
+                self.assertEqual(
+                    response['error']['message'],
+                    'type is one of integration, databricks, python, pyspark, streaming, '
+                    "execution_framework, not 'nonsense'.",
+                )
+
     async def test_a_blank_name_is_a_400(self):
         for resource, payload, message in (
             ('pipelines', {'pipeline': {'name': ''}}, 'name cannot be blank.'),
@@ -199,7 +213,7 @@ class OddBodiesTest(BaseApiTestCase):
             payload={'pipeline': {'name': 123}},
         )
         self.assertEqual(code, 400, response)
-        self.assertIn('name has the wrong type (a number)', response['error']['message'])
+        self.assertEqual(response['error']['message'], 'name is text, not a number.')
 
     def test_errors_from_what_the_request_asked_for(self):
         path = os.path.join('a', 'b')

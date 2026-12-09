@@ -253,6 +253,12 @@ class BaseOperation:
                 error = ApiError(dict(ApiError.RESOURCE_INVALID))
                 error.message = f'{key} cannot be {"null" if value is None else "blank"}.'
                 raise error
+        for key, choices in resource_class.payload_choices.items():
+            value = member.get(key)
+            if value is not None and value not in choices:
+                error = ApiError(dict(ApiError.RESOURCE_INVALID))
+                error.message = f'{key} is one of {", ".join(choices)}, not {value!r}.'
+                raise error
         for key, expected in types.items():
             value = member.get(key)
             if value is None:
