@@ -113,6 +113,34 @@ class OutputsTest(WorkerTestCase):
         self.assertIs(type(back['embedding'][0][0]), float)
         self.assertIs(type(back['nested'][0][1]), list)
 
+    def test_object_ints_and_times_of_several_zones_cross_as_they_are(self):
+        # pandas read ints beside a missing value back from Arrow as floats
+        # (9007199254740993 became 9007199254740992.0), and Arrow keeps one zone per column.
+        import datetime
+
+        central = datetime.timezone(datetime.timedelta(hours=-6))
+        frame = pd.DataFrame({
+            'order_id': pd.Series([9007199254740993, None, 1234567890123456789], dtype=object),
+            'placed_at': pd.Series([
+                datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc),
+                datetime.datetime(2026, 1, 1, tzinfo=central),
+                None,
+            ], dtype=object),
+        })
+        frame.index = pd.Index(['a', 'b', 'c'], name='key')
+        record = self.write(frame, 'objects')
+        self.assertEqual((record['kind'], record['format']), ('frame', 'ipc'))
+        back = worker.read_input(record)
+        pd.testing.assert_frame_equal(back, frame)
+        self.assertEqual([v.utcoffset() for v in back['placed_at'][:2]],
+                         [datetime.timedelta(0), datetime.timedelta(hours=-6)])
+
+    def test_ints_beside_floats_keep_each_value(self):
+        frame = pd.DataFrame({'amount': pd.Series([1, 2.5, None], dtype=object)})
+        back = worker.read_input(self.write(frame, 'numbers'))
+        self.assertEqual(back['amount'].tolist(), [1, 2.5, None])
+        self.assertIs(type(back['amount'][0]), int)
+
     def test_lists_arrow_would_change_stay_a_pickle_and_arrays_stay_arrays(self):
         for name, column in (
             ('dicts', [[{'a': 1}], [{'b': 2}]]),
