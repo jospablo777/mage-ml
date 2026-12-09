@@ -3,7 +3,6 @@ Stream samples for the editor: files of JSON lines next to the pipeline, and blo
 them with the service engine's Python worker.
 """
 import json
-import shutil
 import textwrap
 import unittest
 from pathlib import Path
@@ -13,6 +12,7 @@ from mage_ai.data_preparation.models.constants import PipelineType
 from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.streaming import sample_runner, samples
 from mage_ai.tests.base_test import DBTestCase
+from mage_ai.tests.shared.r_utils import requires_r
 
 SOURCE = '''
 connector_type: kafka
@@ -391,7 +391,7 @@ class RustSampleRunTest(StreamSampleTestCase):
         self.assertIn(dict(block_uuid=python.uuid, line='python first'), result['logs'])
 
 
-@unittest.skipUnless(shutil.which('Rscript'), 'needs Rscript, with arrow and jsonlite')
+@requires_r('arrow', 'jsonlite')
 class RSampleRunTest(StreamSampleTestCase):
     """R stream blocks run on samples in mageml::serve_stream, as services run them."""
 

@@ -1,4 +1,3 @@
-import shutil
 import textwrap
 import unittest
 from pathlib import Path
@@ -12,6 +11,7 @@ from mage_ai.data_preparation.models.constants import BlockLanguage, PipelineTyp
 from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.streaming.sources.base import SourceConsumeMethod
 from mage_ai.tests.base_test import DBTestCase
+from mage_ai.tests.shared.r_utils import requires_r
 
 
 class FakeSource:
@@ -202,7 +202,7 @@ class StreamingPipelineExecutorTest(StreamRunCase):
         self.assertEqual(sinks['sink'].batches,
                          [[dict(id=1, rust=True), dict(id=2, rust=True)]])
 
-    @unittest.skipUnless(shutil.which('Rscript'), 'needs Rscript, with arrow and jsonlite')
+    @requires_r('arrow', 'jsonlite')
     def test_r_transformers_run_in_their_programs(self):
         self.pipeline = Pipeline.create(
             self._testMethodName, repo_path=self.repo_path, pipeline_type=PipelineType.STREAMING,
@@ -408,7 +408,7 @@ class KeyedStateRunTest(StreamRunCase):
     def test_rust_blocks_count_across_batches(self):
         self.assertEqual(self.counts(BlockLanguage.RUST), self.EXPECTED)
 
-    @unittest.skipUnless(shutil.which('Rscript'), 'needs Rscript, with arrow and jsonlite')
+    @requires_r('arrow', 'jsonlite')
     def test_r_blocks_count_across_batches(self):
         self.assertEqual(self.counts(BlockLanguage.R), self.EXPECTED)
 
