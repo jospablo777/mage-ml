@@ -44,21 +44,32 @@ jobs:
         run: pip install "uv==${{ env.UV_VERSION }}"
       # The same keys as Build and test's native and engine jobs: their builds of these
       # sources, kept a week (scripts/ci/reuse_artifact.sh).
+      # Built by Build and test for these sources. A hunt started with a push waits for that
+      # run's build, at most an hour, instead of failing at once.
       - name: Get the wheels and the engine main built
+        timeout-minutes: 70
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          get() {
+            for attempt in $(seq 1 60); do
+              scripts/ci/reuse_artifact.sh "$1" "$2" && return 0
+              echo "Waiting for Build and test to keep $1 ($attempt of 60)."
+              sleep 60
+            done
+            return 1
+          }
           wheels=$(printf '%s %s %s %s %s v1' "$(git rev-parse HEAD:rust/column_atlas)" \
             "$(git rev-parse HEAD:rust/mageml_cli)" \
             "$(git rev-parse HEAD:mage_ai/pipeline_services/service/crates)" \
             "$(git rev-parse HEAD:mage_ai/data_preparation/models/block/rust/sdk)" \
             "$RUST_VERSION" | sha256sum | cut -c1-16)
-          scripts/ci/reuse_artifact.sh "native-wheels-$wheels" "$RUNNER_TEMP/native-wheels"
+          get "native-wheels-$wheels" "$RUNNER_TEMP/native-wheels"
           features=$(python3 -c "from integration_tests.exported_services import STREAM_FEATURES; print(STREAM_FEATURES)")
           engine=$(printf '%s %s %s %s v1' "$(git rev-parse HEAD:mage_ai/pipeline_services/service)" \
             "$RUST_VERSION" release "$features" | sha256sum | cut -c1-16)
           folder=mage_ai/pipeline_services/service/target/streams/release
-          scripts/ci/reuse_artifact.sh "engine-streams-$engine" "$folder"
+          get "engine-streams-$engine" "$folder"
           chmod +x "$folder/mage-service"
           echo "MAGE_TEST_STREAM_RELEASE=1" >> "$GITHUB_ENV"
           echo "MAGE_TEST_SERVICE_BINARY=$GITHUB_WORKSPACE/$folder/mage-service" >> "$GITHUB_ENV"
