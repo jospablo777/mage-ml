@@ -1,0 +1,87 @@
+name: Stream hunt
+
+# The two stream failures that happen only on GitHub's runners (K1, K2): a Kafka stream with
+# a Python block that starts and then reads nothing (I-1048), and a PostgreSQL CDC export
+# whose row written while it was stopped never arrives after its restart (I-360). Each runs
+# here many times, four at a time as the integration group runs them, with the engine and
+# wheels main's last run built. Run by hand; each test in its own job.
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: Runs of each test
+        default: "40"
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUST_VERSION: "1.98.0"
+  UV_VERSION: "0.11.29"
+
+jobs:
+  hunt:
+    name: Stream hunt (${{ matrix.id }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: kafka-route
+            services: kafka
+            test: integration_tests/kafka/test_sink_metadata.py::test_metadata_routes_messages_with_their_keys_and_times
+          - id: postgres-cdc-restart
+            services: postgres
+            test: integration_tests/streaming/test_exported_postgres_cdc.py::test_changes_reach_a_table_exactly_and_a_restart_continues
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: pip install "uv==${{ env.UV_VERSION }}"
+      # The same keys as Build and test's native and engine jobs: their builds of these
+      # sources, kept a week (scripts/ci/reuse_artifact.sh).
+      - name: Get the wheels and the engine main built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          wheels=$(printf '%s %s %s %s %s v1' "$(git rev-parse HEAD:rust/column_atlas)" \
+            "$(git rev-parse HEAD:rust/mageml_cli)" \
+            "$(git rev-parse HEAD:mage_ai/pipeline_services/service/crates)" \
+            "$(git rev-parse HEAD:mage_ai/data_preparation/models/block/rust/sdk)" \
+            "$RUST_VERSION" | sha256sum | cut -c1-16)
+          scripts/ci/reuse_artifact.sh "native-wheels-$wheels" "$RUNNER_TEMP/native-wheels"
+          features=$(python3 -c "from integration_tests.exported_services import STREAM_FEATURES; print(STREAM_FEATURES)")
+          engine=$(printf '%s %s %s %s v1' "$(git rev-parse HEAD:mage_ai/pipeline_services/service)" \
+            "$RUST_VERSION" release "$features" | sha256sum | cut -c1-16)
+          folder=mage_ai/pipeline_services/service/target/streams/release
+          scripts/ci/reuse_artifact.sh "engine-streams-$engine" "$folder"
+          chmod +x "$folder/mage-service"
+          echo "MAGE_TEST_STREAM_RELEASE=1" >> "$GITHUB_ENV"
+          echo "MAGE_TEST_SERVICE_BINARY=$GITHUB_WORKSPACE/$folder/mage-service" >> "$GITHUB_ENV"
+      - name: Install dependencies
+        run: |
+          uv sync --locked --group dev --extra postgres --extra streaming \
+            --no-install-package mageml-engine --no-install-package column-atlas-native \
+            --no-install-package mageml-cli
+          uv pip install --python .venv/bin/python --no-deps "$RUNNER_TEMP"/native-wheels/*.whl
+          # Repeats the test; installed for the hunt only.
+          uv pip install --python .venv/bin/python pytest-repeat
+      - name: Start ${{ matrix.services }}
+        timeout-minutes: 15
+        run: make -C integration_tests up SERVICES="${{ matrix.services }}"
+      - name: Run the test ${{ inputs.count }} times, four at a time
+        run: >-
+          make -C integration_tests ci-tests TESTS="${{ matrix.test }}"
+          REPORT=hunt-${{ matrix.id }}.xml
+          PYTEST_ARGS='-n 4 -v --timeout=900 --count=${{ inputs.count }} -p no:randomly'
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: stream-hunt-${{ matrix.id }}
+          path: integration_tests/hunt-${{ matrix.id }}.xml
+          retention-days: 14
