@@ -38,6 +38,14 @@ def get_memory() -> Tuple[float, float, float]:
     # Define MB conversion factor (1024 * 1024)
     mb_factor = 1024 * 1024
 
+    # This process's control group: a container's, or a systemd service's, whose limit the
+    # files at the root of /sys/fs/cgroup do not show.
+    from mage_ai.shared import cgroups
+
+    limit, used = cgroups.memory_limit(), cgroups.memory_used()
+    if limit is not None and used is not None:
+        return (limit - used) / mb_factor, used / mb_factor, limit / mb_factor
+
     # Try to read from cgroup files first (for containerized environments)
     try:
         # Try cgroup v1 paths first

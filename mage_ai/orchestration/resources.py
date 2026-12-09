@@ -145,12 +145,21 @@ def request_of(block) -> Request:
 
 
 def _host_memory() -> int:
+    """
+    80 % of what this process may use: the machine's memory, or its control group's limit
+    when lower. In a container limited to 4 GB on a 64 GB host, blocks were admitted as if
+    51 GB were free, and the kernel killed them instead.
+    """
+    from mage_ai.shared import cgroups
+
     try:
         import psutil
 
-        return int(psutil.virtual_memory().total * 0.8)
+        total = psutil.virtual_memory().total
     except Exception:
         return 0
+    limit = cgroups.memory_limit()
+    return int(min(total, limit or total) * 0.8)
 
 
 def _host_cpus() -> int:

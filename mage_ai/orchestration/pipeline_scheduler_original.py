@@ -87,6 +87,21 @@ logger = Logger().new_server_logger(__name__)
 # this module, such as the notebook's pipeline runs on macOS.
 
 
+
+def _crash_cause(metrics: Dict) -> str:
+    """Why a block's process died, when the control group's counter of out-of-memory kills
+    says: the kernel kills such a process without a word in its log."""
+    from mage_ai.shared import cgroups
+
+    before, now = metrics.get('oom_kills'), cgroups.oom_kills()
+    if before is None or now is None or now <= before:
+        return ('It may run out of memory or crash in native code; its logs show how far it '
+                'got.')
+    limit = cgroups.memory_limit()
+    where = f' (the limit here is {limit / 2**30:.1f} GiB)' if limit else ''
+    return (f'The last time, the system stopped it for using more memory than it could have'
+            f'{where}. Give the block less data at once or more memory.')
+
 class PipelineScheduler:
     def __init__(
         self,
@@ -856,6 +871,11 @@ class PipelineScheduler:
         metrics = dict(block_run.metrics or {})
         if launcher:
             metrics['launched_by'] = launcher
+        from mage_ai.shared import cgroups
+
+        oom_kills = cgroups.oom_kills()
+        if oom_kills is not None:
+            metrics['oom_kills'] = oom_kills
         block = self.pipeline.get_block(block_run.block_uuid)
         try:
             request = resources.request_of(block) if block else resources.Request()
@@ -1226,8 +1246,7 @@ class PipelineScheduler:
             if message is None and int(metrics.get('crashes') or 0) >= BLOCK_RUN_MAX_CRASHES:
                 message = (
                     f'The process died while this block ran, {metrics["crashes"]} times. '
-                    'It may run out of memory or crash in native code; its logs show how '
-                    'far it got.'
+                    + _crash_cause(metrics)
                 )
             # Conditional: a plain update set a block run completed meanwhile back to INITIAL
             # and the block ran a second time; in the soak test an exporter wrote its rows

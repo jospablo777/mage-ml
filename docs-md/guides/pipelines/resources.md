@@ -21,7 +21,8 @@ resources:
   limits:              # shared limits, across every pipeline of the project
     warehouse: 4       # at most 4 block runs that use the warehouse at a time
     gpu_host: 1
-  memory: 48GiB        # memory for block runs per scheduler (default: 80% of its RAM)
+  memory: 48GiB        # memory for block runs per scheduler (default: 80% of its RAM,
+                       # or of its container's or service's memory limit when lower)
   cpus: 16             # CPUs for block runs per scheduler (default: the CPUs it may use)
   gpus: [0, 1]         # GPU devices block runs get one by one (or a count: gpus: 2)
 ```
@@ -91,7 +92,10 @@ A request that can never fit fails the block run at once, with the reason:
   resources.
 - Declared amounts are what the scheduler counts. They aren't enforced limits on the
   process: a block that uses more memory than it declares still can. Set container or
-  Kubernetes limits for that.
+  Kubernetes limits for that. When the kernel stops a block's process for memory, the
+  block run's error says so and names the limit.
+- Run as a systemd service with `MemoryMax`, MageML needs `OOMPolicy=continue` in the
+  unit: with systemd's default, one block stopped for memory stops the whole service.
 - Thread settings apply to libraries that start their thread pools after the block run
   starts. A library the worker process loaded and used before keeps its pool.
 - Notebook runs don't wait for resources.
