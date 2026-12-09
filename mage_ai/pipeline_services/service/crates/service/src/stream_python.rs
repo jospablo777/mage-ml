@@ -302,14 +302,11 @@ fn request_line(
         .map_err(|e| serde::ser::Error::custom(format!("a message is not UTF-8 text: {e}")))
 }
 
-fn to_batch(messages: &[Box<RawValue>], partition: u32) -> Result<RecordBatch, TransformError> {
+/// A block's outputs as a batch, each message's JSON text copied once, from the reply.
+fn to_batch(messages: &[&RawValue], partition: u32) -> Result<RecordBatch, TransformError> {
     let mut builder = EnvelopeBuilder::new();
     for message in messages {
-        builder.push(&Envelope {
-            value: message.get().as_bytes().to_vec(),
-            partition,
-            ..Envelope::default()
-        });
+        builder.push_value(message.get().as_bytes(), partition);
     }
     builder
         .finish()
@@ -348,14 +345,17 @@ struct StreamRequest<'a> {
     broadcast_versions: Option<&'a BTreeMap<String, u64>>,
 }
 
+/// The worker's reply. Its outputs borrow their JSON text from the reply instead of a copy
+/// per message (I-970: 0.9.0's Python stream blocks still moved 2.6% fewer messages than
+/// 0.7.0's).
 #[derive(Deserialize)]
-struct StreamReply {
+struct StreamReply<'a> {
     #[serde(default)]
     ok: bool,
     #[serde(default)]
     error: Value,
-    #[serde(default)]
-    outputs: BTreeMap<String, Vec<Box<RawValue>>>,
+    #[serde(default, borrow)]
+    outputs: BTreeMap<String, Vec<&'a RawValue>>,
     /// Messages that failed on their own, by their row in the batch.
     #[serde(default)]
     failures: Vec<Failure>,

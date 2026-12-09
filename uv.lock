@@ -1377,7 +1377,7 @@ wheels = [
 
 [[package]]
 name = "column-atlas-native"
-version = "0.2.8"
+version = "0.2.9"
 source = { editable = "rust/column_atlas" }
 
 [[package]]
@@ -5279,12 +5279,12 @@ dev = [
 
 [[package]]
 name = "mageml-cli"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "rust/mageml_cli" }
 
 [[package]]
 name = "mageml-engine"
-version = "0.2.6"
+version = "0.2.7"
 source = { editable = "packages/mageml-engine" }
 
 [[package]]

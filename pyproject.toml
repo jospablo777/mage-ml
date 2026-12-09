@@ -22,9 +22,9 @@ dependencies = [
   "cachetools",
   "click>=8.3.3",
   # ColumnAtlas, the block output explorer: a Rust extension built from rust/column_atlas.
-  "column-atlas-native==0.2.8",
+  "column-atlas-native==0.2.9",
   # The mage command's Rust front end (rust/mageml_cli, mage_ai/cli/launch.py).
-  "mageml-cli==0.1.0",
+  "mageml-cli==0.1.1",
   "Faker>=40.41",
   "GitPython>=3.2,<4",
   "Jinja2>=3.1.6",

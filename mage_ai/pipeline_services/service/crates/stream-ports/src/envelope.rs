@@ -175,6 +175,19 @@ impl EnvelopeBuilder {
                 .sum::<usize>();
     }
 
+    /// A message that is its value alone (no key, headers, position or time), from bytes
+    /// borrowed: a block's outputs, copied once into the batch instead of first into an
+    /// [`Envelope`].
+    pub fn push_value(&mut self, value: &[u8], partition: u32) {
+        self.keys.append_null();
+        self.values.append_value(value);
+        self.headers.append(true);
+        self.partitions.append_value(partition);
+        self.positions.append_null();
+        self.timestamps.append_null();
+        self.bytes += value.len();
+    }
+
     pub fn len(&self) -> usize {
         self.values.len()
     }
@@ -262,6 +275,31 @@ pub fn read_envelope(batch: &RecordBatch) -> Result<Vec<Envelope>, ArrowError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_pushed_alone_reads_back_as_an_envelope_with_only_its_value() {
+        let mut builder = EnvelopeBuilder::new();
+        builder.push_value(br#"{"id":1}"#, 3);
+        builder.push(&Envelope {
+            key: Some(b"k".to_vec()),
+            value: b"2".to_vec(),
+            partition: 3,
+            position: Some(7),
+            ..Envelope::default()
+        });
+        assert_eq!(builder.bytes(), 8 + 1 + 1);
+        let read = read_envelope(&builder.finish().unwrap()).unwrap();
+        assert_eq!(
+            read[0],
+            Envelope {
+                value: br#"{"id":1}"#.to_vec(),
+                partition: 3,
+                ..Envelope::default()
+            }
+        );
+        assert_eq!(read[1].key.as_deref(), Some(&b"k"[..]));
+        assert_eq!(read[1].position, Some(7));
+    }
 
     #[test]
     fn messages_round_trip_with_ordered_duplicate_headers() {
