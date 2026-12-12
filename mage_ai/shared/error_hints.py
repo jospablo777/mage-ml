@@ -148,10 +148,22 @@ def _missing_submodule_hint(name: str, repo_path: Optional[str]) -> Optional[str
             f'Python finds first, so {name} is looked up there. Rename the project folder, '
             f'and the imports that start with {top}., to a name no installed module has.'
         )
+    if project and _project_entry(project, top):
+        # The project's own folder or file of that name is what the import means; another
+        # module of the name only hides it (_project_module_hint says so).
+        return None
     return (
         f'{top} is installed but has no module {name}. Check the module name, and the '
         f'installed version with `uv pip show {package_for(top)}`.'
     )
+
+
+def _project_entry(project: str, top: str) -> Optional[str]:
+    """The project's folder or module named top, if it has one."""
+    for candidate in (os.path.join(project, top), os.path.join(project, f'{top}.py')):
+        if os.path.exists(candidate):
+            return candidate
+    return None
 
 
 def _project_module_hint(name: str, repo_path: Optional[str]) -> Optional[str]:
@@ -164,19 +176,21 @@ def _project_module_hint(name: str, repo_path: Optional[str]) -> Optional[str]:
     if not project:
         return None
     top = name.split('.')[0]
-    for candidate in (os.path.join(project, top), os.path.join(project, f'{top}.py')):
-        if os.path.exists(candidate):
-            break
-    else:
+    candidate = _project_entry(project, top)
+    if candidate is None:
         return None
     project_name = os.path.basename(os.path.normpath(project))
     kind = 'folder' if os.path.isdir(candidate) else 'module'
+    other = _module_location(top)
+    found = (f' Python found another module named {top} first, at {other}.'
+             if other and not _inside(other, project) else '')
     return (
         f'{top} is a {kind} in the project ({candidate}), but the project folder is not on '
-        f"Python's import path, so `import {name}` does not find it. Import it through the "
-        f'project\'s name (`from {project_name}.{name} import ...`), or make the shared code '
-        'a package installed in the environment (a pyproject.toml and `uv pip install -e .`). '
-        f'Do not install a package named {package_for(name)} from PyPI: it is not this code.'
+        f"Python's import path, so `import {name}` does not find it.{found} Import it through "
+        f'the project\'s name (`from {project_name}.{name} import ...`), or make the shared '
+        'code a package installed in the environment (a pyproject.toml and `uv pip install -e '
+        f'.`). Do not install a package named {package_for(name)} from PyPI: it is not this '
+        'code.'
     )
 
 

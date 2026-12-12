@@ -78,6 +78,32 @@ class HintTest(TestCase):
         self.assertIn('pandas is installed but has no module pandas.nope', hint)
         self.assertIn('uv pip show pandas', hint)
 
+    def test_a_project_folder_wins_over_another_module_of_its_name(self):
+        # With some module named utils on the path, a project's utils folder got "utils is
+        # installed but has no module utils.io", which sent users to the wrong code.
+        import importlib
+        import sys
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as other, \
+                tempfile.TemporaryDirectory() as project:
+            os.makedirs(os.path.join(other, 'utils'))
+            Path(other, 'utils', '__init__.py').write_text('')
+            os.makedirs(os.path.join(project, 'utils'))
+            sys.path.insert(0, other)
+            importlib.invalidate_caches()
+            try:
+                hint = error_hints.hint_for(
+                    ModuleNotFoundError("No module named 'utils.io'", name='utils.io'),
+                    project,
+                )
+            finally:
+                sys.path.remove(other)
+                sys.modules.pop('utils', None)
+            self.assertIn('utils is a folder in the project', hint)
+            self.assertIn(f'another module named utils first, at {other}', hint)
+            self.assertNotIn('is installed but has no module', hint)
+
     def test_a_project_folder_is_never_offered_as_a_package_to_install(self):
         # The hint told users to install the PyPI package named like a project folder,
         # someone else's code (I-105).
