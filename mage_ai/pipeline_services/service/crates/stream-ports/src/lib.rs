@@ -137,6 +137,12 @@ pub struct SourceCapabilities {
 }
 
 pub trait Source: Send {
+    /// The next batch, assignment change or idle tick. The engine drops this future when it
+    /// needs the source at once (a commit, pause, resume, revoke or close), so it must lose
+    /// nothing at any of its awaits: keep what was taken from the connection in `self`
+    /// before awaiting again, and run steps that must finish (such as making a replication
+    /// slot) in a task of their own. A read is otherwise kept in flight however long it
+    /// takes. Return `Idle` within the batch wait when nothing arrives.
     fn next_event(&mut self) -> BoxFuture<'_, Result<SourceEvent, ConnectorError>>;
     fn commit<'a>(&'a mut self, commits: &'a [Commit]) -> BoxFuture<'a, CommitOutcome>;
     fn pause(&mut self, partition: PartitionId);
