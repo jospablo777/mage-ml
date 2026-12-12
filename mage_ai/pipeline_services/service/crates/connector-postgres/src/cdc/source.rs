@@ -61,6 +61,16 @@ pub struct PgCdcSource {
     /// asked for since ([`replication_silence`]).
     pub(crate) heard_at: Instant,
     pub(crate) asked_at: Option<Instant>,
+    /// The publication and slot being made, in a task of their own. The engine drops a
+    /// read when something else needs it first, and PostgreSQL finishes a slot only when
+    /// the transactions running at the time end: a connect dropped meanwhile left the
+    /// server making the slot, and the next connect read from it before it was consistent,
+    /// so its first changes were lost (I-360). The next connect waits for the same task.
+    pub(crate) preparing: Option<tokio::task::JoinHandle<Result<(), ConnectorError>>>,
+    /// A change taken from the connection and not handled yet. Handling an update can wait
+    /// for a query (values PostgreSQL left out); a read dropped there handles it at the
+    /// next call instead of losing it.
+    pub(crate) unhandled: Option<(u64, Bytes)>,
 }
 
 impl PgCdcSource {
@@ -97,6 +107,8 @@ impl PgCdcSource {
             caught_up: None,
             heard_at: Instant::now(),
             asked_at: None,
+            preparing: None,
+            unhandled: None,
         })
     }
 
@@ -117,10 +129,11 @@ impl PgCdcSource {
         plain_client(&self.settings, &self.label()).await
     }
 
-    /// Creates the publication and the slot when they do not exist. A publication without
-    /// tables is FOR ALL TABLES, which needs a superuser.
-    async fn prepare(&self, client: &Client) -> Result<(), ConnectorError> {
-        let s = &self.settings;
+    /// Creates the publication and the slot when they do not exist, on a connection of its
+    /// own. A publication without tables is FOR ALL TABLES, which needs a superuser.
+    async fn prepare(settings: Settings, label: String) -> Result<(), ConnectorError> {
+        let client = plain_client(&settings, &label).await?;
+        let s = &settings;
         let found = client
             .query_opt(
                 "SELECT 1 FROM pg_publication WHERE pubname = $1",
@@ -398,10 +411,20 @@ impl PgCdcSource {
     }
 
     async fn connect(&mut self) -> Result<SourceEvent, ConnectorError> {
-        let client = self.client().await?;
         if self.settings.create_slot {
-            self.prepare(&client).await?;
+            let (settings, label) = (self.settings.clone(), self.label());
+            let preparing = self
+                .preparing
+                .get_or_insert_with(|| tokio::spawn(Self::prepare(settings, label)));
+            let prepared = preparing.await;
+            self.preparing = None;
+            prepared.map_err(|error| {
+                ConnectorError::fatal(format!(
+                    "PostgreSQL: making the publication and slot stopped: {error}"
+                ))
+            })??;
         }
+        let client = self.client().await?;
         self.publish_named(&client).await?;
         self.named_ids = self.read_named_ids(&client).await?;
         let (reading, all_tables) = self.reading(&client).await?;
@@ -425,10 +448,11 @@ impl PgCdcSource {
             self.copy = Some(copy);
             self.copy_tables = tables;
         }
-        self.client = Some(client);
+        // The client last: a connect dropped before it is set starts over at the next call.
         if !copy {
             self.start_replication().await?;
         }
+        self.client = Some(client);
         self.relations.clear();
         self.in_transaction = false;
         self.committed = self.delivered;
@@ -570,6 +594,7 @@ impl PgCdcSource {
             self.lost_logged = Some(Instant::now());
         }
         self.probe = None;
+        self.unhandled = None;
         self.connection = None;
         self.copy = None;
         self.copy_last = None;
@@ -974,6 +999,18 @@ impl Source for PgCdcSource {
                 if self.broken {
                     return Ok(self.lose("reporting a commit to the server failed"));
                 }
+                if let Some((start, payload)) = self.unhandled.clone() {
+                    if let Err(error) = self.handle(start, payload).await {
+                        if error.retryable {
+                            return Ok(
+                                self.lose(&format!("reading a change failed: {}", error.message))
+                            );
+                        }
+                        return Err(error);
+                    }
+                    self.unhandled = None;
+                    continue;
+                }
                 if self.batch.full() {
                     return self.batch.take_or_idle(AssignmentEpoch(self.epoch));
                 }
@@ -996,13 +1033,7 @@ impl Source for PgCdcSource {
                 }
                 match next {
                     Ok(Ok(Replicated::Data { start, payload })) => {
-                        if let Err(error) = self.handle(start, payload).await {
-                            if error.retryable {
-                                return Ok(self
-                                    .lose(&format!("reading a change failed: {}", error.message)));
-                            }
-                            return Err(error);
-                        }
+                        self.unhandled = Some((start, payload));
                     }
                     Ok(Ok(Replicated::Keepalive { wal_end, reply })) => {
                         // Nothing is waiting for the sinks: the slot may follow the log, so

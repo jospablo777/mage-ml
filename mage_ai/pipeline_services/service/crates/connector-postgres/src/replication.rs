@@ -357,12 +357,20 @@ impl Replication {
         let _ = self.io.shutdown().await;
     }
 
+    /// Safe to cancel: `write_buf` takes from the buffer only what was written, so a flush
+    /// dropped part way leaves the rest for the next one and the server never gets half a
+    /// message.
     async fn flush(&mut self) -> Result<(), ConnectorError> {
-        let data = self.write.split();
-        self.io
-            .write_all(&data)
-            .await
-            .map_err(|e| lost("writing", e))?;
+        while !self.write.is_empty() {
+            let written = self
+                .io
+                .write_buf(&mut self.write)
+                .await
+                .map_err(|e| lost("writing", e))?;
+            if written == 0 {
+                return Err(lost("writing", "the connection took nothing"));
+            }
+        }
         self.io.flush().await.map_err(|e| lost("writing", e))
     }
 

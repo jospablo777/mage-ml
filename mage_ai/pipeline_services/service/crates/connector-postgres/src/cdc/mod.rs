@@ -257,6 +257,117 @@ mod tests {
         found
     }
 
+    /// The engine drops a read when its ticker or a message comes first. Reads dropped at
+    /// every point lose nothing (I-360): while the slot waits for a transaction that was
+    /// running, and while an update waits for the values PostgreSQL left out of it.
+    #[tokio::test]
+    async fn reads_dropped_part_way_lose_no_change() {
+        let Some(mut config) = crate::history::tests::server() else {
+            eprintln!("MAGE_TEST_POSTGRES_URL is not set: skipped");
+            return;
+        };
+        let id = std::process::id();
+        let (table, other) = (
+            format!("cdc_dropped_{id}"),
+            format!("cdc_dropped_other_{id}"),
+        );
+        let slot = format!("cdc_dropped_{id}");
+        config["tables"] = serde_json::json!([format!("public.{table}")]);
+        config["replication_slot"] = slot.clone().into();
+        config["publication_name"] = slot.clone().into();
+        let settings = Settings::new(&config).unwrap();
+        let admin = plain_client(&settings, "test").await.unwrap();
+        let wal_level: String = admin.query_one("SHOW wal_level", &[]).await.unwrap().get(0);
+        if wal_level != "logical" {
+            eprintln!("the test server's wal_level is {wal_level}, not logical: skipped");
+            return;
+        }
+        // A value that does not compress, so PostgreSQL keeps it out of the row and leaves
+        // it out of an update of another column.
+        admin
+            .batch_execute(&format!(
+                "DROP TABLE IF EXISTS {table}, {other}; \
+                 CREATE TABLE {table} (id integer PRIMARY KEY, v text, big text); \
+                 CREATE TABLE {other} (id integer); \
+                 INSERT INTO {table} SELECT 1, 'v0', string_agg(md5(i::text), '') \
+                 FROM generate_series(1, 400) i"
+            ))
+            .await
+            .unwrap();
+        let big: String = admin
+            .query_one(&format!("SELECT big FROM {table}"), &[])
+            .await
+            .unwrap()
+            .get(0);
+        // A transaction running while the slot is made: PostgreSQL finishes the slot once it
+        // ends, a second from now.
+        let holder = plain_client(&settings, "test").await.unwrap();
+        holder
+            .batch_execute(&format!("BEGIN; INSERT INTO {other} VALUES (1)"))
+            .await
+            .unwrap();
+        let ending = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            holder.batch_execute("COMMIT").await.unwrap();
+        });
+        let limits = BatchLimits {
+            max_records: 100,
+            max_bytes: 1 << 20,
+            max_wait: Duration::from_millis(50),
+        };
+        let mut source = PgCdcSource::new(&config, limits).unwrap();
+        // Reads dropped after 1 ms to 1 s: some in the middle of every await, and some long
+        // enough for a whole connect.
+        let mut patience = [1, 2, 3, 5, 8, 13, 50, 200, 1000].into_iter().cycle();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut next = async |source: &mut PgCdcSource| loop {
+            assert!(
+                Instant::now() < deadline,
+                "the source did not answer in time"
+            );
+            let wait = Duration::from_millis(patience.next().unwrap());
+            match tokio::time::timeout(wait, source.next_event()).await {
+                Ok(Ok(event)) => break event,
+                Ok(Err(error)) => panic!("the source failed: {error}"),
+                Err(_) => {}
+            }
+        };
+        while !matches!(next(&mut source).await, SourceEvent::Assigned { .. }) {}
+        ending.await.unwrap();
+
+        let updates = 100;
+        for n in 1..=updates {
+            admin
+                .execute(
+                    &format!("UPDATE {table} SET v = $1 WHERE id = 1"),
+                    &[&format!("v{n}")],
+                )
+                .await
+                .unwrap();
+        }
+        let mut read = Vec::new();
+        while read.len() < updates && Instant::now() < deadline {
+            if let SourceEvent::Batch { batch, meta } = next(&mut source).await {
+                for envelope in mage_stream_ports::read_envelope(&batch).unwrap() {
+                    let m: Value = serde_json::from_slice(&envelope.value).unwrap();
+                    assert_eq!(m["big"].as_str(), Some(big.as_str()), "{}", m["v"]);
+                    read.push(m["v"].as_str().unwrap().to_string());
+                }
+                acknowledge(&mut source, &meta).await;
+            }
+        }
+        let expected: Vec<String> = (1..=updates).map(|n| format!("v{n}")).collect();
+        assert_eq!(read, expected);
+        source.close().await;
+        drop_slot(&admin, &slot).await;
+        admin
+            .batch_execute(&format!(
+                "DROP PUBLICATION {slot}; DROP TABLE {table}, {other}"
+            ))
+            .await
+            .unwrap();
+    }
+
     /// I-596: a table added to `tables` after the publication was made got no changes. It is
     /// added to the publication, copied, then followed; the tables copied before are not.
     #[tokio::test]
