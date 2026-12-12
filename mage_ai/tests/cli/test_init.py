@@ -31,3 +31,8 @@ class InitTests(TestCase):
         result = runner.invoke(app, ['init', 'my_mage_project'])
         mock_init_repo.assert_called_once()
         assert 'Initialized MageML project' not in result.output
+        # A traceback before; now what to do instead.
+        assert result.exit_code == 2
+        assert 'already exists' in result.output
+        assert 'mage start my_mage_project' in result.output
+        assert result.exception is None or isinstance(result.exception, SystemExit)

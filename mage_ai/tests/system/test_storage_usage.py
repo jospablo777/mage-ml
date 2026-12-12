@@ -257,3 +257,19 @@ class FreeDiskSpaceTutorialTest(TestCase):
         self.assertIn('Freed', out['clean'])
         self.assertFalse(old.exists())
         self.assertIn('0 B can go', out['after'])
+
+
+class MissingProjectStorageTest(TestCase):
+    def test_a_project_that_does_not_exist_is_refused(self):
+        # It showed the machine's areas and offered `mage storage clean --project` for it.
+        from typer.testing import CliRunner
+
+        from mage_ai.cli.main import app
+
+        for command in ('show', 'clean'):
+            with self.subTest(command=command):
+                result = CliRunner().invoke(
+                    app, ['storage', command, '--project', '/no/such/project'],
+                )
+                self.assertEqual(result.exit_code, 2, result.output)
+                self.assertIn('/no/such/project does not exist', result.output)

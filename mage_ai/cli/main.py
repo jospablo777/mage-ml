@@ -188,12 +188,18 @@ def init(
     from mage_ai.data_preparation.repo_manager import init_repo
 
     repo_path = os.path.join(os.getcwd(), project_path)
-    init_repo(
-        repo_path,
-        project_type=project_type,
-        cluster_type=cluster_type,
-        project_uuid=project_uuid,
-    )
+    try:
+        init_repo(
+            repo_path,
+            project_type=project_type,
+            cluster_type=cluster_type,
+            project_uuid=project_uuid,
+        )
+    except FileExistsError:
+        # It printed a traceback; mage start or mage run open an existing project.
+        print(f'[red]{_e(repo_path)} already exists. Choose another name, or open it with '
+              f'mage start {_e(project_path)}.[/red]')
+        raise typer.Exit(code=2)
     print(f'Initialized MageML project at {_e(repo_path)}')
 
 

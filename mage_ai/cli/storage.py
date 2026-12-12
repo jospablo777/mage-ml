@@ -27,6 +27,10 @@ AREAS = typer.Option(None, '--area', help='only these areas (repeat): rust_build
 def _scan(project: Optional[str], older_than: float, everything: bool):
     from mage_ai.system.storage import usage
 
+    if project and not os.path.isdir(project):
+        # A wrong path showed the machine's areas and offered `clean --project` for it.
+        typer.echo(f'Project {project} does not exist.', err=True)
+        raise typer.Exit(code=2)
     return usage.scan(os.path.abspath(project) if project else None, older_than, everything)
 
 
