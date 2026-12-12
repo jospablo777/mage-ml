@@ -18,7 +18,7 @@ from integration_tests.exported_services import (
 )
 from integration_tests.kafka.test_stream_conformance import wait_for
 
-FILES = 60
+FILES = 150
 ROWS_PER_FILE = 500
 TOTAL = FILES * ROWS_PER_FILE
 KILLS = 3
@@ -121,8 +121,9 @@ def test_each_line_is_one_row_through_killed_engines(mage_project, pg, schema, t
             if kill == 1:
                 for number in range(FILES // 2, FILES):
                     land(landing, number)
-            target = min(TOTAL - 1, reached + 4000)
-            wait_for(lambda target=target: kept(pg, schema, pipeline.uuid) >= target,
+            # Killed once it kept anything new: one commit can keep 8,000 to 24,000 rows, so
+            # waiting for 4,000 more let the stream finish before the second kill.
+            wait_for(lambda reached=reached: kept(pg, schema, pipeline.uuid) > reached,
                      timeout=180)
             service.process.kill()
             service.process.wait()
