@@ -27,6 +27,9 @@ redraw the screen work as in your own terminal, so you can use Python's REPL, `v
   editor. Paths outside the project stay text.
 - **Where it starts:** the shell starts in the project's folder, whatever folder the server
   was started from.
+- **Which shell:** bash, or the one `SHELL_COMMAND` names (`SHELL_COMMAND=zsh mage start
+  ...`). It gets the server's environment without the prompt of the shell that started the
+  server (`PS1`, `PROMPT` and the like), and sets its own from its startup files.
 - **Size:** the shell knows the pane's size and is told when it changes, so wide output and
   full-screen programs fit the pane.
 - **Several shells:** the Terminal page has a tab per shell; switching tabs shows that shell's

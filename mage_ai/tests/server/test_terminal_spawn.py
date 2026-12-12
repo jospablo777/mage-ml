@@ -74,6 +74,20 @@ class TerminalSpawnTest(unittest.TestCase):
         env = terminal_env({'TERM': 'screen-256color', 'COLORTERM': '24bit'})
         self.assertEqual((env['TERM'], env['COLORTERM']), ('screen-256color', '24bit'))
 
+    def test_the_server_shells_prompt_stays_with_it(self):
+        # A server started from zsh with an active virtualenv exported its PS1 (the venv's
+        # activate script does): powerlevel10k's zsh prompt, which the terminal's bash
+        # printed as text ending in "bad substitution".
+        env = terminal_env({
+            'PS1': '(venv) ${$((_p9k_on_expand()))+}%F{1}x', 'PS2': '> ', 'PS4': '+ ',
+            'PROMPT': '%n', 'RPROMPT': '%T', 'RPS1': '%T', 'PROMPT_COMMAND': '_p9k_precmd',
+            'PATH': '/venv/bin:/bin', 'VIRTUAL_ENV': '/venv', 'HOME': '/home/me',
+        })
+        for name in ('PS1', 'PS2', 'PS4', 'PROMPT', 'RPROMPT', 'RPS1', 'PROMPT_COMMAND'):
+            self.assertNotIn(name, env)
+        self.assertEqual((env['PATH'], env['VIRTUAL_ENV'], env['HOME']),
+                         ('/venv/bin:/bin', '/venv', '/home/me'))
+
     def test_new_terminals_get_the_color_environment(self):
         manager = MageTermManager(shell_command=['bash'], max_terminals=2)
         with patch('mage_ai.server.terminal_server.SpawnedPty') as spawned:
@@ -120,6 +134,15 @@ class SpawnedShellTest(unittest.TestCase):
         self.assertEqual(values['cwd'], os.path.realpath(folder), text)
         self.assertEqual(values['marker'], 'set', text)
         self.assertEqual(values['size'], '30 100', text)
+
+    def test_an_interactive_bash_shows_its_own_prompt(self):
+        server_env = dict(os.environ, PS1='(venv) ${$((_p9k_on_expand()))+}%F{1}x')
+        process = spawn_pty(['bash', '--norc', '--noprofile', '-i'], terminal_env(server_env))
+        time.sleep(0.5)
+        process.write('exit\n')
+        text = self.output(process)
+        self.assertNotIn('bad substitution', text)
+        self.assertNotIn('_p9k', text)
 
     def test_a_shell_that_is_not_there_says_so(self):
         process = spawn_pty(['no-such-shell-mageml'], dict(os.environ))

@@ -130,9 +130,20 @@ class SpawnedShellMixin:
         return SpawnedPty(options['shell_command'], env, options.get('cwd'))
 
 
+# The prompt of the shell that started the server. A virtualenv's activate script exports
+# PS1, so a server started from zsh with powerlevel10k handed bash a zsh prompt, which it
+# printed as text ending in "bad substitution". The terminal's shell sets its own.
+SERVER_SHELL_PROMPT = (
+    'PS1', 'PS2', 'PS3', 'PS4', 'PROMPT', 'RPROMPT', 'RPS1', 'RPS2', 'PROMPT_COMMAND',
+)
+
+
 def terminal_env(env: dict) -> dict:
-    """The browser terminal is xterm.js: 256 colors and true color, so programs use them."""
-    env = dict(env)
+    """
+    The browser terminal is xterm.js: 256 colors and true color, so programs use them. The
+    server's own prompt variables are left out (SERVER_SHELL_PROMPT).
+    """
+    env = {name: value for name, value in env.items() if name not in SERVER_SHELL_PROMPT}
     if env.get('TERM') in (None, '', 'xterm', 'dumb'):
         env['TERM'] = 'xterm-256color'
     env.setdefault('COLORTERM', 'truecolor')
