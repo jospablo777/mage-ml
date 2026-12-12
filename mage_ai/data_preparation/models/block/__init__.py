@@ -1781,6 +1781,15 @@ class Block(
             return None
 
         if len(decorated_functions) == 0:
+            file_path = self.file_path
+            if file_path and not os.path.exists(file_path):
+                # It said "does not have any decorated functions", sending the user to the
+                # code of a file that is not there.
+                shown = os.path.relpath(file_path, self.repo_path) if self.repo_path else file_path
+                raise FileNotFoundError(
+                    f"Block {self.uuid}'s file {shown} is missing. Restore it, or remove the "
+                    'block from the pipeline.'
+                )
             raise Exception(
                 f'Block {self.uuid} does not have any decorated functions. '
                 f'Make sure that a function in the block is decorated with @{self.type}.'

@@ -342,7 +342,15 @@ def run(
                 + '[/red]'
             )
             raise typer.Exit(code=2)
-        pipeline = Pipeline.get(pipeline_uuid, repo_path=project_path)
+        from mage_ai.data_preparation.models.pipeline import InvalidPipelineError
+
+        try:
+            pipeline = Pipeline.get(pipeline_uuid, repo_path=project_path)
+        except InvalidPipelineError as invalid:
+            # A cycle printed a traceback; validate names every problem with its fix.
+            print(f'[red]{_e(str(invalid))}. mage pipelines validate {_e(project_path)} '
+                  f'{_e(pipeline_uuid)} lists what to change.[/red]')
+            raise typer.Exit(code=2)
 
         if pipeline_run_id is None:
             from mage_ai.orchestration.run_variables import RunVariableError, check_run
