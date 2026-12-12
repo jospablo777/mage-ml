@@ -60,6 +60,7 @@ mod stream_python;
 mod stream_python_sink;
 mod stream_python_source;
 mod stream_rust;
+mod stream_source;
 #[cfg(feature = "sql")]
 mod stream_sql;
 mod stream_time;

@@ -577,7 +577,7 @@ pub async fn run(
     loop {
         driver.show_settled();
         let mut events: Vec<Event> = Vec::new();
-        let source = &mut driver.parts.source;
+        let source = &mut driver.source;
         tokio::select! {
             biased;
             () = shutdown.cancelled(), if driver.reading => {
@@ -595,7 +595,8 @@ pub async fn run(
                 Err(_) => pause = None,
             },
             _ = ticker.tick() => driver.on_tick(&mut events),
-            event = connector_call("the source", async { source.next_event().await }), if driver.reading => {
+            // The read stays in flight across turns (`stream_source.rs`).
+            event = source.next(), if driver.reading => {
                 driver.on_source(event, &mut events).await;
             }
         }
@@ -729,6 +730,8 @@ struct Driver {
     /// Timer batches made so far: their seq, with `BatchId`'s timer bit.
     timer_batches: u64,
     user_paused: bool,
+    /// The source; `parts.source` holds `Lent`.
+    source: crate::stream_source::SourceSlot,
     end: RunEnd,
 }
 
@@ -743,6 +746,10 @@ impl Driver {
     ) -> Driver {
         let tapping = parts.tap;
         count(&status, |s| s.tap_enabled = tapping);
+        let source = crate::stream_source::SourceSlot::new(std::mem::replace(
+            &mut parts.source,
+            Box::new(crate::stream_source::Lent),
+        ));
         let sink_after: Vec<Option<String>> = parts.sinks.iter().map(|(_, a)| a.clone()).collect();
         let writers = parts
             .sinks
@@ -801,6 +808,7 @@ impl Driver {
             started: std::time::Instant::now(),
             timer_batches: 0,
             user_paused,
+            source,
             end: RunEnd::Stopped,
         }
     }
@@ -977,9 +985,9 @@ impl Driver {
         self.user_paused = paused;
         for partition in &self.assigned {
             if paused {
-                self.parts.source.pause(*partition);
+                self.source.now().pause(*partition);
             } else if !self.machine.is_paused(*partition) {
-                self.parts.source.resume(*partition);
+                self.source.now().resume(*partition);
             }
         }
         set_state(
@@ -1046,8 +1054,8 @@ impl Driver {
     }
 
     fn show_progress(&mut self) {
-        let lag = self.parts.source.lag();
-        let copy = self.parts.source.copy_progress();
+        let lag = self.source.lag();
+        let copy = self.source.copy_progress();
         let assigned = self.assigned.len();
         let (last_in, last_out) = (&mut self.last_in, &mut self.last_out);
         count(&self.status, |s| {
@@ -1076,7 +1084,7 @@ impl Driver {
     /// Nothing more to read: sinks that keep how far they are move on (a history's progress,
     /// which lookups as of a later time wait for).
     fn tell_caught_up(&mut self) {
-        let Some(through) = self.parts.source.caught_up() else {
+        let Some(through) = self.source.caught_up() else {
             return;
         };
         if through <= self.told_through
@@ -1128,7 +1136,7 @@ impl Driver {
             && !self.idle_warned
             && self.reading
             && self.started.elapsed() >= IDLE_WARNING_AFTER
-            && self.parts.source.capabilities().ack_kind == AckKind::Offset
+            && self.source.capabilities().ack_kind == AckKind::Offset
         {
             self.idle_warned = true;
             count(&self.status, |s| s.alerts += 1);
@@ -1161,7 +1169,7 @@ impl Driver {
             SourceEvent::Assigned { partition, epoch } => {
                 self.assigned.insert(partition);
                 if self.user_paused {
-                    self.parts.source.pause(partition);
+                    self.source.now().pause(partition);
                 }
                 events.push(Event::Assigned { partition, epoch });
             }
@@ -1257,7 +1265,7 @@ impl Driver {
         crate::log::error(&format!("Stream {}: {message}", self.parts.name));
         keep_error(&self.status, message);
         set_state(&self.status, StreamState::Failed);
-        self.parts.source.failed(message);
+        self.source.now().failed(message);
     }
 
     /// Steps the machine with an event and performs its effects in order; applying one can
@@ -1280,12 +1288,12 @@ impl Driver {
             Effect::TimersDone { ids, saves } => self.timers_done(&ids, saves).await,
             Effect::Revoked { partition, epoch } => {
                 let _ = self.lane_tx.send(LaneJob::Revoked(partition));
-                self.parts.source.revoked(partition, epoch);
+                self.source.now().revoked(partition, epoch);
             }
-            Effect::Pause(partition) => self.parts.source.pause(partition),
+            Effect::Pause(partition) => self.source.now().pause(partition),
             // A paused stream stays paused when backpressure lifts.
             Effect::Resume(_) if self.user_paused => {}
-            Effect::Resume(partition) => self.parts.source.resume(partition),
+            Effect::Resume(partition) => self.source.now().resume(partition),
             Effect::Cancel(ids) => self.cancel(&ids),
             Effect::StopReading => {
                 self.reading = false;
@@ -1432,45 +1440,45 @@ impl Driver {
             crash_after_state_save();
         }
         // Exactly-once: the positions commit with the open transaction.
-        let outcome = match &self.parts.transaction {
-            Some(transaction) => {
-                match connector_call("the transaction", async {
-                    transaction.commit(&commits).await
-                })
-                .await
-                {
-                    Ok(()) => {
-                        if self.keeps_state {
-                            let _ = self
-                                .lane_tx
-                                .send(LaneJob::TransactionCommitted(commits.clone()));
-                        }
-                        CommitOutcome::Committed
+        let outcome = if let Some(transaction) = &self.parts.transaction {
+            match connector_call("the transaction", async {
+                transaction.commit(&commits).await
+            })
+            .await
+            {
+                Ok(()) => {
+                    if self.keeps_state {
+                        let _ = self
+                            .lane_tx
+                            .send(LaneJob::TransactionCommitted(commits.clone()));
                     }
-                    Err(error) => {
-                        // Nothing of it is visible: stop, and a restart reads from the last
-                        // committed positions.
-                        effects.extend(self.machine.step(Event::SinkFailed {
-                            id: BatchId {
-                                partition: commits[0].partition,
-                                epoch: commits[0].epoch,
-                                seq: 0,
-                            },
-                            sink: SinkId(0),
-                            retryable: error.retryable,
-                            error: format!("the commit failed: {}", error.message),
-                        }));
-                        return;
-                    }
+                    CommitOutcome::Committed
+                }
+                Err(error) => {
+                    // Nothing of it is visible: stop, and a restart reads from the last
+                    // committed positions.
+                    effects.extend(self.machine.step(Event::SinkFailed {
+                        id: BatchId {
+                            partition: commits[0].partition,
+                            epoch: commits[0].epoch,
+                            seq: 0,
+                        },
+                        sink: SinkId(0),
+                        retryable: error.retryable,
+                        error: format!("the commit failed: {}", error.message),
+                    }));
+                    return;
                 }
             }
-            None => unwinding(async { self.parts.source.commit(&commits).await })
+        } else {
+            let mut source = self.source.now();
+            unwinding(async { source.commit(&commits).await })
                 .await
                 .unwrap_or_else(|panic| {
                     CommitOutcome::Failed(ConnectorError::fatal(format!(
                         "the source's commit stopped on a bug (a panic): {panic}"
                     )))
-                }),
+                })
         };
         match outcome {
             CommitOutcome::Committed => {
@@ -1584,15 +1592,16 @@ impl Driver {
 
     /// Closes the lane, then the sinks and the source. A panic while closing is logged by
     /// the hook; the other parts still close.
-    async fn close(mut self, lane: tokio::task::JoinHandle<()>) -> RunEnd {
+    async fn close(self, lane: tokio::task::JoinHandle<()>) -> RunEnd {
         drop(self.lane_tx);
         let _ = lane.await;
         for (sink, _) in &self.parts.sinks {
             let _ = unwinding(async { sink.flush().await }).await;
             let _ = unwinding(async { sink.close().await }).await;
         }
-        let _ = unwinding(async { self.parts.source.close().await }).await;
-        self.end
+        let end = self.end;
+        self.source.close().await;
+        end
     }
 }
 
@@ -1669,7 +1678,7 @@ mod tests {
     use super::*;
     use mage_connector_local::{MemorySink, MemorySource};
     use mage_stream_core::{PoisonPolicy, RetryPolicy, TrackerConfig};
-    use mage_stream_ports::{BoxFuture, Envelope, TransformOutput};
+    use mage_stream_ports::{BoxFuture, Commit, Envelope, SourceCapabilities, TransformOutput};
 
     #[test]
     fn a_repeated_error_is_logged_once_per_interval_and_a_new_one_at_once() {
@@ -1871,6 +1880,81 @@ mod tests {
         assert_eq!((status.late, status.untimed), (1, 1));
         assert_eq!(status.watermarks[&0], "1970-01-01T00:01:41.000Z");
         assert_eq!(handle.committed(), vec![5]);
+    }
+
+    /// A source whose first call takes 2.5 seconds, as a connect to a far server does.
+    struct SlowConnect {
+        inner: MemorySource,
+        connected: bool,
+        starts: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Source for SlowConnect {
+        fn next_event(&mut self) -> BoxFuture<'_, Result<SourceEvent, ConnectorError>> {
+            Box::pin(async move {
+                if !self.connected {
+                    self.starts
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    tokio::time::sleep(Duration::from_millis(2500)).await;
+                    self.connected = true;
+                }
+                self.inner.next_event().await
+            })
+        }
+        fn commit<'a>(&'a mut self, commits: &'a [Commit]) -> BoxFuture<'a, CommitOutcome> {
+            self.inner.commit(commits)
+        }
+        fn pause(&mut self, partition: PartitionId) {
+            self.inner.pause(partition);
+        }
+        fn resume(&mut self, partition: PartitionId) {
+            self.inner.resume(partition);
+        }
+        fn capabilities(&self) -> SourceCapabilities {
+            self.inner.capabilities()
+        }
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            self.inner.close()
+        }
+    }
+
+    /// The loop's one-second ticker dropped the read in flight, so a source call longer than
+    /// a second started over each second and never finished: a PostgreSQL stream at 200 ms
+    /// round trips never started.
+    #[tokio::test]
+    async fn a_source_call_longer_than_the_ticker_finishes() {
+        let starts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let source = SlowConnect {
+            inner: MemorySource::new(vec![messages(4)], 4, true),
+            connected: false,
+            starts: starts.clone(),
+        };
+        let sink = MemorySink::new();
+        let status = SharedStatus::default();
+        let running = tokio::spawn(run(
+            StreamParts {
+                name: "orders".into(),
+                source: Box::new(source),
+                sinks: vec![(Arc::new(sink.clone()), None)],
+                dead_letter: None,
+                transform: None,
+                config: config(1, false, PoisonPolicy::Stop),
+                shutdown_deadline: Duration::from_secs(5),
+                pause: None,
+                tap: false,
+                time: None,
+                transaction: None,
+            },
+            status.clone(),
+            CancellationToken::new(),
+        ));
+        tokio::time::timeout(Duration::from_secs(20), running)
+            .await
+            .expect("the stream finishes")
+            .unwrap();
+        assert_eq!(starts.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(sink.received().len(), 4);
+        assert_eq!(status.lock().unwrap().state, StreamState::Finished);
     }
 
     #[tokio::test]
