@@ -89,8 +89,10 @@ def main():
         print('the app failed: ModuleNotFoundError: no module named sales', flush=True)
         sys.exit(1)
     application = tornado.web.Application([(r'.*/socket', Socket), (r'.*', Echo)])
-    application.listen(port, address='127.0.0.1')
+    # The line first: the server takes the app as started once its port accepts, and a test
+    # reads the log then. Printed after listen(), a busy runner showed an empty log.
     print(f'listening on {port}', flush=True)
+    application.listen(port, address='127.0.0.1')
     tornado.ioloop.IOLoop.current().start()
 
 
