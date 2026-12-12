@@ -24,6 +24,7 @@ from mage_ai.shared.hash import unflatten_dict
 from mage_ai.shared.loaded import lazy_module, loaded
 from mage_ai.shared.outputs import load_custom_object, save_custom_object
 from mage_ai.shared.parsers import (
+    _is_csr_matrix,
     convert_matrix_to_dataframe,
     deserialize_matrix,
     encode_complex,
@@ -605,8 +606,6 @@ def infer_variable_type(
     repo_path: Optional[str] = None,
     variable_type: Optional[Any] = None,
 ) -> Tuple[Optional[Any], Optional[bool]]:
-    from scipy.sparse import csr_matrix
-
     basic_iterable = is_basic_iterable(data)
     variable_type_use = variable_type
 
@@ -644,8 +643,10 @@ def infer_variable_type(
         variable_type_use = VariableType.DATAFRAME
     elif is_spark_dataframe(data):
         variable_type_use = VariableType.SPARK_DATAFRAME
-    elif isinstance(data, csr_matrix) or (
-        basic_iterable and len(data) >= 1 and all(isinstance(d, csr_matrix) for d in data)
+    # Not isinstance(data, scipy.sparse.csr_matrix): importing SciPy took 78 ms on every run
+    # whose blocks never use it, and a value can be a matrix only once SciPy is loaded.
+    elif _is_csr_matrix(data) or (
+        basic_iterable and len(data) >= 1 and all(_is_csr_matrix(d) for d in data)
     ):
         variable_type_use = VariableType.MATRIX_SPARSE
     elif isinstance(data, pd.Series) or (

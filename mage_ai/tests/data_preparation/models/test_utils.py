@@ -51,6 +51,28 @@ class TestModelUtils(TestCase):
         variable_type_use, basic_iterable = infer_variable_type(data)
         self.assertEqual(variable_type_use, VariableType.MATRIX_SPARSE)
 
+    def test_a_list_of_sparse_matrices(self):
+        data = [csr_matrix([[0, 1]]), csr_matrix([[1, 0]])]
+        variable_type_use, basic_iterable = infer_variable_type(data)
+        self.assertEqual(variable_type_use, VariableType.MATRIX_SPARSE)
+
+    def test_outputs_without_matrices_do_not_load_scipy(self):
+        # Importing SciPy to check for a sparse matrix took 78 ms on every block run.
+        import subprocess
+        import sys
+
+        code = (
+            'import sys; import pandas as pd; '
+            'from mage_ai.data_preparation.models.utils import infer_variable_type; '
+            'infer_variable_type([1, 2]); infer_variable_type({"a": 1}); '
+            'infer_variable_type(pd.DataFrame({"a": [1]})); '
+            'print("scipy.sparse" in sys.modules)'
+        )
+        loaded = subprocess.run(
+            [sys.executable, '-c', code], capture_output=True, text=True, check=True,
+        ).stdout.strip().splitlines()[-1]
+        self.assertEqual(loaded, 'False')
+
     def test_pandas_series(self):
         data = pd.Series([1, 2, 3])
         variable_type_use, basic_iterable = infer_variable_type(data)
