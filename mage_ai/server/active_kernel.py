@@ -36,17 +36,26 @@ class ActiveKernel:
 active_kernel = ActiveKernel()
 
 
+STACKS_LINE = ("__import__('faulthandler').register(__import__('signal').SIGUSR1, "
+               "file=__import__('sys').__stderr__, all_threads=True)")
+
+
 def _kernel_arguments(kernel_name: str) -> List[str]:
     """
-    A Python kernel prints every thread's stack to its stderr (the server's log) on SIGUSR1,
-    which the kernel watch sends before it replaces a kernel that stopped taking runs
-    (I-939). One statement that binds no name in the person's namespace.
+    A Python kernel keeps no IPython history: each block run wrote its code, about 6 KB, to
+    ~/.ipython/profile_default/history.sqlite, which grew without end (52 MB on one machine)
+    and cost 1 ms a run on a calm drive and 30 ms on a busy one. In and Out still work.
+
+    It prints every thread's stack to its stderr (the server's log) on SIGUSR1, which the
+    kernel watch sends before it replaces a kernel that stopped taking runs (I-939). One
+    statement that binds no name in the person's namespace.
     """
-    if kernel_name != KernelName.PYTHON3 or not hasattr(signal, 'SIGUSR1'):
+    if kernel_name != KernelName.PYTHON3:
         return []
-    line = ("__import__('faulthandler').register(__import__('signal').SIGUSR1, "
-            "file=__import__('sys').__stderr__, all_threads=True)")
-    return [f'--IPKernelApp.exec_lines={line}']
+    arguments = ['--HistoryManager.enabled=False']
+    if hasattr(signal, 'SIGUSR1'):
+        arguments.append(f'--IPKernelApp.exec_lines={STACKS_LINE}')
+    return arguments
 
 
 def _replace_client(client: KernelClient) -> None:
@@ -134,7 +143,7 @@ def switch_active_kernel(
         new_kernel = kernel_managers[kernel_name]
         arguments = _kernel_arguments(kernel_name)
         new_kernel.start_kernel(extra_arguments=arguments)
-        active_kernel.stacks_on_signal = bool(arguments)
+        active_kernel.stacks_on_signal = any(STACKS_LINE in a for a in arguments)
         active_kernel.kernel = new_kernel
         _replace_client(new_kernel.client())
         if kernel_name == KernelName.PYSPARK:
@@ -246,5 +255,5 @@ async def wait_until_kernel_ready(timeout: float = 120) -> bool:
 def start_kernel() -> None:
     arguments = _kernel_arguments(active_kernel.kernel.kernel_name)
     active_kernel.kernel.start_kernel(extra_arguments=arguments)
-    active_kernel.stacks_on_signal = bool(arguments)
+    active_kernel.stacks_on_signal = any(STACKS_LINE in a for a in arguments)
     _replace_client(active_kernel.kernel.client())

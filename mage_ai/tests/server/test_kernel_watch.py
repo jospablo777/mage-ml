@@ -350,8 +350,17 @@ class StacksBeforeReplacingTest(unittest.TestCase):
         from mage_ai.server.active_kernel import _kernel_arguments
         from mage_ai.server.kernels import KernelName
 
-        self.assertIn('faulthandler', _kernel_arguments(KernelName.PYTHON3)[0])
+        arguments = _kernel_arguments(KernelName.PYTHON3)
+        self.assertTrue(any('faulthandler' in a for a in arguments), arguments)
         self.assertEqual(_kernel_arguments(KernelName.PYSPARK), [])
+
+    def test_the_python_kernel_keeps_no_ipython_history(self):
+        # Each block run wrote its code to ~/.ipython's history database, which grew without
+        # end and cost 1 ms to 30 ms a run.
+        from mage_ai.server.active_kernel import _kernel_arguments
+        from mage_ai.server.kernels import KernelName
+
+        self.assertIn('--HistoryManager.enabled=False', _kernel_arguments(KernelName.PYTHON3))
 
     def test_the_signal_goes_only_to_a_kernel_started_with_the_handler(self):
         from unittest.mock import patch
