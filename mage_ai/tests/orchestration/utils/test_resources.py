@@ -12,6 +12,16 @@ def virtual_memory(total_mb, available_mb):
 
 
 class TestGetMemory(unittest.TestCase):
+    def setUp(self):
+        # These tests mock the files at /sys/fs/cgroup. The process's own group, read first
+        # (mage_ai/shared/cgroups.py, with pathlib, which the open() mock does not reach),
+        # is the machine's: in a container or systemd scope with a memory limit, its limit
+        # replaced the mocked values (26624 MB under MemoryMax=26G).
+        for name in ('memory_limit', 'memory_used'):
+            patcher = patch(f'mage_ai.shared.cgroups.{name}', return_value=None)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     """Test cases for the get_memory function."""
 
     @patch('os.path.exists')
