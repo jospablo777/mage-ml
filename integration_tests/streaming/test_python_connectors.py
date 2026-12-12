@@ -6,6 +6,7 @@ webhook. Each batch is written once the worker answers; a sink that fails is ret
 """
 import json
 import textwrap
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -171,3 +172,59 @@ def test_a_source_written_in_python_runs_on_the_engine(mage_project, tmp_path):
         pipeline.delete()
         receiver.close()
     assert receiver.ids() == list(range(30))
+
+
+STEADY_SOURCE = '''
+import time
+
+from mage_ai.streaming.sources.base_python import BasePythonSource
+
+
+@streaming_source
+class Counter(BasePythonSource):
+    def batch_read(self, handler):
+        n = 0
+        while True:
+            handler([{'id': n}])
+            n += 1
+            time.sleep(0.02)
+'''
+
+
+def test_a_steady_python_source_runs_on_without_starting_over(mage_project, tmp_path):
+    # The engine drops a read when a commit needs the source; the worker request dropped with
+    # it killed the worker and the source in it, so a source counting up started from 0
+    # about every half second: in 15 s ids never passed 24 and repeated.
+    from integration_tests.kafka.test_stream_conformance import Receiver
+    from mage_ai.data_preparation.models.block import Block
+    from mage_ai.data_preparation.models.constants import PipelineType
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+
+    receiver = Receiver()
+    name = f'py_steady_{uuid.uuid4().hex[:8]}'
+    pipeline = Pipeline.create(name, pipeline_type=PipelineType.STREAMING,
+                               repo_path=mage_project)
+    source = Block.create(f'{name}_source', 'data_loader', mage_project, language='python',
+                          pipeline=pipeline)
+    Path(source.file_path).write_text(STEADY_SOURCE)
+    pipeline.add_block(source)
+    sink = Block.create(f'{name}_sink', 'data_exporter', mage_project, language='yaml',
+                        pipeline=pipeline)
+    Path(sink.file_path).write_text(
+        f'connector_type: http\nurl: {receiver.url}\nallow_private: true\n')
+    pipeline.add_block(sink, upstream_block_uuids=[source.uuid])
+    try:
+        directory = export_service(mage_project, pipeline.uuid, tmp_path / 'service')
+        service = RunningService(stream_service_binary(), directory, tmp_path / 'data')
+        service.start()
+        try:
+            service.wait_running()
+            time.sleep(8)
+        finally:
+            service.stop()
+    finally:
+        pipeline.delete()
+        receiver.close()
+    ids = receiver.ids()
+    assert len(ids) > 200, len(ids)
+    assert ids == list(range(len(ids))), f'{len(ids)} messages, largest id {max(ids)}'

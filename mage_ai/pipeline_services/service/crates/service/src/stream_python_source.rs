@@ -29,6 +29,8 @@ use crate::service::Service;
 const PARTITION: PartitionId = PartitionId(0);
 const MAX_PER_REQUEST: usize = 10_000;
 
+type Exchange = tokio::task::JoinHandle<Result<(String, bool), WorkerError>>;
+
 #[derive(Debug, Deserialize)]
 struct Settings {
     block: String,
@@ -57,6 +59,11 @@ pub struct PythonSource {
     started: bool,
     delivered: u64,
     cancel: tokio_util::sync::CancellationToken,
+    /// The request to the worker in flight, in a task of its own. The engine drops a read
+    /// when it needs the source at once (a commit); a request dropped with it killed the
+    /// worker (`kill_on_drop`) and the source running in it, which lost the messages the
+    /// source had handed on and started it over, every half second on a steady source.
+    exchange: Option<Exchange>,
 }
 
 impl PythonSource {
@@ -94,27 +101,39 @@ impl PythonSource {
             started: false,
             delivered: 0,
             cancel: tokio_util::sync::CancellationToken::new(),
+            exchange: None,
         })
     }
 
     async fn poll(&mut self) -> Result<(), ConnectorError> {
         let wait_ms = self.max_wait.as_millis().clamp(50, 1_000) as u64;
-        let (block, file) = (&self.block, &self.file);
-        let line = |id: &str| {
-            serde_json::to_string(&serde_json::json!({
-                "id": id, "op": "stream_source", "block": block, "file": file,
-                "max_messages": MAX_PER_REQUEST, "wait_ms": wait_ms,
-            }))
-        };
-        let (reply, _) = self
-            .pool
-            .run_stream(
-                line,
-                self.log.clone(),
-                Some(Duration::from_millis(wait_ms) + Duration::from_secs(60)),
-                &self.cancel,
-            )
-            .await
+        let (pool, log, cancel) = (
+            Arc::clone(&self.pool),
+            self.log.clone(),
+            self.cancel.clone(),
+        );
+        let (block, file) = (self.block.clone(), self.file.clone());
+        let exchange = self.exchange.get_or_insert_with(|| {
+            tokio::spawn(async move {
+                let line = |id: &str| {
+                    serde_json::to_string(&serde_json::json!({
+                        "id": id, "op": "stream_source", "block": block, "file": file,
+                        "max_messages": MAX_PER_REQUEST, "wait_ms": wait_ms,
+                    }))
+                };
+                let limit = Duration::from_millis(wait_ms) + Duration::from_secs(60);
+                pool.run_stream(line, log, Some(limit), &cancel).await
+            })
+        });
+        let joined = exchange.await;
+        self.exchange = None;
+        let (reply, _) = joined
+            .map_err(|error| {
+                ConnectorError::fatal(format!(
+                    "Python source {}: the request stopped: {error}",
+                    self.block
+                ))
+            })?
             .map_err(|error| match error {
                 WorkerError::Protocol(_) => {
                     ConnectorError::fatal(format!("Python source {}: {error}", self.block))
@@ -206,8 +225,19 @@ impl Source for PythonSource {
 
     fn close(&mut self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
+            if let Some(exchange) = self.exchange.take() {
+                exchange.abort();
+            }
             self.started = false;
             self.batch.discard();
         })
+    }
+}
+
+impl Drop for PythonSource {
+    fn drop(&mut self) {
+        if let Some(exchange) = self.exchange.take() {
+            exchange.abort();
+        }
     }
 }
