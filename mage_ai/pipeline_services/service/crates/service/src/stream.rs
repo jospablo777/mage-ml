@@ -732,6 +732,10 @@ struct Driver {
     user_paused: bool,
     /// The source; `parts.source` holds `Lent`.
     source: crate::stream_source::SourceSlot,
+    /// The source has answered once: until then the stream shows Starting. A PostgreSQL
+    /// source makes its slot on its first call, and a change committed before the slot is
+    /// consistent is never read, so Running before that lost changes (I-360).
+    connected: bool,
     end: RunEnd,
 }
 
@@ -773,7 +777,7 @@ impl Driver {
             if user_paused {
                 StreamState::Paused
             } else {
-                StreamState::Running
+                StreamState::Starting
             },
         );
         Driver {
@@ -809,6 +813,7 @@ impl Driver {
             timer_batches: 0,
             user_paused,
             source,
+            connected: false,
             end: RunEnd::Stopped,
         }
     }
@@ -994,8 +999,10 @@ impl Driver {
             &self.status,
             if paused {
                 StreamState::Paused
-            } else {
+            } else if self.connected {
                 StreamState::Running
+            } else {
+                StreamState::Starting
             },
         );
         crate::log::info(&format!(
@@ -1160,6 +1167,15 @@ impl Driver {
             Ok(event) => {
                 self.source_failures = 0;
                 self.fatal_source_failures = 0;
+                if !self.connected {
+                    self.connected = true;
+                    // Paused, draining or failed meanwhile: that state stays.
+                    count(&self.status, |s| {
+                        if s.state == StreamState::Starting {
+                            s.state = StreamState::Running;
+                        }
+                    });
+                }
                 event
             }
             Err(error) => return self.source_failed(&error).await,
@@ -1880,6 +1896,75 @@ mod tests {
         assert_eq!((status.late, status.untimed), (1, 1));
         assert_eq!(status.watermarks[&0], "1970-01-01T00:01:41.000Z");
         assert_eq!(handle.committed(), vec![5]);
+    }
+
+    /// A source whose first answer waits for the test, as PostgreSQL's waits for its slot.
+    struct Connecting {
+        inner: MemorySource,
+        ready: Option<tokio::sync::oneshot::Receiver<()>>,
+    }
+
+    impl Source for Connecting {
+        fn next_event(&mut self) -> BoxFuture<'_, Result<SourceEvent, ConnectorError>> {
+            Box::pin(async move {
+                if let Some(ready) = self.ready.take() {
+                    let _ = ready.await;
+                }
+                self.inner.next_event().await
+            })
+        }
+        fn commit<'a>(&'a mut self, commits: &'a [Commit]) -> BoxFuture<'a, CommitOutcome> {
+            self.inner.commit(commits)
+        }
+        fn pause(&mut self, partition: PartitionId) {
+            self.inner.pause(partition);
+        }
+        fn resume(&mut self, partition: PartitionId) {
+            self.inner.resume(partition);
+        }
+        fn capabilities(&self) -> SourceCapabilities {
+            self.inner.capabilities()
+        }
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            self.inner.close()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stream_is_running_once_its_source_has_answered() {
+        let (connected, ready) = tokio::sync::oneshot::channel();
+        let source = Connecting {
+            inner: MemorySource::new(vec![messages(4)], 4, true),
+            ready: Some(ready),
+        };
+        let status = SharedStatus::default();
+        let running = tokio::spawn(run(
+            StreamParts {
+                name: "orders".into(),
+                source: Box::new(source),
+                sinks: vec![(Arc::new(MemorySink::new()), None)],
+                dead_letter: None,
+                transform: None,
+                config: config(1, false, PoisonPolicy::Stop),
+                shutdown_deadline: Duration::from_secs(5),
+                pause: None,
+                tap: false,
+                time: None,
+                transaction: None,
+            },
+            status.clone(),
+            CancellationToken::new(),
+        ));
+
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(status.lock().unwrap().state, StreamState::Starting);
+
+        connected.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(20), running)
+            .await
+            .expect("the stream finishes")
+            .unwrap();
+        assert_eq!(status.lock().unwrap().state, StreamState::Finished);
     }
 
     /// A source whose first call takes 2.5 seconds, as a connect to a far server does.

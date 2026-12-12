@@ -8,11 +8,13 @@ interest, the slot follows the server's log.
 import json
 import os
 import shutil
+import threading
 import time
 import uuid
 from decimal import Decimal
 from pathlib import Path
 
+import psycopg2
 import pytest
 
 from integration_tests.exported_services import (
@@ -153,6 +155,14 @@ def test_changes_reach_a_table_exactly_and_a_restart_continues(
     count = f'SELECT count(*) FROM {schema}.changes'
     slot = f"SELECT confirmed_flush_lsn FROM pg_replication_slots WHERE slot_name = '{cdc['slot']}'"
     logs = []
+    # A transaction running while the source makes its slot, as other tests' are in CI:
+    # PostgreSQL shows the slot (confirmed_flush_lsn NULL) and finishes it only when such
+    # transactions end, and a change committed in between is never decoded. The stream
+    # showed Running in that window (I-360).
+    running = psycopg2.connect(**postgres_settings)
+    with running.cursor() as cursor:
+        cursor.execute(f'INSERT INTO {schema}.other VALUES (0)')
+    ended = threading.Timer(3, running.commit)
     try:
         directory = export_service(mage_project, pipeline.uuid, tmp_path)
         environment = dict(PG_PASSWORD=postgres_settings['password'])
@@ -160,10 +170,12 @@ def test_changes_reach_a_table_exactly_and_a_restart_continues(
                                  **environment)
         logs.append(service.log)
         service.start()
+        ended.start()
         try:
+            # Running means the slot is made: a change committed from then on is read.
             service.wait_running()
-            # The source makes the slot when it starts; changes before that are not read.
-            assert wait_for(lambda: query(pg, slot)), 'the replication slot'
+            assert query(pg, f'{slot} AND confirmed_flush_lsn IS NOT NULL'), \
+                'running before the replication slot is consistent'
             execute(
                 pg,
                 f"INSERT INTO {schema}.events VALUES (1, 'it''s one', "
@@ -201,6 +213,8 @@ def test_changes_reach_a_table_exactly_and_a_restart_continues(
         finally:
             service.stop()
     finally:
+        ended.cancel()
+        running.close()
         pipeline.delete()
 
     # Both services' logs, the restarted stream's status and the slot: a failure here

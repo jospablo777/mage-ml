@@ -86,3 +86,7 @@ position when restarted.
 Rust engine, with the same settings and messages. The slot holds the position there, so a
 service on another machine continues where the last one stopped, and the connection stays
 alive while the blocks run, whatever they take.
+
+A new service makes its slot when the stream starts. PostgreSQL finishes a slot only once the
+transactions running at that moment have ended, and the stream shows `starting` until then: a
+change committed after it shows `running` is read.
