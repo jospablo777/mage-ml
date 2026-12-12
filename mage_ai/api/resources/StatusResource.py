@@ -44,7 +44,11 @@ class StatusResource(GenericResource):
             instance_type = ClusterType.ECS
         elif os.getenv(GCP_PROJECT_ID):
             instance_type = ClusterType.CLOUD_RUN
-        else:
+        elif os.getenv('KUBERNETES_SERVICE_HOST') or os.getenv(KUBE_NAMESPACE):
+            # load_config() is true only in a pod, where Kubernetes sets the variable. Outside
+            # one, every status request imported the client (170 ms the first time) and read
+            # ~/.kube/config, writing its certificates to temporary files, for a result that
+            # was not used.
             try:
                 from mage_ai.cluster_manager.kubernetes.workload_manager import (
                     WorkloadManager,
