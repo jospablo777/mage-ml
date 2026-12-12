@@ -158,3 +158,29 @@ class PolicyEntityTests(DBTestCase):
             self.assertEqual(user.get_access(Entity.PIPELINE, 'p_3'), 0)
             self.assertEqual(user.get_access(Entity.PIPELINE, 'p_3'), 0)
         self.assertEqual(fetch.call_count, 2)
+
+
+class UserSaveTests(DBTestCase):
+    def test_a_user_made_with_a_role_is_saved_without_a_flush_warning(self):
+        # save() read each column by its name, and User's `owner` column read the `owner`
+        # property: its role queries flushed the user before it was in the session, which
+        # warned at every first start.
+        import warnings
+        from unittest.mock import patch
+
+        from sqlalchemy.exc import SAWarning
+
+        from mage_ai.orchestration.db.models.oauth import User
+
+        Role.create_default_roles()
+        owner = Role.get_role(Role.DefaultRole.OWNER)
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', SAWarning)
+            with patch.object(User, 'owner', property(lambda _: self.fail('owner was read'))):
+                user = User.create(
+                    email=f'{uuid.uuid4().hex}@example.com',
+                    roles_new=[owner],
+                    username=uuid.uuid4().hex,
+                )
+        self.assertEqual([r.name for r in user.roles_new], [owner.name])
+        self.assertTrue(user.owner)

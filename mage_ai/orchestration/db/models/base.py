@@ -73,10 +73,13 @@ class BaseModel(Base):
         return self.get_by_id(uuid)
 
     def save(self, commit=True) -> None:
-        # Validate decorator isn’t invoked if value for column is empty.
-        for table_column in self.__table__.columns:
-            column = table_column.name
-            value = getattr(self, column)
+        # Validate decorator isn’t invoked if value for column is empty. Values are read by
+        # attribute: by column name, User's `owner` column read the `owner` property, which
+        # queried roles and permissions, flushing the user before it was in the session (a
+        # warning at every first start, three queries at every save).
+        for attribute in self.__mapper__.column_attrs:
+            column = attribute.columns[0].name
+            value = getattr(self, attribute.key)
             if value is None and hasattr(self, f'validate_{column}'):
                 getattr(self, f'validate_{column}')(column, value)
 
