@@ -222,7 +222,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use crate::run_once::port_from;
-    use crate::serving::{TOKEN_FILE, generated_token, is_loopback};
+    use crate::serving::{Stop, TOKEN_FILE, generated_token, is_loopback};
     use std::os::unix::fs::PermissionsExt as _;
 
     #[test]
@@ -244,9 +244,20 @@ mod tests {
         unsafe {
             libc::raise(libc::SIGTERM);
         }
-        tokio::time::timeout(Duration::from_secs(5), shutdown_signal(terminate))
+        let stop = tokio::time::timeout(Duration::from_secs(5), shutdown_signal(terminate))
             .await
             .expect("the signal was received");
+        assert_eq!(stop, Stop::Terminate);
+    }
+
+    #[tokio::test]
+    async fn without_a_sigterm_handler_the_wait_does_not_end_by_itself() {
+        // A closed SIGTERM stream ended the service at once, saying only "Stopping".
+        let waited = tokio::time::timeout(Duration::from_millis(300), shutdown_signal(None)).await;
+        assert!(
+            waited.is_err(),
+            "the service stopped with no stop asked for: {waited:?}"
+        );
     }
 
     #[test]

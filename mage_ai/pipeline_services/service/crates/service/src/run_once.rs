@@ -48,15 +48,19 @@ pub(crate) async fn run_once(common: Common, args: RunArgs) -> Result<ExitCode, 
         .map_err(|e| e.to_string())?;
     let dispatcher = tokio::spawn(service.clone().dispatch());
     let interrupted = tokio::select! {
-        () = wait_for_run(&service, &run_id) => false,
-        () = shutdown_signal(terminate) => true,
+        () = wait_for_run(&service, &run_id) => None,
+        stop = shutdown_signal(terminate) => Some(stop),
     };
-    if interrupted {
-        log::warn("Interrupted: cancelling the run.");
+    if let Some(stop) = interrupted {
+        log::warn(&format!("Interrupted by {stop}: cancelling the run."));
         let _ = service.cancel(&run_id);
     }
     service
-        .shutdown(Duration::from_secs(if interrupted { 5 } else { 0 }))
+        .shutdown(Duration::from_secs(if interrupted.is_some() {
+            5
+        } else {
+            0
+        }))
         .await;
     let _ = tokio::time::timeout(Duration::from_secs(15), dispatcher).await;
     let _ = service.ledger.release();

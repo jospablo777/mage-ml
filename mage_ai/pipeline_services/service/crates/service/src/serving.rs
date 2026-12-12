@@ -442,7 +442,12 @@ pub(crate) async fn serve(common: Common, args: ServeArgs) -> Result<ExitCode, S
         crate::http_serve::header_timeout(),
         async move {
             tokio::select! {
-                () = shutdown_signal(terminate) => {}
+                stop = shutdown_signal(terminate) => {
+                    // The parent's end has its own line (parent_gone).
+                    if stop != Stop::ParentGone {
+                        log::info(&format!("Asked to stop by {stop}."));
+                    }
+                }
                 (pipeline, error) = stream_stopped(watched) => {
                     log::error(&format!(
                         "Stopping: stream {pipeline} stopped ({error}), and \
@@ -595,18 +600,46 @@ pub(crate) fn terminate_signal() -> Option<tokio::signal::unix::Signal> {
     signal(SignalKind::terminate()).ok()
 }
 
-pub(crate) async fn shutdown_signal(terminate: Option<tokio::signal::unix::Signal>) {
-    let Some(mut terminate) = terminate else {
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            () = parent_gone() => {}
+/// What asked the service to stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stop {
+    Terminate,
+    Interrupt,
+    ParentGone,
+}
+
+impl std::fmt::Display for Stop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Terminate => "SIGTERM",
+            Self::Interrupt => "Ctrl+C (SIGINT)",
+            Self::ParentGone => "the end of the process that started it",
+        })
+    }
+}
+
+/// Resolves when a stop is asked for, saying which. A SIGTERM stream that closes and a
+/// Ctrl+C handler that cannot be installed leave their arm pending: both ended the service
+/// at once with nothing in the log but "Stopping".
+pub(crate) async fn shutdown_signal(terminate: Option<tokio::signal::unix::Signal>) -> Stop {
+    let terminated = async move {
+        if let Some(mut terminate) = terminate
+            && terminate.recv().await.is_some()
+        {
+            return;
         }
-        return;
+        std::future::pending::<()>().await;
+    };
+    let interrupted = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            log::warn(&format!("Ctrl+C cannot stop this service: {error}."));
+            std::future::pending::<()>().await;
+        }
     };
     tokio::select! {
-        _ = terminate.recv() => {}
-        _ = tokio::signal::ctrl_c() => {}
-        () = parent_gone() => {}
+        () = terminated => Stop::Terminate,
+        () = interrupted => Stop::Interrupt,
+        () = parent_gone() => Stop::ParentGone,
     }
 }
 
