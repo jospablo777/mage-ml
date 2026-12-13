@@ -23,6 +23,7 @@ import asyncio
 import importlib.util
 import os
 import re
+import secrets
 import signal
 import socket
 import subprocess
@@ -35,6 +36,7 @@ from typing import Dict, List, Optional, Tuple
 
 import yaml
 
+from mage_ai.apps import gate
 from mage_ai.apps.environment import child_environment
 from mage_ai.apps.isolation import check_allow
 
@@ -138,7 +140,7 @@ def command(app: Dict, port: int, base: str) -> Tuple[List[str], Dict[str, str]]
     framework = app['framework']
     if framework == 'streamlit':
         return [
-            sys.executable, '-m', 'streamlit', 'run', source,
+            sys.executable, '-m', 'mage_ai.apps.launch_streamlit', source,
             '--server.address', '127.0.0.1', '--server.port', str(port),
             '--server.baseUrlPath', base.strip('/'), '--server.headless', 'true',
             '--browser.gatherUsageStats', 'false', '--server.fileWatcherType', 'none',
@@ -151,8 +153,7 @@ def command(app: Dict, port: int, base: str) -> Tuple[List[str], Dict[str, str]]
     if framework == 'dash':
         return ([sys.executable, '-m', 'mage_ai.apps.launch_dash', source, str(port)],
                 dict(DASH_URL_BASE_PATHNAME=f'{base.rstrip("/")}/'))
-    return [sys.executable, '-m', 'shiny', 'run', source, '--host', '127.0.0.1',
-            '--port', str(port)], {}
+    return [sys.executable, '-m', 'mage_ai.apps.launch_shiny', source, str(port)], {}
 
 
 def free_port() -> int:
@@ -204,6 +205,9 @@ class RunningApp:
     last_used: float
     marker: Optional[Tuple] = None
     sessions: int = 0
+    # Sent by MageML's proxy on every request; the app refuses requests without it
+    # (apps/gate.py).
+    secret: str = field(default='', repr=False)
     log: object = field(default=None, repr=False)
 
     @property
@@ -261,7 +265,8 @@ class AppManager:
         self._make_room()
         port = free_port()
         args, extra = command(app, port, public_base(app['name']))
-        env = dict(child_environment(repo_path), **extra)
+        secret = secrets.token_urlsafe(32)
+        env = dict(child_environment(repo_path), **extra, **{gate.ENV: secret})
         path = log_path(repo_path, app['name'])
         path.parent.mkdir(parents=True, exist_ok=True)
         marker = await asyncio.to_thread(data_marker, app, repo_path)
@@ -278,7 +283,8 @@ class AppManager:
         _pid_file(repo_path, app['name']).write_text(str(process.pid), encoding='utf-8')
         now = time.time()
         found = RunningApp(key=self.key(repo_path, app['name']), app=app, process=process,
-                           port=port, started_at=now, last_used=now, marker=marker, log=log)
+                           port=port, started_at=now, last_used=now, marker=marker, log=log,
+                           secret=secret)
         self.running[found.key] = found
         deadline = time.monotonic() + START_TIMEOUT_SECONDS
         while time.monotonic() < deadline:

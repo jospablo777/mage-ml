@@ -22,7 +22,7 @@ import tornado.web
 import tornado.websocket
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest
 
-from mage_ai.apps import isolation
+from mage_ai.apps import gate, isolation
 from mage_ai.apps.data_apps import public_base as isolation_base
 from mage_ai.server.api.constants import COOKIE_OAUTH_TOKEN
 from mage_ai.server.origin import origin_allowed
@@ -133,6 +133,7 @@ class AppProxyHandler(tornado.websocket.WebSocketHandler):
     def _forward_headers(self) -> dict:
         headers = {k: v for k, v in self.request.headers.get_all()
                    if k.lower() not in HOP_BY_HOP and k.lower() != 'cookie'
+                   and k.lower() != gate.HEADER.lower()
                    and not k.lower().startswith('sec-websocket')}
         cookie = without_session_cookie(self.request.headers.get('Cookie', ''))
         if cookie:
@@ -144,6 +145,7 @@ class AppProxyHandler(tornado.websocket.WebSocketHandler):
             from mage_ai.apps.data_apps import public_base
 
             headers['X-Forwarded-Prefix'] = public_base(self.app['name'])
+        headers[gate.HEADER] = self.running.secret
         return headers
 
     def _app_url(self, scheme: str) -> str:

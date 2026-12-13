@@ -85,6 +85,12 @@ MageML's proxy at `/apps/<name>/` passes the app the requests and websockets of
 signed-in users, without MageML's session cookie, and refuses websockets from other
 sites.
 
+The app answers MageML's proxy only. Each start gives the app a random secret in its
+environment, which MageML removes before the app's code runs, and the proxy sends it with
+every request. A request to the app's port without it gets 403, and a websocket is
+closed, so other users of the host cannot open the app on its port. `mage apps`, which
+runs an app on your own machine without MageML's server, starts it without the check.
+
 ### What an app's page may reach
 
 An app's page is served from MageML's address, and the browser sends the reader's

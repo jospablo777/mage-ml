@@ -19,7 +19,7 @@ def apps_command(
 ):
     """List a project's data apps (apps/<name>/app.yaml), or run one at
     http://127.0.0.1:<port>/ until Ctrl+C, with dataset() reading the project's data."""
-    from mage_ai.apps import data_apps
+    from mage_ai.apps import data_apps, gate
     from mage_ai.apps.environment import child_environment
 
     project_path = _project(project_path)
@@ -47,6 +47,8 @@ def apps_command(
         raise typer.Exit(code=1)
     args, extra = data_apps.command(found_app, port, '/')
     env = dict(child_environment(project_path), **extra)
+    # Run directly, the app has no proxy to send it a secret (apps/gate.py).
+    env.pop(gate.ENV, None)
     typer.echo(f'{found_app["title"]}: http://127.0.0.1:{port}/ (Ctrl+C stops it)')
     try:
         code = subprocess.call(

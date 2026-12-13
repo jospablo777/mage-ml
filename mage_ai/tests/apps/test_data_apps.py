@@ -454,7 +454,8 @@ class AppCommandTest(DBTestCase):
         self.assertEqual(extra, dict(DASH_URL_BASE_PATHNAME='/mage/apps/sales_app/'))
         self.assertIn('mage_ai.apps.launch_dash', dash)
         shiny, _ = data_apps.command(dict(app, framework='shiny'), 8000, '/apps/sales_app')
-        self.assertEqual(shiny[shiny.index('--host') + 1], '127.0.0.1')
+        # The launcher binds Shiny to 127.0.0.1 (launch_shiny.py).
+        self.assertEqual(shiny[1:4], ['-m', 'mage_ai.apps.launch_shiny', 'app.py'])
         with mock.patch('mage_ai.settings.REQUESTS_BASE_PATH', 'mage'):
             self.assertEqual(data_apps.public_base('sales_app'), '/mage/apps/sales_app')
         with mock.patch('mage_ai.settings.REQUESTS_BASE_PATH', None):

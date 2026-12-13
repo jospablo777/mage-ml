@@ -77,5 +77,5 @@ class SalesExplorerTutorialTest(DBTestCase):
             started = runner.invoke(app, ['apps', shop, 'sales_explorer'])
         self.assertEqual(started.exit_code, 0, started.output)
         self.assertIn('http://127.0.0.1:8600/', started.output)
-        self.assertIn('streamlit', call.call_args.args[0])
+        self.assertIn('mage_ai.apps.launch_streamlit', call.call_args.args[0])
         self.assertTrue(re.search(r'Revenue 525\.50', text))

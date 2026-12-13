@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tornado.httpclient import HTTPRequest
+from tornado.httpclient import HTTPClientError, HTTPRequest
 from tornado.testing import AsyncHTTPTestCase, gen_test
 from tornado.web import Application
 from tornado.websocket import websocket_connect
@@ -101,6 +101,26 @@ class AppFrameworksTest(AsyncHTTPTestCase, DBTestCase):
     def origin(self):
         return {'Origin': f'http://127.0.0.1:{self.get_http_port()}'}
 
+    def assert_closed_without_mageml(self, name, page, socket=None):
+        """The app's own port, reached without MageML's proxy (any local user can), refuses:
+        an admin-only app's text was read from it with no session (Linux campaign, L-056)."""
+        running = data_apps.manager.get(self.repo_path, name)
+        # Shiny serves at its root; the proxy takes the app's path off.
+        prefix = '' if running.app['framework'] == 'shiny' else data_apps.public_base(name)
+        base = f'http://127.0.0.1:{running.port}{prefix}'
+        direct = self.fetch(f'{base}{page}', follow_redirects=False, request_timeout=30,
+                            raise_error=False)
+        self.assertEqual(direct.code, 403, direct.body[:300])
+        if socket:
+            @gen_test(timeout=60)
+            async def refused(self):
+                url = base.replace('http://', 'ws://') + socket
+                with self.assertRaises(HTTPClientError) as caught:
+                    await websocket_connect(HTTPRequest(url))
+                self.assertEqual(caught.exception.code, 403)
+
+            refused(self)
+
     @unittest.skipUnless(available('streamlit'), 'streamlit is not installed')
     def test_streamlit(self):
         page = self.get('/apps/st_app/')
@@ -120,6 +140,7 @@ class AppFrameworksTest(AsyncHTTPTestCase, DBTestCase):
             connection.close()
 
         stream(self)
+        self.assert_closed_without_mageml('st_app', '/_stcore/health', '/_stcore/stream')
 
     @unittest.skipUnless(available('dash'), 'dash is not installed')
     def test_dash(self):
@@ -138,6 +159,7 @@ class AppFrameworksTest(AsyncHTTPTestCase, DBTestCase):
         )
         self.assertEqual(answer.code, 200, answer.body[:500])
         self.assertIn(b'square 49', answer.body)
+        self.assert_closed_without_mageml('dash_app', '/')
 
     @unittest.skipUnless(available('shiny'), 'shiny is not installed')
     def test_shiny(self):
@@ -153,3 +175,4 @@ class AppFrameworksTest(AsyncHTTPTestCase, DBTestCase):
             connection.close()
 
         socket(self)
+        self.assert_closed_without_mageml('shiny_app', '/', '/websocket/')
