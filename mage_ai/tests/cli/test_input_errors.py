@@ -1,0 +1,58 @@
+"""
+A command given a file, folder or pipeline that is not there says so in one line, not with a
+traceback. The campaign ran every command with odd input: project-import of a missing zip,
+project-export to a name too long for the file system, verify-fusion and preview of a missing
+pipeline and feature-store compare of a folder printed Python tracebacks (Linux campaign,
+L-054). DEBUG=1 still shows the traceback.
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+TRACEBACK = ('Traceback (most recent call last)', '╭─')
+
+
+class InputErrorsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.env = {k: v for k, v in os.environ.items()
+                   if k not in ('ENV', 'PYTEST_XDIST_WORKER', 'DEBUG')}
+        cls.env.update(MAGE_DATA_DIR=str(Path(cls.folder.name, 'data')), COLUMNS='120',
+                       NO_COLOR='1')
+        cls.mage(['init', 'proj'])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
+    @classmethod
+    def mage(cls, args, **env):
+        return subprocess.run(
+            [sys.executable, '-m', 'mage_ai.cli.python_cli', *args], cwd=cls.folder.name,
+            env=dict(cls.env, **env), capture_output=True, text=True, timeout=300,
+        )
+
+    def test_missing_files_folders_and_pipelines_get_one_line(self):
+        for args, expected in (
+            (['project-import', 'proj', 'missing.zip'], 'No such file or directory: missing.zip'),
+            (['project-export', 'proj', 'x' * 300], 'File name too long: xxxx'),
+            (['verify-fusion', 'proj', 'no_such_pipeline'], 'Pipeline no_such_pipeline'),
+            (['preview', 'proj', ''], 'does not exist'),
+            (['feature-store', 'compare', 'proj'], 'Is a directory: proj'),
+        ):
+            with self.subTest(args[0]):
+                done = self.mage(args)
+                output = done.stdout + done.stderr
+                self.assertEqual(done.returncode, 1, output)
+                self.assertFalse(any(marker in output for marker in TRACEBACK), output)
+                self.assertIn(expected, output)
+                self.assertIn('DEBUG=1', output)
+
+    def test_debug_shows_the_traceback(self):
+        done = self.mage(['project-import', 'proj', 'missing.zip'], DEBUG='1')
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('FileNotFoundError', done.stdout + done.stderr)

@@ -9,6 +9,7 @@ Without the binary (a checkout before its build), or with MAGE_CLI=python, the P
 runs here, as before. This module imports nothing of mage_ai until then: it is on the path
 of every `mage` command.
 """
+import errno
 import os
 import sys
 
@@ -41,10 +42,55 @@ def rust_cli():
     return None
 
 
+# Errors that come from what was typed: a file, folder or pipeline that is not there, or a
+# name the file system refuses. They printed Python tracebacks; DEBUG=1 still shows them.
+_INPUT_ERRNOS = {errno.ENOENT, errno.EACCES, errno.EEXIST, errno.ENOTDIR, errno.EISDIR,
+                 errno.ENAMETOOLONG}
+
+
+def _command_words(app, args) -> str:
+    """The command a run of the CLI named, such as `feature-store compare`."""
+    import click
+    import typer
+
+    words, command = [], typer.main.get_command(app)
+    for word in args:
+        if not isinstance(command, click.Group) or word not in command.commands:
+            break
+        words.append(word)
+        command = command.commands[word]
+    return ' '.join(words)
+
+
+def _input_error(error: BaseException) -> str:
+    """The error in one line when it comes from the command's input; '' otherwise."""
+    from mage_ai.data_preparation.models.errors import PipelineNotFoundError
+
+    if isinstance(error, PipelineNotFoundError):
+        return str(error)
+    if isinstance(error, OSError) and error.errno in _INPUT_ERRNOS:
+        name = str(error.filename if error.filename is not None else '')
+        name = name if len(name) <= 120 else f'{name[:117]}...'
+        return f'{error.strerror}: {name}' if name else str(error.strerror)
+    return ''
+
+
 def python_main() -> None:
     from mage_ai.cli.main import app
 
-    app(prog_name='mage')
+    try:
+        app(prog_name='mage')
+    except Exception as error:
+        from mage_ai.shared.environments import is_debug
+
+        message = '' if is_debug() else _input_error(error)
+        if not message:
+            raise
+        from mage_ai.cli import messages
+
+        messages.error(f'{message}\n  (DEBUG=1 mage ... shows the traceback)',
+                       _command_words(app, sys.argv[1:]))
+        sys.exit(1)
 
 
 def main() -> None:
