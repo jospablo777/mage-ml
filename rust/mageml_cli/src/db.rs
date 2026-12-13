@@ -3,9 +3,9 @@
 //! as stored (`SQLAlchemy` stores their names, upper case).
 
 use std::fmt::Write as _;
-use std::sync::Arc;
 use std::time::Duration;
 
+use crate::pg_tls;
 use crate::project::Database;
 
 pub type Row = Vec<Option<String>>;
@@ -64,90 +64,24 @@ pub fn connect(database: &Database) -> Result<Connection, DbError> {
             Ok(Connection::Sqlite(connection))
         }
         Database::Postgres(url) => {
-            let mut config: postgres::Config = url
+            // libpq's sslmode and sslrootcert, which the postgres crate does not read.
+            let (rest, sslmode, sslrootcert) = pg_tls::split_tls(url);
+            let (mode, check) = pg_tls::tls_mode(sslmode.as_deref(), sslrootcert.as_deref())
+                .map_err(|e| DbError(format!("the PostgreSQL URL: {e}")))?;
+            let mut config: postgres::Config = rest
                 .parse()
                 .map_err(|e| DbError(format!("the PostgreSQL URL: {e}")))?;
             config.connect_timeout(Duration::from_secs(10));
-            let mode = config.get_ssl_mode();
+            config.ssl_mode(mode);
             let client = if mode == postgres::config::SslMode::Disable {
                 config.connect(postgres::NoTls)
             } else {
-                config.connect(tls(url))
+                let tls = pg_tls::client_config(check, sslrootcert.as_deref())
+                    .map_err(|e| DbError(format!("TLS to the metadata database: {e}")))?;
+                config.connect(tokio_postgres_rustls::MakeRustlsConnect::new(tls))
             }?;
             Ok(Connection::Postgres(Box::new(client)))
         }
-    }
-}
-
-/// sslmode as libpq reads it: require and prefer encrypt without checking the server's
-/// certificate; verify-ca and verify-full check it against the system's roots.
-fn tls(url: &str) -> tokio_postgres_rustls::MakeRustlsConnect {
-    let verify = url.contains("sslmode=verify-ca") || url.contains("sslmode=verify-full");
-    // ring, as the engine's PostgreSQL client (crates/pg/src/tls.rs): no C toolchain
-    // beyond cc to build. It lacks the post-quantum key exchange that aws-lc-rs adds.
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .expect("the ring provider supports the default protocol versions");
-    let config = if verify {
-        let mut roots = rustls::RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        builder.with_root_certificates(roots).with_no_client_auth()
-    } else {
-        builder
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(NoVerification(provider)))
-            .with_no_client_auth()
-    };
-    tokio_postgres_rustls::MakeRustlsConnect::new(config)
-}
-
-#[derive(Debug)]
-struct NoVerification(Arc<rustls::crypto::CryptoProvider>);
-
-impl rustls::client::danger::ServerCertVerifier for NoVerification {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &rustls::pki_types::CertificateDer<'_>,
-        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
-        _server_name: &rustls::pki_types::ServerName<'_>,
-        _ocsp: &[u8],
-        _now: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        Ok(rustls::client::danger::ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
     }
 }
 

@@ -6,6 +6,7 @@ mod args;
 mod completions;
 mod db;
 mod health;
+mod pg_tls;
 mod pipelines;
 mod project;
 mod python;

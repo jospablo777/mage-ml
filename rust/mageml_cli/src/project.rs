@@ -167,6 +167,12 @@ pub fn from_url(url: &str) -> Result<Database, ProjectError> {
         "postgres://",
     ] {
         if let Some(rest) = url.strip_prefix(prefix) {
+            // %% in the query reads as %, as MageML's Python reads it: a docs page wrote the
+            // options so, as alembic's config file needs.
+            let rest = match rest.split_once('?') {
+                Some((base, query)) => format!("{base}?{}", query.replace("%%", "%")),
+                None => rest.to_string(),
+            };
             return Ok(Database::Postgres(format!("postgresql://{rest}")));
         }
     }
@@ -219,6 +225,11 @@ mod tests {
         assert_eq!(
             from_url("postgresql+psycopg2://u:p@h:5432/d").unwrap(),
             Database::Postgres("postgresql://u:p@h:5432/d".into())
+        );
+        // The docs' doubled percent signs (configuring-production-settings).
+        assert_eq!(
+            from_url("postgresql+psycopg2://u:p@h/d?options=-c%%20search_path%%3Dmage").unwrap(),
+            Database::Postgres("postgresql://u:p@h/d?options=-c%20search_path%3Dmage".into())
         );
         assert!(matches!(
             from_url("mysql://u@h/d"),
