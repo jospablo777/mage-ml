@@ -82,3 +82,13 @@ class VersionControlProjectNameTest(unittest.TestCase):
         with self.assertRaises(ApiError) as raised:
             VersionControlProjectResource.get_model('..%2Fx')
         self.assertEqual(raised.exception.code, 404)
+
+    def test_a_listed_project_outside_the_base_path_is_left_out(self):
+        """A uuid saved before the check (an absolute path) made every listing fail."""
+        with tempfile.TemporaryDirectory() as base:
+            os.makedirs(os.path.join(base, 'good'))
+            settings = {'version_control': {'good': {}, '/elsewhere/repo': {}, '../up': {}}}
+            with patch.object(models, 'base_repo_path', lambda: base), \
+                    patch.object(models, 'platform_settings', lambda: settings), \
+                    patch.object(models.Project, 'hydrate', lambda self, user=None: self):
+                self.assertEqual([p.uuid for p in models.Project.load_all()], ['good'])

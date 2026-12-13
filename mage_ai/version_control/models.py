@@ -608,7 +608,15 @@ class Project(BaseVersionControl):
     def load_all(self, user: User = None) -> List['Project']:
         settings = (platform_settings() or {}).get('version_control') or {}
         uuids = list(settings.keys() if settings else [])
-        return [self.load(user=user, uuid=uuid) for uuid in uuids]
+        projects = []
+        for uuid in uuids:
+            try:
+                project_uuid(uuid)
+            except ValueError:
+                # Saved before the check: left out, as it cannot be opened.
+                continue
+            projects.append(self.load(user=user, uuid=uuid))
+        return projects
 
     @classmethod
     def create(sefl, uuid: str) -> 'Project':
