@@ -36,7 +36,11 @@ from mage_ai.data_preparation.sync.git_sync import get_sync_config
 from mage_ai.orchestration import attempt_fence
 from mage_ai.orchestration.after_runs import start_followers
 from mage_ai.orchestration.concurrency import ConcurrencyConfig, OnLimitReached
-from mage_ai.orchestration.db import db_connection, safe_db_query
+from mage_ai.orchestration.db import (
+    db_connection,
+    keeps_loaded_state,
+    safe_db_query,
+)
 from mage_ai.orchestration.db.models.schedules import (
     Backfill,
     BlockRun,
@@ -160,6 +164,7 @@ class PipelineScheduler:
         ) or continues_after_failure(self.pipeline)
 
     @safe_db_query
+    @keeps_loaded_state
     def start(self, should_schedule: bool = True) -> bool:
         """Start the pipeline run.
 
@@ -313,6 +318,7 @@ class PipelineScheduler:
         )
 
     @safe_db_query
+    @keeps_loaded_state
     def schedule(self, block_runs: List[BlockRun] = None) -> None:
         # Held for the tick and released after it, renewed while the tick runs: it used to
         # expire after 10 seconds without a release, which skipped every tick in between,
@@ -328,11 +334,14 @@ class PipelineScheduler:
         The run's block runs as the database has them now, in one query. Each was read again
         on its own, twice a pass: 2,000 queries a pass with 200 runs of 5 blocks in progress.
         """
-        block_runs = self.pipeline_run.block_runs
-        if block_runs:
-            BlockRun.query.filter(
-                BlockRun.id.in_([b.id for b in block_runs]),
-            ).populate_existing().all()
+        # One query: the relationship's load and then a second read of the same rows were
+        # two (workers change the block runs, so they are read fresh each tick).
+        from sqlalchemy.orm.attributes import set_committed_value
+
+        block_runs = BlockRun.query.filter(
+            BlockRun.pipeline_run_id == self.pipeline_run.id,
+        ).order_by(BlockRun.id).populate_existing().all()
+        set_committed_value(self.pipeline_run, 'block_runs', block_runs)
 
     def __schedule(self, block_runs: List[BlockRun] = None) -> None:
         self.__run_heartbeat()
@@ -962,8 +971,16 @@ class PipelineScheduler:
         except Exception:
             session.rollback()
             raise
+        if result.rowcount == 1:
+            # The row has what was written: set on the object, a reload saved. Not updated
+            # means another process changed it: read it again.
+            from sqlalchemy.orm.attributes import set_committed_value
+
+            for key, value in values.items():
+                set_committed_value(block_run, key, value)
+            return True
         session.expire(block_run)
-        return result.rowcount == 1
+        return False
 
     def __fail_admission(self, block_run: BlockRun, metrics: Dict, message: str) -> None:
         metrics = dict(metrics)

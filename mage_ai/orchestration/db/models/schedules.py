@@ -1528,6 +1528,9 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
             {PipelineRun.status: status}, synchronize_session=False
         )
         db_connection.session.commit()
+        # One statement leaves the loaded runs as they were: read them again
+        # (commits_keep_loaded_state keeps them past the commit).
+        db_connection.session.expire_all()
         # One statement, no attribute events: their lineage and spans are sent here.
         from mage_ai.orchestration import lineage, traces
 
@@ -1989,6 +1992,8 @@ class BlockRun(BlockRunProjectPlatformMixin, BaseModel):
             {BlockRun.status: status}, synchronize_session=False
         )
         db_connection.session.commit()
+        # As for runs: the loaded block runs are read again.
+        db_connection.session.expire_all()
 
     @classmethod
     def reset_for_retry(self, block_run_ids: List[int]) -> None:

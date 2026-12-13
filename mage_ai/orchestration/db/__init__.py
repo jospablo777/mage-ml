@@ -1,6 +1,8 @@
+import contextlib
 import logging
 import os
 import re
+import threading
 from functools import wraps
 from typing import Optional
 from urllib.parse import parse_qs, quote_plus, urlparse
@@ -236,6 +238,48 @@ def set_db_schema():
                     f'Set the default PostgreSQL schema for role {username} ',
                     f'in database {db_current} to {db_schema}',
                 )
+
+
+_keeping_state = threading.local()
+
+
+@contextlib.contextmanager
+def commits_keep_loaded_state():
+    """
+    Within it, a commit leaves the session's objects as they are: each commit expired every
+    object, and the next attribute read loaded it again, a round trip each. A scheduler
+    pass on PostgreSQL made about 45 statements a run, two thirds of them such reloads.
+    Code inside reads fresh state where another process may have changed it, by asking for
+    it (a query, session.refresh); on leaving, every object is expired, as a commit did, so
+    what comes after reads the database as before. Nested uses act as one.
+    """
+    depth = getattr(_keeping_state, 'depth', 0)
+    session = db_connection.session() if db_connection.session is not None else None
+    if session is None or depth:
+        _keeping_state.depth = depth + 1
+        try:
+            yield
+        finally:
+            _keeping_state.depth = depth
+        return
+    previous = session.expire_on_commit
+    session.expire_on_commit = False
+    _keeping_state.depth = 1
+    try:
+        yield
+    finally:
+        _keeping_state.depth = 0
+        session.expire_on_commit = previous
+        session.expire_all()
+
+
+def keeps_loaded_state(func):
+    """func run within commits_keep_loaded_state."""
+    @wraps(func)
+    def wrapped(*args, **kwargs):
+        with commits_keep_loaded_state():
+            return func(*args, **kwargs)
+    return wrapped
 
 
 def end_transaction() -> None:
