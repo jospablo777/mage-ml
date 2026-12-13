@@ -59,6 +59,14 @@ class LanguageEnvironmentsTest(DBTestCase):
     def row(self, language):
         return next(r for r in le.summary(self.repo_path) if r['language'] == language)
 
+    def test_adding_to_an_environment_not_made_yet_says_to_make_it(self):
+        """`mage r add` failed with "unsupported operand type(s) for /: 'NoneType' and
+        'str'", and `mage rust add` with FileNotFoundError, before either init."""
+        for pk, packages, command in (('r', ['data.table'], 'mage r init'),
+                                      ('rust', ['itoa@1'], 'mage rust init')):
+            with self.subTest(pk), self.assertRaisesRegex(le.LanguageEnvironmentError, command):
+                le.add_packages(self.repo_path, pk, packages)
+
     def test_a_project_without_them_lists_both_with_its_blocks(self):
         self.write('transformers/clean.R', 'x <- 1\n')
         self.write('data_loaders/rows.rs', 'fn main() {}\n')

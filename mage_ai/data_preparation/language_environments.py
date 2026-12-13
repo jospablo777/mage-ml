@@ -563,7 +563,13 @@ def _edited(repo_path: str, language: str, environment: str, packages: List[str]
         return None
     try:
         if language == 'r':
-            path = _r_config(repo_path, environment).project_dir / 'rproject.toml'
+            config = _r_config(repo_path, environment)
+            if not config.uses_rv:
+                raise LanguageEnvironmentError(
+                    'The project has no R environment to add packages to: create it with '
+                    '`mage r init`.',
+                )
+            path = config.project_dir / 'rproject.toml'
             text, _ = ep.add_r_packages(path.read_text(encoding='utf-8'), packages)
             if snapshot:
                 text = ep.with_r_snapshot(text, snapshot)
@@ -571,6 +577,11 @@ def _edited(repo_path: str, language: str, environment: str, packages: List[str]
             if snapshot:
                 raise ep.PackageError('A snapshot date is for R; Rust crates take versions.')
             path = _rust_workspace(repo_path, environment).cargo_toml
+            if not path.exists():
+                raise LanguageEnvironmentError(
+                    'The project has no Rust environment to add crates to: create it with '
+                    '`mage rust init`.',
+                )
             text, _ = ep.add_crates(path.read_text(encoding='utf-8'), packages)
     except ep.PackageError as error:
         raise LanguageEnvironmentError(str(error)) from error
