@@ -73,3 +73,18 @@ class GitBranchNameTest(TestCase):
                         resource.create(payload, None)
                     self.assertEqual(raised.exception.code, 400)
                     manager.assert_not_called()
+
+    def test_a_name_git_refuses_is_answered_with_gits_reason(self):
+        """A name git refuses (100,000 characters) answered 500 with a traceback."""
+        from git.exc import GitCommandError
+
+        from mage_ai.api.errors import ApiError
+
+        refused = GitCommandError(['git', 'switch', '-c', 'x'], 128,
+                                  stderr="fatal: 'x' is not a valid branch name")
+        with patch.object(GitBranchResource, 'get_git_manager') as manager:
+            manager.return_value.switch_branch.side_effect = refused
+            with self.assertRaises(ApiError) as raised:
+                GitBranchResource.create({'name': 'x' * 100_000}, None)
+        self.assertEqual(raised.exception.code, 400)
+        self.assertIn('is not a valid branch name', raised.exception.message)

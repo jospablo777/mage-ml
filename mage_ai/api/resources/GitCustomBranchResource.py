@@ -31,17 +31,22 @@ class GitCustomBranchResource(GitBranchResource):
             user=user, config_overwrite=config_overwrite
         )
 
-        if remote:
-            api.switch_branch(
-                remote,
-                url,
-                branch,
-                token,
-                config_overwrite=config_overwrite,
-                user=user,
-            )
-        else:
-            git_manager.switch_branch(branch)
+        from git.exc import GitCommandError
+
+        try:
+            if remote:
+                api.switch_branch(
+                    remote,
+                    url,
+                    branch,
+                    token,
+                    config_overwrite=config_overwrite,
+                    user=user,
+                )
+            else:
+                git_manager.switch_branch(branch)
+        except GitCommandError as error:
+            raise cls.refused(error)
 
         return cls(dict(name=git_manager.current_branch), user, **kwargs)
 

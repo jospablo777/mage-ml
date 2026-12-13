@@ -111,12 +111,23 @@ class GitBranchResource(GenericResource):
             raise ApiError(error)
         return name
 
+    @staticmethod
+    def refused(error) -> ApiError:
+        """Git's reason for refusing a branch, as a 400; it answered 500 with a traceback."""
+        reason = str(getattr(error, 'stderr', '') or error).strip().strip("'").strip()
+        return ApiError(dict(ApiError.RESOURCE_INVALID, message=reason[:500]))
+
     @classmethod
     def create(self, payload, user, **kwargs):
+        from git.exc import GitCommandError
+
         branch = self.branch_name(payload)
         remote = payload.get('remote')
         git_manager = self.get_git_manager(user=user)
-        git_manager.switch_branch(branch, remote=remote)
+        try:
+            git_manager.switch_branch(branch, remote=remote)
+        except GitCommandError as error:
+            raise self.refused(error)
 
         return self(dict(name=git_manager.current_branch), user, **kwargs)
 
