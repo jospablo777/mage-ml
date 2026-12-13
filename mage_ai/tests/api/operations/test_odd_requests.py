@@ -18,6 +18,24 @@ class OddRequestsTest(BaseApiTestCase):
             self.assertEqual(code, 400, response)
             self.assertIn('is a whole number', response['error']['message'])
 
+    async def test_empty_paging_reads_as_none(self):
+        """`_limit=` and `_offset=`, empty, reached each resource's int('') and answered 500
+        on 15 lists (Linux campaign)."""
+        for resource in ('pipeline_runs', 'pipelines', 'users', 'tags', 'block_runs'):
+            for meta in ({'_limit': ''}, {'_offset': ''}, {'_limit': ['']}):
+                with self.subTest(resource=resource, meta=meta):
+                    code, response = await self.answer(
+                        action=constants.LIST, resource=resource, meta=dict(meta))
+                    self.assertIsNone(code, response)
+
+    async def test_a_negative_offset_reads_as_0(self):
+        """PostgreSQL refuses OFFSET -1 (SQLite, which these tests use, reads it as 0): the
+        runs list answered 500 there."""
+        operation = self.build_operation(action=constants.LIST, resource='pipeline_runs',
+                                         meta={'_offset': '-1'})
+        await operation.execute()
+        self.assertEqual(operation.meta['_offset'], 0)
+
     async def test_paging_past_the_database_is_capped(self):
         code, response = await self.answer(
             action=constants.LIST, resource='pipeline_runs',

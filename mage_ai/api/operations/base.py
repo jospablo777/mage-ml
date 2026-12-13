@@ -202,7 +202,9 @@ class BaseOperation:
             value = self.meta.get(key)
             if isinstance(value, list):
                 value = value[-1] if value else None
-            if value is None or value == '':
+            if value is None or str(value).strip() == '':
+                # Empty reads as not given: left in, each resource's int('') answered 500.
+                self.meta.pop(key, None)
                 continue
             try:
                 number = int(str(value).strip())
@@ -210,6 +212,9 @@ class BaseOperation:
                 error = ApiError(dict(ApiError.RESOURCE_INVALID))
                 error.message = f'{key} is a whole number, not {str(value)[:40]!r}.'
                 raise error
+            if key == META_KEY_OFFSET and number < 0:
+                # PostgreSQL refuses a negative OFFSET (500); SQLite reads it as 0.
+                number = 0
             self.meta[key] = max(min(number, 2**31 - 1), -(2**31))
 
     def __check_payload_shape(self) -> None:
