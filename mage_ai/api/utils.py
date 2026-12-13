@@ -162,3 +162,24 @@ def get_query_timestamps(query_arg) -> Tuple[datetime, datetime]:
             raise ApiError(error)
 
     return start_timestamp, end_timestamp
+
+
+def sort_expression(model, name: str, direction: str = 'asc'):
+    """
+    A column of a model's table in a direction, from a list's order_by: anything else is a
+    400. The lists called getattr(model, name), then that attribute's method named by the
+    direction, so `order_by[]=query delete` ran a bulk DELETE inside a GET and `metadata
+    clear` cleared the server's SQLAlchemy metadata (Linux campaign).
+    """
+    from sqlalchemy import inspect as sa_inspect
+
+    direction = (direction or 'asc').strip().lower()
+    columns = sorted(attribute.key for attribute in sa_inspect(model).mapper.column_attrs)
+    if name not in columns or direction not in ('asc', 'desc'):
+        error = ApiError.RESOURCE_INVALID.copy()
+        error.update(message=(
+            f'Sort by a column ({", ".join(columns)}) and asc or desc, not '
+            f'{str(name)[:40]!r} {str(direction)[:10]!r}.'
+        ))
+        raise ApiError(error)
+    return getattr(getattr(model, name), direction)()

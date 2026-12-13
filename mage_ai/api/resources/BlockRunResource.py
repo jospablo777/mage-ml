@@ -1,6 +1,7 @@
 from sqlalchemy.orm import aliased
 
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
+from mage_ai.api.utils import sort_expression
 from mage_ai.orchestration.db import safe_db_query
 from mage_ai.orchestration.db.models.schedules import (
     BlockRun,
@@ -138,21 +139,12 @@ class BlockRunResource(DatabaseResource):
                 order_by = (order_by_parts[0], 'asc')
 
             col, asc_desc = order_by
-            asc_desc = asc_desc.lower()
-            try:
-                br_col = getattr(a, col)
-                # The id breaks ties: block runs a run creates share their times, and pages
-                # cut through equal values repeated or skipped rows from one page to the next.
-                initial_results = query.order_by(
-                    getattr(br_col, asc_desc)(),
-                    getattr(a.id, asc_desc)(),
-                )
-            except AttributeError:
-                raise Exception(
-                    'Block run sort column/query is invalid. The sort column '
-                    + 'must be an attribute of the BlockRun model. The sort direction '
-                    + 'is either "asc" (ascending order) or "desc" (descending order).'
-                )
+            # The id breaks ties: block runs a run creates share their times, and pages
+            # cut through equal values repeated or skipped rows from one page to the next.
+            initial_results = query.order_by(
+                sort_expression(a, col, asc_desc),
+                sort_expression(a, 'id', asc_desc),
+            )
         else:
             initial_results = query.order_by(
                 a.started_at.desc(),
