@@ -119,3 +119,54 @@ class BlockOutputDownloadTest(AsyncHTTPTestCase, DBTestCase):
                     response = self.get(query, **kwargs)
                     self.assertEqual(response.code, 404, response.body)
                     self.assertNotIn(b'Traceback', response.body)
+
+
+class FullDownloadTest(AsyncHTTPTestCase, DBTestCase):
+    """
+    The CSV download has every row of the output: the analysis and the previews show a
+    sample (DATAFRAME_SAMPLE_COUNT, 1,000 rows), and a download asking for a sample passed
+    the tests, whose outputs had 3 rows (mutation testing, Linux campaign).
+    """
+
+    def get_app(self):
+        return Application([(
+            r'/api/pipelines/(?P<pipeline_uuid>\w+)/block_outputs/'
+            r'(?P<block_uuid>[\w\-\%2f\.(/.*)?]+)/downloads',
+            ApiDownloadHandler,
+        )])
+
+    def test_every_row_of_an_output_past_the_sample(self):
+        import textwrap
+        from pathlib import Path
+
+        from mage_ai.data_preparation.models.block import Block
+        from mage_ai.data_preparation.models.constants import DATAFRAME_SAMPLE_COUNT
+        from mage_ai.data_preparation.models.pipeline import Pipeline
+        from mage_ai.orchestration.fusion_verify import run_in_process
+        from mage_ai.orchestration.triggers.api import trigger_pipeline
+
+        rows = DATAFRAME_SAMPLE_COUNT + 500
+        pipeline = Pipeline.create(self.faker.unique.name(), repo_path=self.repo_path)
+        block = Block.create(f'{pipeline.uuid}_load', 'data_loader', self.repo_path,
+                             pipeline=pipeline)
+        Path(block.file_path).write_text(textwrap.dedent(f'''
+            import pandas as pd
+
+
+            @data_loader
+            def load(*args, **kwargs):
+                return pd.DataFrame({{'id': range({rows})}})
+        '''))
+        run = run_in_process(trigger_pipeline(pipeline.uuid, variables={}),
+                             log=lambda _line: None)
+        self.assertEqual(run.status, 'completed')
+        with patch('mage_ai.server.api.downloads.REQUIRE_USER_AUTHENTICATION', False), \
+                patch('mage_ai.server.api.downloads.get_repo_path', return_value=self.repo_path):
+            response = self.fetch(
+                f'/api/pipelines/{pipeline.uuid}/block_outputs/{block.uuid}/downloads'
+                f'?pipeline_run_id={run.id}',
+            )
+        self.assertEqual(response.code, 200, response.body[:500])
+        lines = response.body.decode().splitlines()
+        self.assertEqual(lines[0], 'id')
+        self.assertEqual(len(lines), rows + 1)
