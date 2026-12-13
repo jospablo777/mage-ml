@@ -10,8 +10,10 @@ from unittest.mock import patch
 from tornado.testing import AsyncHTTPTestCase
 from tornado.web import Application
 
+from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.data_preparation.models.triggers import ScheduleType
 from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+from mage_ai.server.api.blocks import ApiPipelineBlockAnalysisHandler
 from mage_ai.server.api.events import (
     ApiEventHandler,
     ApiEventMatcherDetailHandler,
@@ -39,6 +41,8 @@ class LegacyHandlerInputTest(AsyncHTTPTestCase, DBTestCase):
             (r'/api/event_matchers', ApiEventMatcherListHandler),
             (r'/api/event_matchers/(?P<event_matcher_id>\w+)', ApiEventMatcherDetailHandler),
             (r'/api/runs/(?P<token>\w+)', ApiRunHandler),
+            (r'/api/pipelines/(?P<pipeline_uuid>\w+)/blocks/(?P<block_uuid>[\w\-\%2f\.]+)'
+             r'/analyses', ApiPipelineBlockAnalysisHandler),
         ])
 
     def error(self, path, method='GET', body=None):
@@ -81,3 +85,14 @@ class LegacyHandlerInputTest(AsyncHTTPTestCase, DBTestCase):
             with self.subTest(body=body):
                 error = self.error('/api/runs/legacyinputtoken', 'POST', body)
                 self.assertEqual(error.get('code'), 400, error)
+
+    def test_analyses_of_a_pipeline_or_block_that_is_not_there_are_a_404(self):
+        Pipeline.create('legacy_analyses', repo_path=self.repo_path)
+        for path in (
+            '/api/pipelines/no_such_pipeline/blocks/load/analyses',
+            '/api/pipelines/legacy_analyses/blocks/no_such_block/analyses',
+        ):
+            with self.subTest(path=path):
+                error = self.error(path)
+                self.assertEqual(error.get('code'), 404, error)
+                self.assertNotIn('Traceback', json.dumps(error))
