@@ -131,7 +131,8 @@ def pages() -> dict:
         '| `MAGE_CLI_PYTHON` | The Python interpreter the front end hands commands to; `mage` sets'
         ' it to the one MageML is installed in |',
         '',
-        '`mage-cli --cli-version` prints the front end\'s version.',
+        '`mage --version` (or `-V`) prints the version of MageML, and `mage-cli '
+        '--cli-version` the front end\'s.',
         '',
         *diagrams('index'),
     ]
