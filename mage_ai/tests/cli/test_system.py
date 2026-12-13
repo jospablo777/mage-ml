@@ -122,6 +122,21 @@ class SystemCommandsTest(unittest.TestCase):
         self.assertIn('MAGE_CLI_PYTHON', python['fix'])
         self.assertEqual(broken.returncode, 1)
 
+    def test_doctor_sees_a_database_without_mageml_s_tables(self):
+        """A missing table reads as no rows, for runs and triggers; doctor's check of the
+        tables read it so too and said the database was fine (Linux campaign)."""
+        import sqlite3
+
+        path = self.work / 'empty.db'
+        with sqlite3.connect(path) as connection:
+            connection.execute('CREATE TABLE other (id INTEGER)')
+        env = self.env(MAGE_DATABASE_CONNECTION_URL=f'sqlite:///{path}')
+        answer = self.rust('doctor', str(self.project), '--json', env=env)
+        database = {c['name']: c for c in json.loads(answer.stdout)}['Database']
+        self.assertEqual(database['state'], 'error', database)
+        self.assertIn('has no MageML tables', database['detail'])
+        self.assertIn('mage start', database['fix'])
+
 
 class PythonFallbackTest(unittest.TestCase):
     def test_status_and_doctor_say_they_need_the_rust_cli(self):

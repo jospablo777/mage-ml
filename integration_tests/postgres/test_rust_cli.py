@@ -77,3 +77,13 @@ def test_a_server_error_says_what_the_server_said(project):
     assert answer.returncode == 1, answer.stdout + answer.stderr
     assert 'unrecognized configuration parameter "no_such_setting"' in answer.stderr, \
         answer.stderr
+
+
+def test_doctor_sees_that_the_tables_are_not_where_it_looks(project):
+    """A missing table reads as no rows for runs and triggers; doctor's check read it so too
+    and said the database was fine."""
+    folder, url = project
+    answer = cli(f'{url}?options=-csearch_path%3Dnowhere', 'doctor', str(folder))
+    assert '✖ Database' in answer.stdout and 'has no MageML tables' in answer.stdout, \
+        answer.stdout
+    assert '✔ Database' in cli(url, 'doctor', str(folder)).stdout

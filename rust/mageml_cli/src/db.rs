@@ -126,6 +126,20 @@ pub fn text_column(connection: &Connection, column: &str, is_time: bool) -> Stri
 }
 
 impl Connection {
+    /// Whether the database has the table, where its queries look (`search_path` on
+    /// PostgreSQL). `query` reads a missing table as no rows, so it cannot tell.
+    pub fn has_table(&mut self, table: &str) -> Result<bool, DbError> {
+        match self {
+            Connection::Sqlite(connection) => Ok(connection
+                .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1")?
+                .exists([table])?),
+            Connection::Postgres(client) => Ok(client
+                .query_one("SELECT to_regclass($1)::text", &[&table])?
+                .get::<_, Option<String>>(0)
+                .is_some()),
+        }
+    }
+
     /// Rows of text. Parameters are text too; `?` marks them in either database. A table the
     /// database does not have yet holds no rows: the commands that read a project whose
     /// server never started say it has nothing, instead of failing (I-1035).

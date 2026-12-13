@@ -652,22 +652,24 @@ fn metadata_check(project: &Project, given: &str, checks: &mut Vec<Check>) {
 /// The database opens and its tables are there (`mage start` makes them).
 fn database_check(project: &Project, given: &str, checks: &mut Vec<Check>) {
     match db::connect(&project.database) {
-        Ok(mut connection) => {
-            let count = text_column(&connection, "COUNT(*)", false);
-            let tables = connection.query(&format!("SELECT {count} FROM pipeline_schedule"), &[]);
-            match tables {
-                Ok(_) => checks.push(check("Database", "ok", masked(&project.database), None)),
-                Err(error) => checks.push(check(
-                    "Database",
-                    "error",
-                    format!(
-                        "{} has no MageML tables: {error}",
-                        masked(&project.database)
-                    ),
-                    Some(format!("mage start {given} creates them.")),
-                )),
-            }
-        }
+        Ok(mut connection) => match connection.has_table("pipeline_schedule") {
+            Ok(true) => checks.push(check("Database", "ok", masked(&project.database), None)),
+            Ok(false) => checks.push(check(
+                "Database",
+                "error",
+                format!("{} has no MageML tables", masked(&project.database)),
+                Some(format!("mage start {given} creates them.")),
+            )),
+            Err(error) => checks.push(check(
+                "Database",
+                "error",
+                format!(
+                    "{} has no MageML tables: {error}",
+                    masked(&project.database)
+                ),
+                Some(format!("mage start {given} creates them.")),
+            )),
+        },
         Err(error) => checks.push(check(
             "Database",
             if matches!(project.database, Database::Sqlite(_)) {
