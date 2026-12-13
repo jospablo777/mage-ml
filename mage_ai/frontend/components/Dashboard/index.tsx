@@ -192,7 +192,10 @@ function Dashboard({
             leftOffset={before && !narrow ? VERTICAL_NAVIGATION_WIDTH : null}
             mainContainerHeader={mainContainerHeader}
             mainContainerRef={mainContainerRef}
-            setAfterHidden={setAfterHiddenFinal}
+            // The panel's header, with its hide button, only where the panel can be hidden:
+            // on a wide screen it covered the top of panels whose page cannot hide them (a
+            // run's tabs, the syncs status).
+            setAfterHidden={setAfterHidden || narrow ? setAfterHiddenFinal : undefined}
             setAfterMousedownActive={setMousedownActiveAfter}
             setAfterWidth={setWidthAfter}
             setBeforeHidden={before && narrow ? setBeforeHiddenChoice : undefined}
