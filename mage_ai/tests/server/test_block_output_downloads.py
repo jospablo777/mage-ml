@@ -24,7 +24,8 @@ class BlockOutputDownloadTest(AsyncHTTPTestCase, DBTestCase):
             patcher = patch(target, True)
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.client = Oauth2Application.create(client_id='downloads', name='downloads')
+        self.client = Oauth2Application.query_client('downloads') or \
+            Oauth2Application.create(client_id='downloads', name='downloads')
         self.pipeline = create_pipeline_with_blocks(self.faker.unique.name(), self.repo_path)
         self.block = list(self.pipeline.blocks_by_uuid)[0]
 
@@ -58,3 +59,35 @@ class BlockOutputDownloadTest(AsyncHTTPTestCase, DBTestCase):
         self.assertEqual(refused.code, 403)
         self.assertEqual(json.loads(refused.body)['error']['code'], 403)
         self.assertEqual(allowed.code, 200, allowed.body)
+
+    def get(self, query='', headers=None, block=None, pipeline=None):
+        return self.fetch(
+            f'/api/pipelines/{pipeline or self.pipeline.uuid}/block_outputs/'
+            f'{block or self.block}/downloads{query}', headers=headers or {},
+        )
+
+    def viewer(self):
+        Role.create_default_roles()
+        return create_user(roles_new=[Role.get_role('Viewer')])
+
+    def test_a_pipeline_block_or_run_that_is_not_there_is_a_404(self):
+        """A missing pipeline or block, or a run id that is not a number, answered 500 with
+        the traceback (Linux campaign); sign-in is off here, as the check comes after it."""
+        from mage_ai.tests.factory import create_pipeline_run_with_schedule
+
+        another = create_pipeline_with_blocks(self.faker.unique.name(), self.repo_path)
+        other = create_pipeline_run_with_schedule(pipeline_uuid=another.uuid)
+        with patch('mage_ai.server.api.downloads.REQUIRE_USER_AUTHENTICATION', False), \
+                patch('mage_ai.server.api.downloads.get_repo_path', return_value=self.repo_path):
+            for kwargs, query in (
+                (dict(pipeline='no_such_pipeline'), ''),
+                (dict(block='no_such_block'), ''),
+                ({}, '?pipeline_run_id=abc'),
+                ({}, '?pipeline_run_id=987654'),
+                # A run of another pipeline has no outputs of this one.
+                ({}, f'?pipeline_run_id={other.id}'),
+            ):
+                with self.subTest(kwargs=kwargs, query=query):
+                    response = self.get(query, **kwargs)
+                    self.assertEqual(response.code, 404, response.body)
+                    self.assertNotIn(b'Traceback', response.body)
