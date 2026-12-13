@@ -11,6 +11,7 @@ from sqlalchemy.sql.expression import func
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
 from mage_ai.api.resources.shared.parents import parent_of
+from mage_ai.api.utils import enum_filter_values
 from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.data_preparation.models.triggers import (
     ScheduleStatus,
@@ -122,7 +123,8 @@ class PipelineScheduleResource(DatabaseResource):
         if statuses:
             statuses = statuses[0]
         if statuses:
-            statuses = statuses.split(',')
+            statuses = enum_filter_values(
+                ScheduleStatus, statuses.split(','), 'status[]')
 
         if project_platform_activated():
             query = PipelineSchedule.query

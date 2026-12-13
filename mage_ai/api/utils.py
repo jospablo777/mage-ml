@@ -147,6 +147,10 @@ def get_query_timestamps(query_arg) -> Tuple[datetime, datetime]:
     if end_timestamp:
         end_timestamp = end_timestamp[0]
 
+    # Empty reads as not given: it reached the database as '' (500 on PostgreSQL).
+    start_timestamp = start_timestamp if start_timestamp not in ('', b'') else None
+    end_timestamp = end_timestamp if end_timestamp not in ('', b'') else None
+
     error = ApiError.RESOURCE_INVALID.copy()
     if start_timestamp:
         try:
@@ -183,3 +187,27 @@ def sort_expression(model, name: str, direction: str = 'asc'):
         ))
         raise ApiError(error)
     return getattr(getattr(model, name), direction)()
+
+
+def enum_filter_values(enum_class, values, parameter: str) -> list:
+    """
+    Query values of an enum column as the enum's values, by value or name in any case:
+    another value reached SQLAlchemy's Enum, which raised LookupError and the list answered
+    500 (Linux campaign). Anything else is a 400 that lists the values.
+    """
+    by_text = {}
+    for member in enum_class:
+        by_text[str(member.value).lower()] = member.value
+        by_text[str(member.name).lower()] = member.value
+    found = []
+    for value in values:
+        key = str(value).strip().lower()
+        if key not in by_text:
+            error = ApiError.RESOURCE_INVALID.copy()
+            error.update(message=(
+                f'{parameter} is one of {", ".join(str(m.value) for m in enum_class)}, '
+                f'not {str(value)[:40]!r}.'
+            ))
+            raise ApiError(error)
+        found.append(by_text[key])
+    return found
