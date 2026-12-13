@@ -47,13 +47,22 @@ class ApiRunHandler(BaseHandler):
                         'a trigger that was deleted or recreated has a new token.',
             ))
 
-        payload = self.get_payload().get('run', {})
+        # A run or its variables that are not objects failed on .get or later in the run
+        # (500 with the traceback).
+        payload = self.get_payload().get('run') or {}
+        if not isinstance(payload, dict):
+            raise ApiError(dict(ApiError.RESOURCE_INVALID, message=(
+                f'run in the body is a JSON object, not {type(payload).__name__}.')))
+        variables = payload.get('variables') or {}
+        if not isinstance(variables, dict):
+            raise ApiError(dict(ApiError.RESOURCE_INVALID, message=(
+                f'run.variables in the body is a JSON object, not {type(variables).__name__}.')))
+
         # A trigger's token runs blocks of its own pipeline, in its own project: any token
         # ran any block of any pipeline the body named.
         pipeline_uuid = payload.get('pipeline_uuid') or pipeline_schedule.pipeline_uuid
         block_uuid = payload.get('block_uuid')
         project = payload.get('project')
-        variables = payload.get('variables', {})
         repo_path = (
             os.path.join(base_repo_dirname(), project) if project
             else pipeline_schedule.repo_path

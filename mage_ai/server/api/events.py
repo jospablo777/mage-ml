@@ -1,5 +1,4 @@
-import json
-
+from mage_ai.api.errors import ApiError
 from mage_ai.orchestration.db.models.schedules import EventMatcher, PipelineSchedule
 from mage_ai.orchestration.triggers.event_trigger import EventTrigger
 
@@ -8,7 +7,7 @@ from .base import BaseDetailHandler, BaseHandler, EditorMixin
 
 class ApiEventHandler(EditorMixin, BaseHandler):
     def post(self):
-        payload = self.get_payload()
+        payload = self.json_object(self.request.body or b'{}', 'The body')
         EventTrigger().run(payload)
         self.write(dict(event=payload))
 
@@ -23,7 +22,7 @@ class ApiEventMatcherDetailHandler(EditorMixin, BaseDetailHandler):
         super().get(event_matcher_id, include_attributes=include_attributes)
 
     def put(self, event_matcher_id):
-        event_matcher = self.model_class.get_by_id(int(event_matcher_id))
+        event_matcher = self.get_model(event_matcher_id)
         # A matcher's own fields: the whole payload reached update(), any column too.
         payload = {
             k: v for k, v in self.get_payload().items()
@@ -52,7 +51,10 @@ class ApiEventMatcherListHandler(EditorMixin, BaseHandler):
         self.finish()
 
     def post(self):
-        arr = json.loads(self.request.body).get('event_matchers', [])
+        arr = self.json_object(self.request.body or b'{}', 'The body').get('event_matchers') or []
+        if not isinstance(arr, list) or not all(isinstance(m, dict) for m in arr):
+            raise ApiError(dict(ApiError.RESOURCE_INVALID, message=(
+                'event_matchers in the body is a list of JSON objects.')))
         if len(arr) == 0:
             arr.append(self.get_payload())
 
