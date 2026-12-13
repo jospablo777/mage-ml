@@ -32,8 +32,16 @@ impl From<rusqlite::Error> for DbError {
 
 impl From<postgres::Error> for DbError {
     fn from(error: postgres::Error) -> Self {
-        // The message, without the URL (it can hold a password).
-        DbError(format!("the metadata database (PostgreSQL): {error}"))
+        // The message, without the URL (it can hold a password). The crate's own text of a
+        // server error is "db error": the server's message says what it was.
+        match error.as_db_error() {
+            Some(server) => DbError(format!(
+                "the metadata database (PostgreSQL): {} ({})",
+                server.message(),
+                server.code().code()
+            )),
+            None => DbError(format!("the metadata database (PostgreSQL): {error}")),
+        }
     }
 }
 

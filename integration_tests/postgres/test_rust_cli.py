@@ -67,3 +67,13 @@ def test_runs_list_shows_both_runs_with_their_block_counts(project):
     assert answer.returncode == 0, answer.stderr
     assert 'running' in answer.stdout.lower() and 'completed' in answer.stdout.lower(), \
         answer.stdout
+
+
+def test_a_server_error_says_what_the_server_said(project):
+    """The postgres crate's text for a server's error is "db error", which was all the CLI
+    said."""
+    folder, url = project
+    answer = cli(f'{url}?options=-cno_such_setting%3D1', 'runs', 'list', str(folder))
+    assert answer.returncode == 1, answer.stdout + answer.stderr
+    assert 'unrecognized configuration parameter "no_such_setting"' in answer.stderr, \
+        answer.stderr
