@@ -1,5 +1,4 @@
 """The Rust blocks of a project: finding them, building them all and reporting status."""
-import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -86,8 +85,10 @@ def build_all(repo_path: str, stream: bool = True) -> List[BuildReport]:
 
 
 def _version(tool: str, cwd: Optional[Path]) -> Optional[str]:
-    executable = shutil.which(tool)
-    if executable is None:
+    # The cargo and rustc the build runs, found as it finds them.
+    try:
+        executable = rust_build._cargo() if tool == 'cargo' else rust_build._rustc()
+    except rust_build.RustBuildError:
         return None
     result = subprocess.run(
         [executable, '--version'], capture_output=True, cwd=cwd, text=True, timeout=600,
@@ -107,7 +108,7 @@ def status(repo_path: str, environment: Optional[str] = None) -> Dict:
         'Rust blocks': str(len(block_files(repo_path))),
     }
     problems = []
-    if details['cargo'] == 'not found':
+    if details['cargo'] == 'not found' or details['rustc'] == 'not found':
         problems.append(
             'Rust is not installed: install it with rustup (https://rustup.rs), or use the '
             'Mage Docker image.',

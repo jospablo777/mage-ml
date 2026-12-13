@@ -86,11 +86,28 @@ def _cargo() -> str:
     return cargo
 
 
+def _rustc() -> str:
+    """rustc of the cargo that builds: beside it, beside the file it links to, or on PATH.
+    With /usr/bin/cargo a link to ~/.cargo/bin/cargo (rustup's proxy), the build looked for
+    /usr/bin/rustc and failed with FileNotFoundError."""
+    cargo = Path(_cargo())
+    for candidate in (cargo.with_name('rustc'), cargo.resolve().with_name('rustc')):
+        if candidate.exists():
+            return str(candidate)
+    rustc = shutil.which('rustc')
+    if rustc is None:
+        raise RustBuildError(
+            f'Rust blocks need rustc, which is not beside {cargo} or on PATH: install Rust '
+            'with rustup (https://rustup.rs).',
+        )
+    return rustc
+
+
 @lru_cache(maxsize=8)
 def _rustc_version(root: str) -> str:
     # In the workspace, rustup selects the toolchain of rust-toolchain.toml.
     result = subprocess.run(
-        [str(Path(_cargo()).with_name('rustc')), '-vV'],
+        [_rustc(), '-vV'],
         capture_output=True,
         cwd=root,
         text=True,
