@@ -2037,6 +2037,16 @@ class BlockRun(BlockRunProjectPlatformMixin, BaseModel):
 
         block = pipeline.get_block(self.block_uuid)
         block_uuid = self.block_uuid
+        if block is None:
+            # Deleted or renamed after the run: its outputs view answered 500.
+            return [
+                dict(
+                    text_data=f'Block {block_uuid} is no longer in pipeline {pipeline.uuid}, '
+                    'so its outputs of this run cannot be read.',
+                    type=DataType.TEXT,
+                    variable_uuid='missing_block',
+                ),
+            ]
 
         if self.metrics and block.is_data_integration():
             child = self.metrics.get('child')
