@@ -1,8 +1,9 @@
 """
 The mage command's Rust front end (rust/mageml_cli) on a PostgreSQL metadata database: it
-reads the tables itself for runs, triggers, status and doctor. Every value is read as text,
-and COUNT(*) was not cast: `mage runs list`, `mage doctor`, and `mage status` while a run was
-running panicked ("error deserializing column 1") on PostgreSQL (Linux campaign).
+reads the tables itself for runs, triggers, status, doctor and health. Every value is read as
+text, and COUNT(*) was not cast: `mage runs list`, `mage doctor`, and `mage status` while a run
+was running panicked ("error deserializing column 1") on PostgreSQL; `mage health` compared a
+timestamp with a text parameter, which PostgreSQL refuses (Linux campaign).
 """
 import os
 import subprocess
@@ -50,11 +51,12 @@ def cli(url, *arguments):
 
 
 @pytest.mark.parametrize('arguments', [
-    ('runs', 'list'), ('status',), ('doctor',), ('triggers', 'list'),
+    ('runs', 'list', '{project}'), ('status', '{project}'), ('doctor', '{project}'),
+    ('triggers', 'list', '{project}'), ('health', '{project}', 'p'),
 ])
 def test_the_native_commands_read_postgresql(project, arguments):
     folder, url = project
-    answer = cli(url, *arguments, str(folder))
+    answer = cli(url, *(a.format(project=folder) for a in arguments))
     assert 'panicked' not in answer.stderr, answer.stderr
     assert answer.returncode == 0, answer.stdout + answer.stderr
 

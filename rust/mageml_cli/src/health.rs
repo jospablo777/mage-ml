@@ -126,7 +126,7 @@ fn query_runs(
         "SELECT {id}, {status}, {created}, {execution}, {started}, {completed}, {sid}, \
          s.repo_path, {schedule} \
          FROM pipeline_run r LEFT JOIN pipeline_schedule s ON s.id = r.pipeline_schedule_id \
-         WHERE r.pipeline_uuid = ? AND (r.created_at >= ? OR {status} IN ('RUNNING', 'running')) \
+         WHERE r.pipeline_uuid = ? AND ({created} >= ? OR {status} IN ('RUNNING', 'running')) \
          ORDER BY r.id DESC",
         id = c("r.id"),
         status = c("r.status"),
@@ -137,6 +137,9 @@ fn query_runs(
         sid = c("s.id"),
         schedule = c("r.pipeline_schedule_id"),
     );
+    // Compared as text, created_at in UTC as text_column writes it: the parameter is text, and
+    // PostgreSQL has no timestamp >= text ("operator does not exist"), so mage health failed
+    // on it.
     let since_text = since.format("%Y-%m-%d %H:%M:%S").to_string();
     let rows = connection
         .query(&sql, &[pipeline.to_string(), since_text])
