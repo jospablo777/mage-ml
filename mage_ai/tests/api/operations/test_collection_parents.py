@@ -105,3 +105,18 @@ class MemberParentsTest(BaseApiTestCase):
             user=create_user(_owner=True), query={},
         ).execute()
         self.assertNotIn('error', answer, answer)
+
+
+class IntegrationSourceMissingBlockTest(BaseApiTestCase):
+    async def test_a_block_the_pipeline_does_not_have_is_not_found(self):
+        """GET /api/pipelines/<uuid>/integration_sources/<block> for a block the pipeline
+        does not have read its state from None and answered 500 (Linux campaign)."""
+        pipeline = create_pipeline_with_blocks('integration source missing', self.repo_path)
+        answer = await BaseOperation(
+            action=OperationType.DETAIL, resource='integration_sources', pk='no_such_block',
+            resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+            user=create_user(_owner=True), query={},
+        ).execute()
+        error = answer.get('error') or {}
+        self.assertEqual(error.get('code'), 404, error)
+        self.assertIn('no_such_block', error.get('message', ''))

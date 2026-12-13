@@ -2,6 +2,7 @@ import traceback
 import urllib.parse
 from typing import Dict, List
 
+from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.GenericResource import GenericResource
 from mage_ai.api.resources.PipelineRunResource import PipelineRunResource
 from mage_ai.api.resources.PipelineScheduleResource import PipelineScheduleResource
@@ -200,6 +201,11 @@ class IntegrationSourceResource(GenericResource):
 
         if parent_model and isinstance(parent_model, Pipeline):
             block_uuid = urllib.parse.unquote(pk)
+            if parent_model.get_block(block_uuid) is None:
+                # A block the pipeline does not have: reading its state failed on None (500).
+                error = dict(ApiError.RESOURCE_NOT_FOUND)
+                error['message'] = f'Pipeline {parent_model.uuid} has no block {block_uuid}.'
+                raise ApiError(error)
             state_data_arr = get_state_data_for_blocks(
                 parent_model,
                 [block_uuid],
