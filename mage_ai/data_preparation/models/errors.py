@@ -48,3 +48,8 @@ class BlockContentConflictError(MageBaseException):
             'user saved it). Nothing was saved, so that change is kept: copy your edit, '
             'reload the page to see the other one, then apply yours.'
         )
+
+
+class BlockTestsFailed(Exception):
+    """A block's tests failed. Each failure was printed with its own traceback (the test's
+    file and line); the place this is raised from tells nothing more."""

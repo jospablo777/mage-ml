@@ -3644,7 +3644,9 @@ class Block(
                     print(message)
 
                 if tests_passed != len(test_functions):
-                    raise Exception(f'Failed to pass tests for block {self.uuid}')
+                    from mage_ai.data_preparation.models.errors import BlockTestsFailed
+
+                    raise BlockTestsFailed(f'Failed to pass tests for block {self.uuid}')
 
             if contract_failure:
                 from mage_ai.data_preparation.contracts import ContractViolation

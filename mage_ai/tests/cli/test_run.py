@@ -289,3 +289,37 @@ class NewProjectRunTest(TestCase):
         self.assertEqual(result.returncode, 0, output)
         self.assertNotIn('could not be recorded', output)
         self.assertIn('Recorded as pipeline run 1', output)
+
+
+class FailingTestOutputTests(TestCase):
+    def test_a_failing_block_test_prints_the_test_not_mageml_internals(self):
+        """A failing block test printed a traceback of MageML's own code first (cli/main.py,
+        asyncio, orchestration/fusion.py, "Exception: Failed to pass tests for block ..."),
+        30 lines before the test's own failure (Linux campaign, L-058)."""
+        import subprocess
+        import sys
+
+        work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, work, True)
+        env = {k: v for k, v in os.environ.items() if k not in ('ENV', 'PYTEST_XDIST_WORKER')}
+        env.update(MAGE_DATA_DIR=os.path.join(work, 'data'), COLUMNS='120')
+
+        def mage(*args):
+            return subprocess.run([sys.executable, '-m', 'mage_ai.cli.main', *args], cwd=work,
+                                  env=env, capture_output=True, text=True, timeout=300)
+
+        self.assertEqual(mage('init', 'demo').returncode, 0)
+        block = os.path.join(work, 'demo', 'transformers', 'fill_in_missing_values.py')
+        with open(block) as file:
+            code = file.read()
+        with open(block, 'w') as file:
+            file.write(code.replace("assert df is not None, 'The output is undefined'",
+                                    "assert df is None, 'A test that fails'"))
+        done = mage('run', 'demo', 'example_pipeline')
+        output = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, output)
+        self.assertIn('FAIL: test_output (block: fill_in_missing_values)', output)
+        self.assertIn('AssertionError: A test that fails', output)
+        self.assertIn('Pipeline run failed.', output)
+        self.assertNotIn('orchestration/fusion.py', output)
+        self.assertNotIn('Exception: Failed to pass tests', output)

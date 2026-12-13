@@ -278,6 +278,7 @@ def run(
     from mage_ai.data_preparation.contracts import ContractViolation
     from mage_ai.data_preparation.executors.executor_factory import ExecutorFactory
     from mage_ai.data_preparation.models.block.r.runtime import REnvironmentError
+    from mage_ai.data_preparation.models.errors import BlockTestsFailed
     from mage_ai.data_preparation.models.pipeline import Pipeline
     from mage_ai.data_preparation.sync.git_sync import get_sync_config
     from mage_ai.data_preparation.variable_manager import get_global_variables
@@ -408,10 +409,12 @@ def run(
                     template_runtime_configuration=template_runtime_configuration,
                     update_status=False,
                 )
-        except (REnvironmentError, ContractViolation) as error:
+        except (REnvironmentError, ContractViolation, BlockTestsFailed) as error:
             # A setup or data problem with its explanation in the message (a contract's
-            # broken rules are printed above it), not a failure of the block's code.
+            # broken rules and a failed test's own traceback are printed above it), not a
+            # failure of the block's code: a traceback here shows only MageML's frames.
             print(f'[red]{_e(error)}[/red]')
+            print('[red]Pipeline run failed.[/red]')
             raise typer.Exit(code=1)
         except Exception as error:
             # The whole traceback, in plain text: the block's file and line are in it, and
