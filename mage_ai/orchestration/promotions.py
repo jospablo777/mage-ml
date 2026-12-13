@@ -263,7 +263,10 @@ def _folder(repo_path: str, promotion_id: Optional[str] = None) -> Path:
     base = Path(repo_path) / PROMOTIONS_DIR
     if promotion_id is None:
         return base
-    if not promotion_id or '/' in promotion_id or promotion_id.startswith('.'):
+    # Ids are a time and six hex digits; a long one failed os.stat with "File name too
+    # long" and the API answered 500.
+    if not promotion_id or '/' in promotion_id or promotion_id.startswith('.') or \
+            len(promotion_id) > 100:
         raise PromotionError(f'No promotion {promotion_id}.')
     return base / promotion_id
 

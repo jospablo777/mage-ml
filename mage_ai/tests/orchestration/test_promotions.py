@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import textwrap
+import unittest
 import zipfile
 from pathlib import Path
 
@@ -175,3 +176,15 @@ class PromotionsTest(DBTestCase):
                          [dict(name='staging', kind='url', target='http://staging')])
         with self.assertRaisesRegex(PromotionError, 'No environment prod'):
             promotions.propose(self.source, 'prices', 'prod', 'ana')
+
+
+class PromotionIdTest(unittest.TestCase):
+    def test_an_id_too_long_for_a_file_name_is_not_found(self):
+        """GET /api/promotions/<5,000 characters> failed os.stat with "File name too long"
+        and answered 500 with a traceback (Linux campaign, L-064)."""
+        from mage_ai.orchestration import promotions
+
+        with tempfile.TemporaryDirectory() as repo:
+            Path(repo, promotions.PROMOTIONS_DIR).mkdir(parents=True)
+            with self.assertRaisesRegex(PromotionError, 'No promotion'):
+                promotions.load(repo, 'x' * 5000)
