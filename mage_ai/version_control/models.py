@@ -30,6 +30,16 @@ from mage_ai.shared.models import BaseDataClass
 from mage_ai.version_control.branch import utils as branch_utils
 
 
+def project_uuid(uuid) -> str:
+    """A project is a folder directly in the base path. A uuid of "../x" ran `git init` beside
+    it, and an absolute one reached any repository the server can write, whose .git a
+    DELETE then removed."""
+    if not isinstance(uuid, str) or not uuid or uuid in ('.', '..') or \
+            os.path.isabs(uuid) or '/' in uuid or os.sep in uuid or '\x00' in uuid:
+        raise ValueError(f'{uuid!r} is not a project folder of {base_repo_path()}.')
+    return uuid
+
+
 @dataclass
 class BaseVersionControl(BaseDataClass):
     output: List[str] = None
@@ -591,6 +601,7 @@ class Project(BaseVersionControl):
     uuid: str = None
 
     def __post_init__(self):
+        self.uuid = project_uuid(self.uuid)
         self.hydrate()
 
     @classmethod
@@ -601,6 +612,7 @@ class Project(BaseVersionControl):
 
     @classmethod
     def create(sefl, uuid: str) -> 'Project':
+        uuid = project_uuid(uuid)
         settings = platform_settings() or {}
         if not settings.get('version_control'):
             settings['version_control'] = {}

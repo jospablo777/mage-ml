@@ -21,7 +21,10 @@ class VersionControlProjectResource(VersionControlErrors, AsyncBaseResource):
 
     @classmethod
     async def create(self, payload: Dict, user: User, **kwargs):
-        model = Project.create(payload['uuid'])
+        try:
+            model = Project.create(payload.get('uuid'))
+        except ValueError as error:
+            raise ApiError(dict(ApiError.RESOURCE_INVALID, message=str(error)))
 
         res = self(model, user, **kwargs)
         res.validate_output()
@@ -30,7 +33,10 @@ class VersionControlProjectResource(VersionControlErrors, AsyncBaseResource):
 
     @classmethod
     def get_model(self, pk, **kwargs):
-        model = Project.load(uuid=urllib.parse.unquote(pk))
+        try:
+            model = Project.load(uuid=urllib.parse.unquote(pk))
+        except ValueError:
+            raise ApiError(ApiError.RESOURCE_NOT_FOUND)
 
         if not model.exists():
             raise ApiError(ApiError.RESOURCE_NOT_FOUND)

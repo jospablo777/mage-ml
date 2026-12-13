@@ -47,3 +47,38 @@ class VersionControlCommandsTest(unittest.TestCase):
         asyncio.run(file.update_async(commit=message))
         self.assertEqual(git(self.repo, 'log', '-1', '--format=%B').strip(), message)
         self.assertFalse(os.path.exists(marker))
+
+
+class VersionControlProjectNameTest(unittest.TestCase):
+    def test_a_project_is_a_folder_of_the_base_path(self):
+        """POST /api/version_control_projects with uuid "../x" ran `git init` in a folder
+        beside the base path, and DELETE then removes that folder's .git: an absolute uuid
+        reached any repository the server's user can write (Linux campaign, L-066)."""
+        with tempfile.TemporaryDirectory() as root:
+            base = os.path.join(root, 'base')
+            outside = os.path.join(root, 'outside')
+            os.makedirs(base)
+            os.makedirs(outside)
+            with patch.object(models, 'base_repo_path', lambda: base), \
+                    patch.object(models, 'platform_settings', lambda: {}), \
+                    patch.object(models, 'update_settings', lambda settings: None):
+                for uuid in ('../outside', outside, '', '.', '..', 'a/b', None):
+                    with self.subTest(uuid=uuid), self.assertRaises(ValueError):
+                        models.Project.create(uuid)
+                    with self.subTest(uuid=uuid), self.assertRaises(ValueError):
+                        models.Project.load(uuid=uuid)
+            self.assertEqual(os.listdir(outside), [])
+            self.assertEqual(os.listdir(base), [])
+
+    def test_the_api_refuses_a_project_outside_the_base_path(self):
+        from mage_ai.api.errors import ApiError
+        from mage_ai.api.resources.VersionControlProjectResource import (
+            VersionControlProjectResource,
+        )
+
+        with self.assertRaises(ApiError) as raised:
+            asyncio.run(VersionControlProjectResource.create({'uuid': '../x'}, None))
+        self.assertEqual(raised.exception.code, 400)
+        with self.assertRaises(ApiError) as raised:
+            VersionControlProjectResource.get_model('..%2Fx')
+        self.assertEqual(raised.exception.code, 404)
