@@ -24,6 +24,11 @@ const PAGE_SIZE = 50;
 const DOWNLOAD_LIMIT = 10000;
 const FILTERS = ['user_name', 'object_type', 'action', 'outcome'];
 
+// On a narrow screen the table scrolls inside this box, and the page keeps the window's width.
+const TableScrollStyle = styled.div`
+  overflow-x: auto;
+`;
+
 const TableStyle = styled.table`
   border-collapse: collapse;
   width: 100%;
@@ -182,56 +187,58 @@ function AuditLogPage() {
       </Spacing>
 
       <Spacing px={PADDING_UNITS}>
-        <TableStyle>
-          <thead>
-            <tr>
-              {['When', 'User', 'Action', 'What', 'Outcome', 'From'].map(label => (
-                <th key={label}><Text bold muted small>{label}</Text></th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {events.map(event => (
-              <Fragment key={event.id}>
-                <tr onClick={() => setOpened(opened === event.id ? null : event.id)}>
-                  <td>
-                    <Text monospace small>{dateFormatLong(event.created_at)}</Text>
-                    {event.count > 1 && (
-                      <Text muted xsmall>
-                        {event.count} times, until {dateFormatLong(event.last_at)}
-                      </Text>
-                    )}
-                  </td>
-                  <td><Text small>{event.user_name || 'not signed in'}</Text></td>
-                  <td><Text monospace small>{event.action}</Text></td>
-                  <td>
-                    <Text monospace small>
-                      {event.parent ? `${event.parent}/${event.parent_id}/` : ''}
-                      {event.object_type}
-                      {event.object_id ? `/${event.object_id}` : ''}
-                    </Text>
-                  </td>
-                  <td><Text small {...outcomeColor(event.outcome)}>{event.outcome}</Text></td>
-                  <td><Text monospace muted small>{event.source_ip || ''}</Text></td>
-                </tr>
-                {opened === event.id && (
-                  <tr>
-                    <td colSpan={6}>
-                      {event.error && <Text danger small>{event.error}</Text>}
-                      <ChangesStyle>
-                        <Text monospace small>
-                          {event.changes
-                            ? JSON.stringify(event.changes, null, 2)
-                            : 'Nothing written.'}
+        <TableScrollStyle>
+          <TableStyle>
+            <thead>
+              <tr>
+                {['When', 'User', 'Action', 'What', 'Outcome', 'From'].map(label => (
+                  <th key={label}><Text bold muted small>{label}</Text></th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {events.map(event => (
+                <Fragment key={event.id}>
+                  <tr onClick={() => setOpened(opened === event.id ? null : event.id)}>
+                    <td>
+                      <Text monospace noWrapping small>{dateFormatLong(event.created_at)}</Text>
+                      {event.count > 1 && (
+                        <Text muted xsmall>
+                          {event.count} times, until {dateFormatLong(event.last_at)}
                         </Text>
-                      </ChangesStyle>
+                      )}
                     </td>
+                    <td><Text noWrapping small>{event.user_name || 'not signed in'}</Text></td>
+                    <td><Text monospace noWrapping small>{event.action}</Text></td>
+                    <td style={{ minWidth: UNIT * 20 }}>
+                      <Text monospace small wordBreak>
+                        {event.parent ? `${event.parent}/${event.parent_id}/` : ''}
+                        {event.object_type}
+                        {event.object_id ? `/${event.object_id}` : ''}
+                      </Text>
+                    </td>
+                    <td><Text noWrapping small {...outcomeColor(event.outcome)}>{event.outcome}</Text></td>
+                    <td><Text monospace muted noWrapping small>{event.source_ip || ''}</Text></td>
                   </tr>
-                )}
-              </Fragment>
-            ))}
-          </tbody>
-        </TableStyle>
+                  {opened === event.id && (
+                    <tr>
+                      <td colSpan={6}>
+                        {event.error && <Text danger small>{event.error}</Text>}
+                        <ChangesStyle>
+                          <Text monospace small>
+                            {event.changes
+                              ? JSON.stringify(event.changes, null, 2)
+                              : 'Nothing written.'}
+                          </Text>
+                        </ChangesStyle>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </TableStyle>
+        </TableScrollStyle>
       </Spacing>
 
       <Spacing p={2}>
