@@ -29,6 +29,9 @@ def mage_project():
     project = types.SimpleNamespace()
     set_up_test_repo(project)
     shutil.copytree(PROJECT, project.repo_path, dirs_exist_ok=True)
+    # A new database for each session: the one a killed run left (teardown never ran) was
+    # migrated again, and a migration stopped partway failed every later run at setup.
+    drop_test_db()
     database_manager.run_migrations(log_level=logging.ERROR)
     db_connection.start_session(force=True)
     yield project.repo_path

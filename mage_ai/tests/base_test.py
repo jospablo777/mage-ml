@@ -58,6 +58,9 @@ class AsyncDBTestCase(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         super().setUpClass()
         set_up_test_repo(cls)
+        # A new database: one left by a class whose setup failed (its teardown never ran),
+        # or by a killed run, was migrated again and could fail every later class.
+        drop_test_db()
         database_manager.run_migrations(log_level=logging.ERROR)
         db_connection.start_session(force=True)
 
@@ -80,6 +83,9 @@ class DBTestCase(unittest.TestCase):
     def setUpClass(self):
         super().setUpClass()
         set_up_test_repo(self)
+        # A new database: one left by a class whose setup failed (its teardown never ran),
+        # or by a killed run, was migrated again and could fail every later class.
+        drop_test_db()
         database_manager.run_migrations(log_level=logging.ERROR)
         db_connection.start_session(force=True)
 
