@@ -19,7 +19,8 @@ MageML adds `-c timezone=utc` after them.
 
 Over TLS, add libpq's settings to the URL: `sslmode=verify-full` (or `verify-ca`) and
 `sslrootcert=/path/to/ca.pem`. The `mage` command's Rust front end, the gateway and the
-server read them the same way.
+server read them the same way, as libpq does: with `sslrootcert` its certificates are the
+only trusted roots, and `verify-ca` without it needs `~/.postgresql/root.crt`.
 
 MageML's connections probe a server that stops answering: after 30 s without traffic, every
 10 s, and give up after three missed probes, so a failover or a dropped network ends a waiting

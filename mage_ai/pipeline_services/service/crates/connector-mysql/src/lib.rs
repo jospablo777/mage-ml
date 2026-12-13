@@ -229,6 +229,15 @@ impl Settings {
                 )));
             }
         };
+        if sslmode == SslMode::VerifyCa && text(config, "sslrootcert").is_none() {
+            // The chain is checked and the name is not, so the public authorities would pass
+            // any publicly trusted certificate (I-1051); MySQL's own client needs ssl-ca too.
+            return Err(ConnectorError::fatal(
+                "MySQL sslmode verify-ca checks the server's certificate against sslrootcert, \
+                 which is not given: add sslrootcert (the CA's PEM file), or use verify-full \
+                 to trust the public certificate authorities.",
+            ));
+        }
         let connect_timeout = Duration::from_secs(
             text(config, "connect_timeout")
                 .and_then(|t| t.parse().ok())
@@ -390,8 +399,11 @@ impl Settings {
             SslMode::Prefer | SslMode::Require => {
                 SslOpts::default().with_danger_accept_invalid_certs(true)
             }
+            // sslrootcert's CA alone: with the name unchecked, the public authorities would
+            // pass any publicly trusted certificate (I-1051).
             SslMode::VerifyCa => SslOpts::default()
                 .with_root_certs(roots())
+                .with_disable_built_in_roots(true)
                 .with_danger_skip_domain_validation(true),
             SslMode::VerifyFull => SslOpts::default().with_root_certs(roots()),
         };
@@ -759,6 +771,23 @@ pub(crate) mod tests {
             assert!(error.message.contains(said), "{}", error.message);
             assert!(!error.retryable);
         }
+    }
+
+    #[test]
+    fn verify_ca_trusts_its_root_file_alone() {
+        let config = serde_json::json!({
+            "host": "db", "database": "shop", "user": "r", "sslmode": "verify-ca",
+        });
+        let error = Settings::new(&config).unwrap_err();
+        assert!(error.message.contains("sslrootcert"), "{}", error.message);
+        let mut config = config;
+        config["sslrootcert"] = "/ca.pem".into();
+        let ssl = Settings::new(&config).unwrap().ssl().unwrap();
+        assert!(ssl.disable_built_in_roots());
+        assert!(ssl.skip_domain_validation());
+        config["sslmode"] = "verify-full".into();
+        let ssl = Settings::new(&config).unwrap().ssl().unwrap();
+        assert!(!ssl.disable_built_in_roots() && !ssl.skip_domain_validation());
     }
 
     #[test]

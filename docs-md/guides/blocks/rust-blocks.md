@@ -246,9 +246,12 @@ fn export_data(totals: DataFrame) -> Result<()> {
 - **TLS** works as in libpq, so a profile connects the same way from Python and Rust
   blocks. The default is `prefer`: TLS when the server offers it. `require` encrypts
   without checking the certificate, `verify-ca` checks that it chains to a trusted root,
-  and `verify-full` also checks that it names the host. Trusted roots are Mozilla's, plus
-  the PEM file in `POSTGRES_SSLROOTCERT` for a private CA such as Amazon RDS's; with a
-  root file, `require` checks the chain as `verify-ca` does. `PGSSLMODE` and
+  and `verify-full` also checks that it names the host. As in libpq, the PEM file in
+  `POSTGRES_SSLROOTCERT` (a private CA such as Amazon RDS's) is then the only trusted root;
+  `verify-ca` without one reads `~/.postgresql/root.crt` and fails when it is missing, and
+  `verify-full` without one trusts Mozilla's roots (`POSTGRES_SSLROOTCERT=system` asks for
+  them by name and checks the host). With a root file, `require` checks the chain as
+  `verify-ca` does. `PGSSLMODE` and
   `PGSSLROOTCERT` apply when the profile doesn't set them.
 - **Reading.** Rows stream into typed columns. Integers, floats, booleans, text, dates,
   times, timestamps (with time zones as UTC), intervals, `uuid`, `json`, `jsonb`, `bytea`
@@ -289,9 +292,11 @@ fn export_data(totals: DataFrame) -> Result<()> {
 
 - **Connection.** `MySql::connect()` uses the block's io_config profile: `MYSQL_HOST`,
   `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER` and `MYSQL_PASSWORD`. TLS is off unless
-  `MYSQL_SSL_MODE` asks for it: `REQUIRED` encrypts without checking the certificate,
-  `VERIFY_CA` checks that it chains to a trusted root (Mozilla's, or the PEM file in
-  `MYSQL_SSL_CA`), and `VERIFY_IDENTITY` also checks the host name. SSH tunnels are not
+  `MYSQL_SSL_MODE` asks for it: `REQUIRED` encrypts without checking the certificate, and
+  `VERIFY_IDENTITY` checks that it chains to a trusted root (Mozilla's, or the PEM file in
+  `MYSQL_SSL_CA`) and names the host. Rust blocks refuse `VERIFY_CA`: their MySQL client
+  always trusts Mozilla's roots, so without the name check any publicly trusted
+  certificate would pass. Use `VERIFY_IDENTITY`, or `VERIFY_CA` from a Python block. SSH tunnels are not
   supported here.
 - **Reading.** Signed and unsigned integers keep their width, `DECIMAL` is exact
   (`Decimal(p, s)` up to 38 digits, exact text past that), `DATETIME` is a naive datetime,

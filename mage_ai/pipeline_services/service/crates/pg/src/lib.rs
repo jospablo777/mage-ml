@@ -13,6 +13,10 @@ use tokio_postgres::{Client, Config};
 /// A certificate given as PEM text or base64 PEM, as a file the TLS setup reads.
 pub fn root_file(value: &str) -> Result<String, ConnectorError> {
     const MARKER: &str = "-----BEGIN CERTIFICATE-----";
+    // libpq's word for the public certificate authorities (tls.rs).
+    if value == "system" {
+        return Ok(value.to_string());
+    }
     if !value.contains(MARKER) && std::path::Path::new(value).exists() {
         return Ok(value.to_string());
     }

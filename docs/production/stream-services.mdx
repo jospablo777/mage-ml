@@ -799,6 +799,9 @@ sslmode: verify-full          # disable, prefer (the default), require, verify-c
 - The server needs `log_bin`, `binlog_format=ROW`, `binlog_row_image=FULL` (an update
   carries the whole row), `binlog_row_metadata=FULL` (each change names its columns) and
   `binlog_transaction_compression=OFF`. Check connections says which one is missing.
+- `verify-ca` needs `sslrootcert` (the CA's PEM file), whose certificates are then the only
+  trusted roots, as with MySQL's own client; `verify-full` also trusts the public
+  certificate authorities and checks the host name.
 - Each changed row reaches the blocks as a JSON object of its columns and `_mage_operation`
   (`insert`, `update`, `delete`, or `snapshot` for copied rows), `_mage_schema` (the
   database), `_mage_table`, `_mage_binlog` (`file:offset`), `_mage_commit_time` (to the
