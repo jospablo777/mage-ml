@@ -114,6 +114,8 @@ INT_COLUMNS_KEY = b'mageml.int_columns'
 # Object columns of times in several zones, sent as ISO text: Arrow keeps one zone per
 # column and read every time back in the first one's.
 ZONED_COLUMNS_KEY = b'mageml.zoned_columns'
+# Zoned columns of pandas Timestamps only, read back as Timestamps (nanoseconds kept).
+ZONED_TIMESTAMP_COLUMNS_KEY = b'mageml.zoned_timestamp_columns'
 _PLAIN = (bool, int, float, str, type(None))
 
 
@@ -140,12 +142,12 @@ def _python_objects(frame) -> Tuple[bool, Dict[bytes, List[int]]]:
 
     kinds = (dict, tuple, set, uuid.UUID)
     marked: Dict[bytes, List[int]] = {LIST_COLUMNS_KEY: [], INT_COLUMNS_KEY: [],
-                                      ZONED_COLUMNS_KEY: []}
+                                      ZONED_COLUMNS_KEY: [], ZONED_TIMESTAMP_COLUMNS_KEY: []}
     for position, dtype in enumerate(frame.dtypes):
         if not pd.api.types.is_object_dtype(dtype):
             continue
         has_list = False
-        present = ints = floats = times = 0
+        present = ints = floats = times = timestamps = 0
         zones = set()
         for item in frame.iloc[:, position].array:
             if isinstance(item, kinds):
@@ -164,8 +166,11 @@ def _python_objects(frame) -> Tuple[bool, Dict[bytes, List[int]]]:
                 ints += 1
             elif isinstance(item, float):
                 floats += 1
-            elif type(item) is datetime:
+            elif isinstance(item, datetime):
+                # pandas Timestamps too: an object column of times in several zones holds
+                # them, and Arrow read them back in the first zone (I-1052).
                 times += 1
+                timestamps += isinstance(item, pd.Timestamp)
                 zones.add(str(item.tzinfo))
         if has_list:
             marked[LIST_COLUMNS_KEY].append(position)
@@ -176,6 +181,8 @@ def _python_objects(frame) -> Tuple[bool, Dict[bytes, List[int]]]:
             marked[INT_COLUMNS_KEY].append(position)
         elif present and times == present and len(zones) > 1:
             marked[ZONED_COLUMNS_KEY].append(position)
+            if timestamps == present:
+                marked[ZONED_TIMESTAMP_COLUMNS_KEY].append(position)
     return False, marked
 
 
@@ -553,11 +560,17 @@ def read_input(record: Dict) -> Any:
             table.column(position).to_pylist(), index=column.index, name=column.name,
             dtype=object,
         ))
+    timestamp_columns = set(json.loads(metadata.get(ZONED_TIMESTAMP_COLUMNS_KEY) or b'[]'))
     for position in json.loads(metadata.get(ZONED_COLUMNS_KEY) or b'[]'):
         column = frame.iloc[:, position]
+        # A Timestamp keeps its nanoseconds; datetime.fromisoformat drops them.
+        parse = datetime.fromisoformat
+        if position in timestamp_columns:
+            import pandas
+
+            parse = pandas.Timestamp
         frame.isetitem(position, column.__class__(
-            [None if v is None else datetime.fromisoformat(v)
-             for v in table.column(position).to_pylist()],
+            [None if v is None else parse(v) for v in table.column(position).to_pylist()],
             index=column.index, name=column.name, dtype=object,
         ))
     freq = metadata.get(INDEX_FREQ_KEY)

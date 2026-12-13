@@ -136,6 +136,28 @@ class OutputsTest(WorkerTestCase):
         self.assertEqual([v.utcoffset() for v in back['placed_at'][:2]],
                          [datetime.timedelta(0), datetime.timedelta(hours=-6)])
 
+    def test_pandas_timestamps_of_several_zones_cross_as_they_are(self):
+        """
+        What pandas makes of times in several zones: an object column of Timestamps. The
+        zone check took datetime objects only, so Arrow read them back in the first zone
+        (review, I-1052); and a Timestamp keeps nanoseconds, which datetime drops.
+        """
+        frame = pd.DataFrame({'placed_at': pd.Series([
+            pd.Timestamp('2026-01-01 00:00:00.000000001', tz='UTC'),
+            pd.Timestamp('2026-01-01 08:00', tz='America/Chicago'),
+            None,
+        ], dtype=object)})
+        record = self.write(frame, 'timestamps')
+        self.assertEqual((record['kind'], record['format']), ('frame', 'ipc'))
+        back = worker.read_input(record)
+        pd.testing.assert_frame_equal(back, frame)
+        # Each keeps its offset (sent as ISO text, a named zone comes back as its offset at
+        # that time, as for datetime objects).
+        self.assertEqual([v.utcoffset() for v in back['placed_at'][:2]],
+                         [pd.Timedelta(0), pd.Timedelta(hours=-6)])
+        self.assertIs(type(back['placed_at'][0]), pd.Timestamp)
+        self.assertEqual(back['placed_at'][0].nanosecond, 1)
+
     def test_ints_beside_floats_keep_each_value(self):
         frame = pd.DataFrame({'amount': pd.Series([1, 2.5, None], dtype=object)})
         back = worker.read_input(self.write(frame, 'numbers'))
