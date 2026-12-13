@@ -39,10 +39,13 @@ class AsyncSpawnMixin:
 
 
 # Run by a new interpreter on the pty: it makes the pty its controlling terminal (job
-# control, Ctrl-C) and becomes the shell.
+# control, Ctrl-C) and becomes the shell. It starts its own session when posix_spawn could
+# not (spawn_pty).
 _SHELL_START = '''
 import fcntl, os, sys, termios
 try:
+    if os.getsid(0) != os.getpid():
+        os.setsid()
     if sys.argv[1]:
         os.chdir(sys.argv[1])
     fcntl.ioctl(0, termios.TIOCSCTTY, 0)
@@ -78,18 +81,26 @@ def spawn_pty(argv, env=None, cwd=None, dimensions=(24, 80)):
     try:
         rows, cols = dimensions
         fcntl.ioctl(replica, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
-        pid = os.posix_spawn(
+        arguments = (
             sys.executable,
             [sys.executable, '-I', '-S', '-c', _SHELL_START, cwd or '', *argv],
             dict(env or os.environ),
+        )
+        options = dict(
             file_actions=[(os.POSIX_SPAWN_DUP2, replica, fd) for fd in (0, 1, 2)],
-            setsid=True,
             # The shell starts with every signal at its default and none blocked. A server
             # started in the background from a script (`mage start ... &`) ignores SIGINT
             # and SIGQUIT, and its shells inherited that: Ctrl-C stopped nothing (T1).
             setsigdef=_RESET_SIGNALS,
             setsigmask=(),
         )
+        try:
+            pid = os.posix_spawn(*arguments, setsid=True, **options)
+        except NotImplementedError:
+            # uv's Python builds for Linux have no POSIX_SPAWN_SETSID ("setsid unavailable
+            # on this platform"), and every terminal failed to start on them. The new
+            # interpreter starts its session itself (_SHELL_START).
+            pid = os.posix_spawn(*arguments, **options)
     except BaseException:
         os.close(primary)
         raise

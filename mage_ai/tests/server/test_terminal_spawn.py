@@ -135,6 +135,34 @@ class SpawnedShellTest(unittest.TestCase):
         self.assertEqual(values['marker'], 'set', text)
         self.assertEqual(values['size'], '30 100', text)
 
+    def test_a_python_without_posix_spawn_setsid_still_gives_the_shell_its_terminal(self):
+        """
+        uv's Python builds for Linux (3.13, 3.14) answer posix_spawn(setsid=True) with
+        NotImplementedError ("setsid unavailable on this platform"): every terminal of the
+        editor failed to start on them (Linux campaign).
+        """
+        spawn = os.posix_spawn
+
+        def without_setsid(*args, **kwargs):
+            if kwargs.get('setsid'):
+                raise NotImplementedError('posix_spawn: setsid unavailable on this platform')
+            return spawn(*args, **kwargs)
+
+        with patch('os.posix_spawn', without_setsid):
+            process = spawn_pty(['bash', '-c', (
+                'echo "tty=$(test -t 0 && echo yes)"; '
+                'echo "foreground=$(ps -o tpgid= -p $$ | tr -d " ") pid=$$"; '
+                'echo "session=$(ps -o sid= -p $$ | tr -d " ")"'
+            )], dict(os.environ))
+        text = self.output(process)
+        values = dict(
+            line.strip().split('=', 1) for line in text.splitlines() if '=' in line
+        )
+        self.assertEqual(values['tty'], 'yes', text)
+        foreground, pid = values['foreground'].split(' pid=')
+        self.assertEqual(foreground, pid, text)
+        self.assertEqual(values['session'], pid, text)
+
     def test_an_interactive_bash_shows_its_own_prompt(self):
         server_env = dict(os.environ, PS1='(venv) ${$((_p9k_on_expand()))+}%F{1}x')
         process = spawn_pty(['bash', '--norc', '--noprofile', '-i'], terminal_env(server_env))
