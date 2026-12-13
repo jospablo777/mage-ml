@@ -8,9 +8,12 @@ older key of the same cache, left behind when a lock file changed.
 
 A cache's family is its key without its hash parts (the hex segments a lock or file digest
 adds). The newest entry of each family (by last use) is kept; the others are deleted once
-they are a day old, so a run that restored one a moment ago keeps it. If the kept caches
-still exceed the budget, the script says which are largest and exits 1, for a person to
-decide; it never deletes the newest entry of a family.
+they are a day old, so a run that restored one a moment ago keeps it. Over the budget, the
+superseded entries of that day go too, oldest first, until it fits: a job that restored one
+has its files already, and several pushes in a day that change the Rust sources left two
+4 GB entries per family (2026-12-13). If the newest entries alone still exceed the budget,
+the script says which are largest and exits 1, for a person to decide; it never deletes the
+newest entry of a family.
 
 Since 2026-12-08 a $3 monthly budget lets caches save above 10 GB, up to the repository's
 30 GB limit (about $0.07 per GB-month above 10 GB). 25 GB leaves room below that limit, where
@@ -94,6 +97,16 @@ def main(argv=None) -> int:
             _gh(['api', '-X', 'DELETE', f'repos/{args.repo}/actions/caches/{cache.id}'])
     kept = [c for c in caches if c not in gone]
     total = sum(c.size for c in kept) / 1e9
+    # Over the budget: the superseded entries still in their day of grace, oldest first.
+    for cache in superseded(kept, datetime.now(timezone.utc), grace=timedelta(0)):
+        if total <= args.budget_gb:
+            break
+        print(f'{"would delete" if args.dry_run else "deleting"} {cache.key} ({cache.ref}, '
+              f'{cache.size / 1e9:.2f} GB, superseded, over the budget)')
+        if not args.dry_run:
+            _gh(['api', '-X', 'DELETE', f'repos/{args.repo}/actions/caches/{cache.id}'])
+        kept.remove(cache)
+        total -= cache.size / 1e9
     print(f'{len(kept)} caches kept, {total:.2f} GB (budget {args.budget_gb} GB)')
     if total > args.budget_gb:
         for cache in sorted(kept, key=lambda c: -c.size)[:5]:
