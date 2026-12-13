@@ -10,7 +10,12 @@ from jupyter_client.kernelspec import NoSuchKernel
 
 from mage_ai.data_preparation.models.project import Project
 from mage_ai.data_preparation.models.project.constants import FeatureUUID
-from mage_ai.server.kernels import DEFAULT_KERNEL_NAME, KernelName, kernel_managers
+from mage_ai.server.kernels import (
+    DEFAULT_KERNEL_NAME,
+    KernelName,
+    kernel_managers,
+    use_private_sockets,
+)
 from mage_ai.server.logger import Logger
 from mage_ai.services.spark.constants import ComputeServiceUUID
 from mage_ai.services.spark.utils import get_compute_service
@@ -142,6 +147,7 @@ def switch_active_kernel(
     try:
         new_kernel = kernel_managers[kernel_name]
         arguments = _kernel_arguments(kernel_name)
+        use_private_sockets(new_kernel)
         new_kernel.start_kernel(extra_arguments=arguments)
         active_kernel.stacks_on_signal = any(STACKS_LINE in a for a in arguments)
         active_kernel.kernel = new_kernel
@@ -254,6 +260,7 @@ async def wait_until_kernel_ready(timeout: float = 120) -> bool:
 
 def start_kernel() -> None:
     arguments = _kernel_arguments(active_kernel.kernel.kernel_name)
+    use_private_sockets(active_kernel.kernel)
     active_kernel.kernel.start_kernel(extra_arguments=arguments)
     active_kernel.stacks_on_signal = any(STACKS_LINE in a for a in arguments)
     _replace_client(active_kernel.kernel.client())
