@@ -8,7 +8,7 @@ Pipeline schedule ID that pipeline runs should all belong to.
 
 **`_limit`** (integer)
 
-Maximum number of pipeline runs to be returned in the API response.
+Maximum number of pipeline runs to be returned in the API response, at most 10,000.
 
 Example: `20`
 

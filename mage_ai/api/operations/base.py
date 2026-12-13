@@ -23,6 +23,7 @@ from mage_ai.api.operations.constants import (
     DETAIL,
     FILE_KEY_NAME,
     LIST,
+    MAX_PAGE_SIZE,
     META_KEY_FORMAT,
     META_KEY_LIMIT,
     META_KEY_OFFSET,
@@ -215,6 +216,11 @@ class BaseOperation:
             if key == META_KEY_OFFSET and number < 0:
                 # PostgreSQL refuses a negative OFFSET (500); SQLite reads it as 0.
                 number = 0
+            if key == META_KEY_LIMIT:
+                # At most a page: any limit up to 2^31 listed every record (the runs list
+                # with 100,000 runs took 18.9 s). A negative limit is 0: PostgreSQL refuses
+                # LIMIT -1 and less (500), and SQLite reads it as no limit.
+                number = min(max(number, 0), MAX_PAGE_SIZE)
             self.meta[key] = max(min(number, 2**31 - 1), -(2**31))
 
     def __check_query_text(self) -> None:

@@ -68,6 +68,34 @@ class OddRequestsTest(BaseApiTestCase):
                         resource_parent='pipeline_schedules', resource_parent_id=parent_id)
                     self.assertEqual(code, 404, response)
 
+    async def test_a_page_holds_at_most_10000_records(self):
+        """
+        A list took any `_limit` up to 2^31: the runs list with 100,000 runs answered in 18.9 s
+        with all of them. A page holds MAX_PAGE_SIZE (10,000) at most, with metadata.next
+        true when there are more (owner's decision, Linux campaign).
+        """
+        self.assertEqual(constants.MAX_PAGE_SIZE, 10_000)
+        for name in range(5):
+            PipelineSchedule.create(name=f'page_{name}', pipeline_uuid='p',
+                                    repo_path=self.repo_path)
+        with patch('mage_ai.api.operations.base.MAX_PAGE_SIZE', 3):
+            code, response = await self.answer(
+                action=constants.LIST, resource='pipeline_schedules', meta={'_limit': '100'})
+        self.assertIsNone(code, response)
+        self.assertEqual(len(response['pipeline_schedules']), 3)
+        self.assertTrue(response['metadata']['next'])
+
+    async def test_a_negative_limit_reads_as_0(self):
+        """PostgreSQL refuses LIMIT -1 and less (500); SQLite reads it as no limit, which
+        would pass the page's cap."""
+        for limit in ('-1', '-2', '-5'):
+            with self.subTest(limit=limit):
+                operation = self.build_operation(action=constants.LIST,
+                                                 resource='pipeline_runs',
+                                                 meta={'_limit': limit})
+                await operation.execute()
+                self.assertEqual(operation.meta['_limit'], 0)
+
     async def test_paging_past_the_database_is_capped(self):
         code, response = await self.answer(
             action=constants.LIST, resource='pipeline_runs',

@@ -1,5 +1,14 @@
 # Release notes
 
+## MageML 0.9.3 (unreleased)
+
+### Upgrade notes
+
+- API lists answer at most 10,000 records a page. A larger `_limit` gets 10,000, with
+  `metadata.next` true when there are more: a script that asked for every record at once
+  now reads the rest with `_offset` (API reference, "Pages"). A negative `_limit` reads as
+  0; on PostgreSQL, -2 and less answered 500 (L-107).
+
 ## MageML 0.9.2 (2026-12-13)
 
 A patch release from the second round of the Linux test campaign (Ubuntu 24.04, x86_64, the
