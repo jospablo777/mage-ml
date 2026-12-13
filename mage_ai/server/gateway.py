@@ -10,6 +10,7 @@ import socket
 import subprocess
 import time
 from typing import Optional
+from urllib.parse import quote
 
 from mage_ai.pipeline_services.engine import engine_path
 
@@ -31,13 +32,22 @@ def free_loopback_port() -> int:
 
 def metadata_url() -> Optional[str]:
     """The server's metadata database as the gateway reads it; None when it cannot."""
-    from mage_ai.orchestration.db import engine
+    from mage_ai.orchestration import db
 
-    url = engine.url
+    url = db.engine.url
     if url.get_backend_name() == 'sqlite' and url.database:
         return f'sqlite:///{os.path.abspath(url.database)}'
     if url.get_backend_name() == 'postgresql':
-        return url.set(drivername='postgresql').render_as_string(hide_password=False)
+        # The options as MageML's connections read them (%% as %), with a space as %20:
+        # SQLAlchemy writes it "+", which the gateway does not read as a space, and every
+        # gateway connection failed ("unrecognized configuration parameter").
+        options = db.url_options(db.db_connection_url or '')
+        rendered = url.difference_update_query(['options']).set(
+            drivername='postgresql').render_as_string(hide_password=False)
+        if options:
+            separator = '&' if '?' in rendered else '?'
+            rendered = f'{rendered}{separator}options={quote(options, safe="")}'
+        return rendered
     return None
 
 
