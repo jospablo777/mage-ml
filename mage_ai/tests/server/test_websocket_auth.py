@@ -173,6 +173,27 @@ class WebSocketAuthTest(AsyncHTTPTestCase):
         self.assertEqual(self.terms.terminals, {})
 
     @gen_test
+    async def test_a_page_of_mage_allowed_origins_opens_the_sockets(self):
+        """
+        Tornado lets an Origin that matches the Host through by itself and asks check_origin
+        about the others only: a check_origin that refused every origin passed the tests,
+        which sent the server's own origin or one refused anyway. Here, a UI listed in
+        MAGE_ALLOWED_ORIGINS (mutation testing, Linux campaign).
+        """
+        from tornado.httpclient import HTTPClientError
+
+        listed = 'https://mage.example.com'
+        for path in ('/websocket/', '/websocket/terminal?term_name=admin'):
+            with self.subTest(path=path):
+                with patch.dict('os.environ', {'MAGE_ALLOWED_ORIGINS': listed}):
+                    connection = await self.connect(path, cookie='oauth_token=good',
+                                                    origin=listed)
+                    connection.close()
+                with self.assertRaises(HTTPClientError) as refused:
+                    await self.connect(path, cookie='oauth_token=good', origin=listed)
+                self.assertEqual(refused.exception.code, 403)
+
+    @gen_test
     async def test_the_servers_own_pages_open_the_sockets(self):
         own = f'http://127.0.0.1:{self.get_http_port()}'
         editor = await self.connect('/websocket/', cookie='oauth_token=good', origin=own)
