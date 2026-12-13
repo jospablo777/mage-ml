@@ -112,6 +112,16 @@ class GitBranchResource(GenericResource):
         return name
 
     @staticmethod
+    def require_repository(git_manager) -> None:
+        """A project that is not a git repository has no branches: switching to one failed with
+        "'NoneType' object has no attribute 'heads'", a 500 with a traceback."""
+        if getattr(git_manager, 'repo', None) is None:
+            raise ApiError(dict(
+                ApiError.RESOURCE_INVALID,
+                message='The project is not a git repository: set up git in the settings first.',
+            ))
+
+    @staticmethod
     def refused(error) -> ApiError:
         """Git's reason for refusing a branch, as a 400; it answered 500 with a traceback."""
         reason = str(getattr(error, 'stderr', '') or error).strip().strip("'").strip()
@@ -124,6 +134,7 @@ class GitBranchResource(GenericResource):
         branch = self.branch_name(payload)
         remote = payload.get('remote')
         git_manager = self.get_git_manager(user=user)
+        self.require_repository(git_manager)
         try:
             git_manager.switch_branch(branch, remote=remote)
         except GitCommandError as error:

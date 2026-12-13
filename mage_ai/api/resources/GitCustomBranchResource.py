@@ -33,6 +33,7 @@ class GitCustomBranchResource(GitBranchResource):
 
         from git.exc import GitCommandError
 
+        cls.require_repository(git_manager)
         try:
             if remote:
                 api.switch_branch(

@@ -88,3 +88,24 @@ class GitBranchNameTest(TestCase):
                 GitBranchResource.create({'name': 'x' * 100_000}, None)
         self.assertEqual(raised.exception.code, 400)
         self.assertIn('is not a valid branch name', raised.exception.message)
+
+    def test_a_project_without_git_is_told_so(self):
+        """In a project that is not a git repository the manager's repo is None, and creating
+        a branch failed with "'NoneType' object has no attribute 'heads'" (500)."""
+        from types import SimpleNamespace
+
+        from mage_ai.api.errors import ApiError
+        from mage_ai.api.resources.GitCustomBranchResource import (
+            GitCustomBranchResource,
+        )
+
+        for resource in (GitBranchResource, GitCustomBranchResource):
+            with self.subTest(resource.__name__), \
+                    patch.object(resource, 'get_git_manager',
+                                 return_value=SimpleNamespace(repo=None)), \
+                    patch.object(resource, 'get_oauth_config', create=True,
+                                 return_value=(None, None, None, None)):
+                with self.assertRaises(ApiError) as raised:
+                    resource.create({'name': 'feature'}, None)
+                self.assertEqual(raised.exception.code, 400)
+                self.assertIn('not a git repository', raised.exception.message)
