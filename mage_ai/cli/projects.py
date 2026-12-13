@@ -37,14 +37,13 @@ def verify_fusion(
     from mage_ai.data_preparation.models.pipeline import Pipeline
     from mage_ai.data_preparation.variable_manager import get_global_variables
     from mage_ai.orchestration.db import db_connection
+    from mage_ai.orchestration.db.database_manager import database_manager
     from mage_ai.orchestration.fusion_verify import (
         FusionVerificationError,
         format_report,
     )
     from mage_ai.orchestration.fusion_verify import verify_fusion as verify
     from mage_ai.shared.hash import merge_dict
-
-    from mage_ai.orchestration.db.database_manager import database_manager
 
     # Its tables first: in a project whose server never started the run failed with
     # SQLAlchemy's "no such table: pipeline_run" (a no-op when they are current).
