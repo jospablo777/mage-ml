@@ -64,25 +64,46 @@ pub fn connect(database: &Database) -> Result<Connection, DbError> {
             Ok(Connection::Sqlite(connection))
         }
         Database::Postgres(url) => {
-            // libpq's sslmode and sslrootcert, which the postgres crate does not read.
-            let (rest, sslmode, sslrootcert) = pg_tls::split_tls(url);
-            let (mode, check) = pg_tls::tls_mode(sslmode.as_deref(), sslrootcert.as_deref())
-                .map_err(|e| DbError(format!("the PostgreSQL URL: {e}")))?;
-            let mut config: postgres::Config = rest
-                .parse()
-                .map_err(|e| DbError(format!("the PostgreSQL URL: {e}")))?;
-            config.connect_timeout(Duration::from_secs(10));
-            config.ssl_mode(mode);
-            let client = if mode == postgres::config::SslMode::Disable {
+            let (config, check, root) = postgres_config(url)?;
+            let client = if config.get_ssl_mode() == postgres::config::SslMode::Disable {
                 config.connect(postgres::NoTls)
             } else {
-                let tls = pg_tls::client_config(check, sslrootcert.as_deref())
+                let tls = pg_tls::client_config(check, root.as_deref())
                     .map_err(|e| DbError(format!("TLS to the metadata database: {e}")))?;
                 config.connect(tokio_postgres_rustls::MakeRustlsConnect::new(tls))
             }?;
             Ok(Connection::Postgres(Box::new(client)))
         }
     }
+}
+
+/// The connection settings of a PostgreSQL URL, the check of the server's certificate and
+/// the root certificate file. libpq's sslmode and sslrootcert, which the postgres crate does
+/// not read, come out of the URL. Keepalives as the engine's (`crates/pg` `dead_peer_checks`):
+/// `mage runs wait`, `mage logs -f` and `mage health` keep a connection open, and with the
+/// crate's default (the first probe after 2 hours) a server gone without a reset left
+/// `mage runs wait` waiting: still waiting 180 s after the database was cut off. Linux
+/// also bounds unacknowledged data (`tcp_user_timeout`).
+fn postgres_config(
+    url: &str,
+) -> Result<(postgres::Config, pg_tls::Check, Option<String>), DbError> {
+    let (rest, sslmode, sslrootcert) = pg_tls::split_tls(url);
+    let (mode, check) = pg_tls::tls_mode(sslmode.as_deref(), sslrootcert.as_deref())
+        .map_err(|e| DbError(format!("the PostgreSQL URL: {e}")))?;
+    let mut config: postgres::Config = rest
+        .parse()
+        .map_err(|e| DbError(format!("the PostgreSQL URL: {e}")))?;
+    config
+        .connect_timeout(Duration::from_secs(10))
+        .ssl_mode(mode)
+        .keepalives(true)
+        .keepalives_idle(Duration::from_secs(30))
+        .keepalives_interval(Duration::from_secs(10))
+        .keepalives_retries(3)
+        // A query sent to a server that no longer answers waits on retransmissions, which
+        // keepalives do not end (about 15 minutes on Linux): mage runs wait polls.
+        .tcp_user_timeout(Duration::from_secs(60));
+    Ok((config, check, sslrootcert))
 }
 
 /// A column as text in PostgreSQL: times in UTC in SQLite's form, the rest cast.
@@ -192,6 +213,22 @@ pub fn parse_time(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn postgres_connections_notice_a_dead_server_in_about_a_minute() {
+        let (config, check, root) =
+            postgres_config("postgresql://u@h/d?sslmode=verify-ca&sslrootcert=%2Fca.pem").unwrap();
+        assert!(config.get_keepalives());
+        let probes = config.get_keepalives_idle()
+            + config.get_keepalives_interval().unwrap() * config.get_keepalives_retries().unwrap();
+        assert_eq!(probes, Duration::from_secs(60));
+        assert_eq!(
+            config.get_tcp_user_timeout(),
+            Some(&Duration::from_secs(60))
+        );
+        assert_eq!(check, pg_tls::Check::Chain);
+        assert_eq!(root.as_deref(), Some("/ca.pem"));
+    }
 
     #[test]
     fn a_table_the_database_does_not_have_holds_no_rows() {
