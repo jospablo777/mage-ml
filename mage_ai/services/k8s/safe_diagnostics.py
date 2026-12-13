@@ -12,6 +12,7 @@ The exception keeps .status, .reason, .headers and .body for code that reads the
 """
 import json
 import logging
+import sys
 
 RESPONSE_LOGGER = 'kubernetes.client.rest'
 
@@ -48,9 +49,12 @@ def protect() -> None:
     response_logger = logging.getLogger(RESPONSE_LOGGER)
     if response_logger.level == logging.NOTSET or response_logger.level < logging.INFO:
         response_logger.setLevel(logging.INFO)
-    try:
-        from kubernetes.client.exceptions import ApiException
-    except ImportError:
+    # The client only once it is imported: importing it here, as logging is set up in every
+    # server, scheduler and worker process, cost 33 MB and about 0.2 s in each. Mage's
+    # Kubernetes modules call protect() again after importing it.
+    exceptions = sys.modules.get('kubernetes.client.exceptions')
+    if exceptions is None:
         return
+    ApiException = exceptions.ApiException
     if ApiException.__str__ is not _safe_str:
         ApiException.__str__ = _safe_str

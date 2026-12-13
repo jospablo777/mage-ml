@@ -85,3 +85,26 @@ class SafeDiagnosticsTest(unittest.TestCase):
         error.body = f'<html>{SECRET}</html>'
 
         self.assertEqual(str(error), 'Kubernetes API error (500): Internal Server Error')
+
+
+class SafeDiagnosticsImportTest(unittest.TestCase):
+    def test_setting_up_logging_does_not_import_the_kubernetes_client(self):
+        """set_logging_format called protect(), which imported the Kubernetes client (33 MB
+        in memray, about 0.2 s) in every server, scheduler and worker process, Kubernetes or
+        not (Linux campaign, L-072). The client's own modules call protect() once imported."""
+        import subprocess
+        import sys
+
+        code = (
+            'import sys\n'
+            'from mage_ai.shared.logger import set_logging_format\n'
+            'set_logging_format()\n'
+            'print("kubernetes" in sys.modules)\n'
+            'import kubernetes.client.exceptions as k\n'
+            'from mage_ai.services.k8s import safe_diagnostics\n'
+            'safe_diagnostics.protect()\n'
+            'print(k.ApiException.__str__ is safe_diagnostics._safe_str)\n'
+        )
+        done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
+                              timeout=300)
+        self.assertEqual(done.stdout.split(), ['False', 'True'], done.stderr[-2000:])
