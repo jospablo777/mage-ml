@@ -1377,7 +1377,7 @@ wheels = [
 
 [[package]]
 name = "column-atlas-native"
-version = "0.2.9"
+version = "0.2.10"
 source = { editable = "rust/column_atlas" }
 
 [[package]]
@@ -4740,7 +4740,7 @@ provides-extras = ["airtable", "bigquery", "couchbase", "doris", "facebook-ads",
 
 [[package]]
 name = "mage-ml"
-version = "0.9.1"
+version = "0.9.2"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
@@ -5288,7 +5288,7 @@ dev = [
 
 [[package]]
 name = "mageml-cli"
-version = "0.1.1"
+version = "0.1.2"
 source = { editable = "rust/mageml_cli" }
 
 [[package]]

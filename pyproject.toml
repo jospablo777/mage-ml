@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mage-ml"
-version = "0.9.1"
+version = "0.9.2"
 description = "Data and ML pipelines in Python, R, Rust and SQL, built for ML engineers. Based on Mage."
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
@@ -22,9 +22,9 @@ dependencies = [
   "cachetools",
   "click>=8.3.3",
   # ColumnAtlas, the block output explorer: a Rust extension built from rust/column_atlas.
-  "column-atlas-native==0.2.9",
+  "column-atlas-native==0.2.10",
   # The mage command's Rust front end (rust/mageml_cli, mage_ai/cli/launch.py).
-  "mageml-cli==0.1.1",
+  "mageml-cli==0.1.2",
   "Faker>=40.41",
   "GitPython>=3.2,<4",
   "Jinja2>=3.1.6",

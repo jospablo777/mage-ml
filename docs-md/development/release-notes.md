@@ -1,5 +1,81 @@
 # Release notes
 
+## MageML 0.9.2 (2026-12-13)
+
+A patch release from the second round of the Linux test campaign (Ubuntu 24.04, x86_64, the
+system's Python 3.12 and uv's Python 3.14): PostgreSQL as the metadata database and as a
+source, network faults, the mage command on PostgreSQL, security fixes for data apps and the
+API, and Python 3.14. Upgrading from 0.9.1 needs no change.
+
+### Security
+
+- A data app answers MageML's proxy only. Its port on 127.0.0.1 answered any user of the
+  host, whatever the app's role; each start now gives the app a secret the proxy sends, and a
+  request or websocket without it gets 403 (Streamlit, Dash, Shiny). `mage apps`, which runs
+  an app without the server, is unchanged (L-056).
+- With sign-in on, a caller without a session gets the same refusal for a record that exists
+  and one that does not. The answer was 403 for an existing pipeline, user, role, block or
+  project file and 404 for a missing one, so the frontend's public API key was enough to list
+  them (L-075).
+
+### PostgreSQL
+
+- MageML's connections to its metadata database notice a server gone without a reset (a
+  failover, a dropped network) in about a minute: the scheduler and the server's requests
+  waited for libpq's default, about 2 h 11 min on Linux (L-077). Keepalive settings in the
+  URL win.
+- The `options` of `MAGE_DATABASE_CONNECTION_URL` reach MageML's connections (a
+  `statement_timeout` in the URL was ignored), and a schema written `-csearch_path=x`, as
+  SQLAlchemy's docs write it, is found: with a role that may not write to `public`
+  (PostgreSQL 15 and later) the server started without tables (L-080). With
+  `MAGE_GATEWAY=on`, a schema option with a space (`-c%20search_path%3D...`, as the docs write
+  it) no longer breaks every gateway connection (L-088).
+- Loads through the Rust PostgreSQL client (Polars loads, Rust blocks, binary COPY) keep the
+  connection's keepalive settings, 300 s by default: they used the client's 2 hours (L-078).
+- MySQL connections probe a server that stopped answering, after 300 s; a load waiting on a
+  dead server never ended (L-079).
+- Checked: the metadata database on PostgreSQL 13 to 18, through PgBouncer in transaction
+  pooling, and through a restart; two MageML hosts on one database with one of them cut off.
+
+### The mage command on PostgreSQL
+
+- `mage runs list` and `mage doctor` panicked on a PostgreSQL metadata database, and `mage
+  status` did while a run was running (L-084); `mage health` failed (L-086).
+- The Rust front end reads libpq's `sslmode=verify-ca` and `verify-full` and `sslrootcert`,
+  and checks the server's certificate as the engine does: such URLs were "invalid connection
+  string" (L-083).
+- `mage runs wait`, `mage logs -f` and `mage health` give up on a database that stopped
+  answering after about a minute (L-085).
+- Errors from PostgreSQL say what the server said instead of "db error"; `mage doctor` says
+  when the database has no MageML tables (L-087).
+
+### Python 3.14 and workers
+
+- The editor's terminal starts on uv's Python builds for Linux, which lack
+  `posix_spawn(setsid=True)` (L-076).
+- Objects of a class defined in a block do not cross between MageML and a Python worker on
+  another Python version: they carry the class's bytecode, and the process that read them
+  crashed with a segmentation fault. The block now fails and says to define the class in a
+  module both import, or to give the worker MageML's Python (L-081).
+
+### Other
+
+- A scheduler pass that starts many runs at once takes time in proportion to them: 1,000
+  triggers due together took 27 to 51 s, now 15.5 s (L-073).
+- The CLI reference's example of a mistyped command shows the link the CLI prints (L-074).
+
+### Release and packaging
+
+- New versions of ColumnAtlas (`column-atlas-native` 0.2.10, the Rust client's keepalives)
+  and the CLI (`mageml-cli` 0.1.2, the mage command on PostgreSQL). The engine is unchanged
+  (`mageml-engine` 0.2.7).
+
+### Known issues
+
+- A project opened through a symbolic link keeps its runs under the link's name (L-048).
+- A scheduler pass on PostgreSQL makes about 45 round trips a run: 1,000 runs due together
+  start in about 30 s (15 s on SQLite).
+
 ## MageML 0.9.1 (2026-12-13)
 
 A patch release from a test campaign on Linux (Ubuntu 24.04, x86_64): fixes for security,
