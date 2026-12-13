@@ -1,5 +1,125 @@
 # Release notes
 
+## MageML 0.9.1 (2026-12-13)
+
+A patch release from a test campaign on Linux (Ubuntu 24.04, x86_64): fixes for security,
+data safety, the CLI, the editor's kernel, streams and the UI at narrow widths. Upgrading from
+0.9.0: read the upgrade notes below on `mage start`'s address and on orjson.
+
+### Security
+
+- `mage start` answers on this machine only (loopback) unless `--host` or
+  `MAGE_LISTEN_ADDRESS` says otherwise: its default host bound every network interface while
+  the owner account kept its default password (L-001). In a container it still answers every
+  interface.
+- Pages on other ports or subdomains of the same site can no longer use the sign-in cookie
+  to run code in the editor, type into the terminal or write: the sockets and cookie-signed
+  writes require the server's own origin or one in `MAGE_ALLOWED_ORIGINS` (L-006).
+- The editor's kernel listens on Unix sockets in a folder only its user can open: over TCP on
+  127.0.0.1, any local user could read every block's output from its IOPub socket (L-050).
+  Windows keeps TCP.
+- The file API neither reads nor deletes a file outside the project by its path (L-004); an
+  imported pipeline zip cannot write outside the project (L-008).
+- Failed queries no longer show their bound values (tokens, emails) in errors and logs
+  (L-010); the SQLite metadata database is readable by its owner only (L-011).
+- Under umask 077, `mage init` makes the project's files private: `io_config.yaml` was
+  readable by every user of the host (L-045).
+- The version control page runs git without a shell: a commit message's `$USD` was expanded
+  and its backticks run as a command (L-065); a version control project must be a folder of
+  the base path (L-066).
+- Dependencies: orjson, which has unpatched critical advisories, is replaced by meteorjson
+  through the extras that brought it (apps, chroma, dbt, trino, all) (L-042); the engine takes
+  lettre 0.11.26, p521 0.14.1 and ecdsa 0.17.1 (L-038).
+
+### Data and the metadata database
+
+- An upgrade of the SQLite metadata database stopped partway (Ctrl+C, the OOM killer, a
+  container stop) changes nothing: it left a column added under the old revision, and every
+  later start failed with "duplicate column name" (L-051).
+- Reads of the SQLite metadata database no longer fail with "database is locked" while a
+  commit is slow (L-002).
+- `mage triggers create`, `edit`, `on`, `off` and `run`, `mage secrets set` and `delete`,
+  and `mage backfills create`, `run` and `cancel` write to the project's database: run beside
+  the project, as the CLI reference shows, they wrote to a database named after the current
+  folder, which the server never read (L-060).
+- A global data product needs a uuid: one created without it broke every later create, and
+  another spelling of a name replaced an existing product (L-062). Git branch, promotion and
+  version control requests with odd input answer 400 or 404 instead of 500 (L-063, L-064).
+- PostgreSQL CDC streams: a read dropped part way loses no change and leaves no half-made
+  slot; a stream shows running once its source answered (L-023 to L-025).
+- Block outputs: times of several zones in one column keep their offsets, and object ints and
+  times cross to Python workers as they are (L-013, L-016).
+
+### Running pipelines
+
+- A Rust block is rebuilt when MageML's block SDK changes, whatever its files' times: after an
+  upgrade, blocks could keep the old SDK (L-047); a build file cut short by a crash is rebuilt
+  (L-007).
+- Memory admission and crash messages see the container's memory limit (L-019).
+- A scheduler that cannot renew its lease stops scheduling first (L-014).
+- Python stream sources: a dropped read no longer kills the worker (L-032).
+- Rust blocks find rustc where a linked cargo really is (`/usr/bin/cargo` pointing to
+  rustup's proxy failed with "No such file or directory: '/usr/bin/rustc'") (L-070), and
+  pipeline environments find uv in `~/.local/bin` when it is not on PATH, as in a systemd
+  service (L-071).
+- A project's resources count the CPUs its quota allows (docker `--cpus`, a Kubernetes CPU
+  limit): blocks were admitted as if every CPU of the host were there (L-069).
+
+### The CLI
+
+- `mage --version` (L-057).
+- A missing file, folder or pipeline is one line with the command's help, not a traceback;
+  `DEBUG=1` shows the traceback (L-054). A failing block test shows the test, not MageML's
+  internals (L-058). `mage reproduce` prints its report, not the run's log records (L-061).
+- `mage approvals`, `approve` and `verify-fusion` work before the server's first start (L-055);
+  `mage r add` and `mage rust add` before the environment exists say to create it (L-053).
+- `mage init` opens no database and starts in 0.16 s instead of 0.27 s (L-046); `mage init`
+  into an existing folder says so (L-020); `mage run` names a cycle and a missing block file
+  (L-021).
+
+### The server and editor
+
+- The server starts when the system has no file watch to give (inotify instances used up)
+  (L-049).
+- Setting up logging no longer imports the Kubernetes client: an idle server uses 139 MB
+  instead of 171 MB and its scheduler process 102 MB instead of 137 MB (L-072).
+- Faster pages and runs: `/api/status` reads no kubeconfig outside Kubernetes (L-028), the
+  kernel keeps no IPython history (L-029), a block output's type check loads SciPy only in use
+  (L-030).
+
+### The UI
+
+- On a phone: the whole logo, the templates page, the compute page and a sync run's card fit
+  (L-037, L-039 to L-041). The audit log and setting rows keep their text whole (L-035, L-036).
+- A run's side panel tabs (block outputs, dependency tree) show again on wide screens: since
+  0.9.0 a header covered them (L-043).
+
+### Release and packaging
+
+- The Docker image builds again: Node 25 and later images ship no yarn (L-044).
+- CI's actions from outside GitHub run at a pinned commit (L-012).
+
+### Docs
+
+- The pipeline-to-production tutorial's contract step shows what a run prints (L-059).
+
+### Upgrade notes
+
+- Outside a container, `mage start` binds loopback by default. To serve other machines, pass
+  `--host 0.0.0.0` (or set `MAGE_LISTEN_ADDRESS`) after changing the owner's password. A page
+  served from another origin that calls MageML needs that origin in `MAGE_ALLOWED_ORIGINS`.
+- `mage-ml[apps]`, `[chroma]`, `[dbt]`, `[trino]` and `[all]` install meteorjson, whose shim
+  makes `import orjson` load it; `uv pip check` reports orjson missing for the packages that
+  name it, which `scripts/pip_check.py` accepts.
+
+### Known issues
+
+- Data apps listen on a loopback port without credentials: on a shared host, other local
+  users can open a running app directly (L-056; for 0.9.2).
+- A project opened through a symbolic link keeps its runs under the link's name (L-048).
+- A scheduler pass that starts many runs at once slows as it goes: 1,000 runs due together
+  take 27 to 51 s (L-073; for 0.9.2).
+
 ## MageML 0.9.0 (2026-12-08)
 
 ### A `mage` command in Rust
