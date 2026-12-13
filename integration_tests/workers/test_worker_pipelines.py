@@ -17,7 +17,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import textwrap
 import time
 import uuid
@@ -31,8 +30,10 @@ PANDAS = importlib.metadata.version('pandas')
 PYARROW = importlib.metadata.version('pyarrow')
 POLARS = importlib.metadata.version('polars')
 WORKERS = {
-    'pandas2': ('>=3.12', ['pandas==2.2.3', 'pyarrow==17.0.0']),
-    'py313': ('>=3.13', [f'pandas=={PANDAS}', f'pyarrow=={PYARROW}']),
+    # pyarrow 17 has no wheel past Python 3.12's: on a 3.14 host uv built it from source,
+    # which failed, and every test of this file errored.
+    'pandas2': ('>=3.12,<3.13', ['pandas==2.2.3', 'pyarrow==17.0.0']),
+    'py313': ('>=3.13,<3.14', [f'pandas=={PANDAS}', f'pyarrow=={PYARROW}']),
     'polars': ('>=3.12', [f'polars=={POLARS}']),
     'plain': ('>=3.12', []),
 }
@@ -573,7 +574,7 @@ def test_an_exported_service_passes_the_same_table_between_workers(workers, tmp_
     manifest = json.loads((directory / 'service.json').read_text())
     assert set(manifest['python_workers']) == {'pandas2', 'py313'}
     # As the image's Dockerfile does: each worker's environment from its lock.
-    for name, python in (('pandas2', sys.executable), ('py313', '3.13')):
+    for name, python in (('pandas2', '3.12'), ('py313', '3.13')):
         folder = directory / 'workers' / name
         subprocess.run(['uv', 'venv', '.venv', '--python', python], cwd=folder, check=True,
                        capture_output=True)
@@ -739,8 +740,7 @@ def test_an_exported_service_runs_workers_with_the_same_versions_in_one_process(
     from mage_ai.data_preparation import environments
 
     for name in ('same-a', 'same-b'):
-        write_worker(Path(workers, environments.WORKERS_DIR, name), name, '>=3.12',
-                     WORKERS['pandas2'][1])
+        write_worker(Path(workers, environments.WORKERS_DIR, name), name, *WORKERS['pandas2'])
     try:
         pipeline = pipeline_of(workers, [
             ('load', 'data_loader', None, '''
@@ -772,7 +772,7 @@ def test_an_exported_service_runs_workers_with_the_same_versions_in_one_process(
         assert set(manifest['python_workers']) == {'same-a.same-b'}, manifest['python_workers']
         # As the image's Dockerfile does: one environment from the resolved versions.
         folder = directory / 'workers' / 'same-a.same-b'
-        subprocess.run(['uv', 'venv', '.venv', '--python', sys.executable], cwd=folder,
+        subprocess.run(['uv', 'venv', '.venv', '--python', '3.12'], cwd=folder,
                        check=True, capture_output=True)
         subprocess.run(['uv', 'pip', 'sync', '--python', '.venv/bin/python',
                         'requirements.txt'], cwd=folder, check=True, capture_output=True)
