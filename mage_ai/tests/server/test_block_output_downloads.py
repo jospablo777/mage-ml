@@ -8,7 +8,7 @@ from unittest.mock import patch
 from tornado.testing import AsyncHTTPTestCase
 from tornado.web import Application
 
-from mage_ai.authentication.oauth2 import generate_access_token
+from mage_ai.authentication.oauth2 import encode_token, generate_access_token
 from mage_ai.orchestration.db.models.oauth import Oauth2Application, Role
 from mage_ai.server.api.downloads import ApiDownloadHandler
 from mage_ai.tests.base_test import DBTestCase
@@ -69,6 +69,34 @@ class BlockOutputDownloadTest(AsyncHTTPTestCase, DBTestCase):
     def viewer(self):
         Role.create_default_roles()
         return create_user(roles_new=[Role.get_role('Viewer')])
+
+    def test_an_expired_token_or_another_application_s_key_is_refused(self):
+        """Mutation testing (Linux campaign): "valid or a token" downloaded with an expired
+        token, and a key of no application passed as signed in; no test sent either."""
+        viewer = self.viewer()
+        expired = generate_access_token(viewer, self.client, duration=-60)
+        valid = generate_access_token(viewer, self.client)
+        with patch('mage_ai.server.api.downloads.get_repo_path', return_value=self.repo_path):
+            for query in (f'?api_key=downloads&token={expired.token}',
+                          f'?api_key=no_such_application&token={valid.token}'):
+                with self.subTest(query=query.split('&')[0]):
+                    response = self.get(query)
+                    self.assertEqual(response.code, 401, response.body)
+
+    def test_the_session_cookie_signs_the_download_in(self):
+        """The pages cannot read the HttpOnly cookie to send its token: they send the cookie,
+        with the frontend's key or without it."""
+        from mage_ai.settings import OAUTH2_APPLICATION_CLIENT_ID
+
+        frontend = Oauth2Application.query_client(OAUTH2_APPLICATION_CLIENT_ID) or \
+            Oauth2Application.create(client_id=OAUTH2_APPLICATION_CLIENT_ID, name='frontend')
+        token = generate_access_token(self.viewer(), frontend)
+        cookie = {'Cookie': f'oauth_token={encode_token(token.token, token.expires)}'}
+        with patch('mage_ai.server.api.downloads.get_repo_path', return_value=self.repo_path):
+            for query in ('', f'?api_key={OAUTH2_APPLICATION_CLIENT_ID}'):
+                with self.subTest(query=query):
+                    response = self.get(query, headers=cookie)
+                    self.assertEqual(response.code, 200, response.body)
 
     def test_a_pipeline_block_or_run_that_is_not_there_is_a_404(self):
         """A missing pipeline or block, or a run id that is not a number, answered 500 with
