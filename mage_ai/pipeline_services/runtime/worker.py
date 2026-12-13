@@ -212,11 +212,11 @@ def _pickle_to(value: Any, path: str) -> None:
 def _same_python_as_the_reader(error: Exception) -> None:
     """
     cloudpickle stores a class defined in the block's file with its bytecode, which only the
-    same Python minor version runs. MageML names its version in MAGE_WORKER_READER_PYTHON:
+    same Python minor version runs. MageML names its version in MAGE_WORKER_MAGEML_PYTHON:
     a worker on Python 3.12 sent such objects to MageML on 3.14, and MageML's block process
     crashed (a segmentation fault) when it called one of their methods.
     """
-    reader = (os.environ.get('MAGE_WORKER_READER_PYTHON') or '').strip()
+    reader = (os.environ.get('MAGE_WORKER_MAGEML_PYTHON') or '').strip()
     mine = f'{sys.version_info.major}.{sys.version_info.minor}'
     if reader and reader != mine:
         raise TypeError(
@@ -424,10 +424,37 @@ PICKLE_ALTERNATIVES = ('Return a table (pandas or Polars), JSON values (dicts, l
                        'numbers, strings) or a file path instead')
 
 
+def _by_value(path: str) -> bool:
+    """Whether a pickle holds a class or function by value: cloudpickle's, which names its
+    own module to rebuild them."""
+    import mmap
+
+    with open(path, 'rb') as file:
+        try:
+            with mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                return data.find(b'cloudpickle') != -1
+        except ValueError:
+            # An empty file.
+            return False
+
+
 def _read_pickle(record: Dict) -> Any:
     """A pickled output. It reads back only where the packages that made it are installed
     in compatible versions, such as another Python worker or MageML's own Python."""
     kind = record.get('type') or 'Python object'
+    mageml = (os.environ.get('MAGE_WORKER_MAGEML_PYTHON') or '').strip()
+    mine = f'{sys.version_info.major}.{sys.version_info.minor}'
+    if mageml and mageml != mine and _by_value(record['path']):
+        # Only MageML's Python writes a class with its bytecode (_same_python_as_the_reader),
+        # which this Python would run: a worker on 3.12 that had cloudpickle loaded 3.14's
+        # and died with a segmentation fault.
+        raise BlockError(
+            'input',
+            f'An upstream block returned a {kind} with objects of a class defined in its '
+            f'block\'s file. They carry their code, which runs only on Python {mageml}, '
+            f'MageML\'s, and this worker runs Python {mine}. Define the class in a module '
+            f'both import, or give this worker Python {mageml}.',
+        )
     try:
         with open(record['path'], 'rb') as file:
             return pickle.load(file)

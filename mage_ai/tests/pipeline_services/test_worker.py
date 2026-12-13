@@ -2,6 +2,7 @@ import io
 import json
 import logging
 import os
+import pickle
 import sys
 import tempfile
 import textwrap
@@ -1480,7 +1481,7 @@ print(record['kind'], loaded.startswith(os.environ['MAGE_WORKER_CLOUDPICKLE']))
                 return 'Thing()'
 
         other = '3.99' if sys.version_info[:2] != (3, 99) else '3.98'
-        with mock.patch.dict(os.environ, {'MAGE_WORKER_READER_PYTHON': other}):
+        with mock.patch.dict(os.environ, {'MAGE_WORKER_MAGEML_PYTHON': other}):
             with self.assertRaises(worker.BlockError) as raised:
                 self.round_trip([Thing()])
         message = str(raised.exception)
@@ -1495,9 +1496,43 @@ print(record['kind'], loaded.startswith(os.environ['MAGE_WORKER_CLOUDPICKLE']))
                 return 'Thing()'
 
         same = f'{sys.version_info.major}.{sys.version_info.minor}'
-        with mock.patch.dict(os.environ, {'MAGE_WORKER_READER_PYTHON': same}):
+        with mock.patch.dict(os.environ, {'MAGE_WORKER_MAGEML_PYTHON': same}):
             kind, back = self.round_trip([Thing()])
         self.assertEqual((kind, repr(back[0])), ('pickle', 'Thing()'))
+
+    def test_a_class_from_mageml_s_python_is_not_loaded_by_another_python(self):
+        """
+        The other way: a block in MageML's Python returned objects of a class defined in its
+        file, and a worker on another Python that has cloudpickle loaded their bytecode and
+        died with a segmentation fault (Linux campaign).
+        """
+        import tempfile
+        from unittest import mock
+
+        import cloudpickle
+
+        class Thing:
+            def __repr__(self):
+                return 'Thing()'
+
+        other = '3.99' if sys.version_info[:2] != (3, 99) else '3.98'
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, 'input.pickle')
+            with open(path, 'wb') as file:
+                cloudpickle.dump([Thing()], file)
+            record = dict(kind='pickle', path=path, type='builtins.list')
+            with mock.patch.dict(os.environ, {'MAGE_WORKER_MAGEML_PYTHON': other}):
+                with self.assertRaises(worker.BlockError) as raised:
+                    worker.read_input(record)
+            self.assertIn(f'Python {other}', str(raised.exception))
+            same = f'{sys.version_info.major}.{sys.version_info.minor}'
+            with mock.patch.dict(os.environ, {'MAGE_WORKER_MAGEML_PYTHON': same}):
+                self.assertEqual(repr(worker.read_input(record)[0]), 'Thing()')
+            # Plain pickles read on any version.
+            with open(path, 'wb') as file:
+                pickle.dump([1, 2], file)
+            with mock.patch.dict(os.environ, {'MAGE_WORKER_MAGEML_PYTHON': other}):
+                self.assertEqual(worker.read_input(record), [1, 2])
 
 
 class LogLevelTest(unittest.TestCase):
