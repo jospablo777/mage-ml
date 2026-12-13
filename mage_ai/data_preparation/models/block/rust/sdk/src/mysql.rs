@@ -39,6 +39,8 @@ const MAX_BATCH_ROWS: usize = 5_000;
 const BINARY_CHARSET: u16 = 63;
 /// TIME holds -838:59:59 to 838:59:59.
 const MAX_TIME_MICROS: i64 = (838 * 3600 + 59 * 60 + 59) * 1_000_000;
+/// The first keepalive probe after this long without traffic (`connect_settings`).
+const KEEPALIVE_IDLE_MS: u32 = 300_000;
 
 /// What `write` does when the table exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -499,53 +501,7 @@ impl MySql {
     /// `VERIFY_IDENTITY` also checks that it names the host. SSH tunnels
     /// (`MYSQL_CONNECTION_METHOD` `ssh_tunnel`) are not supported here.
     pub fn connect_settings(settings: &HashMap<String, String>) -> Result<Self> {
-        let get = |key: &str| {
-            settings
-                .get(key)
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-        };
-        if get("MYSQL_CONNECTION_METHOD").is_some_and(|m| m == "ssh_tunnel") {
-            bail!("MySql::connect does not open SSH tunnels; connect directly to the server");
-        }
-        let host = get("MYSQL_HOST").unwrap_or_else(|| "127.0.0.1".into());
-        let port: u16 = match get("MYSQL_PORT") {
-            Some(port) => port.parse().context("MYSQL_PORT")?,
-            None => 3306,
-        };
-        let ssl = match get("MYSQL_SSL_MODE")
-            .map(|m| m.to_ascii_uppercase())
-            .as_deref()
-        {
-            None | Some("DISABLED" | "PREFERRED") => None,
-            Some("REQUIRED") => Some(
-                SslOpts::default()
-                    .with_danger_accept_invalid_certs(true)
-                    .with_danger_skip_domain_validation(true),
-            ),
-            Some(mode @ ("VERIFY_CA" | "VERIFY_IDENTITY")) => {
-                let mut options =
-                    SslOpts::default().with_danger_skip_domain_validation(mode == "VERIFY_CA");
-                if let Some(path) = get("MYSQL_SSL_CA") {
-                    options = options.with_root_cert_path(Some(std::path::PathBuf::from(path)));
-                }
-                Some(options)
-            }
-            Some(other) => bail!(
-                "MYSQL_SSL_MODE {other} is not one of DISABLED, REQUIRED, VERIFY_CA, VERIFY_IDENTITY"
-            ),
-        };
-        let options = OptsBuilder::new()
-            .ip_or_hostname(Some(host))
-            .tcp_port(port)
-            .user(get("MYSQL_USER"))
-            .pass(get("MYSQL_PASSWORD"))
-            .db_name(get("MYSQL_DATABASE"))
-            .prefer_socket(false)
-            .ssl_opts(ssl)
-            // TIMESTAMP values are read and written in UTC.
-            .init(vec!["SET time_zone = '+00:00'"]);
-        let conn = Conn::new(options).context("Could not connect to MySQL")?;
+        let conn = Conn::new(options(settings)?).context("Could not connect to MySQL")?;
         Ok(Self { conn })
     }
 
@@ -785,9 +741,70 @@ fn collect_as<P: mysql::prelude::Protocol>(
     Ok((frame, described))
 }
 
+/// The connection options of `MySql::connect_settings`.
+fn options(settings: &HashMap<String, String>) -> Result<OptsBuilder> {
+    let get = |key: &str| {
+        settings
+            .get(key)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    if get("MYSQL_CONNECTION_METHOD").is_some_and(|m| m == "ssh_tunnel") {
+        bail!("MySql::connect does not open SSH tunnels; connect directly to the server");
+    }
+    let host = get("MYSQL_HOST").unwrap_or_else(|| "127.0.0.1".into());
+    let port: u16 = match get("MYSQL_PORT") {
+        Some(port) => port.parse().context("MYSQL_PORT")?,
+        None => 3306,
+    };
+    let ssl = match get("MYSQL_SSL_MODE")
+        .map(|m| m.to_ascii_uppercase())
+        .as_deref()
+    {
+        None | Some("DISABLED" | "PREFERRED") => None,
+        Some("REQUIRED") => Some(
+            SslOpts::default()
+                .with_danger_accept_invalid_certs(true)
+                .with_danger_skip_domain_validation(true),
+        ),
+        Some(mode @ ("VERIFY_CA" | "VERIFY_IDENTITY")) => {
+            let mut options =
+                SslOpts::default().with_danger_skip_domain_validation(mode == "VERIFY_CA");
+            if let Some(path) = get("MYSQL_SSL_CA") {
+                options = options.with_root_cert_path(Some(std::path::PathBuf::from(path)));
+            }
+            Some(options)
+        }
+        Some(other) => bail!(
+            "MYSQL_SSL_MODE {other} is not one of DISABLED, REQUIRED, VERIFY_CA, VERIFY_IDENTITY"
+        ),
+    };
+    Ok(OptsBuilder::new()
+        .ip_or_hostname(Some(host))
+        .tcp_port(port)
+        .user(get("MYSQL_USER"))
+        .pass(get("MYSQL_PASSWORD"))
+        .db_name(get("MYSQL_DATABASE"))
+        .prefer_socket(false)
+        .ssl_opts(ssl)
+        // TIMESTAMP values are read and written in UTC.
+        .init(vec!["SET time_zone = '+00:00'"])
+        // TCP keepalives, the first probe after 300 s without traffic, as the PostgreSQL
+        // clients have. Without them, a query to a server gone without a reset (a
+        // failover, a dropped network) waited for good.
+        .tcp_keepalive_time_ms(Some(KEEPALIVE_IDLE_MS)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connections_probe_a_silent_server() {
+        let settings = HashMap::from([("MYSQL_HOST".to_string(), "db".to_string())]);
+        let options = mysql::Opts::from(options(&settings).unwrap());
+        assert_eq!(options.get_tcp_keepalive_time_ms(), Some(300_000));
+    }
 
     #[test]
     fn identifiers_are_quoted() {
