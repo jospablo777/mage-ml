@@ -170,3 +170,18 @@ test('on a phone the templates page gives its content the width', async ({ page 
   expect(pageWidth).toBeLessThanOrEqual(390);
 });
 
+// The compute page's own side panel (the service and its sections) stayed open on a phone
+// and left the settings a column 180 px wide.
+test('on a phone the compute settings get the width, and the sections open from their strip', async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 844, width: 390 });
+  await page.goto('/compute');
+  const field = page.getByText('Application name', { exact: true });
+  await expect(field).toBeVisible({ timeout: 30_000 });
+  expect((await field.boundingBox()).x).toBeLessThan(100);
+  const resources = page.getByText('Resources', { exact: true });
+  await expect(resources).toBeHidden();
+  await page.getByRole('button', { name: 'Show sidebar' }).first().click();
+  await expect(resources).toBeVisible();
+});

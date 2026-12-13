@@ -57,6 +57,7 @@ import { queryFromUrl } from '@utils/url';
 import { selectKeys } from '@utils/hash';
 import { useError } from '@context/Error';
 import { useWindowSize } from '@utils/sizes';
+import useNarrowScreen from '@utils/hooks/useNarrowScreen';
 
 const QUERY_PARAM_TAB = 'tab';
 
@@ -147,6 +148,10 @@ function ComputeManagement({
   ]);
 
   const [beforeMousedownActive, setBeforeMousedownActive] = useState(false);
+  // On a phone the service's panel starts collapsed to its strip, which opens it, as the
+  // other pages' side panels do (G9); open, it left the settings 180 px.
+  const narrow = useNarrowScreen();
+  const [beforeHiddenChoice, setBeforeHiddenChoice] = useState<boolean>(null);
   const [afterHidden, setAfterHidden] = useState<boolean>(true);
 
   const [selectedSql, setSelectedSqlState] = useState<SparkSQLType>(null);
@@ -759,7 +764,7 @@ function ComputeManagement({
       before={before}
       beforeDividerContrast
       beforeHeightOffset={0}
-      beforeHidden={!selectedComputeService}
+      beforeHidden={!selectedComputeService || (narrow && (beforeHiddenChoice ?? true))}
       beforeMousedownActive={beforeMousedownActive}
       beforeWidth={beforeWidth}
       contained
@@ -771,6 +776,7 @@ function ComputeManagement({
       setAfterHidden={setAfterHidden}
       setAfterMousedownActive={setAfterMousedownActive}
       setAfterWidth={setAfterWidth}
+      setBeforeHidden={narrow ? setBeforeHiddenChoice : undefined}
       setBeforeMousedownActive={setBeforeMousedownActive}
       setBeforeWidth={setBeforeWidth}
       uuid={componentUUID}
