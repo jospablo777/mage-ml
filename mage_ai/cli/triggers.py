@@ -255,9 +255,12 @@ def show_text(row: Dict) -> str:
 def _set_status(project_path: str, keys: List[str], pipeline: Optional[str], status: str,
                 yes: bool) -> None:
     command = 'triggers on' if status == 'active' else 'triggers off'
-    from mage_ai.api.resources.PipelineScheduleResource import PipelineScheduleResource
 
     project_path = _setup(project_path, command)
+
+    # Imported once the project is set: they open its database.
+    from mage_ai.api.resources.PipelineScheduleResource import PipelineScheduleResource
+
     schedules = [_find(project_path, key, pipeline, command) for key in keys]
     if len(schedules) > 1 and not yes:
         names = ', '.join(f'{s.pipeline_uuid}/{s.name}' for s in schedules)
@@ -308,10 +311,13 @@ def run_now(
     `mage runs show` follows it.
     """
     from mage_ai.api.errors import ApiError
-    from mage_ai.api.resources.PipelineRunResource import PipelineRunResource
     from mage_ai.cli.utils import parse_var_options
 
     project_path = _setup(project_path, 'triggers run')
+
+    # Imported once the project is set: they open its database.
+    from mage_ai.api.resources.PipelineRunResource import PipelineRunResource
+
     schedule = _find(project_path, trigger, pipeline, 'triggers run')
     try:
         variables = parse_var_options(var) if var else {}
@@ -432,10 +438,13 @@ def create_trigger(
     it. The API's checks apply (the cron, run variables, after-run loops).
     """
     from mage_ai.cli.utils import parse_var_options
-    from mage_ai.data_preparation.models.pipeline import Pipeline
 
     command = 'triggers create'
     project_path = _setup(project_path, command)
+
+    # Imported once the project is set: they open its database.
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+
     try:
         pipeline = Pipeline.get(pipeline_uuid, repo_path=project_path)
     except Exception:
@@ -559,11 +568,14 @@ def edit_trigger(
     time. Each change is printed before and after; mage triggers on and off change status.
     """
     from mage_ai.api.errors import ApiError
-    from mage_ai.api.resources.PipelineScheduleResource import PipelineScheduleResource
     from mage_ai.cli.utils import parse_var_options
 
     command = 'triggers edit'
     project_path = _setup(project_path, command)
+
+    # Imported once the project is set: they open its database.
+    from mage_ai.api.resources.PipelineScheduleResource import PipelineScheduleResource
+
     schedule_model = _find(project_path, trigger, pipeline, command)
     payload: Dict = {}
     if name is not None:

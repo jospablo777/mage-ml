@@ -162,14 +162,17 @@ def create_backfill(
     --every. It says how many runs that is; --run starts them, otherwise mage backfills run
     does. Each run gets the date as execution_date (and ds, hr) in its variables.
     """
-    from mage_ai.api.resources.BackfillResource import BackfillResource
     from mage_ai.cli.utils import parse_var_options
+
+    command = 'backfills create'
+    project_path = _setup(project_path, command)
+
+    # Imported once the project is set: they open its database.
+    from mage_ai.api.resources.BackfillResource import BackfillResource
     from mage_ai.data_preparation.models.pipeline import Pipeline
     from mage_ai.orchestration.backfills.service import BackfillError, preview_run_dates
     from mage_ai.orchestration.db.models.schedules import Backfill
 
-    command = 'backfills create'
-    project_path = _setup(project_path, command)
     try:
         pipeline = Pipeline.get(pipeline_uuid, repo_path=project_path)
     except Exception:
@@ -213,10 +216,13 @@ def create_backfill(
 @backfills_app.command('run')
 def run_backfill(project_path: str = PROJECT, backfill: str = BACKFILL):
     """Start a backfill: its runs are created, and the server's scheduler runs them."""
-    from mage_ai.orchestration.db.models.schedules import Backfill
 
     command = 'backfills run'
     project_path = _setup(project_path, command)
+
+    # Imported once the project is set: they open its database.
+    from mage_ai.orchestration.db.models.schedules import Backfill
+
     found = _find(project_path, backfill, command)
     if found.status is not None and found.status != Backfill.Status.CANCELLED:
         error(f'Backfill {found.name} is {found.status.value}: it ran already.', command)
@@ -230,10 +236,13 @@ def run_backfill(project_path: str = PROJECT, backfill: str = BACKFILL):
 @backfills_app.command('cancel')
 def cancel_backfill_command(project_path: str = PROJECT, backfill: str = BACKFILL):
     """Cancel a backfill: its runs not yet finished are cancelled; finished ones stay."""
-    from mage_ai.orchestration.db.models.schedules import Backfill
 
     command = 'backfills cancel'
     project_path = _setup(project_path, command)
+
+    # Imported once the project is set: they open its database.
+    from mage_ai.orchestration.db.models.schedules import Backfill
+
     found = _find(project_path, backfill, command)
     if found.status == Backfill.Status.CANCELLED:
         typer.echo(f'Backfill {found.name} is already cancelled.')

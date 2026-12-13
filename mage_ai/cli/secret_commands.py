@@ -91,10 +91,13 @@ def set_secret(project_path: str = PROJECT, name: str = NAME, value: Optional[st
     Set a secret: the value from standard input (echo "$TOKEN" | mage secrets set ...), the
     hidden prompt, or --value. A secret of the same name is replaced.
     """
-    from mage_ai.data_preparation.shared.secrets import create_secret, delete_secret
 
     command = 'secrets set'
     project_path = _setup(project_path, command)
+
+    # Imported once the project is set: they open its database.
+    from mage_ai.data_preparation.shared.secrets import create_secret, delete_secret
+
     if not name.strip() or name != name.strip():
         error(f'{name!r} is not a name: no spaces around it, and not empty.', command)
         raise typer.Exit(code=2)
@@ -118,10 +121,13 @@ def set_secret(project_path: str = PROJECT, name: str = NAME, value: Optional[st
 @secrets_app.command('delete')
 def delete_secret_command(project_path: str = PROJECT, name: str = NAME, yes: bool = YES):
     """Delete a secret. Blocks that read it fail until it is set again."""
-    from mage_ai.data_preparation.shared.secrets import delete_secret
 
     command = 'secrets delete'
     project_path = _setup(project_path, command)
+
+    # Imported once the project is set: they open its database.
+    from mage_ai.data_preparation.shared.secrets import delete_secret
+
     readable, _ = _stored(project_path)
     names = [secret.name for secret in readable]
     if name not in names:
