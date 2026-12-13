@@ -83,21 +83,25 @@ Contract monthly_revenue 1.0.0 on output_0: passed (48 rows checked).
 ### What a violation looks like
 
 Simulate a new region appearing in the source: in `load_orders`, add `'central'` to the
-list of regions, then run the pipeline as production does, without `--test`:
+list of regions, then run the pipeline without its tests, so the contract alone decides:
 
 ```bash
-mage run shop regional_revenue_python
+mage run shop regional_revenue_python --no-test
 ```
 
 ```text
 Contract monthly_revenue 1.0.0 on output_0: 1 rule broken (60 rows checked).
 - region has values outside its allowed values (12 of 60 rows); values: central; rows: 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+...
 Block monthly_revenue_py broke contract monthly_revenue.
+Pipeline run failed.
 ```
 
 The command exits with 1 and `save_trend_py` does not run, so the CSV keeps its last good
-version. Contracts are checked in every pipeline run, with or without tests. Remove
-`'central'` before you go on.
+version. Contracts are checked in every pipeline run, with or without tests. Without
+`--no-test`, as triggered runs do, the block's test from the previous tutorial fails as
+well (`expected 4 regions x 12 months, got 60`), and the run ends with `Failed to pass
+tests for block monthly_revenue_py`. Remove `'central'` before you go on.
 
 See [Data contracts](/guides/blocks/data-contracts) for every rule and for **Warn and
 continue**.
