@@ -453,11 +453,9 @@ class StreamingPipelineExecutor(PipelineExecutor):
             if source.consume_method == SourceConsumeMethod.BATCH_READ:
                 source.batch_read(handler=handle_batch_events)
             elif source.consume_method == SourceConsumeMethod.READ_ASYNC:
-                loop = asyncio.get_event_loop()
-                if loop is not None:
-                    loop.run_until_complete(source.read_async(handler=handle_event_async))
-                else:
-                    asyncio.run(source.read_async(handler=handle_event_async))
+                # A run starts with no event loop: get_event_loop() made one up to Python
+                # 3.13 and raises RuntimeError from 3.14 (it never returned None).
+                asyncio.run(source.read_async(handler=handle_event_async))
             elif source.consume_method == SourceConsumeMethod.READ:
                 source.read(handler=handle_event)
         finally:

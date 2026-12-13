@@ -1,3 +1,4 @@
+import asyncio
 import textwrap
 import unittest
 from pathlib import Path
@@ -35,6 +36,16 @@ class FakeSource:
         pass
 
 
+class AsyncFakeSource(FakeSource):
+    """A custom source that reads with read_async (SourceConsumeMethod.READ_ASYNC)."""
+
+    consume_method = SourceConsumeMethod.READ_ASYNC
+
+    async def read_async(self, handler):
+        for message in self.messages:
+            await handler(message)
+
+
 class FakeSink:
     def __init__(self):
         self.batches = []
@@ -59,8 +70,8 @@ class StreamRunCase(DBTestCase):
         self.pipeline.add_block(block, upstream_block_uuids=[b.uuid for b in upstream])
         return block
 
-    def run_pipeline(self, sink_names, later=(), first=None, variables=None):
-        source = FakeSource(later, first)
+    def run_pipeline(self, sink_names, later=(), first=None, variables=None, source=None):
+        source = source or FakeSource(later, first)
         sinks = {name: FakeSink() for name in sink_names}
         pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
         with patch(
@@ -654,6 +665,26 @@ class TriggerRuntimeTest(KafkaPipelineCase):
             self.assertEqual(third.env['MAGE_SERVICE_DATA'], str(folder / '0' / 'data'))
             second.lock.close()
             third.lock.close()
+
+
+class AsyncSourceTest(StreamRunCase):
+    def test_a_source_that_reads_async_runs_without_an_event_loop(self):
+        """
+        A stream run starts with no event loop. Python 3.12 made one in get_event_loop();
+        3.14 raises RuntimeError, so a source that reads with read_async failed at once
+        there (Linux campaign).
+        """
+        self.pipeline = Pipeline.create(
+            'async_source', repo_path=self.repo_path, pipeline_type=PipelineType.STREAMING,
+        )
+        self.addCleanup(self.pipeline.delete)
+        source = self.add('source', 'data_loader', 'connector_type: kafka\n',
+                          language=BlockLanguage.YAML)
+        self.add('sink', 'data_exporter', 'connector_type: dummy\nname: sink\n',
+                 upstream=[source], language=BlockLanguage.YAML)
+        asyncio.set_event_loop(None)
+        _, sinks = self.run_pipeline(['sink'], source=AsyncFakeSource())
+        self.assertEqual(sinks['sink'].batches, [[dict(id=1)], [dict(id=2)]])
 
 
 class EngineChoiceTest(unittest.TestCase):
