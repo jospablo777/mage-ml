@@ -2,6 +2,7 @@ import collections
 import os
 import time
 import traceback
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Dict, Generator, List, Optional, Set, Tuple
 
@@ -2447,6 +2448,15 @@ def _loaded_pipelines(uuids) -> List[Pipeline]:
     return pipelines
 
 
+@dataclass(frozen=True)
+class _ScheduleKey:
+    """What the pass reads of a schedule before its turn (gen_pipeline_with_schedules_*)."""
+
+    id: int
+    pipeline_uuid: str
+    repo_path: Optional[str]
+
+
 def _schedule_all():
     """
     This method manages the scheduling and execution of pipeline runs based on specified
@@ -2546,8 +2556,19 @@ def _schedule_all():
     else:
         gen_pipeline_with_schedules = gen_pipeline_with_schedules_single_project
 
+    # Every commit expires every object in the session, and the pass held all its active
+    # schedules: 1,000 due triggers made 8,000 commits expire 1,000 schedules each, 10
+    # million expirations and 20 of the pass's 51 s. The pass keeps what the generators read
+    # and lets the objects go (the session holds them weakly); each schedule is got again
+    # when its turn comes, the same object if something else still holds it.
+    schedule_keys = [
+        _ScheduleKey(schedule.id, schedule.pipeline_uuid, schedule.repo_path)
+        for schedule in active_pipeline_schedules
+    ]
+    del active_pipeline_schedules
+
     for pipeline_uuid, pipeline, active_schedules in gen_pipeline_with_schedules(
-        active_pipeline_schedules,
+        schedule_keys,
         repo_config=repo_config,
     ):
         concurrency_config = ConcurrencyConfig.load(config=pipeline.concurrency_config)
@@ -2557,6 +2578,11 @@ def _schedule_all():
         for pipeline_schedule in active_schedules:
             lock_key = f'pipeline_schedule_{pipeline_schedule.id}'
             if not lock.try_acquire_lock(lock_key, timeout=30):
+                continue
+            pipeline_schedule = db_connection.session.get(PipelineSchedule, pipeline_schedule.id)
+            if pipeline_schedule is None:
+                # Deleted since the pass listed it.
+                lock.release_lock(lock_key)
                 continue
 
             trigger_pipeline_run_limit = pipeline_schedule.get_settings().pipeline_run_limit
@@ -2743,14 +2769,19 @@ def _schedule_all():
                 )
                 r.update(status=PipelineRun.PipelineRunStatus.CANCELLED)
 
-    # Schedule active pipeline runs
-    active_pipeline_runs = PipelineRun.active_runs_for_pipelines(
-        pipeline_uuids=repo_pipelines,
-        include_block_runs=True,
-    )
-    logger.info(f'Active pipeline runs: {[p.id for p in active_pipeline_runs]}')
+    # Schedule active pipeline runs. By id, for the reason the schedules above are: holding
+    # every active run with its block runs, each commit expired them all, and the pass's
+    # cost grew with the square of its runs. Each run is got again (and refreshed) in turn.
+    del pipeline_runs_by_pipeline
+    active_pipeline_run_ids = [
+        run.id for run in PipelineRun.active_runs_for_pipelines(pipeline_uuids=repo_pipelines)
+    ]
+    logger.info(f'Active pipeline runs: {active_pipeline_run_ids}')
 
-    for r in active_pipeline_runs:
+    for run_id in active_pipeline_run_ids:
+        r = db_connection.session.get(PipelineRun, run_id)
+        if r is None:
+            continue
         if verification_mode(r):
             # `mage verify-fusion` runs it in its own process.
             continue
