@@ -120,3 +120,24 @@ class IntegrationSourceMissingBlockTest(BaseApiTestCase):
         error = answer.get('error') or {}
         self.assertEqual(error.get('code'), 404, error)
         self.assertIn('no_such_block', error.get('message', ''))
+
+
+class CreateParentsTest(BaseApiTestCase):
+    async def test_a_create_under_a_parent_it_does_not_read_is_refused(self):
+        """POST /api/pipelines/<uuid>/interactions and 9 more creates under a parent their
+        resource does not read answered 500 with a traceback, such as "'Pipeline' object has
+        no attribute 'pipeline'" (Linux campaign)."""
+        pipeline = create_pipeline_with_blocks('create parents', self.repo_path)
+        for resource in ('interactions', 'pipeline_execution_frameworks',
+                         'version_control_branches', 'version_control_files'):
+            with self.subTest(resource=resource):
+                answer = await BaseOperation(
+                    action=OperationType.CREATE, resource=resource,
+                    resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+                    payload={resource[:-1] if not resource.endswith('ches') else
+                             resource[:-2]: {}},
+                    user=create_user(_owner=True), query={},
+                ).execute()
+                error = answer.get('error') or {}
+                self.assertEqual(error.get('code'), 400, error)
+                self.assertEqual(error.get('type'), 'parent_required', error)

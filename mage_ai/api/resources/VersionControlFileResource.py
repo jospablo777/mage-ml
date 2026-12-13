@@ -20,6 +20,7 @@ async def get_content(model: File) -> File:
 
 
 class VersionControlFileResource(VersionControlErrors, AsyncBaseResource):
+    create_parents = ('version_control_projects',)
     @classmethod
     async def collection(self, query: Dict, _meta: Dict, user: User, **kwargs):
         project = parent_of(kwargs, 'version_control_files', 'version_control_projects')
