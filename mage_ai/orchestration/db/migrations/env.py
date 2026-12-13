@@ -4,7 +4,7 @@ import sys
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, event, pool
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -84,6 +84,21 @@ def run_migrations_online() -> None:
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
+    sqlite = connectable.dialect.name == 'sqlite'
+    if sqlite:
+        # The upgrade in one SQLite transaction. Python's sqlite3 commits DDL as it runs, and
+        # Alembic stamps each revision after its statements: a start killed in between left a
+        # column added under the old revision, and every later start failed with "duplicate
+        # column name". SQLite's DDL is transactional once the driver leaves it alone.
+        @event.listens_for(connectable, 'connect')
+        def _no_implicit_transactions(dbapi_connection, _record):
+            dbapi_connection.isolation_level = None
+
+        @event.listens_for(connectable, 'begin')
+        def _begin_writing(connection):
+            # IMMEDIATE: the write lock from the start, so a second process waits here
+            # rather than failing halfway through.
+            connection.exec_driver_sql('BEGIN IMMEDIATE')
 
     with connectable.connect() as connection:
         context.configure(
@@ -91,6 +106,7 @@ def run_migrations_online() -> None:
             target_metadata=target_metadata,
             # https://stackoverflow.com/questions/30378233/sqlite-lack-of-alter-support-alembic-migration-failing-because-of-this-solutio
             render_as_batch=True,
+            transactional_ddl=True if sqlite else None,
         )
 
         with context.begin_transaction():
