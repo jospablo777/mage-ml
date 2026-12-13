@@ -4,6 +4,7 @@ from mage_ai.api.resources.mixins.spark import SparkApplicationChild
 
 
 class SparkStageAttemptTaskResource(GenericResource, SparkApplicationChild):
+    collection_parents = ('spark_stages',)
     @classmethod
     async def collection(self, query, _meta, user, **kwargs):
         attempt_id = query.get('attempt_id', [None])

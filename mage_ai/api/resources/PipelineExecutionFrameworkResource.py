@@ -7,6 +7,7 @@ from mage_ai.frameworks.execution.models.pipeline.adapter import Pipeline
 
 
 class PipelineExecutionFrameworkResource(GenericResource):
+    collection_parents = ()
     @classmethod
     async def collection(cls, query, meta, user, **kwargs):
         parent_model = kwargs.get('parent_model')

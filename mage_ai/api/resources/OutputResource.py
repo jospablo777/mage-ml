@@ -32,6 +32,7 @@ def _masked_streams(model, repo_path, pipeline_uuid, block_uuid, user):
 
 
 class OutputResource(GenericResource):
+    collection_parents = ('block_runs', 'pipelines')
     @classmethod
     @safe_db_query
     def collection(self, query_arg, meta, user, **kwargs):

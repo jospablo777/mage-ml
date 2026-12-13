@@ -3,6 +3,7 @@ from mage_ai.api.resources.mixins.spark import SparkApplicationChild
 
 
 class SparkStageAttemptResource(GenericResource, SparkApplicationChild):
+    collection_parents = ('spark_stages',)
     @classmethod
     async def collection(self, _query, _meta, user, **kwargs):
         parent_model = self.parent_of(kwargs, 'spark_stage', 'spark_stage_attempts')

@@ -1,0 +1,73 @@
+"""
+A resource listed under a parent it is not listed under is not found. Each such collection
+reads its parent's model (a trigger's id, a pipeline's uuid), which another parent's model
+lacks: GET /api/pipelines/<uuid>/pipeline_runs and 16 more nested lists answered 500 with a
+traceback, such as "'Pipeline' object has no attribute 'id'" (Linux campaign).
+"""
+import json
+from pathlib import Path
+
+from mage_ai.api.operations.base import BaseOperation
+from mage_ai.api.operations.constants import OperationType
+from mage_ai.api.resources.BaseResource import BaseResource
+from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+from mage_ai.tests.api.operations.test_base import BaseApiTestCase
+from mage_ai.tests.factory import create_pipeline_with_blocks, create_user
+
+ROOT = Path(__file__).resolve().parents[4]
+
+
+class CollectionParentsTest(BaseApiTestCase):
+    async def listed(self, resource, parent, parent_id):
+        return await BaseOperation(
+            action=OperationType.LIST, resource=resource, resource_parent=parent,
+            resource_parent_id=parent_id, user=create_user(_owner=True), query={},
+        ).execute()
+
+    async def test_a_list_under_another_parent_is_not_found(self):
+        pipeline = create_pipeline_with_blocks('collection parents', self.repo_path)
+        schedule = PipelineSchedule.create(name='t', pipeline_uuid=pipeline.uuid)
+        for resource, parent, parent_id in (
+            ('pipeline_runs', 'pipelines', pipeline.uuid),
+            ('block_runs', 'pipelines', pipeline.uuid),
+            ('pipeline_schedules', 'pipeline_schedules', schedule.id),
+            ('pipeline_execution_frameworks', 'pipelines', pipeline.uuid),
+        ):
+            with self.subTest(resource=resource, parent=parent):
+                error = (await self.listed(resource, parent, parent_id)).get('error') or {}
+                self.assertEqual(error.get('code'), 404, error)
+                self.assertNotIn('Traceback', json.dumps(error))
+
+    async def test_the_lists_under_their_own_parents_still_answer(self):
+        pipeline = create_pipeline_with_blocks('collection parents ok', self.repo_path)
+        schedule = PipelineSchedule.create(name='t', pipeline_uuid=pipeline.uuid)
+        for resource, parent, parent_id in (
+            ('pipeline_runs', 'pipeline_schedules', schedule.id),
+            ('pipeline_schedules', 'pipelines', pipeline.uuid),
+        ):
+            with self.subTest(resource=resource, parent=parent):
+                answer = await self.listed(resource, parent, parent_id)
+                self.assertNotIn('error', answer, answer)
+
+    def test_the_contract_s_nested_lists_are_declared(self):
+        """Every nested route of the API's contract names a parent its resource declares."""
+        import importlib
+
+        from mage_ai.shared.strings import classify, singularize
+
+        paths = json.loads((ROOT / 'contracts' / 'openapi.json').read_text())['paths']
+        for path in paths:
+            parts = path.strip('/').split('/')
+            if len(parts) != 4 or parts[0] != 'api' or not parts[2].startswith('{'):
+                continue
+            parent, child = parts[1], parts[3]
+            name = f'{classify(singularize(child))}Resource'
+            try:
+                module = importlib.import_module(f'mage_ai.api.resources.{name}')
+            except ModuleNotFoundError:
+                continue
+            resource = getattr(module, name)
+            allowed = resource.collection_parents
+            with self.subTest(path=path):
+                self.assertTrue(allowed is None or parent in allowed, (path, allowed))
+        self.assertIsNone(BaseResource.collection_parents)

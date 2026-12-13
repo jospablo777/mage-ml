@@ -11,6 +11,7 @@ from mage_ai.shared.strings import is_number
 
 
 class BlockRunResource(DatabaseResource):
+    collection_parents = ('pipeline_runs',)
     model_class = BlockRun
 
     @classmethod

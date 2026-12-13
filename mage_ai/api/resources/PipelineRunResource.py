@@ -34,6 +34,7 @@ from mage_ai.settings.repo import get_repo_path
 
 
 class PipelineRunResource(DatabaseResource):
+    collection_parents = ('pipeline_schedules',)
     create_parents = ('pipeline_schedules',)
     payload_types = dict(event_variables=dict, variables=dict)
 

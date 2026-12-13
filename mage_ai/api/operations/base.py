@@ -912,6 +912,18 @@ class BaseOperation:
             return await self.__delete_show_or_update()
 
     async def __create_or_index(self) -> Union[BaseResource, Dict, List[BaseResource]]:
+        if LIST == self.action and self.resource_parent:
+            allowed = self.__resource_class().collection_parents
+            if allowed is not None and singularize(self.resource_parent) not in [
+                singularize(parent) for parent in allowed
+            ]:
+                # Before the parent is read or the policy runs: under a parent it is not
+                # listed under, a list failed on that parent's model (500, a traceback).
+                error = dict(ApiError.RESOURCE_NOT_FOUND)
+                error['message'] = (
+                    f'{inflection.humanize(self.resource)} are not listed under '
+                    f'{inflection.humanize(self.resource_parent).lower()}.')
+                raise ApiError(error)
         updated_options = await self.__updated_options()
 
         operation_resource = (None,)

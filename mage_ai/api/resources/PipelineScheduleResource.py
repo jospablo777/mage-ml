@@ -66,6 +66,7 @@ def _typed_variables(pipeline, schedule_type, variables):
 
 
 class PipelineScheduleResource(DatabaseResource):
+    collection_parents = ('pipelines',)
     create_parents = ('pipelines',)
     payload_choices = dict(schedule_type=tuple(ScheduleType), status=tuple(ScheduleStatus))
     payload_types = dict(
