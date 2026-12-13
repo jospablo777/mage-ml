@@ -164,6 +164,15 @@ class RunRecordsTest(RunRecordsCase):
         # The project keeps its current code.
         self.assertIn('* 7', self.transform_path.read_text())
 
+    def test_a_reproduction_prints_no_run_log_records(self):
+        """`mage reproduce` printed the reproduced run's log records, JSON lines with cpu and
+        memory and each block's progress: 28 of 37 lines in the campaign (L-061)."""
+        original = self.run_pipeline(rows=3)
+        lines = []
+        report = run_records.reproduce(self.pipeline, original, log=lines.append)
+        self.assertTrue(report['passed'], run_records.format_reproduction(report))
+        self.assertEqual([line for line in lines if line.startswith('INFO:')], [])
+
     def test_runs_without_a_record_are_explained(self):
         run = self.run_pipeline()
         with self.assertRaises(run_records.RunRecordError) as caught:

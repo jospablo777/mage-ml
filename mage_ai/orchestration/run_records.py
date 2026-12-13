@@ -938,8 +938,13 @@ def reproduce(pipeline, original, log=print, keep: bool = False) -> Dict[str, An
             command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding='utf-8', errors='replace',
         )
+        # The reproduced run's own log records (INFO and DEBUG lines of its loggers, named
+        # after the pipeline: its heartbeat with cpu and memory, each block's progress) are
+        # in its log files; forwarded, they were most of `mage reproduce`'s output.
+        run_log_prefixes = tuple(f'{level}:{pipeline.uuid}/' for level in ('INFO', 'DEBUG'))
         for line in process.stdout:
-            log(line.rstrip())
+            if not line.startswith(run_log_prefixes):
+                log(line.rstrip())
         code = process.wait()
         if not os.path.exists(report_path):
             raise RunRecordError(f'The reproduction stopped (exit code {code}).')
