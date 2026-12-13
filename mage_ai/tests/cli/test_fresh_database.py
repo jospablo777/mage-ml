@@ -48,3 +48,35 @@ class FreshDatabaseTest(unittest.TestCase):
         on = mage('triggers', 'on', 'demo', 'nightly')
         self.assertEqual(on.returncode, 0, on.stdout + on.stderr)
         self.assertIn('inactive -> active', on.stdout)
+
+    def test_approvals_and_verify_fusion_in_a_project_whose_server_never_started(self):
+        """`mage approvals`, `mage approve` and `mage verify-fusion` failed with SQLAlchemy's
+        traceback "no such table" (Linux campaign, L-055); a path that is no project said
+        nothing useful either."""
+        work = Path(tempfile.mkdtemp(prefix='fresh_db_'))
+        self.addCleanup(shutil.rmtree, work, True)
+        env = dict(os.environ, MAGE_DATA_DIR=str(work / 'data'),
+                   MAGE_DATABASE_CONNECTION_URL=f'sqlite:///{work}/mage.db',
+                   DISABLE_AUTO_BROWSER_OPEN='1', PYTHONPATH=str(ROOT), COLUMNS='120')
+        env.pop('ENV', None)
+
+        def mage(*args):
+            return subprocess.run([sys.executable, '-m', 'mage_ai.cli.main', *args], cwd=work,
+                                  env=env, capture_output=True, text=True, timeout=300)
+
+        self.assertEqual(mage('init', 'demo').returncode, 0)
+        listed = mage('approvals', 'demo')
+        self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+        self.assertIn('No block run waits for an approval.', listed.stdout)
+        approved = mage('approve', 'demo', '7')
+        output = approved.stdout + approved.stderr
+        self.assertNotIn('Traceback', output)
+        self.assertNotIn('no such table', output)
+        self.assertNotEqual(approved.returncode, 0)
+        verified = mage('verify-fusion', 'demo', 'example_pipeline', '--yes')
+        output = verified.stdout + verified.stderr
+        self.assertNotIn('no such table', output)
+        self.assertEqual(verified.returncode, 0, output)
+        missing = mage('approvals', 'not_a_project')
+        self.assertIn('not a MageML project', missing.stdout + missing.stderr)
+        self.assertEqual(missing.returncode, 2)

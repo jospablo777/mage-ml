@@ -521,14 +521,24 @@ def preview_change(
 
 
 def _approvals_setup(project_path: str):
+    import logging
+
     from mage_ai.settings.repo import set_repo_path
 
     project_path = os.path.abspath(project_path)
+    if not os.path.isfile(os.path.join(project_path, 'metadata.yaml')):
+        print(f'[red]{_e(project_path)} is not a MageML project.[/red]')
+        raise typer.Exit(code=2)
     set_repo_path(project_path)
     add_project_to_sys_path(project_path)
 
     from mage_ai.orchestration.db import db_connection
+    from mage_ai.orchestration.db.database_manager import database_manager
 
+    # A project whose server never started has a database without tables: the commands
+    # failed with SQLAlchemy's traceback "no such table: block_run", as `mage triggers` did
+    # before I-1035. Its tables, as the server makes them (a no-op when current).
+    database_manager.run_migrations(log_level=logging.WARNING)
     db_connection.start_session()
     return project_path
 

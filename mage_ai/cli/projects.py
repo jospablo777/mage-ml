@@ -1,5 +1,6 @@
 """Checking block fusion and moving a project between instances."""
 import json
+import logging
 import os
 from typing import Union
 
@@ -43,6 +44,11 @@ def verify_fusion(
     from mage_ai.orchestration.fusion_verify import verify_fusion as verify
     from mage_ai.shared.hash import merge_dict
 
+    from mage_ai.orchestration.db.database_manager import database_manager
+
+    # Its tables first: in a project whose server never started the run failed with
+    # SQLAlchemy's "no such table: pipeline_run" (a no-op when they are current).
+    database_manager.run_migrations(log_level=logging.WARNING)
     db_connection.start_session()
     pipeline = Pipeline.get(pipeline_uuid, repo_path=project_path)
     if not yes and not typer.confirm(
