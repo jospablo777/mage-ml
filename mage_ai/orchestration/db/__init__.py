@@ -1,6 +1,8 @@
 import logging
 import os
+import re
 from functools import wraps
+from typing import Optional
 from urllib.parse import parse_qs, quote_plus, urlparse
 
 import sqlalchemy
@@ -68,6 +70,26 @@ POSTGRES_KEEPALIVES = dict(keepalives=1, keepalives_idle=30, keepalives_interval
 LIBPQ_DRIVERS = ('psycopg2', 'psycopg')
 
 
+def url_is_postgres(url: str) -> bool:
+    try:
+        return urlparse(url).scheme.split('+')[0] in ('postgresql', 'postgres')
+    except ValueError:
+        return False
+
+
+def url_options(url: str) -> Optional[str]:
+    """
+    The `options` of a URL's query (libpq's `-c name=value` settings), with `%%` read as `%`:
+    the docs once wrote them so, as alembic's config file needs.
+    """
+    try:
+        query = urlparse(url).query
+    except ValueError:
+        return None
+    values = parse_qs(query.replace('%%', '%')).get('options')
+    return ' '.join(values) if values else None
+
+
 def connect_args_for(url: str) -> dict:
     """The connection arguments of the metadata database at url."""
     from sqlalchemy.engine import make_url
@@ -84,7 +106,10 @@ def connect_args_for(url: str) -> dict:
         return dict(check_same_thread=False)
     if backend != 'postgresql':
         return {}
-    found = dict(options='-c timezone=utc')
+    # The URL's options first: connect_args replace the URL's, and its search_path or
+    # statement_timeout were lost. UTC last, so it wins.
+    given = url_options(url)
+    found = dict(options=f'{given} -c timezone=utc' if given else '-c timezone=utc')
     if (parsed.get_driver_name() or 'psycopg2') in LIBPQ_DRIVERS:
         found.update((key, value) for key, value in POSTGRES_KEEPALIVES.items()
                      if key not in parsed.query)
@@ -177,17 +202,12 @@ class DBConnection:
 
 
 def get_postgresql_schema(url):
-    try:
-        parse_result = urlparse(url)
-    except ValueError:
+    """The schema a PostgreSQL URL's `options` name: `-c search_path=x`, `-csearch_path=x`
+    (SQLAlchemy's docs' form, which was not found) or `--search_path=x`."""
+    if not url_is_postgres(url):
         return None
-    if parse_result.scheme == 'postgresql+psycopg2':
-        q = parse_qs(parse_result.query.replace('%%', '%'))
-        options = q.get('options')
-        if options and len(options) >= 1:
-            params = options[0].replace('-c ', '').split(' ')
-            kvs = dict(p.split('=') for p in params)
-            return kvs.get('search_path')
+    found = re.search(r'(?:-c\s*|--)search_path=(\S+)', url_options(url) or '')
+    return found.group(1) if found else None
 
 
 db_connection = DBConnection()
