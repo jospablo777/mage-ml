@@ -17,11 +17,14 @@ import dark from '@oracle/styles/themes/dark';
 import { MetaQueryEnum } from '@api/constants';
 import { PADDING_UNITS, UNIT } from '@oracle/styles/units/spacing';
 import { SectionEnum, SectionItemEnum } from '@components/settings/Dashboard/constants';
+import { allPages } from '@utils/allPages';
 import { dateFormatLong } from '@utils/date';
 import { queryFromUrl, queryString } from '@utils/url';
 
 const PAGE_SIZE = 50;
-const DOWNLOAD_LIMIT = 10000;
+// The download reads every page: one request of 10,000, the API's largest page, cut a
+// longer log without a word.
+const DOWNLOAD_PAGE_SIZE = 10000;
 const FILTERS = ['user_name', 'object_type', 'action', 'outcome'];
 
 // On a narrow screen the table scrolls inside this box, and the page keeps the window's width.
@@ -171,12 +174,20 @@ function AuditLogPage() {
                 loading={downloading}
                 onClick={() => {
                   setDownloading(true);
-                  api.audit_events.listAsync({
-                    ...filters,
-                    [MetaQueryEnum.LIMIT]: DOWNLOAD_LIMIT,
-                  }).then((response) => {
-                    download(response?.audit_events || []);
-                  }).finally(() => setDownloading(false));
+                  allPages<AuditEventType>(
+                    (offset, limit) => api.audit_events.listAsync({
+                      ...filters,
+                      [MetaQueryEnum.LIMIT]: limit,
+                      [MetaQueryEnum.OFFSET]: offset,
+                    }).then(response => ({
+                      next: !!response?.metadata?.next,
+                      records: response?.audit_events || [],
+                    })),
+                    DOWNLOAD_PAGE_SIZE,
+                    // Newest first: an event recorded while it pages shifts the rest down
+                    // one, and a page would repeat the last of the one before.
+                    event => event.id,
+                  ).then(download).finally(() => setDownloading(false));
                 }}
               >
                 Download JSON Lines

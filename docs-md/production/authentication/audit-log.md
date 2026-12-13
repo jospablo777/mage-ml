@@ -5,7 +5,8 @@
 MageML records each create, update and delete made through its API in the metadata
 database: the editor, the settings pages, the triggers and runs pages, scripts calling the
 API. Owners and admins read it in **Settings > User management > Audit log**, filter it by
-user, resource, action and outcome, and download it as JSON Lines.
+user, resource, action and outcome, and download it as JSON Lines: every event the filters
+match, read a page of 10,000 at a time.
 
 | Recorded | |
 | --- | --- |
