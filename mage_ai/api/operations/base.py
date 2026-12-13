@@ -1013,6 +1013,11 @@ class BaseOperation:
     async def __delete_show_or_update(self) -> BaseResource:
         updated_options = await self.__updated_options()
 
+        if not self.user:
+            # Refused, or not, before the record is looked up: the same answer whether it
+            # exists (BasePolicy.refuse_without_session).
+            self.__policy_class().refuse_without_session(self.action)
+
         try:
             res = await self.__resource_class().process_member(
                 self.pk,

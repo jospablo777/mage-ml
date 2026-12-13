@@ -685,22 +685,48 @@ class BasePolicy(UserPermissionMixIn, ResultSetMixIn):
                 }
             raise ApiError(error)
 
+    @classmethod
+    def refuse_without_session(cls, action) -> None:
+        """
+        What authorize_action decides for a caller without a session before it needs the
+        record: whether the action allows that scope. The operation asks before it looks
+        the record up, so such a caller hears the same refusal whether the record exists
+        or not; a missing record answered 404 and an existing one 403, which told anyone
+        with the frontend's API key which users, pipelines and project files there are
+        (Linux campaign).
+        """
+        if not REQUIRE_USER_AUTHENTICATION:
+            return
+        config = cls.action_rule(action)
+        if not config:
+            error = dict(ApiError.UNAUTHORIZED_ACCESS)
+            error['message'] = 'The {} action is disabled for {}.'.format(
+                action, cls.resource_name())
+            raise ApiError(error)
+        cls.__refuse_private_scope(action, config.keys())
+
+    @classmethod
+    def __refuse_private_scope(cls, val, scopes) -> None:
+        """A caller without a session, for an action that does not allow its scope."""
+        if OauthScope.CLIENT_ALL in scopes or OauthScope.CLIENT_PUBLIC in scopes:
+            return
+        error = dict(ApiError.UNAUTHORIZED_ACCESS)
+        error['message'] = 'Private access for {} only, invalid scope.'.format(val)
+        if settings.DEBUG:
+            error['debug'] = {
+                'class': cls.__name__,
+                'scopes': scopes,
+            }
+        raise ApiError(error)
+
     async def __validate_scopes(self, val, scopes):
         error = dict(ApiError.UNAUTHORIZED_ACCESS)
         if not REQUIRE_USER_AUTHENTICATION:
             return
         if OauthScope.CLIENT_ALL in scopes:
             return
-        elif not self.current_user and OauthScope.CLIENT_PUBLIC not in scopes:
-            error.update({
-                'message': 'Private access for {} only, invalid scope.'.format(val),
-            })
-            if settings.DEBUG:
-                error['debug'] = {
-                    'class': self.__class__.__name__,
-                    'scopes': scopes,
-                }
-            raise ApiError(error)
+        elif not self.current_user:
+            self.__refuse_private_scope(val, scopes)
         elif self.current_user and OauthScope.CLIENT_PRIVATE not in scopes:
             error.update({
                 'message': 'Public access for {} only, invalid scope.'.format(val),

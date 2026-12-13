@@ -184,9 +184,13 @@ class FileOutsideProjectTest(BaseAPIEndpointTest):
 
     async def operate(self, action, pk):
         from mage_ai.api.operations.base import BaseOperation
+        from mage_ai.tests.factory import create_user
 
+        # The owner: the path check, not the caller's, refuses (a caller without a session
+        # is refused before the file is looked up).
         return await BaseOperation(
-            action=action, pk=urllib.parse.quote(pk, safe=''), resource='files', user=None,
+            action=action, pk=urllib.parse.quote(pk, safe=''), resource='files',
+            user=create_user(_owner=True),
         ).execute()
 
     async def test_a_file_outside_the_project_is_not_deleted(self):
