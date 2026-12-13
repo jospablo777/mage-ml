@@ -94,109 +94,115 @@ function SyncRow({
       <FlexContainer fullHeight justifyContent="space-between">
         <BarStyle {...statusProps} />
 
-        <Flex flex={1} flexDirection="column">
-          <Spacing ml={3} py={3}>
-            <Headline bold level={5} monospace>
-              {displayLocalOrUtcTime(createdAt, displayLocalTimezone)}
-            </Headline>
-
-            <Spacing fullWidth={false} mt={2}>
-              <StatusStyle {...statusProps}>
-                <FlexContainer alignItems="center">
-                  {completed && <Check inverted size={2 * UNIT} />}
-                  {[RunStatus.INITIAL, RunStatus.RUNNING].includes(status) && (
-                    <Spinner
-                      color={RunStatus.INITIAL !== status ? dark.monotone.white : null}
-                      inverted={RunStatus.INITIAL === status}
-                      small
-                    />
-                  )}
-                  &nbsp;
-
-                  {RunStatus.RUNNING === status && (
-                    <>
-                      &nbsp;
-                      {Math.round(progress * 100)}%
-                    </>
-                  )}
-                  {![RunStatus.INITIAL, RunStatus.RUNNING].includes(status) && RUN_STATUS_TO_LABEL[status]}
-                  {RunStatus.INITIAL === status && 'Starting'}
-                </FlexContainer>
-              </StatusStyle>
-            </Spacing>
-
-            {Object.values(errors).length >= 1 && (
-              <Spacing mt={1}>
-                {Object.entries(errors).map(([stream, obj]) => (
-                  <Text
-                    key={stream}
-                    monospace
-                    muted
-                    small
-                  >
-                    {stream} stream failed
-                  </Text>
-                ))}
-              </Spacing>
-            )}
-          </Spacing>
-        </Flex>
-
-        <Flex flex={1}>
-          <Flex flex={1} flexDirection="column">
+        {/* On a narrow card the figures go below the date, and their two columns below
+          each other, instead of three columns of a few characters. */}
+        <Flex flex={1} flexWrap="wrap">
+          <Flex flex="1 1 200px" flexDirection="column">
             <Spacing ml={3} py={3}>
-              <Spacing mb={1}>
-                <Text bold muted small>
-                  Rows processed
-                </Text>
-                <Text monospace>
-                  {recordsProcessed >= 1 ? numberWithCommas(recordsProcessed) : '-'}
-                </Text>
+              <div style={{ whiteSpace: 'nowrap' }}>
+                <Headline bold level={5} monospace>
+                  {displayLocalOrUtcTime(createdAt, displayLocalTimezone)}
+                </Headline>
+              </div>
+
+              <Spacing fullWidth={false} mt={2}>
+                <StatusStyle {...statusProps}>
+                  <FlexContainer alignItems="center">
+                    {completed && <Check inverted size={2 * UNIT} />}
+                    {[RunStatus.INITIAL, RunStatus.RUNNING].includes(status) && (
+                      <Spinner
+                        color={RunStatus.INITIAL !== status ? dark.monotone.white : null}
+                        inverted={RunStatus.INITIAL === status}
+                        small
+                      />
+                    )}
+                    &nbsp;
+
+                    {RunStatus.RUNNING === status && (
+                      <>
+                        &nbsp;
+                        {Math.round(progress * 100)}%
+                      </>
+                    )}
+                    {![RunStatus.INITIAL, RunStatus.RUNNING].includes(status) && RUN_STATUS_TO_LABEL[status]}
+                    {RunStatus.INITIAL === status && 'Starting'}
+                  </FlexContainer>
+                </StatusStyle>
               </Spacing>
-              <Spacing mb={1}>
-                <Text bold muted small>
-                  Rows remaining
-                </Text>
-                <Text monospace>
-                  {records >= 1 && records >= recordsProcessed ? numberWithCommas(records - recordsProcessed) : '-'}
-                </Text>
-              </Spacing>
-              {RunStatus.RUNNING !== status && (
-                <Spacing mb={1}>
-                  <Text bold muted small>
-                    Runtime
-                  </Text>
-                  <Text monospace>
-                    {runtime}
-                  </Text>
+
+              {Object.values(errors).length >= 1 && (
+                <Spacing mt={1}>
+                  {Object.entries(errors).map(([stream, obj]) => (
+                    <Text
+                      key={stream}
+                      monospace
+                      muted
+                      small
+                    >
+                      {stream} stream failed
+                    </Text>
+                  ))}
                 </Spacing>
               )}
             </Spacing>
           </Flex>
 
-          <Flex flex={1} flexDirection="column">
-            <Spacing ml={3} py={3}>
-              <Spacing mb={1}>
-                <Text bold muted small>
-                  Source
-                </Text>
-                <Text monospace>{source || '-'}</Text>
+          <Flex flex="1 1 280px" flexWrap="wrap">
+            <Flex flex="1 1 140px" flexDirection="column">
+              <Spacing ml={3} py={3}>
+                <Spacing mb={1}>
+                  <Text bold muted small>
+                    Rows processed
+                  </Text>
+                  <Text monospace>
+                    {recordsProcessed >= 1 ? numberWithCommas(recordsProcessed) : '-'}
+                  </Text>
+                </Spacing>
+                <Spacing mb={1}>
+                  <Text bold muted small>
+                    Rows remaining
+                  </Text>
+                  <Text monospace>
+                    {records >= 1 && records >= recordsProcessed ? numberWithCommas(records - recordsProcessed) : '-'}
+                  </Text>
+                </Spacing>
+                {RunStatus.RUNNING !== status && (
+                  <Spacing mb={1}>
+                    <Text bold muted small>
+                      Runtime
+                    </Text>
+                    <Text disableWordBreak monospace>
+                      {runtime}
+                    </Text>
+                  </Spacing>
+                )}
               </Spacing>
-              <Spacing mb={1}>
-                <Text bold muted small>
-                  Destination
-                </Text>
-                <Text monospace>{destination || '-'}</Text>
+            </Flex>
+
+            <Flex flex="1 1 140px" flexDirection="column">
+              <Spacing ml={3} py={3}>
+                <Spacing mb={1}>
+                  <Text bold muted small>
+                    Source
+                  </Text>
+                  <Text monospace>{source || '-'}</Text>
+                </Spacing>
+                <Spacing mb={1}>
+                  <Text bold muted small>
+                    Destination
+                  </Text>
+                  <Text monospace>{destination || '-'}</Text>
+                </Spacing>
+                <Spacing mb={1}>
+                  <Text bold muted small>
+                    Streams
+                  </Text>
+                  <Text monospace>
+                    {numberOfStreams >= 1 ? numberWithCommas(numberOfStreams) : '-'}
+                  </Text>
+                </Spacing>
               </Spacing>
-              <Spacing mb={1}>
-                <Text bold muted small>
-                  Streams
-                </Text>
-                <Text monospace>
-                  {numberOfStreams >= 1 ? numberWithCommas(numberOfStreams) : '-'}
-                </Text>
-              </Spacing>
-            </Spacing>
+            </Flex>
           </Flex>
         </Flex>
       </FlexContainer>

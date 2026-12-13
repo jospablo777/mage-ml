@@ -185,3 +185,52 @@ test('on a phone the compute settings get the width, and the sections open from 
   await page.getByRole('button', { name: 'Show sidebar' }).first().click();
   await expect(resources).toBeVisible();
 });
+
+// A run's sync card split into three equal columns: on a phone "Destination" ran out of
+// the card and the runtime broke mid-word ("1 seco / nd").
+test('on a phone a sync card keeps its text inside and whole', async ({ page }) => {
+  await page.setViewportSize({ height: 844, width: 390 });
+  await page.goto(`/pipelines/${pipelineUUID}/syncs`);
+  const label = page.getByText('Runtime', { exact: true }).first();
+  await expect(label).toBeVisible({ timeout: 30_000 });
+  const problems = await label.evaluate((element) => {
+    let card = element.parentElement;
+    while (card && !card.textContent.includes('Rows processed')) {
+      card = card.parentElement;
+    }
+    while (card.parentElement && card.parentElement.textContent === card.textContent) {
+      card = card.parentElement;
+    }
+    const frame = card.getBoundingClientRect();
+    const found = [];
+    card.querySelectorAll('p, span, div, h5').forEach((node) => {
+      if (node.children.length || !node.textContent.trim()) {
+        return;
+      }
+      const box = node.getBoundingClientRect();
+      if (box.right > frame.right + 0.5) {
+        found.push(`${node.textContent} runs out of the card`);
+      }
+    });
+    const value = element.nextElementSibling;
+    const range = document.createRange();
+    range.selectNodeContents(value);
+    const lines = new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
+    if (lines > 1) {
+      found.push(`runtime "${value.textContent}" on ${lines} lines`);
+    }
+    return found;
+  });
+  expect(problems).toEqual([]);
+
+  // On a laptop the date stays whole too (it broke after "2026-12-").
+  await page.setViewportSize({ height: 768, width: 1024 });
+  await page.goto(`/pipelines/${pipelineUUID}/syncs`);
+  const date = page.getByRole('heading').filter({ hasText: /^\d{4}-\d{2}-\d{2}/ }).first();
+  const dateLines = await date.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
+  });
+  expect(dateLines).toBe(1);
+});
