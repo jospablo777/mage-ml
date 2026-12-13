@@ -1,8 +1,9 @@
 import jinja2
 import os
-import shutil
 
 from typing import Dict
+
+from mage_ai.shared.io import copy_tree_as_new
 
 
 template_env = jinja2.Environment(
@@ -34,13 +35,7 @@ def copy_template_directory(template_path: str, dest_path: str) -> None:
     # days (macOS's dirhelper in the temporary folder) removed a new project's files the first
     # night (I-906); copied modes made io_config.yaml, where credentials go, readable by every
     # user under umask 077, and read-only where MageML is installed read-only.
-    os.makedirs(dest_path)
-    for folder, folders, files in os.walk(template_path):
-        target = os.path.join(dest_path, os.path.relpath(folder, template_path))
-        for name in folders:
-            os.makedirs(os.path.join(target, name))
-        for name in files:
-            shutil.copyfile(os.path.join(folder, name), os.path.join(target, name))
+    copy_tree_as_new(template_path, dest_path)
 
 
 def read_template_file(template_path: str) -> jinja2.Template:

@@ -1,7 +1,7 @@
 import os
 import shutil
 import traceback
-from typing import Callable, Optional, Union
+from typing import Callable, Iterable, Optional, Union
 
 import aiofiles
 
@@ -32,6 +32,29 @@ def chmod(path: Union[str, os.PathLike], mode: int, append: bool = True) -> None
                 os.chmod(file_path, file_mode | (mode & ~0o111))
     except Exception:
         traceback.print_exc()
+
+
+def copy_tree_as_new(
+    source: Union[str, os.PathLike],
+    destination: Union[str, os.PathLike],
+    skip: Iterable[str] = (),
+) -> None:
+    """Copies a folder as new folders and files: their modes come from the user's umask and
+    their times are now, as for files the user makes. shutil.copytree keeps the source's
+    modes and times: a project made under umask 077 had files every user could read, and a
+    Rust SDK copied with times older than the last build was not rebuilt by Cargo.
+    Names in skip are left out at any depth. Symbolic links and execute bits are not kept.
+    """
+    skip = set(skip)
+    os.makedirs(destination)
+    for folder, folders, files in os.walk(source):
+        folders[:] = [name for name in folders if name not in skip]
+        target = os.path.join(destination, os.path.relpath(folder, source))
+        for name in folders:
+            os.makedirs(os.path.join(target, name))
+        for name in files:
+            if name not in skip:
+                shutil.copyfile(os.path.join(folder, name), os.path.join(target, name))
 
 
 # safe_write's file in progress: ".<name>.<random>.writing" beside the target.

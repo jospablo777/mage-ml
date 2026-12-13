@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from mage_ai.shared.io import copy_tree_as_new
+
 SDK_SOURCE = Path(__file__).parent / 'sdk'
 RUST_VERSION = '1.98.0'
 # Folders of a block crate that cargo writes; never copied with the SDK.
@@ -257,10 +259,11 @@ def sync_sdk(workspace: Workspace) -> str:
         return digest
     staging = workspace.generated / f'.sdk.{os.getpid()}.tmp'
     shutil.rmtree(staging, ignore_errors=True)
-    shutil.copytree(
-        SDK_SOURCE,
-        staging,
-        ignore=shutil.ignore_patterns(*_SKIP, 'Cargo.lock', 'rust-toolchain.toml', '.gitignore'),
+    # New files with today's times: Cargo rebuilds the SDK only for a source newer than its
+    # last build, and an SDK installed with older times (uv links files from its cache; an
+    # image keeps its build's times) left blocks built on the old one.
+    copy_tree_as_new(
+        SDK_SOURCE, staging, skip=(*_SKIP, 'Cargo.lock', 'rust-toolchain.toml', '.gitignore'),
     )
     (staging / '.digest').write_text(digest, encoding='utf-8')
     previous = workspace.generated / f'.sdk.{os.getpid()}.old'

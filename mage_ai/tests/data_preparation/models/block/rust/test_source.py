@@ -132,6 +132,40 @@ class WorkspaceTest(TestCase):
         ws.sync_sdk(workspace)
         self.assertEqual(lib.stat().st_mtime_ns, modified)
 
+    def test_a_changed_sdk_is_copied_with_new_times(self):
+        """Cargo rebuilds a path dependency only for a source newer than its last build.
+        The copy kept the SDK's own times, and an SDK installed with older times than the
+        last block build (uv links files from its cache; an image keeps its build's times)
+        left blocks built on the old SDK: one with a compile error in it still built and
+        ran. The copy's files are also made under the user's umask."""
+        import time
+        from unittest import mock
+
+        sdk = Path(tempfile.mkdtemp())
+        (sdk / 'src').mkdir()
+        (sdk / 'src' / 'lib.rs').write_text('pub fn a() {}\n')
+        (sdk / 'Cargo.toml').write_text('[package]\nname = "mage-block"\n')
+        (sdk / 'target').mkdir()
+        (sdk / 'target' / 'big').write_text('x')
+        for path in (sdk / 'src' / 'lib.rs', sdk / 'Cargo.toml', sdk / 'src'):
+            os.utime(path, (1_600_000_000, 1_600_000_000))
+            path.chmod(0o775 if path.is_dir() else 0o664)
+        started = time.time() - 1
+        previous = os.umask(0o077)
+        try:
+            with mock.patch.object(ws, 'SDK_SOURCE', sdk), mock.patch.object(
+                ws, '_sdk_digest_cache', None,
+            ):
+                workspace = ws.init(tempfile.mkdtemp())
+        finally:
+            os.umask(previous)
+        lib = workspace.sdk / 'src' / 'lib.rs'
+        self.assertGreater(lib.stat().st_mtime, started)
+        self.assertGreater((workspace.sdk / 'Cargo.toml').stat().st_mtime, started)
+        self.assertEqual(lib.stat().st_mode & 0o777, 0o600)
+        self.assertEqual((workspace.sdk / 'src').stat().st_mode & 0o777, 0o700)
+        self.assertFalse((workspace.sdk / 'target').exists())
+
     def test_the_sdk_digest_skips_build_output_and_sees_changed_files(self):
         from unittest import mock
 
