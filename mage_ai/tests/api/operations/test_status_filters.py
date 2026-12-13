@@ -40,3 +40,17 @@ class StatusFiltersTest(BaseApiTestCase):
             with self.subTest(resource=resource, query=query):
                 answer = await self.listed(resource, query)
                 self.assertNotIn('error', answer, answer)
+
+
+class BlockRunsRunIdTest(BaseApiTestCase):
+    async def test_a_run_id_that_is_not_a_whole_number_is_a_400(self):
+        """is_number passes 1e400 and 1.5, which int() refused: 500 with the traceback."""
+        for value in ('1e400', '1.5', 'abc'):
+            with self.subTest(value=value):
+                answer = await BaseOperation(
+                    action=OperationType.LIST, resource='block_runs',
+                    query={'pipeline_run_id': [value]}, user=create_user(_owner=True),
+                ).execute()
+                error = answer.get('error') or {}
+                self.assertEqual(error.get('code'), 400, error)
+                self.assertIn('whole number', error.get('message', ''))

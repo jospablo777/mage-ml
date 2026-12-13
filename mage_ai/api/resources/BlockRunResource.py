@@ -1,5 +1,6 @@
 from sqlalchemy.orm import aliased
 
+from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
 from mage_ai.api.utils import sort_expression
 from mage_ai.orchestration.db import safe_db_query
@@ -8,7 +9,6 @@ from mage_ai.orchestration.db.models.schedules import (
     PipelineRun,
     PipelineSchedule,
 )
-from mage_ai.shared.strings import is_number
 
 
 class BlockRunResource(DatabaseResource):
@@ -118,8 +118,17 @@ class BlockRunResource(DatabaseResource):
         pipeline_run_id = query_arg.get('pipeline_run_id', [None])
         if pipeline_run_id:
             pipeline_run_id = pipeline_run_id[0]
-        if pipeline_run_id and is_number(pipeline_run_id):
-            query = query.filter(a.pipeline_run_id == int(pipeline_run_id))
+        if pipeline_run_id not in (None, ''):
+            try:
+                pipeline_run_id = int(str(pipeline_run_id).strip())
+            except ValueError:
+                # is_number passed 1e400 and 1.5, which int() refused (500); text was
+                # ignored and listed every block run.
+                error = ApiError.RESOURCE_INVALID.copy()
+                error.update(message=(
+                    f'pipeline_run_id is a whole number, not {str(pipeline_run_id)[:40]!r}.'))
+                raise ApiError(error)
+            query = query.filter(a.pipeline_run_id == pipeline_run_id)
 
         pipeline_uuid = query_arg.get('pipeline_uuid', [None])
         if pipeline_uuid:
