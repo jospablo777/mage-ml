@@ -10,12 +10,14 @@ from unittest.mock import patch
 from tornado.testing import AsyncHTTPTestCase
 from tornado.web import Application
 
-from mage_ai.api.middleware import OAuthMiddleware
+from mage_ai.api.middleware import OAuthMiddleware, user_from_cookie
+from mage_ai.authentication.oauth2 import encode_token, generate_access_token
 from mage_ai.orchestration.db import db_connection
 from mage_ai.orchestration.db.models.oauth import Oauth2Application
 from mage_ai.server.api.base import BaseHandler
 from mage_ai.settings import OAUTH2_APPLICATION_CLIENT_ID
 from mage_ai.tests.base_test import DBTestCase
+from mage_ai.tests.factory import create_user
 
 
 class Echo(OAuthMiddleware):
@@ -76,6 +78,45 @@ class MiddlewareTest(AsyncHTTPTestCase, DBTestCase):
                 response = self.fetch('/echo', method='POST', body=body)
                 self.assertEqual(response.code, 401, response.body)
                 self.assertEqual(json.loads(response.body)['error'], 'invalid_api_key')
+
+    def cookie(self, user, seconds):
+        """The oauth_token cookie of a token of this server that ends in seconds."""
+        application = Oauth2Application.query_client(OAUTH2_APPLICATION_CLIENT_ID)
+        token = generate_access_token(user, application=application, duration=seconds)
+        return f'oauth_token={encode_token(token.token, token.expires)}'
+
+    def test_an_expired_token_of_this_server_gives_no_user(self):
+        # Websockets, the terminal, reports, apps and downloads take their user from the
+        # cookie: a check that read "a token or a valid one" passed the tests, which had no
+        # expired token of this server (mutation testing, Linux campaign).
+        user = create_user()
+        self.assertEqual(user_from_cookie(self.cookie(user, 600)).id, user.id)
+        self.assertIsNone(user_from_cookie(self.cookie(user, -60)))
+
+    def test_signing_in_with_an_expired_token_is_not_refused(self):
+        # As for another server's token: the sign-in is how the user gets a new one.
+        headers = {'X-API-KEY': OAUTH2_APPLICATION_CLIENT_ID,
+                   'Cookie': self.cookie(create_user(), -60)}
+        signing_in = self.fetch('/api/sessions', method='POST', body='{}', headers=headers)
+        self.assertEqual(json.loads(signing_in.body), dict(error=None, user=False))
+        self.assertEqual(self.fetch('/echo', headers=headers).code, 401)
+
+    def test_a_request_with_a_token_of_this_server_is_signed_in_or_refused(self):
+        # Any other request is checked: a valid token signs it in, an expired one is a 401.
+        # The tests sent only tokens of another server.
+        # A POST too: only the sign-in's own POST lets an expired token through.
+        user = create_user()
+        for method, seconds, code, signed_in in (
+            ('GET', 600, 200, True), ('GET', -60, 401, None), ('POST', -60, 401, None),
+        ):
+            with self.subTest(method=method, seconds=seconds):
+                response = self.fetch('/echo', method=method, headers={
+                    'X-API-KEY': OAUTH2_APPLICATION_CLIENT_ID,
+                    'Cookie': self.cookie(user, seconds),
+                }, body='{}' if method == 'POST' else None)
+                self.assertEqual(response.code, code, response.body)
+                if signed_in:
+                    self.assertEqual(json.loads(response.body)['user'], True)
 
 class Fails(BaseHandler):
     def prepare(self):
