@@ -70,8 +70,11 @@ class OAuthMiddleware(RequestHandler):
         if not api_key:
             if self.request.method == 'POST':
                 try:
-                    api_key = json.loads(
-                        self.request.body).get(URL_PARAMETER_API_KEY)
+                    body = json.loads(self.request.body)
+                    # A list, a string or a number has no key in it.
+                    api_key = (
+                        body.get(URL_PARAMETER_API_KEY) if isinstance(body, dict) else None
+                    )
                 except (JSONDecodeError, UnicodeDecodeError):
                     # UnicodeDecodeError happens when there is invalid characters in the
                     # file upload when creating a new feature set

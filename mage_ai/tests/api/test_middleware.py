@@ -67,6 +67,16 @@ class MiddlewareTest(AsyncHTTPTestCase, DBTestCase):
                 self.assertIn(b'invalid_oauth_token', response.body)
 
 
+    def test_a_body_that_is_json_but_not_an_object_has_no_api_key(self):
+        # The key is read from a POST body when the header is missing; a list or a string
+        # body raised AttributeError and every such request answered 500, where a missing key
+        # answers 401.
+        for body in ('[]', '"text"', '5', 'null'):
+            with self.subTest(body=body):
+                response = self.fetch('/echo', method='POST', body=body)
+                self.assertEqual(response.code, 401, response.body)
+                self.assertEqual(json.loads(response.body)['error'], 'invalid_api_key')
+
 class Fails(BaseHandler):
     def prepare(self):
         signed_in = self.get_argument('signed_in', None)
