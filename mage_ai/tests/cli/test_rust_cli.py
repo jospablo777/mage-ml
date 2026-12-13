@@ -130,6 +130,14 @@ class RustCliTest(unittest.TestCase):
         answer = self.cli('triggers', 'list', '--nosuch', env={'NO_COLOR': '1'})
         self.assertEqual(answer.returncode, 2)
 
+    def test_the_documented_error_is_the_cli_s(self):
+        """docs/cli/index.mdx shows a mistyped command's error; it linked a section the CLI
+        does not (Linux campaign)."""
+        text = (ROOT / 'docs' / 'cli' / 'index.mdx').read_text(encoding='utf-8')
+        example = re.search(r'```text\n\$ mage (.+?)\n(.*?)```', text, re.S)
+        answer = self.cli(*example.group(1).split(), env={'NO_COLOR': '1'})
+        self.assertEqual(answer.stderr, example.group(2))
+
     def test_other_commands_reach_the_python_cli(self):
         answer = self.cli('nosuch-command')
         self.assertEqual(answer.returncode, 2)
