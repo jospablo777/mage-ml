@@ -96,3 +96,26 @@ class InitRepoModesTest(unittest.TestCase):
                 for path in (source, Path(source, 'folder')):
                     path.chmod(0o755)
 
+
+class InitRepoDatabaseTest(unittest.TestCase):
+    def test_init_opens_no_database(self):
+        """`mage init shop` run in a folder named `work` made an empty database in the data
+        folder under `work`: the metadata database opened at import time, before any
+        project was chosen."""
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as root:
+            work = Path(root, 'work')
+            work.mkdir()
+            env = {k: v for k, v in os.environ.items() if k not in ('ENV', 'PYTEST_XDIST_WORKER')}
+            env.update(MAGE_DATA_DIR=str(Path(root, 'data')))
+            env.pop('MAGE_DATABASE_CONNECTION_URL', None)
+            subprocess.run([sys.executable, '-c', (
+                'import sys\n'
+                'from mage_ai.data_preparation.repo_manager import init_repo\n'
+                'init_repo("shop")\n'
+                'assert "mage_ai.orchestration.db" not in sys.modules\n'
+            )], cwd=work, env=env, check=True)
+            made = sorted(p.name for p in Path(root, 'data').iterdir())
+        self.assertEqual(made, ['shop'])

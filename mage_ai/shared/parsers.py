@@ -14,7 +14,6 @@ from json import JSONDecoder
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from mage_ai.data_preparation.models.variables.constants import VariableType
-from mage_ai.orchestration.db.models.base import BaseModel
 from mage_ai.shared.complex import is_model_sklearn, is_model_xgboost
 
 if TYPE_CHECKING:
@@ -82,12 +81,19 @@ def has_to_dict(obj) -> bool:
 JSON_NATIVE_TYPES = (str, int, float, bool, type(None), dict, list, tuple, decimal.Decimal)
 
 
+# The metadata database's models, looked up in sys.modules like NumPy above: importing them
+# here opened the database at import time, before a command chose its project, and `mage
+# init` made an empty database named after the folder it ran in.
+_DB_MODELS = 'mage_ai.orchestration.db.models.base'
+
+
 def encode_complex(obj):
     from mage_ai.shared.models import BaseDataClass
 
+    db_models = sys.modules.get(_DB_MODELS)
     if isinstance(obj, set):
         return list(obj)
-    elif isinstance(obj, BaseModel):
+    elif db_models is not None and isinstance(obj, db_models.BaseModel):
         return obj.__class__.__name__
     elif obj.__class__.__name__ == 'BaseDataClass' or isinstance(obj, BaseDataClass):
         return obj.to_dict()
