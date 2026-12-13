@@ -15,7 +15,10 @@ class RichOutputTest(unittest.TestCase):
 
         self.original = rich.console._is_jupyter
         self.addCleanup(setattr, rich.console, '_is_jupyter', self.original)
-        self.addCleanup(setattr, rich, '_console', None)
+        # The console as it was: set to None, the CLI's console made with soft_wrap
+        # (cli/app.py) was gone, and CLI tests after these in the same process had their
+        # messages cut at 80 columns.
+        self.addCleanup(setattr, rich, '_console', rich._console)
 
     def configured(self, **environ):
         from mage_ai.shared import rich_output
@@ -60,6 +63,7 @@ class RichLoggerTest(unittest.TestCase):
         import logging
 
         import rich
+        import rich.console
         from rich.logging import RichHandler
 
         # RichHandler writes with rich's global console; its file is set below.
@@ -77,7 +81,9 @@ class RichLoggerTest(unittest.TestCase):
         self.assertIs(logger, again)
         handlers = [h for h in logger.handlers if isinstance(h, RichHandler)]
         self.assertEqual(len(handlers), 1)
-        handlers[0].console.file = io.StringIO()
+        # A console of its own: the handler's is rich's global one, and setting its file
+        # sent the rest of the process's rich output to this test's buffer.
+        handlers[0].console = rich.console.Console(file=io.StringIO())
         logger.info('loaded 3 rows')
         self.assertIn('loaded 3 rows', handlers[0].console.file.getvalue())
         # Not a second time through the root logger.
