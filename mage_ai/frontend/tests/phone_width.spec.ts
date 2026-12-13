@@ -126,3 +126,27 @@ test('on a phone the run timeline scale labels do not overlap', async ({ page })
     expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width);
   }
 });
+
+// The header's left part clipped what did not fit, and on a phone it was 5 px narrower than
+// the logo: the foot of the L was cut and every page read "MageMI".
+test('on a phone the header shows the whole logo', async ({ page }) => {
+  await page.setViewportSize({ height: 844, width: 390 });
+  await page.goto('/pipelines');
+  const brand = page.locator('[data-testid="page_header"] .mageml-brand');
+  await expect(brand).toBeVisible({ timeout: 30_000 });
+  const clipped = await brand.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const cuts = [];
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      const frame = parent.getBoundingClientRect();
+      if (getComputedStyle(parent).overflowX !== 'visible'
+        && (frame.right < box.right - 0.5 || frame.left > box.left + 0.5)) {
+        cuts.push(`${parent.tagName} ${Math.round(frame.left)}..${Math.round(frame.right)}`);
+      }
+    }
+    return cuts;
+  });
+  expect(clipped).toEqual([]);
+  const right = await brand.evaluate(element => element.getBoundingClientRect().right);
+  expect(right).toBeLessThanOrEqual(390);
+});

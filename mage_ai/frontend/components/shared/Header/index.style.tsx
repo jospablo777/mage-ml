@@ -25,6 +25,14 @@ export const HeaderStyle = styled.div`
   `}
 `;
 
+// A phone has no room for the clock next to the logo, the version and the avatar, and shows
+// the time itself.
+export const ClockStyle = styled.div`
+  @media (max-width: 479px) {
+    display: none;
+  }
+`;
+
 export const MediaStyle = styled.div<{
   height?: number;
   url: string;

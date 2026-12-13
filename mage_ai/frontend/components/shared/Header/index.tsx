@@ -33,6 +33,7 @@ import { BranchAlt, Planet, UFO } from '@oracle/icons';
 import {
   ButtonInputStyle,
   CUSTOM_LOGO_HEIGHT,
+  ClockStyle,
   HeaderStyle,
   LOGO_HEIGHT,
   MediaStyle,
@@ -446,11 +447,13 @@ function Header({
           fullHeight
           justifyContent="space-between"
         >
-          {/* Long breadcrumbs (a run's timestamp) clip instead of running under the
-            version, clock and avatar, which keep their size. */}
-          <Flex alignItems="center" flex={1} textOverflow>
+          <Flex alignItems="center" flexShrink={0}>
             {logoLink}
+          </Flex>
 
+          {/* Long breadcrumbs (a run's timestamp) clip instead of running under the logo,
+            the version, clock and avatar, which keep their size. */}
+          <Flex alignItems="center" flex={1} textOverflow>
             <Breadcrumbs
               breadcrumbs={breadcrumbs}
             />
@@ -514,13 +517,15 @@ function Header({
               </Spacing>
             )}
 
-            <Spacing ml={1}>
-              <ServerTimeDropdown
-                disableTimezoneToggle={projectPlatformOverrideFeaturesEnabled}
-                disabled={hideActions}
-                projectName={project?.name}
-              />
-            </Spacing>
+            <ClockStyle>
+              <Spacing ml={1}>
+                <ServerTimeDropdown
+                  disableTimezoneToggle={projectPlatformOverrideFeaturesEnabled}
+                  disabled={hideActions}
+                  projectName={project?.name}
+                />
+              </Spacing>
+            </ClockStyle>
 
             {menuItems &&
               <>
