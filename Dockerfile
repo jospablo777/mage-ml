@@ -80,7 +80,7 @@ COPY vendor ./vendor
 COPY rust ./rust
 COPY packages/mageml-engine ./packages/mageml-engine
 COPY mage_ai ./mage_ai
-COPY scripts/check_installed_source.py ./scripts/check_installed_source.py
+COPY scripts/check_installed_source.py scripts/pip_check.py ./scripts/
 COPY --from=frontend /build/mage_ai/server/frontend_dist ./mage_ai/server/frontend_dist
 COPY --from=frontend /build/mage_ai/server/frontend_dist_base_path_template ./mage_ai/server/frontend_dist_base_path_template
 # uv rebuilds a local project only when its pyproject.toml changes, and the cache mount
@@ -97,7 +97,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       --reinstall-package mage-ml --reinstall-package mage-integrations \
       --reinstall-package mageml-singer-python --reinstall-package column-atlas-native \
       --reinstall-package mageml-cli --reinstall-package mageml-engine && \
-    uv pip check --python /opt/mage/bin/python && \
+    /opt/mage/bin/python scripts/pip_check.py --python /opt/mage/bin/python && \
     /opt/mage/bin/python scripts/check_installed_source.py mage_ai && \
     /opt/mage/bin/python -c 'import column_atlas_native' && \
     /opt/mage/bin/mage-cli --cli-version && /opt/mage/bin/mage help run > /dev/null && \
@@ -162,7 +162,7 @@ COPY . /home/src
 # editable rebuild without that stage's cargo cache.
 RUN uv sync --locked --inexact --extra all --extra integrations-all --extra services \
       --no-install-package mageml-engine --group dev && \
-    uv pip check --python /opt/mage/bin/python
+    /opt/mage/bin/python scripts/pip_check.py --python /opt/mage/bin/python
 WORKDIR /home/src/mage_ai/frontend
 RUN yarn install --frozen-lockfile --non-interactive && \
     yarn cache clean

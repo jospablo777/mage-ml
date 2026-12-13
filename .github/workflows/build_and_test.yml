@@ -1153,7 +1153,8 @@ jobs:
             --extra apps \
             --no-install-package mageml-engine --no-install-package column-atlas-native --no-install-package mageml-cli
           scripts/ci/install_native_wheels.sh "$pythonLocation/bin/python"
-          uv pip check --system
+          # orjson is left out on purpose (pyproject.toml, exclude-dependencies).
+          python scripts/pip_check.py --system
       - name: Run focused Git tests
         run: |
           python3 -m pytest \

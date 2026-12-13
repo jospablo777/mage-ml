@@ -112,6 +112,8 @@ airtable = [
 # Data apps (mage_ai/apps/data_apps.py): the frameworks an app in apps/<name>/ runs on.
 apps = [
   "dash>=3.0",
+  # The fork of orjson, which this extra brings in: see exclude-dependencies.
+  "meteorjson[orjson]>=3.13,<4",
   "shiny>=1.2",
   "streamlit>=1.40",
 ]
@@ -129,6 +131,8 @@ bigquery = [
 ]
 chroma = [
   "chromadb>=0.4.17",
+  # The fork of orjson, which this extra brings in: see exclude-dependencies.
+  "meteorjson[orjson]>=3.13,<4",
 ]
 clickhouse = [
   "clickhouse-connect>=0.10.0",
@@ -151,6 +155,8 @@ dbt = [
   # Security floors for what dbt and Vertex AI pull in (versions below carry CVEs).
   "sqlparse>=0.6,<1",
   "Werkzeug>=3.1.6",
+  # The fork of orjson, which this extra brings in: see exclude-dependencies.
+  "meteorjson[orjson]>=3.13,<4",
 ]
 duckdb = [
   "duckdb>=1.5.5",
@@ -293,6 +299,8 @@ rust = []
 # The client of mage_ai.io.trino and Trino SQL blocks.
 trino = [
   "trino~=0.326",
+  # The fork of orjson, which this extra brings in: see exclude-dependencies.
+  "meteorjson[orjson]>=3.13,<4",
 ]
 # Data integration: MageML's Singer connectors, and the engine, which runs the 23 whose
 # Python programs it replaced (docs/data-integrations/overview.mdx lists them).
@@ -371,6 +379,11 @@ dev = [
 
 [tool.uv]
 required-version = ">=0.9.0"
+# orjson 3.13.0 and earlier have unpatched critical advisories (PYSEC-2026-4403 to 4406,
+# L-042). The extras that bring it in (through shiny, trino, chromadb) install Trail of
+# Bits' fork, meteorjson, whose orjson extra makes `import orjson` load the fork; the lock
+# leaves the original out. pip installs still get orjson, unused behind the fork.
+exclude-dependencies = ["orjson"]
 constraint-dependencies = [
   # pyOpenSSL 22 does not bound cryptography.
   "pyopenssl>=25.1.0",

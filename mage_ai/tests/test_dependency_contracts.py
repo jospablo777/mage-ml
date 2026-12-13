@@ -240,3 +240,42 @@ class SqlAlchemyPinTest(unittest.TestCase):
                          if r.lower().startswith('sqlalchemy')]
         self.assertFalse(requirement.specifier.contains(Version('2.1.0')))
         self.assertTrue(requirement.specifier.contains(Version('2.0.58')))
+
+
+class OrjsonTest(unittest.TestCase):
+    """L-042: orjson has unpatched critical advisories (PYSEC-2026-4403 to 4406): heap
+    overflows in dumps and a key cache in loads that substitutes keys. Shiny (data apps),
+    Trino, Chroma and Plotly import it; MageML installs Trail of Bits' fork, meteorjson,
+    whose orjson extra makes every `import orjson` load the fork."""
+
+    # Trail of Bits' example: orjson 3.13.0 reads this as {'admin': True}.
+    PAYLOAD = b'{"admin":false,"group:tkim2bobgfja6gmln7n":true}'
+
+    def test_an_orjson_import_reads_keys_as_written(self):
+        import importlib.util
+        import json
+        import subprocess
+        import sys
+
+        if importlib.util.find_spec('orjson') is None:
+            self.skipTest('no extra that brings orjson is installed')
+        # A new interpreter, so that the import goes through site's startup files.
+        result = subprocess.run(
+            [sys.executable, '-c',
+             'import json, sys, orjson; '
+             'print(json.dumps(orjson.loads(sys.argv[1].encode())))',
+             self.PAYLOAD.decode()],
+            capture_output=True, check=True, text=True, timeout=60,
+        )
+        self.assertEqual(json.loads(result.stdout), json.loads(self.PAYLOAD))
+
+    def test_the_lock_installs_the_fork_and_not_orjson(self):
+        import tomllib
+        from pathlib import Path
+
+        lock = tomllib.loads(
+            (Path(__file__).resolve().parents[2] / 'uv.lock').read_text())
+        names = {package['name'] for package in lock['package']}
+        self.assertNotIn('orjson', names)
+        self.assertIn('meteorjson', names)
+        self.assertIn('meteorjson-orjson', names)

@@ -69,7 +69,9 @@ jobs:
 
       - name: Check installed Python environments
         run: |
-          docker run --rm --entrypoint uv mageml:${{ github.sha }} pip check --python /opt/mage/bin/python
+          # orjson is left out on purpose (pyproject.toml, exclude-dependencies).
+          docker run --rm -v "$PWD/scripts:/checks:ro" --entrypoint /opt/mage/bin/python \
+            mageml:${{ github.sha }} /checks/pip_check.py --python /opt/mage/bin/python
           docker run --rm --entrypoint uv mageml:${{ github.sha }} pip check --python /opt/mage-livy/bin/python
           docker run --rm --entrypoint /opt/mage/bin/python mageml:${{ github.sha }} -c \
             'import pandas, pymssql, singer; import mage_integrations.sources; assert pandas.__version__.startswith("3.")'
