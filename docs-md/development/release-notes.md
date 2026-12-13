@@ -5,7 +5,8 @@
 A patch release from the second round of the Linux test campaign (Ubuntu 24.04, x86_64, the
 system's Python 3.12 and uv's Python 3.14): PostgreSQL as the metadata database and as a
 source, network faults, the mage command on PostgreSQL, security fixes for data apps and the
-API, and Python 3.14. Upgrading from 0.9.1 needs no change.
+API, and Python 3.14. 0.9.1 was not published on its own: its changes, in the next section,
+ship in 0.9.2. Upgrading from 0.9.0: read the upgrade notes of both sections.
 
 ### Security
 
@@ -17,6 +18,18 @@ API, and Python 3.14. Upgrading from 0.9.1 needs no change.
   and one that does not. The answer was 403 for an existing pipeline, user, role, block or
   project file and 404 for a missing one, so the frontend's public API key was enough to list
   them (L-075).
+- The runs and block runs lists sort by a column only. They looked the sort's name and
+  direction up as attributes of the model and called the result, so anyone allowed to list
+  runs could call its methods: `order_by[]=query delete` started a bulk delete of every run,
+  rolled back only because the next step failed, and `order_by[]=metadata clear` cleared the
+  server's table metadata (L-096). Since upstream Mage.
+- `sslmode=verify-ca`, or `require` with a root file, trusts the certificates of `sslrootcert`
+  alone, as libpq does: the engine, Rust blocks and the CLI also trusted the public certificate
+  authorities while skipping the name check, so any publicly trusted certificate passed.
+  Without `sslrootcert`, `verify-ca` reads `~/.postgresql/root.crt`; `sslrootcert=system`
+  trusts the public authorities and checks the name. A MySQL stream source with `verify-ca`
+  trusts its `sslrootcert` alone, and Rust blocks refuse `MYSQL_SSL_MODE` `VERIFY_CA`, since
+  their MySQL client cannot leave the public authorities out (I-1051).
 
 ### PostgreSQL
 
@@ -63,12 +76,23 @@ API, and Python 3.14. Upgrading from 0.9.1 needs no change.
 - A scheduler pass that starts many runs at once takes time in proportion to them: 1,000
   triggers due together took 27 to 51 s, now 15.5 s (L-073).
 - The CLI reference's example of a mistyped command shows the link the CLI prints (L-074).
+- The metadata database page covers the PostgreSQL URL's options and TLS settings, when
+  MageML gives up on a silent server, PgBouncer and PostgreSQL 13 to 18.
 
 ### Release and packaging
 
-- New versions of ColumnAtlas (`column-atlas-native` 0.2.10, the Rust client's keepalives)
-  and the CLI (`mageml-cli` 0.1.2, the mage command on PostgreSQL). The engine is unchanged
-  (`mageml-engine` 0.2.7).
+- New versions of the engine (`mageml-engine` 0.2.7: the stream fixes of 0.9.1 and the
+  certificate checks), ColumnAtlas (`column-atlas-native` 0.2.10, the Rust client's
+  keepalives) and the CLI (`mageml-cli` 0.1.2, the mage command on PostgreSQL).
+
+### Upgrade notes
+
+- PostgreSQL `sslmode=verify-ca` without `sslrootcert` needs `~/.postgresql/root.crt`, as
+  libpq does; `verify-full` trusts the public certificate authorities. A MySQL stream source
+  with `verify-ca` needs `sslrootcert`. Rust blocks refuse `MYSQL_SSL_MODE` `VERIFY_CA`: use
+  `VERIFY_IDENTITY` (with `MYSQL_SSL_CA` for a private CA).
+- A data app is started through MageML's launchers (`mage_ai.apps.launch_streamlit`,
+  `launch_shiny`); `mage apps` runs one as before.
 
 ### Known issues
 
@@ -76,11 +100,12 @@ API, and Python 3.14. Upgrading from 0.9.1 needs no change.
 - A scheduler pass on PostgreSQL makes about 45 round trips a run: 1,000 runs due together
   start in about 30 s (15 s on SQLite).
 
-## MageML 0.9.1 (2026-12-13)
+## MageML 0.9.1 (not published: in 0.9.2)
 
-A patch release from a test campaign on Linux (Ubuntu 24.04, x86_64): fixes for security,
-data safety, the CLI, the editor's kernel, streams and the UI at narrow widths. Upgrading from
-0.9.0: read the upgrade notes below on `mage start`'s address and on orjson.
+The first round of a test campaign on Linux (Ubuntu 24.04, x86_64): fixes for security,
+data safety, the CLI, the editor's kernel, streams and the UI at narrow widths. It ships in
+0.9.2. Upgrading from 0.9.0: read the upgrade notes below on `mage start`'s address and on
+orjson.
 
 ### Security
 
@@ -157,6 +182,10 @@ data safety, the CLI, the editor's kernel, streams and the UI at narrow widths. 
 
 - The server starts when the system has no file watch to give (inotify instances used up)
   (L-049).
+- The Terminal page shows the shell's own prompt. The terminal's bash took the server's
+  environment, and a server started from zsh with an active virtualenv passed on its
+  exported `PS1` in zsh syntax, which bash printed as "bad substitution" on every line
+  (I-1050).
 - Setting up logging no longer imports the Kubernetes client: an idle server uses 139 MB
   instead of 171 MB and its scheduler process 102 MB instead of 137 MB (L-072).
 - Faster pages and runs: `/api/status` reads no kubeconfig outside Kubernetes (L-028), the
@@ -187,14 +216,6 @@ data safety, the CLI, the editor's kernel, streams and the UI at narrow widths. 
 - `mage-ml[apps]`, `[chroma]`, `[dbt]`, `[trino]` and `[all]` install meteorjson, whose shim
   makes `import orjson` load it; `uv pip check` reports orjson missing for the packages that
   name it, which `scripts/pip_check.py` accepts.
-
-### Known issues
-
-- Data apps listen on a loopback port without credentials: on a shared host, other local
-  users can open a running app directly (L-056; for 0.9.2).
-- A project opened through a symbolic link keeps its runs under the link's name (L-048).
-- A scheduler pass that starts many runs at once slows as it goes: 1,000 runs due together
-  take 27 to 51 s (L-073; for 0.9.2).
 
 ## MageML 0.9.0 (2026-12-08)
 
