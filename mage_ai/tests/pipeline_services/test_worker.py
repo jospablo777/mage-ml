@@ -1466,6 +1466,39 @@ print(record['kind'], loaded.startswith(os.environ['MAGE_WORKER_CLOUDPICKLE']))
         self.assertEqual(kind, 'pickle')
         self.assertEqual(back[0].value, 3)
 
+    def test_a_class_defined_here_does_not_cross_to_another_python(self):
+        """
+        cloudpickle sends such a class with its bytecode, which only the same Python minor
+        version runs: a worker on Python 3.12 returned objects of one to MageML on 3.14, and
+        MageML's block process crashed (a segmentation fault, three times) when it called
+        their __repr__ (Linux campaign).
+        """
+        from unittest import mock
+
+        class Thing:
+            def __repr__(self):
+                return 'Thing()'
+
+        other = '3.99' if sys.version_info[:2] != (3, 99) else '3.98'
+        with mock.patch.dict(os.environ, {'MAGE_WORKER_READER_PYTHON': other}):
+            with self.assertRaises(worker.BlockError) as raised:
+                self.round_trip([Thing()])
+        message = str(raised.exception)
+        self.assertIn(f'Python {other}', message)
+        self.assertIn(f'{sys.version_info.major}.{sys.version_info.minor}', message)
+
+    def test_a_class_defined_here_crosses_to_the_same_python(self):
+        from unittest import mock
+
+        class Thing:
+            def __repr__(self):
+                return 'Thing()'
+
+        same = f'{sys.version_info.major}.{sys.version_info.minor}'
+        with mock.patch.dict(os.environ, {'MAGE_WORKER_READER_PYTHON': same}):
+            kind, back = self.round_trip([Thing()])
+        self.assertEqual((kind, repr(back[0])), ('pickle', 'Thing()'))
+
 
 class LogLevelTest(unittest.TestCase):
     """MAGE_SERVICE_LOG_LEVEL=debug stopped the worker at start (I-1040)."""

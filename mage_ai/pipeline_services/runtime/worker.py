@@ -200,12 +200,30 @@ def _pickle_to(value: Any, path: str) -> None:
     try:
         with open(path, 'wb') as file:
             pickle.dump(value, file, protocol=pickle.HIGHEST_PROTOCOL)
-    except (pickle.PicklingError, AttributeError, TypeError):
+    except (pickle.PicklingError, AttributeError, TypeError) as error:
+        _same_python_as_the_reader(error)
         cloudpickle = _cloudpickle()
         if cloudpickle is None:
             raise
         with open(path, 'wb') as file:
             cloudpickle.dump(value, file, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def _same_python_as_the_reader(error: Exception) -> None:
+    """
+    cloudpickle stores a class defined in the block's file with its bytecode, which only the
+    same Python minor version runs. MageML names its version in MAGE_WORKER_READER_PYTHON:
+    a worker on Python 3.12 sent such objects to MageML on 3.14, and MageML's block process
+    crashed (a segmentation fault) when it called one of their methods.
+    """
+    reader = (os.environ.get('MAGE_WORKER_READER_PYTHON') or '').strip()
+    mine = f'{sys.version_info.major}.{sys.version_info.minor}'
+    if reader and reader != mine:
+        raise TypeError(
+            f'its values are objects of a class defined in the block\'s file, which can go only '
+            f'to the same Python version: this worker runs Python {mine}, MageML runs Python '
+            f'{reader}. Define the class in a module both import, or give the worker Python '
+            f'{reader}') from error
 
 
 def _cloudpickle():

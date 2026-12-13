@@ -6,6 +6,7 @@ becomes (Q1 in the plan; I-983 was found this way by hand).
 """
 import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,12 @@ WORKER_DOCUMENTED = {
 REFUSED = {
     'generator': 'list(...)',
 }
+# The workers' Python (write_worker below).
+WORKER_PYTHON = (3, 12)
+if sys.version_info[:2] != WORKER_PYTHON:
+    # A class defined in the block's file crosses with its bytecode, which only the same
+    # Python runs: MageML on another version crashed reading it, and the worker now says so.
+    REFUSED['custom_object'] = 'can go only to the same Python version'
 
 SAME = '''
 @transformer
@@ -55,7 +62,7 @@ def project(mage_project, tmp_path_factory):
     for name, dependencies in WORKERS.items():
         folder = Path(mage_project, environments.WORKERS_DIR, name)
         folders.append(folder)
-        write_worker(folder, name, '>=3.12,<3.13', dependencies)
+        write_worker(folder, name, '>=3.12,<3.13', dependencies)  # WORKER_PYTHON
         environments.prepare(environments.named_workers(mage_project)[name], log=lambda _: None)
     yield mage_project
     for folder in folders:

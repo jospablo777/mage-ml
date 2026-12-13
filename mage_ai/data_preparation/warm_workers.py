@@ -143,6 +143,9 @@ def worker_env(repo_path: str, reply_fd: int) -> Dict[str, str]:
     cloudpickle_dir = _cloudpickle_dir()
     if cloudpickle_dir:
         env['MAGE_WORKER_CLOUDPICKLE'] = cloudpickle_dir
+    # The Python that reads the worker's outputs: a class pickled with its bytecode goes only
+    # to the same version (worker._same_python_as_the_reader).
+    env['MAGE_WORKER_READER_PYTHON'] = f'{sys.version_info.major}.{sys.version_info.minor}'
     # A run on the engine's job worker has its protocol descriptor named here; this worker
     # reads its requests on stdin.
     env.pop('MAGE_WORKER_REQUEST_FD', None)
