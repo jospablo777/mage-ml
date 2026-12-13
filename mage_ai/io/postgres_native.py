@@ -167,6 +167,9 @@ def connection_settings(settings: Dict, host: str, port) -> Optional[Dict[str, s
         POSTGRES_SSLMODE=settings.get('sslmode'),
         POSTGRES_SSLROOTCERT=settings.get('sslrootcert'),
         POSTGRES_OPTIONS=settings.get('options'),
+        # Without them the Rust client uses the Python client's defaults too: on, 300 s.
+        POSTGRES_KEEPALIVES=settings.get('keepalives'),
+        POSTGRES_KEEPALIVES_IDLE=settings.get('keepalives_idle'),
     )
     return {key: str(value) for key, value in profile.items() if value not in (None, '')}
 

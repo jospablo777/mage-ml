@@ -123,6 +123,11 @@ impl Postgres {
         if let Some(options) = get("POSTGRES_OPTIONS") {
             config.options(options);
         }
+        keepalives(
+            &mut config,
+            get("POSTGRES_KEEPALIVES"),
+            get("POSTGRES_KEEPALIVES_IDLE"),
+        )?;
         let tls = Tls::from_settings(get("POSTGRES_SSLMODE"), get("POSTGRES_SSLROOTCERT"))?;
         Self::open(config, &tls, get("POSTGRES_SCHEMA").map(str::to_string))
     }
@@ -1384,9 +1389,47 @@ fn encode_array(element: &Writer, items: &Series, out: &mut Vec<u8>) -> Result<(
     Ok(())
 }
 
+/// TCP keepalives as MageML's Python client sets them (`io/postgres.py`): on unless
+/// `keepalives` is 0, the first probe after `keepalives_idle` seconds without traffic, 300
+/// by default. The crate's default waits 2 hours, so a load from a server gone without a
+/// reset (a failover, a dropped network) waited about 2 h 11 min on Linux, where the
+/// Python client gives up after about 16 minutes.
+fn keepalives(config: &mut Config, on: Option<&str>, idle: Option<&str>) -> Result<()> {
+    config.keepalives(on.is_none_or(|value| value.trim() != "0"));
+    let seconds = match idle {
+        Some(value) => value
+            .trim()
+            .parse::<u64>()
+            .context("POSTGRES_KEEPALIVES_IDLE is not a number of seconds")?,
+        None => 300,
+    };
+    config.keepalives_idle(std::time::Duration::from_secs(seconds));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keepalives_are_the_python_client_s() {
+        let config = |on, idle| {
+            let mut config = Config::new();
+            keepalives(&mut config, on, idle).map(|()| config)
+        };
+        let default = config(None, None).unwrap();
+        assert!(default.get_keepalives());
+        assert_eq!(default.get_keepalives_idle().as_secs(), 300);
+        assert_eq!(
+            config(Some("1"), Some("30"))
+                .unwrap()
+                .get_keepalives_idle()
+                .as_secs(),
+            30
+        );
+        assert!(!config(Some("0"), None).unwrap().get_keepalives());
+        assert!(config(None, Some("soon")).is_err());
+    }
 
     #[test]
     fn tls_modes_are_libpq_s() {
