@@ -85,3 +85,46 @@ class CgroupsTest(unittest.TestCase):
                       message)
         with patch.object(cgroups, 'oom_kills', return_value=2):
             self.assertIn('may run out of memory', scheduler._crash_cause(dict(oom_kills=2)))
+
+
+class CpuLimitTest(CgroupsTest):
+    """A CPU quota (docker --cpus, a Kubernetes CPU limit, systemd's CPUQuota) leaves the
+    affinity at every CPU of the host: a project's resources counted 32 CPUs in a group
+    allowed 2 (Linux campaign, L-069)."""
+
+    def test_the_lowest_quota_on_the_way_up_counts(self):
+        self.tree('/kubepods.slice/pod.slice/cri.scope', {
+            'kubepods.slice/cpu.max': 'max 100000',
+            'kubepods.slice/pod.slice/cpu.max': '250000 100000',
+            'kubepods.slice/pod.slice/cri.scope/cpu.max': 'max 100000',
+        })
+        self.assertEqual(cgroups.cpu_limit(), 2.5)
+
+    def test_no_quota_is_none(self):
+        self.tree('/user.slice', {'user.slice/cpu.max': 'max 100000'})
+        self.assertIsNone(cgroups.cpu_limit())
+
+    def test_cgroup_v1_reads_the_cfs_quota(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name) / 'cgroup'
+        (root / 'cpu' / 'docker' / 'abc').mkdir(parents=True)
+        (root / 'cpu' / 'docker' / 'abc' / 'cpu.cfs_quota_us').write_text('150000')
+        (root / 'cpu' / 'docker' / 'abc' / 'cpu.cfs_period_us').write_text('100000')
+        proc = Path(folder.name) / 'proc_cgroup'
+        proc.write_text('12:cpu,cpuacct:/docker/abc\n9:memory:/docker/abc\n')
+        with patch.object(cgroups, 'CGROUP_ROOT', root), patch.object(cgroups, 'PROC_CGROUP', proc):
+            self.assertEqual(cgroups.cpu_limit(), 1.5)
+
+    def test_the_project_counts_the_cpus_it_may_use(self):
+        from mage_ai.orchestration import resources
+
+        self.tree('/user.slice/mage.scope', {'user.slice/mage.scope/cpu.max': '200000 100000'})
+        with patch('os.sched_getaffinity', return_value=set(range(32)), create=True):
+            self.assertEqual(resources._host_cpus(), 2)
+        self.tree('/user.slice/mage.scope', {'user.slice/mage.scope/cpu.max': '50000 100000'})
+        with patch('os.sched_getaffinity', return_value=set(range(32)), create=True):
+            self.assertEqual(resources._host_cpus(), 1)
+        self.tree('/user.slice/mage.scope', {'user.slice/mage.scope/cpu.max': 'max 100000'})
+        with patch('os.sched_getaffinity', return_value={0, 1, 2, 3}, create=True):
+            self.assertEqual(resources._host_cpus(), 4)

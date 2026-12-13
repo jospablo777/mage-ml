@@ -33,6 +33,7 @@ A block that declares no memory but used much in its last runs (block_run.metric
 (learned_request), so heavy blocks that declare nothing do not start together and run the
 host out of memory. `learn_memory: false` in the project's resources turns it off.
 """
+import math
 import os
 import re
 import threading
@@ -163,11 +164,19 @@ def _host_memory() -> int:
 
 
 def _host_cpus() -> int:
-    # The CPUs this process may run on (a container's or a cgroup's set on Linux).
+    """The CPUs this process may use: the ones it may run on (a container's or a cgroup's
+    set on Linux), fewer when its group has a CPU quota. With a quota of 2 CPUs on a host of
+    32, blocks were admitted as if 32 were there."""
+    from mage_ai.shared import cgroups
+
     try:
-        return len(os.sched_getaffinity(0))
+        count = len(os.sched_getaffinity(0))
     except AttributeError:
-        return os.cpu_count() or 0
+        count = os.cpu_count() or 0
+    limit = cgroups.cpu_limit()
+    if limit:
+        count = min(count, max(1, math.ceil(limit))) if count else max(1, math.ceil(limit))
+    return count
 
 
 def policy_of(repo_config) -> Policy:

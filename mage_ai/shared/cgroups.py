@@ -75,3 +75,27 @@ def oom_kills() -> Optional[int]:
         if key == 'oom_kill' and count.isdigit():
             return int(count)
     return None
+
+
+def cpu_limit() -> Optional[float]:
+    """The lowest CPU quota from this process's group up to the root, in CPUs (2.5 for
+    "250000 100000"); None without one. A quota (docker --cpus, a Kubernetes CPU limit,
+    systemd's CPUQuota) leaves the process's CPU affinity at every CPU of the host."""
+    unified = _own('')
+    if unified is not None:
+        found = []
+        directory = unified
+        while True:
+            quota, _, period = (_read(directory / 'cpu.max') or '').partition(' ')
+            if quota.isdigit() and period.isdigit() and int(period) > 0:
+                found.append(int(quota) / int(period))
+            if directory == CGROUP_ROOT or CGROUP_ROOT not in directory.parents:
+                break
+            directory = directory.parent
+        return min(found, default=None)
+    v1 = _own('cpu')
+    if v1 is not None:
+        quota, period = _read(v1 / 'cpu.cfs_quota_us'), _read(v1 / 'cpu.cfs_period_us')
+        if quota and quota.isdigit() and period and period.isdigit() and int(period) > 0:
+            return int(quota) / int(period)
+    return None
