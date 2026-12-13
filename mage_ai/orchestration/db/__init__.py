@@ -40,7 +40,6 @@ if OTEL_EXPORTER_OTLP_ENDPOINT:
 
 if is_test_mage():
     db_connection_url = f'sqlite:///{TEST_DB}'
-    db_kwargs['connect_args']['check_same_thread'] = False
 elif not db_connection_url:
     pg_db_connection_url = get_postgres_connection_url()
 
@@ -58,11 +57,43 @@ elif not db_connection_url:
         else:
             # For new projects, create mage-ai.db in variables dir
             db_connection_url = f'sqlite:///{get_variables_dir()}/mage-ai.db'
-        db_kwargs['connect_args']['check_same_thread'] = False
 
+# A PostgreSQL server that stops answering (a failover, a dropped network) left the
+# scheduler and the server's requests waiting on their sockets for libpq's defaults, about
+# 2 h 11 min on Linux. Probes after 30 s without traffic, every 10 s, three missed: about a
+# minute. A live server answers them during a long query. libpq's parameters, so for the
+# drivers on libpq only; a value in the URL's query wins.
+POSTGRES_KEEPALIVES = dict(keepalives=1, keepalives_idle=30, keepalives_interval=10,
+                           keepalives_count=3)
+LIBPQ_DRIVERS = ('psycopg2', 'psycopg')
+
+
+def connect_args_for(url: str) -> dict:
+    """The connection arguments of the metadata database at url."""
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import ArgumentError
+
+    try:
+        parsed = make_url(url)
+    except (ArgumentError, ValueError):
+        # A password with characters the URL needs quoted; the engine is made again with
+        # it quoted below. Without keepalives, as before.
+        return dict(options='-c timezone=utc') if url.startswith('postgresql') else {}
+    backend = parsed.get_backend_name()
+    if backend == 'sqlite':
+        return dict(check_same_thread=False)
+    if backend != 'postgresql':
+        return {}
+    found = dict(options='-c timezone=utc')
+    if (parsed.get_driver_name() or 'psycopg2') in LIBPQ_DRIVERS:
+        found.update((key, value) for key, value in POSTGRES_KEEPALIVES.items()
+                     if key not in parsed.query)
+    return found
+
+
+db_kwargs['connect_args'] = connect_args_for(db_connection_url)
 if db_connection_url.startswith('postgresql'):
     db_kwargs['pool_size'] = 50
-    db_kwargs['connect_args']['options'] = '-c timezone=utc'
 
 
 def _create_engine(url: str):
