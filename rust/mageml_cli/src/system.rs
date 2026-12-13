@@ -274,8 +274,9 @@ fn scheduler(connection: &mut Connection, project: &Project) -> Item {
 
 fn run_counts(connection: &mut Connection, project: &Project) -> Item {
     let status = text_column(connection, "r.status", false);
+    let count = text_column(connection, "COUNT(*)", false);
     let sql = format!(
-        "SELECT {status}, COUNT(*) FROM pipeline_run r LEFT JOIN pipeline_schedule s ON \
+        "SELECT {status}, {count} FROM pipeline_run r LEFT JOIN pipeline_schedule s ON \
          s.id = r.pipeline_schedule_id WHERE {status} IN ('RUNNING', 'INITIAL', 'running', \
          'initial') AND (s.repo_path IN (?, ?) OR s.repo_path IS NULL) GROUP BY {status}"
     );
@@ -652,7 +653,8 @@ fn metadata_check(project: &Project, given: &str, checks: &mut Vec<Check>) {
 fn database_check(project: &Project, given: &str, checks: &mut Vec<Check>) {
     match db::connect(&project.database) {
         Ok(mut connection) => {
-            let tables = connection.query("SELECT COUNT(*) FROM pipeline_schedule", &[]);
+            let count = text_column(&connection, "COUNT(*)", false);
+            let tables = connection.query(&format!("SELECT {count} FROM pipeline_schedule"), &[]);
             match tables {
                 Ok(_) => checks.push(check("Database", "ok", masked(&project.database), None)),
                 Err(error) => checks.push(check(

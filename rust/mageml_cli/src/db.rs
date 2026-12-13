@@ -148,14 +148,23 @@ impl Connection {
                     Err(error) if missing_table_postgres(&error) => return Ok(Vec::new()),
                     Err(error) => return Err(error.into()),
                 };
-                Ok(rows
-                    .iter()
+                // Every value is read as text (text_column): a column of another type is an
+                // error of the query, not a panic.
+                rows.iter()
                     .map(|row| {
                         (0..row.len())
-                            .map(|i| row.get::<_, Option<String>>(i))
+                            .map(|i| {
+                                row.try_get::<_, Option<String>>(i).map_err(|_| {
+                                    DbError(format!(
+                                        "column {} of a query is {}, not text",
+                                        row.columns()[i].name(),
+                                        row.columns()[i].type_()
+                                    ))
+                                })
+                            })
                             .collect()
                     })
-                    .collect())
+                    .collect()
             }
         }
     }

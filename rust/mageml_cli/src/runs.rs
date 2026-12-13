@@ -307,9 +307,10 @@ fn block_counts(
 ) -> Result<BTreeMap<String, i64>, Outcome> {
     let c = text_column(connection, "pipeline_run_id", false);
     let status = text_column(connection, "status", false);
+    let count = text_column(connection, "COUNT(*)", false);
     let rows = connection
         .query(
-            &format!("SELECT {status}, COUNT(*) FROM block_run WHERE {c} = ? GROUP BY {status}"),
+            &format!("SELECT {status}, {count} FROM block_run WHERE {c} = ? GROUP BY {status}"),
             &[run_id.to_string()],
         )
         .map_err(|e| fail(1, &format!("mage runs: {e}")))?;
