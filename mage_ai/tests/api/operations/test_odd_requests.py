@@ -2,7 +2,10 @@
 Requests the API should refuse, answered as refusals (400, 404), not as failures (500): a
 probe of every resource with odd ids and paging found 98 such 500s (I-871).
 """
+from unittest.mock import patch
+
 from mage_ai.api.operations import constants
+from mage_ai.orchestration.db.models.schedules import PipelineSchedule
 from mage_ai.tests.api.operations.test_base import BaseApiTestCase
 
 
@@ -47,6 +50,23 @@ class OddRequestsTest(BaseApiTestCase):
                     action=constants.LIST, resource=resource, query={key: ['a\x00b']})
                 self.assertEqual(code, 400, response)
                 self.assertIn('NUL', response['error']['message'])
+
+    async def test_a_nul_in_a_path_id_is_a_404(self):
+        """PostgreSQL takes no NUL in text: `/api/pipeline_schedules/%00/pipeline_runs/%00`
+        looked the parent up with it and answered 500 there (Linux campaign). No record has
+        a NUL in its id, so it is answered before any lookup; get_by_id raises as psycopg2
+        does, since SQLite, which these tests use, takes a NUL."""
+        def get_by_id(model_id):
+            if '\x00' in str(model_id):
+                raise ValueError('A string literal cannot contain NUL (0x00) characters.')
+
+        with patch.object(PipelineSchedule, 'get_by_id', side_effect=get_by_id):
+            for parent_id, pk in (('\x00', '\x00'), ('\x00', '1'), ('1', 'a\x00')):
+                with self.subTest(parent_id=parent_id, pk=pk):
+                    code, response = await self.answer(
+                        action=constants.DETAIL, resource='pipeline_runs', pk=pk,
+                        resource_parent='pipeline_schedules', resource_parent_id=parent_id)
+                    self.assertEqual(code, 404, response)
 
     async def test_paging_past_the_database_is_capped(self):
         code, response = await self.answer(

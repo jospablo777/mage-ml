@@ -231,6 +231,16 @@ class BaseOperation:
                     error.message = f'The query value of {key} holds a NUL character.'
                     raise error
 
+    def __check_path_ids(self) -> None:
+        """
+        A NUL character in an id of the path is a 404: no record has one, and PostgreSQL,
+        which takes none in text, answered 500 with the traceback where the parent was
+        looked up (`/api/pipeline_schedules/%00/pipeline_runs/1`).
+        """
+        for value in (self.pk, self.resource_parent_id):
+            if isinstance(value, str) and '\x00' in value:
+                raise ApiError(dict(ApiError.RESOURCE_NOT_FOUND))
+
     def __check_payload_shape(self) -> None:
         """
         A create or update needs a JSON object, and its resource member (`block` for
@@ -470,6 +480,7 @@ class BaseOperation:
 
             self.__check_paging()
             self.__check_query_text()
+            self.__check_path_ids()
             self.__check_payload_shape()
             self.__check_create_requirements()
             self.__check_payload_types()
