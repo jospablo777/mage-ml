@@ -9,6 +9,7 @@ from mage_ai.version_control.models import Branch, Remote
 
 
 class VersionControlBranchResource(VersionControlErrors, AsyncBaseResource):
+    member_parents = ('version_control_projects',)
     @classmethod
     async def collection(self, query: Dict, _meta: Dict, user: User, **kwargs):
         project = parent_of(kwargs, 'version_control_branches', 'version_control_projects')

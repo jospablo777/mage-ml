@@ -1023,6 +1023,17 @@ class BaseOperation:
             )
 
     async def __delete_show_or_update(self) -> BaseResource:
+        if self.resource_parent:
+            allowed = self.__resource_class().member_parents
+            if allowed is not None and singularize(self.resource_parent) not in [
+                singularize(parent) for parent in allowed
+            ]:
+                # As for lists (__create_or_index): before the parent is read.
+                error = dict(ApiError.RESOURCE_NOT_FOUND)
+                error['message'] = (
+                    f'{inflection.humanize(self.resource)} are not found under '
+                    f'{inflection.humanize(self.resource_parent).lower()}.')
+                raise ApiError(error)
         updated_options = await self.__updated_options()
 
         if not self.user:

@@ -71,3 +71,37 @@ class CollectionParentsTest(BaseApiTestCase):
             with self.subTest(path=path):
                 self.assertTrue(allowed is None or parent in allowed, (path, allowed))
         self.assertIsNone(BaseResource.collection_parents)
+
+
+class MemberParentsTest(BaseApiTestCase):
+    """One record under a parent it is not found under: 18 such routes answered 500 with a
+    traceback, such as GET /api/block_runs/<id>/outputs/<pk> ("'BlockRun' object has no
+    attribute 'get_block'")."""
+
+    async def test_a_record_under_another_parent_is_not_found(self):
+        pipeline = create_pipeline_with_blocks('member parents', self.repo_path)
+        schedule = PipelineSchedule.create(name='t', pipeline_uuid=pipeline.uuid)
+        block = next(iter(pipeline.blocks_by_uuid))
+        for resource, parent, parent_id, pk in (
+            ('blocks', 'pipeline_schedules', schedule.id, block),
+            ('outputs', 'pipeline_schedules', schedule.id, block),
+            ('pipeline_execution_frameworks', 'pipelines', pipeline.uuid, 'x'),
+        ):
+            with self.subTest(resource=resource, parent=parent):
+                answer = await BaseOperation(
+                    action=OperationType.DETAIL, resource=resource, pk=pk,
+                    resource_parent=parent, resource_parent_id=parent_id,
+                    user=create_user(_owner=True), query={},
+                ).execute()
+                error = answer.get('error') or {}
+                self.assertEqual(error.get('code'), 404, error)
+
+    async def test_a_block_under_its_pipeline_still_answers(self):
+        pipeline = create_pipeline_with_blocks('member parents ok', self.repo_path)
+        block = next(iter(pipeline.blocks_by_uuid))
+        answer = await BaseOperation(
+            action=OperationType.DETAIL, resource='blocks', pk=block,
+            resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+            user=create_user(_owner=True), query={},
+        ).execute()
+        self.assertNotIn('error', answer, answer)

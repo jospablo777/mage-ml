@@ -96,6 +96,7 @@ def get_state_data_for_blocks(
 
 
 class IntegrationSourceResource(GenericResource):
+    member_parents = ('pipelines',)
     @classmethod
     @safe_db_query
     async def collection(self, query, meta, user, **kwargs):

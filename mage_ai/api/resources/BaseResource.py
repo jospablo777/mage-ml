@@ -40,6 +40,9 @@ class BaseResource(Resource, ResultSetMixIn):
     # pipeline_runs); None for any, () for none. A list reads its parent's model, which
     # another parent's model lacks: under another parent it answered 500 with a traceback.
     collection_parents: Optional[Tuple[str, ...]] = None
+    # The same for one record (GET, PUT, DELETE /api/:parent/:id/:resource/:pk), which its
+    # member reads its parent for: 18 records answered 500 under another parent.
+    member_parents: Optional[Tuple[str, ...]] = None
     # The JSON shape of fields a create or update takes, for fields the code indexes or
     # copies: dict, list, or List[dict] / List[str]. A field of another shape is a 400; a
     # null is let through.

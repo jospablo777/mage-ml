@@ -13,6 +13,7 @@ from mage_ai.shared.utils import clean_name
 
 
 class InteractionResource(GenericResource):
+    member_parents = ('pipeline_interactions',)
     collection_parents = ('pipeline_interactions',)
     @classmethod
     @safe_db_query

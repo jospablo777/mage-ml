@@ -4,6 +4,7 @@ from mage_ai.api.resources.mixins.spark import SparkApplicationChild
 
 
 class SparkStageAttemptTaskSummaryResource(GenericResource, SparkApplicationChild):
+    member_parents = ('spark_stages',)
     @classmethod
     async def member(self, pk, user, **kwargs):
         parent_model = kwargs.get('parent_model')
