@@ -112,6 +112,19 @@ class ContainerImageTest(unittest.TestCase):
         runtime = dockerfile.split('AS runtime\n', 1)[1].split('\nFROM ', 1)[0]
         self.assertRegex(runtime, rf'(?m)^(ENV |\s+){CONTAINER_ENV_VAR}=1\b')
 
+    def test_the_frontend_stage_installs_the_yarn_it_runs(self):
+        # Node images from 25 on ship no yarn, so the image stopped building on Node 26
+        # ("yarn: not found", 2026-12-08); the development stage copies this stage's yarn.
+        dockerfile = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+        frontend = dockerfile.split('AS frontend\n', 1)[1].split('\nFROM ', 1)[0]
+        install = re.search(
+            r'(?m)^RUN npm install --global --prefix (/opt/yarn-v[\d.]+) yarn@([\d.]+)', frontend)
+        self.assertIsNotNone(install, 'the frontend stage installs yarn with npm')
+        folder, version = install.groups()
+        self.assertEqual(folder, f'/opt/yarn-v{version}')
+        self.assertLess(install.start(), frontend.index('yarn install'))
+        self.assertIn(f'COPY --from=frontend {folder} {folder}', dockerfile)
+
     def test_each_stage_that_pipes_sets_pipefail(self):
         # hadolint (lint_docker_image.yml) checks each stage alone: SHELL inherited from an
         # earlier stage does not count, and DL4006 failed every pull request that changed

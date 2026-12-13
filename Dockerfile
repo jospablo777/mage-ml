@@ -1,6 +1,9 @@
 FROM node:26-bookworm-slim AS frontend
 WORKDIR /build/mage_ai/frontend
 ENV NEXT_TELEMETRY_DISABLED=1
+# Node images ship no yarn from Node 25 on; the development stage copies this folder.
+RUN npm install --global --prefix /opt/yarn-v1.22.22 yarn@1.22.22 && \
+    ln -s /opt/yarn-v1.22.22/bin/yarn /usr/local/bin/yarn
 COPY mage_ai/frontend/package.json mage_ai/frontend/yarn.lock ./
 RUN yarn install --frozen-lockfile --non-interactive
 COPY mage_ai/frontend ./
