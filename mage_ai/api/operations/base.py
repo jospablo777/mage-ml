@@ -217,6 +217,20 @@ class BaseOperation:
                 number = 0
             self.meta[key] = max(min(number, 2**31 - 1), -(2**31))
 
+    def __check_query_text(self) -> None:
+        """
+        A NUL character in a query value is a 400: PostgreSQL takes none in text, and lists
+        filtered by it (pipeline_uuid, a trigger's name) answered 500 with the traceback.
+        """
+        for key, values in (self.query or {}).items():
+            for value in values if isinstance(values, list) else [values]:
+                if isinstance(value, bytes):
+                    value = value.decode(errors='replace')
+                if isinstance(value, str) and '\x00' in value:
+                    error = ApiError(dict(ApiError.RESOURCE_INVALID))
+                    error.message = f'The query value of {key} holds a NUL character.'
+                    raise error
+
     def __check_payload_shape(self) -> None:
         """
         A create or update needs a JSON object, and its resource member (`block` for
@@ -455,6 +469,7 @@ class BaseOperation:
             already_validated = False
 
             self.__check_paging()
+            self.__check_query_text()
             self.__check_payload_shape()
             self.__check_create_requirements()
             self.__check_payload_types()

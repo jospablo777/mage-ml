@@ -36,6 +36,18 @@ class OddRequestsTest(BaseApiTestCase):
         await operation.execute()
         self.assertEqual(operation.meta['_offset'], 0)
 
+    async def test_a_nul_in_a_query_value_is_a_400(self):
+        """PostgreSQL takes no NUL in text: `pipeline_uuid=%00` on the runs list, and the
+        same on the triggers list, answered 500 there (Linux campaign)."""
+        for resource, key in (('pipeline_runs', 'pipeline_uuid'),
+                              ('pipeline_runs', 'pipeline_uuid[]'),
+                              ('pipeline_schedules', 'name')):
+            with self.subTest(resource=resource, key=key):
+                code, response = await self.answer(
+                    action=constants.LIST, resource=resource, query={key: ['a\x00b']})
+                self.assertEqual(code, 400, response)
+                self.assertIn('NUL', response['error']['message'])
+
     async def test_paging_past_the_database_is_capped(self):
         code, response = await self.answer(
             action=constants.LIST, resource='pipeline_runs',
