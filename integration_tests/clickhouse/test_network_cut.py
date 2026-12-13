@@ -35,9 +35,13 @@ def test_the_destination_writes_every_row_once_through_a_cut(
         command = [singer_binary(), 'singer', 'destination', 'clickhouse', '--log_to_stdout',
                    '1', '--config_json', json.dumps(config),
                    '--input_file_path', lines(tmp_path / 'in.jsonl'), '--state', state]
-        result, during = run_through_cut(command, toxiproxy_url, proxy, after=0.3)
-    assert during, 'the write ended before the cut: write more rows'
+        # At the first batch the sink writes ("Draining"), not 0.3 s after the start: the
+        # destination takes about a second to start, so the cut fell before any insert, and a
+        # run that failed at once read as "the write ended before the cut".
+        result, during = run_through_cut(command, toxiproxy_url, proxy, after=0,
+                                         when='Draining')
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-2000:]
+    assert during, 'no batch was written: ' + result.stdout[-2000:]
     count, distinct = ch.query('SELECT count(), uniqExact(id) FROM orders').result_rows[0]
     assert (count, distinct) == (ROWS, ROWS)
     assert json.loads(state.read_text()) == {'bookmarks': {'orders': {'id': ROWS - 1}}}
