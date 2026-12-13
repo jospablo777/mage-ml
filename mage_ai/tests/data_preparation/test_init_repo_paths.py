@@ -39,3 +39,60 @@ class InitRepoPathsTest(unittest.TestCase):
         for entry in ('.mage/build/', '.mage/reports/', '.mage/apps/', '.mage/sharing/',
                       '.mage/*.lock', '.variables/'):
             self.assertIn(entry, ignored)
+
+
+class InitRepoModesTest(unittest.TestCase):
+    """A new project's files take their modes from the user's umask, as files the user makes
+    do: the template's own modes made io_config.yaml, where credentials go, readable by every
+    user of the host under umask 077."""
+
+    def modes(self, root: Path):
+        found = {}
+        for folder, folders, files in os.walk(root):
+            for name in folders + files:
+                path = Path(folder, name)
+                found[path.relative_to(root).as_posix()] = os.stat(path).st_mode & 0o777
+        found['.'] = os.stat(root).st_mode & 0o777
+        return found
+
+    def init_with_umask(self, umask: int, work: str) -> Path:
+        previous = os.umask(umask)
+        try:
+            repo_manager.init_repo(os.path.join(work, 'project'))
+        finally:
+            os.umask(previous)
+        return Path(work, 'project')
+
+    def test_umask_077_keeps_the_project_private(self):
+        with tempfile.TemporaryDirectory() as work:
+            project = self.init_with_umask(0o077, work)
+            modes = self.modes(project)
+        open_to_others = {path: oct(mode) for path, mode in modes.items() if mode & 0o077}
+        self.assertEqual(open_to_others, {})
+        self.assertEqual(modes['io_config.yaml'], 0o600)
+        self.assertEqual(modes['.'], 0o700)
+
+    def test_umask_022_gives_no_group_write(self):
+        with tempfile.TemporaryDirectory() as work:
+            modes = self.modes(self.init_with_umask(0o022, work))
+        group_writable = {path: oct(mode) for path, mode in modes.items() if mode & 0o022}
+        self.assertEqual(group_writable, {})
+        self.assertEqual(modes['metadata.yaml'], 0o644)
+
+    def test_a_read_only_template_gives_files_the_owner_can_change(self):
+        from mage_ai.data_preparation.templates.utils import copy_template_directory
+
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work, 'template')
+            Path(source, 'folder').mkdir(parents=True)
+            Path(source, 'folder', 'block.py').write_text('x = 1\n')
+            for path in (Path(source, 'folder', 'block.py'), Path(source, 'folder'), source):
+                path.chmod(0o555 if path.is_dir() else 0o444)
+            try:
+                copy_template_directory(str(source), str(Path(work, 'project')))
+                Path(work, 'project', 'folder', 'block.py').write_text('x = 2\n')
+                Path(work, 'project', 'folder', 'new.py').write_text('')
+            finally:
+                for path in (source, Path(source, 'folder')):
+                    path.chmod(0o755)
+

@@ -1,11 +1,9 @@
 import jinja2
 import os
-import stat
 import shutil
 
 from typing import Dict
 
-from mage_ai.shared.io import chmod
 
 template_env = jinja2.Environment(
     loader=jinja2.FileSystemLoader(os.path.dirname(__file__)),
@@ -31,11 +29,18 @@ def copy_template_directory(template_path: str, dest_path: str) -> None:
     )
     if not os.path.exists(template_path):
         raise IOError(f'Could not find templates for {template_path}.')
-    # Copied with today's times: copytree's copy2 kept the templates' months-old access and
-    # change times, and cleaners that remove files unread for days (macOS's dirhelper in the
-    # temporary folder) removed a new project's files the first night (I-906).
-    shutil.copytree(template_path, dest_path, copy_function=shutil.copy)
-    chmod(dest_path, stat.S_IRWXU)
+    # Made as new files, with today's times and the modes the user's umask gives: copytree's
+    # copy2 kept the templates' months-old times, and cleaners that remove files unread for
+    # days (macOS's dirhelper in the temporary folder) removed a new project's files the first
+    # night (I-906); copied modes made io_config.yaml, where credentials go, readable by every
+    # user under umask 077, and read-only where MageML is installed read-only.
+    os.makedirs(dest_path)
+    for folder, folders, files in os.walk(template_path):
+        target = os.path.join(dest_path, os.path.relpath(folder, template_path))
+        for name in folders:
+            os.makedirs(os.path.join(target, name))
+        for name in files:
+            shutil.copyfile(os.path.join(folder, name), os.path.join(target, name))
 
 
 def read_template_file(template_path: str) -> jinja2.Template:
