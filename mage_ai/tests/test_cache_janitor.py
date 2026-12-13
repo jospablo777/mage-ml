@@ -71,3 +71,32 @@ class CacheJanitorTest(unittest.TestCase):
                 patch.object(janitor, '_gh'), patch.object(janitor, 'datetime') as clock:
             clock.now.return_value = NOW
             self.assertEqual(janitor.main(['--repo', 'o/r', '--budget-gb', '8']), 1)
+
+    def test_over_the_budget_superseded_entries_go_within_their_day(self):
+        # Three pushes in a day that changed the Rust sources: two superseded entries of
+        # each family were still within their day (2026-12-13, 32.5 GB on a 25 GB budget).
+        caches = [
+            cache(1, 'v0-rust-rust-Linux-x64-58678323-306784ca', 1, 3.85),
+            cache(2, 'v0-rust-rust-Linux-x64-58678323-f69dc788', 5, 3.83),
+            cache(3, 'rust-blocks-Linux-1.98.0-e1339634196341f07039742cf834f2664e4a-pg', 2, 4.07),
+            cache(4, 'rust-blocks-Linux-1.98.0-0369fbf00b622bd1a5d08c8c5bf2ba41fd57-pg', 6, 3.76),
+            cache(5, 'rust-blocks-Linux-1.98.0-659a67cf785f902888f59e9d9f6c530b8c7f-pg', 8, 3.34),
+        ]
+        deleted = []
+        with patch.object(janitor, 'list_caches', return_value=caches), \
+                patch.object(janitor, '_gh', side_effect=lambda args: deleted.append(args[-1])), \
+                patch.object(janitor, 'datetime') as clock:
+            clock.now.return_value = NOW
+            code = janitor.main(['--repo', 'o/r', '--budget-gb', '12'])
+        # Oldest first until it fits: 5 (3.34) then 4 (3.76) leave 11.75 GB.
+        self.assertEqual(deleted, ['repos/o/r/actions/caches/5', 'repos/o/r/actions/caches/4'])
+        self.assertEqual(code, 0)
+        # The newest entry of a family is never deleted, even over the budget.
+        with patch.object(janitor, 'list_caches', return_value=caches), \
+                patch.object(janitor, '_gh', side_effect=lambda args: deleted.append(args[-1])), \
+                patch.object(janitor, 'datetime') as clock:
+            clock.now.return_value = NOW
+            deleted.clear()
+            self.assertEqual(janitor.main(['--repo', 'o/r', '--budget-gb', '5']), 1)
+        self.assertNotIn('repos/o/r/actions/caches/1', deleted)
+        self.assertNotIn('repos/o/r/actions/caches/3', deleted)
