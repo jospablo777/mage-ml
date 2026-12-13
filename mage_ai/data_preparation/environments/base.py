@@ -180,12 +180,24 @@ _ESCAPES = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]')
 
 def _uv() -> str:
     uv = shutil.which('uv')
-    if uv is None:
-        raise PipelineEnvironmentError(
-            'Pipeline environments are built with uv, which is not installed: '
-            'https://docs.astral.sh/uv/ (the Mage Docker image has it).'
-        )
-    return uv
+    if uv is not None:
+        return uv
+    # Not on PATH, as in a systemd service, whose PATH has no ~/.local/bin: beside this
+    # Python (the uv package), then where uv's installers put it.
+    name = 'uv.exe' if os.name == 'nt' else 'uv'
+    home = Path.home()
+    folders = [Path(sys.executable).parent]
+    if os.getenv('XDG_BIN_HOME'):
+        folders.append(Path(os.environ['XDG_BIN_HOME']))
+    folders += [home / '.local' / 'bin', home / '.cargo' / 'bin']
+    for folder in folders:
+        candidate = folder / name
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    raise PipelineEnvironmentError(
+        'Pipeline environments are built with uv, which is not installed: '
+        'https://docs.astral.sh/uv/ (the Mage Docker image has it).'
+    )
 
 
 def _uv_version() -> str:
