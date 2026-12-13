@@ -42,3 +42,23 @@ test('a typed run variable added in the settings is saved', async ({ page }) => 
     await api.deletePipelineAndFiles(uuid);
   }
 });
+
+// A row with only a switch gave the switch three quarters of the row, so the title and its
+// help text wrapped into a column a quarter wide, one word or two per line.
+test('a setting with a switch has the row for its text', async ({ page }) => {
+  await page.setViewportSize({ height: 768, width: 1024 });
+  const uuid = await api.createPipeline(`ui_switch_${SUFFIX}`);
+  try {
+    await page.goto(`/pipelines/${uuid}/settings`);
+    const title = page.getByText('Run pipeline in a single process', { exact: true });
+    await expect(title).toBeVisible({ timeout: 30_000 });
+    const lines = await title.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
+    });
+    expect(lines).toBe(1);
+  } finally {
+    await api.deletePipelineAndFiles(uuid);
+  }
+});

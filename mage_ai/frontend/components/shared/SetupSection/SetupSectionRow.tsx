@@ -117,7 +117,11 @@ function SetupSectionRow({
           {description && typeof description !== 'string' && description}
         </FlexContainer>
 
-        <Flex flex={inputFlex} justifyContent="flex-end">
+        {/* A switch alone takes its own width; the title and description take the rest. */}
+        <Flex
+          flex={toggleSwitch && !children && !textInput && !selectInput ? 'none' : inputFlex}
+          justifyContent="flex-end"
+        >
           {children}
 
           {textInputMemo}
