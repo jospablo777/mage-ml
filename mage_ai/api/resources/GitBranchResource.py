@@ -100,9 +100,20 @@ class GitBranchResource(GenericResource):
             **kwargs,
         )
 
+    @staticmethod
+    def branch_name(payload) -> str:
+        """The branch to switch to or make. Without one, git ran `git switch -c` with no
+        value and the API answered with its error and a traceback."""
+        name = payload.get('name')
+        if not isinstance(name, str) or not name.strip() or name.startswith('-'):
+            error = ApiError.RESOURCE_INVALID.copy()
+            error.update(dict(message='A branch needs a name, not starting with "-".'))
+            raise ApiError(error)
+        return name
+
     @classmethod
     def create(self, payload, user, **kwargs):
-        branch = payload.get('name')
+        branch = self.branch_name(payload)
         remote = payload.get('remote')
         git_manager = self.get_git_manager(user=user)
         git_manager.switch_branch(branch, remote=remote)

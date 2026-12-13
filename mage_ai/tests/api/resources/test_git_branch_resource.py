@@ -51,3 +51,25 @@ class GitBranchResourceTest(TestCase):
         resource, longest_gap = asyncio.run(scenario())
         self.assertEqual(resource.model['name'], 'main')
         self.assertLess(longest_gap, 0.2)
+
+
+class GitBranchNameTest(TestCase):
+    def test_a_branch_needs_a_name_before_git_runs(self):
+        """POST /api/git_branches without a name ran `git switch -c` with no value and
+        answered with git's error and a traceback, as a 500 (Linux campaign, L-063)."""
+        from mage_ai.api.errors import ApiError
+        from mage_ai.api.resources.GitCustomBranchResource import (
+            GitCustomBranchResource,
+        )
+
+        for resource in (GitBranchResource, GitCustomBranchResource):
+            for payload in ({}, {'name': ''}, {'name': '  '}, {'name': None}, {'name': 3},
+                            {'name': '-c'}):
+                with self.subTest(resource.__name__, payload=payload), \
+                        patch.object(resource, 'get_git_manager') as manager, \
+                        patch.object(resource, 'get_oauth_config', create=True,
+                                     return_value=(None, None, None, None)):
+                    with self.assertRaises(ApiError) as raised:
+                        resource.create(payload, None)
+                    self.assertEqual(raised.exception.code, 400)
+                    manager.assert_not_called()

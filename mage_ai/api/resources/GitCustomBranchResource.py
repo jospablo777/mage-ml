@@ -19,7 +19,7 @@ class GitCustomBranchResource(GitBranchResource):
 
     @classmethod
     def create(cls, payload, user, **kwargs):
-        branch = payload.get('name')
+        branch = cls.branch_name(payload)
         remote = payload.get('remote')
 
         token, _, url, config_overwrite = cls.get_oauth_config(
