@@ -3,6 +3,7 @@ from mage_ai.api.resources.GenericResource import GenericResource
 from mage_ai.data_preparation.models.global_data_product import GlobalDataProduct
 from mage_ai.settings.repo import get_repo_path
 from mage_ai.shared.hash import ignore_keys
+from mage_ai.shared.utils import clean_name
 
 
 class GlobalDataProductResource(GenericResource):
@@ -29,6 +30,14 @@ class GlobalDataProductResource(GenericResource):
     def create(self, payload, user, **kwargs):
         repo_path = get_repo_path(user=user)
         uuid = payload.get('uuid')
+        if not isinstance(uuid, str) or not uuid.strip():
+            # Saved without one, a product named null broke every create after it.
+            error = ApiError.RESOURCE_INVALID.copy()
+            error.update(dict(message='A global data product needs a uuid, its name.'))
+            raise ApiError(error)
+        # The name the model saves it under: checked as typed, "Sales Daily" replaced an
+        # existing sales_daily.
+        uuid = clean_name(uuid)
         if GlobalDataProduct.get(uuid, repo_path):
             error = ApiError.RESOURCE_INVALID.copy()
             error.update(
