@@ -84,3 +84,28 @@ class MetadataWatchTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MetadataWatchUnavailableTest(unittest.TestCase):
+    def test_no_inotify_instance_left_does_not_stop_the_server(self):
+        """With the user's inotify instances used up (editors take many; 128 is a common
+        default), watchdog raised OSError and `mage start` exited with a traceback. The
+        server starts; changes to metadata.yaml made outside MageML apply on a restart."""
+        import errno
+        import io
+        from contextlib import redirect_stdout
+
+        class Exhausted:
+            def schedule(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                raise OSError(errno.EMFILE, 'inotify instance limit reached')
+
+        with tempfile.TemporaryDirectory() as folder, \
+                patch('mage_ai.server.file_observer.Observer', Exhausted), \
+                redirect_stdout(io.StringIO()) as printed:
+            observer = watch_metadata(os.path.join(folder, 'metadata.yaml'))
+        self.assertIsNone(observer)
+        self.assertIn('inotify instance limit reached', printed.getvalue())
+        self.assertIn('restart', printed.getvalue())

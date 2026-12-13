@@ -7,6 +7,7 @@ every save that replaces the file: MageML's own saves rename a complete new file
 file and reported nothing more; macOS's FSEvents reports nothing for a watch on a single file.
 """
 import os
+from typing import Optional
 
 from watchdog.events import (
     EVENT_TYPE_CREATED,
@@ -46,13 +47,22 @@ class MetadataEventHandler(FileSystemEventHandler):
             update_settings_on_metadata_change()
 
 
-def watch_metadata(metadata_file: str) -> Observer:
-    """Starts an observer that reloads settings when metadata_file changes."""
+def watch_metadata(metadata_file: str) -> Optional[Observer]:
+    """Starts an observer that reloads settings when metadata_file changes; None when the
+    system gives no watch. On Linux the user's inotify instances can be used up (editors
+    take many, and 128 is a common limit): the server starts without the watch, as `mage
+    start` exited with a traceback for it."""
     observer = Observer()
-    observer.schedule(
-        MetadataEventHandler(metadata_file),
-        path=os.path.dirname(os.path.realpath(metadata_file)),
-        recursive=False,
-    )
-    observer.start()
+    try:
+        observer.schedule(
+            MetadataEventHandler(metadata_file),
+            path=os.path.dirname(os.path.realpath(metadata_file)),
+            recursive=False,
+        )
+        observer.start()
+    except OSError as error:
+        print(f'[WARNING] MageML cannot watch {metadata_file} for changes ({error}): a change '
+              'made outside MageML applies when the server restarts. On Linux, more inotify '
+              'instances: sudo sysctl fs.inotify.max_user_instances=1024')
+        return None
     return observer
