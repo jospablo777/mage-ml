@@ -382,8 +382,10 @@ pub fn binary_copy(frame: &DataFrame) -> Result<(Vec<String>, Vec<u8>)> {
 /// - `verify-ca`: the certificate must chain to a trusted root;
 /// - `verify-full`: and name the host.
 ///
-/// Trusted roots are Mozilla's plus the PEM file in `POSTGRES_SSLROOTCERT` (or PGSSLROOTCERT),
-/// for a private CA such as Amazon RDS's. `POSTGRES_SSLMODE` falls back to PGSSLMODE.
+/// Trusted roots, as libpq: the PEM file in `POSTGRES_SSLROOTCERT` (or PGSSLROOTCERT) alone
+/// when one is given, for a private CA such as Amazon RDS's; for `verify-ca` without one,
+/// `~/.postgresql/root.crt`; otherwise Mozilla's (`system` names them and checks the host).
+/// `POSTGRES_SSLMODE` falls back to PGSSLMODE.
 #[derive(Debug, Clone, PartialEq)]
 struct Tls {
     mode: postgres::config::SslMode,
@@ -462,7 +464,7 @@ fn take_parameter(url: &str, name: &str) -> (String, Option<String>) {
 mod tls {
     use std::sync::Arc;
 
-    use anyhow::{Context as _, Result};
+    use anyhow::Result;
     use rustls::client::WebPkiServerVerifier;
     use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
@@ -483,20 +485,8 @@ mod tls {
         root_file: Option<&str>,
     ) -> Result<tokio_postgres_rustls::MakeRustlsConnect> {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let mut roots = RootCertStore {
-            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-        };
-        if let Some(path) = root_file {
-            let certificates = CertificateDer::pem_file_iter(path)
-                .with_context(|| format!("could not read the root certificates in {path}"))?;
-            for certificate in certificates {
-                let certificate =
-                    certificate.with_context(|| format!("{path} is not a PEM certificate"))?;
-                roots
-                    .add(certificate)
-                    .with_context(|| format!("{path} holds a certificate rustls can't use"))?;
-            }
-        }
+        let (check, roots) =
+            trusted_roots(check, root_file, default_root_file()).map_err(anyhow::Error::msg)?;
         let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()?;
         let config = if check == Check::Full {
@@ -515,6 +505,53 @@ mod tls {
                 .with_no_client_auth()
         };
         Ok(tokio_postgres_rustls::MakeRustlsConnect::new(config))
+    }
+
+    /// The certificates a check trusts, as libpq: those of the root file alone when one is
+    /// given (`sslrootcert`); for `verify-ca` without one, libpq's `~/.postgresql/root.crt`
+    /// (`default_file`); otherwise the public certificate authorities. `sslrootcert=system` is
+    /// the public ones with the name checked, as libpq makes it. `verify-ca` against the public
+    /// authorities passed any publicly trusted certificate, whatever its name (I-1051).
+    fn trusted_roots(
+        check: Check,
+        root_file: Option<&str>,
+        default_file: Option<String>,
+    ) -> Result<(Check, RootCertStore), String> {
+        let public = || RootCertStore {
+            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+        };
+        let path = match root_file {
+            Some("system") => return Ok((Check::Full, public())),
+            Some(path) => path.to_owned(),
+            None if check == Check::Chain => default_file.ok_or_else(|| {
+                "sslmode=verify-ca checks the server's certificate against the root certificates \
+                 of sslrootcert, which is not given, and ~/.postgresql/root.crt does not exist: \
+                 add sslrootcert=/path/to/ca.pem, or use sslmode=verify-full to trust the public \
+                 certificate authorities"
+                    .to_string()
+            })?,
+            None => return Ok((check, public())),
+        };
+        let mut roots = RootCertStore::empty();
+        let certificates = CertificateDer::pem_file_iter(&path)
+            .map_err(|e| format!("could not read the root certificates in {path}: {e}"))?;
+        for certificate in certificates {
+            let certificate =
+                certificate.map_err(|e| format!("{path} is not a PEM certificate: {e}"))?;
+            roots
+                .add(certificate)
+                .map_err(|e| format!("{path} holds a certificate rustls can't use: {e}"))?;
+        }
+        if roots.is_empty() {
+            return Err(format!("{path} holds no certificate"));
+        }
+        Ok((check, roots))
+    }
+
+    /// libpq's default root certificate file, when it exists.
+    fn default_root_file() -> Option<String> {
+        let path = std::path::Path::new(&std::env::var_os("HOME")?).join(".postgresql/root.crt");
+        path.is_file().then(|| path.to_string_lossy().into_owned())
     }
 
     /// `require` and `verify-ca`: the handshake's signatures are always verified, the
@@ -1457,7 +1494,8 @@ mod tests {
 
     #[test]
     fn tls_connectors_build_for_every_check() {
-        for check in [tls::Check::None, tls::Check::Chain, tls::Check::Full] {
+        // verify-ca without a root file needs one, as libpq does (I-1051).
+        for check in [tls::Check::None, tls::Check::Full] {
             tls::connector(check, None).unwrap();
         }
         let error = tls::connector(tls::Check::Chain, Some("/no/such/ca.pem"))

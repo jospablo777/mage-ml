@@ -31,7 +31,8 @@ def item(text: str, start: str) -> str:
 class PostgresTlsCopyTest(unittest.TestCase):
     def test_the_sdk_checks_certificates_as_the_engine_does(self):
         sdk, engine = SDK_POSTGRES.read_text(), ENGINE_TLS.read_text()
-        for start in ('pub enum Check', 'struct Verifier', 'impl ServerCertVerifier for Verifier'):
+        for start in ('pub enum Check', 'struct Verifier', 'impl ServerCertVerifier for Verifier',
+                      'fn trusted_roots', 'fn default_root_file'):
             with self.subTest(start):
                 self.assertEqual(item(sdk, start), item(engine, start),
                                  f'{start} differs between {SDK_POSTGRES.name} and the '
@@ -39,7 +40,8 @@ class PostgresTlsCopyTest(unittest.TestCase):
 
     def test_the_cli_checks_certificates_as_the_engine_does(self):
         cli, engine = CLI_TLS.read_text(), ENGINE_TLS.read_text()
-        for start in ('pub enum Check', 'struct Verifier', 'impl ServerCertVerifier for Verifier'):
+        for start in ('pub enum Check', 'struct Verifier', 'impl ServerCertVerifier for Verifier',
+                      'fn trusted_roots', 'fn default_root_file'):
             with self.subTest(start):
                 self.assertEqual(item(cli, start), item(engine, start),
                                  f'{start} differs between {CLI_TLS.name} and the engine\'s '

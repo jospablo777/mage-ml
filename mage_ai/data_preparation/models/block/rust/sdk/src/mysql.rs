@@ -496,9 +496,10 @@ impl MySql {
 
     /// Connects with `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER` and `MYSQL_PASSWORD`,
     /// as MageML's Python client does. TLS is off unless `MYSQL_SSL_MODE` asks for it:
-    /// `REQUIRED` encrypts without checking the certificate, `VERIFY_CA` checks that it
-    /// chains to a trusted root (Mozilla's, or the PEM file in `MYSQL_SSL_CA`), and
-    /// `VERIFY_IDENTITY` also checks that it names the host. SSH tunnels
+    /// `REQUIRED` encrypts without checking the certificate and `VERIFY_IDENTITY` checks that
+    /// it chains to a trusted root (Mozilla's, or the PEM file in `MYSQL_SSL_CA`) and names the
+    /// host. `VERIFY_CA` is refused: this client always trusts Mozilla's roots, so without the
+    /// name check any publicly trusted certificate would pass. SSH tunnels
     /// (`MYSQL_CONNECTION_METHOD` `ssh_tunnel`) are not supported here.
     pub fn connect_settings(settings: &HashMap<String, String>) -> Result<Self> {
         let conn = Conn::new(options(settings)?).context("Could not connect to MySQL")?;
@@ -767,9 +768,16 @@ fn options(settings: &HashMap<String, String>) -> Result<OptsBuilder> {
                 .with_danger_accept_invalid_certs(true)
                 .with_danger_skip_domain_validation(true),
         ),
-        Some(mode @ ("VERIFY_CA" | "VERIFY_IDENTITY")) => {
-            let mut options =
-                SslOpts::default().with_danger_skip_domain_validation(mode == "VERIFY_CA");
+        // The mysql crate always trusts the public certificate authorities, so with the
+        // name unchecked any publicly trusted certificate passed (I-1051).
+        Some("VERIFY_CA") => bail!(
+            "MYSQL_SSL_MODE VERIFY_CA can't be checked safely in Rust blocks: the MySQL client \
+             they use always trusts the public certificate authorities, and with the host name \
+             unchecked any publicly trusted certificate would pass. Use VERIFY_IDENTITY (with \
+             MYSQL_SSL_CA for a private CA), or VERIFY_CA from a Python block"
+        ),
+        Some("VERIFY_IDENTITY") => {
+            let mut options = SslOpts::default();
             if let Some(path) = get("MYSQL_SSL_CA") {
                 options = options.with_root_cert_path(Some(std::path::PathBuf::from(path)));
             }
@@ -804,6 +812,22 @@ mod tests {
         let settings = HashMap::from([("MYSQL_HOST".to_string(), "db".to_string())]);
         let options = mysql::Opts::from(options(&settings).unwrap());
         assert_eq!(options.get_tcp_keepalive_time_ms(), Some(300_000));
+    }
+
+    #[test]
+    fn verify_ca_is_refused_since_the_client_trusts_the_public_authorities() {
+        let mut settings = HashMap::from([
+            ("MYSQL_HOST".to_string(), "db".to_string()),
+            ("MYSQL_SSL_MODE".to_string(), "verify_ca".to_string()),
+            ("MYSQL_SSL_CA".to_string(), "/ca.pem".to_string()),
+        ]);
+        let error = options(&settings).err().unwrap().to_string();
+        assert!(error.contains("VERIFY_IDENTITY"), "{error}");
+        settings.insert("MYSQL_SSL_MODE".into(), "verify_identity".into());
+        let options = mysql::Opts::from(options(&settings).unwrap());
+        let ssl = options.get_ssl_opts().unwrap();
+        assert!(!ssl.skip_domain_validation() && !ssl.accept_invalid_certs());
+        assert_eq!(ssl.root_cert_path(), Some(std::path::Path::new("/ca.pem")));
     }
 
     #[test]
