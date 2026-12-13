@@ -58,8 +58,22 @@ class DatabaseResource(BaseResource):
 
         query = self.model_class.query
 
+        # Columns only, a value list as IN: each name went to getattr(Model, name) == value,
+        # so another name answered 500 and a column, whose value comes as a list, failed in
+        # the driver.
+        from sqlalchemy import inspect as sa_inspect
+
+        columns = sorted(a.key for a in sa_inspect(self.model_class).mapper.column_attrs)
         for key, value in query_parameters.items():
-            query = query.filter(getattr(self.model_class, key) == value)
+            if key not in columns:
+                error = ApiError.RESOURCE_INVALID.copy()
+                error.update(message=(
+                    f'Filter by a column ({", ".join(columns)}), not {str(key)[:40]!r}.'
+                ))
+                raise ApiError(error)
+            column = getattr(self.model_class, key)
+            values = value if isinstance(value, list) else [value]
+            query = query.filter(column.in_(values) if len(values) != 1 else column == values[0])
 
         parent_model = kwargs.get('parent_model')
         if parent_model and self.parent_resource():
