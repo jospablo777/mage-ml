@@ -35,7 +35,9 @@ def drop_test_db():
 
 
 def set_up_test_repo(test_case):
-    test_case._test_directory = tempfile.mkdtemp(prefix='mage-tests-')
+    # Resolved, as set_repo_path resolves the project's path: macOS gives /var/... for
+    # /private/var/... (L-048).
+    test_case._test_directory = os.path.realpath(tempfile.mkdtemp(prefix='mage-tests-'))
     test_case.repo_path = os.path.join(test_case._test_directory, 'test')
     Path(test_case.repo_path).mkdir()
     set_repo_path(test_case.repo_path)

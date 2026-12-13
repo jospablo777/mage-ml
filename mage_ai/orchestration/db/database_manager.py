@@ -112,6 +112,20 @@ class DatabaseManager:
             db_connection.start_session()
         with create_db_lock(db_connection.session, DBLocks.MIGRATIONS):
             command.upgrade(alembic_cfg, revision='head')
+            # The project's paths stored through a symbolic link, now resolved (L-048).
+            try:
+                from mage_ai.orchestration.db.models.schedules import (
+                    adopt_resolved_repo_paths,
+                )
+                from mage_ai.settings.repo import get_repo_path
+
+                adopt_resolved_repo_paths(get_repo_path(root_project=True))
+            except Exception as error:
+                db_connection.session.rollback()
+                logging.getLogger(__name__).warning(
+                    'The paths stored through a link to the project were not resolved: %s',
+                    error,
+                )
 
 
 class SqliteDatabaseManager(DatabaseManager):

@@ -51,13 +51,13 @@ def _r_config(project_path: str, environment: Optional[str] = None):
     from mage_ai.data_preparation.models.block.r import runtime
 
     try:
-        config = runtime.r_config(os.path.abspath(project_path), environment)
+        config = runtime.r_config(os.path.realpath(project_path), environment)
     except runtime.REnvironmentError as error:
         print(f'[red]{_e(error)}[/red]')
         raise typer.Exit(code=1)
     if not config.uses_rv:
         print(
-            f'[red]{_e(os.path.abspath(project_path))} has no R environment. Create it with '
+            f'[red]{_e(os.path.realpath(project_path))} has no R environment. Create it with '
             f'`mage r init {_e(project_path)}`.[/red]'
         )
         raise typer.Exit(code=1)
@@ -117,9 +117,9 @@ def r_init(
         print(f'[red]{_e(error)}[/red]')
         raise typer.Exit(code=1)
     if name == block_environments.DEFAULT:
-        directory = Path(os.path.abspath(project_path)) / runtime.R_PROJECT_DIRECTORY
+        directory = Path(os.path.realpath(project_path)) / runtime.R_PROJECT_DIRECTORY
     else:
-        directory = block_environments.folder(os.path.abspath(project_path), 'r', name)
+        directory = block_environments.folder(os.path.realpath(project_path), 'r', name)
     try:
         if install_r and not runtime.has_r_version(r_version):
             print(f'Installing R {_e(r_version)} with rig.')
@@ -169,7 +169,7 @@ def _add_packages(project_path: str, language: str, environment: Optional[str],
     from mage_ai.data_preparation import block_environments
     from mage_ai.data_preparation import language_environments as le
 
-    repo_path = os.path.abspath(project_path)
+    repo_path = os.path.realpath(project_path)
     try:
         name = block_environments.normalized(environment)
         pk = le.environment_id(language, name)
@@ -256,7 +256,7 @@ def rust_init(
     from mage_ai.data_preparation.models.block.rust import workspace
 
     try:
-        created = workspace.init(os.path.abspath(project_path), environment)
+        created = workspace.init(os.path.realpath(project_path), environment)
         if crates:
             text, _ = ep.add_crates(created.cargo_toml.read_text(encoding='utf-8'), crates)
             created.cargo_toml.write_text(text, encoding='utf-8')
@@ -293,7 +293,7 @@ def rust_build(project_path: str = RUST_PROJECT_PATH_DEFAULT):
     """
     from mage_ai.data_preparation.models.block.rust import project
 
-    reports = project.build_all(os.path.abspath(project_path))
+    reports = project.build_all(os.path.realpath(project_path))
     if not reports:
         print('The project has no Rust blocks.')
         return
@@ -322,7 +322,7 @@ def rust_status(
     from mage_ai.data_preparation.models.block.rust import project
 
     try:
-        report = project.status(os.path.abspath(project_path), environment)
+        report = project.status(os.path.realpath(project_path), environment)
     except block_environments.EnvironmentNameError as error:
         print(f'[red]{_e(error)}[/red]')
         raise typer.Exit(code=1)

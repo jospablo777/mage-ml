@@ -47,7 +47,7 @@ def golden_record(
     """
     from mage_ai.orchestration import golden
 
-    pipeline = _run_records_setup(os.path.abspath(project_path), pipeline_uuid)
+    pipeline = _run_records_setup(os.path.realpath(project_path), pipeline_uuid)
     run = _golden_run(pipeline, run_id)
     try:
         document = golden.record(pipeline, run)
@@ -74,7 +74,7 @@ def golden_compare(
     """
     from mage_ai.orchestration import golden
 
-    pipeline = _run_records_setup(os.path.abspath(project_path), pipeline_uuid)
+    pipeline = _run_records_setup(os.path.realpath(project_path), pipeline_uuid)
     run = _golden_run(pipeline, run_id)
     try:
         comparison = golden.compare(pipeline, run, ordered=ordered)

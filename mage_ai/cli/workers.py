@@ -23,7 +23,7 @@ def workers_list(project: str = SERVICE_PROJECT):
     from mage_ai.data_preparation import environments
 
     try:
-        workers = environments.named_workers(os.path.abspath(project))
+        workers = environments.named_workers(os.path.realpath(project))
     except environments.PipelineEnvironmentError as error:
         _service_error(error)
     if not workers:
@@ -48,7 +48,7 @@ def workers_prepare(
     from mage_ai.data_preparation import environments
 
     try:
-        workers = environments.named_workers(os.path.abspath(project))
+        workers = environments.named_workers(os.path.realpath(project))
         chosen = names or list(workers)
         for name in chosen:
             worker = workers.get(environments.normalized_alias(name))
@@ -88,7 +88,7 @@ def workers_new(
     """Adds a Python worker in python_workers/<name>/ from a template, locked and prepared."""
     from mage_ai.data_preparation import environments
 
-    repo = os.path.abspath(project)
+    repo = os.path.realpath(project)
     try:
         folder = environments.new_worker(repo, name, template, label=label)
         typer.echo(f'Wrote {os.path.relpath(folder / "pyproject.toml", repo)}.')
@@ -125,7 +125,7 @@ def workers_assign(
     from mage_ai.data_preparation.models.pipeline import Pipeline
     from mage_ai.orchestration import planning
 
-    repo = os.path.abspath(project)
+    repo = os.path.realpath(project)
     pipeline = Pipeline.get(pipeline_uuid, repo_path=repo, check_if_exists=True)
     if pipeline is None:
         _service_error(f'There is no pipeline {pipeline_uuid} in {repo}.')

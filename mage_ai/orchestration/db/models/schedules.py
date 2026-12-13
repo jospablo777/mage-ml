@@ -2417,3 +2417,32 @@ def _pipeline_run_status_changed(target, value, oldvalue, initiator):
         lineage.pipeline_run_status(target, value)
     if traces.config() is not None:
         traces.pipeline_run_ended(target, value)
+
+
+def adopt_resolved_repo_paths(repo_path: str) -> int:
+    """
+    The paths stored through a symbolic link to this project (or a project in it), changed
+    to their resolved form: the project's path is resolved when it is opened (L-048), so
+    triggers and jobs made through the link were no longer its own. Paths that resolve
+    elsewhere, such as other projects on a shared database, are not changed. The number of
+    rows changed.
+    """
+    real = os.path.realpath(repo_path)
+    changed = 0
+    for model in (PipelineSchedule, GenericJob):
+        stored = [row[0] for row in db_connection.session.query(model.repo_path).distinct()]
+        for path in stored:
+            if not path:
+                continue
+            resolved = os.path.realpath(path)
+            if resolved == path or not (
+                resolved == real or resolved.startswith(real.rstrip(os.sep) + os.sep)
+            ):
+                continue
+            changed += db_connection.session.query(model).filter(
+                model.repo_path == path,
+            ).update({model.repo_path: resolved}, synchronize_session=False)
+    # Ended either way: a read left the session in a transaction, which held a connection
+    # ("idle in transaction" on PostgreSQL) from the start on.
+    db_connection.session.commit()
+    return changed

@@ -35,7 +35,7 @@ def registry_command(project: str = PROJECT, repo: Optional[str] = REPO,
     from mage_ai.feature_stores import parity
 
     try:
-        found = parity.registry(os.path.abspath(project), repo, worker)
+        found = parity.registry(os.path.realpath(project), repo, worker)
     except parity.FeatureStoreError as error:
         _fail(error)
     if as_json:
@@ -67,13 +67,13 @@ def signature_command(service: str = typer.Argument(..., help='the feature servi
     from mage_ai.feature_stores import parity, signatures
 
     try:
-        found = parity.signature(parity.registry(os.path.abspath(project), repo, worker),
+        found = parity.signature(parity.registry(os.path.realpath(project), repo, worker),
                                  service)
     except parity.FeatureStoreError as error:
         _fail(error)
     text = json.dumps(found, indent=2)
     if keep:
-        kept = signatures.save(os.path.abspath(project), found)
+        kept = signatures.save(os.path.realpath(project), found)
         typer.echo(f"Kept the signature of {service} ({found['digest'][:12]}) in "
                    f"{kept['path']}.")
     if save:
@@ -94,7 +94,7 @@ def compare_command(signature: str = typer.Argument(..., help='a saved signature
     with open(signature, encoding='utf-8') as file:
         trained = json.load(file)
     try:
-        current = parity.signature(parity.registry(os.path.abspath(project), repo, worker),
+        current = parity.signature(parity.registry(os.path.realpath(project), repo, worker),
                                    trained['feature_service'])
     except parity.FeatureStoreError as error:
         _fail(error)
@@ -141,7 +141,7 @@ def skew_command(service: str = typer.Argument(..., help='the feature service.')
     from mage_ai.orchestration.previews import _describe
 
     try:
-        result = parity.skew(os.path.abspath(project), service, _entity_rows(entity),
+        result = parity.skew(os.path.realpath(project), service, _entity_rows(entity),
                              repo, worker)
     except parity.FeatureStoreError as error:
         _fail(error)
@@ -169,7 +169,7 @@ def training_set_command(
     from mage_ai.feature_stores import parity
 
     try:
-        result = parity.training_set(os.path.abspath(project), service, entities, out,
+        result = parity.training_set(os.path.realpath(project), service, entities, out,
                                      repo, worker)
     except parity.FeatureStoreError as error:
         _fail(error)

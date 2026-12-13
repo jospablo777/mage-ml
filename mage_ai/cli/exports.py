@@ -96,7 +96,7 @@ def export_spark_stream(
     """
     from mage_ai.pipeline_services import spark_stream
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     _run_records_setup(project_path, pipeline_uuid)
     try:
         folder = spark_stream.export(project_path, pipeline_uuid, output)

@@ -30,7 +30,7 @@ def verify_fusion(
     """
     from mage_ai.settings.repo import set_repo_path
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     set_repo_path(project_path)
     add_project_to_sys_path(project_path)
 
@@ -86,7 +86,7 @@ def project_export(
     from mage_ai.data_preparation import project_archive
     from mage_ai.settings.repo import set_repo_path
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     set_repo_path(project_path)
     try:
         names = [p.strip() for p in pipelines.split(',') if p.strip()]
@@ -115,7 +115,7 @@ def project_import(
     from mage_ai.data_preparation import project_archive
     from mage_ai.settings.repo import set_repo_path
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     set_repo_path(project_path)
     with open(archive, 'rb') as file:
         content = file.read()

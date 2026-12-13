@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 from pathlib import Path
@@ -11,6 +12,8 @@ from mage_ai.settings.platform.utils import project_platform_activated
 from mage_ai.settings.utils import base_repo_dirname, base_repo_path
 from mage_ai.shared.environments import is_test
 from mage_ai.shared.yaml import load_yaml
+
+logger = logging.getLogger(__name__)
 
 MAGE_PROJECT_TYPE_ENV_VAR = 'PROJECT_TYPE'
 MAGE_CLUSTER_TYPE_ENV_VAR = 'CLUSTER_TYPE'
@@ -124,6 +127,12 @@ def add_project_to_sys_path(repo_path: str) -> None:
 
 
 def set_repo_path(repo_path: str) -> None:
+    # One project, one path: opened through a symbolic link, the project kept its runs under
+    # the link's name, apart from the runs of its real folder (L-048).
+    given = os.path.abspath(repo_path)
+    repo_path = os.path.realpath(repo_path)
+    if given != repo_path:
+        adopt_linked_data_folder(given, repo_path)
     os.environ[REPO_PATH_ENV_VAR] = repo_path
     add_project_to_sys_path(repo_path)
     set_project_platform_activated_flag()
@@ -198,6 +207,33 @@ def get_variables_dir(
     if repo_path is None:
         repo_path = get_repo_path(root_project=root_project)
     repo_name = get_repo_name(repo_path=repo_path, root_project=root_project)
+    variables_dir = configured_variables_dir(repo_path, repo_config, root_project)
+
+    if not variables_dir.startswith('s3') and not variables_dir.startswith('gs'):
+        if os.path.isabs(variables_dir) and variables_dir != repo_path:
+            # If the variables_dir is an absolute path and not same as repo_path
+            variables_dir = os.path.join(variables_dir, repo_name)
+        else:
+            variables_dir = os.path.abspath(
+                os.path.join(repo_path, variables_dir),
+            )
+        try:
+            os.makedirs(variables_dir, exist_ok=True)
+        except Exception:
+            pass
+
+    return variables_dir
+
+
+def configured_variables_dir(
+    repo_path: str,
+    repo_config: Optional[Dict] = None,
+    root_project: bool = False,
+) -> str:
+    """
+    The folder MAGE_DATA_DIR or the project's variables_dir names, before the project's own
+    folder in it (get_variables_dir).
+    """
     variables_dir = None
     if os.getenv(MAGE_DATA_DIR_ENV_VAR):
         variables_dir = os.getenv(MAGE_DATA_DIR_ENV_VAR)
@@ -221,18 +257,43 @@ def get_variables_dir(
         if variables_dir is None:
             variables_dir = DEFAULT_MAGE_DATA_DIR
         variables_dir = os.path.expanduser(variables_dir)
-
-    if not variables_dir.startswith('s3') and not variables_dir.startswith('gs'):
-        if os.path.isabs(variables_dir) and variables_dir != repo_path:
-            # If the variables_dir is an absolute path and not same as repo_path
-            variables_dir = os.path.join(variables_dir, repo_name)
-        else:
-            variables_dir = os.path.abspath(
-                os.path.join(repo_path, variables_dir),
-            )
-        try:
-            os.makedirs(variables_dir, exist_ok=True)
-        except Exception:
-            pass
-
     return variables_dir
+
+
+def adopt_linked_data_folder(given: str, real: str) -> None:
+    """
+    The data folder a project opened through a link had under the link's name (its
+    database, its runs), moved to the real folder's name, with a link left in its place so
+    that an older MageML opened through the link finds it there. Two folders with data are
+    two histories that cannot be merged: both stay, and a warning names them.
+    """
+    if os.path.basename(given) == os.path.basename(real):
+        return
+    try:
+        root = configured_variables_dir(real)
+    except Exception:
+        return
+    if root.startswith('s3') or root.startswith('gs') or not os.path.isabs(root) \
+            or root == real:
+        # In the project folder, or in a bucket: the same through the link.
+        return
+    linked = os.path.join(root, os.path.basename(given))
+    resolved = os.path.join(root, os.path.basename(real))
+    if os.path.islink(linked) or not os.path.isdir(linked):
+        return
+    try:
+        if os.path.isdir(resolved):
+            if os.listdir(resolved):
+                logger.warning(
+                    'Project %s is opened through the link %s. Its data is in %s; the data '
+                    'kept through the link is in %s and is not shown. Move what you need '
+                    'from it, then remove it.', real, given, resolved, linked,
+                )
+                return
+            os.rmdir(resolved)
+        os.rename(linked, resolved)
+        os.symlink(resolved, linked)
+        logger.info('Project %s: its data folder %s is now %s.', real, linked, resolved)
+    except OSError as error:
+        logger.warning('Project %s: could not move its data folder %s to %s: %s',
+                       real, linked, resolved, error)

@@ -28,7 +28,7 @@ def examples_retail(
     from mage_ai.examples import retail
 
     try:
-        written = retail.write(os.path.abspath(project_path))
+        written = retail.write(os.path.realpath(project_path))
     except FileNotFoundError as error:
         print(f'[red]{_e(error)}[/red]')
         raise typer.Exit(code=1)
@@ -59,9 +59,9 @@ def examples_stream(
 
     # Block files resolve against the project in use: without it they went to the current
     # folder's, which failed for a project elsewhere (I-203).
-    set_repo_path(os.path.abspath(project_path))
+    set_repo_path(os.path.realpath(project_path))
     try:
-        written = streams.write(os.path.abspath(project_path), name, pipeline)
+        written = streams.write(os.path.realpath(project_path), name, pipeline)
     except streams.ExampleError as error:
         print(f'[red]{_e(error)}[/red]')
         raise typer.Exit(code=1)
@@ -95,7 +95,7 @@ def examples_generate(
     try:
         sent = streams.generate(name, rate=rate, seconds=seconds, count=count, seed=seed,
                                 bootstrap=bootstrap, nats_url=nats_url, target=target,
-                                project=os.path.abspath(project), pipeline=pipeline)
+                                project=os.path.realpath(project), pipeline=pipeline)
     except streams.ExampleError as error:
         print(f'[red]{_e(error)}[/red]')
         raise typer.Exit(code=1)
@@ -147,7 +147,7 @@ def examples_amplitude_webhook(
     from mage_ai.examples import amplitude
 
     if pipeline and not url:
-        folder = os.path.join(os.path.abspath(project), '.mage', 'dev', pipeline)
+        folder = os.path.join(os.path.realpath(project), '.mage', 'dev', pipeline)
         try:
             with open(os.path.join(folder, 'port'), encoding='utf-8') as file:
                 port = file.read().strip()

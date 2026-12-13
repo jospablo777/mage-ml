@@ -56,9 +56,10 @@ class StartTests(TestCase):
         )
         assert result.exit_code == 0
 
-    @mock.patch('mage_ai.cli.main.os.path.abspath')
-    def test_start_with_project_path(self, mock_abspath, mock_start_sever):
-        mock_abspath.side_effect = lambda x: x
+    @mock.patch('mage_ai.cli.main.os.path.realpath')
+    def test_start_with_project_path(self, mock_realpath, mock_start_sever):
+        # The path is resolved (L-048): a project opened through a link is its real folder.
+        mock_realpath.side_effect = lambda x: x
         result = runner.invoke(app, ['start', 'my_mage_project'])
         mock_start_sever.assert_called_once_with(
             host=None,

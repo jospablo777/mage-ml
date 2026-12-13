@@ -221,7 +221,7 @@ def start(
     from mage_ai.settings.repo import set_repo_path
 
     # Set repo_path before intializing the DB so that we can get correct db_connection_url
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     set_repo_path(project_path)
 
     from mage_ai.server.server import start_server
@@ -267,7 +267,7 @@ def run(
     from mage_ai.settings.repo import set_repo_path
 
     # Set repo_path before intializing the DB so that we can get correct db_connection_url
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     if not os.path.isdir(project_path):
         print(f'[red]Project {_e(project_path)} does not exist.[/red]')
         raise typer.Exit(code=2)
@@ -447,7 +447,7 @@ def clean_cached_variables(
     """
     from mage_ai.settings.repo import set_repo_path
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     set_repo_path(project_path)
 
     from mage_ai.data_preparation.variable_manager import clean_variables
@@ -476,7 +476,7 @@ def clean_old_logs(
     """
     from mage_ai.settings.repo import set_repo_path
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     set_repo_path(project_path)
 
     from mage_ai.data_preparation.logging.logger_manager_factory import (
@@ -497,7 +497,7 @@ def create_spark_cluster(
     """
     from mage_ai.services.aws.emr.launcher import create_cluster
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     create_cluster(project_path)
 
 
