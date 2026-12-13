@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 from mage_ai.api.errors import ApiError
 from mage_ai.api.operations.constants import META_KEY_LIMIT, META_KEY_OFFSET
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
-from mage_ai.api.utils import get_query_timestamps
+from mage_ai.api.utils import get_query_timestamps, sort_expression
 from mage_ai.cache.tag import TagCache
 from mage_ai.data_preparation.models.block.utils import get_all_descendants
 from mage_ai.data_preparation.models.constants import (
@@ -187,11 +187,8 @@ class PipelineRunResource(DatabaseResource):
 
         if order_by:
             arr = []
-            for tup in order_by:
-                col, asc_desc = tup
-                asc_desc = asc_desc.lower()
-                pr_col = getattr(PipelineRun, col)
-                arr.append(getattr(pr_col, asc_desc)())
+            for col, asc_desc in order_by:
+                arr.append(sort_expression(PipelineRun, col, asc_desc))
             initial_results = results.order_by(*arr)
         else:
             initial_results = \
