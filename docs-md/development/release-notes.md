@@ -4,6 +4,13 @@
 
 ### Upgrade notes
 
+- A project opened through a symbolic link is its real folder. Its data folder (the SQLite
+  database, the runs, the block outputs) was named after the path as given, so a project
+  opened as `shop_link` kept a history apart from the same project opened by its real path.
+  On the first start through the link, the folder kept under the link's name moves to the
+  real folder's name, with a link left in its place; if both folders have data, both stay
+  and the server's log names them. Triggers stored with the link's path take the real path
+  (L-048).
 - API lists answer at most 10,000 records a page. A larger `_limit` gets 10,000, with
   `metadata.next` true when there are more: a script that asked for every record at once
   now reads the rest with `_offset` (API reference, "Pages"). A negative `_limit` reads as
