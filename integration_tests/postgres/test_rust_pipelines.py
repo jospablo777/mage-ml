@@ -256,6 +256,7 @@ fn load_data(vars: Vars) -> Result<DataFrame> {
         ("require+root", Some("require"), root),
         ("verify-ca", Some("verify-ca"), root),
         ("verify-ca unknown", Some("verify-ca"), None),
+        ("system", Some("verify-ca"), Some("system")),
         ("verify-full", Some("verify-full"), root),
     ];
     let mut attempts: Vec<(&str, Result<Postgres>)> = cases
@@ -303,8 +304,13 @@ def test_tls_modes_connect_as_libpq_does(mage_project):
         'verify-ca': True,     # the chain is checked, not the name
         'url': True,
     }
-    assert 'invalid peer certificate' in results['verify-ca unknown'], results
-    assert 'Unknown' in results['verify-ca unknown'], results
+    # verify-ca without a root file needs libpq's ~/.postgresql/root.crt: the public
+    # authorities, with the name unchecked, would pass any publicly trusted certificate
+    # (I-1051).
+    assert 'sslrootcert' in results['verify-ca unknown'], results
+    # sslrootcert=system: the public authorities, which do not know the test CA.
+    assert 'invalid peer certificate' in results['system'], results
+    assert 'Unknown' in results['system'], results
     assert 'not valid for name "127.0.0.1"' in results['verify-full'], results
 
 
