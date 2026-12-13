@@ -12,6 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+# The installed command, as people run it: the launcher, then the Rust front end or Python.
+MAGE = os.path.join(os.path.dirname(sys.executable), 'mage')
 TRACEBACK = ('Traceback (most recent call last)', '╭─')
 
 
@@ -56,3 +58,19 @@ class InputErrorsTest(unittest.TestCase):
         done = self.mage(['project-import', 'proj', 'missing.zip'], DEBUG='1')
         self.assertNotEqual(done.returncode, 0)
         self.assertIn('FileNotFoundError', done.stdout + done.stderr)
+
+
+@unittest.skipUnless(os.path.exists(MAGE), 'the mage command is not installed here')
+class VersionTest(unittest.TestCase):
+    def test_version_and_v_print_the_version(self):
+        """`mage --version`, the first command many people type, was a usage error: "No
+        such option: --version" (Linux campaign, L-057)."""
+        from mage_ai.server.constants import VERSION
+
+        env = {k: v for k, v in os.environ.items() if k not in ('ENV', 'PYTEST_XDIST_WORKER')}
+        for flag in ('--version', '-V'):
+            done = subprocess.run([MAGE, flag], env=env,
+                                  capture_output=True, text=True, timeout=120)
+            with self.subTest(flag):
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertEqual(done.stdout.strip(), f'mage-ml {VERSION}')

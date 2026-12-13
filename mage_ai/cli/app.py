@@ -37,6 +37,25 @@ app = typer.Typer(
 )
 
 
+def _print_version(value: bool) -> None:
+    if value:
+        from mage_ai.server.constants import VERSION
+
+        typer.echo(f'mage-ml {VERSION}')
+        raise typer.Exit()
+
+
+@app.callback()
+def _options(
+    version: bool = typer.Option(
+        False, '--version', '-V', is_eager=True, callback=_print_version,
+        help='Print the MageML version and exit.',
+    ),
+) -> None:
+    # `mage --version` was "No such option: --version".
+    pass
+
+
 INIT_PROJECT_PATH_DEFAULT = typer.Argument(..., help='path of the MageML project to be created.')
 
 
