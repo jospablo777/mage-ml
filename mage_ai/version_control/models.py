@@ -7,7 +7,7 @@ import subprocess
 import time
 from asyncio.subprocess import PIPE, STDOUT
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Union
 
 from mage_ai.authentication.oauth.constants import ProviderName
 from mage_ai.data_preparation.git.api import get_user
@@ -45,12 +45,17 @@ class BaseVersionControl(BaseDataClass):
         import git
         return git.Repo(self.project.repo_path)
 
-    def prepare_commands(self, command: str, encode_command: Callable = None) -> List[str]:
+    def prepare_commands(
+        self,
+        command: Union[str, List[str]],
+        encode_command: Callable = None,
+    ) -> List[str]:
+        # A list is passed as it is: an argument such as a commit message stays one argument.
         args = [
             'git',
             '-C',
             self.repo_path,
-        ] + shlex.split(command)
+        ] + (shlex.split(command) if isinstance(command, str) else list(command))
 
         if encode_command:
             args = [encode_command(arg) for arg in args]
@@ -61,20 +66,15 @@ class BaseVersionControl(BaseDataClass):
 
     async def run_async(
         self,
-        command: str,
+        command: Union[str, List[str]],
         encode_command: Callable = None,
         timeout: int = 12,
     ) -> List[str]:
-        # proc = await asyncio.create_subprocess_shell(
-        #     ' '.join(self.prepare_commands(command)),
-        #     stdin=PIPE,
-        #     stdout=PIPE,
-        #     stderr=STDOUT,
-        # )
-
+        # The arguments as they are, without a shell: through one, a commit message's $USD
+        # was expanded to nothing and its backticks were run as a command.
         proc = await asyncio.wait_for(
-            asyncio.create_subprocess_shell(
-                ' '.join(self.prepare_commands(command, encode_command=encode_command)),
+            asyncio.create_subprocess_exec(
+                *self.prepare_commands(command, encode_command=encode_command),
                 stdin=PIPE,
                 stdout=PIPE,
                 stderr=STDOUT,
@@ -501,11 +501,7 @@ class File(BaseVersionControl):
         elif command:
             return await self.run_async(re.sub(r'^git', '', command.strip()).strip())
         elif commit:
-            def __encode_command(command_arg: str, commit=commit) -> str:
-                if command_arg == commit:
-                    return f'"{command_arg}"'
-                return command_arg
-            return await self.run_async(f'commit -m "{commit}"', encode_command=__encode_command)
+            return await self.run_async(['commit', '-m', commit])
         elif reset:
             return await self.run_async(f'reset {reset}')
 
