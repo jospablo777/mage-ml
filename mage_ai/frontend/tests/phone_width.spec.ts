@@ -150,3 +150,23 @@ test('on a phone the header shows the whole logo', async ({ page }) => {
   const right = await brand.evaluate(element => element.getBoundingClientRect().right);
   expect(right).toBeLessThanOrEqual(390);
 });
+
+// The templates page kept its 320 px category list beside the content, which left the
+// content 70 px on a phone: the empty-state text ran one word per line and the button
+// was cut at the edge. On a phone the categories are a row above the content.
+test('on a phone the templates page gives its content the width', async ({ page }) => {
+  await page.setViewportSize({ height: 844, width: 390 });
+  await page.goto('/templates');
+  const button = page.getByRole('button', { name: 'New block template' });
+  await expect(button).toBeVisible({ timeout: 30_000 });
+  const box = await button.boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(box.x).toBeLessThan(100);
+
+  const loader = page.getByText('Data loader', { exact: true });
+  await loader.scrollIntoViewIfNeeded();
+  await loader.click();
+  const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(pageWidth).toBeLessThanOrEqual(390);
+});
+

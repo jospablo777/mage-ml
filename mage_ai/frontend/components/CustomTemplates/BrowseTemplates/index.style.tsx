@@ -5,11 +5,14 @@ import { BORDER_RADIUS } from '@oracle/styles/units/borders';
 import { HEADER_HEIGHT } from '@components/shared/Header/index.style';
 import { PADDING_UNITS, UNIT } from '@oracle/styles/units/spacing';
 import { transition } from '@oracle/styles/mixins';
+import { NARROW_SCREEN_MAX_WIDTH } from '@utils/hooks/useNarrowScreen';
 import { ScrollbarStyledCss } from '@oracle/styles/scrollbars';
 
 export const ICON_SIZE = UNIT * 2.5;
 const NAV_WIDTH = 40 * UNIT;
 export const CONTAINED_PADDING_VALUE = 2 * 5 * UNIT;
+// On a phone the category list is a row above the content, which keeps the width (G9).
+const NARROW = `@media (max-width: ${NARROW_SCREEN_MAX_WIDTH}px)`;
 
 export const ContainedStyle = styled.div<{
   height?: number;
@@ -56,6 +59,13 @@ export const NavigationStyle = styled.div<{
   ${props => !props.height && `
     height: 100%;
   `}
+
+  ${NARROW} {
+    border-right: none;
+    height: auto;
+    position: static;
+    width: 100%;
+  }
 `;
 
 export const TabsStyle = styled.div`
@@ -82,6 +92,14 @@ export const LinksContainerStyle = styled.div<{
   ${props => `
     height: calc(100% - ${55 + (props?.contained ? CONTAINED_PADDING_VALUE : HEADER_HEIGHT) + (props?.heightOffset || 0)}px);
   `}
+
+  ${NARROW} {
+    display: flex;
+    height: auto;
+    overflow-x: auto;
+    position: static;
+    width: 100%;
+  }
 `;
 
 export const NavLinkStyle = styled.div<{
@@ -101,6 +119,11 @@ export const NavLinkStyle = styled.div<{
   ${props => props.selected && `
     background-color: ${(props.theme.background || dark.background).codeTextarea};
   `}
+
+  ${NARROW} {
+    flex: none;
+    white-space: nowrap;
+  }
 `;
 
 export const IconStyle = styled.div<{
@@ -125,6 +148,10 @@ export const IconStyle = styled.div<{
 
 export const ContentStyle = styled.div`
   margin-left: ${NAV_WIDTH}px;
+
+  ${NARROW} {
+    margin-left: 0;
+  }
 `;
 
 export const SubheaderStyle = styled.div`
@@ -145,6 +172,7 @@ export const CardsStyle = styled.div`
 export const CardStyle = styled.div`
   border-radius: ${BORDER_RADIUS}px;
   margin: ${UNIT * 0.75}px;
+  max-width: calc(100% - ${UNIT * 1.5}px);
   padding: ${UNIT * 2.5}px;
   width: ${UNIT * 50}px;
 
