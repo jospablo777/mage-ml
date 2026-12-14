@@ -27,7 +27,7 @@ To set up the PostgreSQL source, provide the following connection parameters:
 
 | Key                 | Description                                                                                      | Sample Value |
 | ------------------- | ------------------------------------------------------------------------------------------------ | ------------ |
-| `batch_fetch_limit` | Number of rows to fetch per batch (default is 50,000). Adjust if your instance has sufficient memory. | `50000`      |
+| `batch_fetch_limit` | Number of rows to fetch per batch (default is 50,000). Each batch is a query from the last bookmark; see [Batches](#batches). | `50000`      |
 
 <br/>
 
@@ -76,6 +76,21 @@ replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 colum
   as objects); the Python source's sample failed on `uuid` and `bytea` columns.
 - `LOG_BASED` streams: see
   [How log-based replication works](#how-log-based-replication-works).
+
+### Batches
+
+An `INCREMENTAL` stream reads in batches of `batch_fetch_limit` rows, each a query ordered
+by the replication key from the last bookmark. Without an index on the replication key,
+each batch reads the whole table, so a smaller batch multiplies the time; memory hardly
+depends on it. A PostgreSQL to PostgreSQL pipeline of 10,000,000 rows on one machine:
+
+| Batch | Index on the key | Time | Memory of the server and its processes |
+| --- | --- | --- | --- |
+| 50,000 (default) | no | 197 s | 1.31 GB |
+| 10,000 | no | 910 s | 1.29 GB |
+| 10,000 | yes | 427 s | 1.29 GB |
+
+Every row arrived once in each, and 1,000,000 rows peaked at 1.27 GB too.
 
 ## Change Data Capture (CDC)
 
