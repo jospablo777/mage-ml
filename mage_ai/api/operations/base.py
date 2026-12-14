@@ -150,6 +150,32 @@ def _is_unique_violation(error: Exception) -> bool:
     return 'unique' in text or 'duplicate' in text
 
 
+def _refused_value(error: Exception) -> Union[str, None]:
+    """
+    The driver's first line when the database refused a value a write sent: one that does
+    not fit its column (class 22: a number out of range, text where a number goes, a string
+    too long), a row that breaks a constraint other than a unique one (class 23: not null,
+    foreign key, check), an object or list where the column takes a scalar (42804, 42883), or
+    a NUL character, which PostgreSQL text cannot hold. These answered 500 with the
+    statement's traceback (Linux campaign, L-127). Only the first line: the details can name
+    other rows' values.
+    """
+    try:
+        from sqlalchemy.exc import DataError, IntegrityError, ProgrammingError
+    except ImportError:
+        return None
+    if isinstance(error, ValueError) and 'cannot contain NUL (0x00) characters' in str(error):
+        return str(error)
+    cause = getattr(error, 'orig', None)
+    if isinstance(error, (DataError, IntegrityError)) or (
+        isinstance(error, ProgrammingError)
+        and getattr(cause, 'pgcode', None) in ('42804', '42883')
+    ):
+        lines = str(cause if cause is not None else error).strip().splitlines()
+        return lines[0] if lines else type(error).__name__
+    return None
+
+
 def _git_command_error():
     try:
         from git.exc import GitCommandError
@@ -427,6 +453,9 @@ class BaseOperation:
         elif _is_enum_lookup(error):
             code = 400
             message = str(getattr(error, 'orig', None) or error)
+        elif _refused_value(error) is not None:
+            code = 400
+            message = f'The database refused a value: {_refused_value(error)}'
         elif _statement_error_cause(error) is not None:
             cause = str(_statement_error_cause(error))
             field = _field_of_wrong_type(member, cause)
