@@ -144,7 +144,12 @@ def _run_records_setup(project_path: str, pipeline_uuid: str):
 
     from mage_ai.data_preparation.models.pipeline import Pipeline
     from mage_ai.orchestration.db import db_connection
+    from mage_ai.orchestration.db.database_manager import database_manager
 
+    # Its tables first: in a project whose server never started, golden, preview, run-diff
+    # and reproduce failed with SQLAlchemy's "no such table: pipeline_run" (a no-op when
+    # they are current).
+    database_manager.run_migrations(log_level=logging.WARNING)
     db_connection.start_session()
     pipeline = Pipeline.get(pipeline_uuid, repo_path=project_path, check_if_exists=True)
     if pipeline is None:
