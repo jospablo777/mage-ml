@@ -71,6 +71,10 @@ class GlobalDataProductTest(DBTestCase):
         self.pipeline_schedule = fetch_or_create_pipeline_schedule(
             self.global_data_product
         )
+        # Each test starts without the runs the others made for the product.
+        PipelineRun.query.filter(
+            PipelineRun.pipeline_schedule_id == self.pipeline_schedule.id,
+        ).delete()
 
         self.file_path = os.path.join(
             self.repo_path,
