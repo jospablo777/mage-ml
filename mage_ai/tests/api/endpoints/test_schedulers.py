@@ -1,3 +1,4 @@
+from mage_ai.server.scheduler_manager import scheduler_manager
 from mage_ai.tests.api.endpoints.mixins import (
     BaseAPIEndpointTest,
     build_create_endpoint_tests,
@@ -6,7 +7,11 @@ from mage_ai.tests.api.endpoints.mixins import (
 
 
 class SchedulerAPIEndpointTest(BaseAPIEndpointTest):
-    pass
+    def tearDown(self):
+        # The start tests start a real scheduler process. Left running, it schedules against
+        # the test database during later tests, and pytest waits for it at exit.
+        scheduler_manager.stop_scheduler()
+        super().tearDown()
 
 
 build_list_endpoint_tests(
