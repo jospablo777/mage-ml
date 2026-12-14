@@ -21,6 +21,9 @@ from mage_ai.shared.utils import (
     convert_python_type_to_redshift_type,
 )
 
+# Seconds without traffic before the first TCP keepalive probe (mage_ai/io/mysql.py's too).
+KEEPALIVE_IDLE_SECONDS = 300
+
 
 class Redshift(BaseSQL):
     """
@@ -53,10 +56,19 @@ class Redshift(BaseSQL):
                 'profile',
                 'region',
                 'secret_access_key',
+                'tcp_keepalive_count',
+                'tcp_keepalive_interval',
+                'timeout',
                 'user',
             ]:
                 if self.settings.get(key):
                     connect_options[key] = self.settings[key]
+            # The driver probes after the system's idle time, 2 hours on Linux: a load from a
+            # cluster gone without a reset waited that long. As the PostgreSQL and MySQL
+            # clients do, the first probe goes after 5 minutes without traffic.
+            connect_options['tcp_keepalive'] = True
+            connect_options['tcp_keepalive_idle'] = \
+                self.settings.get('tcp_keepalive_idle') or KEEPALIVE_IDLE_SECONDS
             # redshift_connector warns on import paths it uses; the filter is scoped to the
             # call, where it used to silence every DeprecationWarning for the process.
             with warnings.catch_warnings():
