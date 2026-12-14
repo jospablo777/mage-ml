@@ -18,8 +18,11 @@ class RichMessagesPageTest(unittest.TestCase):
         import rich
         from rich.logging import RichHandler
 
-        # RichHandler writes with rich's global console; its file is set below.
+        # RichHandler writes with rich's global console; its file is set below. The test
+        # makes its own: setting the file of one another test made sent the CLI's rich
+        # prints of every later test to this test's buffer.
         self.addCleanup(setattr, rich, '_console', rich._console)
+        rich._console = None
 
         code = re.search(r'```python rich_report.py\n(.*?)\n```', PAGE.read_text(),
                          re.DOTALL).group(1)
