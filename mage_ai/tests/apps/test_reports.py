@@ -184,6 +184,18 @@ class ReportsTest(unittest.TestCase):
                 with self.assertRaisesRegex(ReportError, 'No render'):
                     reports.render_file(self.repo, 'daily', render_id)
 
+        # Another report's render is there to be found, and this report has renders of its
+        # own (so daily/.. resolves): a path to the other is refused by its characters, not
+        # because no file is at the end.
+        Path(self.repo, reports.RENDERS_DIR, 'daily').mkdir(parents=True)
+        other = Path(self.repo, reports.RENDERS_DIR, 'board', '20261206T000000Z-ab')
+        other.mkdir(parents=True)
+        (other / 'report.html').write_text('<html>board</html>')
+        for render_id in ('../board/20261206T000000Z-ab', '../board/20261206T000000Z-ab/.'):
+            with self.subTest(render_id=render_id):
+                with self.assertRaisesRegex(ReportError, 'No render'):
+                    reports.render_file(self.repo, 'daily', render_id)
+
     def test_the_renders_of_a_report_gone_a_week_are_dropped(self):
         self.report('kept', source=notebook('1'))
         for name in ('kept', 'gone_recently', 'gone_long_ago'):
