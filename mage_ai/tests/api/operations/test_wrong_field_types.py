@@ -42,3 +42,19 @@ class WrongFieldTypesTest(BaseApiTestCase):
         response = await self.write(constants.UPDATE, 'pipeline_schedules',
                                     dict(event_matchers=[]), pk=trigger.id)
         self.assertIsNone(response.get('error'), response)
+
+    async def test_a_relationship_is_not_set_from_a_payload(self):
+        from mage_ai.orchestration.db.models.oauth import Permission, Role
+
+        role = Role.create(name=self.faker.unique.name())
+        permission = Permission.create(entity='project', access=1)
+        for field in ('role', 'user', 'roles'):
+            for value in ('x', 1, {'a': 1}, ['x'], None):
+                with self.subTest(field=field, value=value):
+                    response = await self.write(constants.UPDATE, 'permissions',
+                                                {field: value}, pk=permission.id)
+                    self.assert_refused(response, field)
+        response = await self.write(constants.UPDATE, 'permissions', dict(access=2),
+                                    pk=permission.id)
+        self.assertIsNone(response.get('error'), response)
+        self.assertIsNotNone(role.id)

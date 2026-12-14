@@ -86,8 +86,35 @@ class DatabaseResource(BaseResource):
         return query
 
     @classmethod
+    def refuse_relationships(cls, payload) -> None:
+        """
+        A relationship (a permission's role, a role's permissions) is records of its own, not
+        a value: set from a payload, SQLAlchemy raised on the JSON it got ('str' object has
+        no attribute '_sa_instance_state') and the write answered 500 (Linux campaign,
+        L-129). Resources that take one through its ids pop it, or pass the records.
+        """
+        from sqlalchemy import inspect as sa_inspect
+
+        def records(value) -> bool:
+            # What a resource built itself (UserResource's roles_new), not a request's JSON.
+            items = value if isinstance(value, (list, tuple)) else [value]
+            return value is not None and all(
+                hasattr(item, '_sa_instance_state') for item in items)
+
+        names = {r.key for r in sa_inspect(cls.model_class).mapper.relationships}
+        found = sorted(k for k, v in (payload or {}).items() if k in names and not records(v))
+        if found:
+            error = ApiError.RESOURCE_INVALID.copy()
+            error.update(message=(
+                f'{", ".join(found)} cannot be set here: '
+                f'{"they are" if len(found) > 1 else "it is"} records of their own.'
+            ))
+            raise ApiError(error)
+
+    @classmethod
     @safe_db_query
     def create(self, payload, user, **kwargs):
+        self.refuse_relationships(payload)
         parent_model = kwargs.get('parent_model')
         column_name = None
         parent_class = None
@@ -171,6 +198,7 @@ class DatabaseResource(BaseResource):
 
     @safe_db_query
     def update(self, payload, **kwargs):
+        self.refuse_relationships(payload)
         for k, v in payload.items():
             setattr(self.model, k, v)
         self.update_associated_resources(payload, **kwargs)
