@@ -30,8 +30,12 @@ Runs on the engine     310.0 MB can go  290.4 MB  my_project/.mage/run
 | Block outputs | the project's variables folder (local or object storage) | As `mage clean-cached-variables --older-than` removes them. |
 
 Nothing in use goes: a profile of the build folder Cargo is building (its lock), a trigger
-slot a run holds, an environment being prepared. A program a block is running keeps working
-when its file goes.
+slot a run holds, an environment being prepared, the outputs of a run that has not ended (a
+triggered run's partition; a `mage run` holds its pipeline's outputs). A program a block is
+running keeps working when its file goes. Before 0.9.3, block outputs went with
+`--older-than 0` while a run was reading them, and a block that read them got no rows. A
+`mage run` whose outputs are in object storage takes no lock: clean those when no such run
+is going.
 
 ## A cap on the Rust build folder
 

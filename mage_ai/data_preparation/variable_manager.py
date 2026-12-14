@@ -1,5 +1,6 @@
 import os
 import re
+from contextlib import contextmanager, nullcontext
 from typing import Any, Dict, List, Optional
 
 from mage_ai.data.constants import InputDataType
@@ -22,6 +23,7 @@ from mage_ai.orchestration import attempt_fence
 from mage_ai.settings.platform import project_platform_activated
 from mage_ai.settings.repo import get_repo_path, get_variables_dir
 from mage_ai.settings.server import MEMORY_MANAGER_V2
+from mage_ai.shared import file_lock
 from mage_ai.shared.constants import GCS_PREFIX, S3_PREFIX
 from mage_ai.shared.dates import str_to_timedelta, utc_now
 from mage_ai.shared.environments import is_debug
@@ -313,32 +315,47 @@ class VariableManager:
                 report['errors'].append(f'{path}: {error}')
                 print(f'Could not remove {path}: {error}')
 
+        def keep(path: str, size: Optional[int]) -> None:
+            report['kept'].append(path)
+            report['bytes_kept'] += size or 0
+
         for uuid in pipeline_uuids:
             variable_path = os.path.join(self.pipeline_path(uuid), VARIABLE_DIR)
             if not self.storage.path_exists(variable_path):
                 continue
-            for dirname in self.storage.listdir(variable_path):
-                path = os.path.join(variable_path, dirname)
-                if dirname.isdigit():
-                    # A schedule's outputs, one folder per run partition (a timestamp).
-                    if min_partition is None:
+            # A run in progress reads the outputs its blocks wrote: a scheduled run its
+            # partition, a mage run the pipeline's folders (it holds their lock). Removed
+            # under it, the next block got an empty list for them, 0 rows, and no error.
+            running = self.__running_partitions(uuid)
+            lock = _outputs_lock_path(self, uuid)
+            with (file_lock.exclusive_unless_held(lock) if lock else nullcontext(True)) as free:
+                for dirname in self.storage.listdir(variable_path):
+                    path = os.path.join(variable_path, dirname)
+                    if dirname.startswith('.'):
+                        # The runs' lock, not an output.
                         continue
-                    for partition in self.storage.listdir(path):
-                        if partition <= min_partition:
-                            remove(os.path.join(path, partition), self.__size(path, partition))
-                    continue
-                # Editor and mage run outputs: a block's folder or a given partition.
-                size, newest = self.__stats(path)
-                old_enough = limit is not None and (
-                    limit.total_seconds() <= 0
-                    or (newest is not None and utc_now().timestamp() - newest
-                        > limit.total_seconds())
-                )
-                if old_enough:
-                    remove(path, size)
-                else:
-                    report['kept'].append(path)
-                    report['bytes_kept'] += size or 0
+                    if dirname.isdigit():
+                        # A schedule's outputs, one folder per run partition (a timestamp).
+                        if min_partition is None:
+                            continue
+                        for partition in self.storage.listdir(path):
+                            if f'{dirname}/{partition}' in running:
+                                keep(os.path.join(path, partition), self.__size(path, partition))
+                            elif partition <= min_partition:
+                                remove(os.path.join(path, partition),
+                                       self.__size(path, partition))
+                        continue
+                    # Editor and mage run outputs: a block's folder or a given partition.
+                    size, newest = self.__stats(path)
+                    old_enough = free and limit is not None and (
+                        limit.total_seconds() <= 0
+                        or (newest is not None and utc_now().timestamp() - newest
+                            > limit.total_seconds())
+                    )
+                    if old_enough:
+                        remove(path, size)
+                    else:
+                        keep(path, size)
 
         if limit is None:
             print(
@@ -560,6 +577,23 @@ class VariableManager:
 
         return sorted(variable_uuids, key=__sort_variables)
 
+    @staticmethod
+    def __running_partitions(pipeline_uuid: str) -> set:
+        """The output partitions of the pipeline's runs that have not ended."""
+        try:
+            from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+            runs = PipelineRun.query.filter(
+                PipelineRun.pipeline_uuid == pipeline_uuid,
+                PipelineRun.status.in_([
+                    PipelineRun.PipelineRunStatus.INITIAL,
+                    PipelineRun.PipelineRunStatus.RUNNING,
+                ]),
+            ).all()
+        except Exception:  # noqa: BLE001 - no database: nothing is known to run
+            return set()
+        return {run.execution_partition for run in runs if run.execution_partition}
+
     def pipeline_path(self, pipeline_uuid: str) -> str:
         path = os.path.join(self.variables_dir, 'pipelines', pipeline_uuid)
         if type(self.storage) is LocalStorage:
@@ -582,6 +616,41 @@ class GCSVariableManager(VariableManager):
         from mage_ai.data_preparation.storage.gcs_storage import GCSStorage
 
         self.storage = GCSStorage(dirpath=variables_dir)
+
+
+OUTPUTS_IN_USE_LOCK = '.outputs-in-use.lock'
+
+
+def _outputs_lock_path(manager: VariableManager, pipeline_uuid: str) -> Optional[str]:
+    """
+    The lock a run holds on a pipeline's stored outputs; None in object storage. It is in
+    the outputs folder, which git ignores and run records do not hash: with the outputs
+    beside the project's code (the default variables folder), a lock beside the pipeline's
+    metadata.yaml changed its code digest.
+    """
+    if type(manager.storage) is not LocalStorage:
+        return None
+    return os.path.join(manager.pipeline_path(pipeline_uuid), VARIABLE_DIR, OUTPUTS_IN_USE_LOCK)
+
+
+@contextmanager
+def outputs_in_use(manager: VariableManager, pipeline_uuid: str):
+    """Held by a run while it writes and reads the pipeline's outputs: clean_variables (mage
+    storage clean, clean-cached-variables) leaves them."""
+    path = _outputs_lock_path(manager, pipeline_uuid)
+    if path is None:
+        yield
+        return
+    with file_lock.shared(path):
+        yield
+
+
+def outputs_in_use_by_a_run(manager: VariableManager, pipeline_uuid: str) -> bool:
+    path = _outputs_lock_path(manager, pipeline_uuid)
+    if path is None:
+        return False
+    with file_lock.exclusive_unless_held(path) as free:
+        return not free
 
 
 def clean_variables(

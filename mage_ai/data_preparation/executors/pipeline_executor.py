@@ -65,6 +65,32 @@ class PipelineExecutor:
         update_status: bool = False,
         **kwargs,
     ) -> None:
+        from mage_ai.data_preparation.variable_manager import outputs_in_use
+
+        # The run's outputs stay while it runs: a clean of stored outputs leaves them.
+        with outputs_in_use(self.pipeline.variable_manager, self.pipeline.uuid):
+            await self.__execute_async(
+                allow_blocks_to_fail=allow_blocks_to_fail,
+                analyze_outputs=analyze_outputs,
+                global_vars=global_vars,
+                pipeline_run_id=pipeline_run_id,
+                run_sensors=run_sensors,
+                run_tests=run_tests,
+                update_status=update_status,
+                **kwargs,
+            )
+
+    async def __execute_async(
+        self,
+        allow_blocks_to_fail: bool = False,
+        analyze_outputs: bool = False,
+        global_vars: Dict = None,
+        pipeline_run_id: int = None,
+        run_sensors: bool = True,
+        run_tests: bool = True,
+        update_status: bool = False,
+        **kwargs,
+    ) -> None:
         try:
             from mage_ai.orchestration import fusion
 
