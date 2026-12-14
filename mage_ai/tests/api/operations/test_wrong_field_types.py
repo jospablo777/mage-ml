@@ -171,3 +171,10 @@ class WrongFieldTypesTest(BaseApiTestCase):
                 self.assert_refused(await create(member), field)
         response = await create(dict(name='made', type='data_loader', language='python'))
         self.assertIsNone(response.get('error'), response)
+
+    async def test_a_custom_template_object_type(self):
+        for value in ('x', 1, True, {'a': 1}, ['x'], '../../x'):
+            with self.subTest(value=value):
+                response = await self.write(constants.CREATE, 'custom_templates', dict(
+                    object_type=value, template_uuid='t'))
+                self.assert_refused(response, 'object_type')
