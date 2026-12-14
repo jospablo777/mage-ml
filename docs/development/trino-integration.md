@@ -66,7 +66,8 @@ which cancels the query. Test: `test_loads_keep_the_order_and_the_limit`.
 
 `load()` without options uses pandas `read_sql`: integer columns with a NULL become
 float64. `load(nullable_integers=True)` keeps them as nullable Int64, and Trino SQL blocks
-load their result with it. `load(exact_types=True)` returns pyarrow-backed columns and
+load their result with it. Its zoned timestamps are in UTC, as in the other loads: Trino
+keeps each value's zone, and before 0.9.3 rows in two zones made an object column. `load(exact_types=True)` returns pyarrow-backed columns and
 `load(polars=True)` a Polars frame, built from the Trino column types:
 
 | Trino | Arrow |

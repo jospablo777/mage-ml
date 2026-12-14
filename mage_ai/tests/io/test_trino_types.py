@@ -139,6 +139,23 @@ class LoadTest(TestCase):
         self.assertEqual(str(frame['big'].dtype), 'Int64')
         self.assertEqual(frame['big'][0], 2**63 - 1)
 
+    def test_nullable_integers_give_zoned_timestamps_in_utc(self):
+        # SQL blocks on Trino load this way. Trino keeps each value's zone, so rows in two
+        # zones made an object column (.dt failed), while read_sql and the Arrow loads give
+        # UTC.
+        new_york = dt.timezone(dt.timedelta(hours=-5))
+        berlin = dt.timezone(dt.timedelta(hours=1))
+        rows = [[dt.datetime(2024, 1, 1, 7, tzinfo=new_york)],
+                [dt.datetime(2024, 1, 1, 13, tzinfo=berlin)], [None]]
+
+        frame = trino_types.frame_with_nullable_integers(
+            [('at', 'timestamp(3) with time zone')], rows,
+        )
+
+        self.assertEqual(str(frame['at'].dtype), 'datetime64[us, UTC]')
+        self.assertEqual(frame['at'].dt.hour.tolist()[:2], [12, 12])
+        self.assertTrue(pd.isna(frame['at'][2]))
+
     def test_arrow_table(self):
         table = trino_types.arrow_table(self.DESCRIPTION, self.ROWS)
 

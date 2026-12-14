@@ -419,6 +419,10 @@ def frame_with_nullable_integers(description: Sequence, rows: List[Sequence[Any]
     for position, column in enumerate(description):
         if _base_type(column[1]) in TRINO_INTEGER_TYPES:
             frame.isetitem(position, pd.array([row[position] for row in rows], dtype='Int64'))
+        elif 'with time zone' in column[1].lower():
+            # Each value keeps its own zone: rows in two zones made an object column. UTC,
+            # as read_sql and the Arrow loads give.
+            frame.isetitem(position, pd.to_datetime(frame.iloc[:, position], utc=True))
     return frame
 
 

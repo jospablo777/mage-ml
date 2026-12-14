@@ -248,6 +248,9 @@ def test_load_modes(mage_trino, tr, trino_catalog, trino_schema):
     nullable = mage_trino.load(query, verbose=False, nullable_integers=True)
     assert str(nullable['big'].dtype) == 'Int64'
     assert nullable['big'].tolist() == [2**63 - 1, pd.NA]
+    # SQL blocks load this way: zoned timestamps in UTC, as the other loads give them.
+    assert str(nullable['zoned'].dtype).endswith(', UTC]')
+    assert nullable['zoned'][0] == pd.Timestamp('2024-07-01 16:00:00', tz='UTC')
 
     exact = mage_trino.load(query, verbose=False, exact_types=True)
     assert exact['big'].tolist() == [2**63 - 1, None] or exact['big'][0] == 2**63 - 1
