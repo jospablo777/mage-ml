@@ -369,6 +369,9 @@ class GlobalDataProduct:
         safe_write(self.file_path(self.repo_path), content)
 
     def update(self, payload: Dict) -> None:
+        # What the payload has: a field it left out was set to None, and the uuid too, so
+        # an update of one field removed the product and saved it again as null, which
+        # broke every create after it (Linux campaign, L-125).
         for key in [
             'object_type',
             'object_uuid',
@@ -377,12 +380,14 @@ class GlobalDataProduct:
             'repo_path',
             'settings',
         ]:
+            if key not in payload:
+                continue
             value = payload.get(key)
             if getattr(self, key) != value:
                 setattr(self, key, value)
 
         uuid = payload.get('uuid')
-        if self.uuid != uuid:
+        if isinstance(uuid, str) and uuid.strip() and self.uuid != uuid:
             self.delete()
             self.uuid = uuid
 

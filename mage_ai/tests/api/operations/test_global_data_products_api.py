@@ -91,3 +91,17 @@ class GlobalDataProductsApiTest(BaseApiTestCase):
             'sales_daily', dict(saved, uuid='sales_daily', object_uuid='other_pipeline'))
         self.assertIsNone(error, response)
         self.assertEqual(self.saved()['sales_daily']['object_uuid'], 'other_pipeline')
+
+    async def test_an_update_changes_only_what_it_sends(self):
+        error, response = await self.create(dict(
+            uuid='sales_daily', object_type='pipeline', object_uuid='example_pipeline',
+            settings=dict(load=dict(partitions=1)), outdated_after=dict(hours=1)))
+        self.assertIsNone(error, response)
+        error, response = await self.update('sales_daily', dict(object_uuid='other_pipeline'))
+        self.assertIsNone(error, response)
+        saved = self.saved()
+        self.assertEqual(list(saved), ['sales_daily'])
+        self.assertEqual(saved['sales_daily']['object_uuid'], 'other_pipeline')
+        self.assertEqual(saved['sales_daily']['object_type'], 'pipeline')
+        self.assertEqual(saved['sales_daily']['settings'], dict(load=dict(partitions=1)))
+        self.assertEqual(saved['sales_daily']['outdated_after'], dict(hours=1))
