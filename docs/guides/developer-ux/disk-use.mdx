@@ -36,6 +36,8 @@ slot a run holds, an environment being prepared, the outputs of a run that has n
 triggered run's partition; a `mage run` holds its pipeline's outputs). A program a block is
 running keeps working when its file goes. Before 0.9.3, block outputs went with
 `--older-than 0` while a run was reading them, and a block that read them got no rows. A
+block retried after the outputs of its run went fails and names the upstream block to run
+again (local outputs of runs with a [run record](/guides/pipelines/run-records)). A
 `mage run` whose outputs are in object storage takes no lock: clean those when no such run
 is going.
 

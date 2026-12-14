@@ -21,6 +21,10 @@ Every pipeline run records what it ran with:
   database.
 - **Git**: the commit, the branch, and whether the project had uncommitted changes.
 - **Outputs**: the SHA-256 and size of each block's stored outputs.
+  A block whose upstream block's recorded outputs were removed after that block completed
+  fails and names them: a retry after `mage storage clean`, or an executor that writes the
+  outputs to a disk the next block does not see. Before 0.9.3 it read no rows and could
+  complete. Outputs in object storage are not recorded and not checked.
 
 That answers the usual questions about a model or a report: what produced this number,
 what changed since last week, and can I get the same result again.

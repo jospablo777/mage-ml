@@ -22,6 +22,11 @@
   `tz_mode='naive_utc'` to `ClickHouse(...)` for the previous result. Golden files recorded
   from those blocks report the column as `datetime -> datetime_tz`: record them again.
   clickhouse-connect 0.14.0 or later is required (L-198).
+- A block whose upstream block's outputs were removed after that block completed in the run
+  fails and names them, with the block to run again. It read an empty input, as from a block
+  that returned None, and could complete with wrong data: a retry after `mage storage
+  clean`, or an executor whose outputs were on a disk the next block did not see. The check
+  uses the output digests of run records: local outputs, `MAGE_RUN_RECORDS` on (L-199).
 
 ## MageML 0.9.2 (2026-12-13)
 

@@ -649,6 +649,43 @@ def output_digests(pipeline, block_uuid: str, partition: Optional[str]) -> Dict[
     return digests
 
 
+class UpstreamOutputsRemoved(Exception):
+    """A block's input from an upstream block run of its run was removed."""
+
+
+def removed_outputs(
+    pipeline, block_uuid: str, partition: Optional[str], recorded: Dict[str, Dict],
+) -> List[str]:
+    """
+    The outputs a completed block run recorded with data (output_digests) that have no data
+    file left in their folder: removed after the block completed.
+    """
+    from mage_ai.data_preparation.storage.local_storage import LocalStorage
+
+    manager = pipeline.variable_manager
+    if not isinstance(manager.storage, LocalStorage):
+        return []
+    removed = []
+    for name, digest in sorted(recorded.items()):
+        if not isinstance(digest, dict) or not digest.get('bytes'):
+            continue
+        variable = manager.get_variable_object(
+            pipeline.uuid, block_uuid, name, partition=partition,
+        )
+        if not _has_data_file(variable.variable_path):
+            removed.append(name)
+    return removed
+
+
+def _has_data_file(folder: str) -> bool:
+    for _root, _folders, files in os.walk(folder):
+        if any(
+            name not in DERIVED_OUTPUT_FILES and not name.startswith('.') for name in files
+        ):
+            return True
+    return False
+
+
 # ---- comparing runs ---------------------------------------------------------------
 
 
