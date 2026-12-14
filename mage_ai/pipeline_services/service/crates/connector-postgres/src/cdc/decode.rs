@@ -73,11 +73,41 @@ pub(crate) fn array_element(type_oid: u32) -> Option<u32> {
     })
 }
 
+/// A JSON number, the whole text: `-? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?`.
+/// A first digit was enough before, so a text that only began like a number went into the
+/// message as it was, and the message was no longer JSON (Linux campaign, stage 3).
 pub(crate) fn is_number(text: &[u8]) -> bool {
-    match text {
-        [b'-', rest @ ..] => rest.first().is_some_and(u8::is_ascii_digit),
-        _ => text.first().is_some_and(u8::is_ascii_digit),
+    fn digits(text: &[u8], at: &mut usize) -> usize {
+        let start = *at;
+        while text.get(*at).is_some_and(u8::is_ascii_digit) {
+            *at += 1;
+        }
+        *at - start
     }
+    let mut at = usize::from(text.first() == Some(&b'-'));
+    match text.get(at) {
+        Some(b'0') => at += 1,
+        Some(b'1'..=b'9') => {
+            digits(text, &mut at);
+        }
+        _ => return false,
+    }
+    if text.get(at) == Some(&b'.') {
+        at += 1;
+        if digits(text, &mut at) == 0 {
+            return false;
+        }
+    }
+    if matches!(text.get(at), Some(b'e' | b'E')) {
+        at += 1;
+        if matches!(text.get(at), Some(b'+' | b'-')) {
+            at += 1;
+        }
+        if digits(text, &mut at) == 0 {
+            return false;
+        }
+    }
+    at == text.len()
 }
 
 pub(crate) fn write_string(out: &mut Vec<u8>, text: &[u8]) {
