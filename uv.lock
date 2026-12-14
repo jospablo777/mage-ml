@@ -1377,7 +1377,7 @@ wheels = [
 
 [[package]]
 name = "column-atlas-native"
-version = "0.2.10"
+version = "0.2.11"
 source = { editable = "rust/column_atlas" }
 
 [[package]]
