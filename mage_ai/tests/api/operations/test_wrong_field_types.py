@@ -459,3 +459,18 @@ class WrongFieldTypesTest(BaseApiTestCase):
                     resource_parent='pipelines', resource_parent_id=pipeline.uuid,
                 ).execute()
                 self.assert_refused(response, field)
+
+    async def test_a_pipeline_save_with_a_block_uuid_that_is_not_text(self):
+        from mage_ai.data_preparation.models.block import Block
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        Block.create('loader', 'data_loader', self.repo_path, pipeline=pipeline)
+        shown = (await self.build_operation(
+            action=constants.DETAIL, resource='pipelines', pk=pipeline.uuid,
+        ).execute())['pipeline']
+        for value in (None, 1, 1.5, True, {'a': 1}, ['x'], ''):
+            with self.subTest(value=value):
+                body = dict(shown, blocks=[dict(shown['blocks'][0], uuid=value)])
+                response = await self.write(constants.UPDATE, 'pipelines', body,
+                                            pk=pipeline.uuid)
+                self.assert_refused(response, 'uuid')

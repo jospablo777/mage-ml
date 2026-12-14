@@ -607,6 +607,17 @@ class PipelineResource(BaseResource):
 
     @safe_db_query
     async def update(self, payload, **kwargs):
+        # The editor's save sends each block with its uuid: one that was not text failed in
+        # sorting the blocks, a 500 (Linux campaign, L-157).
+        for key in ('blocks', 'callbacks', 'conditionals', 'widgets'):
+            for index, item in enumerate(payload.get(key) or []):
+                uuid_value = item.get('uuid') if isinstance(item, dict) else None
+                if 'uuid' in (item or {}) and (
+                    not isinstance(uuid_value, str) or not uuid_value.strip()
+                ):
+                    error = ApiError.RESOURCE_INVALID.copy()
+                    error.update(message=f'{key}[{index}].uuid is a block uuid, text.')
+                    raise ApiError(error)
         context_data = kwargs.get('context_data')
         if 'add_upstream_for_block_uuid' in payload:
             # One change at a time, from the pipeline as saved (I-933): it saved the copy
