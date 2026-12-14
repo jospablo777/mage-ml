@@ -300,3 +300,17 @@ class WrongFieldTypesTest(BaseApiTestCase):
                     resource_parent='pipeline_schedules', resource_parent_id=trigger.id,
                 ).execute()
                 self.assertEqual((response.get('error') or {}).get('code'), 400, response)
+
+    async def test_a_change_that_makes_the_pipeline_invalid(self):
+        from mage_ai.data_preparation.models.block import Block
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        Block.create('taken', 'data_loader', self.repo_path, pipeline=pipeline)
+        response = await self.build_operation(
+            action=constants.CREATE, resource='widgets',
+            payload=dict(widget=dict(uuid='taken', type='chart')),
+            resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+        ).execute()
+        error = response.get('error') or {}
+        self.assertEqual(error.get('code'), 400, response)
+        self.assertIn('already exists', error.get('message', ''))

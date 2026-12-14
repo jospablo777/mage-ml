@@ -512,6 +512,15 @@ class BaseOperation:
         elif isinstance(error, InvalidValueError):
             code = 400
             message = str(error)
+        elif _optional_class('mage_ai.data_preparation.models.pipeline',
+                             'InvalidPipelineError') and isinstance(
+            error, _optional_class('mage_ai.data_preparation.models.pipeline',
+                                   'InvalidPipelineError'),
+        ):
+            # A change the pipeline refuses: a block or widget uuid it has, a cycle. It was
+            # saved as it was before; the request answered 500 (Linux campaign, L-149).
+            code = 400
+            message = str(error)
         elif isinstance(error, PipelineBusyError):
             # Another change to the project's pipelines held the lock too long; nothing was
             # changed (pipeline_changes.py, I-933).
