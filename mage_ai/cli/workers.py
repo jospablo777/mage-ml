@@ -4,7 +4,7 @@ from typing import List, Optional
 
 import typer
 
-from mage_ai.cli.app import OrderCommands, app
+from mage_ai.cli.app import OrderCommands, app, require_project
 from mage_ai.cli.services import SERVICE_PROJECT, _service_error
 
 workers_app = typer.Typer(
@@ -125,7 +125,7 @@ def workers_assign(
     from mage_ai.data_preparation.models.pipeline import Pipeline
     from mage_ai.orchestration import planning
 
-    repo = os.path.realpath(project)
+    repo = require_project(project)
     pipeline = Pipeline.get(pipeline_uuid, repo_path=repo, check_if_exists=True)
     if pipeline is None:
         _service_error(f'There is no pipeline {pipeline_uuid} in {repo}.')

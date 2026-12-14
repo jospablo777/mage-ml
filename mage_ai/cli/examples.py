@@ -5,7 +5,7 @@ from typing import Union
 import typer
 from rich import print
 
-from mage_ai.cli.app import OrderCommands, _e, app
+from mage_ai.cli.app import OrderCommands, _e, app, require_project
 
 examples_app = typer.Typer(
     cls=OrderCommands,
@@ -57,11 +57,12 @@ def examples_stream(
     from mage_ai.examples import streams
     from mage_ai.settings.repo import set_repo_path
 
+    project_path = require_project(project_path)
     # Block files resolve against the project in use: without it they went to the current
     # folder's, which failed for a project elsewhere (I-203).
-    set_repo_path(os.path.realpath(project_path))
+    set_repo_path(project_path)
     try:
-        written = streams.write(os.path.realpath(project_path), name, pipeline)
+        written = streams.write(project_path, name, pipeline)
     except streams.ExampleError as error:
         print(f'[red]{_e(error)}[/red]')
         raise typer.Exit(code=1)
