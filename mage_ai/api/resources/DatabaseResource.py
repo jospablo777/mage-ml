@@ -196,9 +196,34 @@ class DatabaseResource(BaseResource):
 
             raise err
 
+    def keep_primary_key(self, payload) -> dict:
+        """
+        The payload without the record's own id, which pages send back with the rest; another
+        id is a 400. A trigger's update renumbered it, and on SQLite, which does not hold
+        foreign keys by default, its runs were left on the old number (Linux campaign, L-138).
+        """
+        from sqlalchemy import inspect as sa_inspect
+
+        keys = [c.key for c in sa_inspect(self.model_class).mapper.primary_key]
+        payload = dict(payload)
+        for key in keys:
+            if key not in payload:
+                continue
+            value = payload.pop(key)
+            current = getattr(self.model, key, None)
+            if value != current and not (
+                isinstance(value, str) and value.strip().isdigit() and
+                isinstance(current, int) and int(value) == current
+            ):
+                error = ApiError.RESOURCE_INVALID.copy()
+                error.update(message=f'{key} cannot be changed.')
+                raise ApiError(error)
+        return payload
+
     @safe_db_query
     def update(self, payload, **kwargs):
         self.refuse_relationships(payload)
+        payload = self.keep_primary_key(payload)
         for k, v in payload.items():
             setattr(self.model, k, v)
         self.update_associated_resources(payload, **kwargs)

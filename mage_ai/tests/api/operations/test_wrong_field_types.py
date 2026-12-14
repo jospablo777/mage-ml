@@ -189,3 +189,24 @@ class WrongFieldTypesTest(BaseApiTestCase):
                 response = await self.write(constants.UPDATE, 'pipelines', {field: value},
                                             pk=pipeline.uuid)
                 self.assert_refused(response, field)
+
+    async def test_a_records_id_is_not_changed(self):
+        from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        trigger = PipelineSchedule.create(name='t', pipeline_uuid=pipeline.uuid,
+                                          schedule_type='api')
+        run = PipelineRun.create(pipeline_schedule_id=trigger.id, pipeline_uuid=pipeline.uuid)
+        old_id = trigger.id
+        for value in (old_id + 1000, -1, 1.5, 'x'):
+            with self.subTest(value=value):
+                response = await self.write(constants.UPDATE, 'pipeline_schedules',
+                                            dict(id=value, name='renamed'), pk=old_id)
+                self.assert_refused(response, 'id')
+        self.assertIsNotNone(PipelineSchedule.get_by_id(old_id))
+        run.refresh()
+        self.assertEqual(run.pipeline_schedule_id, old_id)
+        # The page sends the trigger back whole, its own id included.
+        response = await self.write(constants.UPDATE, 'pipeline_schedules',
+                                    dict(id=old_id, name='renamed'), pk=old_id)
+        self.assertIsNone(response.get('error'), response)
