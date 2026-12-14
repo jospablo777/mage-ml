@@ -1,9 +1,11 @@
+import datetime
 import io
 import json
 import re
 from typing import Dict, List, Optional, Union
 
 import numpy as np
+import pandas as pd
 import polars as pl
 from pandas import DataFrame
 from psycopg2 import connect, errors
@@ -121,6 +123,29 @@ def _tls_settings(config: BaseConfigLoader) -> dict:
         settings['sslrootcert'] = ca_certificate_file(config[ConfigKey.POSTGRES_SSLROOTCERT])
     return settings
 
+
+
+def _zoned_timestamps_in_utc(frame):
+    """
+    read_sql's timestamptz columns in UTC, as exact_types and polars give them. psycopg2's
+    values carry the server's TimeZone offset, so on a server in a zone with daylight
+    saving time a column with rows on both sides of a change was an object column of
+    datetimes (.dt failed), and other days a column in a fixed offset. Chunked results
+    (an iterator) are returned as they are.
+    """
+    if not isinstance(frame, DataFrame):
+        return frame
+    for position in range(frame.shape[1]):
+        values = frame.iloc[:, position]
+        if isinstance(values.dtype, pd.DatetimeTZDtype):
+            frame.isetitem(position, values.dt.tz_convert('UTC'))
+        elif values.dtype == object:
+            present = values.dropna()
+            if len(present) and all(
+                isinstance(v, datetime.datetime) and v.tzinfo is not None for v in present
+            ):
+                frame.isetitem(position, pd.to_datetime(values, utc=True))
+    return frame
 
 class Postgres(BaseSQL):
     """
@@ -370,13 +395,13 @@ class Postgres(BaseSQL):
                     params=kwargs.get('params'),
                 )
             else:
-                frame = super().load(
+                frame = _zoned_timestamps_in_utc(super().load(
                     query_string,
                     limit=limit,
                     display_query=display_query,
                     verbose=verbose,
                     **kwargs,
-                )
+                ))
         except Exception:
             self._rollback()
             raise

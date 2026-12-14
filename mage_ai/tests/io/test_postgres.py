@@ -272,3 +272,55 @@ class ExportTest(unittest.TestCase):
 
         self.assertEqual(self.connection.rollbacks, 1)
         self.assertEqual(self.connection.commits, 0)
+
+
+class DefaultLoadZoneTest(unittest.TestCase):
+    """
+    read_sql builds timestamptz columns from psycopg2's values, which carry the server's
+    TimeZone offset: on a server in a zone with daylight saving time, rows on both sides of
+    a change made an object column (.dt failed), and other days a column in a fixed offset.
+    """
+
+    def setUp(self):
+        import datetime as dt
+
+        self.loader = Postgres(
+            dbname='test', user='mage', password='password', host='db.internal', verbose=False,
+        )
+        self.loader._ctx = FakeConnection()
+        est = dt.timezone(dt.timedelta(hours=-5))
+        edt = dt.timezone(dt.timedelta(hours=-4))
+        self.mixed = pd.DataFrame({
+            'id': [1, 2, 3],
+            'at': pd.Series([dt.datetime(2026, 3, 8, 1, 59, 59, tzinfo=est),
+                             dt.datetime(2026, 3, 8, 3, 0, 0, tzinfo=edt), None], dtype=object),
+            'fixed': pd.to_datetime(
+                ['2026-01-05 07:00', '2026-01-06 07:00', None]).tz_localize(est),
+            'naive': pd.to_datetime(['2026-01-05 07:00', None, '2026-01-06 07:00']),
+            'note': ['a', None, 'c'],
+        })
+
+    def load(self, frame):
+        with patch('mage_ai.io.sql.BaseSQL.load', return_value=frame), \
+                patch.object(Postgres, '_transaction_idle', return_value=False):
+            return self.loader.load('SELECT 1', verbose=False)
+
+    def test_zoned_timestamps_are_in_utc(self):
+        frame = self.load(self.mixed)
+
+        self.assertEqual(str(frame['at'].dtype), 'datetime64[us, UTC]')
+        self.assertEqual(frame['at'].dt.hour.tolist()[:2], [6, 7])
+        self.assertTrue(pd.isna(frame['at'][2]))
+        self.assertEqual(str(frame['fixed'].dtype), 'datetime64[us, UTC]')
+        self.assertEqual(frame['fixed'][0], pd.Timestamp('2026-01-05 12:00', tz='UTC'))
+        self.assertEqual(str(frame['naive'].dtype), 'datetime64[us]')
+        self.assertEqual(frame['note'][0], 'a')
+        self.assertTrue(pd.isna(frame['note'][1]))
+
+    def test_text_and_chunks_are_left_alone(self):
+        text = pd.DataFrame({'at': ['2026-03-08 01:59:59-05', None]})
+        loaded = self.load(text)['at']
+        self.assertEqual(loaded[0], '2026-03-08 01:59:59-05')
+        self.assertTrue(pd.isna(loaded[1]))
+        chunks = iter([self.mixed])
+        self.assertIs(self.load(chunks), chunks)
