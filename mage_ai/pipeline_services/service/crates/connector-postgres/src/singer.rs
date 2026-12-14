@@ -558,12 +558,18 @@ impl Target<'_> {
     /// table's own type (Python wrote array text the column read as it is).
     fn staging_type(&self, column: &Column) -> String {
         let clean = self.naming.clean(&column.name);
+        let table_type = self.shape.types.get(&clean);
         if column.is_array() {
-            self.shape
-                .types
-                .get(&clean)
+            table_type
                 .cloned()
                 .unwrap_or_else(|| column.type_converted.clone())
+        } else if let Some(numeric) = table_type.filter(|t| {
+            t.starts_with("numeric") && matches!(column.singer_type.as_str(), "number" | "integer")
+        }) {
+            // A number into a numeric column keeps every digit: staged as double precision,
+            // as Python's CAST was, 1234567890123456.78 was written as .80 and
+            // 9999999999999999.99 overflowed numeric(18, 2).
+            numeric.clone()
         } else {
             column.type_converted.clone()
         }
@@ -993,6 +999,13 @@ impl Drop for StopOnDrop<'_> {
 }
 
 impl Writer for SingerPostgres {
+    /// Values go to PostgreSQL as text ([`mage_singer::records::write_cell`]): a numeric
+    /// column gets every digit of a number, which a float cut (1234567890123456.78 was
+    /// written as .80, and 9999999999999999.99 overflowed a numeric(18, 2) column).
+    fn exact_numbers(&self) -> bool {
+        true
+    }
+
     fn reconnect(&mut self) -> Result<(), SingerError> {
         self.client = self.handle.block_on(connect(&self.config))?;
         Ok(())

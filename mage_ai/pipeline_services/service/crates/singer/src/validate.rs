@@ -222,9 +222,19 @@ fn is_type(value: &PyValue, name: &str, draft: Draft) -> Result<bool, SingerErro
         "integer" => match value {
             PyValue::Int(_) => true,
             PyValue::Float(f) => draft == Draft::Seven && f.is_finite() && f.fract() == 0.0,
+            // A number read with every digit (PyValue::parse_exact) is what its float was.
+            PyValue::Decimal(text) => {
+                draft == Draft::Seven
+                    && text
+                        .parse::<f64>()
+                        .is_ok_and(|f| f.is_finite() && f.fract() == 0.0)
+            }
             _ => false,
         },
-        "number" => matches!(value, PyValue::Int(_) | PyValue::Float(_)),
+        "number" => matches!(
+            value,
+            PyValue::Int(_) | PyValue::Float(_) | PyValue::Decimal(_)
+        ),
         "string" => matches!(value, PyValue::Str(_)),
         "array" => matches!(value, PyValue::List(_)),
         "object" => matches!(value, PyValue::Dict(_)),

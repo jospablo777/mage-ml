@@ -301,6 +301,8 @@ impl KeyIdentity {
                 KeyIdentity::Integer(mage_num::f64_to_i128(*f))
             }
             PyValue::Float(f) => KeyIdentity::Float(f.to_bits()),
+            // A number read with every digit is the same key as the float it was read as.
+            PyValue::Decimal(text) => return KeyIdentity::of(&PyValue::Float(text.parse().ok()?)),
             PyValue::Null => KeyIdentity::None,
             _ => return None,
         })

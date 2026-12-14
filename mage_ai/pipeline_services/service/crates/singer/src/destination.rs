@@ -133,6 +133,13 @@ pub trait Writer {
         Ok(())
     }
 
+    /// Whether records are read with numbers a float cannot hold kept as their digits
+    /// ([`PyValue::parse_exact`]): for writers that write a number's text, so a `numeric`
+    /// column gets every digit. The others read numbers as floats, as Python's `json`.
+    fn exact_numbers(&self) -> bool {
+        false
+    }
+
     /// `ACTIVATE_VERSION`: removes the stream's rows of another version than `version` (rows
     /// with no version stay); the rows removed. None where the destination keeps them.
     fn activate_version(
@@ -981,6 +988,7 @@ impl<'a> Destination<'a> {
             only_schema,
             overrides: &overrides,
             now: None,
+            exact_numbers: self.writer.exact_numbers(),
         };
         // A record before any schema fails the stream before anything else, as in Python.
         if slot.records.iter().any(|(schema, _)| schema.is_none()) {
@@ -1145,11 +1153,17 @@ struct BatchRecords<'a> {
     overrides: &'a [(String, PyValue)],
     /// The internal columns' time; None leaves them out.
     now: Option<String>,
+    /// Numbers read with every digit ([`Writer::exact_numbers`]).
+    exact_numbers: bool,
 }
 
 impl BatchRecords<'_> {
     fn prepare_line(&self, schema: &StreamSchema, line: &str) -> Result<PyValue, SingerError> {
-        let row = PyValue::parse(line)?;
+        let row = if self.exact_numbers {
+            PyValue::parse_exact(line)?
+        } else {
+            PyValue::parse(line)?
+        };
         // A tap's record version, where its stream keeps versions (ACTIVATE_VERSION).
         let version = row.get("version").filter(|v| !v.is_null()).cloned();
         let record = row.take("record").filter(|r| !r.is_null()).ok_or_else(|| {

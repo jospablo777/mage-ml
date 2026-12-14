@@ -65,6 +65,11 @@ Apple silicon):
   value into `text`). Numbers into a whole-number column, which would be rounded (the
   Python program wrote 9.5 as 10), and text into a numeric column stop the sync before it
   writes a row, with the `ALTER TABLE` that changes the column (it rewrites the table).
+- A number goes into a `numeric` column with every digit it has in the stream
+  (`9999999999999999.99` stays that); `double precision` columns get the nearest double, as
+  PostgreSQL reads the number. Before 0.9.3 each number was read as a 64-bit float first,
+  which keeps 15 to 17 significant digits: `1234567890123456.78` was written as `.80`, and
+  `9999999999999999.99` became `1e16` and failed a `numeric(18, 2)` column.
 - Each batch (up to `maximum_batch_size_mb`, 100 MB of lines by default) is one
   transaction: it is written whole or not at all, and the state moves on only after it
   commits. A run stopped in the middle of a batch leaves none of its rows; the next run

@@ -50,6 +50,11 @@
   of it, again for each new connection, so a transaction whose decoding took longer than
   the window was never read: each sync stopped with no rows while the slot kept the
   server's log. Nothing was lost; the changes waited (L-204).
+- The PostgreSQL destination writes numbers into `numeric` columns with every digit the stream
+  gives. It read each number as a 64-bit float and staged upserts as `double precision`, so
+  values with more than 15 significant digits changed (`1234567890123456.78` became `.80`)
+  or failed a `numeric(18, 2)` column with an overflow (`9999999999999999.99`). Tables the
+  destination creates still have `double precision` for numbers (L-205).
 
 ## MageML 0.9.2 (2026-12-13)
 
