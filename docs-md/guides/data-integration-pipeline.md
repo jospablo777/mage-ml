@@ -105,6 +105,13 @@ Here are the steps you can optionally go through:
      the previous synchronization left off. In addition, if a synchronization
      fails midway, these bookmark columns are used to track the record that was
      most recently successful.
+   - A bookmark moves after the destination has written a batch. When the server or its
+     process stops during a sync, the rows of the batch it was writing are written again
+     when the sync goes on (the scheduler continues the run when the server starts
+     again): with unique columns (step 3) they are updates or skipped; without them the
+     table holds those rows twice. Nothing is left out. A PostgreSQL to PostgreSQL stream
+     of 200,000 rows in batches of 2,000, its server killed at 72,000: all 200,000 rows,
+     2,001 of them twice without unique columns.
 5. Replication method
    - `FULL_TABLE`: synchronize the entire set of records from the source. Rows are
      added to the destination table; to replace its contents, see
