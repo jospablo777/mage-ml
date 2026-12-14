@@ -2,6 +2,7 @@
 Python fallback is asked for; else MageML's Python one."""
 import os
 import stat
+import sys
 import tempfile
 from unittest import TestCase
 from unittest.mock import patch
@@ -383,3 +384,15 @@ class PythonFallbackTest(TestCase):
         self.assertEqual(
             set(singer_runtime.FALLBACK_MODULES),
             {(r, u) for r, uuids in singer_runtime.ENGINE_ONLY.items() for u in uuids})
+
+
+class InterpreterTest(TestCase):
+    def test_a_python_connector_runs_on_the_python_mageml_runs_on(self):
+        # It ran as python3 from PATH: with MageML in a virtual environment that is not
+        # activated (uv tool install, a service), the Amplitude source's connection test
+        # failed with "No module named 'singer'".
+        amplitude = '/x/sources/amplitude/__init__.py'
+        with patch.object(singer_runtime, 'missing_extra', return_value=None):
+            command = singer_runtime.program('source', 'amplitude', amplitude)
+        self.assertEqual(command, [sys.executable, amplitude])
+        self.assertNotEqual(command[0], 'python3')

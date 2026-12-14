@@ -167,7 +167,7 @@ from mage_ai.shared.utils import is_spark_env
 from mage_ai.system.memory.wrappers import execute_with_memory_tracking
 from mage_ai.system.models import ResourceUsage
 
-PYTHON_COMMAND = 'python3'
+PYTHON_COMMAND = sys.executable or 'python3'
 BLOCK_EXISTS_ERROR = '[ERR_BLOCK_EXISTS]'
 
 

@@ -4,6 +4,7 @@ import importlib
 import json
 import os
 import subprocess
+import sys
 from typing import Any, Dict, List
 
 import simplejson
@@ -31,7 +32,7 @@ from mage_ai.shared.utils import clean_name
 
 pd = lazy_module('pandas')
 
-PYTHON = 'python3'
+PYTHON = sys.executable or 'python3'
 
 
 class IntegrationPipeline(Pipeline):
