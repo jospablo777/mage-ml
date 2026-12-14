@@ -116,3 +116,15 @@ class WrongFieldTypesTest(BaseApiTestCase):
         response = await self.write(constants.CREATE, 'user_roles', dict(
             role_id=role.id, user_id=user.id))
         self.assertIsNone(response.get('error'), response)
+
+    async def test_a_value_outside_an_enum(self):
+        base = dict(uuid=self.faker.unique.user_name(), resource_type='Pipeline',
+                    hook_type='operation', operation_type='list')
+        for field, value in (('resource_type', 'x'), ('operation_type', 'x'),
+                             ('conditions', ['x']), ('stages', ['x'])):
+            with self.subTest(field=field):
+                response = await self.write(constants.CREATE, 'global_hooks',
+                                            dict(base, **{field: value}))
+                error = response.get('error') or {}
+                self.assertEqual(error.get('code'), 400, response)
+                self.assertIn("'x' is not a valid", error.get('message', ''), response)

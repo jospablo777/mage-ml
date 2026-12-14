@@ -176,6 +176,22 @@ def _refused_value(error: Exception) -> Union[str, None]:
     return None
 
 
+def _is_enum_value(error: Exception) -> bool:
+    """
+    A value that is none of an Enum's: Python's own "'x' is not a valid HookStage", raised in
+    enum.py. Global hooks answered 500 with it for a resource_type, operation_type, stage or
+    condition they do not have (Linux campaign, L-132).
+    """
+    import os
+
+    if not isinstance(error, ValueError) or ' is not a valid ' not in str(error):
+        return False
+    trace = error.__traceback__
+    while trace is not None and trace.tb_next is not None:
+        trace = trace.tb_next
+    return trace is not None and os.path.basename(trace.tb_frame.f_code.co_filename) == 'enum.py'
+
+
 def _git_command_error():
     try:
         from git.exc import GitCommandError
@@ -453,6 +469,9 @@ class BaseOperation:
         elif _is_enum_lookup(error):
             code = 400
             message = str(getattr(error, 'orig', None) or error)
+        elif _is_enum_value(error):
+            code = 400
+            message = str(error)
         elif _refused_value(error) is not None:
             code = 400
             message = f'The database refused a value: {_refused_value(error)}'
