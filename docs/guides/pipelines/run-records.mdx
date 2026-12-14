@@ -13,7 +13,8 @@ Every pipeline run records what it ran with:
   pipeline's folder, its block files, and the project's shared code and settings (Python,
   SQL, R and Rust files, YAML, TOML and lock files). Mage keeps one copy of each file's
   content and, per distinct set of files, which files it had, so the run's exact code can
-  be restored later.
+  be restored later. Files that hold credentials are not kept: `io_config.yaml`, dbt's
+  `profiles.yml` and `secrets.toml`, wherever they are in the project.
 - **Environment**: Python, Mage, the platform, every installed package with its version,
   and the pipeline environment when the pipeline has one.
 - **Variables**: the names of the run's variables. The values stay with the run in the
@@ -88,7 +89,8 @@ mage run-diff <project path> <pipeline uuid> <earlier run id> <later run id> [--
 **Reproduce** on a run's page (or `mage reproduce`) restores the code the run ran with
 into a temporary copy of the project, and runs the pipeline there with the run's
 variables and execution date. It then compares every block's outputs with the original
-run's. The project's own files don't change.
+run's. The project's own files don't change. The copy takes the project's credential files
+as they are now, since runs don't keep them.
 
 ```bash
 mage reproduce <project path> <pipeline uuid> <run id> [--yes] [--report result.json]

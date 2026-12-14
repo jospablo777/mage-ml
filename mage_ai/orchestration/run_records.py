@@ -34,6 +34,7 @@ import importlib.metadata
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import threading
@@ -56,6 +57,11 @@ SKIPPED_FOLDERS = {
 # Catalogs at the project's root that no run reads: registering a dataset or a data product
 # changes no pipeline's code, and must not make every partition stale.
 SKIPPED_FILES = {'datasets.yaml', 'global_data_products.yaml'}
+# Files that hold credentials, at any depth: kept with each run they put the passwords in
+# the data folder in clear, a rotated one too, and in comparisons of runs (Linux campaign,
+# L-170). Not code: a restored copy gets the project's own (restore_code).
+CREDENTIAL_FILES = {'io_config.yaml', 'io_config.yml', 'profiles.yml', 'profiles.yaml',
+                    'secrets.toml'}
 MAX_FILE_BYTES = 1024 * 1024
 MAX_FILES = 5000
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
@@ -134,6 +140,8 @@ def _project_files(repo_path: str) -> Iterable[str]:
         ]
         for name in files:
             if root == repo_path and name in SKIPPED_FILES:
+                continue
+            if name in CREDENTIAL_FILES:
                 continue
             if os.path.splitext(name)[1].lower() in CODE_SUFFIXES:
                 yield os.path.join(root, name)
@@ -802,6 +810,16 @@ def restore_code(pipeline, run_id: int, destination: str) -> Dict[str, Any]:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'wb') as file:
             file.write(content)
+    # The credentials as the project has them now: runs do not keep them (CREDENTIAL_FILES).
+    project = os.path.realpath(pipeline.repo_path)
+    for folder, _folders, names in os.walk(project):
+        _folders[:] = [f for f in _folders if not f.startswith('.') and f not in SKIPPED_FOLDERS]
+        for name in names:
+            if name in CREDENTIAL_FILES:
+                source = os.path.join(folder, name)
+                target = os.path.join(root, os.path.relpath(source, project))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copyfile(source, target)
     return recorded
 
 

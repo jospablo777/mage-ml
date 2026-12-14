@@ -121,6 +121,45 @@ class RunRecordsTest(RunRecordsCase):
         self.addCleanup(lambda: (nested.unlink(), nested.parent.rmdir()))
         self.assertNotEqual(run_records.code_digest(self.pipeline), before)
 
+    def test_files_that_hold_credentials_are_not_kept(self):
+        # io_config.yaml and dbt's profiles.yml were stored with each run's code, their
+        # passwords in the data folder in clear, a rotated one kept, and shown in a
+        # comparison of two runs (Linux campaign, L-170).
+        import tempfile
+
+        io_config = self.project / 'io_config.yaml'
+        before = io_config.read_text() if io_config.exists() else None
+        self.addCleanup(lambda: io_config.write_text(before) if before is not None
+                        else io_config.unlink(missing_ok=True))
+        io_config.write_text('default:\n  POSTGRES_PASSWORD: CanaryPw1\n')
+        dbt = self.project / 'dbt' / 'shop'
+        dbt.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(lambda: __import__('shutil').rmtree(self.project / 'dbt', True))
+        (dbt / 'profiles.yml').write_text('shop:\n  outputs:\n    dev:\n      pass: CanaryPw1\n')
+
+        run = self.run_pipeline(rows=4)
+        self.assertEqual(run.status, PipelineRun.PipelineRunStatus.COMPLETED)
+        files = run_records.manifest(self.pipeline, run.id)['code']['files']
+        self.assertNotIn('io_config.yaml', files)
+        self.assertNotIn('dbt/shop/profiles.yml', files)
+        records = Path(self.pipeline.variable_manager.pipeline_path(self.pipeline.uuid))
+        for folder in records.parents:
+            if (folder / '.run_records').is_dir():
+                records = folder / '.run_records'
+                break
+        stored = [p for p in records.rglob('*') if p.is_file()]
+        self.assertTrue(stored)
+        self.assertFalse([p for p in stored if 'CanaryPw1' in p.read_text(errors='ignore')])
+
+        # A restored copy connects as the project does now.
+        io_config.write_text('default:\n  POSTGRES_PASSWORD: Rotated2\n')
+        with tempfile.TemporaryDirectory() as workspace:
+            destination = Path(workspace) / self.project.name
+            run_records.restore_code(self.pipeline, run.id, str(destination))
+            self.assertEqual((destination / 'io_config.yaml').read_text(),
+                             'default:\n  POSTGRES_PASSWORD: Rotated2\n')
+            self.assertTrue((destination / 'dbt' / 'shop' / 'profiles.yml').is_file())
+
     def test_two_runs_compare_by_code_variables_and_outputs(self):
         first = self.run_pipeline(rows=3)
         self.set_multiplier(3)
