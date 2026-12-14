@@ -328,3 +328,28 @@ class WrongFieldTypesTest(BaseApiTestCase):
                     resource_parent='pipelines', resource_parent_id=pipeline.uuid,
                 ).execute()
                 self.assert_refused(response, field)
+
+    async def test_saving_a_trigger_to_the_pipelines_triggers_file(self):
+        from pathlib import Path
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        other = create_pipeline(self.faker.unique.name(), self.repo_path)
+        others = PipelineSchedule.create(name='theirs', pipeline_uuid=other.uuid,
+                                         schedule_type='api')
+
+        async def save(value):
+            return await self.build_operation(
+                action=constants.CREATE, resource='pipeline_triggers',
+                payload=dict(pipeline_trigger=dict(pipeline_schedule_id=value)),
+                resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+            ).execute()
+
+        for value in ({'a': 1}, ['x'], 1.5):
+            with self.subTest(value=value):
+                self.assert_refused(await save(value), 'pipeline_schedule_id')
+        for value in (-1, 10 ** 9, others.id):
+            with self.subTest(value=value):
+                response = await save(value)
+                self.assertEqual((response.get('error') or {}).get('code'), 404, response)
+        # Another pipeline's trigger is not written into this pipeline's file.
+        self.assertFalse(Path(pipeline.dir_path, 'triggers.yaml').exists())

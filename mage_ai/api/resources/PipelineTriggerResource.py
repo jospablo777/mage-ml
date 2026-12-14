@@ -1,6 +1,7 @@
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.GenericResource import GenericResource
 from mage_ai.api.resources.shared.parents import parent_of
+from mage_ai.api.utils import record_id
 from mage_ai.data_preparation.models.triggers import (
     Trigger,
     add_or_update_trigger_for_pipeline_and_persist,
@@ -41,7 +42,18 @@ class PipelineTriggerResource(GenericResource):
 
         trigger = None
         if pipeline_schedule_id:
-            pipeline_schedule = PipelineSchedule.get_by_id(pipeline_schedule_id)
+            # A trigger of this pipeline: an id of none answered 500 on None, and another
+            # pipeline's was written into this pipeline's triggers.yaml (Linux campaign,
+            # L-151).
+            pipeline_schedule = PipelineSchedule.get_by_id(
+                record_id(pipeline_schedule_id, 'pipeline_schedule_id'))
+            if pipeline_schedule is None or \
+                    pipeline_schedule.pipeline_uuid != parent_model.uuid:
+                raise ApiError(dict(
+                    ApiError.RESOURCE_NOT_FOUND,
+                    message=f'Pipeline {parent_model.uuid} has no trigger '
+                            f'{pipeline_schedule_id}.',
+                ))
             trigger = Trigger(
                 description=pipeline_schedule.description,
                 last_enabled_at=pipeline_schedule.last_enabled_at,
