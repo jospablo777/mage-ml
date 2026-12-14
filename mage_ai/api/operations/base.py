@@ -143,8 +143,15 @@ def _field_not_a_number(member: Dict, error: Exception) -> Union[str, None]:
         r"(.*)$", str(error), re.S)
     if not found:
         return None
-    return next((k for k, v in member.items()
-                 if isinstance(v, str) and repr(v) == found.group(1)), None)
+    quoted = found.group(1)
+
+    def named(value: str) -> bool:
+        # int() quotes at most 200 characters of the text (%.200R): 100,000 characters of
+        # sample_count were not matched and answered 500 (L-140).
+        text = repr(value)
+        return text == quoted or (len(quoted) >= 200 and text.startswith(quoted))
+
+    return next((k for k, v in member.items() if isinstance(v, str) and named(v)), None)
 
 
 def _field_with_nul(member: Dict, error: Exception) -> Union[str, None]:

@@ -144,8 +144,9 @@ class WrongFieldTypesTest(BaseApiTestCase):
 
     async def test_a_number_field(self):
         pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
-        for value in ('x', 'a\x00b', {'a': 1}, ['x']):
-            with self.subTest(value=value):
+        # int() quotes at most 200 characters of the text (L-140).
+        for value in ('x', 'a\x00b', {'a': 1}, ['x'], 'a' * 1000):
+            with self.subTest(value=value[:20] if isinstance(value, str) else value):
                 response = await self.write(constants.CREATE, 'outputs', dict(
                     block_uuid='block1', pipeline_uuid=pipeline.uuid, sample_count=value))
                 self.assert_refused(response, 'sample_count')
