@@ -4501,9 +4501,14 @@ class Block(
                     self.pipeline.repo_path,
                 )
 
-    def __update_pipeline_block(self, widget=False) -> None:
+    def __update_pipeline_block(self, widget: Optional[bool] = None) -> None:
         if self.pipeline is None:
             return
+        if widget is None:
+            # A chart is a widget: updated as a block, it was put among the pipeline's blocks
+            # too, and the pipeline no longer loaded ("duplicate blocks with uuid"). Changing a
+            # chart's configuration, color or settings did it (Linux campaign, L-154).
+            widget = BlockType.CHART == self.type
         self.pipeline.update_block(self, widget=widget)
 
     def __update_type(self, block_type) -> None:

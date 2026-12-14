@@ -400,3 +400,43 @@ class WrongFieldTypesTest(BaseApiTestCase):
         self.assertIsNone(response.get('error'), response)
         loaded = Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
         self.assertEqual([b.uuid for b in loaded.blocks_by_uuid.values()], ['loader'])
+
+    async def test_a_widget_update_keeps_the_pipeline_whole(self):
+        from mage_ai.data_preparation.models.block import Block
+        from mage_ai.data_preparation.models.pipeline import Pipeline
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        Block.create('loader', 'data_loader', self.repo_path, pipeline=pipeline)
+        response = await self.build_operation(
+            action=constants.CREATE, resource='widgets',
+            payload=dict(widget=dict(uuid='chart_one', type='chart')),
+            resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+        ).execute()
+        self.assertIsNone(response.get('error'), response)
+        # As the chart's page edits it: its settings, its color, how it runs (L-154).
+        for member in (dict(configuration=dict(chart_type='bar chart')), dict(color='blue'),
+                       dict(executor_type='local_python'), dict(timeout=30),
+                       dict(retry_config=dict(retries=1))):
+            with self.subTest(member=member):
+                response = await self.build_operation(
+                    action=constants.UPDATE, resource='widgets', pk='chart_one',
+                    payload=dict(widget=member),
+                    resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+                ).execute()
+                self.assertIsNone(response.get('error'), response)
+                loaded = Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
+                self.assertEqual(list(loaded.blocks_by_uuid), ['loader'])
+                self.assertEqual(list(loaded.widgets_by_uuid), ['chart_one'])
+        # As the chart's rename sends it: the widget as read, with its new name.
+        shown = next(w for w in (await self.build_operation(
+            action=constants.DETAIL, resource='pipelines', pk=pipeline.uuid,
+        ).execute())['pipeline']['widgets'] if w['uuid'] == 'chart_one')
+        response = await self.build_operation(
+            action=constants.UPDATE, resource='widgets', pk='chart_one',
+            payload=dict(widget=dict(shown, name='chart_two', executor_type=None)),
+            resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+        ).execute()
+        self.assertIsNone(response.get('error'), response)
+        loaded = Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
+        self.assertEqual(list(loaded.blocks_by_uuid), ['loader'])
+        self.assertEqual(list(loaded.widgets_by_uuid), ['chart_two'])
