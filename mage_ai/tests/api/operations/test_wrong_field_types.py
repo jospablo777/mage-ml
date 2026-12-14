@@ -88,6 +88,12 @@ class WrongFieldTypesTest(BaseApiTestCase):
         response = await self.write(constants.UPDATE, 'users', dict(role_ids=[str(viewer.id)]),
                                     pk=user.id)
         self.assertIsNone(response.get('error'), response)
+        # One id as a bare string of digits is that id (mutation testing, L-168).
+        from mage_ai.api.utils import id_list
+
+        self.assertEqual(id_list(str(viewer.id), 'role_ids'), [viewer.id])
+        self.assertEqual(id_list(' 12 ', 'role_ids'), [12])
+        self.assertEqual(id_list(None, 'role_ids'), [])
 
     async def test_ids_of_user_roles_and_role_permissions(self):
         from mage_ai.orchestration.db.models.oauth import Permission, Role

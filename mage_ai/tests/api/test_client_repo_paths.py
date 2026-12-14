@@ -91,3 +91,14 @@ class ClientRepoPathTest(BaseApiTestCase):
     async def test_a_folder_of_the_project_that_is_not_there_is_a_404(self):
         response = await self.listed('files', 'no_such_folder')
         self.assertEqual((response.get('error') or {}).get('code'), 404, response)
+
+    async def test_a_repo_path_that_is_not_text_or_has_a_nul(self):
+        # project_folder's own refusal: no test reached it (mutation testing, L-168).
+        from mage_ai.api.errors import ApiError
+        from mage_ai.api.utils import project_folder
+
+        for value in (1, ['x'], {'a': 1}, 'a\x00b'):
+            with self.subTest(value=value):
+                with self.assertRaises(ApiError) as refused:
+                    project_folder(value)
+                self.assertEqual(refused.exception.code, 400)
