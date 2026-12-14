@@ -300,6 +300,10 @@ class DuckDB(BaseSQL):
                 frame.isetitem(position, pd.Series(
                     [row[position] for row in rows], index=frame.index, dtype=object,
                 ))
+            elif kind == 'TIMESTAMP WITH TIME ZONE':
+                # DuckDB's rows are in the session zone, the host's own by default; read_sql
+                # and the Arrow paths give UTC.
+                frame.isetitem(position, pd.to_datetime(frame.iloc[:, position], utc=True))
         return frame
 
     def table_exists(self, schema_name: str, table_name: str) -> bool:
