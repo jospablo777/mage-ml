@@ -69,6 +69,9 @@ class PythonWorkersTest(DBTestCase):
 
     def pipeline(self, block_worker=None, default=None):
         pipeline = Pipeline.create(self.faker.unique.name(), repo_path=self.repo_path)
+        # Removed after: a worker's uses are counted over the project's pipelines, and
+        # another test's left the count wrong in another order (L-175).
+        self.addCleanup(pipeline.delete)
         if default:
             pipeline.environment = dict(worker=default)
             pipeline.save()

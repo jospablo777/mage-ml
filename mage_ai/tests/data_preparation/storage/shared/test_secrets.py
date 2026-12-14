@@ -146,6 +146,8 @@ class SecretProjectPlatformTest(ProjectPlatformMixin, DBTestCase):
                     )
 
                     content = yaml.dump(SETTINGS)
+                    # Put back the class settings: the other tests of the class read them.
+                    self.addCleanup(self.initialize_settings)
                     safe_write(platform_settings_full_path(), content)
 
                     secret = create_secret(uuid4().hex, '123')
@@ -199,6 +201,7 @@ class SecretProjectPlatformTest(ProjectPlatformMixin, DBTestCase):
             with patch('mage_ai.settings.platform.project_platform_activated', lambda: True):
                 mock_data_dir.return_value = os.path.join(base_repo_path(), 'data')
                 content = yaml.dump(SETTINGS)
+                self.addCleanup(self.initialize_settings)
                 safe_write(platform_settings_full_path(), content)
 
                 secret = create_secret(uuid4().hex, '123')

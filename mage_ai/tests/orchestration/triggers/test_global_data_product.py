@@ -74,6 +74,10 @@ class TriggerGlobalDataProductTest(DBTestCase):
         PipelineRun.query.filter(
             PipelineRun.id.in_([pr.id for pr in self.global_data_product.pipeline_runs()]),
         ).delete()
+        # The other tests trigger the product, which leaves its schedule behind.
+        PipelineSchedule.query.filter(
+            PipelineSchedule.global_data_product_uuid == self.global_data_product.uuid,
+        ).delete()
 
     def tearDown(self):
         super().tearDown()

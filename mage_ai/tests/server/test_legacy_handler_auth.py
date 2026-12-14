@@ -46,10 +46,13 @@ class LegacyHandlerAuthTest(AsyncHTTPTestCase, DBTestCase):
         trigger.assert_not_called()
 
         self.assertEqual(self.fetch('/api/event_matchers').code, 401)
+        # Nothing made: counted against before, as another test of the class may have
+        # left a matcher (L-175).
+        before = EventMatcher.query.count()
         created = self.fetch('/api/event_matchers', method='POST', body=json.dumps(
             {'event_matcher': {'name': 'any', 'pattern': {}}}))
         self.assertEqual(created.code, 401)
-        self.assertEqual(EventMatcher.query.count(), 1)
+        self.assertEqual(EventMatcher.query.count(), before)
         deleted = self.fetch(f'/api/event_matchers/{matcher.id}', method='DELETE')
         self.assertEqual(deleted.code, 401)
         self.assertIsNotNone(EventMatcher.get_by_id(matcher.id))

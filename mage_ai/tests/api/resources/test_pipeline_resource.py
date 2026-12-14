@@ -293,6 +293,8 @@ class PipelineResourceTest(BaseApiTestCase):
                     name=self.faker.unique.name(),
                     type=PipelineType.STREAMING,
                 ), None)
+                # Removed after: the list tests count the class's pipelines (L-175).
+                self.addCleanup(resource.model.delete)
 
                 mock_add_model.assert_called_once_with(resource.model)
 

@@ -33,7 +33,7 @@ class ProjectTest(ProjectPlatformMixin, AsyncDBTestCase):
                 self.assertFalse(project.root_project)
 
                 mock_get_repo_config.assert_not_called()
-                project.repo_config
+                _ = project.repo_config
                 mock_get_repo_config.assert_called_once_with(
                     repo_path=base_repo_path(),
                     root_project=False,
@@ -54,7 +54,7 @@ class ProjectTest(ProjectPlatformMixin, AsyncDBTestCase):
             self.assertTrue(project.root_project)
 
             # mock_get_repo_config.assert_not_called()
-            project.repo_config
+            _ = project.repo_config
             # mock_get_repo_config.assert_called_once_with(
             #     repo_path=base_repo_path(),
             #     root_project=True,
@@ -83,7 +83,7 @@ class ProjectTest(ProjectPlatformMixin, AsyncDBTestCase):
                         self.assertEqual(project.version, VERSION)
                         self.assertFalse(project.root_project)
 
-                        project.repo_config
+                        _ = project.repo_config
                         self.assertEqual(
                             mock_get_repo_config.mock_calls[0],
                             call(
@@ -110,7 +110,7 @@ class ProjectTest(ProjectPlatformMixin, AsyncDBTestCase):
                         self.assertEqual(project.version, VERSION)
                         self.assertTrue(project.root_project)
 
-                        project.repo_config
+                        _ = project.repo_config
                         self.assertEqual(
                             mock_get_repo_config.mock_calls[0],
                             call(
@@ -127,6 +127,8 @@ class ProjectTest(ProjectPlatformMixin, AsyncDBTestCase):
                         )
 
     def test_repo_path_for_database_query(self):
+        # Put back the class settings: the other tests of the class read them.
+        self.addCleanup(self.initialize_settings)
         content = yaml.dump(SETTINGS)
         safe_write(platform_settings_full_path(), content)
 

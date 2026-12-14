@@ -314,18 +314,15 @@ class NamedWorkerTest(DBTestCase):
     prepared from its lock before runs use it; frames cross between workers as Arrow.
     """
 
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        cls.cache = tempfile.mkdtemp()
-        cls.patcher = patch.dict('os.environ', {environments.ENVIRONMENTS_DIR_ENV: cls.cache})
-        cls.patcher.start()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.patcher.stop()
-        shutil.rmtree(cls.cache, ignore_errors=True)
-        super().tearDownClass()
+    def setUp(self):
+        super().setUp()
+        # Each test prepares into its own folder: a test that expects an unprepared
+        # worker fails after another test prepared the same lock.
+        self.cache = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.cache, True)
+        patcher = patch.dict('os.environ', {environments.ENVIRONMENTS_DIR_ENV: self.cache})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_a_hidden_folder_is_not_a_worker(self):
         # Adding a worker copies it to .<name>.<pid>.new first; a scan that listed that
@@ -550,6 +547,7 @@ class NamedWorkerTest(DBTestCase):
             environment=dict(worker='feast'), transform_worker='mlflow',
         )
         folder, moved = environments.combine_into(pipeline, ['feast', 'mlflow'], 'features')
+        self.addCleanup(shutil.rmtree, folder, True)
         self.assertEqual(sorted(moved), sorted([load, transform]))
         pipeline = Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
         self.assertEqual(pipeline.environment['worker'], 'features')
