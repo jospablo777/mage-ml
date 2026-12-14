@@ -211,3 +211,35 @@ def enum_filter_values(enum_class, values, parameter: str) -> list:
             raise ApiError(error)
         found.append(by_text[key])
     return found
+
+
+def project_folder(value, parameter: str = 'repo_path'):
+    """
+    A project folder a request names, as an absolute path inside the folder the server was
+    started on (base_repo_path); a relative one is taken from there, not from the server's
+    working folder. None when none is given. A folder outside is a 400: the files,
+    pipelines and global data products lists read any folder a request named, and a global
+    data product saved its file there (Linux campaign).
+    """
+    import os
+
+    from mage_ai.settings.utils import base_repo_path
+
+    if value is None or value == '':
+        return None
+    if not isinstance(value, str) or '\x00' in value:
+        error = ApiError.RESOURCE_INVALID.copy()
+        error.update(message=f'{parameter} is a folder of the project.')
+        raise ApiError(error)
+    base = os.path.normpath(base_repo_path())
+    path = os.path.normpath(os.path.join(base, value))
+
+    def inside(folder: str, root: str) -> bool:
+        return folder == root or os.path.commonpath([folder, root]) == root
+
+    if not (inside(path, base) or
+            inside(os.path.realpath(path), os.path.realpath(base))):
+        error = ApiError.RESOURCE_INVALID.copy()
+        error.update(message=f'{parameter} is a folder of the project, not {value[:200]!r}.')
+        raise ApiError(error)
+    return path

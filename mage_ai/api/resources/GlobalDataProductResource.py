@@ -1,5 +1,6 @@
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.GenericResource import GenericResource
+from mage_ai.api.utils import project_folder
 from mage_ai.data_preparation.models.global_data_product import GlobalDataProduct
 from mage_ai.settings.repo import get_repo_path
 from mage_ai.shared.hash import ignore_keys
@@ -11,7 +12,7 @@ class GlobalDataProductResource(GenericResource):
     def collection(self, query, meta, user, **kwargs):
         repo_path = query.get('repo_path', [None])
         if repo_path:
-            repo_path = repo_path[0]
+            repo_path = project_folder(repo_path[0])
 
         current_project = query.get('current_project', [False])
         if current_project:
@@ -61,10 +62,13 @@ class GlobalDataProductResource(GenericResource):
         if project:
             project = project[0]
         repo_path = get_repo_path(user=user)
+        if project:
+            # The project's folder, as the model finds it, inside the server's.
+            from mage_ai.shared.path_fixer import add_absolute_path
+
+            repo_path = project_folder(add_absolute_path(project), 'project')
         return self(
-            GlobalDataProduct.get(
-                pk, repo_path=repo_path if not project else None, project=project
-            ),
+            GlobalDataProduct.get(pk, repo_path=repo_path),
             user,
             **kwargs,
         )

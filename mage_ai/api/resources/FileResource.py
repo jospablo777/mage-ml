@@ -7,6 +7,7 @@ from typing import Dict
 from mage_ai.api.errors import ApiError
 from mage_ai.api.file_executor import run_file_work
 from mage_ai.api.resources.GenericResource import GenericResource
+from mage_ai.api.utils import project_folder
 from mage_ai.cache.block import BlockCache
 from mage_ai.cache.block_action_object import BlockActionObjectCache
 from mage_ai.data_preparation.models.block import Block
@@ -89,7 +90,7 @@ class FileResource(GenericResource):
         if repo_path:
             repo_path = repo_path[0]
         if repo_path:
-            repo_path = urllib.parse.unquote(repo_path)
+            repo_path = project_folder(urllib.parse.unquote(repo_path))
 
         flatten = query.get('flatten', [None])
         if flatten:

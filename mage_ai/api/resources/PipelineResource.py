@@ -15,6 +15,7 @@ from mage_ai.api.operations.constants import (
     META_KEY_ORDER_BY,
 )
 from mage_ai.api.resources.BaseResource import BaseResource
+from mage_ai.api.utils import project_folder
 from mage_ai.authentication.operation_history.utils import (
     load_pipelines_detail,
     record_create_pipeline,
@@ -143,7 +144,7 @@ class PipelineResource(BaseResource):
 
         repo_path = query.get('repo_path', [None])
         if repo_path:
-            repo_path = repo_path[0]
+            repo_path = project_folder(repo_path[0])
         if not repo_path:
             repo_path = get_repo_path(
                 context_data=context_data,
