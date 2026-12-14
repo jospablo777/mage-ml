@@ -211,3 +211,17 @@ class WrongFieldTypesTest(BaseApiTestCase):
         response = await self.write(constants.UPDATE, 'pipeline_schedules',
                                     dict(id=old_id, name='renamed'), pk=old_id)
         self.assertIsNone(response.get('error'), response)
+
+    async def test_a_tag_needs_a_name(self):
+        from mage_ai.orchestration.db.models.tags import Tag
+
+        for member in ({}, dict(name=None), dict(name=''), dict(description='only')):
+            with self.subTest(member=member):
+                response = await self.write(constants.CREATE, 'tags', member)
+                self.assertEqual((response.get('error') or {}).get('code'), 400, response)
+        # One saved without a name before this (L-143) does not break the list for everyone.
+        Tag.create(description='nameless')
+        Tag.create(name='named')
+        response = await self.build_operation(action=constants.LIST, resource='tags').execute()
+        self.assertIsNone(response.get('error'), response)
+        self.assertIn('named', [t.get('name') for t in response['tags']])
