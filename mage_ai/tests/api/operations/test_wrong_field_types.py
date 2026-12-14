@@ -474,3 +474,17 @@ class WrongFieldTypesTest(BaseApiTestCase):
                 response = await self.write(constants.UPDATE, 'pipelines', body,
                                             pk=pipeline.uuid)
                 self.assert_refused(response, 'uuid')
+
+    async def test_an_unknown_format_of_users(self):
+        from mage_ai.orchestration.db.models.oauth import Role
+        from mage_ai.tests.factory import create_user
+
+        Role.create_default_roles()
+        create_user(roles_new=[Role.get_role('Viewer')])
+        for value in ('abc', '', '-1'):
+            with self.subTest(value=value):
+                response = await self.build_operation(
+                    action=constants.LIST, resource='users', meta={'_format': value},
+                ).execute()
+                self.assertIsNone(response.get('error'), response)
+                self.assertTrue(response['users'])

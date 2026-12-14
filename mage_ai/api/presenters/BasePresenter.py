@@ -166,9 +166,20 @@ class BasePresenter:
             return obj
 
         format_to_present = kwargs.get('format', None)
+        action = kwargs.get('api_operation_action')
+        if self.options.get('from_resource') and not format_to_present:
+            # An empty _format, as none.
+            format_to_present = action
         if format_to_present and self.options.get('from_resource'):
             from_resource_name = self.options['from_resource'].resource_name_singular()
-            format_to_present = f'{from_resource_name}/{format_to_present}'
+            nested = f'{from_resource_name}/{format_to_present}'
+            if nested not in self.__class__.all_formats() and action:
+                # A format nothing registers (a request's _format) fell back to every
+                # attribute at each level: a user's roles, each role's users, without end,
+                # "maximum recursion depth exceeded" (Linux campaign, L-159). Nested, it is
+                # read as the action's own.
+                nested = f'{from_resource_name}/{action}'
+            format_to_present = nested
 
         mapping = {}
         for key in self.__class__.formats(format_to_present):
