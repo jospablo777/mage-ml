@@ -35,6 +35,11 @@ Test: `test_created_types`, `test_round_trip`, `test_text_and_bytes_keep_their_v
 The NaT conversion is shared by every SQL client that uses `BaseSQL.clean`, PostgreSQL
 included: `timedelta_to_nanoseconds` cast NaT to the int64 minimum.
 
+MySQL stores no infinity, and `-0.0` comes back as `0.0`. A float column with `inf` or
+`-inf` is refused with its name; the driver wrote `inf` into the statement as a bare word and
+MySQL answered "Unknown column 'inf' in 'field list'". NaN is written as NULL.
+Test: `test_an_infinite_value_is_refused_with_its_column`.
+
 ### Polars frames
 
 The SQL clients other than PostgreSQL and DuckDB converted Polars frames with a plain

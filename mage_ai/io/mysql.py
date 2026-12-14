@@ -65,6 +65,24 @@ def keep_alive(connection) -> None:
         sock.setsockopt(socket.IPPROTO_TCP, idle, KEEPALIVE_IDLE_SECONDS)
 
 
+
+def _refuse_infinite_values(frame: DataFrame) -> None:
+    """
+    MySQL stores no infinity. The driver put inf into the statement as a bare word, and MySQL
+    answered "Unknown column 'inf' in 'field list'", which named no column of the frame.
+    """
+    for position, name in enumerate(frame.columns):
+        series = frame.iloc[:, position]
+        if not pd.api.types.is_float_dtype(series.dtype):
+            continue
+        values = pd.to_numeric(series, errors='coerce').astype('float64')
+        count = int(np.isinf(values.to_numpy(na_value=np.nan)).sum())
+        if count:
+            raise ValueError(
+                f'Column {name} has {count} infinite values (inf or -inf), which MySQL '
+                'cannot store: replace them, with NULL or a bound, before writing.'
+            )
+
 class MySQL(BaseSQL):
     def __init__(
         self,
@@ -522,6 +540,7 @@ class MySQL(BaseSQL):
             return val
 
         frame = df.copy(deep=False)
+        _refuse_infinite_values(frame)
         for column in frame.columns:
             series = frame[column]
             if isinstance(series.dtype, pd.ArrowDtype) and pa.types.is_nested(
