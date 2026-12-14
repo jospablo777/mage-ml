@@ -353,3 +353,27 @@ class WrongFieldTypesTest(BaseApiTestCase):
                 self.assertEqual((response.get('error') or {}).get('code'), 404, response)
         # Another pipeline's trigger is not written into this pipeline's file.
         self.assertFalse(Path(pipeline.dir_path, 'triggers.yaml').exists())
+
+    async def test_a_block_renamed_to_a_widgets_uuid(self):
+        from mage_ai.data_preparation.models.block import Block
+        from mage_ai.data_preparation.models.pipeline import Pipeline
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        block = Block.create('loader', 'data_loader', self.repo_path, pipeline=pipeline)
+        response = await self.build_operation(
+            action=constants.CREATE, resource='widgets',
+            payload=dict(widget=dict(uuid='chart_one', type='chart')),
+            resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+        ).execute()
+        self.assertIsNone(response.get('error'), response)
+        response = await self.build_operation(
+            action=constants.UPDATE, resource='blocks', pk=block.uuid,
+            payload=dict(block=dict(name='chart_one')),
+            resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+        ).execute()
+        # As a rename to another block's name is: already exists.
+        self.assertEqual((response.get('error') or {}).get('code'), 409, response)
+        # The pipeline still loads, the block under its old name (L-152).
+        loaded = Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
+        self.assertIn('loader', loaded.blocks_by_uuid)
+        self.assertIn('chart_one', loaded.widgets_by_uuid)

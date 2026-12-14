@@ -4426,7 +4426,13 @@ class Block(
                 new_uuid,
                 block_type=self.type,
                 extension_uuid=self.extension_uuid,
-            ):
+            ) or new_uuid in {
+                # Every uuid of the pipeline, as adding a block checks: a block renamed to a
+                # widget's uuid was saved, and the pipeline no longer loaded ("duplicate
+                # blocks with uuid"): every read of it failed (Linux campaign, L-152).
+                config.get('uuid') for config in self.pipeline.all_block_configs
+                if config.get('uuid') != old_uuid
+            }:
                 raise AlreadyExistsError(
                     f'Block {new_uuid} already exists in pipeline. Please use a different name.'
                 )
