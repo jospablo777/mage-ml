@@ -440,3 +440,22 @@ class WrongFieldTypesTest(BaseApiTestCase):
         loaded = Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
         self.assertEqual(list(loaded.blocks_by_uuid), ['loader'])
         self.assertEqual(list(loaded.widgets_by_uuid), ['chart_two'])
+
+    async def test_a_widget_update_with_fields_of_the_wrong_kind(self):
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        response = await self.build_operation(
+            action=constants.CREATE, resource='widgets',
+            payload=dict(widget=dict(uuid='chart_one', type='chart')),
+            resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+        ).execute()
+        self.assertIsNone(response.get('error'), response)
+        for field, value in (('configuration', None), ('configuration', 'x'), ('name', None),
+                             ('downstream_blocks', ['x', 1, None]),
+                             ('upstream_blocks', 'x')):
+            with self.subTest(field=field, value=value):
+                response = await self.build_operation(
+                    action=constants.UPDATE, resource='widgets', pk='chart_one',
+                    payload=dict(widget={field: value}),
+                    resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+                ).execute()
+                self.assert_refused(response, field)
