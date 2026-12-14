@@ -9,13 +9,13 @@ import os
 import tempfile
 from pathlib import Path
 
+from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.LogResource import LogResource
 from mage_ai.data_preparation.logging import log_windows
 from mage_ai.data_preparation.logging.logger_manager import (
     LOG_FILE_SEGMENTS,
     pipeline_logs_dir,
 )
-from mage_ai.data_preparation.models.file import FileNotInProjectError
 from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.tests.base_test import DBTestCase, TestCase
 
@@ -106,11 +106,14 @@ class EarlierLinesApiTest(DBTestCase):
         self.assertEqual(item['content'].splitlines()[0], 'printed line 50')
 
     def test_a_path_outside_the_pipeline_logs_is_refused(self):
+        # Refused as the files API refuses it: a 400 (L-165).
         outside = rotated_log(tempfile.mkdtemp(), 10, 2048)
-        with self.assertRaises(FileNotInProjectError):
+        with self.assertRaises(ApiError) as refused:
             self.earlier(outside, 5)
+        self.assertEqual(refused.exception.code, 400)
         traversal = os.path.join(
             pipeline_logs_dir(self.pipeline.uuid, self.repo_path), '..', '..', 'other', 'x.log',
         )
-        with self.assertRaises(FileNotInProjectError):
+        with self.assertRaises(ApiError) as refused:
             self.earlier(traversal, 5)
+        self.assertIn('is not in the project directory', str(refused.exception.message))

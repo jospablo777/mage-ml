@@ -558,3 +558,15 @@ class WrongFieldTypesTest(BaseApiTestCase):
         self.assertIn('configuration', BlockPresenter.default_attributes)
         self.assertIn('documentation', BlockPresenter.default_attributes)
         self.assertNotIn('configurationdocumentation', BlockPresenter.default_attributes)
+
+    async def test_a_log_path_outside_the_pipelines_logs(self):
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        for value in ('abc', '../../etc/passwd', '/etc/passwd'):
+            with self.subTest(value=value):
+                response = await self.build_operation(
+                    action=constants.LIST, resource='logs', query=dict(log_path=[value]),
+                    resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+                ).execute()
+                error = response.get('error') or {}
+                self.assertEqual(error.get('code'), 400, response)
+                self.assertIn('is not in the project directory', error.get('message', ''))

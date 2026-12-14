@@ -363,11 +363,19 @@ class LogResource(GenericResource):
         The window of lines of the log at log_path that ends before before_line, for a page
         that shows a later window. The path must be a log of this pipeline.
         """
+        from mage_ai.api.errors import ApiError
         from mage_ai.data_preparation.logging.logger_manager import pipeline_logs_dir
+        from mage_ai.data_preparation.models.errors import FileNotInProjectError
         from mage_ai.data_preparation.models.file import ensure_path_is_in_directory
 
         logs_root = pipeline_logs_dir(pipeline.uuid, repo_path=pipeline.repo_path)
-        path = ensure_path_is_in_directory(log_path, logs_root)
+        try:
+            path = ensure_path_is_in_directory(log_path, logs_root)
+        except FileNotInProjectError as error:
+            # Refused, as the files API refuses it: it answered 500 (Linux campaign, L-165).
+            refused = ApiError.RESOURCE_INVALID.copy()
+            refused.update(message=str(error))
+            raise ApiError(refused)
 
         def number(key: str, default=None):
             value = (query_arg.get(key) or [None])[0]
