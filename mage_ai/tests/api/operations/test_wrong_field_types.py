@@ -314,3 +314,17 @@ class WrongFieldTypesTest(BaseApiTestCase):
         error = response.get('error') or {}
         self.assertEqual(error.get('code'), 400, response)
         self.assertIn('already exists', error.get('message', ''))
+
+    async def test_a_block_update_with_null_lists(self):
+        from mage_ai.data_preparation.models.block import Block
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        block = Block.create('loader', 'data_loader', self.repo_path, pipeline=pipeline)
+        for field in ('callback_blocks', 'conditional_blocks'):
+            with self.subTest(field=field):
+                response = await self.build_operation(
+                    action=constants.UPDATE, resource='blocks', pk=block.uuid,
+                    payload=dict(block={field: None}),
+                    resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+                ).execute()
+                self.assert_refused(response, field)

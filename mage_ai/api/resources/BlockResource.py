@@ -48,7 +48,9 @@ class BlockResource(GenericResource):
     # called (Linux campaign, L-135).
     create_requires = (('name', 'uuid', 'block_action_object'),
                        ('type', 'block_action_object'))
-    payload_nonempty = ('configuration', 'name', 'upstream_blocks')
+    # Null callback or conditional blocks were iterated and answered 500 (L-150).
+    payload_nonempty = ('callback_blocks', 'conditional_blocks', 'configuration', 'name',
+                        'upstream_blocks')
     payload_choices = dict(language=tuple(BlockLanguage), type=tuple(BlockType))
     payload_types = dict(
         block_action_object=dict,
