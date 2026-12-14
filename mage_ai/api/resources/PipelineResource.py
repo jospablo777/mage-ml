@@ -100,9 +100,12 @@ def query_pipeline_schedules(
 
 class PipelineResource(BaseResource):
     create_requires = (('name', 'clone_pipeline_uuid'),)
-    payload_nonempty = ('name', 'tags', 'type')
+    # Null, these answered 500 in an update ('NoneType' object has no attribute 'split',
+    # 'items'): Linux campaign, L-137.
+    payload_nonempty = ('add_upstream_for_block_uuid', 'extensions', 'name', 'tags', 'type')
     payload_choices = dict(type=tuple(PipelineType))
     payload_types = dict(
+        add_upstream_for_block_uuid=str,
         name=str,
         blocks=List[dict],
         callbacks=List[dict],

@@ -178,3 +178,14 @@ class WrongFieldTypesTest(BaseApiTestCase):
                 response = await self.write(constants.CREATE, 'custom_templates', dict(
                     object_type=value, template_uuid='t'))
                 self.assert_refused(response, 'object_type')
+
+    async def test_a_pipeline_update(self):
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        for field, value in (('add_upstream_for_block_uuid', None),
+                             ('add_upstream_for_block_uuid', 1),
+                             ('add_upstream_for_block_uuid', {'a': 1}),
+                             ('extensions', None), ('extensions', 'x')):
+            with self.subTest(field=field, value=value):
+                response = await self.write(constants.UPDATE, 'pipelines', {field: value},
+                                            pk=pipeline.uuid)
+                self.assert_refused(response, field)
