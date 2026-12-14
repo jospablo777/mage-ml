@@ -329,6 +329,13 @@ A Rust program starts for each run and loads the ONNX model, which adds about 15
 block starts an R session for each run. The first Python request took 1.6 s: the worker
 imported its packages and loaded the model.
 
+Under load (`mage service run` on a Linux machine, Python 3.14), 100 requests of two rows
+at once, ten times: every request completed with the same probabilities, median 0.25 s
+and p95 0.45 s, the service's processes at 890 MB throughout. A Python worker is replaced
+after 200 blocks (`MAGE_SERVICE_PYTHON_MAX_BLOCKS`), and the next request loads the model
+in the new process: one request in 100 took 2 s. With `MAGE_SERVICE_PYTHON_MAX_BLOCKS=100000`
+none did, and memory stayed at 890 MB.
+
 For online scoring with small requests, Python is the fastest of the three here. For
 large batches, Rust computes faster and with less memory; see
 [Pipeline performance](/production/pipeline-performance).
