@@ -149,3 +149,25 @@ class WrongFieldTypesTest(BaseApiTestCase):
                 response = await self.write(constants.CREATE, 'outputs', dict(
                     block_uuid='block1', pipeline_uuid=pipeline.uuid, sample_count=value))
                 self.assert_refused(response, 'sample_count')
+
+    async def test_a_block_create(self):
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+
+        async def create(member):
+            return await self.build_operation(
+                action=constants.CREATE, resource='blocks', payload=dict(block=member),
+                resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+            ).execute()
+
+        for member, field in ((dict(name='x'), 'type'), (dict(uuid='x'), 'type'),
+                              (dict(name='x', block_action_object='x'),
+                               'block_action_object'),
+                              (dict(name='x', block_action_object={'a': 1}),
+                               'block_action_object'),
+                              (dict(name='x', block_action_object=dict(
+                                  object_type='block_file', uuid='nothing')),
+                               'block_action_object')):
+            with self.subTest(member=member):
+                self.assert_refused(await create(member), field)
+        response = await create(dict(name='made', type='data_loader', language='python'))
+        self.assertIsNone(response.get('error'), response)

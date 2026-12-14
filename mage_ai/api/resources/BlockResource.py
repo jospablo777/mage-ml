@@ -43,10 +43,14 @@ from mage_ai.shared.hash import merge_dict
 
 class BlockResource(GenericResource):
     member_parents = ('pipelines', 'pipeline_runs')
-    create_requires = (('name', 'uuid', 'block_action_object'),)
+    # A type, unless a block action object gives it: without one the block class was None,
+    # called (Linux campaign, L-135).
+    create_requires = (('name', 'uuid', 'block_action_object'),
+                       ('type', 'block_action_object'))
     payload_nonempty = ('configuration', 'name', 'upstream_blocks')
     payload_choices = dict(language=tuple(BlockLanguage), type=tuple(BlockType))
     payload_types = dict(
+        block_action_object=dict,
         callback_blocks=List[str],
         catalog=dict,
         conditional_blocks=List[str],
@@ -154,9 +158,16 @@ class BlockResource(GenericResource):
 
             cache_block_action_object = await BlockActionObjectCache.initialize_cache()
             mapping = cache_block_action_object.load_all_data()
-            objects_mapping = mapping.get(object_type)
+            objects_mapping = mapping.get(object_type) if isinstance(object_type, str) else None
             object_uuid = block_action_object.get('uuid')
-            object_from_cache = objects_mapping.get(object_uuid)
+            object_from_cache = objects_mapping.get(object_uuid) \
+                if isinstance(objects_mapping, dict) and isinstance(object_uuid, str) else None
+            if not isinstance(object_from_cache, dict):
+                error = ApiError.RESOURCE_INVALID.copy()
+                error.update(message=(
+                    'block_action_object names no file, template or block: its object_type '
+                    'and uuid are those the block search gives.'))
+                raise ApiError(error)
 
             if OBJECT_TYPE_BLOCK_FILE == object_type:
                 block_name = object_from_cache.get('uuid')
