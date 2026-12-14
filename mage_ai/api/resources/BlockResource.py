@@ -60,6 +60,7 @@ class BlockResource(GenericResource):
         catalog=dict,
         conditional_blocks=List[str],
         configuration=dict,
+        content=str,
         downstream_blocks=List[str],
         retry_config=dict,
         upstream_blocks=List[str],
@@ -474,6 +475,11 @@ class BlockResource(GenericResource):
             payload,
             update_state=update_state,
         )
+        # The block's code, after a rename in the same request. The API reference documents
+        # it; the update answered with the block and left the file as it was.
+        content = payload.get('content')
+        if content is not None:
+            await self.model.update_content_async(content)
 
         cache_block_action_object.update_block(self.model)
 

@@ -85,3 +85,43 @@ class TriggerRuleTest(AsyncDBTestCase):
             response = await self.save(pipeline_type, language, rule)
             self.assertEqual(response['error']['code'], 400, rule)
             self.assertIn(message, response['error']['message'])
+
+
+class BlockContentTest(AsyncDBTestCase):
+    async def test_an_update_with_content_writes_the_blocks_code(self):
+        # The API reference documents content on a block update; the update answered with
+        # the block and left its file as it was.
+        owner = create_user(_owner=True)
+        pipeline = Pipeline.create(self.faker.unique.name(), repo_path=self.repo_path)
+        block = Block.create(f'{pipeline.uuid}_load', 'data_loader', self.repo_path,
+                             pipeline=pipeline)
+        code = "@data_loader\ndef load(*args, **kwargs):\n    return {'n': 1}\n"
+
+        response = await BaseOperation(
+            action=OperationType.UPDATE,
+            payload=dict(block=dict(content=code)),
+            pk=block.uuid,
+            resource='blocks',
+            resource_parent='pipelines',
+            resource_parent_id=pipeline.uuid,
+            user=owner,
+        ).execute()
+
+        self.assertNotIn('error', response)
+        with open(block.file_path) as file:
+            self.assertEqual(file.read(), code)
+        saved = Pipeline.get(pipeline.uuid, repo_path=self.repo_path).get_block(block.uuid)
+        self.assertEqual(saved.content, code)
+
+        refused = await BaseOperation(
+            action=OperationType.UPDATE,
+            payload=dict(block=dict(content=123)),
+            pk=block.uuid,
+            resource='blocks',
+            resource_parent='pipelines',
+            resource_parent_id=pipeline.uuid,
+            user=owner,
+        ).execute()
+        self.assertEqual(refused['error']['code'], 400)
+        with open(block.file_path) as file:
+            self.assertEqual(file.read(), code)
