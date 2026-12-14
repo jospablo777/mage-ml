@@ -15,6 +15,14 @@
   `metadata.next` true when there are more: a script that asked for every record at once
   now reads the rest with `_offset` (API reference, "Pages"). A negative `_limit` reads as
   0; on PostgreSQL, -2 and less answered 500 (L-107).
+- Two triggers of one pipeline cannot have the same name: creating or renaming a trigger to a
+  name another trigger of the pipeline has answers 400. With two of one name, the trigger of
+  the same name in the pipeline's triggers.yaml was not applied (L-169).
+- Zoned timestamps come back in UTC from SQL blocks on DuckDB (`TIMESTAMP WITH TIME ZONE`;
+  they were in the machine's zone), from `Postgres.load()` (a column whose rows span a
+  daylight saving change was an object column of mixed offsets) and from Trino SQL blocks
+  (rows in two zones made an object column) (L-182, L-183, L-191). The instants are the same;
+  code that read the local wall time from them reads UTC.
 - ClickHouse SQL blocks and `ClickHouse.load()` return a `DateTime64(p, 'UTC')` column zoned
   in UTC, as they already returned columns in other zones; it came back naive, so a frame
   written with UTC timestamps came back without its zone. Code that compares such a column
