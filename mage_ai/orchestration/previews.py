@@ -72,10 +72,10 @@ def partition(preview_id: str) -> str:
     return f'{PARTITION_PREFIX}/{preview_id}'
 
 
-def _partition_dir(pipeline, name: str) -> str:
-    return os.path.join(
-        pipeline.variable_manager.pipeline_path(pipeline.uuid), VARIABLE_DIR, name,
-    )
+def _partition_dir(pipeline, name: Optional[str]) -> str:
+    """The folder of a partition's outputs; with none (a `mage run`), the outputs folder."""
+    folder = os.path.join(pipeline.variable_manager.pipeline_path(pipeline.uuid), VARIABLE_DIR)
+    return os.path.join(folder, name) if name else folder
 
 
 def read(pipeline, preview_id: str) -> Dict[str, Any]:
