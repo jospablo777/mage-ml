@@ -11,7 +11,9 @@ Every pipeline run records what it ran with:
   SQL, R and Rust files, YAML, TOML and lock files). Mage keeps one copy of each file's
   content and, per distinct set of files, which files it had, so the run's exact code can
   be restored later. Files that hold credentials are not kept: `io_config.yaml`, dbt's
-  `profiles.yml` and `secrets.toml`, wherever they are in the project.
+  `profiles.yml` and `secrets.toml`, wherever they are in the project. A restored copy gets
+  the project's own. Records made before 0.9.3 kept them; the first run recorded after the
+  upgrade removes those copies in the background.
 - **Environment**: Python, Mage, the platform, every installed package with its version,
   and the pipeline environment when the pipeline has one.
 - **Variables**: the names of the run's variables. The values stay with the run in the

@@ -27,6 +27,11 @@
   that returned None, and could complete with wrong data: a retry after `mage storage
   clean`, or an executor whose outputs were on a disk the next block did not see. The check
   uses the output digests of run records: local outputs, `MAGE_RUN_RECORDS` on (L-199).
+- Run records made before 0.9.3 kept a copy of `io_config.yaml`, `profiles.yml` and
+  `secrets.toml` with each run's code, with their passwords in clear under `.run_records`.
+  The first run recorded after the upgrade removes those copies in the background, once per
+  records folder (`.run_records/credentials-removed.json` says when). Restoring an old run's
+  code writes the project's current credential files, as it already did (L-201).
 
 ## MageML 0.9.2 (2026-12-13)
 

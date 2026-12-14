@@ -433,3 +433,118 @@ class RunRecordStorageTest(RunRecordsCase):
         self.assertEqual(len(opens), 2)
         self.assertFalse(os.path.exists(os.path.join(
             run_records._root(self.pipeline), 'code', f"{prepared['code']['digest']}.json")))
+
+
+class OldCredentialCopiesTest(RunRecordsCase):
+    """
+    Records made before 0.9.3 kept io_config.yaml, profiles.yml and secrets.toml with each
+    code set, their passwords in clear under .run_records (L-170). They are removed; a
+    restore writes the project's own, as it already did.
+    """
+
+    def setUp(self):
+        import os
+
+        super().setUp()
+        run_records._known_blobs.clear()
+        run_records._credential_cleanups.clear()
+        self.io_config = self.project / 'io_config.yaml'
+        before = self.io_config.read_text() if self.io_config.exists() else None
+        self.addCleanup(lambda: self.io_config.write_text(before) if before is not None
+                        else self.io_config.unlink(missing_ok=True))
+        self.canary = 'CanaryPw1'
+        self.io_config.write_text(f'default:\n  POSTGRES_PASSWORD: {self.canary}\n')
+        self.root = Path(run_records._root(self.pipeline))
+        marker = self.root / run_records.CREDENTIALS_REMOVED
+        self.addCleanup(lambda: marker.unlink(missing_ok=True))
+        if marker.exists():
+            os.remove(marker)
+
+    def old_record(self, whole: bool = False, extra: dict = None) -> PipelineRun:
+        """A run whose code set holds io_config.yaml, as 0.9.2 wrote it."""
+        import hashlib
+
+        run = self.run_pipeline()
+        digest = run_records.manifest(self.pipeline, run.id)['code']['digest']
+        files, _ = run_records.source_files(self.pipeline)
+        files = dict(files, **{'io_config.yaml': str(self.io_config)}, **(extra or {}))
+        set_path = self.root / 'code' / f'{digest}.json'
+        set_path.unlink()
+        run_records._known_blobs.clear()
+        if whole:
+            run_records._storage(self.pipeline).write_json_file(
+                str(set_path), run_records._snapshot(files),
+            )
+        else:
+            code = {
+                relative: hashlib.sha256(Path(path).read_bytes()).hexdigest()
+                for relative, path in files.items()
+            }
+            run_records._save_code(self.pipeline, str(self.root), digest, code, files)
+        self.assertTrue(self.canaries(), 'the old record holds the password')
+        return run
+
+    def canaries(self):
+        return [
+            p for p in self.root.rglob('*')
+            if p.is_file() and self.canary in p.read_text(errors='ignore')
+        ]
+
+    def restored_io_config(self, run) -> str:
+        import tempfile
+
+        self.io_config.write_text('default:\n  POSTGRES_PASSWORD: Rotated2\n')
+        with tempfile.TemporaryDirectory() as workspace:
+            destination = Path(workspace) / self.project.name
+            run_records.restore_code(self.pipeline, run.id, str(destination))
+            self.assertEqual(
+                (destination / self.transform_path.relative_to(self.project)).read_text(),
+                self.transform_path.read_text(),
+            )
+            return (destination / 'io_config.yaml').read_text()
+
+    def test_copies_kept_by_file_are_removed(self):
+        run = self.old_record()
+
+        run_records.remove_kept_credentials(self.pipeline)
+
+        self.assertEqual(self.canaries(), [])
+        self.assertIn('Rotated2', self.restored_io_config(run))
+
+    def test_copies_in_a_record_stored_whole_are_removed(self):
+        run = self.old_record(whole=True)
+
+        run_records.remove_kept_credentials(self.pipeline)
+
+        self.assertEqual(self.canaries(), [])
+        self.assertIn('Rotated2', self.restored_io_config(run))
+
+    def test_a_copy_another_file_shares_stays(self):
+        # A password of its own: the twin's copy stays, and the project folder is the
+        # other tests' too.
+        self.canary = 'TwinPw3'
+        self.io_config.write_text(f'default:\n  POSTGRES_PASSWORD: {self.canary}\n')
+        twin = self.project / 'io_config_example.yaml'
+        self.addCleanup(lambda: twin.unlink(missing_ok=True))
+        twin.write_text(self.io_config.read_text())
+        run = self.old_record(extra={'io_config_example.yaml': str(twin)})
+
+        run_records.remove_kept_credentials(self.pipeline)
+
+        self.restored_io_config(run)
+
+    def test_the_next_recorded_run_removes_them(self):
+        self.old_record()
+        # As after an upgrade: the records folder was not cleaned yet.
+        for thread in list(run_records._credential_cleanups.values()):
+            thread.join(timeout=60)
+        run_records._credential_cleanups.clear()
+        (self.root / run_records.CREDENTIALS_REMOVED).unlink(missing_ok=True)
+        self.assertTrue(self.canaries())
+
+        self.run_pipeline()
+        for thread in list(run_records._credential_cleanups.values()):
+            thread.join(timeout=60)
+
+        self.assertEqual(self.canaries(), [])
+        self.assertTrue((self.root / run_records.CREDENTIALS_REMOVED).is_file())

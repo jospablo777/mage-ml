@@ -263,6 +263,83 @@ def _save_code(pipeline, root: str, digest: str, code: Dict[str, str],
     storage.write_json_file(set_path, dict(format=CODE_FORMAT, files=code))
 
 
+# Written in a records folder once the copies of credential files that records made before
+# 0.9.3 kept are removed (remove_kept_credentials).
+CREDENTIALS_REMOVED = 'credentials-removed.json'
+# The cleanup of each records folder this process started: one per folder.
+_credential_cleanups: Dict[str, threading.Thread] = {}
+_credential_cleanups_lock = threading.Lock()
+
+
+def _is_credential(relative: str) -> bool:
+    return os.path.basename(relative) in CREDENTIAL_FILES
+
+
+def remove_kept_credentials(pipeline) -> int:
+    """
+    Removes the copies of credential files (CREDENTIAL_FILES) that records made before 0.9.3
+    kept, with their passwords in clear: the blobs only such files use, and their entries in
+    code sets stored whole. A restore writes the project's own files (restore_code). Returns
+    how many copies went. A blob another file has the same content as stays.
+    """
+    root = _root(pipeline)
+    storage = _storage(pipeline)
+    code_dir = os.path.join(root, 'code')
+    credential_digests, other_digests = set(), set()
+    removed = 0
+    names = storage.listdir(code_dir) if storage.path_exists(code_dir) else []
+    for name in sorted(names):
+        if not name.endswith('.json'):
+            continue
+        path = os.path.join(code_dir, name)
+        stored = storage.read_json_file(path)
+        if not isinstance(stored, dict):
+            continue
+        if stored.get('format') == CODE_FORMAT:
+            for relative, digest in (stored.get('files') or {}).items():
+                (credential_digests if _is_credential(relative) else other_digests).add(digest)
+            continue
+        kept = {r: e for r, e in stored.items() if not _is_credential(r)}
+        if len(kept) != len(stored):
+            storage.write_json_file(path, kept)
+            removed += len(stored) - len(kept)
+    only_credentials = credential_digests - other_digests
+    for digest in sorted(only_credentials):
+        blob = _blob_path(root, digest)
+        if storage.path_exists(blob):
+            storage.remove(blob)
+            removed += 1
+    with _known_blobs_lock:
+        _known_blobs.get(os.path.realpath(root), set()).difference_update(only_credentials)
+    storage.makedirs(root, exist_ok=True)
+    storage.write_json_file(
+        os.path.join(root, CREDENTIALS_REMOVED),
+        dict(removed=removed, at=datetime.now(timezone.utc).isoformat(timespec='seconds')),
+    )
+    return removed
+
+
+def _remove_kept_credentials_soon(pipeline) -> None:
+    """remove_kept_credentials once per records folder, beside the run that started it."""
+    root = _root(pipeline)
+    key = os.path.realpath(root)
+    with _credential_cleanups_lock:
+        if key in _credential_cleanups:
+            return
+
+        def clean():
+            try:
+                if not _storage(pipeline).path_exists(os.path.join(root, CREDENTIALS_REMOVED)):
+                    remove_kept_credentials(pipeline)
+            except Exception as error:
+                print(f'[run records] Removing old copies of credential files failed: {error}')
+
+        thread = threading.Thread(target=clean, name='mage-run-records-credentials',
+                                  daemon=True)
+        _credential_cleanups[key] = thread
+    thread.start()
+
+
 def _content(entry: Dict[str, str]) -> bytes:
     if entry.get('encoding') == 'base64':
         return base64.b64decode(entry['content'])
@@ -467,6 +544,7 @@ def prepare(pipeline, variables: Dict[str, Any]) -> Dict[str, Any]:
     root = _root(pipeline)
     if not truncated:
         _save_code(pipeline, root, code_digest, code, files)
+    _remove_kept_credentials_soon(pipeline)
     _write_once(pipeline, os.path.join(root, 'environments', f'{env_digest}.json'), env)
     return dict(
         version=MANIFEST_VERSION,
@@ -593,10 +671,14 @@ def code_snapshot(pipeline, digest: str) -> Dict[str, Dict[str, str]]:
             'records keep, or the record was deleted).'
         )
     stored = storage.read_json_file(path)
+    # Records made before 0.9.3 list credential files; a restore writes the project's own
+    # (restore_code), and their copies are removed (remove_kept_credentials).
     if not (isinstance(stored, dict) and stored.get('format') == CODE_FORMAT):
-        return stored
+        return {r: e for r, e in stored.items() if not _is_credential(r)}
     snapshot = {}
     for relative, file_digest in sorted(stored['files'].items()):
+        if _is_credential(relative):
+            continue
         blob = _blob_path(root, file_digest)
         if not storage.path_exists(blob):
             raise RunRecordError(
