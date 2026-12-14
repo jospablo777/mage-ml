@@ -412,6 +412,9 @@ class BaseOperation:
             ))
         parents = resource_class.create_parents
         given = singularize(self.resource_parent) if self.resource_parent else None
+        under = resource_class.create_under
+        if given and under is not None and given not in [singularize(p) for p in under]:
+            parents = under
         if parents and given not in [singularize(parent) for parent in parents]:
             # The same answer as shared/parents.py parent_of, for a create the parser or
             # the resource would have failed on before reaching parent_of.

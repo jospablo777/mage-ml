@@ -12,6 +12,7 @@ from mage_ai.settings.repo import get_repo_path
 
 
 class WidgetResource(GenericResource):
+    create_under = ('pipelines',)
     create_requires = (('name', 'uuid'),)
     @classmethod
     @safe_db_query

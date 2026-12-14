@@ -40,6 +40,8 @@ def get_variable_value(
 
 
 class VariableResource(GenericResource):
+    create_under = ('pipelines',)
+
     @classmethod
     @safe_db_query
     def collection(self, query, meta, user, **kwargs):

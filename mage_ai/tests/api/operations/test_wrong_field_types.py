@@ -265,3 +265,25 @@ class WrongFieldTypesTest(BaseApiTestCase):
         response = await self.write(constants.UPDATE, 'pipeline_schedules',
                                     dict(repo_path=self.repo_path, name='kept'), pk=trigger.id)
         self.assertIsNone(response.get('error'), response)
+
+    async def test_a_create_under_a_parent_it_is_not_made_under(self):
+        from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        trigger = PipelineSchedule.create(name='t', pipeline_uuid=pipeline.uuid,
+                                          schedule_type='api')
+        run = PipelineRun.create(pipeline_schedule_id=trigger.id, pipeline_uuid=pipeline.uuid)
+        for parent, pk in (('pipeline_schedules', trigger.id), ('pipeline_runs', run.id)):
+            for resource, member in (('backfills', dict(name='b')),
+                                     ('variables', dict(name='v', value=1)),
+                                     ('widgets', dict(name='w', type='chart')),
+                                     ('blocks', dict(name='b', type='data_loader'))):
+                with self.subTest(parent=parent, resource=resource):
+                    response = await self.build_operation(
+                        action=constants.CREATE, resource=resource,
+                        payload={resource[:-1]: member},
+                        resource_parent=parent, resource_parent_id=pk,
+                    ).execute()
+                    error = response.get('error') or {}
+                    self.assertEqual(error.get('code'), 400, response)
+                    self.assertIn('/api/pipelines/<uuid>/', error.get('message', ''))

@@ -36,6 +36,10 @@ class BaseResource(Resource, ResultSetMixIn):
     # Without them a create failed inside on None and answered 500.
     create_requires: Tuple[Tuple[str, ...], ...] = ()
     create_parents: Tuple[str, ...] = ()
+    # The parents a create may be made under when it names one (a create without a parent
+    # is left to the resource); None for any. Under another parent the resource's policy
+    # read the parent as a pipeline and answered 500 (Linux campaign, L-147).
+    create_under: Optional[Tuple[str, ...]] = None
     # The parent resources a list is made under (GET /api/pipeline_schedules/:id/
     # pipeline_runs); None for any, () for none. A list reads its parent's model, which
     # another parent's model lacks: under another parent it answered 500 with a traceback.

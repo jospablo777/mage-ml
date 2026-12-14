@@ -48,6 +48,7 @@ def checked(payload: dict) -> dict:
 
 
 class BackfillResource(DatabaseResource):
+    create_under = ('pipelines',)
     datetime_keys = ['start_datetime', 'end_datetime']
     model_class = Backfill
 
