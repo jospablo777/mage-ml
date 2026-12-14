@@ -38,6 +38,26 @@ from mage_ai.settings.server import HIDE_API_TRIGGER_TOKEN
 from mage_ai.shared.hash import ignore_keys, merge_dict
 
 
+def _refuse_taken_name(pipeline_uuid: str, name, schedule_id: int = None) -> None:
+    """
+    One trigger of a name in a pipeline: the triggers in code (triggers.yaml) are matched by
+    pipeline and name, and with two of a name the match failed, a traceback in the log, and
+    the file's trigger was left as it was (Linux campaign, L-169).
+    """
+    if not isinstance(name, str) or not name:
+        return
+    query = PipelineSchedule.query.filter(
+        PipelineSchedule.pipeline_uuid == pipeline_uuid,
+        PipelineSchedule.name == name,
+    )
+    if schedule_id is not None:
+        query = query.filter(PipelineSchedule.id != schedule_id)
+    if query.first() is not None:
+        error = ApiError.RESOURCE_INVALID.copy()
+        error.update(message=f'Pipeline {pipeline_uuid} has a trigger named {name} already.')
+        raise ApiError(error)
+
+
 def check_after_run(pipeline_uuid, schedule_type, settings, schedule_id=None, repo_path=None):
     """Refuses an after-run trigger that follows nothing, itself, or makes a loop."""
     from mage_ai.orchestration.after_runs import schedule_problems
@@ -315,6 +335,7 @@ class PipelineScheduleResource(DatabaseResource):
     def create(self, payload, user, **kwargs):
         pipeline = parent_of(kwargs, 'pipeline_schedules', 'pipelines')
         payload['pipeline_uuid'] = pipeline.uuid
+        _refuse_taken_name(pipeline.uuid, payload.get('name'))
 
         own = (pipeline.repo_path if pipeline else None) or get_repo_path(user=user)
         # The pipeline's project, or another of the server's projects (L-146).
@@ -372,6 +393,8 @@ class PipelineScheduleResource(DatabaseResource):
         if 'repo_path' in payload:
             payload['repo_path'] = project_repo_path(
                 payload['repo_path'], self.current_user, self.model.repo_path)
+        if 'name' in payload and payload['name'] != self.model.name:
+            _refuse_taken_name(self.model.pipeline_uuid, payload['name'], self.model.id)
         matchers = payload.get('event_matchers')
         if matchers is not None and (
             not isinstance(matchers, list) or not all(isinstance(m, dict) for m in matchers)

@@ -587,3 +587,37 @@ class WrongFieldTypesTest(BaseApiTestCase):
         error = response.get('error') or {}
         self.assertEqual(error.get('code'), 404, response)
         self.assertIn('nope', error.get('message', ''))
+
+    async def test_a_trigger_name_is_one_per_pipeline(self):
+        from mage_ai.data_preparation.models.triggers import Trigger
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        other = create_pipeline(self.faker.unique.name(), self.repo_path)
+
+        async def create(parent, name):
+            return await self.build_operation(
+                action=constants.CREATE, resource='pipeline_schedules',
+                payload=dict(pipeline_schedule=dict(name=name, schedule_type='api')),
+                resource_parent='pipelines', resource_parent_id=parent.uuid,
+            ).execute()
+
+        self.assertIsNone((await create(pipeline, 'daily')).get('error'))
+        # Another pipeline's trigger may have the name.
+        self.assertIsNone((await create(other, 'daily')).get('error'))
+        again = await create(pipeline, 'daily')
+        self.assertEqual((again.get('error') or {}).get('code'), 400, again)
+        self.assertIn('daily', again['error']['message'])
+        second = await create(pipeline, 'hourly')
+        renamed = await self.write(constants.UPDATE, 'pipeline_schedules', dict(name='daily'),
+                                   pk=second['pipeline_schedule']['id'])
+        self.assertEqual((renamed.get('error') or {}).get('code'), 400, renamed)
+        self.assertEqual(PipelineSchedule.query.filter(
+            PipelineSchedule.pipeline_uuid == pipeline.uuid,
+            PipelineSchedule.name == 'daily').count(), 1)
+        # So the triggers in code find the one they name (L-169).
+        PipelineSchedule.create_or_update(Trigger(
+            name='daily', pipeline_uuid=pipeline.uuid, schedule_type='api', sla=120,
+        ))
+        self.assertEqual(PipelineSchedule.query.filter(
+            PipelineSchedule.pipeline_uuid == pipeline.uuid,
+            PipelineSchedule.name == 'daily').one().sla, 120)

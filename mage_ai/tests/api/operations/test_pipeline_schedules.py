@@ -137,11 +137,14 @@ class PipelineScheduleOperationTests(BaseApiTestCase):
     async def test_execute_list(self):
         email = self.faker.email()
         user = create_user(email=email, roles=1)
+        # Names of their own: the class's pipeline has a test_schedule from another test,
+        # and a pipeline holds one trigger of a name (L-169).
+        suffix = self.faker.uuid4()[:8]
 
         await self.base_test_execute_list(
             [
                 dict(
-                    name='test_schedule',
+                    name=f'test_schedule_{suffix}',
                     schedule_interval='@daily',
                     schedule_type=ScheduleType.TIME,
                     start_time='2023-01-01T00:00:00',
@@ -150,7 +153,7 @@ class PipelineScheduleOperationTests(BaseApiTestCase):
                     repo_path=None,
                 ),
                 dict(
-                    name='test_schedule_2',
+                    name=f'test_schedule_2_{suffix}',
                     schedule_interval='@daily',
                     schedule_type=ScheduleType.TIME,
                     start_time='2023-01-01T00:00:00',
