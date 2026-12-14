@@ -15,6 +15,13 @@
   `metadata.next` true when there are more: a script that asked for every record at once
   now reads the rest with `_offset` (API reference, "Pages"). A negative `_limit` reads as
   0; on PostgreSQL, -2 and less answered 500 (L-107).
+- ClickHouse SQL blocks and `ClickHouse.load()` return a `DateTime64(p, 'UTC')` column zoned
+  in UTC, as they already returned columns in other zones; it came back naive, so a frame
+  written with UTC timestamps came back without its zone. Code that compares such a column
+  with a naive timestamp raises `TypeError`: compare with a zoned one, or pass
+  `tz_mode='naive_utc'` to `ClickHouse(...)` for the previous result. Golden files recorded
+  from those blocks report the column as `datetime -> datetime_tz`: record them again.
+  clickhouse-connect 0.14.0 or later is required (L-198).
 
 ## MageML 0.9.2 (2026-12-13)
 

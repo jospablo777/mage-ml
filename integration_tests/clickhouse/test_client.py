@@ -152,3 +152,30 @@ def test_load(mage_clickhouse, ch):
 
     assert frame['n'].tolist() == [2**53 + 1, pd.NA]
     assert frame['at'][0] == pd.Timestamp('2024-01-01 00:00:00.000001')
+
+
+def test_load_keeps_the_zone_a_column_defines(mage_clickhouse, ch):
+    """
+    A DateTime64(6, 'UTC') column came back without its zone while a New York column kept
+    its own, so a frame written with a UTC column came back naive.
+    """
+    frame = pd.DataFrame({
+        'id': [1, 2],
+        'utc': pd.to_datetime(['2024-03-10 06:59:59', '2024-03-10 07:00:00']).tz_localize('UTC'),
+        'plain': pd.to_datetime(['2024-03-10 01:00:00', '2024-03-10 02:30:00']),
+    })
+    mage_clickhouse.export(frame, 't', if_exists='replace', verbose=False)
+    ch.command("ALTER TABLE t ADD COLUMN ny DateTime64(6, 'America/New_York') "
+               "DEFAULT toDateTime64(utc, 6, 'America/New_York')")
+
+    loaded = mage_clickhouse.load(
+        f'SELECT id, utc, plain, ny FROM {ch.database}.t ORDER BY id', verbose=False,
+    )
+
+    assert str(loaded['utc'].dt.tz) == 'UTC'
+    assert loaded['utc'].tolist() == frame['utc'].tolist()
+    assert loaded['plain'].dt.tz is None
+    assert loaded['plain'].tolist() == frame['plain'].tolist()
+    assert str(loaded['ny'].dt.tz) == 'America/New_York'
+    assert loaded['ny'].tolist() == frame['utc'].tolist()
+    assert [value.hour for value in loaded['ny']] == [1, 3]
