@@ -88,3 +88,35 @@ test('the run button draws the chart', async ({ page }) => {
   await page.getByRole('button', { name: 'Run chart block' }).first().click();
   await expectBars(page);
 });
+
+test('renaming the chart keeps its pipeline whole', async ({ page }) => {
+  // The rename sends the chart whole with its new name; the chart was also filed among the
+  // pipeline's blocks, and the pipeline no longer opened: "Pipeline is invalid: duplicate
+  // blocks with uuid" (Linux campaign, L-154).
+  test.setTimeout(180_000);
+  const renamed = `renamed_${SUFFIX}`;
+  await page.setViewportSize({ height: 1000, width: 1500 });
+  await page.goto(`/pipelines/${pipelineUUID}/edit?sideview=charts`);
+  // The name shows as a link over its input; clicking it starts the edit, as a user does.
+  const name = page.locator('a', { hasText: CHART }).first();
+  await expect(name).toBeVisible({ timeout: 60_000 });
+  await name.click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type(renamed);
+  await page.getByText('Update chart name').first().click();
+
+  await expect.poll(async () => {
+    try {
+      const pipeline = (await api.call('GET', `pipelines/${pipelineUUID}`)).pipeline;
+      return JSON.stringify([
+        (pipeline.blocks || []).map(b => b.uuid),
+        (pipeline.widgets || []).map(w => w.uuid),
+      ]);
+    } catch (error) {
+      return String(error).slice(0, 300);
+    }
+  }, { timeout: 60_000 }).toBe(JSON.stringify([[LOADER], [renamed]]));
+
+  await page.reload();
+  await expect(page.locator('a', { hasText: renamed }).first()).toBeVisible({ timeout: 60_000 });
+});
