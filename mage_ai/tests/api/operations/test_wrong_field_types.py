@@ -287,3 +287,16 @@ class WrongFieldTypesTest(BaseApiTestCase):
                     error = response.get('error') or {}
                     self.assertEqual(error.get('code'), 400, response)
                     self.assertIn('/api/pipelines/<uuid>/', error.get('message', ''))
+
+    async def test_a_boolean_column(self):
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        trigger = PipelineSchedule.create(name='t', pipeline_uuid=pipeline.uuid,
+                                          schedule_type='api')
+        for value in ('x', 1.5, -1, ''):
+            with self.subTest(value=value):
+                response = await self.build_operation(
+                    action=constants.CREATE, resource='pipeline_runs',
+                    payload=dict(pipeline_run=dict(passed_sla=value)),
+                    resource_parent='pipeline_schedules', resource_parent_id=trigger.id,
+                ).execute()
+                self.assertEqual((response.get('error') or {}).get('code'), 400, response)

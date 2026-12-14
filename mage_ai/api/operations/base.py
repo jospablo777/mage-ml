@@ -209,6 +209,14 @@ def _refused_value(error: Exception) -> Union[str, None]:
         return None
     if isinstance(error, ValueError) and 'cannot contain NUL (0x00) characters' in str(error):
         return str(error)
+    # SQLAlchemy's Boolean type refusing a value while binding it: a run's passed_sla of 'x'
+    # or -1 (Linux campaign, L-148).
+    cause = getattr(error, 'orig', None)
+    if isinstance(cause, (TypeError, ValueError)) and (
+        str(cause).startswith('Not a boolean value')
+        or str(cause).endswith('is not None, True, or False')
+    ):
+        return str(cause)
     cause = getattr(error, 'orig', None)
     if isinstance(error, (DataError, IntegrityError)) or (
         isinstance(error, ProgrammingError)
