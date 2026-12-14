@@ -1,0 +1,44 @@
+"""
+A write whose field has the wrong kind of value is a 400 that names the field, not a 500
+with the resource's traceback. Found by the campaign's payload sweep
+(tools/payload_fuzz.py, PostgreSQL 16, sign-in on as the owner), one resource at a time.
+"""
+from mage_ai.api.operations import constants
+from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+from mage_ai.tests.api.operations.test_base import BaseApiTestCase
+from mage_ai.tests.factory import create_pipeline
+
+ODD = [None, 'x', 1, 1.5, True, {'a': 1}, ['x'], [None]]
+
+
+class WrongFieldTypesTest(BaseApiTestCase):
+    async def write(self, action, resource, member, pk=None):
+        return await self.build_operation(
+            action=action, resource=resource, pk=pk,
+            payload={resource[:-1] if resource != 'pipeline_schedules'
+                     else 'pipeline_schedule': member},
+        ).execute()
+
+    def assert_refused(self, response, field):
+        error = response.get('error') or {}
+        self.assertEqual(error.get('code'), 400, response)
+        self.assertIn(field, error.get('message', ''), response)
+
+    async def test_a_trigger_update(self):
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        trigger = PipelineSchedule.create(name='t', pipeline_uuid=pipeline.uuid,
+                                          schedule_type='api')
+        for field, values in (
+            ('event_matchers', [v for v in ODD if v is not None and v != ['x']] + [['x']]),
+            ('pipeline_uuid', [None, '', 1, {'a': 1}, ['x'], 'no_such_pipeline']),
+        ):
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    response = await self.write(constants.UPDATE, 'pipeline_schedules',
+                                                {field: value}, pk=trigger.id)
+                    self.assert_refused(response, field)
+        trigger.refresh()
+        self.assertEqual(trigger.pipeline_uuid, pipeline.uuid)
+        response = await self.write(constants.UPDATE, 'pipeline_schedules',
+                                    dict(event_matchers=[]), pk=trigger.id)
+        self.assertIsNone(response.get('error'), response)

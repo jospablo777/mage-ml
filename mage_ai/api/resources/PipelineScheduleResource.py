@@ -359,8 +359,36 @@ class PipelineScheduleResource(DatabaseResource):
             resource.update(dict(tags=tag_names))
         return resource
 
+    def __check_update(self, payload) -> None:
+        """
+        Fields the update reads by their kind, refused before anything is written: a string
+        of event matchers answered 500, and a pipeline_uuid that names no pipeline was saved
+        and then answered 404, the trigger left on a pipeline that is not there (Linux
+        campaign, L-128).
+        """
+        def refuse(message):
+            error = ApiError.RESOURCE_INVALID.copy()
+            error.update(message=message)
+            raise ApiError(error)
+
+        matchers = payload.get('event_matchers')
+        if matchers is not None and (
+            not isinstance(matchers, list) or not all(isinstance(m, dict) for m in matchers)
+        ):
+            refuse('event_matchers is a list of objects.')
+        if 'pipeline_uuid' in payload and payload['pipeline_uuid'] != self.model.pipeline_uuid:
+            value = payload['pipeline_uuid']
+            if not isinstance(value, str) or not value.strip() or value in ('.', '..') or \
+                    '/' in value or '\\' in value or Pipeline.get(
+                        value,
+                        repo_path=self.model.repo_path or get_repo_path(user=self.current_user),
+                        check_if_exists=True,
+                    ) is None:
+                refuse('pipeline_uuid is the uuid of a pipeline of the project.')
+
     @safe_db_query
     def update(self, payload, **kwargs):
+        self.__check_update(payload)
         check_after_run(
             self.model.pipeline_uuid,
             payload.get('schedule_type', self.model.schedule_type),
