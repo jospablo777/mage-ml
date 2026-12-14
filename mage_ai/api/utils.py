@@ -243,3 +243,29 @@ def project_folder(value, parameter: str = 'repo_path'):
         error.update(message=f'{parameter} is a folder of the project, not {value[:200]!r}.')
         raise ApiError(error)
     return path
+
+
+def id_list(value, parameter: str) -> list:
+    """
+    A list of record ids from a request: integers, or strings of digits as a page may send
+    them. None is an empty list. Anything else is a 400: each item went through int(), and
+    a letter, a dict or a null answered 500 (Linux campaign, L-130); True counted as id 1.
+    """
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        value = [value] if isinstance(value, str) and value.strip().isdigit() else value
+    if isinstance(value, (list, tuple)):
+        found = []
+        for item in value:
+            if isinstance(item, int) and not isinstance(item, bool):
+                found.append(item)
+            elif isinstance(item, str) and item.strip().isdigit():
+                found.append(int(item))
+            else:
+                break
+        else:
+            return found
+    error = ApiError.RESOURCE_INVALID.copy()
+    error.update(message=f'{parameter} is a list of record ids.')
+    raise ApiError(error)

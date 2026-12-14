@@ -2,7 +2,7 @@ from sqlalchemy import func
 
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
-from mage_ai.api.utils import get_access_for_roles
+from mage_ai.api.utils import get_access_for_roles, id_list
 from mage_ai.authentication.oauth2 import encode_token, generate_access_token
 from mage_ai.authentication.passwords import (
     create_bcrypt_hash,
@@ -143,10 +143,15 @@ class UserResource(DatabaseResource):
         # The same checks for role_ids, which the user page sends, and the older roles bits:
         # only roles_new had them, so an admin gave itself the Owner role through role_ids.
         if 'role_ids' in payload:
-            ids = [int(i) for i in payload.get('role_ids') or []]
+            ids = id_list(payload.get('role_ids'), 'role_ids')
             self.__check_admin_grants(
                 Role.query.filter(Role.id.in_(ids)).all() if ids else [], error,
             )
+        if payload.get('roles') is not None and (
+            isinstance(payload['roles'], bool) or not isinstance(payload['roles'], int)
+        ) and not (isinstance(payload['roles'], str) and payload['roles'].isdigit()):
+            error.update({'message': 'roles is a number, the older roles bits.'})
+            raise ApiError(error)
         if payload.get('roles') is not None and self.current_user.is_admin and \
                 int(payload['roles']) & 1 != 0 and self.current_user.id != self.id:
             error.update({'message': 'Admins cannot make other users Admins.'})
@@ -182,7 +187,7 @@ class UserResource(DatabaseResource):
             payload['password_salt'] = password_salt
 
         if 'role_ids' in payload:
-            role_ids = [int(i) for i in payload.get('role_ids') or []]
+            role_ids = id_list(payload.get('role_ids'), 'role_ids')
             # Need to call roles_new directly on the model or else the resource will
             # cache the result because of the collective loader.
             role_mapping = index_by(lambda x: x.id, self.model.roles_new or [])
@@ -235,8 +240,8 @@ class UserResource(DatabaseResource):
     def check_roles(self, role_ids):
         missing_ids = []
         roles_new = []
-        for role_id in role_ids:
-            role = Role.get_by_id(int(role_id))
+        for role_id in id_list(role_ids, 'roles_new'):
+            role = Role.get_by_id(role_id)
             if role is None:
                 missing_ids.append(role_id)
             else:

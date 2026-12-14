@@ -58,3 +58,33 @@ class WrongFieldTypesTest(BaseApiTestCase):
                                     pk=permission.id)
         self.assertIsNone(response.get('error'), response)
         self.assertIsNotNone(role.id)
+
+    async def test_role_id_lists(self):
+        from mage_ai.orchestration.db.models.oauth import Permission, Role
+        from mage_ai.tests.factory import create_user
+
+        Role.create_default_roles()
+        user = create_user()
+        permission = Permission.create(entity='project', access=1)
+        odd = ['x', 1, {'a': 1}, ['x'], ['1.5'], [True], [{'a': 1}], [None]]
+        for resource, pk, field in (('users', user.id, 'roles_new'),
+                                    ('users', user.id, 'role_ids'),
+                                    ('permissions', permission.id, 'role_ids')):
+            for value in odd:
+                with self.subTest(resource=resource, field=field, value=value):
+                    response = await self.write(constants.UPDATE, resource, {field: value},
+                                                pk=pk)
+                    self.assert_refused(response, field)
+        response = await self.write(constants.UPDATE, 'users', dict(roles='x'), pk=user.id)
+        self.assert_refused(response, 'roles')
+        for value in ('x', 1, {'a': 1}, ['x']):
+            with self.subTest(create=value):
+                response = await self.write(constants.CREATE, 'users', dict(
+                    email=f'{self.faker.unique.user_name()}@example.com',
+                    password='Campaign-pass-1', password_confirmation='Campaign-pass-1',
+                    roles_new=value))
+                self.assert_refused(response, 'roles_new')
+        viewer = Role.get_role('Viewer')
+        response = await self.write(constants.UPDATE, 'users', dict(role_ids=[str(viewer.id)]),
+                                    pk=user.id)
+        self.assertIsNone(response.get('error'), response)
