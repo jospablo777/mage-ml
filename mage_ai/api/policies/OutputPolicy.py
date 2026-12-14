@@ -47,9 +47,7 @@ OutputPolicy.allow_write(
     [
         'block_uuid',
         'partition',
-        'persist',
         'pipeline_uuid',
-        'refresh',
         'sample_count',
         'streams',
     ],
@@ -60,6 +58,23 @@ OutputPolicy.allow_write(
         constants.CREATE,
     ],
     condition=lambda policy: policy.has_at_least_viewer_role(),
+)
+
+# Fresh samples of a data integration block run its source with the project's credentials,
+# and persist stores them as the block's outputs: what the pipeline editor does. A viewer did
+# both (Linux campaign, L-141).
+OutputPolicy.allow_write(
+    [
+        'persist',
+        'refresh',
+    ],
+    scopes=[
+        OauthScope.CLIENT_PRIVATE,
+    ],
+    on_action=[
+        constants.CREATE,
+    ],
+    condition=lambda policy: policy.has_at_least_editor_role_and_pipeline_edit_access(),
 )
 
 OutputPolicy.allow_query(
