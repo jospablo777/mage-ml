@@ -488,3 +488,32 @@ class WrongFieldTypesTest(BaseApiTestCase):
                 ).execute()
                 self.assertIsNone(response.get('error'), response)
                 self.assertTrue(response['users'])
+
+    async def test_a_list_under_a_parent_it_is_not_listed_under(self):
+        from unittest.mock import patch
+
+        from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        trigger = PipelineSchedule.create(name='t', pipeline_uuid=pipeline.uuid,
+                                          schedule_type='api')
+        run = PipelineRun.create(pipeline_schedule_id=trigger.id, pipeline_uuid=pipeline.uuid)
+        # With sign-in on the policy reads the parent first, as a pipeline (L-160).
+        with patch('mage_ai.api.utils.REQUIRE_USER_AUTHENTICATION', True), \
+                patch('mage_ai.api.policies.BasePolicy.REQUIRE_USER_AUTHENTICATION', True):
+            for parent, pk, resource in (
+                ('pipeline_schedules', trigger.id, 'blocks'),
+                ('pipeline_schedules', trigger.id, 'backfills'),
+                ('pipeline_runs', run.id, 'backfills'),
+                ('pipeline_schedules', trigger.id, 'variables'),
+                ('pipeline_runs', run.id, 'variables'),
+                ('pipeline_schedules', trigger.id, 'widgets'),
+                ('pipeline_runs', run.id, 'widgets'),
+            ):
+                with self.subTest(parent=parent, resource=resource):
+                    response = await self.build_operation(
+                        action=constants.LIST, resource=resource,
+                        resource_parent=parent, resource_parent_id=pk,
+                    ).execute()
+                    self.assertEqual((response.get('error') or {}).get('code'), 404,
+                                     response)

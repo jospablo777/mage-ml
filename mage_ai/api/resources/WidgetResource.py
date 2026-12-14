@@ -13,6 +13,9 @@ from mage_ai.settings.repo import get_repo_path
 
 class WidgetResource(GenericResource):
     create_under = ('pipelines',)
+    # Listed under a pipeline only: under another parent the policy read it as one, a
+    # 500 with sign-in on (L-160).
+    collection_parents = ('pipelines',)
     create_requires = (('name', 'uuid'),)
     # As blocks declare theirs: a configuration that was text, a null name, a list of
     # blocks with a number in it answered 500 (Linux campaign, L-155).

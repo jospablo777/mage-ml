@@ -49,6 +49,9 @@ def checked(payload: dict) -> dict:
 
 class BackfillResource(DatabaseResource):
     create_under = ('pipelines',)
+    # Listed under a pipeline only: under another parent the policy read it as one, a
+    # 500 with sign-in on (L-160).
+    collection_parents = ('pipelines',)
     datetime_keys = ['start_datetime', 'end_datetime']
     model_class = Backfill
 

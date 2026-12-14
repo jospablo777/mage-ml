@@ -44,6 +44,8 @@ from mage_ai.shared.hash import merge_dict
 class BlockResource(GenericResource):
     member_parents = ('pipelines', 'pipeline_runs')
     create_under = ('pipelines',)
+    # Listed under a pipeline or a run (L-160).
+    collection_parents = ('pipelines', 'pipeline_runs')
     # A type, unless a block action object gives it: without one the block class was None,
     # called (Linux campaign, L-135).
     create_requires = (('name', 'uuid', 'block_action_object'),
