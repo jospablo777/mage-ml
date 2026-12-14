@@ -377,3 +377,26 @@ class WrongFieldTypesTest(BaseApiTestCase):
         loaded = Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
         self.assertIn('loader', loaded.blocks_by_uuid)
         self.assertIn('chart_one', loaded.widgets_by_uuid)
+
+    async def test_a_block_renamed_to_a_path(self):
+        from mage_ai.data_preparation.models.block import Block
+        from mage_ai.data_preparation.models.pipeline import Pipeline
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        block = Block.create('loader', 'data_loader', self.repo_path, pipeline=pipeline)
+        for name in ('../../escaped', '../escaped', '/tmp/escaped'):
+            with self.subTest(name=name):
+                response = await self.build_operation(
+                    action=constants.UPDATE, resource='blocks', pk=block.uuid,
+                    payload=dict(block=dict(name=name)),
+                    resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+                ).execute()
+                self.assertIn((response.get('error') or {}).get('code'), (400, 409), response)
+                loaded = Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
+                self.assertEqual(list(loaded.blocks_by_uuid), ['loader'])
+        # The next save of the pipeline writes the block under its own name (L-153).
+        response = await self.write(constants.UPDATE, 'pipelines',
+                                    dict(description='saved again'), pk=pipeline.uuid)
+        self.assertIsNone(response.get('error'), response)
+        loaded = Pipeline.get(pipeline.uuid, repo_path=self.repo_path)
+        self.assertEqual([b.uuid for b in loaded.blocks_by_uuid.values()], ['loader'])

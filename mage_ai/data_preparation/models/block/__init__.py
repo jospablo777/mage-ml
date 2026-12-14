@@ -4348,6 +4348,24 @@ class Block(
         block_content = self.content
 
         new_uuid = clean_name(name)
+        # Checked before anything changes: a rename that failed later left the block renamed
+        # in the pipeline held in memory, and the next save wrote it (Linux campaign, L-153).
+        if '/' in new_uuid:
+            from mage_ai.orchestration.db.errors import InvalidValueError
+
+            raise InvalidValueError(
+                f'A block is renamed to a name, not a path: {name!r}.'
+            )
+        if self.pipeline is not None and new_uuid in {
+            # Every uuid of the pipeline, as adding a block checks: a block renamed to a
+            # widget's uuid was saved, and the pipeline no longer loaded ("duplicate blocks
+            # with uuid"): every read of it failed (Linux campaign, L-152).
+            config.get('uuid') for config in self.pipeline.all_block_configs
+            if config.get('uuid') != old_uuid
+        }:
+            raise AlreadyExistsError(
+                f'Block {new_uuid} already exists in pipeline. Please use a different name.'
+            )
         self.name = name
         self.uuid = new_uuid
 
@@ -4426,13 +4444,7 @@ class Block(
                 new_uuid,
                 block_type=self.type,
                 extension_uuid=self.extension_uuid,
-            ) or new_uuid in {
-                # Every uuid of the pipeline, as adding a block checks: a block renamed to a
-                # widget's uuid was saved, and the pipeline no longer loaded ("duplicate
-                # blocks with uuid"): every read of it failed (Linux campaign, L-152).
-                config.get('uuid') for config in self.pipeline.all_block_configs
-                if config.get('uuid') != old_uuid
-            }:
+            ):
                 raise AlreadyExistsError(
                     f'Block {new_uuid} already exists in pipeline. Please use a different name.'
                 )
