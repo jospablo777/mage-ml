@@ -262,3 +262,30 @@ class ColumnSerializationTest(unittest.TestCase):
         out = deserialize_columns(df, {'a': 'int64', 'gone': 'dict'})
 
         self.assertEqual(out.columns.tolist(), ['a'])
+
+
+class CastColumnTypesOfASampleTest(unittest.TestCase):
+    def test_types_of_columns_a_sample_lacks_are_left_alone(self):
+        # A wide output's sample keeps 1,000 of its columns; the types of the others were
+        # cast too, a KeyError traceback printed for each: 1,000 per read of the sample
+        # (Linux campaign, L-172).
+        import io
+        from contextlib import redirect_stderr
+
+        import pandas as pd
+        import polars as pl
+
+        from mage_ai.data_preparation.models.utils import (
+            cast_column_types,
+            cast_column_types_polars,
+        )
+
+        printed = io.StringIO()
+        with redirect_stderr(printed):
+            frame = cast_column_types(pd.DataFrame({'a': [1, 2]}),
+                                      {'a': 'float64', 'b': 'float64'})
+            polars_frame = cast_column_types_polars(pl.DataFrame({'a': [1, 2]}),
+                                                    {'a': 'Float64', 'b': 'Float64'})
+        self.assertEqual(printed.getvalue(), '')
+        self.assertEqual(str(frame['a'].dtype), 'float64')
+        self.assertEqual(polars_frame.schema['a'], pl.Float64)
