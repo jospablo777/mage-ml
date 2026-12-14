@@ -226,8 +226,10 @@ replication method.
 - A sync confirms to PostgreSQL only the bookmark it starts from, which the previous sync
   completed. If a destination fails, the next sync reads the same changes again.
 - From PostgreSQL 14, a sync stops as soon as it has read the changes committed before it
-  started. Older versions stop after `logical_poll_total_seconds` (default 60) without a
-  change.
+  started, however long the server takes to send them, up to an hour without a change:
+  PostgreSQL decodes a transaction whole before it sends any of its changes, and again for
+  each new connection. Older versions stop after `logical_poll_total_seconds` (default 60)
+  without a change.
 - With unique constraints and the `UPDATE` conflict method, the destination keeps the
   last change of each key in a batch. A delete marks the row as deleted and keeps its
   values. When an update changes the stream's key, the row of the old key is marked as

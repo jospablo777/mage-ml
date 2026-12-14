@@ -44,6 +44,12 @@
   an output compares equal when either pair matches: a sum whose last bit differed on a
   12-digit boundary read as "values differ". Files recorded before compare as they did;
   `mage golden record` adds the pair (L-203).
+- A PostgreSQL `LOG_BASED` sync (PostgreSQL 14 and later) waits for the changes committed
+  before it started, up to an hour without a change, instead of stopping after
+  `logical_poll_total_seconds`. PostgreSQL decodes a transaction whole before sending any
+  of it, again for each new connection, so a transaction whose decoding took longer than
+  the window was never read: each sync stopped with no rows while the slot kept the
+  server's log. Nothing was lost; the changes waited (L-204).
 
 ## MageML 0.9.2 (2026-12-13)
 

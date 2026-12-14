@@ -416,6 +416,38 @@ def test_a_lost_replication_connection_continues_after_the_last_change(
     assert sorted(ids) == list(range(1, 300001))
 
 
+
+def test_a_sync_waits_for_changes_the_server_is_still_sending(
+    pg, schema, postgres_settings, replication, tmp_path, toxiproxy_url,
+):
+    """
+    The poll window stopped a sync whose changes had not arrived within it, though its marker
+    said the server had more to send: PostgreSQL decodes a transaction whole before sending
+    any of it, again for each connection, so a transaction slower to decode than the window
+    was never read (CI on cf6f2458b read 0 of 300,000 changes). Here the changes come at
+    1 KB a second, each of 3 KB, against a 1 s window.
+    """
+    from integration_tests.network_cut import proxied
+
+    with pg.cursor() as cursor:
+        cursor.execute(f'CREATE TABLE {schema}.slow (id int PRIMARY KEY, v text)')
+    pg.commit()
+    start(pg, schema, replication, ['slow'])
+    config = connection_config(postgres_settings, schema, logical_poll_total_seconds=1,
+                               **replication)
+    catalog = discover(config, ['slow'], tmp_path)
+    state = last_state(run('rust', config, catalog, None, tmp_path))
+    with pg.cursor() as cursor:
+        cursor.execute(f"INSERT INTO {schema}.slow SELECT n, repeat('v', 3000) "
+                       'FROM generate_series(1, 5) n')
+    pg.commit()
+
+    with proxied(toxiproxy_url, 'postgres:5432', rate_kb=1) as (_proxy, host, port):
+        messages = run('rust', dict(config, host=host, port=port), catalog, state, tmp_path)
+
+    ids = [m['record']['id'] for m in messages if m['type'] == 'RECORD']
+    assert sorted(ids) == list(range(1, 6))
+
 def run_engine(config, catalog, state, tmp_path):
     """The engine's run whatever it ends with: its exit code, messages and errors."""
     folder = tmp_path / f'rust_{uuid.uuid4().hex[:6]}'
