@@ -7,6 +7,7 @@ import re
 import shutil
 import signal
 import stat
+import sys
 import threading
 import traceback
 import webbrowser
@@ -943,6 +944,51 @@ def open_browser(url: str) -> threading.Thread:
     thread.start()
     return thread
 
+
+# PostgreSQL's SQLSTATE for a refused login: no wait makes it pass.
+LOGIN_REFUSED = {'28P01', '28000'}
+
+
+def migrate_metadata_database() -> None:
+    """
+    The metadata database's migrations before the server starts. It could not be opened and
+    the server started anyway: it said it was running, and every request failed on the
+    database (Linux campaign, L-171). A refused login ends the start at once; a database not
+    there yet (one started with MageML, in compose) is waited for up to
+    MAGE_DATABASE_WAIT_SECONDS (60), then ends it. Other migration errors are printed, as
+    before.
+    """
+    import time
+
+    from sqlalchemy.exc import OperationalError
+
+    wait = float(os.getenv('MAGE_DATABASE_WAIT_SECONDS') or 60)
+    started = time.monotonic()
+    while True:
+        try:
+            database_manager.run_migrations()
+            return
+        except OperationalError as error:
+            cause = getattr(error, 'orig', None)
+            lines = str(cause if cause is not None else error).strip().splitlines()
+            reason = lines[0] if lines else type(error).__name__
+            refused = getattr(cause, 'pgcode', None) in LOGIN_REFUSED or \
+                'authentication failed' in reason
+            if not refused and time.monotonic() - started < wait:
+                print(f'Waiting for the metadata database: {reason}', file=sys.stderr)
+                time.sleep(2)
+                continue
+            sys.stderr.write(
+                f'MageML cannot open its metadata database: {reason}\n'
+                'Check MAGE_DATABASE_CONNECTION_URL (or the database settings of the '
+                'project).\n'
+            )
+            sys.exit(1)
+        except Exception:
+            traceback.print_exc()
+            return
+
+
 def start_server(
     host: str = None,
     port: str = None,
@@ -996,18 +1042,12 @@ def start_server(
         if manage or project_type == ProjectType.MAIN:
             os.environ[MANAGE_ENV_VAR] = '1'
             # run migrations to enable user authentication
-            try:
-                database_manager.run_migrations()
-            except Exception:
-                traceback.print_exc()
+            migrate_metadata_database()
         elif instance_type == InstanceType.SERVER_AND_SCHEDULER:
             # The tables must exist before the server makes the owner user. The scheduler
             # subprocess migrated them while the server waited a fixed 5 seconds; under the
             # migrations lock its own run is now a no-op.
-            try:
-                database_manager.run_migrations()
-            except Exception:
-                traceback.print_exc()
+            migrate_metadata_database()
             # Start a subprocess for scheduler
             scheduler_manager.start_scheduler()
         elif instance_type == InstanceType.SCHEDULER:
@@ -1016,10 +1056,7 @@ def start_server(
             run_web_server_with_status_only = True
         elif instance_type == InstanceType.WEB_SERVER:
             # run migrations to enable user authentication
-            try:
-                database_manager.run_migrations()
-            except Exception:
-                traceback.print_exc()
+            migrate_metadata_database()
 
         # SIGTERM ended the server at once and left the scheduler running, which kept
         # running pipelines next to the scheduler of the next server. It now exits the
