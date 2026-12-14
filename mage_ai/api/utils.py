@@ -269,3 +269,14 @@ def id_list(value, parameter: str) -> list:
     error = ApiError.RESOURCE_INVALID.copy()
     error.update(message=f'{parameter} is a list of record ids.')
     raise ApiError(error)
+
+
+def record_id(value, parameter: str):
+    """One record id from a request, as id_list reads each (None stays None)."""
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)):
+        error = ApiError.RESOURCE_INVALID.copy()
+        error.update(message=f'{parameter} is a record id.')
+        raise ApiError(error)
+    return id_list([value], parameter)[0]

@@ -88,3 +88,31 @@ class WrongFieldTypesTest(BaseApiTestCase):
         response = await self.write(constants.UPDATE, 'users', dict(role_ids=[str(viewer.id)]),
                                     pk=user.id)
         self.assertIsNone(response.get('error'), response)
+
+    async def test_ids_of_user_roles_and_role_permissions(self):
+        from mage_ai.orchestration.db.models.oauth import Permission, Role
+        from mage_ai.tests.factory import create_user
+
+        role = Role.create(name=self.faker.unique.name())
+        user = create_user()
+        permission = Permission.create(entity='project', access=1)
+        for field in ('role_id', 'user_id'):
+            for value in ('x', {'a': 1}, ['x'], [1, 2], True, 1.5):
+                with self.subTest(field=field, value=value):
+                    member = dict(role_id=role.id, user_id=user.id)
+                    member[field] = value
+                    response = await self.write(constants.CREATE, 'user_roles', member)
+                    self.assert_refused(response, field)
+        for field, value in (('permission_ids', 'x'), ('permission_ids', [{'a': 1}]),
+                             ('permission_ids', []), ('permission_id', ['x']),
+                             ('permission_id', {'a': 1})):
+            with self.subTest(field=field, value=value):
+                response = await self.write(constants.CREATE, 'role_permissions',
+                                            {'role_id': role.id, field: value})
+                self.assert_refused(response, field)
+        response = await self.write(constants.CREATE, 'role_permissions', dict(
+            role_id=role.id, permission_ids=[permission.id]))
+        self.assertIsNone(response.get('error'), response)
+        response = await self.write(constants.CREATE, 'user_roles', dict(
+            role_id=role.id, user_id=user.id))
+        self.assertIsNone(response.get('error'), response)
