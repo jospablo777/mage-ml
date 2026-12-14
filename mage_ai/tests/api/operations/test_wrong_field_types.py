@@ -570,3 +570,14 @@ class WrongFieldTypesTest(BaseApiTestCase):
                 error = response.get('error') or {}
                 self.assertEqual(error.get('code'), 400, response)
                 self.assertIn('is not in the project directory', error.get('message', ''))
+
+    async def test_integration_sources_of_a_block_the_pipeline_lacks(self):
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        response = await self.build_operation(
+            action=constants.LIST, resource='integration_sources',
+            query={'block_uuid[]': ['nope']},
+            resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+        ).execute()
+        error = response.get('error') or {}
+        self.assertEqual(error.get('code'), 404, response)
+        self.assertIn('nope', error.get('message', ''))

@@ -36,6 +36,11 @@ def get_state_data_for_blocks(
 
     for block_uuid in block_uuids:
         block = pipeline.get_block(block_uuid)
+        if block is None:
+            # A block the pipeline lacks failed on None, a 500 (Linux campaign, L-166).
+            error = ApiError.RESOURCE_NOT_FOUND.copy()
+            error.update(message=f'Pipeline {pipeline.uuid} has no block {block_uuid}.')
+            raise ApiError(error)
 
         data_integration_uuid = None
         execution_partition_previous = None
