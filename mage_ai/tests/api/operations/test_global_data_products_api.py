@@ -3,8 +3,11 @@ Creating a global data product through the API (resource global_data_products). 
 without a uuid saved a product named null, and every create after it failed ("'<' not
 supported between instances of 'str' and 'NoneType'") until the YAML was edited by hand; a
 uuid written another way ("Sales Daily" for sales_daily) passed the check for an existing
-product and replaced it (Linux campaign, L-062).
+product and replaced it (Linux campaign, L-062). A product's repo_path is where its file is
+saved: a request's repo_path wrote the file into any folder the server can write (L-124).
 """
+import shutil
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -56,3 +59,35 @@ class GlobalDataProductsApiTest(BaseApiTestCase):
         self.assertIsNotNone(error)
         self.assertIn('already exists', error['message'])
         self.assertEqual(self.saved()['sales_daily']['object_uuid'], 'example_pipeline')
+
+    async def update(self, uuid, payload):
+        response = await self.build_operation(
+            action=constants.UPDATE, pk=uuid, payload=dict(global_data_product=payload),
+            resource='global_data_products',
+        ).execute()
+        return response.get('error'), response
+
+    async def test_a_product_is_saved_in_its_project_only(self):
+        outside = tempfile.mkdtemp(prefix='campaign_outside_')
+        self.addCleanup(shutil.rmtree, outside, True)
+        product = dict(uuid='sales_daily', object_type='pipeline',
+                       object_uuid='example_pipeline')
+        for repo_path in (outside, '../../' + Path(outside).name):
+            with self.subTest(create=repo_path):
+                error, response = await self.create(dict(product, repo_path=repo_path))
+                self.assertEqual((error or {}).get('code'), 400, response)
+        error, response = await self.create(product)
+        self.assertIsNone(error, response)
+        saved = self.saved()['sales_daily']
+        for repo_path in (outside, '../../' + Path(outside).name, 'elsewhere'):
+            with self.subTest(update=repo_path):
+                error, response = await self.update(
+                    'sales_daily', dict(saved, uuid='sales_daily', repo_path=repo_path))
+                self.assertEqual((error or {}).get('code'), 400, response)
+        self.assertEqual(list(Path(outside).iterdir()), [])
+        self.assertFalse(Path(self.repo_path, 'elsewhere').exists())
+        # Its own folder, as the page sends it back, is kept.
+        error, response = await self.update(
+            'sales_daily', dict(saved, uuid='sales_daily', object_uuid='other_pipeline'))
+        self.assertIsNone(error, response)
+        self.assertEqual(self.saved()['sales_daily']['object_uuid'], 'other_pipeline')
