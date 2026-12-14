@@ -95,7 +95,7 @@ class BaseVersionControl(BaseDataClass):
         output = await proc.stdout.read()
         return self.add_outputs(output.decode().split('\n') if output else output)
 
-    def run(self, command: str) -> List[str]:
+    def run(self, command: Union[str, List[str]]) -> List[str]:
         proc = subprocess.run(
             self.prepare_commands(command),
             stdout=subprocess.PIPE,
@@ -204,16 +204,16 @@ class Remote(BaseVersionControl):
         return self.run('remote -v')
 
     def create(self) -> List[str]:
-        return self.run(f'remote add {self.name} {self.url}')
+        return self.run(['remote', 'add', '--', self.name, self.url])
 
     def delete(self) -> List[str]:
-        return self.run(f'remote rm {self.name}')
+        return self.run(['remote', 'rm', '--', self.name])
 
     def update(self, fetch: bool = False, set_url: bool = False) -> List[str]:
         if fetch:
-            return self.run(f'fetch {self.name}')
+            return self.run(['fetch', '--', self.name])
         elif set_url:
-            return self.run(f'remote set-url {self.name} {self.url}')
+            return self.run(['remote', 'set-url', '--', self.name, self.url])
 
         return ['Nothing was done.']
 
@@ -317,7 +317,7 @@ class Branch(BaseVersionControl):
         return self.run(' '.join(commands))
 
     def create(self) -> List[str]:
-        return self.run(f'checkout -b {self.name}')
+        return self.run(['checkout', '-b', self.name])
 
     def detail(self, **kwargs) -> List[str]:
         return []
@@ -326,7 +326,7 @@ class Branch(BaseVersionControl):
         flag = 'd'
         if force:
             flag = flag.upper()
-        return self.run(f'branch -{flag} {name or self.name}')
+        return self.run(['branch', f'-{flag}', '--', name or self.name])
 
     async def update_async(
         self,
@@ -424,7 +424,7 @@ class File(BaseVersionControl):
         if include_all:
             lines.extend(self.run('diff --stat'))
         else:
-            lines.extend(self.run(f'diff --stat {self.name}'))
+            lines.extend(self.run(['diff', '--stat', '--', self.name]))
 
         mapping = {}
 
@@ -484,10 +484,10 @@ class File(BaseVersionControl):
         return outputs
 
     def create(self) -> List[str]:
-        return self.run(f'add {self.name}')
+        return self.run(['add', '--', self.name])
 
     async def detail_async(self) -> List[str]:
-        self.diff = await self.run_async(f'diff {self.name}')
+        self.diff = await self.run_async(['diff', '--', self.name])
         return self.diff
 
     async def read_content_async(self) -> str:
@@ -496,7 +496,7 @@ class File(BaseVersionControl):
             return self.content
 
     def detail(self) -> List[str]:
-        self.diff = self.run(f'diff {self.name}')
+        self.diff = self.run(['diff', '--', self.name])
         return self.diff
 
     async def update_async(
@@ -518,7 +518,7 @@ class File(BaseVersionControl):
         return ['Nothing was done.']
 
     def delete(self) -> List[str]:
-        return self.run(f'checkout {self.name}')
+        return self.run(['checkout', '--', self.name])
 
     def get_file_path(self) -> str:
         return self.file_path or os.path.join(self.repo_path, self.name)
@@ -732,9 +732,9 @@ class Project(BaseVersionControl):
 
     def configure(self, email: str = None, name: str = None) -> List[str]:
         if email:
-            return self.run(f'config --global user.email "{email}"')
+            return self.run(['config', '--global', 'user.email', email])
         if name:
-            return self.run(f'config --global user.name "{name}"')
+            return self.run(['config', '--global', 'user.name', name])
 
         return ['Nothing was done.']
 
