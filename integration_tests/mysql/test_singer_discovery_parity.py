@@ -10,7 +10,7 @@ import sys
 from integration_tests.mysql.test_integrations import SOURCE, connection_config
 from integration_tests.mysql.test_singer_source_parity import ODD_TABLE, singer_binary
 from integration_tests.postgres.test_singer_discovery_parity import unordered
-from integration_tests.singer_expected import expected
+from integration_tests.singer_expected import expected, without_exact_numbers
 
 MORE = [
     """CREATE TABLE keyed (
@@ -59,8 +59,9 @@ def test_discovery_is_the_same(mysql_settings, my, mysql_database):
         rust = run('rust', config, *flags)
         assert rust[0] == 0, rust[2]
         # The Python source's query had no order: its text depended on the server (I-741).
-        assert unordered(rust[1].replace(mysql_database, '{database}')) == unordered(want), \
-            flags
+        # The format of exact columns is the one difference on purpose (L-206).
+        assert without_exact_numbers(unordered(rust[1].replace(mysql_database, '{database}'))) \
+            == unordered(want), flags
         assert json.loads(rust[1]), flags
 
 

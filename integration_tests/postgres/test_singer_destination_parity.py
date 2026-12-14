@@ -22,7 +22,7 @@ from integration_tests.postgres.test_integrations import (
     singer_binary,
     sync,
 )
-from integration_tests.singer_expected import compact, expected
+from integration_tests.singer_expected import compact, expected, without_exact_numbers
 
 INTERNAL = ('_mage_created_at', '_mage_updated_at')
 
@@ -140,7 +140,9 @@ def state(stream, **bookmark):
 def test_the_32_type_dataset(postgres_settings, pg, schema, source_table, source_rows,
                              tmp_path):
     config, catalog = discover(postgres_settings, schema, tmp_path)
-    messages = sync(config, select(catalog, tmp_path))
+    # The recording's catalog had no exact-number format (L-206): its numerics were double
+    # precision columns, as here.
+    messages = sync(config, select(without_exact_numbers(catalog), tmp_path))
     lines = [json.dumps(m) for m in messages]
     check('types_dataset', pg, postgres_settings, schema, lines, tmp_path,
           rows=len(source_rows))

@@ -117,3 +117,21 @@ def lines_digest(lines: list, limit: int = 200):
     if len(lines) <= limit:
         return lines
     return dict(count=len(lines), sha256=hashlib.sha256('\n'.join(lines).encode()).hexdigest())
+
+
+# The format the engine's discovery gives numeric and decimal columns (L-206); the Python
+# sources wrote a plain number.
+EXACT_NUMBER_FORMAT = 'decimal'
+
+
+def without_exact_numbers(value):
+    """A catalog, schema or list of messages without the exact-number format, to compare
+    with what the Python sources wrote. The format is the one difference on purpose."""
+    if isinstance(value, dict):
+        return {
+            k: without_exact_numbers(v) for k, v in value.items()
+            if not (k == 'format' and v == EXACT_NUMBER_FORMAT)
+        }
+    if isinstance(value, list):
+        return [without_exact_numbers(v) for v in value]
+    return value

@@ -50,7 +50,8 @@ is not needed and not read.
 
 The source runs on the engine (`mage-service`), installed with
 `uv pip install "mage-ml[integrations]"` (Linux x86_64 and aarch64, macOS on Apple
-silicon). Its output is, line for line, what MageML's Python program wrote, which it
+silicon). Its output is, line for line, what MageML's Python program wrote (but for the
+exact-number format of `numeric` and `decimal` columns, below), which it
 replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 columns
 (PostgreSQL 17 in Docker, Apple silicon):
 
@@ -214,6 +215,9 @@ replication method.
 
 #### How log-based replication works
 
+- Discovery gives `numeric` and `decimal` columns `"format": "decimal"` beside their
+  `number` type: the PostgreSQL destination makes such a column `numeric` in a new table,
+  so the copy keeps every digit; other destinations treat it as any number.
 - The first sync reads the whole table (with a replication key, as an `INCREMENTAL`
   stream) and bookmarks the slot's confirmed position as `lsn`. Each later sync reads the
   changes after the bookmark: inserts and updates, and deletes, which have

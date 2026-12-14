@@ -17,7 +17,7 @@ import pytest
 
 from integration_tests.postgres.test_integrations import SOURCE, connection_config
 from integration_tests.postgres.test_singer_destination_parity import singer_binary
-from integration_tests.singer_expected import expected
+from integration_tests.singer_expected import expected, without_exact_numbers
 
 
 @pytest.fixture
@@ -74,7 +74,8 @@ def discover(config, tables, tmp_path, **settings):
         stream.update(replication_method='LOG_BASED', **settings)
         for metadata in stream['metadata']:
             metadata['metadata']['selected'] = True
-    return catalog
+    # As the recordings' catalogs: without the exact-number format (L-206).
+    return without_exact_numbers(catalog)
 
 
 def last_state(messages):

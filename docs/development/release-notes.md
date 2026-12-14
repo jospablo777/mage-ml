@@ -53,8 +53,14 @@
 - The PostgreSQL destination writes numbers into `numeric` columns with every digit the stream
   gives. It read each number as a 64-bit float and staged upserts as `double precision`, so
   values with more than 15 significant digits changed (`1234567890123456.78` became `.80`)
-  or failed a `numeric(18, 2)` column with an overflow (`9999999999999999.99`). Tables the
-  destination creates still have `double precision` for numbers (L-205).
+  or failed a `numeric(18, 2)` column with an overflow (`9999999999999999.99`) (L-205).
+- Discovery of PostgreSQL, MySQL and SQL Server sources marks `numeric` and `decimal` columns
+  exact (`"format": "decimal"` on the number), and the PostgreSQL destination makes such a
+  column of a new table `numeric`; it made `double precision`, which keeps 15 to 17
+  significant digits. Catalogs discovered before keep their schemas, and existing tables
+  their column types; a stream discovered again makes `numeric` columns in tables made from
+  then on. Code that reads such a table with psycopg2 gets `Decimal` values (MageML's
+  `Postgres.load()` returns floats unless `exact_numbers` is set) (L-206).
 
 ## MageML 0.9.2 (2026-12-13)
 

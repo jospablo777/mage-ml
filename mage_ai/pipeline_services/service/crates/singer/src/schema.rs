@@ -16,6 +16,10 @@ use crate::{PyValue, SingerError};
 pub const FORMAT_DATETIME: &str = "date-time";
 /// singer-python's and singer-sdk's exact numbers, written as strings.
 pub const FORMAT_DECIMAL: &str = "singer.decimal";
+/// A number from an exact column (SQL `numeric`, `decimal`), which a destination with an
+/// exact type keeps in one ([`crate::postgres::Postgres`]: `NUMERIC`); the others treat it
+/// as any number. Discovery sets it (`discovery.rs`); the Python sources did not.
+pub const FORMAT_EXACT_NUMBER: &str = "decimal";
 
 /// How a dialect turns a Singer type into a column type (`convert_column_type`): None
 /// for a type it does not know, which becomes the string type.

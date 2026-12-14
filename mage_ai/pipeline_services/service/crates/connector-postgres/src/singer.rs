@@ -587,11 +587,19 @@ impl Target<'_> {
                 if column.is_array() {
                     return true;
                 }
-                self.shape
+                let canonical = self
+                    .shape
                     .canonical
                     .get(&column.type_converted)
-                    .and_then(Option::as_ref)
-                    == Some(table_type)
+                    .and_then(Option::as_ref);
+                // A number's text reads into a float or numeric column as it would through a
+                // numeric staging column: a stream whose exact numbers (NUMERIC) go into a
+                // table made with double precision before is copied straight in too.
+                canonical == Some(table_type)
+                    || (canonical.is_some_and(|c| c == "numeric")
+                        && (table_type == "double precision"
+                            || table_type == "real"
+                            || table_type.starts_with("numeric")))
             })
     }
 }

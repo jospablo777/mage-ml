@@ -77,9 +77,10 @@ docker exec postgres psql -U postgres -c "
 ```
 
 The two lines are the same: 1,000,000 rows of 1,000,000 ids, the same sum of `amount` and
-first and last `ordered_at`. `\d copy.orders` shows `amount` as `double precision` (Singer
-has one number type) and `ordered_at` as `timestamp with time zone`, then
-`_mage_created_at` and `_mage_updated_at`.
+first and last `ordered_at`. `\d copy.orders` shows `amount` as `numeric` (discovery marks
+an exact column, and the destination keeps every digit of it; before 0.9.3 it was `double
+precision`) and `ordered_at` as `timestamp with time zone`, then `_mage_created_at` and
+`_mage_updated_at`.
 
 ## Clean up
 

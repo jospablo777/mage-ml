@@ -4,6 +4,7 @@
 //! what the Python sources give for the same rows.
 
 use crate::PyValue;
+use crate::schema::FORMAT_EXACT_NUMBER;
 use std::fmt::Write as _;
 
 /// One row of a discovery query: `TABLE_NAME`, `COLUMN_DEFAULT`, `COLUMN_KEY`, `COLUMN_NAME`,
@@ -127,13 +128,12 @@ fn column_schema(column_type: &str) -> (Vec<&'static str>, Option<&'static str>,
         (vec!["string"], None, false)
     } else if has("int") || has("bigint") {
         (vec!["integer"], None, false)
-    } else if has("double")
-        || has("float")
-        || has("numeric")
-        || has("decimal")
-        || has("real")
-        || has("number")
-    {
+    } else if has("numeric") || has("decimal") {
+        // Different on purpose: an exact column says so, and a destination with an exact
+        // type creates one (the Python source wrote a plain number, and PostgreSQL's
+        // destination created double precision, which keeps 15 to 17 digits).
+        (vec!["number"], Some(FORMAT_EXACT_NUMBER), false)
+    } else if has("double") || has("float") || has("real") || has("number") {
         (vec!["number"], None, false)
     } else if has("datetime") || has("timestamp") || has("date") {
         (vec!["string"], Some("date-time"), false)
@@ -449,6 +449,56 @@ fn write_indented(value: &PyValue, depth: usize, out: &mut String) {
 mod tests {
     use super::*;
 
+    /// A catalog without the exact-number format, as the Python sources wrote it.
+    fn without_exact_numbers(value: PyValue) -> PyValue {
+        match value {
+            PyValue::Dict(pairs) => PyValue::Dict(
+                pairs
+                    .into_iter()
+                    .filter(|(k, v)| !(k == "format" && v.as_str() == Some(FORMAT_EXACT_NUMBER)))
+                    .map(|(k, v)| (k, without_exact_numbers(v)))
+                    .collect(),
+            ),
+            PyValue::List(items) => {
+                PyValue::List(items.into_iter().map(without_exact_numbers).collect())
+            }
+            other => other,
+        }
+    }
+
+    /// Exact columns are numbers with the exact-number format; floats are plain numbers.
+    #[test]
+    fn exact_columns_say_so() {
+        for exact in ["numeric", "numeric(18,2)", "decimal", "decimal(10,0)"] {
+            assert_eq!(
+                column_schema(exact),
+                (vec!["number"], Some(FORMAT_EXACT_NUMBER), false),
+                "{exact}"
+            );
+        }
+        for float in ["double precision", "real", "float", "double"] {
+            assert_eq!(
+                column_schema(float),
+                (vec!["number"], None, false),
+                "{float}"
+            );
+        }
+        let catalog = catalog(&[row("t", "amount", "numeric"), row("t", "rate", "real")]);
+        let properties = catalog.get("streams").and_then(|s| s.as_list()).unwrap()[0]
+            .get("schema")
+            .and_then(|s| s.get("properties"))
+            .cloned()
+            .unwrap();
+        assert_eq!(
+            properties.get("amount").unwrap().dumps(),
+            r#"{"format": "decimal", "type": ["null", "number"]}"#
+        );
+        assert_eq!(
+            properties.get("rate").unwrap().dumps(),
+            r#"{"type": ["null", "number"]}"#
+        );
+    }
+
     fn row(table: &str, name: &str, data_type: &str) -> ColumnRow {
         ColumnRow {
             table: table.into(),
@@ -568,8 +618,10 @@ mod tests {
                     .cloned()
                     .collect()
             };
+            // The recordings are the Python sources': without the exact-number format,
+            // which this discovery adds on purpose (exact_columns_say_so).
             assert_eq!(
-                dumps_indented(&catalog(&answer(&query_some))),
+                dumps_indented(&without_exact_numbers(catalog(&answer(&query_some)))),
                 case["discover"].as_str().unwrap(),
                 "{name}: --discover"
             );

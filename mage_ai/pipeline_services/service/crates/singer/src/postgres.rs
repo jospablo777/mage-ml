@@ -5,7 +5,7 @@
 
 use crate::PyValue;
 use crate::names::clean_column_name;
-use crate::schema::{Column, Dialect, FORMAT_DATETIME};
+use crate::schema::{Column, Dialect, FORMAT_DATETIME, FORMAT_EXACT_NUMBER};
 
 pub struct Postgres;
 
@@ -15,13 +15,16 @@ impl Dialect for Postgres {
     }
 
     fn convert(&self, singer_type: &str, settings: &PyValue) -> Option<String> {
-        let datetime = settings.get("format").and_then(PyValue::as_str) == Some(FORMAT_DATETIME);
+        let format = settings.get("format").and_then(PyValue::as_str);
+        let datetime = format == Some(FORMAT_DATETIME);
         Some(
             match singer_type {
                 "object" => "JSONB",
                 "string" if datetime => "TIMESTAMPTZ",
                 "boolean" => "BOOLEAN",
                 "integer" => "BIGINT",
+                // A source's numeric column: every digit, as the source has it.
+                "number" if format == Some(FORMAT_EXACT_NUMBER) => "NUMERIC",
                 "number" => "DOUBLE PRECISION",
                 "decimal" => "NUMERIC",
                 "string" => "TEXT",
@@ -247,6 +250,21 @@ pub fn array_text(column: &Column, values: &[PyValue]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A number with the exact-number format is NUMERIC; other numbers double precision.
+    #[test]
+    fn exact_numbers_are_numeric_columns() {
+        let exact = PyValue::parse(r#"{"type": ["null", "number"], "format": "decimal"}"#).unwrap();
+        let plain = PyValue::parse(r#"{"type": ["null", "number"]}"#).unwrap();
+        assert_eq!(
+            Postgres.convert("number", &exact).as_deref(),
+            Some("NUMERIC")
+        );
+        assert_eq!(
+            Postgres.convert("number", &plain).as_deref(),
+            Some("DOUBLE PRECISION")
+        );
+    }
     use crate::schema::columns;
     use crate::schema::tests::schema;
 
