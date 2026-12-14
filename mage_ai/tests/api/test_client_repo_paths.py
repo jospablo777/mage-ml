@@ -87,3 +87,7 @@ class ClientRepoPathTest(BaseApiTestCase):
         self.addCleanup(shutil.rmtree, Path(self.repo_path, 'made_inside'), True)
         self.assertIsNone(response.get('error'), response)
         self.assertTrue(Path(self.repo_path, 'made_inside', 'metadata.yaml').exists())
+
+    async def test_a_folder_of_the_project_that_is_not_there_is_a_404(self):
+        response = await self.listed('files', 'no_such_folder')
+        self.assertEqual((response.get('error') or {}).get('code'), 404, response)

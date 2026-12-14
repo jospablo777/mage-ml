@@ -91,6 +91,12 @@ class FileResource(GenericResource):
             repo_path = repo_path[0]
         if repo_path:
             repo_path = project_folder(urllib.parse.unquote(repo_path))
+            if repo_path and not os.path.isdir(repo_path):
+                # A folder of the project that is not there: the scan failed on it, a 500
+                # (Linux campaign, L-162).
+                error = ApiError.RESOURCE_NOT_FOUND.copy()
+                error.update(message=f'No folder {repo_path} in the project.')
+                raise ApiError(error)
 
         flatten = query.get('flatten', [None])
         if flatten:
