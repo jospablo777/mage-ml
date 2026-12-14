@@ -66,3 +66,24 @@ class ClientRepoPathTest(BaseApiTestCase):
             with self.subTest(resource=resource):
                 response = await self.listed(resource, self.repo_path)
                 self.assertIsNone(response.get('error'), response)
+
+    async def test_a_project_is_created_inside_the_server_folder_only(self):
+        relative = os.path.relpath(self.outside, self.repo_path)
+        for payload in (dict(uuid='made', repo_path=self.outside),
+                        dict(uuid='made', repo_path=relative),
+                        dict(uuid=os.path.join(relative, 'made')),
+                        dict(uuid=os.path.join(self.outside, 'made'))):
+            with self.subTest(payload=payload):
+                response = await self.build_operation(
+                    action=constants.CREATE, resource='projects',
+                    payload=dict(project=dict(payload, type='standalone')),
+                ).execute()
+                self.assertEqual((response.get('error') or {}).get('code'), 400, response)
+                self.assertFalse(Path(self.outside, 'made').exists())
+        response = await self.build_operation(
+            action=constants.CREATE, resource='projects',
+            payload=dict(project=dict(uuid='made_inside', type='standalone')),
+        ).execute()
+        self.addCleanup(shutil.rmtree, Path(self.repo_path, 'made_inside'), True)
+        self.assertIsNone(response.get('error'), response)
+        self.assertTrue(Path(self.repo_path, 'made_inside', 'metadata.yaml').exists())
