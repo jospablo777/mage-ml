@@ -122,8 +122,10 @@ class DatasetsTest(DBTestCase):
         self.assertEqual(datasets.dependencies(
             self.repo_path, datasets.load(self.repo_path), raw,
         )['downstream'], [dict(id='daily_sales', via='block')])
+        # By the owner's address: the pipeline's random name can hold 'ana' too.
         self.assertEqual([d['id'] for d in datasets.search(datasets.load(self.repo_path),
-                                                            'ana sales')], ['raw_sales'])
+                                                            'ana@example sales')],
+                         ['raw_sales'])
 
     def test_freshness_by_publication_and_its_unknown_states(self):
         now = datetime(2026, 11, 27, tzinfo=timezone.utc)
