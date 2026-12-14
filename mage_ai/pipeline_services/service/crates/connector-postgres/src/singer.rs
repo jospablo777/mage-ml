@@ -118,9 +118,10 @@ fn env(key: &str) -> Option<String> {
 /// singer-io tap-postgres's names for settings MageML has under its own (`SINGER_GAPS` E2):
 /// `dbname` as `database`, `user` as `username`, one schema in `filter_schemas` as `schema`
 /// (MageML's source reads one schema, so several are refused by name), `ssl` on as
-/// `sslmode` require, as the tap connects. A MageML name given too wins. The tap's tuning
-/// of its own reads (`itersize`, `logical_poll_total_seconds`, `max_run_seconds`,
-/// `break_at_end_lsn`) is not needed and not read.
+/// `sslmode` require, as the tap connects. A MageML name given too wins.
+/// `logical_poll_total_seconds` is read under the same name (`singer_log.rs`); the tap's other
+/// tuning of its own reads (`itersize`, `max_run_seconds`, `break_at_end_lsn`) is not needed
+/// and not read.
 pub fn tap_postgres_config(mut config: PyValue) -> Result<PyValue, SingerError> {
     let missing = |config: &PyValue, key: &str| match config.get(key) {
         None | Some(PyValue::Null) => true,
