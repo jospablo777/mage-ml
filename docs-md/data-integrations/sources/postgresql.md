@@ -80,7 +80,11 @@ replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 colum
 ### Batches
 
 An `INCREMENTAL` stream reads in batches of `batch_fetch_limit` rows, each a query ordered
-by the replication key from the last bookmark. Without an index on the replication key,
+by the replication key from the last bookmark. With key properties, a batch after the first
+continues after the last row of the one before (the replication key, then the keys), so a
+row updated during the run moves no other row out of a batch; an index on the replication
+key then serves each batch from its start (a late batch of 2,000,000 rows: 14 ms, against
+160 ms at an offset). Without an index on the replication key,
 each batch reads the whole table, so a smaller batch multiplies the time; memory hardly
 depends on it. A PostgreSQL to PostgreSQL pipeline of 10,000,000 rows on one machine:
 

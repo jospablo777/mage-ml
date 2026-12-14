@@ -63,6 +63,12 @@
   `Postgres.load()` returns floats unless `exact_numbers` is set) (L-206).
 - The MySQL destination writes numbers into `DECIMAL` columns with every digit; it read them
   through a 64-bit float (`9999999999999999.99` was out of range for `DECIMAL(18, 2)`) (L-207).
+- The batches of one run of a data integration stream with key properties (a primary or
+  unique key) read each row once while the table changes (PostgreSQL, MySQL and SQL Server sources on the engine). Each
+  batch after the first read its slice at an offset: a row updated between two batches
+  moved to the end, the row at the next boundary was read by no batch, and the run's bookmark
+  went past it, so no later run read it. A batch now continues after the last row of the one
+  before; late batches also read faster (L-208).
 
 ## MageML 0.9.2 (2026-12-13)
 

@@ -642,6 +642,14 @@ fn plan_stream(
             conditions.push(comparison(dialect, column, value, &properties, "=")?);
         }
     }
+    let after = keyset_after(
+        query,
+        &tap_stream_id,
+        &bookmark_properties,
+        &key_columns,
+        dialect,
+        &properties,
+    )?;
     let mut sql = format!(
         "SELECT\n{}\nFROM {}",
         columns
@@ -655,8 +663,13 @@ fn plan_stream(
         "SELECT\nCOUNT(*) AS number_of_records\nFROM {}",
         dialect.table(&tap_stream_id)
     );
+    // The batch's own condition is the read's alone: the count sizes the run's batches.
+    let read_conditions: Vec<&String> = conditions.iter().chain(after.as_ref()).collect();
+    if !read_conditions.is_empty() {
+        let joined: Vec<&str> = read_conditions.iter().map(|c| c.as_str()).collect();
+        let _ = write!(sql, "\nWHERE {}", joined.join(" AND "));
+    }
     if !conditions.is_empty() {
-        let _ = write!(sql, "\nWHERE {}", conditions.join(" AND "));
         let _ = write!(count_query, "\nWHERE {}", conditions.join(" AND "));
     }
     // Python joins the query with an empty ORDER BY line.
@@ -686,7 +699,8 @@ fn plan_stream(
         query: sql,
         count_query,
         limit: fetch.limit,
-        offset: fetch.offset,
+        // A batch that continues after a row starts there, not at an offset.
+        offset: if after.is_some() { 0 } else { fetch.offset },
         total_order: !key_columns.is_empty() || unique.as_ref().is_some_and(|u| !u.is_empty()),
         offset_needs_limit: matches!(dialect, SqlDialect::MySql),
         offset_fetch: matches!(dialect, SqlDialect::MsSql { .. }),
@@ -694,6 +708,69 @@ fn plan_stream(
         key_columns,
         render: std::sync::OnceLock::new(),
     })
+}
+
+/// `_after_line`: the last RECORD line of the batch before, from which a batch after the
+/// first continues: past that row in the read's order (the replication key, then the key
+/// properties), where it read at `_offset` before. A row a change moved after the batch before
+/// was read then shifts no row out of this one: with the OFFSET, a row updated between two
+/// batches moved to the end, the rows after it moved up one, and the row at the next boundary
+/// was read by no batch, while the run's bookmark went past it. None (the batch reads at its
+/// offset) for a stream without key properties, with more than one replication key column, or
+/// when the row has a null in those columns.
+fn keyset_after(
+    query: &PyValue,
+    tap_stream_id: &str,
+    bookmark_properties: &[String],
+    key_columns: &[String],
+    dialect: &SqlDialect,
+    properties: &PyValue,
+) -> Result<Option<String>, SingerError> {
+    let Some(line) = query.get("_after_line").and_then(PyValue::as_str) else {
+        return Ok(None);
+    };
+    if key_columns.is_empty() || bookmark_properties.len() > 1 {
+        return Ok(None);
+    }
+    // Every digit of a number key, as the batch before wrote it.
+    let message = PyValue::parse_exact(line)?;
+    if text_of(message.get("stream")).as_deref() != Some(tap_stream_id) {
+        return Ok(None);
+    }
+    let Some(record) = message.get("record") else {
+        return Ok(None);
+    };
+    let mut columns: Vec<&String> = Vec::new();
+    for column in bookmark_properties.iter().chain(key_columns) {
+        if !columns.contains(&column) {
+            columns.push(column);
+        }
+    }
+    let mut values = Vec::with_capacity(columns.len());
+    for column in &columns {
+        match record.get(column) {
+            Some(value) if !value.is_null() => values.push(value),
+            _ => return Ok(None),
+        }
+    }
+    // (a, b, c) after (x, y, z): a > x, or a = x and b > y, or a = x and b = y and c > z.
+    let mut alternatives = Vec::with_capacity(columns.len() + 1);
+    for (at, column) in columns.iter().enumerate() {
+        let mut terms = Vec::with_capacity(at + 1);
+        for (before, value) in columns.iter().zip(&values).take(at) {
+            terms.push(comparison(dialect, before, value, properties, "=")?);
+        }
+        terms.push(comparison(dialect, column, values[at], properties, ">")?);
+        alternatives.push(format!("({})", terms.join(" AND ")));
+    }
+    // PostgreSQL orders nulls last: rows without a replication key value come after the row,
+    // whose value is not null. MySQL and SQL Server order them first, before it.
+    if let (SqlDialect::Postgres { .. }, Some(first)) = (dialect, bookmark_properties.first())
+        && !key_columns.contains(first)
+    {
+        alternatives.push(format!("{} IS NULL", dialect.compared_column(first)));
+    }
+    Ok(Some(format!("({})", alternatives.join(" OR "))))
 }
 
 /// `_replication_method`: how a `LOG_BASED` stream reads, from its log position; None for the
@@ -1354,6 +1431,60 @@ mod tests {
             "{\"type\": \"RECORD\", \"stream\": \"orders\", \"record\": {\"id\": 1, \"doc\": {\"a\": 1}, \"at\": \"2026-01-02T03:04:05\"}}\n\
              {\"type\": \"STATE\", \"value\": {\"bookmarks\": {\"orders\": {\"at\": \"2026-01-02T03:04:05\"}}}}\n"
         );
+    }
+
+    #[test]
+    fn a_batch_continues_after_the_last_row_of_the_one_before() {
+        let catalog = PyValue::parse(
+            r#"{"streams": [{"tap_stream_id": "orders", "replication_method": "INCREMENTAL",
+            "replication_key": "at", "key_properties": ["id"], "schema": {"properties": {"id": {"type": ["integer"]},
+            "at": {"type": ["null", "string"], "format": "date-time"}}},
+            "metadata": [{"breadcrumb": [], "metadata": {"selected": true}},
+            {"breadcrumb": ["properties", "id"], "metadata": {"selected": true}},
+            {"breadcrumb": ["properties", "at"], "metadata": {"selected": true}}]}]}"#,
+        )
+        .unwrap();
+        let state =
+            PyValue::parse(r#"{"bookmarks": {"orders": {"at": "2024-01-01T00:00:00+00:00"}}}"#)
+                .unwrap();
+        let batch = Batch {
+            limit: Some(3),
+            offset: 3,
+        };
+        let planned = |dialect: &SqlDialect, line: &str| {
+            let query = PyValue::Dict(vec![("_after_line".into(), PyValue::Str(line.into()))]);
+            plan(&catalog, Some(&state), &query, None, dialect, batch)
+                .unwrap()
+                .remove(0)
+        };
+        let after = r#"{"type": "RECORD", "stream": "orders", "record": {"id": 7, "at": "2024-01-02T00:00:00+00:00"}}"#;
+        let postgres = SqlDialect::Postgres { schema: "s".into() };
+        let stream = planned(&postgres, after);
+        assert!(
+            stream.query.ends_with(
+                "AND ((\"at\" > '2024-01-02T00:00:00+00:00') OR (\"at\" = '2024-01-02T00:00:00+00:00' \
+                 AND \"id\" > CAST('7' AS BIGINT)) OR \"at\" IS NULL)\nORDER BY \"at\", \"id\""
+            ),
+            "{}",
+            stream.query
+        );
+        assert_eq!(stream.offset, 0);
+        assert!(stream.batch_query().ends_with("\nLIMIT 3 OFFSET 0"));
+        // The count is the run's: without the batch's condition.
+        assert!(!stream.count_query.contains("IS NULL"));
+        // MySQL orders nulls first: they were read before the row.
+        let mysql = planned(&SqlDialect::MySql, after);
+        assert!(!mysql.query.contains("IS NULL"), "{}", mysql.query);
+        assert!(mysql.query.contains("(`at` = "), "{}", mysql.query);
+        // A null in the row, another stream's row, or no line: the batch's offset.
+        for line in [
+            r#"{"type": "RECORD", "stream": "orders", "record": {"id": 7, "at": null}}"#,
+            r#"{"type": "RECORD", "stream": "other", "record": {"id": 7, "at": "2024-01-02"}}"#,
+        ] {
+            let stream = planned(&postgres, line);
+            assert_eq!(stream.offset, 3, "{line}");
+            assert!(!stream.query.contains("\"id\" >"), "{line}");
+        }
     }
 
     #[test]
