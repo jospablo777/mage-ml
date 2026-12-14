@@ -117,15 +117,34 @@ def _field_of_wrong_type(member: Dict, text: str) -> Union[str, None]:
             f"'{type_name}' object" in text
             or f"type '{type_name}'" in text
             or f"type: '{type_name}'" in text
-            # Where a path goes: os.path.join's and os.fspath's (L-133).
+            # Where a path goes: os.path.join's and os.fspath's (L-133), and int()'s (L-134).
             or (
-                'os.PathLike object, not ' in text and (
+                ('os.PathLike object, not ' in text or text.startswith('int() argument')) and (
                     text.endswith(f"not '{type_name}'") or text.endswith(f'not {type_name}')
                 )
             )
         ):
             return key
     return None
+
+
+def _field_not_a_number(member: Dict, error: Exception) -> Union[str, None]:
+    """
+    The request field whose text int() or float() could not read: "invalid literal for
+    int() with base 10: 'x'" names the value, and the field is the one that has it. A
+    block output's sample_count answered 500 (Linux campaign, L-134).
+    """
+    import re
+
+    if not isinstance(error, ValueError):
+        return None
+    found = re.match(
+        r"^(?:invalid literal for int\(\) with base \d+|could not convert string to float): "
+        r"(.*)$", str(error), re.S)
+    if not found:
+        return None
+    return next((k for k, v in member.items()
+                 if isinstance(v, str) and repr(v) == found.group(1)), None)
 
 
 def _field_with_nul(member: Dict, error: Exception) -> Union[str, None]:
@@ -486,6 +505,9 @@ class BaseOperation:
         elif _is_enum_lookup(error):
             code = 400
             message = str(getattr(error, 'orig', None) or error)
+        elif _field_not_a_number(member, error):
+            code = 400
+            message = f'{_field_not_a_number(member, error)} is a number.'
         elif _field_with_nul(member, error):
             code = 400
             message = f'{_field_with_nul(member, error)} has a NUL character.'

@@ -141,3 +141,11 @@ class WrongFieldTypesTest(BaseApiTestCase):
                                                 dict(rest, **{field: value}))
                     self.assert_refused(response, field)
         self.assertIsNotNone(pipeline)
+
+    async def test_a_number_field(self):
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        for value in ('x', 'a\x00b', {'a': 1}, ['x']):
+            with self.subTest(value=value):
+                response = await self.write(constants.CREATE, 'outputs', dict(
+                    block_uuid='block1', pipeline_uuid=pipeline.uuid, sample_count=value))
+                self.assert_refused(response, 'sample_count')
