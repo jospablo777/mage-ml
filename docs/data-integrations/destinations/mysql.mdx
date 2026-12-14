@@ -63,6 +63,12 @@ Apple silicon):
 | Again, every row updated by key | 22.4 s, 2.48 GB | 6.9 s, 442 MB |
 | A 10-row run | 0.22 s, 74 MB | 0.03 s, 21 MB |
 
+- A number goes into a `DECIMAL` column of a table that exists with every digit it has in
+  the stream; before 0.9.3 it was read as a 64-bit float first (15 to 17 significant
+  digits), so `1234567890123456.78` was written as `.80` and `9999999999999999.99` was out
+  of range for `DECIMAL(18, 2)`. New tables have `DOUBLE` for numbers: the exact type,
+  `DECIMAL(65, 30)`, refuses values past 10^35 that a double holds. Make the table first
+  for `DECIMAL` columns.
 - Each batch (up to `maximum_batch_size_mb`, 100 MB of lines by default) is one
   transaction: it is written whole or not at all, and the state moves on only after it
   commits. A run stopped in the middle of a batch leaves none of its rows; the next run

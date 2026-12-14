@@ -61,6 +61,8 @@
   their column types; a stream discovered again makes `numeric` columns in tables made from
   then on. Code that reads such a table with psycopg2 gets `Decimal` values (MageML's
   `Postgres.load()` returns floats unless `exact_numbers` is set) (L-206).
+- The MySQL destination writes numbers into `DECIMAL` columns with every digit; it read them
+  through a 64-bit float (`9999999999999999.99` was out of range for `DECIMAL(18, 2)`) (L-207).
 
 ## MageML 0.9.2 (2026-12-13)
 
