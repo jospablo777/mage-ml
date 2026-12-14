@@ -535,3 +535,17 @@ class WrongFieldTypesTest(BaseApiTestCase):
                     action=constants.LIST, resource=resource, query=query,
                 ).execute()
                 self.assertEqual((response.get('error') or {}).get('code'), 400, response)
+
+    async def test_a_pipelines_blocks_in_another_format(self):
+        from mage_ai.data_preparation.models.block import Block
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        Block.create('loader', 'data_loader', self.repo_path, pipeline=pipeline)
+        for value in ('abc', '-1'):
+            with self.subTest(value=value):
+                response = await self.build_operation(
+                    action=constants.LIST, resource='blocks', meta={'_format': value},
+                    resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+                ).execute()
+                self.assertIsNone(response.get('error'), response)
+                self.assertEqual([b['uuid'] for b in response['blocks']], ['loader'])

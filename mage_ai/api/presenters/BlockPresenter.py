@@ -146,7 +146,9 @@ class BlockPresenter(BasePresenter):
             )
 
             return data
-        elif constants.LIST == display_format and isinstance(self.model, dict):
+        if isinstance(self.model, dict):
+            # A pipeline's blocks are listed as dicts already: in a format other than list
+            # they reached to_dict and answered 500 (Linux campaign, L-163).
             return self.model
 
         return self.model.to_dict()
