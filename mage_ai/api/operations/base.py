@@ -451,6 +451,8 @@ class BaseOperation:
         request field became, and file errors carry the path the request named.
         Anything else stays a 500 and keeps its trace in the server log.
         """
+        if self.action in (LIST, DETAIL):
+            return self.__query_error(error)
         if self.action not in (CREATE, UPDATE, DELETE):
             return None
 
@@ -582,6 +584,47 @@ class BaseOperation:
         ))
         if code in (409, 507):
             refused.code = code
+        refused.message = message
+        return refused
+
+    def __query_error(self, error: Exception) -> Union[ApiError, None]:
+        """
+        Errors a list or a record raises on a value of its query: a number that is none, a
+        value an enum lacks, one the database refuses, a pattern that is no regular
+        expression, a number too large. Each answered 500 with the traceback (Linux
+        campaign, L-161). Matched to a value the query has, as writes are (__request_error);
+        anything else still raises.
+        """
+        import re
+
+        query = {}
+        for key, value in (self.query or {}).items():
+            query[key] = value[0] if isinstance(value, list) and len(value) == 1 else value
+
+        message = None
+        field = _field_not_a_number(query, error)
+        if field:
+            message = f'{field} is a number.'
+        elif isinstance(error, re.error) and getattr(error, 'pattern', None) is not None:
+            field = next((k for k, v in query.items() if v == error.pattern), None)
+            if field:
+                message = f'{field} is not a regular expression: {error}.'
+        elif _is_enum_value(error) or _is_enum_lookup(error):
+            message = str(getattr(error, 'orig', None) or error)
+        elif _refused_value(error) is not None:
+            message = f'The database refused a value: {_refused_value(error)}'
+        elif isinstance(error, OverflowError) and any(
+            isinstance(v, str) and v.strip().lstrip('-').isdigit() and len(v.strip()) > 18
+            for v in query.values()
+        ):
+            message = f'A number of the query is too large: {error}.'
+        if message is None:
+            return None
+        try:
+            db_connection.session.rollback()
+        except Exception:
+            pass
+        refused = ApiError(dict(ApiError.RESOURCE_INVALID))
         refused.message = message
         return refused
 

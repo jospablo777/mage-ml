@@ -517,3 +517,21 @@ class WrongFieldTypesTest(BaseApiTestCase):
                     ).execute()
                     self.assertEqual((response.get('error') or {}).get('code'), 404,
                                      response)
+
+    async def test_query_values_a_list_cannot_read(self):
+        # Query values a list parsed and failed on, each a 500 (L-161).
+        for resource, query in (
+            ('execution_frameworks', dict(level=['abc'])),
+            ('pipelines', dict(from_history_days=['1e400'])),
+            ('pipelines', dict(from_history_days=['99999999999999999999999'])),
+            ('roles', dict(entity=['abc'])),
+            ('global_hooks', {'resource_type[]': ['abc']}),
+            ('files', dict(pattern=['['])),
+            ('files', dict(exclude_pattern=['['])),
+            ('browser_items', dict(include_pattern=['['])),
+        ):
+            with self.subTest(resource=resource, query=query):
+                response = await self.build_operation(
+                    action=constants.LIST, resource=resource, query=query,
+                ).execute()
+                self.assertEqual((response.get('error') or {}).get('code'), 400, response)
