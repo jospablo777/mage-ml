@@ -3245,6 +3245,10 @@ class Block(
             self.executor_type = data['executor_type']
             self.__update_pipeline_block()
 
+        if 'executor_config' in data and data['executor_config'] != self.executor_config:
+            self.executor_config = data['executor_config']
+            self.__update_pipeline_block()
+
         if 'has_callback' in data and data['has_callback'] != self.has_callback:
             self.has_callback = data['has_callback']
             if self.has_callback:

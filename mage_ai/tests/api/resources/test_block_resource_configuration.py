@@ -125,3 +125,55 @@ class BlockContentTest(AsyncDBTestCase):
         self.assertEqual(refused['error']['code'], 400)
         with open(block.file_path) as file:
             self.assertEqual(file.read(), code)
+
+
+class BlockUpdateFieldsTest(AsyncDBTestCase):
+    """
+    The API reference documents executor_config and language on a block update; the update
+    answered 200 with the block and kept neither.
+    """
+
+    async def update(self, pipeline, block, owner, **fields):
+        return await BaseOperation(
+            action=OperationType.UPDATE,
+            payload=dict(block=fields),
+            pk=block.uuid,
+            resource='blocks',
+            resource_parent='pipelines',
+            resource_parent_id=pipeline.uuid,
+            user=owner,
+        ).execute()
+
+    async def test_an_update_with_executor_config_keeps_it(self):
+        owner = create_user(_owner=True)
+        pipeline = Pipeline.create(self.faker.unique.name(), repo_path=self.repo_path)
+        block = Block.create(f'{pipeline.uuid}_load', 'data_loader', self.repo_path,
+                             pipeline=pipeline)
+        config = dict(resource_limits=dict(cpu='1', memory='2Gi'))
+
+        response = await self.update(pipeline, block, owner, executor_config=config)
+
+        self.assertNotIn('error', response)
+        saved = Pipeline.get(pipeline.uuid, repo_path=self.repo_path).get_block(block.uuid)
+        self.assertEqual(saved.executor_config, config)
+
+        refused = await self.update(pipeline, block, owner, executor_config='big')
+        self.assertEqual(refused['error']['code'], 400)
+        saved = Pipeline.get(pipeline.uuid, repo_path=self.repo_path).get_block(block.uuid)
+        self.assertEqual(saved.executor_config, config)
+
+    async def test_an_update_to_another_language_is_refused(self):
+        owner = create_user(_owner=True)
+        pipeline = Pipeline.create(self.faker.unique.name(), repo_path=self.repo_path)
+        block = Block.create(f'{pipeline.uuid}_load', 'data_loader', self.repo_path,
+                             pipeline=pipeline)
+
+        same = await self.update(pipeline, block, owner, language='python', color='blue')
+        self.assertNotIn('error', same)
+
+        refused = await self.update(pipeline, block, owner, language='sql', color='pink')
+        self.assertEqual(refused['error']['code'], 400)
+        self.assertIn('language', refused['error']['message'])
+        saved = Pipeline.get(pipeline.uuid, repo_path=self.repo_path).get_block(block.uuid)
+        self.assertEqual(saved.language, 'python')
+        self.assertEqual(saved.color, 'blue')

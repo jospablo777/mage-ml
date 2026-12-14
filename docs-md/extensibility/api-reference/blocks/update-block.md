@@ -2,11 +2,11 @@
 
 `PUT /api/pipelines/:pipeline_uuid/blocks/:block_uuid`
 
-**`name`** (string, required)
+**`name`** (string)
 
-Human readable block name. This is used to generate the UUID, e.g. `restless dust`. Names will be slugified to a safe-uuid.
+Human readable block name, e.g. `restless dust`. A new name renames the block: its UUID (the name slugified) and its file.
 
-**`type`** (string, required)
+**`type`** (string)
 
 Type of block:
 `callback`, `chart`, `conditional`, `custom`, `data_exporter`, `data_loader`, `dbt`, `extension`, `global_data_product`, `markdown`, `scratchpad`, `sensor`, `transformer`
@@ -58,11 +58,12 @@ Toggle writing raw SQL in the block. Read more [here](../../../guides/blocks/sql
 
 **`content`** (string)
 
-The content of block formatted as a string. Use `\n` for newlines. Omitting will create an empty block.
+The code of the block as a string. Use `\n` for newlines. Omitted, the code stays as it is.
 
 **`destination_table`** (string)
 
-The destination table for a data integration pipeline.
+With `tap_stream_id`, `bookmark_values` and the query `update_state=true`: the destination table whose
+bookmark to set, in a data integration pipeline.
 
 **`downstream_blocks`** ([string])
 
@@ -83,7 +84,8 @@ UUID of extensions, currently Great Expectations is the only extension supported
 **`language`** (string)
 
 The block language:
-`python`, `sql`, `r`, `rust`, `yaml`, `markdown`
+`python`, `sql`, `r`, `rust`, `yaml`, `markdown`. A block keeps the language it was made with: another
+language is refused with 400.
 
 **`pipelines`** ([string])
 

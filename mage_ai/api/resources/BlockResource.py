@@ -62,6 +62,7 @@ class BlockResource(GenericResource):
         configuration=dict,
         content=str,
         downstream_blocks=List[str],
+        executor_config=dict,
         retry_config=dict,
         upstream_blocks=List[str],
     )
@@ -451,6 +452,17 @@ class BlockResource(GenericResource):
         update_state = query.get('update_state', [False])
         if update_state:
             update_state = update_state[0]
+
+        # A block's language is its file's: set when it is made. The update answered 200 and
+        # kept the old one.
+        language = payload.get('language')
+        if language is not None and language != self.model.language:
+            error = ApiError.RESOURCE_INVALID.copy()
+            error.update(message=(
+                f'A block keeps the language it was made with ({self.model.language}): '
+                f'make a {language} block instead.'
+            ))
+            raise ApiError(error)
 
         configuration = payload.get('configuration')
         if isinstance(configuration, dict):
