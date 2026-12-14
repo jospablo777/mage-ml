@@ -7,6 +7,10 @@ blocks:
     output_0:
       kind: table
       rows: 524
+      content: 0b1b4ab27bc53eec29d32e3eafc7b03544085e858a96ef887d863f3e8a00bdf4
+      order: ccbff5b9cf3419ec734c0ce6e0393274ba158032f0d2c8b1b7877d0c99cb393d
+      content_9: 0b1b4ab27bc53eec29d32e3eafc7b03544085e858a96ef887d863f3e8a00bdf4
+      order_9: ccbff5b9cf3419ec734c0ce6e0393274ba158032f0d2c8b1b7877d0c99cb393d
       columns:
       - - customer_id
         - integer
@@ -22,12 +26,14 @@ blocks:
         - float
       - - geometry
         - string
-      content: 0b1b4ab27bc53eec29d32e3eafc7b03544085e858a96ef887d863f3e8a00bdf4
-      order: ccbff5b9cf3419ec734c0ce6e0393274ba158032f0d2c8b1b7877d0c99cb393d
   geo_load_stores:
     output_0:
       kind: table
       rows: 120
+      content: 6153dfedd7b85595c2124371cbd50b83625bf81c607a8b168e3a50bf63dc2a2d
+      order: bdc2b688381aff8ba57774b328182f6cbe058b6a59adcf0b1b63a1fa7caab7ec
+      content_9: 6153dfedd7b85595c2124371cbd50b83625bf81c607a8b168e3a50bf63dc2a2d
+      order_9: bdc2b688381aff8ba57774b328182f6cbe058b6a59adcf0b1b63a1fa7caab7ec
       columns:
       - - store_id
         - integer
@@ -47,12 +53,14 @@ blocks:
         - integer
       - - geometry
         - string
-      content: 6153dfedd7b85595c2124371cbd50b83625bf81c607a8b168e3a50bf63dc2a2d
-      order: bdc2b688381aff8ba57774b328182f6cbe058b6a59adcf0b1b63a1fa7caab7ec
   geo_nearest_store:
     output_0:
       kind: table
       rows: 524
+      content: 4d26f822df899d77d64ed7b54a653b0a510e23f56f3d3e31e15aa67e65c03f54
+      order: 9c01ffb7aabb9edfc07cda15b491e6c3b6c9b3bba4caefe43c2f09323c3c736e
+      content_9: 4d26f822df899d77d64ed7b54a653b0a510e23f56f3d3e31e15aa67e65c03f54
+      order_9: 9c01ffb7aabb9edfc07cda15b491e6c3b6c9b3bba4caefe43c2f09323c3c736e
       columns:
       - - customer_id
         - integer
@@ -74,8 +82,6 @@ blocks:
         - string
       - - distance_km
         - float
-      content: 4d26f822df899d77d64ed7b54a653b0a510e23f56f3d3e31e15aa67e65c03f54
-      order: 9c01ffb7aabb9edfc07cda15b491e6c3b6c9b3bba4caefe43c2f09323c3c736e
 effects:
   geo_customer_coverage:
     data_provider: postgres

@@ -152,10 +152,14 @@ The file records each output's data, not its stored bytes:
 | `columns` | Name and kind of each column: integer, float, string, boolean, date, datetime, datetime_tz, decimal, binary, list, struct, null |
 | `content` | A hash of the rows in any order |
 | `order` | A hash of the rows in their order; compared only with `--ordered` |
+| `content_9`, `order_9` | The same hashes with floats rounded to 9 significant digits |
 
 The same data from pandas, Polars or Arrow compares equal, and so do integer columns of
 different widths. Floats compare to 12 significant digits, so a different summation order
-doesn't count as a change. A pandas index other than row numbers counts as columns. Outputs
+doesn't count as a change. A sum whose last bit differs can still round to another 12-digit
+value when it sits on a boundary, so an output also compares equal when its 9-digit hashes
+match; a change of more than about one part in a billion still shows. Golden files recorded
+before 0.9.3 have no 9-digit hashes: record them again to use them. A pandas index other than row numbers counts as columns. Outputs
 that aren't tables or JSON, such as a model, compare by the SHA-256 of their stored files.
 
 ### Effect counts

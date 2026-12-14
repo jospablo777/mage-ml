@@ -6,6 +6,10 @@ blocks:
     output_0:
       kind: table
       rows: 32
+      content: 95a4ed2c39ebcaa5cba57660363d522128b8d46c8a9b8b787cb771d314d8eea5
+      order: 1392392d07432bfa3103bd3667033f52f14caf3e25b51f8722ffb8845ecd0220
+      content_9: 95a4ed2c39ebcaa5cba57660363d522128b8d46c8a9b8b787cb771d314d8eea5
+      order_9: 1392392d07432bfa3103bd3667033f52f14caf3e25b51f8722ffb8845ecd0220
       columns:
       - - category
         - string
@@ -19,12 +23,14 @@ blocks:
         - float
       - - margin_pct
         - float
-      content: 95a4ed2c39ebcaa5cba57660363d522128b8d46c8a9b8b787cb771d314d8eea5
-      order: 1392392d07432bfa3103bd3667033f52f14caf3e25b51f8722ffb8845ecd0220
   pandas_daily_revenue:
     output_0:
       kind: table
       rows: 1180
+      content: 27d46d9e2b7e7f4f89b718c2a621070f6d952571d851e9bbdc9bb8581a8aca6e
+      order: 8c23dee15e1c398a954e3b727bbd953e5c3d85392eefbdb218b97005fc7985d2
+      content_9: 93daa5d08e9fed6e9c77479561286aecda8f7b27f60174865861ab052e9f2dab
+      order_9: 033be0e4159af989bda9e83da503303acc7e3a698a4a2dca22977acf19f187f2
       columns:
       - - order_date
         - date
@@ -40,14 +46,16 @@ blocks:
         - float
       - - revenue_per_order
         - float
-      content: 27d46d9e2b7e7f4f89b718c2a621070f6d952571d851e9bbdc9bb8581a8aca6e
-      order: 8c23dee15e1c398a954e3b727bbd953e5c3d85392eefbdb218b97005fc7985d2
   pandas_export_category_margin: {}
   pandas_export_daily_revenue: {}
   pandas_load_order_lines:
     output_0:
       kind: table
       rows: 22872
+      content: 281a298df1864a7dcc8043f6040b4f0079b34427ad014865fdc4b1a3b6265b36
+      order: 6bcd9f0758ec2165ff8b304a47c71c81022ff878b10e73cb808c8c903e3fd016
+      content_9: 281a298df1864a7dcc8043f6040b4f0079b34427ad014865fdc4b1a3b6265b36
+      order_9: 6bcd9f0758ec2165ff8b304a47c71c81022ff878b10e73cb808c8c903e3fd016
       columns:
       - - order_id
         - integer
@@ -75,8 +83,6 @@ blocks:
         - string
       - - country
         - string
-      content: 281a298df1864a7dcc8043f6040b4f0079b34427ad014865fdc4b1a3b6265b36
-      order: 6bcd9f0758ec2165ff8b304a47c71c81022ff878b10e73cb808c8c903e3fd016
 effects:
   pandas_category_margin:
     data_provider: postgres

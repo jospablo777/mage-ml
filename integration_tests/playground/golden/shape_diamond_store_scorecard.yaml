@@ -7,6 +7,10 @@ blocks:
     output_0:
       kind: table
       rows: 3404
+      content: 724d6367f9c9f39959fdc3552c2b16b706272847ed04c8e5a43ecdaf4b4f3bcc
+      order: e876e60f88ce6921eab5a8ac6f5bea45e2875b383cc0364107e3307d3ccbf207
+      content_9: 724d6367f9c9f39959fdc3552c2b16b706272847ed04c8e5a43ecdaf4b4f3bcc
+      order_9: e876e60f88ce6921eab5a8ac6f5bea45e2875b383cc0364107e3307d3ccbf207
       columns:
       - - order_id
         - integer
@@ -20,12 +24,14 @@ blocks:
         - float
       - - cost
         - float
-      content: 724d6367f9c9f39959fdc3552c2b16b706272847ed04c8e5a43ecdaf4b4f3bcc
-      order: e876e60f88ce6921eab5a8ac6f5bea45e2875b383cc0364107e3307d3ccbf207
   diamond_store_margin:
     output_0:
       kind: table
       rows: 120
+      content: 6a51439dad4a87f8c666c8855e09a9611fa07b6c3a7480e98121cd634613f51a
+      order: 382f2ae2334cbaf318001173de1aef73e1bec389db1d922639e5254921def031
+      content_9: 6a51439dad4a87f8c666c8855e09a9611fa07b6c3a7480e98121cd634613f51a
+      order_9: 382f2ae2334cbaf318001173de1aef73e1bec389db1d922639e5254921def031
       columns:
       - - store_id
         - integer
@@ -33,12 +39,14 @@ blocks:
         - float
       - - margin
         - float
-      content: 6a51439dad4a87f8c666c8855e09a9611fa07b6c3a7480e98121cd634613f51a
-      order: 382f2ae2334cbaf318001173de1aef73e1bec389db1d922639e5254921def031
   diamond_store_revenue:
     output_0:
       kind: table
       rows: 120
+      content: 3d3151ca75fb22b62065d3469b3a41adaeb753fb9ff6c3d240a3e7d578e3079a
+      order: 8daf686b8c7dbcf4d3434d77442bac3651319311117d7c8d40d3c1101207c191
+      content_9: 3d3151ca75fb22b62065d3469b3a41adaeb753fb9ff6c3d240a3e7d578e3079a
+      order_9: 8daf686b8c7dbcf4d3434d77442bac3651319311117d7c8d40d3c1101207c191
       columns:
       - - store_id
         - integer
@@ -46,12 +54,14 @@ blocks:
         - integer
       - - revenue
         - float
-      content: 3d3151ca75fb22b62065d3469b3a41adaeb753fb9ff6c3d240a3e7d578e3079a
-      order: 8daf686b8c7dbcf4d3434d77442bac3651319311117d7c8d40d3c1101207c191
   diamond_store_scorecard:
     output_0:
       kind: table
       rows: 120
+      content: e5332cad77cf097f07017f9f279468848af93c378e7d62710abd08eb33037c42
+      order: 7bdd43f5b447ca0792b1800711afa795cc8bfb8739a4b9f14647e695819d8847
+      content_9: d4aa33f2ec5147ab00b167e2b7f6bf71d60f2c8974476a3d965b2f56be74f8d3
+      order_9: 37f0453dbdeb0e537e740f2d56a9dc7004135688b0261a79a21f4374ca1f1a43
       columns:
       - - store_id
         - integer
@@ -65,8 +75,6 @@ blocks:
         - float
       - - margin_rate
         - float
-      content: e5332cad77cf097f07017f9f279468848af93c378e7d62710abd08eb33037c42
-      order: 7bdd43f5b447ca0792b1800711afa795cc8bfb8739a4b9f14647e695819d8847
 effects:
   store_scorecard:
     data_provider: postgres

@@ -32,6 +32,10 @@
   The first run recorded after the upgrade removes those copies in the background, once per
   records folder (`.run_records/credentials-removed.json` says when). Restoring an old run's
   code writes the project's current credential files, as it already did (L-201).
+- Golden files hold a second pair of hashes with floats rounded to 9 significant digits, and
+  an output compares equal when either pair matches: a sum whose last bit differed on a
+  12-digit boundary read as "values differ". Files recorded before compare as they did;
+  `mage golden record` adds the pair (L-203).
 
 ## MageML 0.9.2 (2026-12-13)
 
