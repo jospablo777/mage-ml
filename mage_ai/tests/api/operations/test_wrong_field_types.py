@@ -225,3 +225,14 @@ class WrongFieldTypesTest(BaseApiTestCase):
         response = await self.build_operation(action=constants.LIST, resource='tags').execute()
         self.assertIsNone(response.get('error'), response)
         self.assertIn('named', [t.get('name') for t in response['tags']])
+
+    async def test_a_roles_id_lists(self):
+        from mage_ai.orchestration.db.models.oauth import Role
+
+        role = Role.create(name=self.faker.unique.name())
+        for field in ('permission_ids', 'user_ids'):
+            for value in ('x', 1, {'a': 1}, ['x'], [True], [None]):
+                with self.subTest(field=field, value=value):
+                    response = await self.write(constants.UPDATE, 'roles', {field: value},
+                                                pk=role.id)
+                    self.assert_refused(response, field)
