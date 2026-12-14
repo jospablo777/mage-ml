@@ -128,3 +128,16 @@ class WrongFieldTypesTest(BaseApiTestCase):
                 error = response.get('error') or {}
                 self.assertEqual(error.get('code'), 400, response)
                 self.assertIn("'x' is not a valid", error.get('message', ''), response)
+
+    async def test_path_fields(self):
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        cases = [('folders', 'name', dict(path='')), ('folders', 'path', dict(name='f')),
+                 ('browser_items', 'path', {}),
+                 ('pipelines', 'clone_pipeline_uuid', dict(name=self.faker.unique.name()))]
+        for resource, field, rest in cases:
+            for value in (1, 1.5, True, {'a': 1}, ['x'], 'a\x00b'):
+                with self.subTest(resource=resource, field=field, value=value):
+                    response = await self.write(constants.CREATE, resource,
+                                                dict(rest, **{field: value}))
+                    self.assert_refused(response, field)
+        self.assertIsNotNone(pipeline)

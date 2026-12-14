@@ -117,9 +117,26 @@ def _field_of_wrong_type(member: Dict, text: str) -> Union[str, None]:
             f"'{type_name}' object" in text
             or f"type '{type_name}'" in text
             or f"type: '{type_name}'" in text
+            # Where a path goes: os.path.join's and os.fspath's (L-133).
+            or (
+                'os.PathLike object, not ' in text and (
+                    text.endswith(f"not '{type_name}'") or text.endswith(f'not {type_name}')
+                )
+            )
         ):
             return key
     return None
+
+
+def _field_with_nul(member: Dict, error: Exception) -> Union[str, None]:
+    """
+    The request field with a NUL character, where the error is a path's ("lstat: embedded
+    null character in path"): folders, browser items and pipeline clones answered 500
+    (Linux campaign, L-133).
+    """
+    if not isinstance(error, ValueError) or 'embedded null' not in str(error):
+        return None
+    return next((k for k, v in member.items() if isinstance(v, str) and '\x00' in v), None)
 
 
 def _is_enum_lookup(error: Exception) -> bool:
@@ -469,6 +486,9 @@ class BaseOperation:
         elif _is_enum_lookup(error):
             code = 400
             message = str(getattr(error, 'orig', None) or error)
+        elif _field_with_nul(member, error):
+            code = 400
+            message = f'{_field_with_nul(member, error)} has a NUL character.'
         elif _is_enum_value(error):
             code = 400
             message = str(error)
