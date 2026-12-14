@@ -126,6 +126,9 @@ Here are the steps you can optionally go through:
      0.9.3 each read its slice at an offset: a row updated between two batches moved to the
      end, and the row at the next boundary was read by no batch while the bookmark went past
      it. Streams without key properties still read at an offset.
+   - A pipeline runs one run at a time: a run started while another is going waits for it
+     (see [concurrency](/design/data-pipeline-management)). Before 0.9.3 two runs at once
+     shared the source's batch files, and rows went missing from both.
 5. Replication method
    - `FULL_TABLE`: synchronize the entire set of records from the source. Rows are
      added to the destination table; to replace its contents, see

@@ -267,6 +267,18 @@ class PipelineSchedulerTests(DBTestCase):
 
     @freeze_time('2023-10-11 12:13:14')
     def test_schedule_all_with_integration_pipeline(self):
+        # An integration pipeline runs one run at a time: runs other tests left going would
+        # hold this one back.
+        PipelineRun.query.filter(
+            PipelineRun.pipeline_uuid == 'test_integration_pipeline',
+            PipelineRun.status.in_([
+                PipelineRun.PipelineRunStatus.INITIAL,
+                PipelineRun.PipelineRunStatus.RUNNING,
+            ]),
+        ).update(
+            {PipelineRun.status: PipelineRun.PipelineRunStatus.CANCELLED},
+            synchronize_session=False,
+        )
         integration_pipeline_schedule = PipelineSchedule.create(
             name='integration trigger',
             pipeline_uuid='test_integration_pipeline',
@@ -295,6 +307,23 @@ class PipelineSchedulerTests(DBTestCase):
         self.assertEqual(
             PipelineRun.PipelineRunStatus.RUNNING,
             pipeline_schedule.pipeline_runs[0].status,
+        )
+
+        # An hour on, with the first still going: the integration pipeline's next run waits
+        # (its runs share the source's batch files), the other pipeline's starts.
+        with freeze_time('2023-10-11 13:13:20'):
+            with patch.object(PipelineScheduler, 'schedule') as _:
+                schedule_all()
+        integration_runs = sorted(
+            integration_pipeline_schedule.pipeline_runs, key=lambda r: r.id,
+        )
+        self.assertEqual(
+            [PipelineRun.PipelineRunStatus.RUNNING, PipelineRun.PipelineRunStatus.INITIAL],
+            [r.status for r in integration_runs],
+        )
+        self.assertEqual(
+            [PipelineRun.PipelineRunStatus.RUNNING] * 2,
+            [r.status for r in pipeline_schedule.pipeline_runs],
         )
 
     @freeze_time('2023-10-11 12:13:14')

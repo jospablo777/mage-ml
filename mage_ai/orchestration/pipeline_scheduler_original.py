@@ -2437,6 +2437,20 @@ def check_reports():
         logger.warning(f'Checking the scheduled reports failed: {error}')
 
 
+def pipeline_run_limit(pipeline, concurrency_config: ConcurrencyConfig) -> Optional[int]:
+    """
+    How many runs of the pipeline go at once, across its triggers (None: no limit). A data
+    integration pipeline runs one at a time, whatever its concurrency config says: its runs
+    share the source's batch files and bookmarks, and two runs of 200,000 rows started together
+    left 1,999 rows in neither, both completed. A run past the limit waits, or is cancelled
+    with on_pipeline_run_limit_reached: skip.
+    """
+    limit = concurrency_config.pipeline_run_limit_all_triggers
+    if getattr(pipeline, 'type', None) == PipelineType.INTEGRATION:
+        return 1 if limit is None else min(int(limit), 1)
+    return limit
+
+
 def schedule_all():
     """One pass of the scheduler, reading each pipeline and the project config once
     (read_cache.py)."""
@@ -2741,13 +2755,13 @@ def _schedule_all():
             finally:
                 lock.release_lock(lock_key)
 
-        pipeline_run_limit = concurrency_config.pipeline_run_limit_all_triggers
+        run_limit = pipeline_run_limit(pipeline, concurrency_config)
         if restarted_streaming_pipeline_run_for_pipeline:
             pipeline_runs_by_pipeline[pipeline_uuid] = PipelineRun.active_runs_for_pipelines([
                 pipeline_uuid,
             ])
-        if pipeline_run_limit is not None:
-            pipeline_quota = pipeline_run_limit - len(
+        if run_limit is not None:
+            pipeline_quota = run_limit - len(
                 pipeline_runs_by_pipeline.get(pipeline_uuid, [])
             )
         else:

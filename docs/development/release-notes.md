@@ -69,6 +69,11 @@
   moved to the end, the row at the next boundary was read by no batch, and the run's bookmark
   went past it, so no later run read it. A batch now continues after the last row of the one
   before; late batches also read faster (L-208).
+- A data integration pipeline runs one run at a time, across its triggers: a run started while
+  another is going waits for it (or is cancelled with `on_pipeline_run_limit_reached: skip`).
+  Two runs at once shared the source's batch files and bookmarks: two runs of 200,000 rows
+  started together left 1,999 rows in neither, both completed. A higher
+  `pipeline_run_limit_all_triggers` does not apply to these pipelines (L-209).
 
 ## MageML 0.9.2 (2026-12-13)
 
