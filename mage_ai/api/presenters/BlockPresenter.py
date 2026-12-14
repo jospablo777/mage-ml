@@ -22,7 +22,7 @@ class BlockPresenter(BasePresenter):
         'callback_blocks',
         'color',
         'conditional_blocks',
-        'configuration'
+        'configuration',
         'documentation',
         'downstream_blocks',
         'executor_config',

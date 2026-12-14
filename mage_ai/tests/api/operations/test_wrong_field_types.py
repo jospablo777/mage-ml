@@ -549,3 +549,12 @@ class WrongFieldTypesTest(BaseApiTestCase):
                 ).execute()
                 self.assertIsNone(response.get('error'), response)
                 self.assertEqual([b['uuid'] for b in response['blocks']], ['loader'])
+
+    def test_the_block_presenters_attributes_are_its_fields(self):
+        # 'configuration' 'documentation' without a comma were one attribute,
+        # 'configurationdocumentation', in the presenter and the policy matrix (L-164).
+        from mage_ai.api.presenters.BlockPresenter import BlockPresenter
+
+        self.assertIn('configuration', BlockPresenter.default_attributes)
+        self.assertIn('documentation', BlockPresenter.default_attributes)
+        self.assertNotIn('configurationdocumentation', BlockPresenter.default_attributes)
