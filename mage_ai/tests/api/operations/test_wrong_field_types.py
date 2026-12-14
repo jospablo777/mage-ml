@@ -236,3 +236,32 @@ class WrongFieldTypesTest(BaseApiTestCase):
                     response = await self.write(constants.UPDATE, 'roles', {field: value},
                                                 pk=role.id)
                     self.assert_refused(response, field)
+
+    async def test_a_trigger_stays_in_a_project_of_the_server(self):
+        import os
+        import tempfile
+
+        pipeline = create_pipeline(self.faker.unique.name(), self.repo_path)
+        trigger = PipelineSchedule.create(name='t', pipeline_uuid=pipeline.uuid,
+                                          schedule_type='api', repo_path=self.repo_path)
+        outside = tempfile.mkdtemp(prefix='campaign_outside_')
+        self.addCleanup(os.rmdir, outside)
+        for value in (outside, os.path.relpath(outside, self.repo_path), 'elsewhere'):
+            with self.subTest(update=value):
+                response = await self.write(constants.UPDATE, 'pipeline_schedules',
+                                            dict(repo_path=value), pk=trigger.id)
+                self.assert_refused(response, 'repo_path')
+            with self.subTest(create=value):
+                response = await self.build_operation(
+                    action=constants.CREATE, resource='pipeline_schedules',
+                    payload=dict(pipeline_schedule=dict(
+                        name=self.faker.unique.name(), schedule_type='api', repo_path=value)),
+                    resource_parent='pipelines', resource_parent_id=pipeline.uuid,
+                ).execute()
+                self.assert_refused(response, 'repo_path')
+        trigger.refresh()
+        self.assertEqual(trigger.repo_path, self.repo_path)
+        # The triggers page sends the trigger back with its own folder.
+        response = await self.write(constants.UPDATE, 'pipeline_schedules',
+                                    dict(repo_path=self.repo_path, name='kept'), pk=trigger.id)
+        self.assertIsNone(response.get('error'), response)

@@ -280,3 +280,30 @@ def record_id(value, parameter: str):
         error.update(message=f'{parameter} is a record id.')
         raise ApiError(error)
     return id_list([value], parameter)[0]
+
+
+def project_repo_path(value, user=None, current: str = None, parameter: str = 'repo_path'):
+    """
+    The project a record (a global data product, a trigger) belongs to: its own folder when
+    the request names none or names it, or one of the server's projects; another folder is a
+    400. A request's repo_path saved a product's file anywhere (L-124), and moved a trigger
+    out of the scheduler's sight, its runs and pipeline locks into that folder (L-146).
+    """
+    import os
+
+    from mage_ai.settings.platform.constants import project_platform_activated
+    from mage_ai.settings.platform.utils import full_paths_for_all_projects
+    from mage_ai.settings.repo import get_repo_path
+
+    own = current or get_repo_path(user=user)
+    path = project_folder(value, parameter)
+    if path is None:
+        return own
+    projects = {os.path.normpath(own), os.path.normpath(get_repo_path(user=user))}
+    if project_platform_activated():
+        projects.update(os.path.normpath(p) for p in full_paths_for_all_projects() if p)
+    if path not in projects:
+        error = ApiError.RESOURCE_INVALID.copy()
+        error.update(message=f'{parameter} is the folder of one of the projects.')
+        raise ApiError(error)
+    return path

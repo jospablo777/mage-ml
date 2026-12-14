@@ -11,7 +11,7 @@ from sqlalchemy.sql.expression import func
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
 from mage_ai.api.resources.shared.parents import parent_of
-from mage_ai.api.utils import enum_filter_values
+from mage_ai.api.utils import enum_filter_values, project_repo_path
 from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.data_preparation.models.triggers import (
     ScheduleStatus,
@@ -316,11 +316,9 @@ class PipelineScheduleResource(DatabaseResource):
         pipeline = parent_of(kwargs, 'pipeline_schedules', 'pipelines')
         payload['pipeline_uuid'] = pipeline.uuid
 
-        if 'repo_path' not in payload:
-            payload['repo_path'] = (
-                (pipeline.repo_path if pipeline else None)
-                or get_repo_path(user=user)
-            )
+        own = (pipeline.repo_path if pipeline else None) or get_repo_path(user=user)
+        # The pipeline's project, or another of the server's projects (L-146).
+        payload['repo_path'] = project_repo_path(payload.get('repo_path'), user, own)
         if 'token' not in payload:
             payload['token'] = uuid.uuid4().hex
         if payload.get('status') == ScheduleStatus.ACTIVE and \
@@ -371,6 +369,9 @@ class PipelineScheduleResource(DatabaseResource):
             error.update(message=message)
             raise ApiError(error)
 
+        if 'repo_path' in payload:
+            payload['repo_path'] = project_repo_path(
+                payload['repo_path'], self.current_user, self.model.repo_path)
         matchers = payload.get('event_matchers')
         if matchers is not None and (
             not isinstance(matchers, list) or not all(isinstance(m, dict) for m in matchers)
