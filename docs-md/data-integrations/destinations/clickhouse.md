@@ -88,6 +88,13 @@ first that is not `string` (`["string", "integer"]` is `Nullable(Int64)`). An ex
 table gets the columns it lacks; a column of another type stops the sync with both types
 named. Each sync appends.
 
+A `number` property also goes into a `Decimal` column of a table made beforehand, of the
+same nullability, with every digit it has in the stream: make the table first for exact
+numbers, since a `Float64` column keeps 15 to 17 significant digits. ClickHouse keeps the
+column's scale, cutting further digits (`0.075` is `0.07` in `Decimal(18, 2)`), and a value
+with more integer digits than the column holds stops the sync. Before 0.9.3 such a column
+stopped the sync with "Altering columns is not supported".
+
 Column and table names are made valid as singer-sdk made them, so tables the earlier
 Python program made keep their names: lower case, spaces and punctuation as `_`, other
 characters left out (`Größe` is `gre`), a leading digit spelled as a letter (`1abc` is

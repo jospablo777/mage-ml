@@ -34,6 +34,8 @@ returns or writes.
 - The PostgreSQL and MySQL destinations write numbers into `numeric` and `DECIMAL` columns
   with every digit: they read each number as a 64-bit float, so `1234567890123456.78`
   became `.80` and `9999999999999999.99` failed a `numeric(18, 2)` column (L-205, L-207).
+  The ClickHouse destination writes into a `Decimal` column made beforehand, which stopped
+  the sync before (L-211).
   Discovery marks `numeric` and `decimal` columns exact, and the PostgreSQL destination makes
   such a column of a new table `numeric` (L-206).
 - The batches of one run of a stream with key properties read each row once while the table
@@ -149,11 +151,11 @@ returns or writes.
 ### Release and packaging
 
 - New versions of the engine (`mageml-engine` 0.2.8: the gateway's policy matrix, L-156; the
-  CDC number check, L-173; the PostgreSQL CDC wait, L-204; exact numbers, L-205 to L-207;
-  batches after the last row, L-208) and ColumnAtlas (`column-atlas-native` 0.2.11, the
-  shared number check, L-178). The engine's object storage connector no longer depends on
-  `http` and `async-trait` (L-181). `mage-ml[integrations]` and `mage-ml[services]` need the
-  engine 0.2.8. clickhouse-connect 0.14.0 or later (L-198).
+  CDC number check, L-173; the PostgreSQL CDC wait, L-204; exact numbers, L-205 to L-207
+  and L-211; batches after the last row, L-208) and ColumnAtlas (`column-atlas-native`
+  0.2.11, the shared number check, L-178). The engine's object storage connector no longer
+  depends on `http` and `async-trait` (L-181). `mage-ml[integrations]` and
+  `mage-ml[services]` need the engine 0.2.8. clickhouse-connect 0.14.0 or later (L-198).
 
 ### Upgrade notes
 
@@ -216,6 +218,9 @@ returns or writes.
   `Postgres.load()` returns floats unless `exact_numbers` is set) (L-206).
 - The MySQL destination writes numbers into `DECIMAL` columns with every digit; it read them
   through a 64-bit float (`9999999999999999.99` was out of range for `DECIMAL(18, 2)`) (L-207).
+- The ClickHouse destination writes numbers into a `Decimal` column of a table made
+  beforehand, with every digit; such a column stopped the sync with "Altering columns is
+  not supported" (L-211).
 - The batches of one run of a data integration stream with key properties (a primary or
   unique key) read each row once while the table changes (PostgreSQL, MySQL and SQL Server sources on the engine). Each
   batch after the first read its slice at an offset: a row updated between two batches
@@ -230,10 +235,10 @@ returns or writes.
 
 ### Known issues
 
-- Numbers into ClickHouse, SQL Server, Trino, Delta and the object store destinations still
-  go through a 64-bit float: a value with more than 15 significant digits can change. New
-  MySQL tables keep `DOUBLE` for numbers; make the table with `DECIMAL` first to keep every
-  digit.
+- Numbers into SQL Server, Trino, Delta and the object store destinations still go through
+  a 64-bit float: a value with more than 15 significant digits can change. New MySQL and
+  ClickHouse tables keep `DOUBLE` and `Float64` for numbers; make the table with `DECIMAL`
+  or `Decimal` columns first to keep every digit.
 
 ## MageML 0.9.2 (2026-12-13)
 
