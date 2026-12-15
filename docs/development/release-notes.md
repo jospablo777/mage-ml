@@ -43,6 +43,9 @@ returns or writes.
 - A data integration pipeline runs one run at a time across its triggers: two runs at once
   shared the source's batch files, and two runs of 200,000 rows started together left 1,999
   rows in neither, both completed (L-209).
+- `mage run` of a data integration pipeline says that a trigger runs it (`mage triggers
+  run`); it failed at once with "UnboundLocalError: cannot access local variable
+  'source_output_file_path'" (L-210).
 - Python data integration connectors run on the Python MageML runs on. They ran as `python3`
   from PATH, another Python wherever MageML's virtual environment was not activated (`uv tool
   install`, a service): every Python connector failed with `ModuleNotFoundError` (L-188).
@@ -227,8 +230,6 @@ returns or writes.
 
 ### Known issues
 
-- A `mage run` or an editor run of a data integration pipeline is not held back while the
-  scheduler runs the same pipeline (L-209 covers scheduled runs and API triggers).
 - Numbers into ClickHouse, SQL Server, Trino, Delta and the object store destinations still
   go through a 64-bit float: a value with more than 15 significant digits can change. New
   MySQL tables keep `DOUBLE` for numbers; make the table with `DECIMAL` first to keep every

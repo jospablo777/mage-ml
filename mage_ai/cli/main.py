@@ -353,6 +353,21 @@ def run(
                   f'{_e(pipeline_uuid)} lists what to change.[/red]')
             raise typer.Exit(code=2)
 
+        from mage_ai.data_preparation.models.constants import PipelineType
+
+        if (
+            pipeline.type == PipelineType.INTEGRATION
+            and pipeline_run_id is None
+            and (block_uuid is None or template_runtime_configuration is None)
+        ):
+            # Its blocks read each stream in batches that a trigger's run sets up, with the
+            # run's bookmarks: without one, the source block failed at once with an
+            # UnboundLocalError. An executor runs each block run with its batch given.
+            print(f'[red]{_e(pipeline_uuid)} is a data integration pipeline: a trigger runs '
+                  f'it, one run at a time. mage triggers run {_e(project_path)} <trigger> '
+                  'starts a run (mage triggers create makes a trigger).[/red]')
+            raise typer.Exit(code=2)
+
         if pipeline_run_id is None:
             from mage_ai.orchestration.run_variables import RunVariableError, check_run
 

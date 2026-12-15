@@ -153,6 +153,11 @@ The run ends with each block's time and tests, such as `2/2 passed`, or `2 not r
 reminder to pass `--test`: data contracts are always checked, block tests only with
 `--test`.
 
+A data integration pipeline runs through a trigger (`mage triggers run`), which reads each
+stream in batches with the run's bookmarks, one run at a time: `mage run` of one exits with
+code 2 and says so. An executor's `mage run` of one of its block runs, with
+`--pipeline-run-id` or `--template-runtime-configuration`, runs as before.
+
 **Examples:**
 ```bash
 # Run entire pipeline
