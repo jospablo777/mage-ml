@@ -99,7 +99,6 @@ class SkillFormatTest(unittest.TestCase):
 # the skills ship in a release (the plan's stage 6).
 NOT_YET_WRITTEN = {
     'mageml-repair-data',
-    'mageml-ci-cd',
     'mageml-control-flow', 'mageml-data-apps', 'mageml-datasets', 'mageml-dbt',
     'mageml-document-pipeline', 'mageml-feature-store',
     'mageml-free-disk-space', 'mageml-guide-ui', 'mageml-heavy-compute', 'mageml-human-review',

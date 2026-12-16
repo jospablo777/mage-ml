@@ -24,6 +24,7 @@ install <project>` puts them in a user's project.
 | `mageml-apis` | Loads from and sends to HTTP APIs (REST, GraphQL, gRPC, MLflow, Feast) with retries, pagination and secrets. |
 | `mageml-backfills-and-partitions` | Reruns history with backfills and processes one period per run with partitions. |
 | `mageml-build-pipeline` | Creates or changes a batch pipeline from its files and runs it. |
+| `mageml-ci-cd` | Checks a MageML project in CI without a server, with commands whose exit codes gate a pull request. |
 | `mageml-cli` | Finds the mage command for a task and reads project state as text or JSON. |
 | `mageml-concepts` | Explains MageML's objects and the words with several meanings, and maps every feature to its skill. |
 | `mageml-configure-pipeline` | Sets a pipeline's retries, timeouts, concurrency, memory, CPU and shared limits in metadata.yaml or the UI. |
