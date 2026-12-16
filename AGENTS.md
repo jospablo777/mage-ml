@@ -31,6 +31,7 @@ install <project>` puts them in a user's project.
 | `mageml-data-engineering-patterns` | Picks and implements data engineering design patterns in MageML. |
 | `mageml-data-integration` | Syncs databases, APIs or files into a destination with integration pipelines and CDC. |
 | `mageml-data-quality` | Enforces data rules with contracts and quarantine, and watches outputs with monitors. |
+| `mageml-data-types` | Keeps values and their types exact between databases, pandas 2 and 3, Polars, R, Rust and files. |
 | `mageml-debug-run` | Finds why a run failed, hung, was slow or gave wrong data, then fixes and reruns it. |
 | `mageml-design-pipeline` | Designs a pipeline from its requirements before any file is written. |
 | `mageml-duckdb` | Uses DuckDB in SQL, Python, R and Rust blocks, over its files and Parquet, CSV or S3. |
