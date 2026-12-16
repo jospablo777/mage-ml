@@ -119,6 +119,55 @@ class FakeAmplitude:
                 archive.writestr(name, gzip.compress(lines))
         return body.getvalue()
 
+    def segmentation(self, query: Dict) -> tuple:
+        """
+        Event Segmentation (Dashboard REST): one event's totals, uniques, average per user
+        or pct_dau per day, optionally grouped by a user property: a built-in one such as
+        country, or a custom one as gp:<name>. As Amplitude: seriesLabels [0] without a
+        group, the group's values with one.
+        """
+        try:
+            event = json.loads(query['e'][0])
+            start = dt.datetime.strptime(query['start'][0], '%Y%m%d')
+            end = dt.datetime.strptime(query['end'][0], '%Y%m%d')
+        except (KeyError, ValueError):
+            return 400, 'Invalid e, start or end'
+        metric = (query.get('m') or ['uniques'])[0]
+        if metric not in ('totals', 'uniques', 'average', 'pct_dau'):
+            return 400, f'Unsupported metric {metric}'
+        group = ((event.get('group_by') or [{}])[0]).get('value')
+
+        def value_of(item):
+            if not group:
+                return None
+            if group.startswith('gp:'):
+                return (item.get('user_properties') or {}).get(group[3:])
+            return item.get(group)
+
+        days = [start + dt.timedelta(days=d) for d in range((end - start).days + 1)]
+        keys = [f'{d:%Y-%m-%d}' for d in days]
+        matching = [e for e in self.events if e['event_type'] == event.get('event_type')]
+        groups = sorted({str(value_of(e)) for e in matching}) if group else [None]
+        series = []
+        for name in groups:
+            values = []
+            for key in keys:
+                chosen = [e for e in matching if e['event_time'][:10] == key
+                          and (name is None or str(value_of(e)) == name)]
+                users = {e['user_id'] for e in chosen}
+                if metric == 'totals':
+                    values.append(len(chosen))
+                elif metric == 'uniques':
+                    values.append(len(users))
+                elif metric == 'average':
+                    values.append(round(len(chosen) / len(users), 3) if users else 0)
+                else:
+                    active = {e['user_id'] for e in self.events if e['event_time'][:10] == key}
+                    values.append(round(100 * len(users) / len(active), 3) if active else 0)
+            series.append(values)
+        labels = list(groups) if group else [0]
+        return 200, {'data': {'series': series, 'seriesLabels': labels, 'xValues': keys}}
+
     def daily(self, path: str, metric: str, day: dt.datetime):
         """A Dashboard REST metric of a day, from the events."""
         key = day.strftime('%Y-%m-%d')
@@ -317,9 +366,12 @@ class FakeAmplitude:
                         display_name=None, is_active=True, tags=[], owner=None,
                     ) for name in names]})
                 if path == '/api/2/taxonomy/event-property' and fake.events:
+                    # As Amplitude: event_type, when given, limits the list to that event.
+                    wanted = (query.get('event_type') or [None])[0]
                     pairs = sorted({
                         (e['event_type'], key, type(value).__name__)
                         for e in fake.events for key, value in e['event_properties'].items()
+                        if wanted is None or e['event_type'] == wanted
                     })
                     kinds = dict(str='string', int='number', float='number', bool='boolean')
                     return self.send(200, {'success': True, 'data': [dict(
@@ -371,6 +423,8 @@ class FakeAmplitude:
                     return self.send(200, fake.cohort_csv, 'text/csv')
                 if path.startswith('/api/5/cohorts/request/'):
                     return self.send(202, {'request_id': 'r1', 'cohort_id': path.rsplit('/', 1)[1]})
+                if path == '/api/2/events/segmentation':
+                    return self.send(*fake.segmentation(query))
                 if path in ('/api/2/users', '/api/2/sessions/average', '/api/2/sessions/peruser'):
                     start = dt.datetime.strptime(query['start'][0], '%Y%m%d')
                     end = dt.datetime.strptime(query['end'][0], '%Y%m%d')

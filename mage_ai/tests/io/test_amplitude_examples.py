@@ -39,6 +39,56 @@ class DemoAmplitudeTest(TestCase):
         self.assertEqual(first, amplitude.demo_events(days=1, now=NOW))
 
 
+class DemoSegmentationTest(TestCase):
+    """event_totals against the local Amplitude: the tutorial lists it, and the demo
+    answered 404 for Event Segmentation."""
+
+    def setUp(self):
+        super().setUp()
+        self.events = amplitude.demo_events(days=2, now=NOW)
+        self.day = sorted({e['event_time'][:10] for e in self.events})[0]
+        self.purchases = [e for e in self.events
+                          if e['event_type'] == 'Purchase' and e['event_time'][:10] == self.day]
+
+    def totals(self, **options):
+        with amplitude.FakeAmplitude(self.events) as fake:
+            client = Amplitude(amplitude.API_KEY, amplitude.SECRET_KEY, host=fake.url,
+                               verbose=False)
+            frame = client.event_totals('Purchase', self.day, self.day, **options)
+        return frame
+
+    def test_totals_count_the_days_events(self):
+        frame = self.totals(metric='totals')
+        values = frame['value'].tolist()
+        self.assertEqual(values, [len(self.purchases)],
+                         f'expected {len(self.purchases)} purchases on {self.day}, got {values}')
+
+    def test_uniques_count_the_days_users(self):
+        frame = self.totals(metric='uniques')
+        users = len({e['user_id'] for e in self.purchases})
+        self.assertEqual(frame['value'].tolist(), [users],
+                         f'expected {users} buyers on {self.day}, got {frame["value"].tolist()}')
+
+    def test_a_group_by_splits_the_totals_by_the_property(self):
+        frame = self.totals(metric='totals', group_by='country')
+        by_country = {}
+        for event in self.purchases:
+            by_country[event['country']] = by_country.get(event['country'], 0) + 1
+        got = dict(zip(frame['segment'], frame['value']))
+        self.assertEqual(got, by_country, f'expected {by_country} by country, got {got}')
+
+
+class DemoTaxonomyTest(TestCase):
+    def test_event_properties_of_one_event_are_that_events(self):
+        events = amplitude.demo_events(days=1, now=NOW)
+        with amplitude.FakeAmplitude(events) as fake:
+            client = Amplitude(amplitude.API_KEY, amplitude.SECRET_KEY, host=fake.url,
+                               verbose=False)
+            frame = client.event_properties('Purchase')
+        kinds = sorted(set(frame['event_type']))
+        self.assertEqual(kinds, ['Purchase'], f'expected Purchase properties only, got {kinds}')
+
+
 class SentToTheDemoTest(TestCase):
     def test_what_is_sent_is_shown_and_read_back(self):
         lines = []
