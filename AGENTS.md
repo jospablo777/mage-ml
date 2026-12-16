@@ -20,6 +20,7 @@ in a user's project.
 | --- | --- |
 | `mageml-build-pipeline` | Creates or changes a MageML batch pipeline through its files (pipelines/<name>/metadata.yaml and one file per block), wires which block feeds which, then validates and runs it. |
 | `mageml-cli` | Uses the mage command to find the right subcommand and its options, read a project's state (pipelines, runs, logs, triggers, settings, health) as text or JSON, and script MageML with exit codes. |
+| `mageml-connect-data` | Connects MageML blocks to databases, warehouses and object storage through io_config.yaml profiles, with credentials from MageML secrets, environment variables or a cloud secret manager, and TLS checked as the database's own client does. |
 | `mageml-debug-run` | Finds why a MageML pipeline run failed, was slow or gave wrong data, from the run's blocks, logs, run record and what changed since a good run, then fixes it and reruns only what is needed. |
 | `mageml-project-layout` | Explains a MageML project's folders and every YAML, TOML and lock file in it (project and pipeline metadata.yaml, io_config.yaml, triggers.yaml, services, workers, R and Rust environments, contracts, monitors, apps, reports, datasets), what each controls, who writes it and which skill changes it. |
 | `mageml-python-blocks` | Writes the code of MageML Python blocks of every type (data loader, transformer, data exporter, custom, sensor, conditional, callback, dynamic) with MageML's decorators, inputs, outputs and tests, in pandas or Polars. |
