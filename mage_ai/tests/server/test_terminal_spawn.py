@@ -148,11 +148,18 @@ class SpawnedShellTest(unittest.TestCase):
                 raise NotImplementedError('posix_spawn: setsid unavailable on this platform')
             return spawn(*args, **kwargs)
 
+        import shlex
+        import sys
+
+        # The shell's session from Python: ps has no sid keyword on macOS.
+        session = shlex.quote(sys.executable) + (
+            ' -c "import os; print(os.getsid(os.getppid()))"'
+        )
         with patch('os.posix_spawn', without_setsid):
             process = spawn_pty(['bash', '-c', (
                 'echo "tty=$(test -t 0 && echo yes)"; '
                 'echo "foreground=$(ps -o tpgid= -p $$ | tr -d " ") pid=$$"; '
-                'echo "session=$(ps -o sid= -p $$ | tr -d " ")"'
+                f'echo "session=$({session})"'
             )], dict(os.environ))
         text = self.output(process)
         values = dict(

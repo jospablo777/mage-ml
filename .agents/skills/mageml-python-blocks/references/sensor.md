@@ -22,6 +22,6 @@ def orders_pipeline_finished(*args, **kwargs) -> bool:
 - A query sensor loads with a `mage_ai.io` class and returns whether the result is ready
   (for example, not empty).
 - The function must be cheap and return a bool; it runs many times.
-- `kwargs['execution_date']` exists in triggered runs; under `mage run` use `--skip-sensors`
-  or give the sensor a variable to wait for.
+- `kwargs['execution_date']` is the schedule's date in triggered runs and the run's start
+  under `mage run`; `--skip-sensors` skips sensors there.
 - A sensor always runs as its own stage, never fused with other blocks.

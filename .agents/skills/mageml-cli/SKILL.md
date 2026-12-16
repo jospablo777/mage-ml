@@ -78,8 +78,9 @@ These read commands answer in milliseconds, without starting MageML's Python.
   is the project's version; another `mage` on PATH may be another version with other
   commands.
 - **`mage run` is not a triggered run.** It runs in your process, without the scheduler:
-  `execution_date` is None, so a sensor or block that reads it fails (`--skip-sensors` skips
-  sensors). To test a trigger, start the server and use `mage triggers run`.
+  `execution_date` is the time it starts (UTC), not a schedule's date, and sensors wait for
+  real (`--skip-sensors` skips them). To test a trigger, start the server and use
+  `mage triggers run`.
 - **Commands that schedule need the server running** (`mage start`): `triggers run` and
   `backfills run` create runs that the server's scheduler executes.
 - `MAGE_CLI=python` forces the Python CLI, for comparing behavior or when the Rust front end

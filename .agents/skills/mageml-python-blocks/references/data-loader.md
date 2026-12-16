@@ -29,8 +29,9 @@ def test_every_order_has_an_id(output, *args) -> None:
 ```
 
 - **Load only what this run needs.** Filter by the run's date or a watermark in the query or
-  request, not after loading everything. Take the date from a variable with a default:
-  `execution_date` exists only in triggered runs.
+  request, not after loading everything. `execution_date` is the schedule's date in
+  triggered runs and the run's start in `mage run`; a variable (`kwargs.get('day')`) with a
+  default lets any run name its period.
 - **Databases and storage** through `mage_ai.io` classes and an `io_config.yaml` profile
   (SKILL.md shows the pattern; `mageml-connect-data` has every connector). `load()` stops at
   10,000,000 rows unless you pass `limit=`.

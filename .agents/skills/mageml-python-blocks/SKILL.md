@@ -47,7 +47,8 @@ def test_every_order_has_a_region(output, *args) -> None:
 - Positional parameters are the upstream outputs, in the order of the block's
   `upstream_blocks`. A loader has none. Always end with `*args, **kwargs`.
 - `kwargs` holds the pipeline's variables and runtime variables (`kwargs.get('name',
-  default)`), plus `execution_date` (in triggered runs only), `pipeline_uuid`, `block_uuid`
+  default)`), plus `execution_date` (the schedule's date; in `mage run` and the editor, the time the
+  run starts, in UTC), `pipeline_uuid`, `block_uuid`
   and `configuration`. Read them with `.get()` and a default.
 - `print()` goes to the run's log.
 

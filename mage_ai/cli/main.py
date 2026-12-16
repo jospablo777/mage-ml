@@ -380,7 +380,9 @@ def run(
                 print(f'[red]{_e(error)}[/red]')
                 raise typer.Exit(code=2)
             default_variables = get_global_variables(pipeline_uuid)
-            global_vars = merge_dict(default_variables, runtime_variables)
+            from mage_ai.orchestration.run_variables import manual_run_defaults
+
+            global_vars = manual_run_defaults(merge_dict(default_variables, runtime_variables))
         else:
             pipeline_run = PipelineRun.get_by_id(pipeline_run_id)
             global_vars = pipeline_run.get_variables(extra_variables=runtime_variables)

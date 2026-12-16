@@ -25,7 +25,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import dateutil.parser
@@ -58,6 +58,28 @@ class VariableType:
     required: bool = False
     description: str = ''
     options: Dict[str, Any] = field(default_factory=dict)
+
+
+def manual_run_defaults(variables: Dict) -> Dict:
+    """
+    The trigger variables a run without a schedule gets (the editor, mage run), so blocks
+    written for scheduled runs, such as a template reading
+    kwargs['execution_date'] - timedelta(days=1), run there too: execution_date is now, in
+    UTC as scheduled runs have it, and the interval is the day from it. Variables already
+    set (--var execution_date=...) are kept. mage run gave none, and such blocks failed with
+    KeyError: 'execution_date' (I-1067).
+    """
+    if 'execution_date' in variables:
+        return variables
+    now = datetime.now(timezone.utc)
+    defaults = dict(
+        execution_date=now,
+        interval_end_datetime=now + timedelta(days=1),
+        interval_seconds=None,
+        interval_start_datetime=now,
+        interval_start_datetime_previous=None,
+    )
+    return {**defaults, **variables}
 
 
 def parse(raw: Optional[Dict]) -> Dict[str, VariableType]:

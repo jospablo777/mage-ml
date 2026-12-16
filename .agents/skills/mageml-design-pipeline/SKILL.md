@@ -92,8 +92,8 @@ triggers and their schedule, tests, contracts and monitors. Build only after it 
 
 ## Gotchas
 
-- **Don't design around `execution_date` in `mage run`**: it is None there. Partitions or
-  variables carry the period.
+- **Don't design around `execution_date` in `mage run`**: it is the time the run starts
+  there, not a period. Partitions or variables carry the period.
 - **A pipeline is not a script with blocks around each function.** If most blocks are one
   line or call a helper, merge them into steps a reader understands.
 - **Measure before optimizing a design**: `mage run-timeline <project> <run_id>` shows where

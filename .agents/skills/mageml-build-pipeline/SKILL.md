@@ -122,9 +122,10 @@ Done when `mage pipelines validate` reports no problem and `mage run` exits with
 - **Arguments follow `upstream_blocks`.** A block with `upstream_blocks: [orders, customers]`
   gets the orders output as its first argument and the customers output as its second.
   Reordering the list swaps them.
-- **`execution_date` is None in `mage run`.** Only triggered runs set it. A block that needs a
-  date must take it from a variable (`kwargs.get('day')`) with a default, and you pass it with
-  `--var day=2026-01-31`.
+- **`execution_date` in `mage run` is now.** Triggered runs get their schedule's date; `mage
+  run` and the editor get the time the run starts, in UTC. To run a past period, pass it:
+  `--var execution_date=2026-01-31T00:00:00+00:00` (text; parse it in the block), or better a
+  variable of its own (`kwargs.get('day')`, `--var day=2026-01-31`).
 - **A returned list is several outputs.** Return a DataFrame, or a dict such as
   `{'records': [...]}`, to pass a list on as one value. The run log warns when this happens.
 - **A block file can belong to several pipelines.** Editing it changes all of them. Before

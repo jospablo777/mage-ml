@@ -61,6 +61,42 @@ class RunTests(TestCase):
 
     @mock.patch('mage_ai.data_preparation.models.pipeline.Pipeline')
     @mock.patch('mage_ai.data_preparation.executors.executor_factory.ExecutorFactory')
+    def test_a_run_gets_an_execution_date_as_scheduled_runs_do(
+        self, mock_executor_factory, mock_pipeline,
+    ):
+        # Templates read kwargs['execution_date']; mage run gave none (I-1067).
+        from datetime import datetime, timedelta, timezone
+
+        mock_pipeline.get_all_pipelines.return_value = ['load_titanic']
+        mock_pipeline.get.return_value.variables = {}
+        result = runner.invoke(app, ['run', 'my_mage_project', 'load_titanic'])
+        assert result.exit_code == 0, result.output
+        variables = mock_executor_factory.get_pipeline_executor.return_value.execute \
+            .call_args.kwargs['global_vars']
+        date = variables.get('execution_date')
+        assert isinstance(date, datetime) and date.tzinfo is not None, (
+            f'expected an aware execution_date, got {date!r}'
+        )
+        age = datetime.now(timezone.utc) - date
+        assert timedelta(0) <= age < timedelta(minutes=5), f'execution_date is {age} old'
+        assert variables['interval_end_datetime'] - date == timedelta(days=1), variables
+
+    @mock.patch('mage_ai.data_preparation.models.pipeline.Pipeline')
+    @mock.patch('mage_ai.data_preparation.executors.executor_factory.ExecutorFactory')
+    def test_an_execution_date_given_with_var_is_kept(self, mock_executor_factory, mock_pipeline):
+        mock_pipeline.get_all_pipelines.return_value = ['load_titanic']
+        mock_pipeline.get.return_value.variables = {}
+        result = runner.invoke(app, ['run', 'my_mage_project', 'load_titanic',
+                                     '--var', 'execution_date=2026-12-01'])
+        assert result.exit_code == 0, result.output
+        variables = mock_executor_factory.get_pipeline_executor.return_value.execute \
+            .call_args.kwargs['global_vars']
+        assert variables['execution_date'] == '2026-12-01', (
+            f"--var execution_date should win, got {variables['execution_date']!r}"
+        )
+
+    @mock.patch('mage_ai.data_preparation.models.pipeline.Pipeline')
+    @mock.patch('mage_ai.data_preparation.executors.executor_factory.ExecutorFactory')
     def test_run_with_tests(self, mock_executor_factory, mock_pipeline):
         mock_pipeline.get_all_pipelines.return_value = ['load_titanic']
         result = runner.invoke(app, ['run', 'my_mage_project', 'load_titanic', '--test'])

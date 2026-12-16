@@ -138,6 +138,8 @@ mage run <project_path> <pipeline_uuid> [OPTIONS]
 - `--record/--no-record` (default: record): When the run ends, record it as a pipeline run of the pipeline's "Command line" trigger, with its block runs and [run record](/guides/pipelines/run-records), so `mage run-diff` and `mage reproduce` can use it
 - `--max-parallel` (optional): Most stages that run at once (default: the pipeline's `concurrency_config.block_run_limit`, else no limit)
 
+Blocks get `execution_date` and the interval variables as in the editor: the time the run starts, in UTC, so blocks and templates written for scheduled runs run here too (before 0.9.3 there was none). `--var execution_date=...` replaces it, as text.
+
 With block fusion (the default), `mage run` runs the pipeline in stages: each chain of blocks
 runs as one stage, and a stage starts as soon as the blocks it waits for are done. Stages
 run in threads of one process, so blocks that change process-wide settings (environment

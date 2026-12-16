@@ -9,7 +9,6 @@ import shutil
 import time
 import traceback
 import uuid
-from datetime import datetime, timedelta
 from typing import Dict, List, Tuple
 
 import simplejson
@@ -413,13 +412,9 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
                 get_global_variables(pipeline_uuid),
             )
         global_vars['env'] = ENV_DEV
-        if 'execution_date' not in global_vars:
-            now = datetime.now()
-            global_vars['execution_date'] = now
-            global_vars['interval_end_datetime'] = now + timedelta(days=1)
-            global_vars['interval_seconds'] = None
-            global_vars['interval_start_datetime'] = now
-            global_vars['interval_start_datetime_previous'] = None
+        from mage_ai.orchestration.run_variables import manual_run_defaults
+
+        global_vars = manual_run_defaults(global_vars)
 
         global_vars['event'] = dict()
 

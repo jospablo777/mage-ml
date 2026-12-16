@@ -10,7 +10,7 @@ of the pipeline named "Command line", which is inactive and starts nothing.
 """
 import os
 import socket
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Dict, List, Optional
 
 TRIGGER_NAME = 'Command line'
@@ -20,6 +20,21 @@ def _trigger(pipeline):
     from mage_ai.orchestration.run_records import inactive_trigger
 
     return inactive_trigger(pipeline, TRIGGER_NAME, description='Runs started with mage run.')
+
+
+def _stored_variables(variables: Optional[Dict]) -> Dict:
+    """
+    The run's variables as JSON: dates and times as ISO 8601 text, so the run's
+    execution_date is kept and mage reproduce runs with the same one (I-1067).
+    """
+    import json
+
+    def iso(value):
+        if isinstance(value, (datetime, date)):
+            return value.isoformat()
+        return str(value)
+
+    return json.loads(json.dumps(dict(variables or {}), default=iso))
 
 
 def record(
@@ -45,12 +60,14 @@ def record(
         create_block_runs=False,
         pipeline_schedule_id=trigger.id,
         pipeline_uuid=pipeline.uuid,
-        execution_date=started_at,
+        # The execution_date the blocks had, so mage reproduce gives the same one.
+        execution_date=(variables or {}).get('execution_date')
+        if isinstance((variables or {}).get('execution_date'), datetime) else started_at,
         started_at=started_at,
         completed_at=completed_at,
         status=PipelineRun.PipelineRunStatus.FAILED if failed
         else PipelineRun.PipelineRunStatus.COMPLETED,
-        variables=dict(variables or {}),
+        variables=_stored_variables(variables),
         metrics=dict(
             command_line=dict(host=socket.gethostname(), pid=os.getpid()),
             execution_partition=execution_partition,
