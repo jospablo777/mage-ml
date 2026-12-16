@@ -37,3 +37,29 @@ class RobustnessGuardTest(unittest.TestCase):
                          expected_orders=1000)
 
         self.assertIn('nothing was written', str(caught.exception))
+
+
+class ConvertCodeReferenceTest(unittest.TestCase):
+    def setUp(self):
+        import os
+        import tempfile
+
+        self.folder = tempfile.mkdtemp()
+        self.cwd = os.getcwd()
+        os.chdir(self.folder)
+        self.addCleanup(os.chdir, self.cwd)
+        os.makedirs('reference')
+        self.reference = pd.DataFrame({'day': ['2026-01-31', '2026-01-30'], 'orders': [5, 3]})
+        self.reference.to_parquet('reference/orders_daily.parquet')
+        namespace = {'test': lambda function: function}
+        exec(python_blocks('mageml-convert-code')[1], namespace)
+        self.check = namespace['test_matches_the_original']
+
+    def test_the_same_rows_in_another_order_pass(self):
+        self.check(self.reference.iloc[::-1])
+
+    def test_a_changed_value_fails(self):
+        changed = self.reference.assign(orders=[5, 4])
+
+        with self.assertRaises(AssertionError):
+            self.check(changed)

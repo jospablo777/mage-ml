@@ -29,6 +29,7 @@ install <project>` puts them in a user's project.
 | `mageml-concepts` | Explains MageML's objects and the words with several meanings, and maps every feature to its skill. |
 | `mageml-configure-pipeline` | Sets a pipeline's retries, timeouts, concurrency, memory, CPU and shared limits in metadata.yaml or the UI. |
 | `mageml-connect-data` | Connects blocks to databases, warehouses and storage through io_config.yaml profiles. |
+| `mageml-convert-code` | Turns a script, notebook or DAG into a MageML pipeline and proves it gives the same output. |
 | `mageml-data-correctness` | Proves pipelines move data exactly and completely across retries, types and time zones. |
 | `mageml-data-engineering-patterns` | Picks and implements data engineering design patterns in MageML. |
 | `mageml-data-integration` | Syncs databases, APIs or files into a destination with integration pipelines and CDC. |
