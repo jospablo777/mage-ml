@@ -2162,9 +2162,9 @@
    "path": "pipelines show",
    "page": "projects-and-runs",
    "hidden": false,
-   "purpose": "Show a pipeline: its blocks with what each waits for, its global variables, its triggers, its last runs and the editor's address for it.",
+   "purpose": "Show a pipeline: its blocks with what each waits for, the settings its runs use (retries, concurrency, executor, each block's own) with where each is set, its global variables, its triggers, its last runs and the editor's address for it.",
    "paragraphs": [
-    "Show a pipeline: its blocks with what each waits for, its global variables, its triggers, its last runs and the editor's address for it."
+    "Show a pipeline: its blocks with what each waits for, the settings its runs use (retries, concurrency, executor, each block's own) with where each is set, its global variables, its triggers, its last runs and the editor's address for it."
    ],
    "usage": "mage pipelines show [OPTIONS] [PROJECT_PATH] PIPELINE",
    "params": [

@@ -766,6 +766,212 @@ fn global_variables(project: &Path, uuid: &str) -> BTreeMap<String, serde_json::
         .unwrap_or_default()
 }
 
+/// Where a setting in effect comes from.
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Source {
+    Default,
+    Project,
+    Pipeline,
+    Block,
+}
+
+impl Source {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Project => "project",
+            Self::Pipeline => "pipeline",
+            Self::Block => "block",
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+struct Setting {
+    value: serde_json::Value,
+    from: Source,
+}
+
+/// A block's own settings: its retries over the pipeline's, its timeout and executor.
+#[derive(Debug, Serialize, Default, PartialEq)]
+struct BlockSettings {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    retry_config: BTreeMap<String, Setting>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeout: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    executor_type: Option<serde_json::Value>,
+}
+
+/// The settings a pipeline's runs use, with where each comes from: retries resolve key by
+/// key from `MageML`'s defaults, the project's metadata.yaml, the pipeline's, then a
+/// block's own (a blank value inherits), as the block executor resolves them.
+#[derive(Debug, Serialize, PartialEq)]
+struct Settings {
+    retry_config: BTreeMap<String, Setting>,
+    concurrency_config: BTreeMap<String, Setting>,
+    executor_type: Setting,
+    blocks: BTreeMap<String, BlockSettings>,
+}
+
+const RETRY_KEYS: [&str; 4] = ["retries", "delay", "max_delay", "exponential_backoff"];
+
+/// `MageML`'s retry defaults (`RetryConfig` in `mage_ai/data_preparation/shared/retry.py`).
+fn retry_default(key: &str) -> serde_json::Value {
+    match key {
+        "retries" => 0.into(),
+        "delay" => 5.into(),
+        "max_delay" => 60.into(),
+        _ => true.into(),
+    }
+}
+
+fn yaml_document(path: &Path) -> Yaml {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|source| yaml_rust2::YamlLoader::load_from_str(&source).ok())
+        .and_then(|documents| documents.into_iter().next())
+        .unwrap_or(Yaml::Null)
+}
+
+/// A null or blank value: it inherits the value before it.
+fn is_blank(value: &Yaml) -> bool {
+    matches!(value, Yaml::Null | Yaml::BadValue)
+        || value.as_str().is_some_and(|s| s.trim().is_empty())
+}
+
+/// The keys of a YAML mapping that are set.
+fn set_values(map: &Yaml) -> Vec<(String, serde_json::Value)> {
+    let Some(hash) = map.as_hash() else {
+        return Vec::new();
+    };
+    hash.iter()
+        .filter(|(_, value)| !is_blank(value))
+        .filter_map(|(key, value)| Some((text(key)?, yaml_json(value))))
+        .collect()
+}
+
+fn settings(project: &Path, uuid: &str) -> Settings {
+    let project_document = yaml_document(&project.join("metadata.yaml"));
+    let document = yaml_document(&project.join("pipelines").join(uuid).join("metadata.yaml"));
+    let mut retry_config: BTreeMap<String, Setting> = RETRY_KEYS
+        .iter()
+        .map(|key| {
+            let setting = Setting {
+                value: retry_default(key),
+                from: Source::Default,
+            };
+            ((*key).to_string(), setting)
+        })
+        .collect();
+    for (config, from) in [
+        (&project_document["retry_config"], Source::Project),
+        (&document["retry_config"], Source::Pipeline),
+    ] {
+        for (key, value) in set_values(config) {
+            retry_config.insert(key, Setting { value, from });
+        }
+    }
+    let concurrency_config = set_values(&document["concurrency_config"])
+        .into_iter()
+        .map(|(key, value)| {
+            (
+                key,
+                Setting {
+                    value,
+                    from: Source::Pipeline,
+                },
+            )
+        })
+        .collect();
+    let executor_type = match text(&document["executor_type"]).filter(|e| !e.is_empty()) {
+        Some(executor) => Setting {
+            value: executor.into(),
+            from: Source::Pipeline,
+        },
+        None => Setting {
+            value: "local_python".into(),
+            from: Source::Default,
+        },
+    };
+    let blocks = document["blocks"]
+        .as_vec()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let uuid = text(&item["uuid"])?;
+                    let own = BlockSettings {
+                        retry_config: set_values(&item["retry_config"])
+                            .into_iter()
+                            .map(|(key, value)| {
+                                (
+                                    key,
+                                    Setting {
+                                        value,
+                                        from: Source::Block,
+                                    },
+                                )
+                            })
+                            .collect(),
+                        timeout: (!is_blank(&item["timeout"])).then(|| yaml_json(&item["timeout"])),
+                        executor_type: text(&item["executor_type"])
+                            .filter(|e| !e.is_empty())
+                            .map(Into::into),
+                    };
+                    (own != BlockSettings::default()).then_some((uuid, own))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Settings {
+        retry_config,
+        concurrency_config,
+        executor_type,
+        blocks,
+    }
+}
+
+fn settings_text(settings: &Settings) -> String {
+    let mut lines: Vec<Vec<String>> = settings
+        .retry_config
+        .iter()
+        .chain(&settings.concurrency_config)
+        .map(|(key, setting)| {
+            vec![
+                key.clone(),
+                shown(&setting.value),
+                setting.from.label().to_string(),
+            ]
+        })
+        .collect();
+    lines.push(vec![
+        "executor_type".into(),
+        shown(&settings.executor_type.value),
+        settings.executor_type.from.label().into(),
+    ]);
+    let mut out = String::new();
+    for line in &lines {
+        let _ = writeln!(out, "  {:<32} {:<14} {}", line[0], line[1], line[2]);
+    }
+    for (uuid, own) in &settings.blocks {
+        let mut parts: Vec<String> = own
+            .retry_config
+            .iter()
+            .map(|(key, setting)| format!("{key} {}", shown(&setting.value)))
+            .collect();
+        if let Some(timeout) = &own.timeout {
+            parts.push(format!("timeout {} s", shown(timeout)));
+        }
+        if let Some(executor) = &own.executor_type {
+            parts.push(format!("executor_type {}", shown(executor)));
+        }
+        let _ = writeln!(out, "  {uuid}: {}", parts.join(", "));
+    }
+    out
+}
+
 /// A variable's value as `mage variables list` shows it: text as it is, the rest as JSON.
 fn shown(value: &serde_json::Value) -> String {
     match value {
@@ -835,10 +1041,11 @@ pub fn show(args: &Args) -> Result<String, Outcome> {
         Some(c) => crate::runs::recent(c, &project, &pipeline.uuid, 5)?,
         None => Vec::new(),
     };
+    let settings = settings(&project.path, &pipeline.uuid);
     if args.flag("--json") {
         return Ok(serde_json::to_string_pretty(&serde_json::json!({
             "pipeline": pipeline, "editor": editor, "variables": variables,
-            "triggers": triggers, "runs": runs,
+            "settings": settings, "triggers": triggers, "runs": runs,
         }))
         .expect("the pipeline serializes")
             + "\n");
@@ -855,6 +1062,12 @@ pub fn show(args: &Args) -> Result<String, Outcome> {
     }
     let _ = writeln!(out, "Editor: {editor}");
     let _ = write!(out, "\n{}", blocks_table(&pipeline));
+    let _ = writeln!(
+        out,
+        "\n{}",
+        style::bold("Settings (in effect, and where each is set)")
+    );
+    out.push_str(&settings_text(&settings));
     let _ = writeln!(out, "\n{}", style::bold("Global variables"));
     if variables.is_empty() {
         let _ = writeln!(out, "  none");
@@ -1052,6 +1265,58 @@ mod tests {
             description: None,
             blocks,
         }
+    }
+
+    #[test]
+    fn settings_resolve_from_defaults_project_pipeline_and_block() {
+        let dir = std::env::temp_dir().join(format!("mage-settings-{}", std::process::id()));
+        let pipeline_dir = dir.join("pipelines").join("p");
+        std::fs::create_dir_all(&pipeline_dir).unwrap();
+        std::fs::write(
+            dir.join("metadata.yaml"),
+            "retry_config:\n  retries: 2\n  delay: 10\n",
+        )
+        .unwrap();
+        std::fs::write(
+            pipeline_dir.join("metadata.yaml"),
+            "retry_config:\n  retries: 3\n  delay: ''\nconcurrency_config:\n  \
+             block_run_limit: 5\nexecutor_type: k8s\nblocks:\n- uuid: load\n  \
+             retry_config:\n    retries: 5\n  timeout: 600\n- uuid: plain\n",
+        )
+        .unwrap();
+
+        let found = settings(&dir, "p");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let setting = |value: serde_json::Value, from| Setting { value, from };
+        assert_eq!(
+            found.retry_config["retries"],
+            setting(3.into(), Source::Pipeline)
+        );
+        // A blank value inherits the project's.
+        assert_eq!(
+            found.retry_config["delay"],
+            setting(10.into(), Source::Project)
+        );
+        assert_eq!(
+            found.retry_config["max_delay"],
+            setting(60.into(), Source::Default)
+        );
+        assert_eq!(
+            found.concurrency_config["block_run_limit"],
+            setting(5.into(), Source::Pipeline)
+        );
+        assert_eq!(found.executor_type, setting("k8s".into(), Source::Pipeline));
+        assert_eq!(
+            found.blocks.keys().collect::<Vec<_>>(),
+            ["load"],
+            "only blocks with their own settings"
+        );
+        assert_eq!(found.blocks["load"].timeout, Some(600.into()));
+        assert_eq!(
+            found.blocks["load"].retry_config["retries"],
+            setting(5.into(), Source::Block)
+        );
     }
 
     #[test]

@@ -141,8 +141,9 @@ def pipelines_show(
     as_json: bool = JSON_OUTPUT,
 ):
     """
-    Show a pipeline: its blocks with what each waits for, its global variables, its
-    triggers, its last runs and the editor's address for it.
+    Show a pipeline: its blocks with what each waits for, the settings its runs use (retries,
+    concurrency, executor, each block's own) with where each is set, its global variables,
+    its triggers, its last runs and the editor's address for it.
     """
     _needs_rust('pipelines show')
 
