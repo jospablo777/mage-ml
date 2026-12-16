@@ -41,6 +41,36 @@ test_that("NDJSON round trips through arrow", {
   expect_equal(back$name, c("a", "b"))
 })
 
+test_that("a write that fails keeps the previous file", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "data.csv")
+  write_file(tibble::tibble(id = 1:2), path)
+
+  half_then_fail <- function(df, file, ...) {
+    writeLines("id\n3", file)
+    stop("disk full")
+  }
+  local_mocked_bindings(write_csv = half_then_fail, .package = "readr")
+  expect_error(write_file(tibble::tibble(id = 3:4), path), "disk full")
+
+  expect_equal(readLines(path), c("id", "1", "2"),
+    info = "the old file is unchanged"
+  )
+  expect_equal(list.files(dir, all.files = TRUE, no.. = TRUE), "data.csv",
+    info = "no temporary file is left"
+  )
+})
+
+test_that("compressed files keep their compression", {
+  path <- file.path(withr::local_tempdir(), "data.csv.gz")
+  write_file(tibble::tibble(id = 1:2), path)
+
+  expect_equal(readBin(path, "raw", 2), as.raw(c(0x1f, 0x8b)),
+    info = "gzip magic bytes"
+  )
+  expect_equal(read_file(path)$id, 1:2)
+})
+
 test_that("the format comes from the extension or the argument", {
   expect_equal(file_format("a/b.CSV"), "csv")
   expect_equal(file_format("b.csv.gz"), "csv")

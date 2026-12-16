@@ -99,6 +99,15 @@ read_file <- function(path, format = NULL, ...) {
 write_file <- function(df, path, format = NULL, ...) {
   format <- file_format(path, format)
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  # Written beside the file, then renamed into place: a reader never sees half
+  # a file, and a write that fails leaves the old file as it was. The temporary
+  # name ends with the real one, so readr still picks compression from it.
+  target <- path
+  path <- file.path(
+    dirname(target),
+    paste0(".tmp-", basename(tempfile("")), "-", basename(target))
+  )
+  on.exit(unlink(path), add = TRUE)
   switch(format,
     csv = {
       require_packages("readr")
@@ -126,7 +135,13 @@ write_file <- function(df, path, format = NULL, ...) {
     json = do.call(jsonlite::write_json, c(list(df, path), json_options(...))),
     rds = saveRDS(df, path, ...)
   )
-  invisible(path)
+  if (!file.rename(path, target)) {
+    stop(
+      sprintf("Could not move the written file to %s.", target),
+      call. = FALSE
+    )
+  }
+  invisible(target)
 }
 
 #' The options of jsonlite when writing data frames
