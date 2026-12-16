@@ -434,3 +434,119 @@ fn posix_join_follows_python() {
     assert_eq!(posix_join(&["s3://b", "/a", "t"]), "/a/t");
     assert_eq!(posix_join(&["s3://b", "", "t"]), "s3://b/t");
 }
+
+/// A table made beforehand with a decimal column, as for money.
+fn decimal_table(rt: &tokio::runtime::Runtime, dir: &std::path::Path) {
+    rt.block_on(async {
+        let place = Place::folder(&dir.join("table")).unwrap();
+        let table = DeltaTable::try_from_url_with_storage_options(place.uri, HashMap::new())
+            .await
+            .unwrap();
+        let schema = Schema::new(vec![
+            Field::new("id", ArrowType::Int64, true),
+            Field::new("price", ArrowType::Decimal128(18, 2), true),
+        ]);
+        let kernel: StructType = (&schema).try_into_kernel().unwrap();
+        table
+            .create()
+            .with_columns(kernel.fields().cloned())
+            .await
+            .unwrap();
+    });
+}
+
+fn price_lines(prices: &[&str]) -> Vec<String> {
+    let mut lines = vec![schema_line(
+        r#"{"id": {"type": ["integer"]}, "price": {"type": ["null", "number"]}}"#,
+        &serde_json::json!({}),
+    )];
+    // Written as text: serde_json would read each price through a float.
+    lines.extend(prices.iter().enumerate().map(|(i, price)| {
+        format!(r#"{{"type": "RECORD", "stream": "s", "record": {{"id": {i}, "price": {price}}}}}"#)
+    }));
+    lines
+}
+
+#[test]
+fn numbers_keep_every_digit_into_a_decimal_column() {
+    let (rt, dir) = (runtime(), tempfile::tempdir().unwrap());
+    decimal_table(&rt, dir.path());
+    let prices = [
+        "1234567890123456.78",
+        "9999999999999999.99",
+        "-0.07",
+        "0.075",
+        "-1.005",
+        "1.5e3",
+        "12",
+        "null",
+    ];
+    run(
+        &rt,
+        dir.path(),
+        &serde_json::json!({}),
+        &price_lines(&prices),
+    )
+    .unwrap();
+    let (columns, rows) = read(&rt, dir.path());
+    assert_eq!(columns, ["id:Int64", "price:Decimal128(18, 2)"]);
+    assert_eq!(
+        rows,
+        [
+            "0|1234567890123456.78",
+            "1|9999999999999999.99",
+            "2|-0.07",
+            "3|0.08",
+            "4|-1.01",
+            "5|1500.00",
+            "6|12.00",
+            "7|null",
+        ]
+    );
+}
+
+#[test]
+fn a_number_too_large_for_the_decimal_column_fails_the_batch() {
+    let (rt, dir) = (runtime(), tempfile::tempdir().unwrap());
+    decimal_table(&rt, dir.path());
+    let error = run(
+        &rt,
+        dir.path(),
+        &serde_json::json!({}),
+        &price_lines(&["1.5", "12345678901234567.5"]),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Column price: 12345678901234567.5 does not fit the table's decimal(18, 2)."
+    );
+    assert!(read(&rt, dir.path()).1.is_empty());
+}
+
+#[test]
+fn scaled_rounds_half_away_from_zero_and_checks_the_precision() {
+    let cases: [(&str, u8, i8, Option<i128>); 12] = [
+        ("123.45", 10, 2, Some(12345)),
+        ("1.005", 10, 2, Some(101)),
+        ("-1.005", 10, 2, Some(-101)),
+        ("1.004999", 10, 2, Some(100)),
+        ("1.5e2", 10, 0, Some(150)),
+        ("1E-7", 10, 2, Some(0)),
+        ("0.005", 10, 2, Some(1)),
+        ("-0", 5, 2, Some(0)),
+        ("999.995", 5, 2, None),
+        ("999.994", 5, 2, Some(99999)),
+        ("1e400", 38, 2, None),
+        ("1e-400", 38, 2, Some(0)),
+    ];
+    for (text, precision, scale, wanted) in cases {
+        assert_eq!(scaled(text, precision, scale), wanted, "{text}");
+    }
+    assert_eq!(
+        scaled("99999999999999999999999999999999999999", 38, 0),
+        Some(99_999_999_999_999_999_999_999_999_999_999_999_999)
+    );
+    for bad in ["", "-", "1.2.3", "abc", "1e", "e5", "."] {
+        assert_eq!(scaled(bad, 10, 2), None, "{bad}");
+    }
+}

@@ -34,6 +34,14 @@ table after the partition columns. Values are cast to the types the table alread
 (the text `'7'` into a long column is 7); a number with a fraction into a long column is
 refused.
 
+A `number` property also goes into a `decimal` column of a table made beforehand, such as
+`decimal(18, 2)` for amounts, with every digit: `1234567890123456.78` stays
+`1234567890123456.78`. Digits past the column's scale are rounded half away from zero
+(`0.075` is `0.08` at scale 2), and a value with more integer digits than the column holds
+fails the batch and names the column. A table the destination makes gets a double for
+`number`; make the table with `decimal` columns first to keep every digit. The Python
+program (`singer_runtime: python`) reads numbers as doubles.
+
 A table location without a Delta log (`_delta_log`) is emptied before the first write, so
 files a failed earlier write left there are not read with the new table.
 
