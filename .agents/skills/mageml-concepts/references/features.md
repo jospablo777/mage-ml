@@ -33,6 +33,7 @@ with a later MageML; until then the documentation page is the guide.
 | Feature | Skill | Docs |
 | --- | --- | --- |
 | Connections and profiles (io_config.yaml), secrets | `mageml-connect-data` | [io_config_setup](https://github.com/jospablo777/mage-ml/blob/main/docs-md/development/io_config_setup.md) |
+| Writing results: tables, files, object storage, Delta, upserts, rerun-safe writes | `mageml-export-data` | [data-loading](https://github.com/jospablo777/mage-ml/blob/main/docs-md/design/data-loading.md) |
 | PostgreSQL, DuckDB | `mageml-postgres`, `mageml-duckdb` | [DuckDB](https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/databases/DuckDB.md) |
 | Syncs (integration pipelines), CDC | `mageml-data-integration` | [data-integration-pipeline](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/data-integration-pipeline.md) |
 | Streams: sources, transformers, sinks, dead letters | `mageml-stream-pipeline` | [introduction](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/streaming/introduction.md) |
