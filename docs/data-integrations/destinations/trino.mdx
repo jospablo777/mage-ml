@@ -56,6 +56,11 @@ wrote, which it replaced.
   `VARCHAR` text and date-times, `BIGINT`, `DOUBLE`, `BOOLEAN`, and `JSON` objects and
   arrays; in Iceberg and Delta Lake, objects as `VARCHAR` and arrays as `ARRAY<...>`.
   New columns of a stream are added, one `ALTER TABLE` each.
+- A `number` property goes into a `DECIMAL` column of a table made beforehand with every
+  digit: `1234567890123456.78` stays `1234567890123456.78`. Trino rounds digits past the
+  column's scale half up (`0.075` is `0.08` in `DECIMAL(18, 2)`) and refuses a value with
+  more integer digits than the column holds. A table the destination makes gets `DOUBLE`
+  for `number`; make the table with `DECIMAL` columns first to keep every digit.
 - Rows go in `INSERT` statements kept under 90% of `query_max_length`.
 - With unique constraints and a conflict method, Iceberg and Delta Lake keep the latest
   record of each key and `MERGE` it from a temporary table (`UPDATE` replaces a row,

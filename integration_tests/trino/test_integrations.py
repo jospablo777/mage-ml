@@ -179,3 +179,52 @@ def test_truncate_before_a_full_table_sync(trino_settings, trino_catalog, trino_
     emptied = subprocess.run(command, capture_output=True, text=True, timeout=120)
     assert emptied.returncode == 0, emptied.stdout[-2000:]
     assert tr('SELECT count(*) FROM items') == [[0]]
+
+
+def test_numbers_keep_every_digit_into_a_decimal_column(trino_settings, trino_catalog,
+                                                         trino_schema, tr, tmp_path):
+    """A DECIMAL column of a table made beforehand gets every digit of a number. Each number
+    was sent as CAST('<the float's text>' AS DOUBLE PRECISION): 1234567890123456.78 is
+    1234567890123456.8 as a float."""
+    tr('CREATE TABLE items (id BIGINT, price DECIMAL(18, 2), rate DOUBLE)')
+    schema = dict(type='SCHEMA', stream='items', key_properties=['id'],
+                  replication_method='FULL_TABLE', schema={'properties': {
+                      'id': {'type': ['integer']},
+                      'price': {'type': ['null', 'number']},
+                      'rate': {'type': ['null', 'number']},
+                  }})
+    records = [
+        '{"id": 1, "price": 1234567890123456.78, "rate": 0.1}',
+        '{"id": 2, "price": 9999999999999999.99, "rate": 1234567890123456.78}',
+        '{"id": 3, "price": -0.07, "rate": null}',
+        '{"id": 4, "price": 0.075, "rate": 1e300}',
+        '{"id": 5, "price": null, "rate": 2}',
+    ]
+    # Records as text: json.dumps would write each number through a float.
+    input_path = tmp_path / 'input.jsonl'
+    input_path.write_text('\n'.join(
+        [json.dumps(schema)]
+        + [f'{{"type": "RECORD", "stream": "items", "record": {r}}}' for r in records]
+    ) + '\n')
+    config = json.dumps(dict(
+        catalog=trino_catalog, connector=CONNECTORS[trino_catalog],
+        host=trino_settings['host'], port=trino_settings['port'],
+        username=trino_settings['user'], schema=trino_schema, table='items',
+    ))
+    from integration_tests.postgres.test_integrations import singer_binary
+
+    result = subprocess.run(
+        [str(singer_binary()), 'singer', 'destination', 'trino', '--config_json', config,
+         '--input_file_path', str(input_path), '--state', str(tmp_path / 'state.json')],
+        capture_output=True, text=True, timeout=300,
+    )
+    assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-4000:]
+
+    assert tr('SELECT id, CAST(price AS VARCHAR), rate FROM items ORDER BY id') == [
+        [1, '1234567890123456.78', 0.1],
+        [2, '9999999999999999.99', 1234567890123456.8],
+        [3, '-0.07', None],
+        # Trino's cast rounds half up past the scale.
+        [4, '0.08', 1e300],
+        [5, None, 2.0],
+    ]
