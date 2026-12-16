@@ -1,0 +1,86 @@
+---
+name: mageml-cli
+description: Uses the mage command to find the right subcommand and its options, read a project's state (pipelines, runs, logs, triggers, settings, health) as text or JSON, and script MageML with exit codes. Use when unsure which mage command does something, when you need a command's options, when reading what runs or ran, or when writing a script or CI step that calls mage.
+---
+
+# Use the mage command
+
+`mage` has about 120 commands. Don't guess their names or options: the CLI documents itself.
+
+## Find the command
+
+```bash
+mage help                    # every command, grouped by what it is for
+mage help triggers           # the commands of a group
+mage help runs list          # one command: usage, arguments, options and examples
+```
+
+`mage <command> --help` shows the same. A mistyped command says what it meant ("Did you
+mean: show?") and links its help. Read the command's examples before running it: they show
+real output.
+
+Most commands take the project folder as their first argument (`mage runs list shop`).
+Check the usage line; a few take it as an option (`--project`).
+
+## Read a project's state
+
+| Question | Command |
+| --- | --- |
+| Which pipelines, with their last run | `mage pipelines list <project>` |
+| A pipeline's blocks, variables and triggers | `mage pipelines show <project> <pipeline>` |
+| Is the wiring right | `mage pipelines validate <project> <pipeline>` |
+| Recent runs, by status | `mage runs list <project>` |
+| One run's blocks and durations | `mage runs show <project> <run_id>` |
+| A run's log, every line | `mage logs <project> <run_id>` |
+| Where a run's time went | `mage run-timeline <project> <run_id>` |
+| How a pipeline did over 30 days | `mage health <project> <pipeline>` |
+| Triggers and their next run | `mage triggers list <project>` |
+| What runs now; the scheduler and server | `mage status <project>` |
+| Where outputs, logs and the database are | `mage config <project>` |
+| Whether the setup works, with fixes | `mage doctor <project>` |
+
+These read commands answer in milliseconds, without starting MageML's Python.
+
+## Script it
+
+- **`--json`** gives machine-readable output with documented keys. Commands with it include
+  `pipelines list`, `pipelines show`, `runs list`, `runs show`, `logs`, `triggers list`,
+  `status`, `doctor`, `config`, `health`, `preview`, `run-diff` and `run-timeline`.
+  Parse it with `jq` or your language; don't parse the tables.
+- **Exit codes**: 0 is success. A failed run, a failed check or a problem found exits with 1
+  (`mage run`, `mage pipelines validate`, `mage doctor`, `mage runs wait`,
+  `mage golden compare`, `mage contract-check`, `mage agents check`); a bad argument with 2.
+  Gate CI steps and scripts on them.
+- **Wait for a run** that a trigger started. `mage triggers run` takes the trigger's id or
+  name and prints the run's id; `mage runs wait` follows it and exits with 0 when it
+  completed, 1 when it failed:
+
+  ```bash
+  mage triggers run <project> <trigger>
+  mage runs wait <project> <run_id> --timeout 3600
+  ```
+
+- **Colors** are off when output is piped, or with `NO_COLOR=1`.
+
+## Run things
+
+| Task | Command | Skill |
+| --- | --- | --- |
+| Run a pipeline, with its tests | `mage run <project> <pipeline>` | `mageml-build-pipeline` |
+| Start the server and UI | `mage start <project>` | `mageml-setup-project` |
+| Store a secret | `mage secrets set <project> <name>` | `mageml-connect-data` |
+| Schedule and backfill | `mage triggers create`, `mage backfills create` | `mageml-schedule-pipeline` |
+| Watch everything in the terminal | `mage tui <project>` | |
+
+## Gotchas
+
+- **`mage` runs the MageML of its environment.** In a uv project, run `uv run mage ...` so it
+  is the project's version; another `mage` on PATH may be another version with other
+  commands.
+- **`mage run` is not a triggered run.** It runs in your process, without the scheduler:
+  `execution_date` is None, so a sensor or block that reads it fails (`--skip-sensors` skips
+  sensors). To test a trigger, start the server and use `mage triggers run`.
+- **Commands that schedule need the server running** (`mage start`): `triggers run` and
+  `backfills run` create runs that the server's scheduler executes.
+- `MAGE_CLI=python` forces the Python CLI, for comparing behavior or when the Rust front end
+  is missing.

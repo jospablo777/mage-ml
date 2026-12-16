@@ -118,6 +118,8 @@ class SkillCommandsTest(unittest.TestCase):
             text = path.read_text(encoding='utf-8')
             for line in command_lines(text):
                 words = line.split()[1:]
+                if words and words[0].startswith('<'):
+                    continue  # a command in general, such as `mage <command> --help`
                 with self.subTest(file=str(path.relative_to(SKILLS)), line=line):
                     found, rest = self.resolve(words)
                     self.assertIsNotNone(found, 'no such mage command')
